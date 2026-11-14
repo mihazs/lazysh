@@ -90,6 +90,19 @@ The Ubuntu 22.04 producer in [run 40827931880, job 123295170436](https://github.
 
 
 
+## Encrypted sync (#17)
+
+`native-e2e/sync.spec.ts` runs only with `LAZYSH_DESKTOP_SYNC=1` and needs a binary built with the `sync-tls-acceptance` feature, which trusts the owned WebDAV server's CA for `127.0.0.1` only. Never publish that build. The server is the one the Android case uses (`mobile-e2e/support/webdav.ts`).
+
+```bash
+cargo build --release --no-default-features -p lazysh --features tauri/custom-protocol,sync-tls-acceptance
+cd apps/client && LAZYSH_DESKTOP_SYNC=1 LAZYSH_NATIVE_GUI_DRIVER=/absolute/path/to/tauri-driver \
+  LAZYSH_NATIVE_GUI_SECRET_SERVICE=/usr/bin/gnome-keyring-daemon \
+  bunx vitest run --config vitest.native-gui.config.ts native-e2e/sync.spec.ts
+```
+
+Build the frontend first (`bun run build`). The `native-linux` job runs the same steps.
+
 ## Windows installed-application GUI
 
 `tests/windows-installed-gui.test.ts` installs the packaged NSIS application on the GitHub-hosted Windows VM that `native-desktop` already builds it on, and drives the installed WebView2 window. It runs after the install, repair and uninstall maintenance case and independently of the other native steps (`.github/actions/windows-installed-gui`). It never runs on a developer machine: it refuses any job that is not an owned GitHub-hosted Windows runner, and the portable helper cases run everywhere.
