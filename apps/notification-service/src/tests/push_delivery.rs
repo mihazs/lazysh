@@ -30,7 +30,9 @@ impl Fixture {
                             let ttl = headers["TTL"].to_str().unwrap().parse::<u32>().unwrap();
                             match format {
                                 push::EventFormat::Legacy => assert_eq!(ttl, 300),
-                                push::EventFormat::BoundV2 => assert!((1..=300).contains(&ttl)),
+                                push::EventFormat::BoundV2 | push::EventFormat::BoundV3 => {
+                                    assert!((1..=300).contains(&ttl))
+                                }
                             }
                             assert!(headers["Authorization"]
                                 .to_str()

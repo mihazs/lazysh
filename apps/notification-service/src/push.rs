@@ -20,6 +20,7 @@ pub enum EventFormat {
     #[default]
     Legacy,
     BoundV2,
+    BoundV3,
 }
 impl EventFormat {
     fn legacy(&self) -> bool {
@@ -165,6 +166,7 @@ impl PushConfig {
         let format = match self.event_format() {
             EventFormat::Legacy => "webpush-v1",
             EventFormat::BoundV2 => "webpush-bound-v2",
+            EventFormat::BoundV3 => "webpush-bound-v3",
         };
         crate::digest(&format!(
             "{format}\0{}\0{}\0{}\0{:?}",
@@ -524,7 +526,7 @@ mod tests {
             may_have_reached_destination: true,
         };
         let snapshot = serde_json::to_string(&subscription).unwrap();
-        let wire = crate::push_event::encrypted(&config, &snapshot, &receipt, 1000)
+        let wire = crate::push_event::encrypted(&config, &snapshot, &receipt, 1000, None)
             .unwrap()
             .unwrap();
         assert_eq!(wire.ttl, 300);

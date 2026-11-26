@@ -19,6 +19,24 @@ async fn claim(fixture: &Fixture) -> store::Job {
         .await
         .unwrap()
 }
+async fn claim_reopened(service: &Service) -> store::Job {
+    service
+        .db(|store| {
+            store.connection.execute("UPDATE events SET next=0", [])?;
+            Ok(store.claim()?.unwrap())
+        })
+        .await
+        .unwrap()
+}
+fn decrypt_saved(bytes: Vec<u8>) -> serde_json::Value {
+    let clear = web_push_native::decrypt(
+        bytes,
+        &web_push_native::p256::SecretKey::from_slice(&[7; 32]).unwrap(),
+        &web_push_native::Auth::from([9; 16]),
+    )
+    .unwrap();
+    serde_json::from_slice(&clear).unwrap()
+}
 async fn admitted() -> (Fixture, serde_json::Value, store::Job) {
     let (fixture, bootstrap) = ready().await;
     enqueue(&fixture.service, SOURCE, &event()).await;
@@ -98,31 +116,129 @@ async fn bound_requests_decrypt_to_exact_original_device_and_fixed_expiry_across
     let service =
         Service::open(Config::web_push(directory.path().join("state"), ADMIN, config).unwrap())
             .unwrap();
-    let third = service
-        .db(|store| {
-            store.connection.execute("UPDATE events SET next=0", [])?;
-            Ok(store.claim()?.unwrap())
-        })
-        .await
-        .unwrap();
+    let third = claim_reopened(&service).await;
     assert_eq!(third.attempts, 3);
     let wire = third.push.as_ref().unwrap();
     assert_eq!(wire.endpoint, original_endpoint);
-    let clear = web_push_native::decrypt(
-        wire.body.clone(),
-        &web_push_native::p256::SecretKey::from_slice(&[7; 32]).unwrap(),
-        &web_push_native::Auth::from([9; 16]),
-    )
-    .unwrap();
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&clear).unwrap(),
-        body
-    );
+    assert_eq!(decrypt_saved(wire.body.clone()), body);
     service
         .db(move |store| store.finish(&third, false))
         .await
         .unwrap();
     assert!(service.db(|store| store.claim()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn v3_encrypts_the_transactional_source_binding_and_retries_the_same_payload() {
+    let mut fixture = Fixture::with_format(EventFormat::BoundV3).await;
+    let bootstrap = fixture.activate().await;
+    let source_id = source(&fixture.service, SOURCE, "owned public alias").await;
+    let account_id = fixture
+        .service
+        .db(|store| store.status())
+        .await
+        .unwrap()
+        .account_id;
+    let event = event();
+    enqueue(&fixture.service, SOURCE, &event).await;
+    let first = claim(&fixture).await;
+    let encrypted = first.push.as_ref().unwrap();
+    for secret in [
+        account_id.as_str(),
+        &source_id.to_string(),
+        &event.event_id.to_string(),
+    ] {
+        assert!(!encrypted
+            .body
+            .windows(secret.len())
+            .any(|window| window == secret.as_bytes()));
+        assert!(!encrypted.endpoint.contains(secret));
+        assert!(!encrypted.authorization.contains(secret));
+    }
+    let body = post_job(&mut fixture, &first).await;
+    assert_eq!(body["schemaVersion"], 3);
+    assert_eq!(body["accountId"], account_id);
+    assert_eq!(body["sourceId"], source_id.to_string());
+    assert_eq!(body["eventId"], event.event_id.to_string());
+    assert_eq!(body["deviceId"], bootstrap["deviceId"]);
+    fixture
+        .service
+        .db(move |store| store.finish(&first, false))
+        .await
+        .unwrap();
+    let retry = claim(&fixture).await;
+    assert_eq!(post_job(&mut fixture, &retry).await, body);
+    assert_eq!(retry.attempts, 2);
+    fixture
+        .service
+        .db(move |store| store.finish(&retry, false))
+        .await
+        .unwrap();
+    let directory = std::mem::replace(&mut fixture._directory, tempfile::tempdir().unwrap());
+    let path = directory.path().join("bound-v3.json");
+    fixture
+        .service
+        .0
+        .config
+        .push()
+        .unwrap()
+        .write(&path)
+        .unwrap();
+    drop(fixture);
+    let config = Config::web_push(
+        directory.path().join("state"),
+        ADMIN,
+        PushConfig::read(&path).unwrap(),
+    )
+    .unwrap();
+    let reopened = Service::open(config).unwrap();
+    let third = claim_reopened(&reopened).await;
+    assert_eq!(third.attempts, 3);
+    assert_eq!(decrypt_saved(third.push.unwrap().body), body);
+}
+
+#[tokio::test]
+async fn v3_rejects_a_snapshot_whose_binding_does_not_match_its_source() {
+    let mut fixture = Fixture::with_format(EventFormat::BoundV3).await;
+    fixture.activate().await;
+    source(&fixture.service, SOURCE, "public alias").await;
+    enqueue(&fixture.service, SOURCE, &event()).await;
+    let first = claim(&fixture).await;
+    let receipt = first.receipt.receipt_id.clone();
+    fixture
+        .service
+        .db(move |store| store.finish(&first, false))
+        .await
+        .unwrap();
+    fixture
+        .service
+        .db(move |store| {
+            let saved: String = store.connection.query_row(
+                "SELECT subscription FROM event_push WHERE receipt=?1",
+                [&receipt],
+                |row| row.get(0),
+            )?;
+            store.connection.execute("UPDATE events SET next=0", [])?;
+            for key in ["accountId", "sourceId"] {
+                for replacement in [
+                    serde_json::json!(Uuid::new_v4()),
+                    serde_json::Value::Null,
+                    serde_json::json!(Uuid::nil()),
+                ] {
+                    let mut snapshot: serde_json::Value = serde_json::from_str(&saved).unwrap();
+                    snapshot[key] = replacement;
+                    store.connection.execute(
+                        "UPDATE event_push SET subscription=?1 WHERE receipt=?2",
+                        params![serde_json::to_string(&snapshot).unwrap(), receipt],
+                    )?;
+                    assert!(store.claim().is_err());
+                    assert_eq!(receipt_state(store, &receipt)?, ("queued".into(), 1));
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -194,13 +310,14 @@ async fn bound_snapshot_is_closed_and_ttl_is_only_the_original_remaining_window(
         bootstrap["generation"].as_i64().unwrap(),
         1000,
         1020,
+        None,
     )
     .unwrap();
-    let capped = crate::push_event::encrypted(&config, &captured, &job.receipt, 1005)
+    let capped = crate::push_event::encrypted(&config, &captured, &job.receipt, 1005, None)
         .unwrap()
         .unwrap();
     assert_eq!(capped.ttl, 15);
-    let wire = crate::push_event::encrypted(&config, &saved, &job.receipt, 1005)
+    let wire = crate::push_event::encrypted(&config, &saved, &job.receipt, 1005, None)
         .unwrap()
         .unwrap();
     assert_eq!(wire.ttl, 25);
@@ -209,7 +326,7 @@ async fn bound_snapshot_is_closed_and_ttl_is_only_the_original_remaining_window(
     assert_eq!(clear["issuedAt"], 1000);
     assert_eq!(clear["expiresAt"], 1030);
     assert!(
-        crate::push_event::encrypted(&config, &saved, &job.receipt, 1030)
+        crate::push_event::encrypted(&config, &saved, &job.receipt, 1030, None)
             .unwrap()
             .is_none()
     );
@@ -219,6 +336,7 @@ async fn bound_snapshot_is_closed_and_ttl_is_only_the_original_remaining_window(
         ("generation", serde_json::json!(-1)),
         ("issuedAt", serde_json::json!(-1)),
         ("expiresAt", serde_json::json!(1301)),
+        ("accountId", serde_json::Value::Null),
         ("unknown", serde_json::json!(true)),
     ] {
         let mut bad = value.clone();
@@ -227,7 +345,8 @@ async fn bound_snapshot_is_closed_and_ttl_is_only_the_original_remaining_window(
             &config,
             &serde_json::to_string(&bad).unwrap(),
             &job.receipt,
-            1005
+            1005,
+            None,
         )
         .is_err());
     }
