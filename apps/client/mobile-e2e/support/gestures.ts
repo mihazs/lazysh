@@ -32,3 +32,5 @@ export async function screenBox(element: () => ChainablePromiseElement) {
 
 /** One real touch at a screen point in device pixels, as a finger tap: it focuses the element under it and raises the soft keyboard. */
 export const tapAt = ({x, y}: ScreenPoint) => inNative(() => browser.execute('mobile: clickGesture', {x, y}));
+/** Holds a finger down at a point for `ms`, then lifts it. */
+export const holdAt = ({x, y}: ScreenPoint, ms: number) => inNative(() => browser.execute('mobile: longClickGesture', {x, y, duration: ms}));
