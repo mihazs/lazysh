@@ -148,12 +148,23 @@ jobs:
         id: playwright-chromium
         run: bunx playwright install --with-deps chromium
         working-directory: apps/client
+      # e2e/host-browser-viewer.spec.ts drives the real relay (`lazysh-agent host-browser serve`) with the Chromium above;
+      # with CI set it fails instead of skipping when the companion binary is missing.
+      - if: steps.e2e.outputs.client == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.e2e.outputs.client == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - if: steps.e2e.outputs.client == 'true'
+        run: cargo build --locked -p lazysh-agent --bin lazysh-agent
       # The xterm arm of the terminal backend matrix (apps/client/e2e/fixtures/terminalBackend.ts): the six legacy specs
       # and the synthetic browser spec ask for xterm.js, and a terminal of another backend fails them.
       - if: steps.e2e.outputs.client == 'true'
         run: bunx moon run client:test-e2e
         env:
           LAZYSH_E2E_TERMINAL_BACKEND: xterm
+          LAZYSH_TEST_AGENT_BIN: ${{ github.workspace }}/target/debug/lazysh-agent
       # The native arm checks Herdr taps, selection, App Mosh, DOM IME and SwiftKey-shaped input through the browser registry.
       # The clipboard spec uses the real core in herdr-native. Backend-specific cases retain their own oracles (#2123).
       - if: steps.e2e.outputs.client == 'true'
