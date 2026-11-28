@@ -18,6 +18,8 @@ export interface Baseline {
   density: number | null;
   navigation: string | null;
   ime: string;
+  /** `show_ime_with_hard_keyboard`: 'null' when the setting is not set. */
+  imeWithHardKeyboard: string;
   animations: Record<(typeof ANIMATIONS)[number], string>;
   rotation: {user: string; auto: string};
   permissions: Record<string, boolean>;
@@ -37,8 +39,12 @@ export const setWindowSize = (adb: Adb, size: string | null) => shell(adb, 'wm',
 export const setDensity = (adb: Adb, density: number | null) => shell(adb, 'wm', 'density', density === null ? 'reset' : String(density));
 export const setNavigation = (adb: Adb, overlay: string) => shell(adb, 'cmd', 'overlay', 'enable-exclusive', '--category', overlay);
 export const setIme = (adb: Adb, ime: string) => shell(adb, 'ime', 'set', ime);
+const IME_WITH_HARD_KEYBOARD = 'show_ime_with_hard_keyboard';
 const putSetting = (adb: Adb, namespace: string, key: string, value: string) =>
   value === 'null' ? shell(adb, 'settings', 'delete', namespace, key) : shell(adb, 'settings', 'put', namespace, key, value);
+/** 'null' removes the setting. An emulator reports a hardware keyboard, and the keyboard window is not drawn while it does unless this is '1'. */
+export const setImeWithHardKeyboard = (adb: Adb, value: string) => putSetting(adb, 'secure', IME_WITH_HARD_KEYBOARD, value);
+export const imeWithHardKeyboard = (adb: Adb) => read(adb, 'settings', 'get', 'secure', IME_WITH_HARD_KEYBOARD);
 export const setRotation = (adb: Adb, user: string, auto: string) =>
   Promise.all([putSetting(adb, 'system', 'user_rotation', user), putSetting(adb, 'system', 'accelerometer_rotation', auto)]);
 export const setPermission = (adb: Adb, permission: string, granted: boolean) =>
@@ -83,9 +89,9 @@ async function runtimePermissions(adb: Adb) {
 }
 
 export async function captureBaseline(adb: Adb): Promise<Baseline> {
-  const [size, density, overlays, ime, user, auto, permissions, ...scales] = await Promise.all([
+  const [size, density, overlays, ime, hardKeyboardIme, user, auto, permissions, ...scales] = await Promise.all([
     shell(adb, 'wm', 'size'), shell(adb, 'wm', 'density'), shell(adb, 'cmd', 'overlay', 'list', '--user', '0'),
-    read(adb, 'settings', 'get', 'secure', 'default_input_method'),
+    read(adb, 'settings', 'get', 'secure', 'default_input_method'), imeWithHardKeyboard(adb),
     read(adb, 'settings', 'get', 'system', 'user_rotation'), read(adb, 'settings', 'get', 'system', 'accelerometer_rotation'),
     runtimePermissions(adb), ...ANIMATIONS.map(key => read(adb, 'settings', 'get', 'global', key)),
   ]);
@@ -93,7 +99,7 @@ export async function captureBaseline(adb: Adb): Promise<Baseline> {
   return {
     size: override(size, 'size'), density: density_ === null ? null : Number(density_),
     navigation: /^\[x\] (com\.android\.internal\.systemui\.navbar\.\S+)/m.exec(overlays)?.[1] ?? null,
-    ime, animations: Object.fromEntries(ANIMATIONS.map((key, index) => [key, scales[index]])) as Baseline['animations'],
+    ime, imeWithHardKeyboard: hardKeyboardIme, animations: Object.fromEntries(ANIMATIONS.map((key, index) => [key, scales[index]])) as Baseline['animations'],
     rotation: {user, auto}, permissions,
   };
 }
@@ -106,6 +112,8 @@ export async function restoreBaseline(adb: Adb, baseline: Baseline) {
   if (differs('size')) steps.push(['window size', () => setWindowSize(adb, baseline.size)]);
   if (differs('density')) steps.push(['density', () => setDensity(adb, baseline.density)]);
   if (differs('ime')) steps.push(['IME', () => setIme(adb, baseline.ime)]);
+  // A journal written before this setting was recorded has no value to put back.
+  if (differs('imeWithHardKeyboard') && baseline.imeWithHardKeyboard) steps.push(['IME with a hardware keyboard', () => setImeWithHardKeyboard(adb, baseline.imeWithHardKeyboard)]);
   if (differs('rotation')) steps.push(['rotation', () => setRotation(adb, baseline.rotation.user, baseline.rotation.auto)]);
   if (differs('navigation') && baseline.navigation) steps.push(['navigation mode', () => setNavigation(adb, baseline.navigation!)]);
   for (const key of ANIMATIONS.filter(name => now.animations[name] !== baseline.animations[name])) {

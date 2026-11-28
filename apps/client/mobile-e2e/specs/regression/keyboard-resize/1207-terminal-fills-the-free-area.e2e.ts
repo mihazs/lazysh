@@ -10,7 +10,7 @@ import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
 import Terminal from '../../../pageobjects/terminal.page';
 import Toolbar from '../../../pageobjects/components/toolbar.component';
 import {resetApp} from '../../../support/app';
-import {keyboardShown} from '../../../support/softKeyboard';
+import {keyboardShown, withKeyboardWindow} from '../../../support/softKeyboard';
 
 /** The terminal's grid against the free area it may use (the screen down to the toolbar), and the PTY the host reports. */
 async function measure(name: string) {
@@ -31,6 +31,7 @@ async function settled(name: string, open: boolean) {
 
 describe('#1207 the terminal fills the free area', () => {
   let name: string;
+  withKeyboardWindow();
   before(async () => { name = await connectOwnedHost(); });
   after(resetApp);
 

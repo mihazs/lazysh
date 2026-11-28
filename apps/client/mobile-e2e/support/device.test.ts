@@ -3,7 +3,7 @@ import {access, mkdtemp, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, journalPath, restoreFromJournal, setDensity, setIme, setNavigation, setPermission, setWindowSize} from './device';
+import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, journalPath, restoreFromJournal, setDensity, setIme, setImeWithHardKeyboard, setNavigation, setPermission, setWindowSize} from './device';
 import {createFakeAdb, type FakeDevice} from './fakeAdb';
 
 const SERIAL = 'fake:5555';
@@ -12,7 +12,7 @@ const exists = (path: string) => access(path).then(() => true, () => false);
 const options = () => ({stateDir, adb: adbFor(SERIAL, fake.binary), log: () => {}, lockTimeoutMs: 400, pollMs: 20});
 const changed = async (adb = adbFor(SERIAL, fake.binary)) => {
   await setWindowSize(adb, '1080x2000'); await setDensity(adb, 300); await setNavigation(adb, 'com.android.internal.systemui.navbar.gestural');
-  await setIme(adb, 'org.example/.OtherIme'); await setPermission(adb, 'android.permission.POST_NOTIFICATIONS', true);
+  await setIme(adb, 'org.example/.OtherIme'); await setImeWithHardKeyboard(adb, '1'); await setPermission(adb, 'android.permission.POST_NOTIFICATIONS', true);
 };
 const baselineOf = (state: FakeDevice) => JSON.stringify({...state, calls: [], failOn: []});
 
@@ -32,7 +32,7 @@ test('the baseline of every managed setting is restored, and the lock and journa
   const before = baselineOf(await fake.read());
   const session = await acquireDevice(SERIAL, options());
   expect(session.baseline).toMatchObject({size: null, density: null, navigation: 'com.android.internal.systemui.navbar.threebutton',
-    ime: 'com.android.inputmethod.latin/.LatinIME', permissions: {'android.permission.POST_NOTIFICATIONS': false}});
+    ime: 'com.android.inputmethod.latin/.LatinIME', imeWithHardKeyboard: 'null', permissions: {'android.permission.POST_NOTIFICATIONS': false}});
   expect((await stat(session.journal)).mode & 0o777).toBe(0o600);
   await changed(session.adb);
   expect(baselineOf(await fake.read())).not.toBe(before);

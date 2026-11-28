@@ -61,9 +61,6 @@ class TerminalPage extends Page {
       .catch(() => { throw new Error(`The host received ${JSON.stringify(last)} instead of ${JSON.stringify(expected)}`); });
   }
 
-  /** Taps the terminal with a real touch, as a finger does: it takes the focus and raises the soft keyboard. */
-  async tapScreen(hostName: string) { await this.tap(() => this.screen(hostName)); }
-
   /** The text grid and its rows in CSS pixels, unrounded, with the viewport they lie in. These are xterm.js's own elements. */
   grid() {
     return this.in(() => browser.execute(() => {

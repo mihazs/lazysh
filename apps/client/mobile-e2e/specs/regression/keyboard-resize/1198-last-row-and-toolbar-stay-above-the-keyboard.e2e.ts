@@ -14,7 +14,7 @@ import Terminal from '../../../pageobjects/terminal.page';
 import Toolbar from '../../../pageobjects/components/toolbar.component';
 import {resetApp} from '../../../support/app';
 import {screenBox} from '../../../support/gestures';
-import {keyboardShown, keyboardTop} from '../../../support/softKeyboard';
+import {keyboardShown, keyboardTop, withKeyboardWindow} from '../../../support/softKeyboard';
 
 /** Device pixels. The WebView's native bounds are whole pixels and reach up to two pixels under the keyboard window's top edge. */
 const EDGE = 3;
@@ -22,6 +22,7 @@ const bottomOf = ({y, height}: {y: number; height: number}) => y + height;
 
 describe('#1198 the soft keyboard and the terminal', () => {
   let name: string;
+  withKeyboardWindow();
   before(async () => { name = await connectOwnedHost(); });
   after(resetApp);
 
