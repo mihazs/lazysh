@@ -172,4 +172,7 @@ jobs:
         run: bun .changeset/release-publish.ts "$RUNNER_TEMP/verified-release"
       # Public bytes, not this run's files: the release, its tag and release.json must agree with what GitHub now serves.
       - name: Verify the published managed Herdr assets against the tag
+        env:
+          # Read-only API requests (the check sends it to api.github.com only): anonymous, a shared runner address hits the API rate limit and answers 403.
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun .changeset/release-herdr.ts verify-published "v$(bun -p "require('./package.json').version")" "$GITHUB_SHA"
