@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.111.1
+
+### Patch Changes
+
+- fix(release): authenticate the post-publication Herdr check so a correct release no longer ends red ([#3019](https://github.com/mihazs/lazysh/pull/3019))
+
+  <details><summary>Details</summary>
+
+  The check that downloads the published Herdr assets ran anonymously and hit the GitHub API rate limit, which outlasted its retries. It now receives the workflow token, which it sends to api.github.com only.
+
+  </details>
+
 ## 1.111.0
 
 ### Minor Changes

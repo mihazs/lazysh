@@ -1,0 +1,2 @@
+- authenticate the post-publication Herdr check so a correct release no longer ends red
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.111.1
