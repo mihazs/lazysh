@@ -10,6 +10,14 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.111.2] - 2026-11-28
+
+### Under the hood
+
+- **e2e:** add Appium specs for the soft keyboard against the terminal rows, toolbar and PTY size ([#2852](https://github.com/mihazs/lazysh/pull/2852))
+- **agents:** press the real Android Back button from the phone report detail ([#2877](https://github.com/mihazs/lazysh/pull/2877))
+- **android:** follow a reporting agent pane through the Agent view on the emulator ([#2889](https://github.com/mihazs/lazysh/pull/2889))
+
 ## [1.111.1] - 2026-11-28
 
 ### Fixed
