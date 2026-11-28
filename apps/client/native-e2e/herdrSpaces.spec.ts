@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
 import {NativeGui} from './fixture';
-import {finishOwnedHerdr,openOwnedSsh,ownedSshGui} from './sshUi';
+import {finishOwnedHerdr,openOwnedSsh,ownedSshGui,waitForHerdrFocus} from './sshUi';
 
 const fixture=ownedSshGui();
 const storageKey='lazysh.multiplexer.layout';
@@ -36,12 +36,15 @@ it('chooses each Herdr Spaces layout against the real server, keeps it after the
     const now=await shown();
     return now.selected===layout && now.stored===layout && !!now.tree?.split(' ').includes(`herdr-layout-${layout}`) && now.open.length===2 && now.open.filter(Boolean).length===open;
   },{timeout:20_000,timeoutMsg:`Herdr Spaces did not show the ${layout} layout with ${open} open space(s)`});
-  const focused=(pane:string,tab:string)=>browser.waitUntil(async()=>{const now=await snapshot();return now.focused_pane_id===pane && now.focused_tab_id===tab;},
-    {timeout:30_000,timeoutMsg:'The real Herdr server did not focus the pane chosen in the GUI'});
-  // A row's navigation ends by closing the sidebar; waiting for the terminal keeps the next press off a row that is still busy.
-  const choose=async(strong:string)=>{
-    await (await (await open('workspaces')).$(`.//button[contains(@class,"herdr-navigation-row")][.//strong[normalize-space(.)=${JSON.stringify(strong)}]]`)).click();
-    await terminal.waitForDisplayed();
+  const focused=(pane:string,tab:string)=>waitForHerdrFocus(browser,snapshot,pane,tab);
+  const rowOf=async(strong:string)=>(await open('workspaces')).$(`.//button[contains(@class,"herdr-navigation-row")][.//strong[normalize-space(.)=${JSON.stringify(strong)}]]`);
+  // The sidebar is docked in this window, so the server moving focus does not end a press: the GUI then reads the new focus, marks the row current and only
+  // afterwards enables its rows again. A press before that lands on a disabled row and is lost, so each one waits for that end.
+  const choose=async(strong:string,target:{paneId:string;tabId:string})=>{
+    await (await rowOf(strong)).click();
+    await focused(target.paneId,target.tabId);
+    await browser.waitUntil(async()=>{const row=await rowOf(strong);return await row.getAttribute('data-current')==='true' && await row.isEnabled();},
+      {timeout:20_000,timeoutMsg:`Herdr Spaces did not finish choosing ${strong}`});
   };
 
   gui.stage='owned Herdr Spaces layouts';
@@ -55,12 +58,10 @@ it('chooses each Herdr Spaces layout against the real server, keeps it after the
     await closeSidebar();
     await open('workspaces');
     await showing(layout,spaces);
-    await choose(history.paneId);
-    await focused(history.paneId,history.tabId);
+    await choose(history.paneId,history);
     await open('workspaces');
     await showing(layout,spaces);
-    await choose('codex');
-    await focused(agent.paneId,agent.tabId);
+    await choose('codex',agent);
   }
 
   gui.stage='owned Herdr Agents row to the exact pane';
