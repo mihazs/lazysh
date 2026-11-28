@@ -1,7 +1,6 @@
 import {afterEach,expect,it} from 'vitest';
-import {existsSync} from 'node:fs';
 import {mkdir,readFile} from 'node:fs/promises';
-import {dirname,join} from 'node:path';
+import {join} from 'node:path';
 import {NativeGui} from './fixture';
 
 let fixture:NativeGui|undefined;
@@ -34,11 +33,10 @@ it('shows a hook event of a local agent on the Agents board under This device an
 
   gui.stage='local companion source';
   await (await panel.$('button.agent-tool[title="Setup"]')).click();
-  // The companion beside the application wins over the managed copy the fixture placed.
-  const bundled=existsSync(join(dirname(gui.binary),'lazysh-agent'));
+  // The namespace binds only the application executable, so no companion sits beside it and the managed copy the fixture placed resolves.
   const line=await panel.$('p[data-companion-source]');await line.waitForDisplayed({timeout:20_000});
-  expect(await line.getAttribute('data-companion-source')).toBe(bundled?'bundled':'managed');
-  expect(await line.getText()).toContain(bundled?'Source: Bundled.':'Source: Managed copy.');
+  expect(await line.getAttribute('data-companion-source')).toBe('managed');
+  expect(await line.getText()).toContain('Source: Managed copy.');
   await (await panel.$('button.agent-tool[title="Setup"]')).click();
 
   gui.stage='local lifecycle report on the Agents board';
