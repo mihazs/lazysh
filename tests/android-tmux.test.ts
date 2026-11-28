@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {stat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {TmuxFixture,muxVariable,tmuxAttachHistoryVerified,tmuxChatDeliveredOnce,tmuxClientCount,tmuxCopyModeVerified,tmuxCommandFailure,tmuxDefaultAttachVerified,tmuxDefaultDirectory,tmuxDefaultName,tmuxDefaultSession,tmuxDisplayClients,tmuxGesturesVerified,tmuxPaneRows,tmuxPanelName,tmuxPanelSession,tmuxPassthroughSupported,tmuxServerStatus,tmuxSessionRows,tmuxSplitRows,tmuxTeardownObservation,tmuxViewHistory,tmuxWindowLifecycle,tmuxWindowRows,type TmuxView} from './support/androidTmux';
+import {TmuxFixture,muxVariable,tmuxAttachHistoryVerified,tmuxChatDeliveredOnce,tmuxClientCount,tmuxCopyModeVerified,tmuxCommandFailure,tmuxDefaultAttachVerified,tmuxDefaultDirectory,tmuxDefaultName,tmuxDefaultSession,tmuxDisplayClients,tmuxGesturesVerified,tmuxPaneRows,tmuxPanelName,tmuxPanelSession,tmuxPassthroughSupported,tmuxServerStatus,tmuxSessionRows,tmuxSplitPane,tmuxSplitRows,tmuxTeardownObservation,tmuxViewHistory,tmuxWindowLifecycle,tmuxWindowRows,type TmuxView} from './support/androidTmux';
 import {listening,OwnedProcess,SshFixture} from './support/androidSsh';
 import {androidLostConnectionAcceptance,lostConnectionCase,lostConnectionControl,validateLostConnectionReport} from './support/androidLostConnection';
 import {OwnedSshRelay} from '../apps/client/native-e2e/sshRelay';
@@ -147,6 +147,24 @@ test('tmux session readback follows the panel session from its creation to its c
   // The default session fold leaves the panel session alone, and still refuses any other extra session.
   expect(tmuxDefaultSession(tmuxSessionRows(made),original)).toBeUndefined();
   expect(()=>tmuxDefaultSession(tmuxSessionRows(`${made}\n$2|other|1`),original)).toThrow('Owned tmux default session topology changed');
+});
+
+test('tmux split readback follows the added pane from its start to its close and refuses a changed original, a second pane or a returning one',()=>{
+  const row=(pane:number,pid:number,zoomed=0,path='/owned')=>`%${pane}|${pid}|${zoomed}|${path}`;
+  const original={paneId:'%1',pid:101},alone=row(1,101),both=`${alone}\n${row(2,202)}`,starting=`${alone}\n${row(2,202,0,'')}`;
+  const fold=(text:string,seen?:Parameters<typeof tmuxSplitPane>[2])=>tmuxSplitPane(text,original,seen);
+  expect(fold(alone)).toBeUndefined();
+  // An added pane that has no directory yet is not a topology; the sample is skipped.
+  expect(fold(starting)).toBeUndefined();
+  const seen=fold(both);
+  expect(seen).toEqual({paneId:'%2',pid:202,path:'/owned',zoomed:false,closed:false});
+  expect(fold(starting,seen)).toEqual(seen);
+  expect(fold(`${row(1,101,1)}\n${row(2,202,1)}`,seen)).toEqual({...seen!,zoomed:true});
+  const closed=fold(alone,seen);
+  expect(closed).toEqual({...seen!,closed:true});
+  expect(fold(alone,closed)).toEqual(closed);
+  for(const [text,before] of [[both,closed],[`${alone}\n${row(3,303)}`,seen],[`${both}\n${row(3,303)}`,undefined],[row(1,999),undefined],[row(2,202),undefined],[`${row(1,999)}\n${row(2,202)}`,undefined]] as const)
+    expect(()=>fold(text,before)).toThrow('Owned tmux split topology changed');
 });
 
 test('tmux teardown evidence keeps only fixed fixture messages, counts and supervisor status',()=>{
@@ -403,6 +421,8 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     const added=(await tmux(`list-panes -t '${beta.paneId}' -F '#{pane_id}'`)).split('\n').find(id=>id && id!==beta.paneId)!;
     await tmux(`kill-pane -t '${added}'`);
     await owned.verifyPaneAndSessionClose();
+    // The host saw the split pane while it was open, so its evidence outlives the app's close.
+    await owned.verifySplitAndZoom();
   } finally {
     await owned.stop();
   }

@@ -68,15 +68,30 @@ export function tmuxGesturesVerified(history:readonly TmuxView[]) {
 /** The names the app gives the window it creates and renames, and the host expects in that order. */
 export const tmuxLifecycleNames=['scratch','renamed'] as const;
 const splitRow=/^(%[0-9]{1,9})\|([1-9][0-9]{0,9})\|([01])\|(\/[^|\n]{0,1023})$/;
-/** Parses the bounded `list-panes` readback of the split window: pane, process, window zoom flag and directory. */
-export function tmuxSplitRows(text:string) {
+/** Parses the bounded `list-panes` readback of the split window: pane, process, window zoom flag and directory. `count` is how many panes it must list. */
+export function tmuxSplitRows(text:string,count=2) {
   const lines=text.trim().split('\n');
-  if(text.length>2048 || lines.length!==2)throw new Error('Owned tmux split topology changed');
+  if(text.length>2048 || lines.length!==count)throw new Error('Owned tmux split topology changed');
   return lines.map(line=>{
     const row=splitRow.exec(line);
     if(!row)throw new Error('Owned tmux split topology changed');
     return {paneId:row[1],pid:Number(row[2]),zoomed:row[3]==='1',path:row[4]};
   });
+}
+/** What the host last sampled of the one pane the app adds to beta by a split, and whether the app closed it again. */
+export type TmuxSplitPane={paneId:string;pid:number;path:string;zoomed:boolean;closed:boolean};
+/**
+ * Folds one `list-panes` sample of beta's window: the original pane alone (before the split, or after the app closed the added pane) or beside the one added pane.
+ * A changed original, a second added pane or one that returns after its close is a changed topology; a sample whose added pane has no directory yet is skipped.
+ */
+export function tmuxSplitPane(text:string,original:{paneId:string;pid:number},seen?:TmuxSplitPane):TmuxSplitPane|undefined {
+  const lines=text.trim().split('\n');
+  if(lines.length===2 && lines.some(line=>line.endsWith('|')))return seen;
+  const rows=tmuxSplitRows(text,lines.length===1?1:2);
+  const added=rows.find(row=>row.paneId!==original.paneId);
+  if(rows.find(row=>row.paneId===original.paneId)?.pid!==original.pid || (added && seen && (seen.paneId!==added.paneId || seen.closed)))throw new Error('Owned tmux split topology changed');
+  if(!added)return seen && {...seen,closed:true};
+  return {paneId:added.paneId,pid:added.pid,path:added.path,zoomed:added.zoomed,closed:false};
 }
 /** Display clients exclude tmux control-mode clients such as the app's Jump binding. */
 export function tmuxDisplayClients(text:string) {
@@ -238,6 +253,7 @@ export class TmuxFixture {
   private defaultSession:TmuxDefaultSession|undefined;
   private defaultHistory:number[]=[];
   private panelSession:TmuxPanelSession|undefined;
+  private split:TmuxSplitPane|undefined;
   private modes:number[]=[];
   private agent:OwnedAgent|undefined;
   private constructor(readonly ssh:SshFixture,readonly binary:MuxBinary) {this.name=flavours[binary].session;}
@@ -344,6 +360,9 @@ export class TmuxFixture {
     const windows=tmuxWindowRows(await this.run(['list-windows','-t',`=${this.name}`,'-F','#{window_id}|#{window_name}|#{window_active}|#{window_zoomed_flag}']));
     this.lifecycle=tmuxWindowLifecycle(windows,this.windows,this.lifecycle);
     this.views=[...tmuxViewHistory(windows,this.windows,this.views)];
+    // The app's split case only runs on tmux, and the app closes the split pane before the host's final readback, so the pane is read while it is open.
+    const beta=this.windows.find(window=>window.name==='beta');
+    if(beta && this.binary==='tmux')this.split=tmuxSplitPane(await this.run(['list-panes','-t',beta.windowId,'-F','#{pane_id}|#{pane_pid}|#{window_zoomed_flag}|#{pane_current_path}']),{paneId:beta.paneId,pid:beta.pane.pid},this.split);
     const count=tmuxDisplayClients(await this.run(['list-clients','-t',`=${this.name}`,'-F','#{client_control_mode}']));
     if(this.history.at(-1)!==count) {
       if(this.history.length>=8)throw new Error('Owned tmux attach history exceeded');
@@ -412,17 +431,19 @@ export class TmuxFixture {
     this.extraPanes=0;
   }
   /**
-   * The app split beta's original pane top/bottom and zoomed the new pane twice, so the window ends
-   * unzoomed with the original pane untouched and a second pane started in its directory.
+   * The app split beta's original pane top/bottom and zoomed the new pane twice, so the window ended
+   * unzoomed with the original pane untouched and a second pane started in its directory. The host
+   * saw that pane while it was open: the app may have closed it again by the time this runs.
    */
   async verifySplitAndZoom() {
     const beta=this.windows.find(window=>window.name==='beta');
     if(!beta)throw new Error('Owned tmux topology required');
-    const rows=tmuxSplitRows(await this.run(['list-panes','-t',beta.windowId,'-F','#{pane_id}|#{pane_pid}|#{window_zoomed_flag}|#{pane_current_path}']));
-    const original=rows.find(row=>row.paneId===beta.paneId),added=rows.find(row=>row.paneId!==beta.paneId);
-    if(!original || !added || original.pid!==beta.pane.pid || added.pid===beta.pane.pid || rows.some(row=>row.zoomed))throw new Error('Owned tmux split and zoom were not observed');
+    await this.observe();
+    const added=this.split;
+    if(!added)throw new Error('Owned tmux split topology changed');
+    if(added.pid===beta.pane.pid || added.zoomed)throw new Error('Owned tmux split and zoom were not observed');
     if(await realpath(added.path)!==await realpath(this.ssh.directory))throw new Error('Owned tmux split directory differs');
-    this.extraPanes=1;
+    this.extraPanes=added.closed?0:1;
   }
   /** One synthetic Claude record the companion reads, and a draft that is distinct per run and echoed by the pane's tty. */
   private async prepareChat() {
