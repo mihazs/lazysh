@@ -1,5 +1,31 @@
 # @lazysh/client
 
+## 1.111.2
+
+### Patch Changes
+
+- test(e2e): add Appium specs for the soft keyboard against the terminal rows, toolbar and PTY size ([#2852](https://github.com/mihazs/lazysh/pull/2852))
+
+  <details><summary>Details</summary>
+
+  The last row, the grid and the toolbar stay above the real keyboard (#1198), and the grid fills the free area with the host told the same rows (#1207). Test infrastructure only; the Mosh newest-output and Herdr navigation checks are tracked in #1493.
+
+  </details>
+- test(agents): press the real Android Back button from the phone report detail ([#2877](https://github.com/mihazs/lazysh/pull/2877))
+
+  <details><summary>Details</summary>
+
+  In the companion board acceptance, a real `UiDevice.pressBack()` from the report detail of a filtered list must return to that list with its search value and the focused row, still on Agents, with `document.hasFocus()` true (#954). Test-only: no behavior change, and the case has not run on an emulator yet.
+
+  </details>
+- test(android): follow a reporting agent pane through the Agent view on the emulator ([#2889](https://github.com/mihazs/lazysh/pull/2889))
+
+  <details><summary>Details</summary>
+
+  `ownedTmuxAgentViewThroughRealUi` (`native-android-tmux`) runs the hook-reporting stand-in agent in a real tmux pane and drives only the packaged UI: a mid-turn Terminal, Agent, Terminal round trip, a prompt sent from the Agent view composer, a prompt typed through the Android terminal input and Android Back. A prompt submitted to the stand-in now also ends a held turn. Test and fixture only: the application is unchanged.
+
+  </details>
+
 ## 1.111.1
 
 ### Patch Changes

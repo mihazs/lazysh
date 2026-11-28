@@ -1,0 +1,2 @@
+Maintenance release.
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.111.2
