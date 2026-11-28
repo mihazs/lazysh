@@ -1562,15 +1562,20 @@ mod tests {
                 .status
                 .code()
         };
-        assert_eq!(status(), Some(1), "no rmux on the host");
-        // The stub admits the capability probe and finds the session only while `alive` exists beside it.
+        // `command -v` reports a missing tool as 1 in bash and 127 in dash: either one, never "session missing" or success.
+        let refused = |code: Option<i32>| matches!(code, Some(code) if code != 0 && code != SESSION_MISSING_STATUS as i32);
+        assert!(refused(status()), "no rmux on the host");
         let stub = tools.path().join("rmux");
-        std::fs::write(
-            &stub,
+        let install = |script: &str| {
+            std::fs::write(&stub, script).unwrap();
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        install("#!/bin/sh\nexit 70\n");
+        assert!(refused(status()), "an rmux that fails its capability probe");
+        // The stub admits the capability probe and finds the session only while `alive` exists beside it.
+        install(
             "#!/bin/sh\ncase \"$*\" in *capabilities*) exit 0;; *has-session*) test -e \"${0%/*}/alive\"; exit $?;; esac\nexit 9\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
         assert_eq!(status(), Some(SESSION_MISSING_STATUS as i32));
         std::fs::write(tools.path().join("alive"), "").unwrap();
         assert_eq!(status(), Some(0));
