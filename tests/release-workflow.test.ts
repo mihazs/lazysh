@@ -142,7 +142,8 @@ test('only the reservation and publication jobs can write, and only their ref an
   }
   for (const entry of release) for (const row of entry.rows) for (const { step } of await steps(entry, row)) {
     const token = Object.values(step.env ?? {}).some(value => String(value).includes('github.token'));
-    expect(token).toBe(['publish', 'reserve'].includes(entry.id) && /release-(tag\.ts (tag|reserve)|publish\.ts)/.test(step.run ?? ''));
+    // The post-publication Herdr check also takes it: its read-only API requests are rate limited when anonymous (#3018).
+    expect(token).toBe(['publish', 'reserve'].includes(entry.id) && /release-(tag\.ts (tag|reserve)|publish\.ts|herdr\.ts verify-published)/.test(step.run ?? ''));
   }
   const publish = (await steps(named('publish'), {})).map(({ step }) => step);
   const aggregate = publish.findIndex(step => step.run?.includes('release-artifacts.ts verify'));
