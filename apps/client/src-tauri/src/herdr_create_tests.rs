@@ -731,7 +731,7 @@ fn an_rmux_plan_names_rmux_and_escapes_only_what_rmux_expands() {
     // rmux stores the window name as typed and reads the start directory as a literal
     // format (`#{l:...}`); a trailing `;` is escaped for both.
     assert_eq!(
-        rmux[1],
+        rmux[2],
         (
             "window",
             args(&[
@@ -740,7 +740,6 @@ fn an_rmux_plan_names_rmux_and_escapes_only_what_rmux_expands() {
                 "-L",
                 "srv",
                 "new-window",
-                "-d",
                 "-P",
                 "-F",
                 "#{pane_id}",
@@ -761,7 +760,7 @@ fn an_rmux_plan_names_rmux_and_escapes_only_what_rmux_expands() {
         hostile_launch(),
     )
     .unwrap();
-    assert_eq!(default[1].1[..4], args(&["rmux", "-u", "-L", "default"]));
+    assert_eq!(default[2].1[..4], args(&["rmux", "-u", "-L", "default"]));
 }
 
 #[test]
@@ -1790,7 +1789,7 @@ fn tmux_family_agent_window(binary: Binary) {
             run_ok(
                 remote,
                 &[
-                    "tmux",
+                    program,
                     "-u",
                     "-L",
                     &label,
