@@ -1,5 +1,233 @@
 # @lazysh/client
 
+## 1.111.0
+
+### Minor Changes
+
+- feat(auth): ask before a host sign-in tunnels to this device, with a per-host Ask, Always or Never choice ([#2874](https://github.com/mihazs/lazysh/pull/2874))
+
+  <details><summary>Details</summary>
+
+  A banner above the terminal says "Sign-in on <host> needs localhost:PORT" when a login command on an SSH, Mosh or Eternal Terminal host (`aws sso login`, `codex login`, `gcloud auth login`) prints a redirect to the host's `localhost`, and offers Allow once, Always for this host and Deny. Allowing starts the tunnel; tapping the sign-in link in the terminal then opens it on this device (an in-app tab on a phone). Settings, General, Sign-in on hosts, chooses Ask (the default), Always or Never per host, and lists the last 50 sign-ins from memory only. Nothing is tunnelled until you answer or a host is set to Always, and a terminal link whose redirect is the host's `localhost` no longer opens until its tunnel runs.
+
+  </details>
+- feat(auth): close the iOS sign-in tab when the sign-in tunnel ends ([#2878](https://github.com/mihazs/lazysh/pull/2878))
+
+  <details><summary>Details</summary>
+
+  On iPhone, the sign-in page lazysh opens now closes by itself when the tunnel ends (callback delivered, timeout or cancel) instead of staying over the app until you tap Done.
+
+  </details>
+- feat(agents): read the Agent view history by scrolling, up and down, instead of Load earlier and Load later buttons ([#2837](https://github.com/mihazs/lazysh/pull/2837))
+
+  <details><summary>Details</summary>
+
+  Changed default: the next page is read when an end comes within about a screen and a half, one at a time, with a spinner at that end, Start of the session and End of the session so far markers and a Retry row for a failed page; the line being read stays put. Jump to start now sits next to Jump to latest. The two load buttons stay for screen readers, the keyboard and web views without IntersectionObserver.
+
+  </details>
+- feat(herdr): add the app-side bridge for pinned stock Herdr pane input ([#2834](https://github.com/mihazs/lazysh/pull/2834))
+
+  <details><summary>Details</summary>
+
+  Add the app side of explicit pane input to an unchanged stock Herdr: a `herdr_pane_input` command that keeps the companion's pinned `herdr-pane-input` actor on one retained SSH channel and takes prepare, confirm, input and release under the access lease, with monotonic operations that are never resent. No screen uses it yet, so behaviour is unchanged.
+
+  </details>
+- feat(navigation): rebind or turn off the Agents and Workspaces desktop chords ([#2894](https://github.com/mihazs/lazysh/pull/2894))
+
+  <details><summary>Details</summary>
+
+  In Preferences, each chord can use another letter or be turned off. Defaults stay Ctrl/Cmd+Shift+A and W; F, P and Y are refused, the command palette hints follow the saved key, and older clients that import the synced setting keep the defaults.
+
+  </details>
+- feat(browser): add a view-only Host browser tool that shows the host's Chrome beside Preview ([#2826](https://github.com/mihazs/lazysh/pull/2826))
+
+  <details><summary>Details</summary>
+
+  The tool is offered only for a host whose Host browser switch is on and that this device confirmed, and it is off until then. It draws the host's page on a canvas, shows the page's title and address as plain text, names whether it is starting, live, paused, closed or failed with the reason the host or the app gives (English, Portuguese and Spanish), and pauses within a second when the tool is not shown, the app is in the background or the screen is off. It opens a blank page and takes no input yet; the address bar and touch and keyboard control are separate slices.
+
+  </details>
+- feat(herdr): report a Herdr with a changed API schema as limited instead of fully supported ([#2896](https://github.com/mihazs/lazysh/pull/2896))
+
+  <details><summary>Details</summary>
+
+  Discovery reads `schema_version` from `herdr api schema` (print-only, never starts a server) next to the version. A host whose Herdr reports a schema other than 1 is limited to navigation, and the Sessions panel names the schema.
+
+  </details>
+- feat(notifications): receive remote needs-attention events from your own ntfy server on the desktop app ([#2895](https://github.com/mihazs/lazysh/pull/2895))
+
+  <details><summary>Details</summary>
+
+  Choose the server kind (Gotify or ntfy) in Preferences, then enter its address, the topic and an optional read-only access token. Off by default, with the same opt-in, 15 s polling and generic notification as the Gotify receiver. No default changes.
+
+  </details>
+- feat(agents): install and remove the Grok Build hooks from the Agents hook setup ([#2828](https://github.com/mihazs/lazysh/pull/2828))
+
+  <details><summary>Details</summary>
+
+  The companion owns the profile's `hooks/lazysh.json` with the opted-in reported-history commands bound to the inspected executable, behind a reviewed plan, an ownership receipt and conflict handling. Explicit discovery schema 5 names Grok Build (`GROK_HOME` is taken literally, otherwise `~/.grok`); schemas 1 to 4 never do, so released clients keep working. The Grok Build trust and `allow_managed_hooks_only` caveats are shown in English, Portuguese (Brazil) and Spanish.
+
+  </details>
+- feat(agents): resolve the Agent view transcript on the companion behind an opaque reference ([#2900](https://github.com/mihazs/lazysh/pull/2900))
+
+  <details><summary>Details</summary>
+
+  Resolve the Agent view's Claude Code, Codex, Gemini CLI and Grok Build conversation on the host companion behind an opaque reference: the companion's reported-history lookup (`reported-history --reference`) answers with a reference it issued instead of the transcript path, and `transcript --reference` and `transcript-watch --reference` read the conversation it names, refusing without reading any file a reference it never issued, an altered, stale or foreign one. The app no longer receives or sends the host transcript path for a bound Agent view conversation; **Choose transcript** keeps its explicit path. Needs the updated host companion: with an older one the Agent view shows the detected agent with its conversation unavailable and asks to update the companion.
+
+  </details>
+- feat(agents): add custom arguments and a YOLO toggle to New agent ([#3004](https://github.com/mihazs/lazysh/pull/3004))
+
+  <details><summary>Details</summary>
+
+  New agent now takes optional arguments for the agent, each passed to it as one separate argument (never through a shell), and a YOLO toggle that adds the agent's own flag to skip its approval prompts: `--dangerously-skip-permissions` for Claude Code, `--dangerously-bypass-approvals-and-sandbox` for Codex (which also turns its sandbox off) and `--auto` for OpenCode 2.x. YOLO is off every time and is never remembered; the review step shows the exact commands and says what the flag does. Without arguments and with YOLO off nothing changes, and the launch request of an older client plans the same commands.
+
+  </details>
+
+### Patch Changes
+
+- docs(install): compare the Windows installer SHA-256 with its release checksum in PowerShell ([#2869](https://github.com/mihazs/lazysh/pull/2869))
+
+  <details><summary>Details</summary>
+
+  The Windows section of the install guide gains a PowerShell example that looks up the installer in the same release's `SHA256SUMS`, prints `MATCH` or `MISMATCH`, and says what a mismatch means. Documentation only: no behavior change.
+
+  </details>
+- fix(release): keep a published release from ending red when its assets answer 403 for a moment ([#2996](https://github.com/mihazs/lazysh/pull/2996))
+
+  <details><summary>Details</summary>
+
+  The check that downloads the published Herdr assets ran one second after publication and failed the whole publish job on a transient 403. It now retries transient answers with a bounded backoff and sends the workflow token to the GitHub API.
+
+  </details>
+- test(agents): verify the All hosts Agents board of two owned SSH hosts in the Linux GUI ([#2804](https://github.com/mihazs/lazysh/pull/2804))
+
+  <details><summary>Details</summary>
+
+  The Linux GUI suite now connects two owned SSH hosts with real companion hook events and checks the All hosts scope: reports by state, then host, then project, one host's error row beside the other host's rows, and a row opening its host's connection. Test and documentation only; no user-visible behaviour changes.
+
+  </details>
+- test(desktop): verify the saved tmux and Herdr prefix and numbered controls in the Linux GUI ([#2887](https://github.com/mihazs/lazysh/pull/2887))
+
+  <details><summary>Details</summary>
+
+  Two Linux native GUI cases save a custom prefix, relaunch the app, press a numbered window or tab control and assert the real server's window index or focused tab. The tmux case then closes the tab and asserts the session and its panes survive. Test infrastructure only; no product change.
+
+  </details>
+- test(rmux): cover rmux in Sessions with Playwright on phone and desktop ([#2840](https://github.com/mihazs/lazysh/pull/2840))
+
+  <details><summary>Details</summary>
+
+  Sessions labels rmux and its sessions, browses and attaches them with the rmux kind, and renders the Limited and both Unsupported notices. Test-only: no behavior change.
+
+  </details>
+- test(auth): complete a fake host sign-in through the tunnel over owned SSH and document the manual gates ([#2880](https://github.com/mihazs/lazysh/pull/2880))
+
+  <details><summary>Details</summary>
+
+  Test and documentation only: nothing changes in the app. A fake identity provider and fake login commands run on an owned SSH host through the real terminal output path and tunnel engine; the new validation page lists what is proved and which checks with real tools and phones stay manual.
+
+  </details>
+- feat(settings): move agent activity setup into Preferences ([#2674](https://github.com/mihazs/lazysh/pull/2674))
+- test(agents): run the Agent view switch against a stand-in OpenCode agent in a real tmux pane ([#2888](https://github.com/mihazs/lazysh/pull/2888))
+
+  <details><summary>Details</summary>
+
+  Run the Agent view's mid-turn Terminal, Agent, Terminal round trip, a prompt sent from the Agent view and a prompt typed in the terminal through the real native GUI against a stand-in OpenCode agent in a real tmux pane. The stand-in writes OpenCode 2.2's database and reports `session.status` through the real companion, and its sent prompt must arrive as one bracketed paste and Enter. The tmux cases now start with scrollback in the pane, so the round trip proves it is kept. Test and fixture only: the application is unchanged.
+
+  </details>
+- test(voice): run the local Parakeet engine on Android in the instrumentation job ([#2868](https://github.com/mihazs/lazysh/pull/2868))
+
+  <details><summary>Details</summary>
+
+  The emulator job installs the pinned model through the app's own download, transcribes the public LibriSpeech sample at a word error rate of at most 0.10 and removes the model again, next to the local Whisper case.
+
+  </details>
+- feat(multiplexers): check a local multiplexer attach before its terminal starts ([#2897](https://github.com/mihazs/lazysh/pull/2897))
+
+  <details><summary>Details</summary>
+
+  A local attach now needs its tool to answer its version command and the named tmux, Zellij or Herdr session to exist unless it is created. A missing tool or session is refused with the same message as over SSH, and a Herdr in the owner-checked `~/.local/bin` starts when it is not on the `PATH`. The interface does not offer a local attach yet.
+
+  </details>
+- test(approvals): run Claude hooks in real Zellij and Herdr panes over owned OpenSSH ([#2862](https://github.com/mihazs/lazysh/pull/2862))
+
+  <details><summary>Details</summary>
+
+  The owned OpenSSH approvals suite now also runs Claude permission hooks inside a real Zellij pane and a real Herdr pane, and checks that the client lists each request with exactly that pane, allows and denies from it, refuses every other pane, and drops a request whose hook ended at the host. No default or behaviour changes.
+
+  </details>
+- feat(herdr): run the native Herdr commands against a local desktop session ([#2899](https://github.com/mihazs/lazysh/pull/2899))
+
+  <details><summary>Details</summary>
+
+  The Herdr workspace tree, actions, workspace creation with an optional agent, agent kinds, Git repository read and agent conversation read now run against a local desktop session as argument lists, with the same `PATH` lookup and owner-checked `~/.local/bin` fallback as discovery. Exact pane focus and the conversation read use the local companion and report that it must be installed or updated when it is missing. The interface still hides the Herdr views for local sessions, and SSH sessions behave as before apart from unquoted safe words in the commands sent.
+
+  </details>
+- test(client): cover account usage freshness, manual refresh and unknown data at runtime ([#2876](https://github.com/mihazs/lazysh/pull/2876))
+
+  <details><summary>Details</summary>
+
+  A browser runtime case serves an owned account-usage report fixture and checks the rendered timestamp and stale label, a manual refresh, and that missing data stays unknown. No product behaviour changes.
+
+  </details>
+- test(android): observe the system clipboard after tmux passes a DCS-wrapped OSC 52 through ([#2863](https://github.com/mihazs/lazysh/pull/2863))
+
+  <details><summary>Details</summary>
+
+  After the reattach, the owned tmux case prints a DCS-wrapped OSC 52 into the attached display, requires the consent region, taps Allow this copy and reads `ClipboardManager`; the consent, Allow and clipboard wait is shared with the SSH clipboard case. Test coverage only; no app behaviour changes (#1546).
+
+  </details>
+- docs(community): list each optional service's prerequisite in one table ([#2872](https://github.com/mihazs/lazysh/pull/2872))
+
+  <details><summary>Details</summary>
+
+  Add an optional-services table to the community guides index that links sharing, voice, sync and notifications to their setup guides and the prerequisite each documents, and states that direct SSH needs none of them. Documentation only: no behavior change.
+
+  </details>
+- fix(agents): remove the Running agent processes list from the Agents page ([#2950](https://github.com/mihazs/lazysh/pull/2950))
+
+  <details><summary>Details</summary>
+
+  The Live agents tab no longer starts with a list of bare process ids such as "Claude Code Process 1,269,057". It now opens straight on the sessions.
+
+  </details>
+- test(desktop): run the local companion cases against the packaged macOS app and the installed Windows app ([#2902](https://github.com/mihazs/lazysh/pull/2902))
+
+  <details><summary>Details</summary>
+
+  Not a debug build beside the test executable (#1853, part of #1666). `native-desktop` now builds the companion in release mode, stages it as the app's bundled sidecar and packages the macOS app and the Windows installer the way a release does. The macOS case runs `lazysh-agent` from the built app's `Contents/MacOS`; the Windows cases install the NSIS package, repair it, run the board, transcripts and settings case and the template-only hook setup case against the install directory (`LAZYSH_TEST_BUNDLE_DIR`), check the local arm resolves to that file and uninstall; the same cases must fail against a folder without the companion. The Windows step is non-blocking until its first hosted pass. Test and CI infrastructure only; the app and its defaults are unchanged.
+
+  </details>
+- test(chat): verify Chat follow polling in the native Linux GUI suite ([#2892](https://github.com/mihazs/lazysh/pull/2892))
+- test(native-gui): run the Zellij restore and reconnect cases in the Linux GUI ([#2849](https://github.com/mihazs/lazysh/pull/2849))
+
+  <details><summary>Details</summary>
+
+  Run the Linux native GUI restore and reconnect cases for Zellij as well as tmux (#1694, part of #1145): the bundled app attaches a real Zellij 0.45.1 session over owned OpenSSH, writes output, is killed (restore) or loses its SSH route (reconnect), and must show the same Zellij server, shell PID and pre-kill output, with no Zellij client attached before the **Restore previous workspace** click. A second case kills the Zellij session while the app is closed and expects the multiplexer-unavailable message, no terminal and no new session. Test infrastructure only; no product change.
+
+  </details>
+- fix(test): compile the Herdr test fixture on Windows so native-windows-linux-host can run ([#2882](https://github.com/mihazs/lazysh/pull/2882))
+- test(companion): run the app against an owned Windows OpenSSH server under cmd.exe and PowerShell ([#2885](https://github.com/mihazs/lazysh/pull/2885))
+
+  <details><summary>Details</summary>
+
+  Run the app's own SSH client against a real Windows OpenSSH server in the hosted Windows job, once with `cmd.exe` and once with Windows PowerShell as the server's default shell. The server is the `sshd.exe` the image carries, started on a fresh loopback port with throwaway keys; each case asserts the shell it really ran under, identifies the host through the Windows probe, runs `lazysh-agent --version` and a command with a quoted argument through the adapter, and puts back the registry value it changed on every exit path. Test infrastructure only; the application, its defaults and the release artifacts are unchanged.
+
+  </details>
+- feat(navigation): show Workspace tools as a grid of icon buttons ([#2839](https://github.com/mihazs/lazysh/pull/2839))
+
+  <details><summary>Details</summary>
+
+  The Workspace tools of the phone navigation page are icon-above-label tiles (four columns, three below 400 px, each at least 48 px) instead of full-width rows; every tool opens what it did before.
+
+  </details>
+- fix(release): bring the new auth-tab package up to the product version so releases can resume ([#3015](https://github.com/mihazs/lazysh/pull/3015))
+
+  <details><summary>Details</summary>
+
+  The sign-in tab package merged at the previous version, which made release consistency fail on main and stopped the version pull request from updating.
+
+  </details>
+
 ## 1.110.0
 
 ### Minor Changes
