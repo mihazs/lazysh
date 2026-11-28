@@ -5510,10 +5510,11 @@ class NativeWorkspaceTest {
             fun await(stage: String, condition: String) = awaitDocument(scenario, stage, "(s=>$condition)($snapshot)", observe = observe)
             await("phone-width reported activity list ready", "s.phone && s.panel && s.cards===3 && !s.detail")
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, search)).perform(webScrollIntoView())
-            // "eta" keeps beta and delta and drops alpha, so a list that reset on Back would differ from the filtered one.
-            typeInto(scenario, search, "eta")
+            // The search matches the project path: "ta" is in /work/beta and /work/delta but not /work/alpha ("eta" is not in
+            // "delta"), so a list that reset on Back would differ from the filtered one.
+            typeInto(scenario, search, "ta")
             closeSoftKeyboard()
-            await("search narrows the reported activity list", "s.query==='eta' && s.cards===2 && s.row")
+            await("search narrows the reported activity list", "s.query==='ta' && s.cards===2 && s.row")
             // A real finger tap on the row, as a user opens the detail; it also leaves the WebView focused.
             val row = "$panel $rowSelector"
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, row)).perform(webScrollIntoView())
@@ -5531,7 +5532,7 @@ class NativeWorkspaceTest {
             assertTrue("The soft keyboard must be closed so Back reaches the detail, not the keyboard", imeShown != true)
             assertTrue("Android Back must be delivered", UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack())
             await("Android Back returns the detail to the list with its search, focused row and Agents view",
-                "!s.detail && !s.detailView && s.panel && s.query==='eta' && s.cards===2 && s.rowFocus && s.documentFocus")
+                "!s.detail && !s.detailView && s.panel && s.query==='ta' && s.cards===2 && s.rowFocus && s.documentFocus")
             // Later steps expect the unfiltered board.
             onWebView().withElement(findElement(Locator.XPATH, "//button[normalize-space(.)='Clear filters']")).perform(webScrollIntoView()).perform(webClick())
             await("filters cleared for the next board step", "s.query==='' && s.cards===3")
