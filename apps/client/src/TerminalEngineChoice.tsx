@@ -41,7 +41,8 @@ export default function TerminalEngineChoice({engine, screenReader, update}: {en
       <label key={value}><input type="radio" name="terminal-engine" value={value} checked={(engine ?? 'auto') === value} disabled={value === 'native' && off} aria-describedby={value === 'native' && answer?.reason !== undefined ? 'terminal-engine-native-off' : undefined} onChange={() => update({terminalEngine: value === 'auto' ? undefined : value})} /><span>{t(label)}</span></label>)}</div></fieldset>
     <p id="terminal-engine-help">{t('preferencesTerminalEngineHelp')}</p>
     <p id="terminal-engine-feedback"><TerminalFeedbackLink report={{preference: engine ?? 'auto', reasons: answer?.reason === undefined ? [] : [`native: ${answer.reason}`]}} /> {t('terminalFeedbackHelp')}</p>
-    {answer?.reason !== undefined && <p id="terminal-engine-native-off">{t('preferencesTerminalEngineNativeOff', {reason: describeRefusal(answer.reason)})} <button type="button" onClick={checkAgain}>{t('preferencesTerminalEngineCheckAgain')}</button></p>}
+    {/* The button sits beside the message, not inside it: the message is the radio's description and must not read the button's label. */}
+    {answer?.reason !== undefined && <><p id="terminal-engine-native-off">{t('preferencesTerminalEngineNativeOff', {reason: describeRefusal(answer.reason)})}</p><button type="button" onClick={checkAgain}>{t('preferencesTerminalEngineCheckAgain')}</button></>}
     {answer?.failed !== undefined && <p id="terminal-engine-native-failed">{t('preferencesTerminalEngineFailed', {detail: answer.failed.slice(FAILED_PREFIX.length)})}</p>}
   </>;
 }
