@@ -1562,7 +1562,8 @@ mod tests {
                 .status
                 .code()
         };
-        assert_eq!(status(), Some(1), "no rmux on the host");
+        // dash reports 127 for a `command -v` miss where bash reports 1; neither is the vanished-session status.
+        assert!(matches!(status(), Some(1 | 127)), "no rmux on the host");
         // The stub admits the capability probe and finds the session only while `alive` exists beside it.
         let stub = tools.path().join("rmux");
         std::fs::write(
