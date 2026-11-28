@@ -3970,26 +3970,45 @@ class NativeWorkspaceTest {
 
     /**
      * Jump To for the attached Zellij `session`: its one Current row is `current`, a click on `target` jumps there, and reopened it marks
-     * `target` current. The jump closes the panel on a phone, so the check opens it again when it is gone.
+     * `target` current. The jump closes the drawer on a phone, so the check opens it again and closes it before returning to the terminal
+     * (an open drawer makes the workspace inert). The panel reads the host once when it opens and Zellij applies a jump a moment after it
+     * answers, so a read that lands first shows the old tab until Refresh reads again, which the check presses as a user would.
      */
     private fun jumpOwnedZellij(scenario: ActivityScenario<MainActivity>, session: String, current: JSONObject, target: JSONObject) {
         val panel = "section[aria-label='Zellij Jump To']"
+        val inPanel = "//section[@aria-label='Zellij Jump To']//button[normalize-space(.)='%s']"
         fun title(tab: JSONObject) = "${tab.getInt("position") + 1}: ${tab.getString("name")}"
+        // What the panel says while a wait lasts, so a failure names the status or alert instead of only the stage.
+        val shown = { remaining: Long ->
+            evaluate(scenario, "(()=>{const p=document.querySelector(${JSONObject.quote(panel)});return p?p.innerText.replace(/\\s+/g,' ').slice(0,300):'no Jump To panel';})()", remaining)
+        }
         fun marks(tab: JSONObject, stage: String) {
             if (evaluate(scenario, present(panel)) != "true") openOwnedWorkspaces(scenario)
-            awaitDocument(scenario, "Zellij Jump To marks ${title(tab)} current $stage", """
-                (()=>{const panels=document.querySelectorAll(${JSONObject.quote(panel)});
-                  if(panels.length!==1 || panels[0].querySelector('[role=status],[role=alert]'))return false;
-                  const marked=Array.from(panels[0].querySelectorAll('button[aria-current=location]'));
-                  return marked.length===1 && marked[0].textContent.trim()===${JSONObject.quote(title(tab) + " · Current")};})()
-            """)
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+            while (true) {
+                try {
+                    // Idle (no status or alert, every button usable), so the click that follows cannot land on a panel that is still reading.
+                    awaitDocument(scenario, "Zellij Jump To marks ${title(tab)} current $stage", """
+                        (()=>{const panels=document.querySelectorAll(${JSONObject.quote(panel)});
+                          if(panels.length!==1 || panels[0].querySelector('[role=status],[role=alert]'))return false;
+                          const marked=Array.from(panels[0].querySelectorAll('button[aria-current=location]'));
+                          return marked.length===1 && marked[0].textContent.trim()===${JSONObject.quote(title(tab) + " · Current")} &&
+                            Array.from(panels[0].querySelectorAll('button')).every(button=>!button.disabled);})()
+                    """, deadline = minOf(end, System.nanoTime() + TimeUnit.SECONDS.toNanos(10)), observe = shown)
+                    return
+                } catch (failure: AssertionError) {
+                    if (System.nanoTime() >= end || failure.message?.startsWith("Native workspace not ready") != true) throw failure
+                    onWebView().withElement(findElement(Locator.XPATH, inPanel.format("Refresh"))).perform(webClick())
+                }
+            }
         }
         marks(current, "before the jump")
-        onWebView().withElement(findElement(Locator.XPATH, "//section[@aria-label='Zellij Jump To']//button[normalize-space(.)='${title(target)}']"))
-            .perform(webScrollIntoView()).perform(webClick())
+        onWebView().withElement(findElement(Locator.XPATH, inPanel.format(title(target)))).perform(webScrollIntoView()).perform(webClick())
         awaitDocument(scenario, "Zellij Jump To closed or moved to ${title(target)} in $session",
-            "!document.querySelector(${JSONObject.quote(panel)}) || document.querySelector(${JSONObject.quote(panel)} + ' button[aria-current=location]')?.textContent.includes(${JSONObject.quote(title(target))})")
+            "!document.querySelector(${JSONObject.quote(panel)}) || document.querySelector(${JSONObject.quote(panel)} + ' button[aria-current=location]')?.textContent.includes(${JSONObject.quote(title(target))})",
+            observe = shown)
         marks(target, "after the jump")
+        closeHostsDrawer(scenario, "hosts closed after Zellij Jump To")
     }
 
     // The host harness owns this pinned Zellij session and the command pane of each of its two tabs. This case drives only the
