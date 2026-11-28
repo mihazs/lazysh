@@ -2703,8 +2703,9 @@ esac
                 &server,
             )
             .unwrap());
+            // `echo &&` puts line 1 on its own row: typed before the shell prints its prompt, a bare `seq` starts on the prompt's row ("$ 1").
             run(format!(
-                "{} send-keys -t '=history:' 'seq 1 5000' Enter",
+                "{} send-keys -t '=history:' 'echo && seq 1 5000' Enter",
                 server.prefix()
             ));
             let history = crate::multiplexer_history::read_numbered_5000(
