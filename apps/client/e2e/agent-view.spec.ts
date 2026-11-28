@@ -1503,6 +1503,8 @@ async function openZellij(page:Page,testInfo:{project:{name:string}}) {
       if(command==='zellij_agent_input'){if(record.inputError)throw record.inputError;record.inputs.push({target:args.target,input:args.input});record.onKeys?.(args.input as Record<string,unknown>);return;}
       // The viewport of the agent's own pane, as the host reads it.
       if(command==='zellij_agent_screen')return record.screen;
+      // The pane's agent mounts the approval dock, which polls the approvals store: nothing is pending in this fixture.
+      if(command==='agent_approvals')return {schemaVersion:1,requests:[]};
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:'claude-thread',agent:'Claude Code',project:'/work',state:record.state,updatedAt:new Date().toISOString(),summary:'Working',paneId:'zellij:work:7',eventCount:4},
         {sessionId:'other-thread',agent:'Codex',project:'/other',state:'done',updatedAt:new Date().toISOString(),summary:'Done',paneId:'zellij:another:1',eventCount:2}]};
       if(command==='agent_reported_history_reference')return {schemaVersion:1,sessionId:String(args.agentSessionId),status:'available',reference:'4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedAt:'2026-11-09T10:00:00Z',paneId:'zellij:work:7'};
