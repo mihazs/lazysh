@@ -239,6 +239,7 @@ async fn tunnel(
             limits: Limits::quick(),
             device_port: Some(device_port),
         },
+        |_| {},
     )
     .await
     .unwrap();
