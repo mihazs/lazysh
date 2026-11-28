@@ -28,21 +28,26 @@ class ToolbarComponent extends Page {
     return {x: Math.round(x + width / 2), y: Math.round(y + height / 2)};
   }
 
+  /** Reads the page once the toolbar is on screen: the session opens a moment after the host key is trusted, and a read before that finds no toolbar. */
+  private whenShown<T>(read: () => Promise<T>) {
+    return this.in(async () => { await this.root.waitForDisplayed({timeoutMsg: 'The toolbar was not displayed'}); return read(); });
+  }
+
   /** The page the dots mark as current, or null. */
   currentPage() {
-    return this.in(() => browser.execute(() => document.querySelector('[data-testid^="toolbar-page-dot-"][aria-current="true"]')?.getAttribute('data-testid')?.replace('toolbar-page-dot-', '') ?? null));
+    return this.whenShown(() => browser.execute(() => document.querySelector('[data-testid^="toolbar-page-dot-"][aria-current="true"]')?.getAttribute('data-testid')?.replace('toolbar-page-dot-', '') ?? null));
   }
   /** How visible the dots are, from 0 (hidden) to 1: the opacity of the most visible one. */
   dotsOpacity() {
-    return this.in(() => browser.execute(() => Math.max(0, ...Array.from(document.querySelectorAll('[data-testid^="toolbar-page-dot-"] span')).map(dot => Number(getComputedStyle(dot).opacity)))));
+    return this.whenShown(() => browser.execute(() => Math.max(0, ...Array.from(document.querySelectorAll('[data-testid^="toolbar-page-dot-"] span')).map(dot => Number(getComputedStyle(dot).opacity)))));
   }
   /** How far the pages have slid, in widths of the toolbar: 0 on the first page, 1 on the second. */
   pagesOffset() {
-    return this.in(() => browser.execute(() => { const track = document.querySelector('.terminal-keys-pages')!; return track.scrollLeft / track.clientWidth; }));
+    return this.whenShown(() => browser.execute(() => { const track = document.querySelector('.terminal-keys-pages')!; return track.scrollLeft / track.clientWidth; }));
   }
   /** Boxes of the buttons of one page, with the label each shows and whether the label is cut off. */
   keyBoxes(page: ToolbarPageId) {
-    return this.in(() => browser.execute((id: string): KeyBox[] => Array.from(document.querySelectorAll(`[data-toolbar-page="${id}"] button`)).map(button => {
+    return this.whenShown(() => browser.execute((id: string): KeyBox[] => Array.from(document.querySelectorAll(`[data-toolbar-page="${id}"] button`)).map(button => {
       const r = button.getBoundingClientRect();
       return {label: button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '', box: {left: r.left, top: r.top, right: r.right, bottom: r.bottom}, cut: button.scrollWidth > button.clientWidth + 0.5};
     }), page));
