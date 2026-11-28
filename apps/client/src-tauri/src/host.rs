@@ -828,7 +828,18 @@ impl LocalHost {
         ssh::check_exit(output.status, &output.stderr)?;
         Ok(output.stdout)
     }
+    /// Boxed: the read buffers and select loop below would otherwise grow the future of every
+    /// caller, and with it every remote caller's, until a debug build overflows a 2 MiB stack (#3022).
     pub(crate) async fn exec_status(
+        &self,
+        lease: &AccessLease,
+        cmd: &Cmd,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<ssh::ExecOutput> {
+        Box::pin(self.collect_status(lease, cmd, deadline, limit)).await
+    }
+    async fn collect_status(
         &self,
         lease: &AccessLease,
         cmd: &Cmd,
