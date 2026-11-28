@@ -1,5 +1,38 @@
 # @lazysh/agent
 
+## 1.111.0
+
+### Minor Changes
+
+- feat(account-usage): follow Cline profile environment overrides on Windows ([#2881](https://github.com/mihazs/lazysh/pull/2881))
+
+  <details><summary>Details</summary>
+
+  Follow the Cline CLI's profile environment variables (`CLINE_PROVIDER_SETTINGS_PATH`, `CLINE_DATA_DIR`, `CLINE_DIR`) on Windows hosts, with the same precedence as Linux and macOS, so a Windows user who points the Cline CLI at another profile gets quota from that store. The selected store uses the bounded Windows read, and a missing, malformed or nonregular store still reports not signed in without falling back to the home-directory login. Changed default: a Windows host with one of the variables set used to report the store unavailable and now reads it.
+
+  </details>
+- feat(notifications): read the macOS and Windows desktop lock state for the unlocked-desktop switch ([#2866](https://github.com/mihazs/lazysh/pull/2866))
+
+  <details><summary>Details</summary>
+
+  Read the lock state of a macOS or Windows host desktop for the opt-in `suppressWhileDesktopUnlocked` notification switch, and the process ancestry of a Windows host for the nested-agent switch. Only a known unlocked console session suppresses; a locked, unreported or unreadable state, or a hook that runs outside the console session (over SSH, in a service or in Remote Desktop), still notifies. Both switches stay off by default. No real lock or unlock transition on macOS or Windows hardware was observed.
+
+  </details>
+- feat(agents): install and remove the Grok Build hooks from the Agents hook setup ([#2828](https://github.com/mihazs/lazysh/pull/2828))
+
+  <details><summary>Details</summary>
+
+  The companion owns the profile's `hooks/lazysh.json` with the opted-in reported-history commands bound to the inspected executable, behind a reviewed plan, an ownership receipt and conflict handling. Explicit discovery schema 5 names Grok Build (`GROK_HOME` is taken literally, otherwise `~/.grok`); schemas 1 to 4 never do, so released clients keep working. The Grok Build trust and `allow_managed_hooks_only` caveats are shown in English, Portuguese (Brazil) and Spanish.
+
+  </details>
+- feat(agents): resolve the Agent view transcript on the companion behind an opaque reference ([#2900](https://github.com/mihazs/lazysh/pull/2900))
+
+  <details><summary>Details</summary>
+
+  Resolve the Agent view's Claude Code, Codex, Gemini CLI and Grok Build conversation on the host companion behind an opaque reference: the companion's reported-history lookup (`reported-history --reference`) answers with a reference it issued instead of the transcript path, and `transcript --reference` and `transcript-watch --reference` read the conversation it names, refusing without reading any file a reference it never issued, an altered, stale or foreign one. The app no longer receives or sends the host transcript path for a bound Agent view conversation; **Choose transcript** keeps its explicit path. Needs the updated host companion: with an older one the Agent view shows the detected agent with its conversation unavailable and asks to update the companion.
+
+  </details>
+
 ## 1.110.0
 
 ### Minor Changes

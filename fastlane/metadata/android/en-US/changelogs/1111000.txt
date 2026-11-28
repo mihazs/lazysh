@@ -1,0 +1,7 @@
+- ask before a host sign-in tunnels to this device, with a per-host Ask, Always or Never choice
+- close the iOS sign-in tab when the sign-in tunnel ends
+- read the Agent view history by scrolling, up and down, instead of Load earlier and Load later buttons
+- add the app-side bridge for pinned stock Herdr pane input
+- rebind or turn off the Agents and Workspaces desktop chords
+- add custom arguments and a YOLO toggle to New agent
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.111.0

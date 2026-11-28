@@ -10,6 +10,56 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.111.0] - 2026-11-28
+
+### New
+
+- **auth:** ask before a host sign-in tunnels to this device, with a per-host Ask, Always or Never choice ([#2874](https://github.com/mihazs/lazysh/pull/2874))
+- **auth:** close the iOS sign-in tab when the sign-in tunnel ends ([#2878](https://github.com/mihazs/lazysh/pull/2878))
+- **agents:** read the Agent view history by scrolling, up and down, instead of Load earlier and Load later buttons ([#2837](https://github.com/mihazs/lazysh/pull/2837))
+- **herdr:** add the app-side bridge for pinned stock Herdr pane input ([#2834](https://github.com/mihazs/lazysh/pull/2834))
+- **navigation:** rebind or turn off the Agents and Workspaces desktop chords ([#2894](https://github.com/mihazs/lazysh/pull/2894))
+- **browser:** add a view-only Host browser tool that shows the host's Chrome beside Preview ([#2826](https://github.com/mihazs/lazysh/pull/2826))
+- **herdr:** report a Herdr with a changed API schema as limited instead of fully supported ([#2896](https://github.com/mihazs/lazysh/pull/2896))
+- **notifications:** receive remote needs-attention events from your own ntfy server on the desktop app ([#2895](https://github.com/mihazs/lazysh/pull/2895))
+- **agents:** install and remove the Grok Build hooks from the Agents hook setup ([#2828](https://github.com/mihazs/lazysh/pull/2828))
+- **agents:** resolve the Agent view transcript on the companion behind an opaque reference ([#2900](https://github.com/mihazs/lazysh/pull/2900))
+- **agents:** add custom arguments and a YOLO toggle to New agent ([#3004](https://github.com/mihazs/lazysh/pull/3004))
+- **settings:** move agent activity setup into Preferences ([#2674](https://github.com/mihazs/lazysh/pull/2674))
+- **multiplexers:** check a local multiplexer attach before its terminal starts ([#2897](https://github.com/mihazs/lazysh/pull/2897))
+- **herdr:** run the native Herdr commands against a local desktop session ([#2899](https://github.com/mihazs/lazysh/pull/2899))
+- **navigation:** show Workspace tools as a grid of icon buttons ([#2839](https://github.com/mihazs/lazysh/pull/2839))
+- **account-usage:** follow Cline profile environment overrides on Windows ([#2881](https://github.com/mihazs/lazysh/pull/2881))
+- **notifications:** read the macOS and Windows desktop lock state for the unlocked-desktop switch ([#2866](https://github.com/mihazs/lazysh/pull/2866))
+
+### Fixed
+
+- **release:** keep a published release from ending red when its assets answer 403 for a moment ([#2996](https://github.com/mihazs/lazysh/pull/2996))
+- **agents:** remove the Running agent processes list from the Agents page ([#2950](https://github.com/mihazs/lazysh/pull/2950))
+- **test:** compile the Herdr test fixture on Windows so native-windows-linux-host can run ([#2882](https://github.com/mihazs/lazysh/pull/2882))
+- **release:** bring the new auth-tab package up to the product version so releases can resume ([#3015](https://github.com/mihazs/lazysh/pull/3015))
+
+### Documentation
+
+- **install:** compare the Windows installer SHA-256 with its release checksum in PowerShell ([#2869](https://github.com/mihazs/lazysh/pull/2869))
+- **community:** list each optional service's prerequisite in one table ([#2872](https://github.com/mihazs/lazysh/pull/2872))
+
+### Under the hood
+
+- **agents:** verify the All hosts Agents board of two owned SSH hosts in the Linux GUI ([#2804](https://github.com/mihazs/lazysh/pull/2804))
+- **desktop:** verify the saved tmux and Herdr prefix and numbered controls in the Linux GUI ([#2887](https://github.com/mihazs/lazysh/pull/2887))
+- **rmux:** cover rmux in Sessions with Playwright on phone and desktop ([#2840](https://github.com/mihazs/lazysh/pull/2840))
+- **auth:** complete a fake host sign-in through the tunnel over owned SSH and document the manual gates ([#2880](https://github.com/mihazs/lazysh/pull/2880))
+- **agents:** run the Agent view switch against a stand-in OpenCode agent in a real tmux pane ([#2888](https://github.com/mihazs/lazysh/pull/2888))
+- **voice:** run the local Parakeet engine on Android in the instrumentation job ([#2868](https://github.com/mihazs/lazysh/pull/2868))
+- **approvals:** run Claude hooks in real Zellij and Herdr panes over owned OpenSSH ([#2862](https://github.com/mihazs/lazysh/pull/2862))
+- **client:** cover account usage freshness, manual refresh and unknown data at runtime ([#2876](https://github.com/mihazs/lazysh/pull/2876))
+- **android:** observe the system clipboard after tmux passes a DCS-wrapped OSC 52 through ([#2863](https://github.com/mihazs/lazysh/pull/2863))
+- **desktop:** run the local companion cases against the packaged macOS app and the installed Windows app ([#2902](https://github.com/mihazs/lazysh/pull/2902))
+- **chat:** verify Chat follow polling in the native Linux GUI suite ([#2892](https://github.com/mihazs/lazysh/pull/2892))
+- **native-gui:** run the Zellij restore and reconnect cases in the Linux GUI ([#2849](https://github.com/mihazs/lazysh/pull/2849))
+- **companion:** run the app against an owned Windows OpenSSH server under cmd.exe and PowerShell ([#2885](https://github.com/mihazs/lazysh/pull/2885))
+
 ## [1.110.0] - 2026-11-28
 
 ### New
