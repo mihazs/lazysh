@@ -154,7 +154,7 @@ export const api = {
     return remoteInvoke<AuthTunnel>('start_auth_tunnel', {sessionId, hint, consent, events});
   },
   stopAuthTunnel: (sessionId: string, tunnelId: string) => remoteInvoke<void>('stop_auth_tunnel', {sessionId, tunnelId}),
-  attachDefaultMultiplexer: (sessionId:string,target:NonNullable<Host['defaultMultiplexer']>,onEvent:(event:SshEvent)=>void) =>
+  attachDefaultMultiplexer: (sessionId:string,target:NonNullable<Host['defaultMultiplexer']>&{tmuxServer?:string},onEvent:(event:SshEvent)=>void) =>
     createRemoteSession('attach_multiplexer',{sessionId,...target,createIfMissing:true,cols:100,rows:30},onEvent),
   /** `reattach` (reconnect and restore) never creates the session: Zellij fails when it is gone instead of starting an empty one. */
   attachMultiplexer: (sessionId: string, kind: MultiplexerKind, name: string, onEvent: (event: SshEvent) => void, reattach=false, tmuxServer?: string) => {
