@@ -15,6 +15,8 @@ test('a process that vanishes while its children are read has no children instea
 // A leader that exits while its background child keeps stdout open used to fail teardown anonymously.
 test('a teardown deadline names the descendant that still holds the leader\'s stdout',async()=>{
   const owned=new OwnedProcess('sh',['-c','sleep 30 & exit 0']);
+  // stop() signals a live leader's whole group (which frees the pipe), so only a leader that already exited leaves it held.
+  await new Promise(resolve=>{owned.child.once('exit',resolve);});
   const observed:string[]=[];
   const spy=spyOn(console,'error').mockImplementation((...values:unknown[])=>{observed.push(values.join(' '));});
   try {

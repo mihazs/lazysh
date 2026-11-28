@@ -160,7 +160,8 @@ test('teardown deadline captures only bounded state at the deadline without chan
     expect(observation.scope).toBe('at-deadline');
     expect(observation.leaderExitObserved).toBe(true);
     expect(observation.closeObserved).toBe(true);
-    expect(Object.keys(observation).sort()).toEqual(['closeObserved','leaderExitObserved','scope','streams']);
+    expect(Object.keys(observation).sort()).toEqual(['closeObserved','holders','leaderExitObserved','scope','streams']);
+    expect(observation.holders).toEqual([]);
     for(const stream of Object.values(observation.streams) as Array<Record<string,unknown>>) {
       expect(Object.keys(stream).sort()).toEqual(['closed','destroyed']);
       for(const value of Object.values(stream))expect([true,false,null]).toContain(value);
