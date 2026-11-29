@@ -4925,6 +4925,7 @@ async fn real_rmux_reattaches_a_live_session_and_reports_a_vanished_one() {
         .unwrap_or_else(|_| panic!("the first SSH transport must retire; phase={phase}"));
     let second = tauri::test::mock_app();
     second.manage(AppState::new(f.dir.path().join("second-lifetime")).unwrap());
+    second.manage(crate::local::LocalState::default());
     for app in [&first, &second] {
         let (attached, mut output) = reattach_rmux(&f, app, &lease, (label, name), None).await;
         let child = attached.expect("the rmux session survives the connection");
