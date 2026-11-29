@@ -131,12 +131,13 @@ while true; do
   ((status == 0)) || break
   [[ -z $report ]] || printf '%d\n' "'$key" >> "$log.keys"
   if [[ $key == $'\e' ]]; then
+    # A paste's `[200~` follows its Escape at once; a loaded runner can stall this process past 0.3 s, which read a paste as an Escape and text.
     next=
-    IFS= read -rsn1 -d '' -t 0.3 next
+    IFS= read -rsn1 -d '' -t 1 next
     if [[ -z $next ]]; then note INTERRUPT; asking=0; text 'Interrupted by the user.'; continue; fi
     if [[ $next == '[' ]]; then
       csi=
-      while IFS= read -rsn1 -d '' -t 0.3 c; do csi+=$c; [[ $c == [@-~] ]] && break; done
+      while IFS= read -rsn1 -d '' -t 1 c; do csi+=$c; [[ $c == [@-~] ]] && break; done
       case $csi in
         Z) mode=$(((mode + 1) % 3)); note "MODE ${modes[$mode]}"; draw ;;
         200~) pasting=1 ;;
