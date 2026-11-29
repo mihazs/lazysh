@@ -29,6 +29,7 @@ async function openSessions(page:Page,rmux:Tool,workspace:object[]=[{hostId:'fix
       }
       if(command==='tmux_jump_snapshot')return {generation:'g',current:{sessionId:'$7',windowId:'@1'},sessions:[{id:'$7',name:'work',restoreName:'work',windows:[{id:'@1',index:0,name:'agent'}]}]};
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
+      if(command==='multiplexer_history')return {text:Array.from({length:5000},(_,index)=>`line ${index+1}`).join('\n'),lines:5000,truncated:false};
       if(command==='apple_status_capability')return {available:false,reason:'Browser fixture.'};
       if(['resize','ack_output','disconnect'].includes(command) || command.startsWith('plugin:event|'))return;
       throw new Error(`Unexpected rmux fixture command: ${command}`);
@@ -79,4 +80,20 @@ test('an attached limited rmux session offers no Jump To and keeps its rmux iden
   await expect(page.locator('button').filter({hasText:/^Jump To$/})).toHaveCount(0);
   const calls=await page.evaluate(()=>(window as Calls).muxCalls!);
   expect(calls.find(call=>call.command==='attach_multiplexer')?.args).toMatchObject({kind:'rmux',name:'work'});
+});
+
+test('an attached rmux session offers Pane history and reads it through the rmux family',async({page})=>{
+  const panel=await openSessions(page,limited,[{hostId:'fixture'},{hostId:'fixture',attached:{kind:'rmux',name:'work'}}],'Fixture / work');
+  await panel.getByRole('button',{name:'Read history',exact:true}).click();
+  const lines=panel.getByRole('region',{name:'Pane history',exact:true}).locator('pre');
+  await expect(lines).toContainText('line 5000');
+  expect(await lines.evaluate(node=>node.textContent!.startsWith('line 1\nline 2\n'))).toBe(true);
+  const calls=await page.evaluate(()=>(window as Calls).muxCalls!);
+  expect(calls.filter(call=>call.command==='multiplexer_history').map(call=>call.args)).toMatchObject([{kind:'rmux',name:'work'}]);
+});
+
+test('an rmux that cannot read the pane history offers no Pane history',async({page})=>{
+  const panel=await openSessions(page,{...limited,missing:[...limited.missing,'history']},[{hostId:'fixture'},{hostId:'fixture',attached:{kind:'rmux',name:'work'}}],'Fixture / work');
+  await expect(panel.getByRole('note')).toHaveText([/as a terminal with window and pane actions/]);
+  await expect(panel.getByRole('button',{name:'Read history',exact:true})).toHaveCount(0);
 });
