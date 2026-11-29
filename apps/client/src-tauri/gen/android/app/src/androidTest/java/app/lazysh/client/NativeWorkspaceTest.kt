@@ -3894,6 +3894,8 @@ class NativeWorkspaceTest {
             click("$panel//details[summary[starts-with(normalize-space(.),'$extra')]]//button[normalize-space(.)='Close session']")
             confirm("tmux session close confirmation names $extra", extra)
             awaitDocument(scenario, "Workspaces panel lists only the original session again", "$extraSession.length===0 && document.querySelectorAll('.tool-panel.multiplexer-panel .mux-list > details').length===1 && !document.querySelector('.multiplexer-panel .loading,.multiplexer-panel [role=alert]')")
+            // The panel steps above leave the Sessions view open, which has no Compose button: return to the terminal the next step types into, as the gestures do.
+            visible(beta, alpha, "closing the pane and the session leaves the original window shown")
         }
         // Two real fingers on the attached display run the default gestures against the real tmux client behind it. The split's pane is beta's active pane (the
         // Sessions panel's zoom made it so), so a pinch zooms it and hides beta's original marker, a second pinch returns it, then a two-finger swipe left selects
