@@ -211,3 +211,21 @@ test('Agent image previews are configured centrally and retain each agent choice
   await dialog.getByRole('button',{name:'Show image previews',exact:true}).click();
   await expect(dialog.getByRole('checkbox',{name:'Codex',exact:true})).toBeChecked();
 });
+
+test('Notifications opens inside Preferences and unmounts when left',async({page},testInfo)=>{
+  const {dialog}=await openSearch(page);
+  const index=dialog.locator('.settings-index');
+  await expect(dialog.locator('[data-settings-page="notifications"]').getByRole('region')).toHaveCount(0);
+  await index.getByRole('button',{name:'Notifications',exact:true}).click();
+  const notifications=dialog.locator('[data-settings-page="notifications"]');
+  await expect(notifications.getByRole('heading',{name:'Notifications',level:2})).toBeFocused();
+  await expect(notifications.getByRole('region',{name:'Remote push registration'})).toBeVisible();
+  await expect(notifications.getByRole('status')).toHaveText('Remote push registration requires the native app.');
+  // The page stays inside Preferences: no separate push dialog opens.
+  await expect(page.getByRole('dialog',{name:'Remote push settings',exact:true})).toHaveCount(0);
+  await page.screenshot({path:testInfo.outputPath('settings-notifications.png')});
+  if(testInfo.project.name==='phone')await dialog.getByRole('button',{name:'Back',exact:true}).click();
+  else await page.keyboard.press('Escape');
+  await expect(notifications.getByRole('region')).toHaveCount(0);
+  await expect(index.getByRole('button',{name:'Notifications',exact:true})).toBeFocused();
+});
