@@ -130,11 +130,12 @@ rcgen = "0.14"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tempfile = "3"
 tauri = { version = "2", features = ["test"] }
+# The ntfy receiver test (all platforms) and the Linux agent board case read the clock.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Only the Linux owned-OpenSSH agent board case writes companion state directly.
 lazysh-agent = { path = "../../agent" }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "android", target_os = "ios"))'.dev-dependencies]
 lazysh-mosh-transport = { path = "../../../packages/mosh-transport", features = ["test-fixtures"] }
