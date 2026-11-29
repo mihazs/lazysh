@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.114.0] - 2026-11-29
+
+### New
+
+- **agents:** show the session name in the Agent view header and its agent switcher ([#3037](https://github.com/mihazs/lazysh/pull/3037))
+
+### Fixed
+
+- **agents:** stop naming sessions after harness markup and space the activity list ([#3034](https://github.com/mihazs/lazysh/pull/3034))
+
 ## [1.113.0] - 2026-11-29
 
 ### New
