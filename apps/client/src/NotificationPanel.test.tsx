@@ -323,3 +323,20 @@ it('keeps the hook\'s own row and alert when the hook reported the turn before t
   expect(getInbox().rows[0].agentSessionId).toBe('codex-d');
   expect(calls('notify_agent_attention')).toHaveLength(1);
 });
+
+it('hides read events by default, shows them on request and lists an event again when a newer one arrives', async () => {
+  const stored = (id: string, event: string, agent: string, read = false) => ({ id: id.repeat(64), eventId: event.repeat(64), sessionId: 'ssh1', hostId: 'host1', hostName: 'Dev host', agent, project: '/work', agentSessionId: 's', state: 'done' as const, updatedAt: '2026-10-24T22:00:00.000Z', paneId: null, ...(read ? { readEventId: event.repeat(64) } : {}) });
+  updateInbox({ monitoring: true, rows: [stored('a', 'b', 'Fresh'), stored('c', 'd', 'Seen', true)] });
+  render(<NotificationPanel sessions={sessions} />);
+  expect(screen.getByRole('article', { name: 'Fresh' })).toBeTruthy();
+  expect(screen.queryByRole('article', { name: 'Seen' })).toBeNull();
+  fireEvent.click(within(screen.getByRole('article', { name: 'Fresh' })).getByRole('button', { name: 'Open connected session' }));
+  expect(screen.getByText('No unread notifications')).toBeTruthy();
+  expect(screen.queryByRole('article', { name: 'Fresh' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show read' }));
+  expect(screen.getByRole('article', { name: 'Fresh' }).textContent).toContain('Read');
+  expect(screen.getByRole('article', { name: 'Seen' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show read' }));
+  act(() => updateInbox({ rows: [stored('a', 'e', 'Fresh'), stored('c', 'd', 'Seen', true)] }));
+  expect(screen.getByRole('article', { name: 'Fresh' })).toBeTruthy();
+});

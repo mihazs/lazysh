@@ -41,6 +41,8 @@ for(const labels of [
   expect(await draftNode!.evaluate(node=>node.isConnected)).toBe(true);
   expect(await page.evaluate(()=>window.recordedPanels.calls)).toEqual(before);
   expect(before.map(call=>call.command)).toEqual(['agent_transcript','agent_usage']);
+  // The row was opened above, so it is read and listed only on request.
+  await root.getByRole('checkbox',{name:'Show read',exact:true}).check();
   await root.getByRole('button',{name:'Archive',exact:true}).click();await expect(root.locator('.notification-list article')).toHaveCount(0);
   expect(external).toEqual([]);expect(await root.locator('img,script').count()).toBe(0);
 });

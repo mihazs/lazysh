@@ -5,7 +5,7 @@ import { localHostLabel } from './localHost';
 import { attachedPaneServer, herdrPaneOf, zellijPane } from './agentPaneIdentity';
 
 export type InboxSession = { id: string; hostId: string; name: string; connected: boolean; local?: boolean; attached?: { kind: string; name?: string } };
-export type InboxRow = { id: string; eventId: string; sessionId: string; hostId: string; hostName: string; agent: string; project: string; agentSessionId: string; state: 'working' | 'needs_attention' | 'done'; updatedAt: string; paneId: string | null; /** `tmux:<label>` or `rmux:<label>`: the server `paneId` belongs to, from a companion that records it. */paneServer?: string };
+export type InboxRow = { id: string; eventId: string; sessionId: string; hostId: string; hostName: string; agent: string; project: string; agentSessionId: string; state: 'working' | 'needs_attention' | 'done'; updatedAt: string; paneId: string | null; /** `tmux:<label>` or `rmux:<label>`: the server `paneId` belongs to, from a companion that records it. */paneServer?: string; /** The `eventId` the person has opened; the row is unread while it differs, so a newer event is unread again. */readEventId?: string };
 type InboxState = { version: 1; monitoring: boolean; notifications: boolean; rows: InboxRow[]; latest: Record<string, string>; error: string };
 const storageKey = 'lazysh.inbox.v1';
 const eventName = 'lazysh-inbox';
@@ -13,11 +13,13 @@ const hashPattern = /^[a-f\d]{64}$/;
 const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length <= limit;
 const defaults = (): InboxState => ({ version: 1, monitoring: false, notifications: false, rows: [], latest: {}, error: '' });
 
+export const isUnread = (row: InboxRow) => row.readEventId !== row.eventId;
+
 export function parseInbox(value: unknown): InboxState {
   if (!value || typeof value !== 'object') return defaults();
   const data = value as Record<string, unknown>;
   if (data.version !== 1 || !Array.isArray(data.rows) || data.rows.length > 100 || !data.latest || typeof data.latest !== 'object' || Array.isArray(data.latest) || Object.keys(data.latest).length > 4000) return defaults();
-  const rows = data.rows.filter((row): row is InboxRow => !!row && typeof row === 'object' && text(row.id, 64) && hashPattern.test(row.id) && text(row.eventId, 64) && hashPattern.test(row.eventId) && text(row.sessionId, 100) && text(row.hostId, 100) && text(row.hostName, 80) && text(row.agent, 80) && text(row.project, 200) && text(row.agentSessionId, 4096) && ['working', 'needs_attention', 'done'].includes(row.state) && text(row.updatedAt, 64) && Number.isFinite(Date.parse(row.updatedAt)) && (row.paneId === null || text(row.paneId, 256)) && (row.paneServer === undefined || text(row.paneServer, 256))).map(row => ({ id: row.id, eventId: row.eventId, sessionId: row.sessionId, hostId: row.hostId, hostName: row.hostName, agent: row.agent, project: row.project, agentSessionId: row.agentSessionId, state: row.state, updatedAt: row.updatedAt, paneId: row.paneId, ...(row.paneServer === undefined ? {} : { paneServer: row.paneServer }) }));
+  const rows = data.rows.filter((row): row is InboxRow => !!row && typeof row === 'object' && text(row.id, 64) && hashPattern.test(row.id) && text(row.eventId, 64) && hashPattern.test(row.eventId) && text(row.sessionId, 100) && text(row.hostId, 100) && text(row.hostName, 80) && text(row.agent, 80) && text(row.project, 200) && text(row.agentSessionId, 4096) && ['working', 'needs_attention', 'done'].includes(row.state) && text(row.updatedAt, 64) && Number.isFinite(Date.parse(row.updatedAt)) && (row.paneId === null || text(row.paneId, 256)) && (row.paneServer === undefined || text(row.paneServer, 256)) && (row.readEventId === undefined || (text(row.readEventId, 64) && hashPattern.test(row.readEventId)))).map(row => ({ id: row.id, eventId: row.eventId, sessionId: row.sessionId, hostId: row.hostId, hostName: row.hostName, agent: row.agent, project: row.project, agentSessionId: row.agentSessionId, state: row.state, updatedAt: row.updatedAt, paneId: row.paneId, ...(row.paneServer === undefined ? {} : { paneServer: row.paneServer }), ...(row.readEventId === undefined ? {} : { readEventId: row.readEventId }) }));
   const latest = Object.fromEntries(Object.entries(data.latest).filter(([key, value]) => hashPattern.test(key) && typeof value === 'string' && hashPattern.test(value)));
   return { version: 1, monitoring: data.monitoring === true, notifications: data.notifications === true, rows, latest, error: '' };
 }
@@ -103,6 +105,7 @@ export async function focusInboxPane(invoke: (command: string, args: Record<stri
 export function openInboxEvent(eventId: string, sessions: InboxSession[], expectedSessionId?: string): boolean {
   const row = getInbox().rows.find(row => row.eventId === eventId);
   if (!row || (expectedSessionId !== undefined && row.sessionId !== expectedSessionId) || !sessions.some(session => session.id === row.sessionId && session.hostId === row.hostId && session.connected)) return false;
+  updateInbox({ rows: getInbox().rows.map(item => item.eventId === eventId ? { ...item, readEventId: eventId } : item) });
   dispatchInboxOpen(row);
   return true;
 }
