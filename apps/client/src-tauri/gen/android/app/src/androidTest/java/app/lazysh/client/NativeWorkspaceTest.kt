@@ -5687,7 +5687,9 @@ class NativeWorkspaceTest {
             awaitKeyboardSettled(scenario, "reported activity search")
             // A real finger tap on the row, as a user opens the detail; it also leaves the WebView focused.
             val row = "$panel $rowSelector"
-            onWebView().withElement(findElement(Locator.CSS_SELECTOR, row)).perform(webScrollIntoView())
+            // Espresso's webScrollIntoView only brings the row inside the window, which leaves the last row under the floating
+            // bottom navigation (hit-test: its SVG icon); centring it scrolls into the list's reserved bottom padding instead.
+            evaluate(scenario, "document.querySelector(${JSONObject.quote(row)}).scrollIntoView({block:'center'})")
             awaitDocument(scenario, "touchable reported activity row", workspaceElementVisible(row, true), observe = touchObservation(scenario, row))
             val center = JSONArray(evaluate(scenario, "(()=>{const r=document.querySelector(${JSONObject.quote(row)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,innerWidth];})()"))
             onView(isAssignableFrom(WebView::class.java)).perform(GeneralClickAction(Tap.SINGLE, { view ->
