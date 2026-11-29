@@ -265,6 +265,28 @@ class NativeGestureNavigationTest {
         assertFalse("the private keyboard mode follows the command back off", PrivateKeyboard.active)
     }
 
+    /** The push registration plugins read the activity through `RegistrationPlugin.activity`; the probe exposes it (#1550). */
+    private class PushActivityProbe(first: Activity) : app.lazysh.unifiedpush.PushPlugin(first) {
+        fun inFront(): Activity = activity
+    }
+
+    /**
+     * The push plugins Tauri built with the first activity must show their dialogs on, and check the lifetime of, the one in front after a
+     * recreation: they used to keep the constructor activity, so `register` completed false and the consent and enrollment dialogs never attached.
+     */
+    @Test fun thePushPluginsActOnTheActivityInFrontAfterRecreation() {
+        awaitStartPage()
+        lateinit var probe: PushActivityProbe
+        var first: Activity? = null
+        scenario.onActivity { first = it; probe = PushActivityProbe(it) }
+        scenario.recreate()
+        awaitStartPage()
+        scenario.onActivity {
+            assertNotSame("the recreation built a new activity", first, it)
+            assertSame("a push plugin built with the first activity acts on the one in front", it, probe.inFront())
+        }
+    }
+
     private fun exclusionCleanup() = AutoCloseable {
         invokeFromPage("edge_gesture_exclusion", "{left:false,right:false,zoneDp:40,rowTopDp:0,rowBottomDp:1}")
         assertEquals("the exclusion cleanup completed", "null", outcome("the exclusion cleanup"))

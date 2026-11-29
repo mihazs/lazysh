@@ -10,6 +10,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 
 @InvokeArg class PushProviderControl { var provider: String = ""; var operationEpoch: Long = 0 }
 
@@ -19,9 +20,12 @@ import app.tauri.plugin.Plugin
 abstract class RegistrationPlugin(private val registrationActivity: Activity) : Plugin(registrationActivity) {
     protected open val providerChoices: List<String> = emptyList()
 
+    /** The activity in front now. Tauri builds the plugin with the first one, which a recreation leaves destroyed (#1550). */
+    protected val activity: Activity get() = PluginManager.activity ?: registrationActivity
+
     protected fun notificationPermission(): Boolean =
-        NotificationManagerCompat.from(registrationActivity).areNotificationsEnabled() &&
-            (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(registrationActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+        NotificationManagerCompat.from(activity).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
     protected fun operationEpoch(invoke: Invoke): Long = invoke.parseArgs(PushControl::class.java).operationEpoch
 
