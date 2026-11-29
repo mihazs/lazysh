@@ -1349,7 +1349,7 @@ class NativeWorkspaceTest {
         val scenario = NativeActivityFixture.scenario
         val title = "lazysh notifications"
         val body = "Local notifications are enabled on this device."
-        val inbox = "[role='dialog'][aria-label='Notification inbox']"
+        val inbox = ".settings-navigation [data-settings-page='inbox']:not([hidden])"
         val stored = "JSON.parse(localStorage.getItem('lazysh.inbox.v1')??'{}').notifications===true"
         fun posted() = manager.activeNotifications.filter {
             it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == title
@@ -1361,7 +1361,7 @@ class NativeWorkspaceTest {
         posted().forEach { manager.cancel(it.tag, it.id) }
         awaitUnlockedWorkspace(scenario, "notification inbox workspace")
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button[aria-label='Preferences']")).perform(webClick())
-        preferencesCategory(scenario, "inbox", inbox)
+        preferencesCategory(scenario, "inbox")
         try {
             if (evaluate(scenario, stored) == "true") webButton("Pause system notifications")
             awaitDocument(scenario, "test action waits for enabled notifications", testButton(false))
@@ -1403,8 +1403,8 @@ class NativeWorkspaceTest {
                 testButton(false) + " && !($stored) && Array.from(document.querySelectorAll('button')).some(x=>x.textContent==='Enable system notifications')")
         } finally {
             posted().forEach { manager.cancel(it.tag, it.id) }
-            if (evaluate(scenario, "Boolean(document.querySelector(${JSONObject.quote(inbox)}))") == "true")
-                onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button[aria-label='Close Notification inbox']")).perform(webClick())
+            // The inbox is a page inside Preferences, so closing Preferences leaves the workspace as found.
+            if (evaluate(scenario, "Boolean(document.querySelector(${JSONObject.quote(inbox)}))") == "true") closePreferences()
         }
     }
 
