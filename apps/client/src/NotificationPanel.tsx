@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { isAndroidApp } from './isAndroidApp';
 import { isPermissionGranted, onAction, registerActionTypes, requestPermission } from '@tauri-apps/plugin-notification';
-import { collectInbox, getInbox, openInboxEvent, updateInbox, useInbox, type InboxRow, type InboxSession } from './notificationStore';
+import { collectInbox, getInbox, isUnread, openInboxEvent, updateInbox, useInbox, type InboxRow, type InboxSession } from './notificationStore';
 import { herdrTransitionEvent, type HerdrTransition } from './herdrEvents';
 import { collectHerdrTransition, reportedByHerdr, withAgentSession } from './herdrInbox';
 import { followHerdrServer, herdrMonitorStreams } from './herdrMonitor';
@@ -125,12 +125,15 @@ export default function NotificationPanel({ sessions }: { sessions: InboxSession
     finally { setBusy(false); }
   }
   const [settingsOpen, setSettingsOpen] = useState(() => !state.monitoring || state.rows.length === 0);
+  const [showRead, setShowRead] = useState(false);
   const [collapsed, setCollapsed] = useState<Partial<Record<InboxRow['state'], boolean>>>({});
   const now = useNow(30000, state.rows.length > 0);
-  const groups = inboxGroups.map(([group, label]) => [group, label, state.rows.filter(row => row.state === group)] as const).filter(([, , rows]) => rows.length);
+  const listed = showRead ? state.rows : state.rows.filter(isUnread);
+  const groups = inboxGroups.map(([group, label]) => [group, label, listed.filter(row => row.state === group)] as const).filter(([, , rows]) => rows.length);
   return <section className="tool-panel notification-panel" aria-label={t("inboxTitle")}>
     <div className="inbox-header">
       <h3>{t("inboxTitle")}</h3>
+      <label className="inbox-show-read"><input type="checkbox" checked={showRead} onChange={event => setShowRead(event.target.checked)} />{t("inboxShowRead")}</label>
       <button type="button" className="icon-button" aria-label={t("inboxRefresh")} title={t("inboxRefresh")} disabled={!state.monitoring || !isTauri()} onClick={() => window.dispatchEvent(new Event('lazysh-inbox-refresh'))}><RefreshCw size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button" aria-label={t("inboxClear")} title={t("inboxClear")} disabled={!state.rows.length} onClick={() => updateInbox({ rows: [] })}><Trash2 size={16} aria-hidden="true" /></button>
     </div>
@@ -138,17 +141,18 @@ export default function NotificationPanel({ sessions }: { sessions: InboxSession
     {state.error && <p className="inline-error" role="alert">{state.error}</p>}
     {status && <p role="status">{t(status)}</p>}
     {state.rows.length === 0 && <div className="inbox-empty"><Inbox size={28} aria-hidden="true" /><strong>{t("inboxEmptyTitle")}</strong><span>{t("inboxEmpty")}</span></div>}
+    {state.rows.length > 0 && listed.length === 0 && <p className="inbox-all-read" role="status">{t("inboxAllRead")}</p>}
     {groups.map(([group, label, rows]) => <div className="inbox-group" data-state={group} key={group}>
       <h4><button type="button" className="status-group-toggle" aria-expanded={!collapsed[group]} onClick={() => setCollapsed(previous => ({ ...previous, [group]: !previous[group] }))}>
         <span>{t(label)}</span><span className="status-group-count">{formatNumber(rows.length)}</span><ChevronDown size={14} aria-hidden="true" />
       </button></h4>
       {!collapsed[group] && <div className="notification-list">{rows.map(row => {
         const connected = sessions.some(session => session.id === row.sessionId && session.hostId === row.hostId && session.connected);
-        return <article className="inbox-row" key={row.id} data-state={row.state} aria-labelledby={`inbox-${row.id}`}>
+        return <article className="inbox-row" key={row.id} data-state={row.state} data-read={isUnread(row) ? undefined : 'true'} aria-labelledby={`inbox-${row.id}`}>
           <StatusRing tone={reportedTones[row.state]} />
           <div className="inbox-row-body">
             <strong id={`inbox-${row.id}`}>{row.agent}</strong>
-            <span className="inbox-row-context"><span className="inbox-project">{pathBasename(row.project)}</span><span>{row.hostName}</span><time dateTime={row.updatedAt} title={formatDateTime(new Date(row.updatedAt))}>{formatRelativeTime(row.updatedAt, now)}</time></span>
+            <span className="inbox-row-context"><span className="inbox-project">{pathBasename(row.project)}</span><span>{row.hostName}</span>{!isUnread(row) && <span>{t("inboxRead")}</span>}<time dateTime={row.updatedAt} title={formatDateTime(new Date(row.updatedAt))}>{formatRelativeTime(row.updatedAt, now)}</time></span>
             <code>{row.project}</code>
           </div>
           <div className="inbox-row-actions">
