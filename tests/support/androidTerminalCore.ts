@@ -22,6 +22,9 @@ export async function keepDeviceEvidence(device:(args:string[])=>Promise<string>
   return names;
 }
 
+/** The Gradle property that names what AndroidJUnitRunner runs: whole classes, or `Class#method` selectors. */
+export const classArgument=(classes:readonly string[])=>`-Pandroid.testInstrumentationRunnerArguments.class=${classes.join(',')}`;
+
 type Cases=readonly (readonly [string,string])[];
 
 /** Requires every case to have run exactly once and passed, so a filtered, skipped or failed run cannot count. */
@@ -69,7 +72,7 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
     const evidenceTo=join(results,run.evidenceName);
     const gradle=new OwnedProcess(join(android,'gradlew'),['-p',android,':app:connectedUniversalDebugAndroidTest','--no-daemon',
       '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug','-PlazyshTerminalCoreAcceptance=true',
-      `-Pandroid.testInstrumentationRunnerArguments.class=${run.classes.join(',')}`,
+      classArgument(run.classes),
       `-Pandroid.testInstrumentationRunnerArguments.lazyshSshFixture=${remote}/fixture.json`,
       ...(run.arguments??[]).map(argument=>`-Pandroid.testInstrumentationRunnerArguments.${argument}`)],root);
     try { await gradle.finish(`actual Android ${run.title} instrumentation`,900_000); }
@@ -105,10 +108,12 @@ export const androidTerminalCoreAcceptance=(root?:string)=>runTerminalCases({tit
 /** The first native session through the real UI (`native-android-terminal-session`): its own cases, so its verdict is its own. */
 const sessionClass='app.lazysh.client.NativeTerminalSessionTest';
 export const sessionCases=[[sessionClass,'aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart']] as const;
+/** Selected by method: the class also holds cases a hosted run skips (`ownedSwiftKeyHistorySuggestion`), and a skipped row fails `validateCases`. */
+export const sessionSelection=sessionCases.map(([className,name])=>`${className}#${name}`);
 export const validateNativeSessionReport=(text:string)=>validateCases(text,sessionCases);
 /** The CI emulator has no GPU the shipping policy accepts, so its run asks for the debug software switch; Waydroid's does not need it. */
-export const androidNativeSessionAcceptance=(root?:string,softwareGpu=true)=>runTerminalCases({title:'native session',classes:[sessionClass],cases:sessionCases,
+export const androidNativeSessionAcceptance=(root?:string,softwareGpu=true)=>runTerminalCases({title:'native session',classes:sessionSelection,cases:sessionCases,
   evidenceName:'native-session-evidence',evidence:['native-session.json'],keyboard:softwareGpu?'aosp-latin':undefined,arguments:softwareGpu?['lazyshSoftwareGpu=true']:[]},root);
 
-export const androidNativeMoshResize=(moshBinary:string)=>runTerminalCases({title:'native Mosh resize',classes:[sessionClass],cases:sessionCases,
+export const androidNativeMoshResize=(moshBinary:string)=>runTerminalCases({title:'native Mosh resize',classes:sessionSelection,cases:sessionCases,
   evidenceName:'native-mosh-resize-evidence',evidence:['native-mosh-resize.json'],arguments:['lazyshSoftwareGpu=true'],moshBinary});

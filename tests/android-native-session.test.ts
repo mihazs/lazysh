@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {nativeBenchmarkInstrumentationCommand} from '../apps/client/bench/androidNativeBench';
-import {androidNativeMoshResize,androidNativeSessionAcceptance,sessionCases,validateNativeSessionReport} from './support/androidTerminalCore';
+import {androidNativeMoshResize,androidNativeSessionAcceptance,classArgument,sessionCases,sessionSelection,validateNativeSessionReport} from './support/androidTerminalCore';
 
 const report=(rows:string[])=>`<?xml version="1.0"?><testsuites><testsuite tests="${rows.length}">${rows.join('')}</testsuite></testsuites>`;
 const row=([className,name]:readonly [string,string],body='')=>`<testcase name="${name}" classname="${className}" time="1">${body}</testcase>`;
@@ -13,6 +13,11 @@ test('the native session report counts its one case passing exactly once',()=>{
   for(const rows of [[],[row(only),row(only)],[row(only,'<skipped/>')],[row(only,'<failure message="x"/>')],[row(only,'<error message="x"/>')],
     [row([only[0],'otherCase'])],[row(['app.lazysh.client.NativeTerminalCoreTest',only[1]])]])
     expect(()=>validateNativeSessionReport(report(rows))).toThrow('did not pass exactly once');
+});
+
+test('the native session asks the runner for its one method, so a skipped sibling in the class never reaches the report',()=>{
+  const [[className,name]]=sessionCases;
+  expect(classArgument(sessionSelection)).toBe(`-Pandroid.testInstrumentationRunnerArguments.class=${className}#${name}`);
 });
 
 test('the shared Android runtime job and the terminal core job leave the native session to the job that builds the feature and runs only it',async()=>{
