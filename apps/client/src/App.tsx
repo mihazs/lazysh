@@ -2025,7 +2025,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       if (!mounted.current || !reachable(detail.sessionId)) return;
       const target=detail.sessionId;
       setActiveId(target);
-      setView('terminal');setInbox(false);
+      setView('terminal');setInbox(false);setPreferences(false);
       // A needs-you notification leads to the pending card in the Agent view; other events open the agents list.
       const opened=sessionsRef.current.find(session=>session.id===target);
       if('waiting' in detail && detail.waiting===true && opened && !opened.local) {setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'agent'));return;}
@@ -2899,8 +2899,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             {hosts.map(host => <button type="button" key={host.id} onClick={()=>{setPreferences(false);setEditorMux(true);setEditor(host);}}>{t('appEditValue1',{value1:host.name})}</button>)}
             {!hosts.length && <button type="button" onClick={()=>{setPreferences(false);setEditor('new');}}>{t('appAddHost')}</button>}
           </section>}]:[]),
-            {id:'notifications',section:'agents',title:t('preferencesCategoryNotifications'),value:t('appRemotePushSettings'),onSelect:()=>{setPreferences(false);setPushSettings(true);}},
-            {id:'inbox',section:'agents',title:t('appNotificationInbox'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setInbox(true);}},
+            {id:'notifications',section:'agents',title:t('preferencesCategoryNotifications'),value:t('appRemotePushSettings'),whenOpen:true,content:<Suspense fallback={<p>{t("appLoadingPushSettings")}</p>}><PushSettingsPanel /><RemoteNotificationsPanel /></Suspense>},
+            {id:'inbox',section:'agents',title:t('appNotificationInbox'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<NotificationPanel sessions={inboxSessions} />},
             {id:'agent-images',section:'agents',title:t('agentImagesShow'),content:<fieldset>
               <legend>{t('agentImagesShow')}</legend>
               {(Object.keys(agentNames) as (keyof typeof agentNames)[]).map(agent=><label key={agent}>
@@ -2914,7 +2914,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             {id:'agents',section:'agents',title:t('appAgents'),disabled:!companionActive||pendingMuxRequest,value:companionActive?active?.name:t('settingsNeedsSession'),keywords:[t('keepAwakeLabel'),t('companionInstallTitle'),t('hooksTitle'),t('companionSettingsTitle'),t('companionTranscript'),t('companionUsage'),t('companionDevices'),t('companionAutoUpdate'),t('companionStreaming'),t('companionPortScan')],content:<div ref={setAgentSettingsTarget}/>},
             {id:'voice',section:'agents',title:t('appDictate'),disabled:!voiceReady,value:voiceReady?active?.name:active?t('settingsVoiceUnavailable'):t('settingsNeedsSession'),onSelect:()=>{setPreferences(false);visitView('voice');}},
             {id:'security',section:'security',title:t('preferencesCategorySecurity'),content:<AccessPanel/>},
-            {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setSync(true);}},
+            {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<Suspense fallback={<p>{t("appOpeningSync")}</p>}><SyncPanel onHostsChanged={() => void loadHosts()} /></Suspense>},
             ...(native?[{id:'auth-signin',section:'general',title:t('authSettingsTitle'),content:<AuthSignInSettings hosts={hosts}/>}]:[]),
             {id:'sharing',section:'general',title:t('appShareableUploads'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setSharing(true);}},
             ...(gesturePhone?[{id:'gestures',section:'help',title:t('gestureHelpTitle'),content:<Suspense fallback={null}><GestureTourHelp notes={tourNotes} play={()=>{setPreferences(false);gestureTour.show();}}/></Suspense>}]:[]),
