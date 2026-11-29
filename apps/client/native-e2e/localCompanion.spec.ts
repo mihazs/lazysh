@@ -29,15 +29,17 @@ it('shows a hook event of a local agent on the Agents board under This device an
   const agents=await browser.$('.workspace-navigation-modes button[aria-label="Agents navigation"]');
   await agents.waitForEnabled({timeout:20_000});await agents.click();
   const panel=await browser.$('section.agent-panel');await panel.waitForDisplayed({timeout:20_000});
-  const refresh=await panel.$('button.agent-tool[title="Refresh"]');
 
   gui.stage='local companion source';
+  // Setup opens Preferences > Agents over the board, and the companion note lives on that page, not inside the board.
   await (await panel.$('button.agent-tool[title="Setup"]')).click();
   // The namespace binds only the application executable, so no companion sits beside it and the managed copy the fixture placed resolves.
-  const line=await panel.$('p[data-companion-source]');await line.waitForDisplayed({timeout:20_000});
+  const line=await browser.$('[data-settings-page="agents"]:not([hidden]) p[data-companion-source]');await line.waitForDisplayed({timeout:20_000});
   expect(await line.getAttribute('data-companion-source')).toBe('managed');
   expect(await line.getText()).toContain('Source: Managed copy.');
-  await (await panel.$('button.agent-tool[title="Setup"]')).click();
+  await (await browser.$('button[aria-label="Close Preferences"]')).click();
+  await panel.waitForDisplayed({timeout:20_000});
+  const refresh=await panel.$('button.agent-tool[title="Refresh"]');
 
   gui.stage='local lifecycle report on the Agents board';
   await gui.hook(['ingest','--agent','claude'],{hook_event_name:'UserPromptSubmit',session_id:'native-local-agent',cwd:project,prompt:'hello'}).finish('local lifecycle report',10_000);
