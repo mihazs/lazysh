@@ -178,3 +178,41 @@ fn a_title_an_agent_reports_itself_replaces_the_prompt_title_and_is_cleaned() {
     );
     assert_eq!(row(dir.path(), "c1")["title"], "Chosen by the agent");
 }
+
+#[test]
+fn a_title_the_agent_gave_a_claude_session_replaces_the_prompt_title_only_while_discovery_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let transcript = files.path().join("s1.jsonl");
+    fs::write(
+        &transcript,
+        format!(
+            "{}\n{}\n",
+            json!({"type":"ai-title","aiTitle":"Generated name"}),
+            json!({"type":"custom-title","customTitle":"Billing\nmigration"})
+        ),
+    )
+    .unwrap();
+    let hook = |directory: &Path, session: &str| {
+        let mut payload = prompt("claude", session, "Fix the login bug");
+        payload["transcript_path"] = json!(transcript);
+        let output = pane::run(
+            directory,
+            &["ingest", "--agent", "claude", "--reported-history"],
+            &payload,
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let on = dir.path().join("state");
+    hook(&on, "s1");
+    assert_eq!(row(&on, "s1")["title"], "Billing migration");
+
+    let off = dir.path().join("off");
+    lazysh_agent::settings::update(&off, 0, false, true, true).unwrap();
+    hook(&off, "s1");
+    assert_eq!(row(&off, "s1")["title"], "Fix the login bug");
+}

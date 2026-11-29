@@ -1082,25 +1082,39 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                         None,
                     )
                 };
-                let event = event.map(|mut event| {
-                    named(&mut event);
-                    event
-                });
-                if let (Some(event), None) = (&event, &source) {
+                let named_event = |event: Option<lazysh_agent::Event>| {
+                    event.map(|mut event| {
+                        named(&mut event);
+                        event
+                    })
+                };
+                if let Some(source) = &source {
+                    let (mut store, admission) = open_admitting(agent)?;
+                    // Read after the store has opened and made the state directory private: the settings file's reader
+                    // refuses a directory that is not, which a hook on a fresh one must not fail on.
+                    let discovery =
+                        lazysh_agent::settings::read(&lazysh_agent::state_directory()?)?
+                            .check(lazysh_agent::settings::Operation::TranscriptDiscovery)
+                            .is_ok();
+                    let event = named_event(lazysh_agent::reported_history::with_vendor_title(
+                        event,
+                        Some(source),
+                        agent,
+                        discovery,
+                    ));
+                    store.ingest_with_reported_history(
+                        event.as_ref(),
+                        Some(source),
+                        chrono::Utc::now(),
+                        admission,
+                    )?;
+                    wake_sender = true;
+                } else if let Some(event) = named_event(event) {
                     lazysh_agent::ingest_spool::ingest(
                         &lazysh_agent::state_directory()?,
                         agent,
-                        event,
+                        &event,
                         chrono::Utc::now(),
-                    )?;
-                    wake_sender = true;
-                } else if source.is_some() {
-                    let (mut store, admission) = open_admitting(agent)?;
-                    store.ingest_with_reported_history(
-                        event.as_ref(),
-                        source.as_ref(),
-                        chrono::Utc::now(),
-                        admission,
                     )?;
                     wake_sender = true;
                 }

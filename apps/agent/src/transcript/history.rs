@@ -100,6 +100,51 @@ fn claude_title(tail: &[u8]) -> Option<String> {
         .and_then(title)
 }
 
+/// The title the agent itself gave a session, read from the end of its own files: Claude Code's `custom-title`
+/// (a rename) before its `ai-title`, Codex's `thread_name` from its session index.
+/// shortcut: a title written before the last 128 KiB of the file is not seen; upgrade when a long session loses its name.
+pub fn vendor_title(
+    agent: TranscriptAgent,
+    session_id: &str,
+    transcript: Option<&Path>,
+) -> Option<String> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))?;
+    vendor_title_in(agent, session_id, transcript, &home)
+}
+
+fn vendor_title_in(
+    agent: TranscriptAgent,
+    session_id: &str,
+    transcript: Option<&Path>,
+    codex_home: &Path,
+) -> Option<String> {
+    let read = |path: &Path| {
+        let (mut file, link) = owned_file(path)?;
+        Some(tail(&mut file, link.len()))
+    };
+    let text = match agent {
+        TranscriptAgent::Claude => {
+            let all: Vec<Value> = records(&read(transcript?)?).collect();
+            let latest = |kind: &str, field: &str| {
+                all.iter()
+                    .rev()
+                    .find(|record| record["type"] == kind)
+                    .and_then(|record| record[field].as_str().map(str::to_owned))
+            };
+            latest("custom-title", "customTitle").or_else(|| latest("ai-title", "aiTitle"))?
+        }
+        TranscriptAgent::Codex => records(&read(&codex_home.join("session_index.jsonl"))?)
+            .rev()
+            .find(|record| record["id"] == session_id)?["thread_name"]
+            .as_str()?
+            .to_owned(),
+        _ => return None,
+    };
+    title(&text)
+}
+
 fn modified_at(modified: SystemTime) -> String {
     chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339()
 }
@@ -253,6 +298,52 @@ pub fn history(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn the_title_an_agent_gave_its_session_is_read_from_its_own_files_and_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("s1.jsonl");
+        write(
+            &transcript,
+            &[
+                json!({"type":"ai-title","aiTitle":"Generated name"}),
+                json!({"type":"user","message":{"content":"hello"}}),
+            ],
+        );
+        let read = |agent, id| vendor_title_in(agent, id, Some(&transcript), dir.path());
+        assert_eq!(
+            read(TranscriptAgent::Claude, "s1").as_deref(),
+            Some("Generated name")
+        );
+        write(
+            &transcript,
+            &[
+                json!({"type":"custom-title","customTitle":"My\nrename"}),
+                json!({"type":"ai-title","aiTitle":"Generated name"}),
+            ],
+        );
+        assert_eq!(
+            read(TranscriptAgent::Claude, "s1").as_deref(),
+            Some("My rename")
+        );
+        write(&transcript, &[json!({"type":"user"})]);
+        assert_eq!(read(TranscriptAgent::Claude, "s1"), None);
+        write(
+            &dir.path().join("session_index.jsonl"),
+            &[
+                json!({"id":"s1","thread_name":"First name"}),
+                json!({"id":"s2","thread_name":"Other"}),
+                json!({"id":"s1","thread_name":"x".repeat(500)}),
+            ],
+        );
+        assert_eq!(
+            read(TranscriptAgent::Codex, "s1").unwrap().chars().count(),
+            TITLE_CHARS
+        );
+        assert_eq!(read(TranscriptAgent::Codex, "s2").as_deref(), Some("Other"));
+        assert_eq!(read(TranscriptAgent::Codex, "none"), None);
+        assert_eq!(read(TranscriptAgent::Gemini, "s1"), None);
+    }
 
     fn write(path: &Path, lines: &[Value]) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
