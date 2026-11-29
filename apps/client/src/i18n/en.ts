@@ -2711,6 +2711,7 @@ export const english = {
   agentLaunchArgumentsLimit: "Use at most {{count}} arguments of {{length}} bytes each, without line breaks or control characters.",
   agentLaunchArgumentsPlain: "Arguments here cannot be empty or hold a backslash.",
   agentLaunchYolo: "YOLO: skip approval prompts ({{flag}})",
+  agentLaunchYoloRemember: "Remember for {{agent}}: start with YOLO ticked next time",
   agentLaunchYoloHint: "YOLO turns off {{agent}}'s approval prompts and, where the flag says so, its sandbox ({{flag}}): it runs commands and changes files without asking. Leave it off unless you trust what it will do.",
   agentViewUsage: "Last response: {{input}} input, {{output}} output, {{read}} cache read, {{write}} cache write tokens",
   agentModeDefault: "Default",
