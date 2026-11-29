@@ -1,6 +1,7 @@
 /** The file changes a recorded edit call carries in its own input, as diff lines. Pure.
  * Claude Code's `Edit` and `MultiEdit` record the replaced and the new text, `Write` the whole file, `NotebookEdit` the new cell source,
- * and a patch (`*** Update File:` blocks) is read as written. A call whose input holds none of these has no diff card. */
+ * and a patch (`*** Update File:` blocks) or a unified diff (`--- a/x`, `+++ b/x`, `@@` hunks) is read as written.
+ * A call whose input holds none of these has no diff card. */
 import type {ToolCall} from './agentToolCall';
 
 export type DiffLine = {kind: '+' | '-' | ' '; text: string};
@@ -43,12 +44,45 @@ function patches(text: string): FileChange[] {
   return files.map(file => change(file.path, file.lines, file.op, file.from));
 }
 
+const NONE = '/dev/null';
+const unprefix = (name: string) => name.replace(/\t.*$/, '').replace(/^"(.*)"$/, '$1').replace(/^[ab]\//, '');
+
+/** One `--- old` / `+++ new` pair per file; each hunk's own line counts say where it ends, so a removed line that starts with `-- ` is not a header. */
+function unifiedDiff(text: string): FileChange[] {
+  const rows = text.split('\n'), files: FileChange[] = [];
+  for (let at = 0; at < rows.length; at++) {
+    const head = /^--- (.+)$/.exec(rows[at]), next = /^\+\+\+ (.+)$/.exec(rows[at + 1] ?? '');
+    if (!head || !next) continue;
+    const [before, after] = [head[1].trim(), next[1].trim()], lines: DiffLine[] = [];
+    for (at += 2; at < rows.length; at++) {
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(rows[at]);
+      if (!hunk) break;
+      if (lines.length) lines.push({kind: ' ', text: '…'});
+      let [old, now] = [Number(hunk[1] ?? 1), Number(hunk[2] ?? 1)];
+      while ((old > 0 || now > 0) && at + 1 < rows.length) {
+        const row = rows[++at];
+        if (row.startsWith('\\')) continue;
+        const kind = row[0] === '+' || row[0] === '-' ? row[0] : ' ';
+        if (kind !== '+') old--;
+        if (kind !== '-') now--;
+        lines.push({kind, text: row.slice(1)});
+      }
+    }
+    at--;
+    const [from, path] = [unprefix(before), unprefix(after)];
+    files.push(before === NONE ? change(path, lines, 'create') : after === NONE ? change(from, lines, 'delete') : from !== path ? change(path, lines, 'rename', from) : change(path, lines));
+  }
+  return files;
+}
+
 export function fileChanges(call: ToolCall): FileChange[] {
   if (call.kind !== 'edit') return [];
   const {input} = call;
   const path = str(input.file_path) ?? str(input.filePath) ?? str(input.path) ?? str(input.notebook_path) ?? '';
-  const patch = str(input.command) ?? str(input.input) ?? str(input.patch) ?? str(input.patchText);
+  const patch = str(input.command) ?? str(input.input) ?? str(input.patch) ?? str(input.patchText) ?? str(input.diff) ?? str(input.unified_diff);
   if (patch?.includes('*** Begin Patch') || patch?.includes('*** Update File:')) return patches(patch);
+  const unified = patch ? unifiedDiff(patch) : [];
+  if (unified.length) return unified;
   const edits = Array.isArray(input.edits) ? input.edits : [input];
   const replaced = edits.flatMap(edit => {
     const row = edit as Record<string, unknown>, before = str(row.old_string) ?? str(row.old_str) ?? str(row.oldString), after = str(row.new_string) ?? str(row.new_str) ?? str(row.newString);

@@ -73,6 +73,16 @@ describe('fileChanges', () => {
     expect(fileChanges(describeTool(use('Edit', {file_path: 'a.ts'})))).toEqual([]);
     expect(fileChanges(describeTool(use('Bash', {command: 'ls'})))).toEqual([]);
   });
+  it('reads a unified diff per file: edit, create, delete and rename, with hunk counts deciding where a hunk ends', () => {
+    const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' keep', '--- a removed line that looks like a header', '+new', '@@ -9 +9 @@', '-x', '+y',
+      '--- /dev/null', '+++ b/new.txt', '@@ -0,0 +1,2 @@', '+one', '+two', '--- a/gone.txt', '+++ /dev/null', '@@ -1 +0,0 @@', '-bye', '\\ No newline at end of file',
+      '--- a/old.ts', '+++ b/moved.ts', '@@ -1 +1 @@', '-p', '+q'].join('\n');
+    const changes = fileChanges(describeTool(use('patch', {patchText: diff})));
+    expect(changes.map(change => [change.op, change.path, change.from, change.added, change.removed])).toEqual([
+      ['edit', 'a.ts', undefined, 2, 2], ['create', 'new.txt', undefined, 2, 0], ['delete', 'gone.txt', undefined, 0, 1], ['rename', 'moved.ts', 'old.ts', 1, 1]]);
+    expect(changes[0].lines.map(line => line.kind + line.text)).toEqual([' keep', '--- a removed line that looks like a header', '+new', ' …', '-x', '+y']);
+    expect(fileChanges(describeTool(use('edit', {diff: 'not a diff at all'})))).toEqual([]);
+  });
   it('reads OpenCode edits, which name their input in camelCase', () => {
     const [edit] = fileChanges(describeTool(use('edit', {filePath: '/w/a.json', oldString: 'a\nold\nz', newString: 'a\nnew\nz'})));
     expect([edit.path, edit.added, edit.removed]).toEqual(['/w/a.json', 1, 1]);
