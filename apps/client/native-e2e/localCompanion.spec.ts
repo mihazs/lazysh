@@ -45,8 +45,13 @@ it('shows a hook event of a local agent on the Agents board under This device an
   await gui.finishHook(gui.hook(['ingest','--agent','claude'],{hook_event_name:'UserPromptSubmit',session_id:'native-local-agent',cwd:project,prompt:'hello'}),'local lifecycle report',10_000);
   const group=await panel.$('section.agent-project-group[aria-label="local-agent on This device"]');
   await browser.waitUntil(async()=>{await refresh.click();return group.isDisplayed();},{timeout:30_000,interval:1000,timeoutMsg:'The local agent was not listed under This device'});
-  expect(await (await group.$('.agent-project-host')).getText()).toBe('This device');
-  expect(await group.getText()).toContain('Claude Code');
+  // WebKitWebDriver reports an `overflow:hidden` element (the ellipsized host label and row tags) as empty and not displayed, so read the DOM and check the label is neither collapsed nor clipped.
+  const board=await browser.execute(root=>{const host=root.querySelector<HTMLElement>('.agent-project-host');
+    return {host:host?.textContent,width:host?.getBoundingClientRect().width??0,clipped:!host||host.scrollWidth>host.clientWidth,text:root.textContent};},group);
+  expect(board.host).toBe('This device');
+  expect(board.width).toBeGreaterThan(0);
+  expect(board.clipped).toBe(false);
+  expect(board.text).toContain('Claude Code');
 
   gui.stage='local approval answered from the GUI';
   const waiting=gui.hook(['approval-request','--agent','claude','--timeout-seconds','60'],
