@@ -48,10 +48,22 @@ export function listenerInode(table:string,port:number):string|undefined {
   return value && /^[1-9][0-9]*$/.test(value)?value:undefined;
 }
 
-export function namespaceArguments(program:string,args:string[],directory:string,home:string,socket:string,files:string[]):string[] {
+/** The host's top-level entries, as one read-only view each instead of the host root itself. Bound as one, the root-owned `/` is unmapped (`nobody`) in the user namespace, so a companion there rejects any state path under it as owned by another account; here `/` is the namespace's own, owned by the user. `/home`, `/tmp`, `/run`, `/proc` and `/dev` are the namespace's own too. */
+export function hostRootArguments(entries:{name:string;kind:'directory'|'symlink'|'other';target?:string}[]):string[] {
+  return entries.flatMap(({name,kind,target})=>{
+    if(!/^[A-Za-z0-9._+-]+$/.test(name)||name.startsWith('.')||['home','tmp','run','proc','dev','lost+found'].includes(name)||kind==='other')return [];
+    if(kind==='symlink') {
+      if(!target||target.includes('\0'))throw new Error('Invalid owned GUI root link');
+      return ['--symlink',target,`/${name}`];
+    }
+    return ['--ro-bind-try',`/${name}`,`/${name}`];
+  });
+}
+
+export function namespaceArguments(program:string,args:string[],directory:string,home:string,socket:string,files:string[],root=['--ro-bind','/','/']):string[] {
   if([program,directory,home,socket,...files].some(value=>!path.isAbsolute(value)||value.includes('\0'))
     || !/^\/tmp\/\.X11-unix\/X[1-9][0-9]{3}$/.test(socket))throw new Error('Invalid owned GUI namespace paths');
-  return ['--unshare-user','--unshare-pid','--die-with-parent','--new-session','--ro-bind','/','/',
+  return ['--unshare-user','--unshare-pid','--die-with-parent','--new-session',...root,
     '--proc','/proc','--dev','/dev','--tmpfs',home,'--tmpfs','/run','--tmpfs','/tmp',
     '--dir','/tmp/.X11-unix','--bind',directory,directory,'--ro-bind',socket,socket,
     ...files.flatMap(file=>['--dir',path.dirname(file),'--ro-bind',file,file]),'--chdir',directory,'--',program,...args];
