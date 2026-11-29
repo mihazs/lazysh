@@ -27,6 +27,17 @@ it('keeps a clean one-line title from the snapshot and drops one that is unusabl
   expect(rows.map(row => 'title' in row)).toEqual([true, false, false, false, true]);
 });
 
+it('never shows markup the agent harness injected as a session title', () => {
+  const rows = parseSnapshot({schemaVersion: 1, sessions: [
+    report('a', {title: '<task-notification> <task-id>b5pu6xs4s</task-id> <tool-use-id>x</tool-use-id>'}),
+    report('b', {title: '<cross-session-message from="uds:/run/user/1000/cc-socks/1.sock">hi'}),
+    report('c', {title: '<system-reminder> Note </system-reminder>'}),
+    report('d', {title: '<div> does not center'}),
+  ]});
+  expect(rows.map(row => row.title)).toEqual([undefined, undefined, undefined, '<div> does not center']);
+  expect(rows.map(row => 'title' in row)).toEqual([false, false, false, true]);
+});
+
 it('stores a name per host and session, and an empty name brings the reported title back', () => {
   const row = {agent: 'Claude Code', sessionId: 'a'};
   saveName('host-1', row, ' My \u0007 name\n');
