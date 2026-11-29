@@ -1,5 +1,34 @@
 # @lazysh/client
 
+## 1.113.0
+
+### Minor Changes
+
+- feat(rmux): offer to recreate a vanished rmux session when you restore the workspace ([#2851](https://github.com/mihazs/lazysh/pull/2851))
+
+  <details><summary>Details</summary>
+
+  When an rmux session is gone, **Restore previous workspace** now offers: **Recreate session** starts it again under the same name on the same rmux server, **Forget saved session** drops it, and a live session still reattaches without a prompt. Checking a saved rmux session never starts an rmux daemon, and a Mosh entry for a missing one is refused before any Mosh server starts.
+
+  </details>
+- feat(agents): answer permission requests from the Agent view dock in Zellij and Herdr panes ([#2856](https://github.com/mihazs/lazysh/pull/2856))
+
+  <details><summary>Details</summary>
+
+  The dock shows the requests of the exact Zellij pane the one agent report names, and under Herdr only those of the focused pane (a request that names no pane still matches by session id). Nothing is sent when the pane is no longer named exactly.
+
+  </details>
+
+### Patch Changes
+
+- test(android): close a tmux pane and a session through the real Android UI ([#2850](https://github.com/mihazs/lazysh/pull/2850))
+
+  <details><summary>Details</summary>
+
+  The Android tmux acceptance case now also closes the split pane and creates and closes a second session from the Workspaces panel, each behind its confirmation, and the host checks that its own tmux tree showed that session, then none beyond the original, and the pane gone with both original panes still running. Test-only; no behaviour changes.
+
+  </details>
+
 ## 1.112.0
 
 ### Minor Changes
