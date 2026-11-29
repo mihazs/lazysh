@@ -33,6 +33,8 @@ class SideMenuComponent extends Page {
   async chooseTerminalView() { await this.tap(() => this.terminalView); }
   async chooseAgentView() { await this.tap(() => this.agentView); }
   async endConnectionOf(host: string) { await this.tap(() => this.endConnection(host)); }
+  /** A tab of the Workspaces section, which is how a pane with no agent is reached. */
+  async openHerdrTab(tab: string) { await this.tap(() => this.workspacesSection); await this.tap(() => $(`button*=${tab}`), 30_000); }
   /** Opens the pane of the agent whose tab has this label: each row names its agent and the tab it runs in, and Herdr reads its workspaces first, which can take a few seconds. */
   async openHerdrAgentIn(tab: string) { await this.tap(() => $(`button*=${tab}`), 30_000); }
 }
