@@ -91,6 +91,7 @@ test('Native is shown disabled with the registry\'s reason where the app cannot 
   for(const choice of ['Auto','xterm.js'] as const)await expect(engineRadio(page,choice)).toBeEnabled();
   await expect(page.getByText(refused(notBuilt.reason),{exact:true})).toBeVisible();
   await expect(engineRadio(page,'Native')).toHaveAccessibleDescription(refused(notBuilt.reason));
+  await expect(page.getByRole('button',{name:'Check this device again',exact:true})).toBeVisible();
 });
 
 test('a stored Native choice stays visible and the next session records why it runs xterm.js',async({page},testInfo)=>{
