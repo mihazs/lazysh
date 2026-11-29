@@ -161,7 +161,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   ("Ran 3 commands, edited 2 files, 1m 12s") that expands to tool cards, then the
   answer. A finished turn collapses to its answer. Long prompts collapse.
 - Tool cards show input and result; edit cards show `+N −M` per file and expand to a
-  diff; execute cards show command, exit code and output.
+  diff; execute cards show command, exit code and output. An edit is read from the call's own input: the replaced
+  and new text (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`), an `*** Begin Patch` patch, or a unified diff
+  (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
+  created, edited, deleted or renamed label.
 - The dock above the composer is the **only** place where a live question, menu or
   approval is answered, with large option buttons and, for approvals, the full tool
   input. Timeline question cards are receipts and show the chosen answer.
