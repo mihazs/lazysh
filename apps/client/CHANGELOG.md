@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 1.115.0
+
+### Minor Changes
+
+- feat(client): show Sessions, Jump To and the multiplexer tab strip in local desktop sessions ([#2864](https://github.com/mihazs/lazysh/pull/2864))
+
+  <details><summary>Details</summary>
+
+  When this device's `PATH` has tmux, Zellij or Herdr, `local_capability` reports `tmux`, `herdr` and `zellij` for the default target (never tmux on native Windows), and a local session lists, creates and attaches multiplexer sessions through Sessions, opens Jump To and shows the tab strip and gestures of an attached tmux or Zellij terminal. Attaching opens a new local terminal and the saved workspace keeps it, so Restore previous workspace attaches it again. A local Herdr terminal stays a plain terminal until the Herdr sidebar runs on this device, and a target with no multiplexer keeps Sessions hidden and says why. SSH sessions behave as before.
+
+  </details>
+
+### Patch Changes
+
+- feat(rmux): accept an rmux entry in the agent launch primitive ([#2870](https://github.com/mihazs/lazysh/pull/2870))
+
+  <details><summary>Details</summary>
+
+  A confirmed plan checks the agent, optionally creates a Git worktree and starts the agent's literal argv in a new rmux window of the attached session, returning the new pane's ID (#1679). Backend only: the Agent view's New agent flow does not offer rmux yet, and no defaults change.
+
+  </details>
+
 ## 1.114.0
 
 ### Minor Changes

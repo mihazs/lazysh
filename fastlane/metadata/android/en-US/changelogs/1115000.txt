@@ -1,0 +1,3 @@
+- show Sessions, Jump To and the multiplexer tab strip in local desktop sessions
+- accept an rmux entry in the agent launch primitive
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.115.0
