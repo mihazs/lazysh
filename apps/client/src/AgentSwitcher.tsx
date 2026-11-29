@@ -6,10 +6,10 @@ import {StatusRing,herdrTones} from './AgentStatus';
 import {pathBasename} from './relativeTime';
 import {agentSwitchHint} from './keyboard';
 
-const nameOf=(row:LiveAgent)=>row.name??row.agent??row.pane_id;
+const plainName=(row:LiveAgent)=>row.name??row.agent??row.pane_id;
 
 /** Header control: the agent shown now, opening a list of the live agents; one tap on a row switches to it. `open` lets a shortcut open it. */
-export default function AgentSwitcher({rows,current,open,onOpenChange,onSwitch}:{rows:LiveAgent[];current?:string;open:boolean;onOpenChange:(open:boolean)=>void;onSwitch:(row:LiveAgent)=>void}) {
+export default function AgentSwitcher({rows,nameOf:sessionName,current,open,onOpenChange,onSwitch}:{rows:LiveAgent[];/** The session's own name, when it has one. */nameOf?:(row:LiveAgent)=>string|undefined;current?:string;open:boolean;onOpenChange:(open:boolean)=>void;onSwitch:(row:LiveAgent)=>void}) {
   const listId=useId(),trigger=useRef<HTMLButtonElement>(null),list=useRef<HTMLDivElement>(null);
   const [wasOpen,setWasOpen]=useState(false);
   const shown=rows.find(row=>row.pane_id===current);
@@ -19,6 +19,7 @@ export default function AgentSwitcher({rows,current,open,onOpenChange,onSwitch}:
     setWasOpen(open);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[open]);
+  const nameOf=(row:LiveAgent)=>sessionName?.(row)??plainName(row);
   const hint=agentSwitchHint();
   return <>
     <button ref={trigger} type="button" className="agent-switch-trigger" aria-label={shown?`${t('agentSwitchLabel')}: ${nameOf(shown)}`:t('agentSwitchLabel')} aria-expanded={open} aria-controls={open?listId:undefined} aria-keyshortcuts={hint.keys}

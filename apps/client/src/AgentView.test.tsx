@@ -564,7 +564,7 @@ it('lists only the live Herdr agents, never the last-reported sessions of the ho
   expect(screen.getByRole('region',{name:'Live Herdr agents'})).toBeTruthy();
   expect(screen.queryByRole('region',{name:'Last-reported agent sessions'})).toBeNull();
   expect(screen.queryByText(/Claude Code-session|Codex-session/)).toBeNull();
-  expect(calls('agent_snapshot')).toEqual([]);expect(calls('agent_reported_history_reference')).toEqual([]);
+  expect(calls('agent_reported_history_reference')).toEqual([]);
   // The row says what it is: agent kind, folder, status, workspace and tab by name.
   const card=screen.getByText('/work/codex').closest('article')!;
   expect(within(card).getByText('claude')).toBeTruthy();expect(within(card).getByText('Working')).toBeTruthy();
@@ -713,6 +713,36 @@ it('switches agent from the header switcher: marks the current one, focuses the 
   expect(within(screen.getByRole('group',{name:'Switch agent'})).getAllByRole('button')[1].getAttribute('aria-current')).toBe('true');
   fireEvent.keyDown(screen.getByRole('group',{name:'Switch agent'}),{key:'Escape'});
   expect(screen.queryByRole('group',{name:'Switch agent'})).toBeNull();
+});
+
+it('names the header and every switcher row by the session: a rename first, then the reported title, and no name keeps the plain row',async()=>{
+  const state={focus:'w2E:p1'};server(state);
+  const base=vi.mocked(invoke).getMockImplementation()!;
+  const titled=(sessionId:string,agent:string,title?:string)=>({...row(agent,null),sessionId,project:'/work/one',...(title?{title}:{})});
+  let reports=[titled('session-one','Claude Code','Migrate the billing tables'),titled('session-two','Codex','Write the release notes')];
+  vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='agent_snapshot'?{schemaVersion:1,sessions:reports}:base(command,args,options));
+  render(view({hostKey:'host-1'}));await advance(0);
+  const header=()=>screen.getByRole('region',{name:'Agent view'}).querySelector('header')!;
+  expect(within(header()).getByText('Migrate the billing tables')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/^Switch agent/}));
+  const rows=()=>within(screen.getByRole('group',{name:'Switch agent'})).getAllByRole('button');
+  expect(rows().map(item=>item.querySelector('strong')!.textContent)).toEqual(['Migrate the billing tables','Write the release notes']);
+  expect(rows()[1].querySelector('small')!.textContent).toBe('Working · two');
+  fireEvent.keyDown(screen.getByRole('group',{name:'Switch agent'}),{key:'Escape'});
+  // A rename shows at once and wins over the reported title.
+  act(()=>saveName('host-1',{agent:'Claude Code',sessionId:'session-one'},'My billing job'));
+  expect(within(header()).getByText('My billing job')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/^Switch agent/}));
+  expect(rows()[0].querySelector('strong')!.textContent).toBe('My billing job');
+  fireEvent.keyDown(screen.getByRole('group',{name:'Switch agent'}),{key:'Escape'});
+  // A session named by two reports, or by none (an old companion), keeps today's text.
+  reports=[titled('session-one','Claude Code','Migrate the billing tables'),titled('session-one','Claude Code','Another'),titled('session-two','Codex')];
+  await advance(5000);
+  saveName('host-1',{agent:'Claude Code',sessionId:'session-one'},'');
+  await advance(0);
+  fireEvent.click(screen.getByRole('button',{name:/^Switch agent/}));
+  expect(rows().map(item=>item.querySelector('strong')!.textContent)).toEqual(['claude','codex']);
+  expect(within(header()).getByText('Claude Code · one')).toBeTruthy();
 });
 
 it('opens the switcher with its shortcut only when there is another agent to switch to',async()=>{

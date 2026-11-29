@@ -761,7 +761,7 @@ function herdrModelDialog() {
 
 /** Stock Herdr host: six live agents (one per workspace `w0`..`w5`), fifty ended hook reports without pane identity, and a companion that may predate conversation reading.
  * `focus` is the focused pane (`w2:p1`); the page can move it later through `herdrFixture.focus`. `agents` limits how many agents run. */
-async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean}={}) {
+async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean}={}) {
   await installBaseHost(page);
   await page.addInitScript(({companion,rich,richConversation,start})=>{
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'herdr',name:'owned'}}]));
@@ -778,7 +778,10 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
         agents:base.slice(0,count).map((pane,index)=>({terminal_id:pane.terminal_id,workspace_id:pane.workspace_id,tab_id:pane.tab_id,pane_id:pane.pane_id,name:null,agent:'claude',agent_status:pane.agent_status,
           agent_session:{source:'herdr:claude',agent:'claude',kind:'id',value:`0000000${index}-0000-4000-8000-000000000000`}}))};
     };
-    const reports=Array.from({length:50},(_,index)=>({sessionId:`ended-${index}`,agent:'Claude Code',project:`/home/owner/old-${index}`,state:'done',updatedAt:new Date().toISOString(),summary:'Session ended',paneId:null,eventCount:3}));
+    const ended=Array.from({length:50},(_,index)=>({sessionId:`ended-${index}`,agent:'Claude Code',project:`/home/owner/old-${index}`,state:'done',updatedAt:new Date().toISOString(),summary:'Session ended',paneId:null,eventCount:3}));
+    // The companion's reports of the live sessions carry their titles, all in one folder.
+    const live=start.titled?base.map((pane,index)=>({sessionId:`0000000${index}-0000-4000-8000-000000000000`,agent:'Claude Code',project:'/home/owner/dev/lazysh',state:'working',updatedAt:new Date().toISOString(),summary:'Bash',paneId:null,eventCount:3,title:`Task number ${index}`})):[];
+    const reports=[...live,...ended];
     type Fixture={conversations:unknown[];entered:unknown[];focus:string;inputs:unknown[];history:unknown[];inputError?:unknown};
     (window as unknown as {herdrFixture:Fixture}).herdrFixture={conversations:[],entered:[],history:[],focus:start.focus??'',inputs:[]};
     const record=(window as unknown as {herdrFixture:Fixture}).herdrFixture;
@@ -1609,4 +1612,22 @@ test('shows one working line with a running clock above the composer and removes
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await page.evaluate(()=>{window.agentView.state='done';});
   await expect(row).toHaveCount(0,{timeout:8000});
+});
+
+test('the Agent view header and switcher name each live Herdr session by its reported title, and a rename shows at once',async({page})=>{
+  await openHerdr(page,true,false,{focus:'w2:p1',titled:true});
+  const agent=agentView(page);
+  await expect(agent.locator('.agent-view-heading strong')).toHaveText('Task number 2');
+  await agent.getByRole('button',{name:/^Switch agent/}).click();
+  const list=agent.getByRole('group',{name:'Switch agent',exact:true});
+  await expect(list.locator('button strong')).toHaveText(['Task number 0','Task number 1','Task number 2','Task number 3','Task number 4','Task number 5']);
+  await expect(list.locator('button').nth(1).locator('small')).toHaveText('Working · project-1');
+  await expectInViewport(page,list.locator('button').nth(2));
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>{
+    const key=JSON.stringify(['Claude Code','00000002-0000-4000-8000-000000000000']);
+    localStorage.setItem('lazysh.agentNames.v1',JSON.stringify({fixture:{[key]:'My own name'}}));
+    window.dispatchEvent(new CustomEvent('lazysh-agent-names',{detail:{host:'fixture',names:{[key]:'My own name'}}}));
+  });
+  await expect(agent.locator('.agent-view-heading strong')).toHaveText('My own name');
 });
