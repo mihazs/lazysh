@@ -376,8 +376,9 @@ class NativeWorkspaceTest {
                 if (firstObservation == null) firstObservation = lastObservation
             }
             if (System.nanoTime() >= deadline) {
-                val observations = if (observe == null) "" else "; first=$firstObservation; last=$lastObservation"
-                throw AssertionError("Native workspace not ready at $stage: $native; windows=${NativeActivityFixture.windowDiagnostics()}$observations")
+                // The observation leads: the CI log keeps only the first 400 characters of this message, the JUnit report all of it.
+                val observations = if (observe == null) "" else if (firstObservation == lastObservation) " [observed=$lastObservation]" else " [first=$firstObservation; last=$lastObservation]"
+                throw AssertionError("Native workspace not ready at $stage$observations: $native; windows=${NativeActivityFixture.windowDiagnostics()}; ui=${NativeActivityFixture.hierarchyDiagnostics()}")
             }
             Thread.sleep(200)
         }
@@ -1989,6 +1990,39 @@ class NativeWorkspaceTest {
           return bounds.left>=0 && bounds.top>=0 && bounds.right<=innerWidth && bounds.bottom<=innerHeight && Boolean(hit && element.contains(hit));})()
     """
 
+    /**
+     * closeSoftKeyboard only requests the hide, and the emulator's IME animation can stall: a measurement or a finger tap taken while
+     * the page still resizes lands on content that moves. Hides the keyboard through the window controller (no Back key) and returns
+     * once it is gone and the layout and visual viewport heights have held for a second; a keyboard that never leaves is only logged, the
+     * caller's own wait then reports the geometry.
+     */
+    private fun awaitKeyboardSettled(scenario: ActivityScenario<MainActivity>, stage: String) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        var layout = ""
+        var heldSince = System.nanoTime()
+        while (System.nanoTime() < deadline) {
+            var shown = false
+            scenario.onActivity { if (SoftKeyboard.visible(it.window)) { shown = true; SoftKeyboard.set(it.window, false) } }
+            val sample = evaluate(scenario, "JSON.stringify([innerHeight,window.visualViewport?.height,window.visualViewport?.offsetTop])")
+            if (shown || sample != layout) { layout = sample; heldSince = System.nanoTime() }
+            else if (System.nanoTime() - heldSince >= TimeUnit.SECONDS.toNanos(1)) return
+            Thread.sleep(200)
+        }
+        println("lazysh keyboard did not settle at $stage: layout=$layout")
+    }
+
+    /** Why an element is not touchable: its box, the layout and visual viewports, what is hit at its centre and which ancestors are inert. */
+    private fun touchObservation(scenario: ActivityScenario<MainActivity>, selector: String): (Long) -> String = { remaining ->
+        evaluate(scenario, """
+            (()=>{const element=document.querySelector(${JSONObject.quote(selector)});if(!element)return JSON.stringify({present:false});
+              const bounds=element.getBoundingClientRect(),hit=document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2),visual=window.visualViewport;
+              return JSON.stringify({bounds:[bounds.left,bounds.top,bounds.right,bounds.bottom],viewport:[innerWidth,innerHeight],
+                visual:visual&&[visual.width,visual.height,visual.offsetTop,visual.scale],
+                hit:hit&&(hit.tagName+'.'+hit.className+'['+(hit.getAttribute('aria-label')||'')+']'),inert:Boolean(element.closest('[inert]')),
+                hidden:Boolean(element.closest('[hidden]')),active:document.activeElement?.tagName});})()
+        """, remaining)
+    }
+
     private fun workspaceButtonVisible(scope: String, text: String) = """
         (()=>{const buttons=Array.from(document.querySelectorAll(${JSONObject.quote("$scope button")}))
           .filter(element=>element.textContent.trim()===${JSONObject.quote(text)});
@@ -2039,13 +2073,8 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "visible workspace More", workspaceElementVisible("button.mobile-tools"), deadline = deadline)
             val trigger = onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button.mobile-tools"))
             trigger.perform(webScrollIntoView())
-            awaitDocument(scenario, "touchable workspace More", workspaceElementVisible("button.mobile-tools", true), deadline = deadline, observe = { remaining ->
-                evaluate(scenario, """
-                    (()=>{const bounds=document.querySelector('button.mobile-tools').getBoundingClientRect(),hit=document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2);
-                      return JSON.stringify({bounds:[bounds.left,bounds.top,bounds.right,bounds.bottom],viewport:[innerWidth,innerHeight],
-                        hit:hit&&(hit.tagName+'.'+hit.className+'['+(hit.getAttribute('aria-label')||'')+']'),inert:document.querySelector('main.workspace')?.inert});})()
-                """, remaining)
-            })
+            awaitDocument(scenario, "touchable workspace More", workspaceElementVisible("button.mobile-tools", true), deadline = deadline,
+                observe = touchObservation(scenario, "button.mobile-tools"))
             trigger.perform(webClick())
         }
         awaitDocument(scenario, "workspace More opened", workspaceElementVisible(workspaceToolsDialog), deadline = deadline)
@@ -2368,7 +2397,15 @@ class NativeWorkspaceTest {
             awaitFlag(false, "persistent board hidden")
             closeSettings()
             sessionView(scenario, "Agents")
-            awaitDocument(scenario, "persistent board revealed", "document.querySelector('.workspace-navigation-agents')?.hidden===false")
+            awaitDocument(scenario, "persistent board revealed", "document.querySelector('.workspace-navigation-agents')?.hidden===false", observe = { remaining ->
+                evaluate(scenario, """
+                    (()=>{const sidebar=document.querySelector('.sidebar');
+                      return JSON.stringify({board:document.querySelector('.workspace-navigation-agents')?.hidden??null,sidebar:sidebar?.className,mode:sidebar?.dataset.navigation,
+                        jumps:Array.from(document.querySelectorAll('.agent-section-jumps button')).map(b=>b.getAttribute('aria-label')+':'+b.getAttribute('aria-pressed')),
+                        jumpsHidden:document.querySelector('.agent-section-jumps')?.hidden??null,dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(d=>d.getAttribute('aria-label')),
+                        main:document.querySelector('main.workspace')?.inert??null});})()
+                """, remaining)
+            })
             awaitFlag(true, "persisted opt-in on board reveal", 30)
             toggle {
                 awaitDocument(scenario, "final explicit board off", status(off))
@@ -5646,10 +5683,12 @@ class NativeWorkspaceTest {
             typeInto(scenario, search, "ta")
             closeSoftKeyboard()
             await("search narrows the reported activity list", "s.query==='ta' && s.cards===2 && s.row")
+            // The finger tap below must not race the keyboard that typing raised: its resize moves the row between touch down and up.
+            awaitKeyboardSettled(scenario, "reported activity search")
             // A real finger tap on the row, as a user opens the detail; it also leaves the WebView focused.
             val row = "$panel $rowSelector"
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, row)).perform(webScrollIntoView())
-            awaitDocument(scenario, "touchable reported activity row", workspaceElementVisible(row, true))
+            awaitDocument(scenario, "touchable reported activity row", workspaceElementVisible(row, true), observe = touchObservation(scenario, row))
             val center = JSONArray(evaluate(scenario, "(()=>{const r=document.querySelector(${JSONObject.quote(row)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,innerWidth];})()"))
             onView(isAssignableFrom(WebView::class.java)).perform(GeneralClickAction(Tap.SINGLE, { view ->
                 val origin = IntArray(2); view.getLocationOnScreen(origin)
