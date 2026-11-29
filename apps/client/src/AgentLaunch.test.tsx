@@ -225,6 +225,22 @@ describe('resuming an earlier session',()=>{
       expect(within(dialog).queryByRole('note')).toBeNull();
     });
 
+    it('remembers YOLO only for the agent it was asked for, starts the next dialog ticked and sends the flag', async()=>{
+      let dialog=await open();
+      choose(dialog);folder(dialog,'/srv/api');
+      const codex='--dangerously-bypass-approvals-and-sandbox';
+      fireEvent.click(yoloBox(dialog,codex));
+      fireEvent.click(within(dialog).getByRole('checkbox',{name:'Remember for Codex: start with YOLO ticked next time'}));
+      cleanup();
+      dialog=await open();
+      choose(dialog,'opencode');
+      expect(yoloBox(dialog,'--auto').checked).toBe(false);
+      choose(dialog);folder(dialog,'/srv/api');
+      expect(yoloBox(dialog,codex).checked).toBe(true);
+      await review(dialog);
+      expect(calls('multiplexer_launch_plan')[0]).toMatchObject({request:{agent:{kind:'codex',args:[codex]}}});
+    });
+
     it('refuses arguments the host would not run as one word before any plan is asked for',async()=>{
       const dialog=await open();
       choose(dialog);folder(dialog,'/srv/api');

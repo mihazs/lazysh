@@ -2717,6 +2717,7 @@ const translations = {
   agentLaunchArgumentsLimit: ["Use no máximo {{count}} argumentos de {{length}} bytes cada, sem quebras de linha nem caracteres de controle.", "Usa como máximo {{count}} argumentos de {{length}} bytes cada uno, sin saltos de línea ni caracteres de control."],
   agentLaunchArgumentsPlain: ["Os argumentos aqui não podem ser vazios nem conter barra invertida.", "Los argumentos aquí no pueden estar vacíos ni contener una barra invertida."],
   agentLaunchYolo: ["YOLO: pular os pedidos de aprovação ({{flag}})", "YOLO: omitir las solicitudes de aprobación ({{flag}})"],
+  agentLaunchYoloRemember: ["Lembrar para {{agent}}: começar com o YOLO marcado na próxima vez", "Recordar para {{agent}}: empezar con YOLO marcado la próxima vez"],
   agentLaunchYoloHint: ["O YOLO desativa os pedidos de aprovação de {{agent}} e, quando a opção diz isso, o sandbox ({{flag}}): ele executa comandos e altera arquivos sem perguntar. Deixe desativado, a menos que confie no que ele fará.", "YOLO desactiva las solicitudes de aprobación de {{agent}} y, cuando la opción lo indica, su sandbox ({{flag}}): ejecuta comandos y cambia archivos sin preguntar. Déjalo desactivado salvo que confíes en lo que hará."],
   agentViewUsage: ["Última resposta: {{input}} de entrada, {{output}} de saída, {{read}} lidos do cache, {{write}} gravados no cache (tokens)", "Última respuesta: {{input}} de entrada, {{output}} de salida, {{read}} leídos de la caché, {{write}} escritos en la caché (tokens)"],
   agentModeDefault: ["Padrão", "Predeterminado"],

@@ -152,3 +152,32 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
     await expect(dialog.getByRole('note')).toHaveCount(0);
   });
 }
+
+test('YOLO is remembered only for the agent the person asked, shown as ticked on the next dialog and cleared by unticking',async({page})=>{
+  await mount(page,'tmux');
+  const open=async()=>{
+    await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+    return page.getByRole('dialog',{name:'New agent'});
+  };
+  const yolo=(dialog:Locator)=>dialog.getByRole('checkbox',{name:/^YOLO: skip approval prompts/});
+  const remember=(dialog:Locator)=>dialog.getByRole('checkbox',{name:/^Remember for/});
+  let dialog=await open();
+  const agent=dialog.getByRole('combobox',{name:'Agent'});
+  await agent.selectOption('codex');
+  await expect(remember(dialog)).toHaveCount(0);
+  await yolo(dialog).check();
+  await remember(dialog).check();
+  await fitsWidth(page);
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  dialog=await open();
+  await dialog.getByRole('combobox',{name:'Agent'}).selectOption('opencode');
+  await expect(yolo(dialog)).not.toBeChecked();
+  await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
+  await expect(yolo(dialog)).toBeChecked();
+  await expect(remember(dialog)).toBeChecked();
+  await remember(dialog).uncheck();
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  dialog=await open();
+  await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
+  await expect(yolo(dialog)).not.toBeChecked();
+});
