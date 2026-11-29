@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'r
 import {createPortal} from 'react-dom';
 import {bindProtectedInvoke,type AccessLease} from './access';
 import AgentLaunchOptionsFields,{YoloNote} from './AgentLaunchOptionsFields';
-import {launchArguments,noOptions,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
+import {initialOptions,launchArguments,noOptions,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
 import DirectoryPicker,{type Load} from './DirectoryPicker';
 import type {ReportedSessionSource} from './HerdrSessionDetails';
 import {agentName,branchFromLabel,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,validSessionId,workspaceDirectory,worktreeSource} from './herdrCreate';
@@ -257,7 +257,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     {kinds?.state==='loading' && <p role="status">{t('herdrCreateDetecting')}</p>}
     {kinds?.state==='failed' && <p className="inline-error" role="alert">{uiErrorText(kinds.cause)}</p>}
     {kinds?.state==='ready' && (!kinds.value.some(item=>item.installed)?<p role="status">{t('herdrCreateNoAgents')}</p>:<>
-      <label>{t('herdrCreateAgent')}<select required value={kind} onChange={event=>{setKind(event.target.value);setInvalid(undefined);setOptions(value=>({...value,yolo:false}));}}><option value="">{t('herdrCreateChooseAgent')}</option>{kinds.value.filter(item=>launcher || item.installed).map(item=><option key={item.kind} value={item.kind} disabled={!item.installed}>{item.label} ({item.executable}){item.installed?'':` · ${t('agentLaunchNotInstalled')}`}</option>)}</select></label>
+      <label>{t('herdrCreateAgent')}<select required value={kind} onChange={event=>{setKind(event.target.value);setInvalid(undefined);setOptions(value=>({...value,yolo:initialOptions(event.target.value).yolo}));}}><option value="">{t('herdrCreateChooseAgent')}</option>{kinds.value.filter(item=>launcher || item.installed).map(item=><option key={item.kind} value={item.kind} disabled={!item.installed}>{item.label} ({item.executable}){item.installed?'':` · ${t('agentLaunchNotInstalled')}`}</option>)}</select></label>
       {selected?.prompt && <label>{t('herdrCreatePrompt')}{multiline?<textarea rows={3} value={prompt} maxLength={2000} onChange={event=>setPrompt(event.target.value)}/>:<input value={prompt} maxLength={2000} onChange={event=>setPrompt(event.target.value)}/>}</label>}
       {selected && <AgentLaunchOptionsFields agent={selected.kind} name={selected.label} value={options} problem={argumentProblem} onChange={setOptions}/>}
     </>)}
