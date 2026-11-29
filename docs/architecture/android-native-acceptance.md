@@ -34,6 +34,7 @@ For a supplemental run on an owned Android emulator with SwiftShader, set the in
 | `selection-and-copy` | Long-presses a word and taps Copy | both selection handles and the exact clipboard text |
 | `paste-from-toolbar` | Pastes | the command line |
 | `link-tap` | Taps a printed URL | the link prompt shows the URL and offers Open in browser |
+| `attachment-path-paste` | Uploads a small file through Attachments over the owned SSH/SFTP connection and taps Paste uploaded path while the shell has bracketed paste on | the host file's contents and the SHA-256 of the one bracketed paste the shell read (no Enter) |
 | `osc52-clipboard-consent` | Runs a remote OSC 52 write and taps Allow | the prompt previews the payload and the Android clipboard receives it after consent |
 | `pinch-zoom` | Pinches | the remote pty's size |
 | `big-output-without-loss` | Prints 200,000 lines | the retained history is consecutive and ends at 200000 |
