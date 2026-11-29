@@ -1,0 +1,3 @@
+- show the session name in the Agent view header and its agent switcher
+- stop naming sessions after harness markup and space the activity list
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.114.0

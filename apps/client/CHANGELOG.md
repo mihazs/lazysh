@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 1.114.0
+
+### Minor Changes
+
+- feat(agents): show the session name in the Agent view header and its agent switcher ([#3037](https://github.com/mihazs/lazysh/pull/3037))
+
+  <details><summary>Details</summary>
+
+  Under Herdr the header and every row of the agent switcher now carry the session's name (your rename first, then the title the companion reports) above the state and folder, so a dozen sessions of one vendor and folder can be told apart. A session with no name, or on an older companion that reports no titles, keeps today's text. The tmux and Zellij session list shows the name too.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): stop naming sessions after harness markup and space the activity list ([#3034](https://github.com/mihazs/lazysh/pull/3034))
+
+  <details><summary>Details</summary>
+
+  A session whose first event was a background task notice or a message from another session was named after its raw tags, such as `<task-notification> <task-id>…`. Those messages no longer name a session, a later real prompt does, and older names that are markup are hidden. The cards of one project in the Activity list also have a gap between them now.
+
+  </details>
+
 ## 1.113.0
 
 ### Minor Changes

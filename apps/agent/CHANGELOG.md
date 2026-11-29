@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.114.0
+
+### Patch Changes
+
+- fix(agents): stop naming sessions after harness markup and space the activity list ([#3034](https://github.com/mihazs/lazysh/pull/3034))
+
+  <details><summary>Details</summary>
+
+  A session whose first event was a background task notice or a message from another session was named after its raw tags, such as `<task-notification> <task-id>…`. Those messages no longer name a session, a later real prompt does, and older names that are markup are hidden. The cards of one project in the Activity list also have a gap between them now.
+
+  </details>
+
 ## 1.113.0
 
 No changes in this release.
