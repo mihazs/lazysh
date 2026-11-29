@@ -228,18 +228,23 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const herdrView = useMemo(() => herdrAgent && hostScreen(async () => screenRows(await invoke('herdr_agent_screen', {sessionId, target: {herdrSession: herdrAgent.server, pane: herdrAgent.pane, terminal: herdrAgent.terminal, agent: herdrAgent.agent, agentSessionId: herdrAgent.agentSessionId}}))), [herdrAgent, invoke, sessionId]);
   const herdrStillHere = useCallback(async () => !!herdrAgent && shown && access.current() && await herdrStillRuns(invoke, sessionId, herdrAgent) && access.current(), [herdrAgent, shown, access, invoke, sessionId]);
   // What the companion's report of the followed agent says it waits for: Herdr's own status has the wait but not its kind.
-  const [herdrReport, setHerdrReport] = useState<AgentSession>();
+  // The same read names every live agent in the switcher: a report carries the session's title.
+  const [herdrReports, setHerdrReports] = useState<AgentSession[]>([]);
   useEffect(() => {
-    if (!shown || !herdrAgent) {setHerdrReport(undefined); return;}
+    if (!shown || !herdrSession) {setHerdrReports([]); return;}
     let alive = true;
     const read = async () => {
-      try {const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})).filter(item => item.sessionId === herdrAgent.agentSessionId); if (alive) setHerdrReport(rows.length === 1 ? rows[0] : undefined);}
-      catch {if (alive) setHerdrReport(undefined);}
+      try {const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})); if (alive) setHerdrReports(rows);}
+      catch {if (alive) setHerdrReports([]);}
     };
     void read();
     const timer = setInterval(() => void read(), 5000);
     return () => {alive = false; clearInterval(timer);};
-  }, [shown, herdrAgent, invoke, sessionId]);
+  }, [shown, herdrSession, invoke, sessionId]);
+  const herdrReport = useMemo(() => {
+    const rows = herdrReports.filter(item => item.sessionId === herdrAgent?.agentSessionId);
+    return herdrAgent && rows.length === 1 ? rows[0] : undefined;
+  }, [herdrReports, herdrAgent]);
   if (!selected && binding.kind==='bound') retained.current={id:binding.row.sessionId,conversation:binding.conversation};
   // The list may sit over a followed conversation without losing its reading position or draft.
   // A reader that goes unknown for a moment (view hidden, Herdr unreachable) keeps its position and draft but stays hidden.
@@ -248,7 +253,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const names = useNames(hostKey ?? sessionId);
   const named = row ? names[reportKey(row)] ?? row.title : undefined;
   const place = row ? [row.agent, row.project && pathBasename(row.project)].filter(Boolean).join(' · ') : undefined;
-  const title = selected?.title ?? named ?? place ?? t('agentViewTitle');
+  // A live Herdr agent is named like its report: the user's name, else the reported title, only while exactly one report names the session.
+  const liveName = (ref?: {agent: keyof typeof agentNames; value: string}) => {
+    if (!ref) return undefined;
+    const agent = agentNames[ref.agent], own = herdrReports.filter(item => item.agent === agent && item.sessionId === ref.value);
+    return names[reportKey({agent, sessionId: ref.value})] ?? (own.length === 1 ? own[0].title : undefined);
+  };
+  const liveSelected = selected?.conversation.herdr ? liveName({agent: selected.conversation.agent, value: selected.conversation.path}) : undefined;
+  const title = liveSelected ?? selected?.title ?? named ?? place ?? t('agentViewTitle');
+  const where = liveSelected ? selected?.title : named && !selected?.title ? place : undefined;
   // A report that waits for the user says what for; Herdr's blocked status is the same wait with no known kind.
   const waiting = row && !selected?.status ? waitingKind(row) : herdrReport ? waitingKind(herdrReport) : undefined;
   // Herdr says an agent is blocked; the companion's report of the same session says on what, and since when.
@@ -333,11 +346,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   return <section className="agent-view" data-testid="agent-view" data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
     <header className="agent-view-header">
       {state && !canSwitch && <StatusRing tone={state.tone} />}
-      {canSwitch && <AgentSwitcher rows={switchRows} current={navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.pane_id} open={switching} onOpenChange={setSwitching} onSwitch={switchTo}/>}
+      {canSwitch && <AgentSwitcher rows={switchRows} nameOf={row=>liveName(row.agent_session)} current={navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.pane_id} open={switching} onOpenChange={setSwitching} onSwitch={switchTo}/>}
       <div className="agent-view-heading">
         <strong title={selected?.place ? `${title} · ${selected.place}` : title}>{title}</strong>
         <div className="agent-view-facts">
-          {named && !selected?.title && <span className="agent-view-where">{place}</span>}
+          {where && <span className="agent-view-where">{where}</span>}
           {state && <span className="agent-view-state" data-tone={state.tone} title={row && !selected?.status ? t('agentViewLastReportedState', {state: state.name}) : undefined}>{state.name}{waiting && waited && <> · <time dateTime={waited.waitingSince ?? waited.updatedAt}>{formatRelativeTime(waited.waitingSince ?? waited.updatedAt, now)}</time></>}</span>}
           {unlinked && <span className="agent-view-other">{t('agentViewOtherPane')}</span>}
           {reader && <AgentHeaderPills session={info}/>}
@@ -392,7 +405,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {!selected && !herdrSession && (!reader || choosing) && access.current() && sessions.length>0 && <section className="agent-view-picker" aria-label={t('agentViewSessions')}><h3>{t('agentViewSessions')}</h3>
       {waitingCount>0 && <p role="status">{t('agentWaitingCount', {waiting: formatNumber(waitingCount)})}</p>}
       {unavailable && <p role="alert">{t('agentViewSessionUnavailable')}</p>}
-      {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
+      {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{(names[reportKey(session)] ?? session.title) && <>{names[reportKey(session)] ?? session.title} · </>}{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
     {listing && fresh && !choosing && focus && !empty && <p role="status">{focus.agent ? t('agentViewPaneNoConversation',{agent:focus.agent.agent ?? focus.agent.name ?? ''}) : t('agentViewPaneNoAgent')}</p>}
     {listing && empty && navigation.data && <section className="agent-view-fallback" aria-label={t('agentViewStartAgent')}>
       <p>{t('agentViewNoAgentRunning')}</p>
