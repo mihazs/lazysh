@@ -96,3 +96,5 @@
 .agent-rename { display: grid; gap: 8px; margin-block: 8px; }
 .agent-rename label { display: grid; gap: 4px; }
 .agent-rename input { min-height: 44px; width: 100%; box-sizing: border-box; }
+/* Ui-surfaces zeroes the card margin; cards of one project sit in a plain block, so space them here. */
+.agent-panel .agent-project-group > .agent-card ~ .agent-card { margin-top: 8px; }

@@ -63,3 +63,17 @@ test('reports group by project on the host and archive until the agent reports a
   await expect(root.getByRole('region',{name:'Working',exact:true}).getByText('Parser follow-up',{exact:true})).toBeVisible();
   await expect(root.getByRole('button',{name:/^Archived/})).toHaveCount(0);
 });
+
+test('cards of one project have room between them and a harness message never names a session',async({page})=>{
+  await openLocalizedApp(page,'en');
+  const root=await mount(page,[
+    {...reports[0],title:'<task-notification> <task-id>b5pu6xs4s</task-id> <tool-use-id>x</tool-use-id>'},
+    {...reports[2],title:'<cross-session-message from="uds:/run/user/1000/cc-socks/1.sock">hi'},
+  ]);
+  const cards=root.locator('.agent-card');
+  await expect(cards).toHaveCount(2);
+  await expect(root).not.toContainText('<task-notification');
+  await expect(root).not.toContainText('<cross-session-message');
+  const [first,second]=await Promise.all([cards.nth(0).boundingBox(),cards.nth(1).boundingBox()]);
+  expect(second!.y-(first!.y+first!.height)).toBeGreaterThanOrEqual(6);
+});
