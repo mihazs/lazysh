@@ -162,11 +162,19 @@ jobs:
         run: cargo build --locked -p lazysh-agent --bin lazysh-agent
       # The xterm arm of the terminal backend matrix (apps/client/e2e/fixtures/terminalBackend.ts): the six legacy specs
       # and the synthetic browser spec ask for xterm.js, and a terminal of another backend fails them.
+      # The font-download success case serves the pinned 16 MiB asset from this directory; the spec fetches it, checked against its pinned length and SHA-256, on a miss.
+      - name: Restore the pinned CJK font for the download success case
+        if: steps.e2e.outputs.client == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lazysh-noto-font
+          key: noto-font-${{ hashFiles('apps/client/src/fontDownload.ts') }}
       - if: steps.e2e.outputs.client == 'true'
         run: bunx moon run client:test-e2e
         env:
           LAZYSH_E2E_TERMINAL_BACKEND: xterm
           LAZYSH_TEST_AGENT_BIN: ${{ github.workspace }}/target/debug/lazysh-agent
+          LAZYSH_NOTO_CACHE: ${{ runner.temp }}/lazysh-noto-font
       # The native arm checks Herdr taps, selection, App Mosh, DOM IME and SwiftKey-shaped input through the browser registry.
       # The clipboard spec uses the real core in herdr-native. Backend-specific cases retain their own oracles (#2123).
       - if: steps.e2e.outputs.client == 'true'
