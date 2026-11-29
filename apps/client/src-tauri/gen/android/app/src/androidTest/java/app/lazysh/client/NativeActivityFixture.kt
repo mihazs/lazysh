@@ -2,6 +2,7 @@ package app.lazysh.client
 
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.view.KeyEvent
 import androidx.lifecycle.Lifecycle
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityNodeInfo
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -149,4 +151,20 @@ internal object NativeActivityFixture {
             result.toString()
         } catch (_: Exception) { "unavailable" }
     }
+
+    /**
+     * Failure-only view of what Android draws: the labelled or clickable accessibility nodes of every window with their screen
+     * bounds, which names an overlay or a row off screen that the page's own geometry cannot see. Bounded; fixtures hold synthetic data only.
+     */
+    fun hierarchyDiagnostics(limit: Int = 6_000): String = try {
+        val xml = ByteArrayOutputStream().also { UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).dumpWindowHierarchy(it) }
+            .toByteArray().toString(Charsets.UTF_8)
+        fun attribute(node: String, name: String) = Regex("\\b$name=\"([^\"]*)\"").find(node)?.groupValues?.get(1).orEmpty()
+        Regex("""<node [^>]*>""").findAll(xml).map { it.value }
+            .filter { attribute(it, "text").isNotEmpty() || attribute(it, "content-desc").isNotEmpty() || attribute(it, "clickable") == "true" }
+            .joinToString("|") { node ->
+                listOf(attribute(node, "class").substringAfterLast('.'), attribute(node, "text").take(40), attribute(node, "content-desc").take(40),
+                    attribute(node, "bounds"), if (attribute(node, "clickable") == "true") "click" else "").joinToString(",")
+            }.take(limit)
+    } catch (_: Exception) { "unavailable" }
 }
