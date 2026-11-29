@@ -522,3 +522,42 @@ fn an_opencode_stream_needs_its_database_session_and_no_other_agent_takes_one() 
         Some(2)
     );
 }
+
+#[test]
+fn claude_watch_keeps_streaming_while_the_transcript_crosses_the_size_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("session.jsonl");
+    let filler = "x".repeat(200 * 1024);
+    let chain = |from: usize, to: usize| -> Vec<Value> {
+        (from..to)
+            .map(|n| {
+                let parent = (n > 0).then(|| format!("m{}", n - 1));
+                record(&format!("m{n}"), parent.as_deref(), "user", &filler)
+            })
+            .collect()
+    };
+    // 70 records of 200 KiB stay under the 16 MiB bound; 90 are over it.
+    jsonl::write(&path, &chain(0, 70));
+    let mut watch = Watch::start(
+        &["--agent", "claude", "--path", path.to_str().unwrap()],
+        &[],
+    );
+    watch.next_of("snapshot");
+    for message in chain(70, 90) {
+        append(&path, &message);
+    }
+    assert!(std::fs::metadata(&path).unwrap().len() > 16 * 1024 * 1024);
+    append(&path, &record("last", Some("m89"), "assistant", "crossed"));
+    loop {
+        let frame = watch.next();
+        assert_ne!(
+            frame["type"], "end",
+            "watch ended when the bound was crossed"
+        );
+        if frame.to_string().contains("crossed") {
+            break;
+        }
+    }
+    drop(watch.stdin.take());
+    assert!(watch.child.wait().unwrap().success());
+}
