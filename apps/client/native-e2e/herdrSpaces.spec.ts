@@ -73,7 +73,8 @@ it('chooses each Herdr Spaces layout against the real server, keeps it after the
   const [row]=await rows();
   // The row names its agent, its workspace, tab and folder before it moves anything.
   expect(await row.$('strong').getText()).toBe('codex');
-  expect(await row.$('small').getProperty('textContent')).toBe(agentContext);
+  // The row also carries a status small of its own, so the context is the one that follows the name.
+  expect(await row.$('strong + small').getProperty('textContent')).toBe(agentContext);
   await row.click();
   await terminal.waitForDisplayed();
   await focused(agent.paneId,agent.tabId);
