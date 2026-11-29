@@ -601,6 +601,7 @@ async fn real_ntfy_android_encrypted_challenge() {
                                     &snapshot,
                                     &receipt,
                                     crate::store::now(),
+                                    None,
                                 )
                                 .unwrap()
                                 .unwrap();
