@@ -28,7 +28,8 @@ it('delivers inbox notifications to the desktop notification server, pauses them
     await workspaceAction(gui,'Preferences');
     const preferences=await browser.$('[role="dialog"][aria-label="Preferences"]');await preferences.waitForDisplayed();
     await (await preferences.$('button[data-settings-target="inbox"]')).click();
-    const inbox=await browser.$('[role="dialog"][aria-label="Notification inbox"]');await inbox.waitForDisplayed();
+    // The inbox opens as a page inside Preferences, not as its own dialog.
+    const inbox=await preferences.$('[data-settings-page="inbox"]');await inbox.waitForDisplayed();
     return inbox;
   };
   const row=(inbox:Awaited<ReturnType<typeof openInbox>>,state:string)=>inbox.$(`.inbox-group[data-state="${state}"] article.inbox-row`);
