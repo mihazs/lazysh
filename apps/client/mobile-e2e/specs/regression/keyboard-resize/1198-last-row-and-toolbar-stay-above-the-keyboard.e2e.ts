@@ -16,8 +16,8 @@ import {resetApp} from '../../../support/app';
 import {screenBox} from '../../../support/gestures';
 import {keyboardShown, keyboardTop, withKeyboardWindow} from '../../../support/softKeyboard';
 
-/** Device pixels. The WebView's native bounds are whole pixels and reach up to two pixels under the keyboard window's top edge. */
-const EDGE = 3;
+/** Device pixels. The WebView's native bounds are whole pixels and reach up to three pixels under the keyboard window's top edge; the half pixel absorbs the unrounded CSS scaling (a run measured 1022.00005 against 1019 + 3). */
+const EDGE = 3.5;
 const bottomOf = ({y, height}: {y: number; height: number}) => y + height;
 
 describe('#1198 the soft keyboard and the terminal', () => {
