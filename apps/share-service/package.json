@@ -1,6 +1,6 @@
 {
   "name": "@lazysh/share-service",
-  "version": "1.111.2",
+  "version": "1.112.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "dependencies": {

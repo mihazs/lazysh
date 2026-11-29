@@ -10,6 +10,13 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.112.0] - 2026-11-29
+
+### New
+
+- **settings:** add "Check this device again" beside the reason Native is off ([#2825](https://github.com/mihazs/lazysh/pull/2825))
+- **rmux:** read the pane history of an attached rmux 0.10.0 session ([#2838](https://github.com/mihazs/lazysh/pull/2838))
+
 ## [1.111.2] - 2026-11-28
 
 ### Under the hood

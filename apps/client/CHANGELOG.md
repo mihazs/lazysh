@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 1.112.0
+
+### Minor Changes
+
+- feat(settings): add "Check this device again" beside the reason Native is off ([#2825](https://github.com/mihazs/lazysh/pull/2825))
+
+  <details><summary>Details</summary>
+
+  When Settings, Terminal engine says Native is turned off, a "Check this device again" button (English, Brazilian Portuguese and Spanish) now asks the device again whether it can draw a native terminal, instead of keeping the first answer until the app restarts (#1336, part of #1302). A driver that was updated or a display that changed is picked up without a restart, and Native becomes selectable if the device now passes. The probe is still bounded to 2 s. No release build passes the probe yet, so nothing changes for users who do not press it; no default changes.
+
+  </details>
+- feat(rmux): read the pane history of an attached rmux 0.10.0 session ([#2838](https://github.com/mihazs/lazysh/pull/2838))
+
 ## 1.111.2
 
 ### Patch Changes

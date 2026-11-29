@@ -1,0 +1,3 @@
+- add "Check this device again" beside the reason Native is off
+- read the pane history of an attached rmux 0.10.0 session
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.112.0
