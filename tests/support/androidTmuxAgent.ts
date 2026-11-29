@@ -1,7 +1,8 @@
-import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 /** The shared stand-in agent: the Rust scripted session, the native GUI case and the Android case run this one script. */
-export const reportingAgentScript=join(import.meta.dir,'../../apps/client/src-tauri/src/tmux_agent_session_agent.sh');
+// import.meta.url, not import.meta.dir: the Appium (wdio) config loads this file under Node, which has no `dir`.
+export const reportingAgentScript=fileURLToPath(new URL('../../apps/client/src-tauri/src/tmux_agent_session_agent.sh',import.meta.url));
 
 /** One prompt per delivery path, distinct per run; none starts with a word the stand-in treats as a command except `hold`. */
 export function reportingAgentPrompts(nonce:string) {
