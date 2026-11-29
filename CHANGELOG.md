@@ -10,6 +10,17 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.113.0] - 2026-11-29
+
+### New
+
+- **rmux:** offer to recreate a vanished rmux session when you restore the workspace ([#2851](https://github.com/mihazs/lazysh/pull/2851))
+- **agents:** answer permission requests from the Agent view dock in Zellij and Herdr panes ([#2856](https://github.com/mihazs/lazysh/pull/2856))
+
+### Under the hood
+
+- **android:** close a tmux pane and a session through the real Android UI ([#2850](https://github.com/mihazs/lazysh/pull/2850))
+
 ## [1.112.0] - 2026-11-29
 
 ### New
