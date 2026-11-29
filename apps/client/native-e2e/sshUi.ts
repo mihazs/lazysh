@@ -239,6 +239,29 @@ export async function disconnectOwnedSsh(gui:NativeGui,terminal:Terminal,name='O
   await terminal.waitForDisplayed({reverse:true});
 }
 
+/** The shared end of an owned Herdr GUI case: a single tab, the original app owner, no extra connection, no stray terminal bytes, then the explicit disconnect. */
+export async function finishOwnedHerdr(gui:NativeGui,browser:NonNullable<NativeGui['browser']>,terminal:Terminal,owner:Owner,herdr:{name:string;expectBytes(bytes:Buffer):Promise<unknown>}) {
+  expect(await browser.$$('[role="tab"]')).toHaveLength(1);
+  expect(await gui.appOwner()).toEqual(owner);expect(gui.connections).toBe(0);
+  await herdr.expectBytes(Buffer.alloc(0));
+  await disconnectOwnedSsh(gui,terminal,`Owned SSH GUI host / ${herdr.name}`);
+}
+
+/**
+ * Waits for the real Herdr server to report `pane` in `tab` as focused. On a timeout it names what the server and the GUI each report
+ * (a row that is still disabled swallows a press), so a lost click, a refused action and a slow server are told apart.
+ */
+export async function waitForHerdrFocus(browser:NonNullable<NativeGui['browser']>,snapshot:()=>Promise<{focused_pane_id?:string;focused_tab_id?:string}>,pane:string,tab:string) {
+  try {await browser.waitUntil(async()=>{const now=await snapshot();return now.focused_pane_id===pane && now.focused_tab_id===tab;},{timeout:30_000});}
+  catch {
+    const now=await snapshot();
+    const gui=await browser.execute(()=>({status:Array.from(document.querySelectorAll('.herdr-navigation [role="status"],.herdr-navigation [role="alert"]')).map(node=>node.textContent),
+      busy:Array.from(document.querySelectorAll('.herdr-navigation')).map(node=>node.getAttribute('aria-busy')+'/'+node.hasAttribute('hidden')),
+      disabledRows:document.querySelectorAll('.herdr-navigation button.herdr-navigation-row:disabled').length}));
+    throw new Error(`The real Herdr server did not focus the target chosen in the GUI; wanted ${pane}/${tab}, server has ${now.focused_pane_id}/${now.focused_tab_id}, GUI ${JSON.stringify(gui)}`);
+  }
+}
+
 async function cleanupOwnedSshGui(window:NativeGui|undefined,server:Pick<SshFixture,'stop'>|undefined,failed:boolean,captureSafe:boolean) {
   if(failed && window) {
     console.error(`Owned SSH GUI failure stage: ${window.stage}`);
