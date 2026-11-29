@@ -44,3 +44,22 @@ test('a call and its result are one card: failing command with its output tail, 
   await expect(page.getByText('Recorded tool error')).toHaveCount(0);
   await expect(page.getByText('The file src/lib.rs has been updated.')).toHaveCount(0);
 });
+
+test('a unified diff from a patch tool is one card per file with its operation, inside the viewport',async({page})=>{
+  const diff=['--- a/src/a.rs','+++ b/src/a.rs','@@ -1,2 +1,2 @@',' fn a() {','-    old();','+    new();','--- /dev/null','+++ b/src/b.rs','@@ -0,0 +1 @@','+fn b() {}'].join('\n');
+  await openAgentWork(page,[
+    {id:'p',role:'user',blocks:[{type:'text',text:'Apply the patch'}]},
+    {id:'a1',role:'assistant',blocks:[{type:'tool_use',id:'t1',name:'patch',text:JSON.stringify({patchText:diff})}]},
+    {id:'r1',role:'user',blocks:[{type:'tool_result',id:'t1',text:'Patch applied.'}]},
+    {id:'a2',role:'assistant',blocks:[{type:'text',text:'Applied.'}]},
+  ]);
+  await page.locator('.agent-turn-activity > summary').click();
+  const card=page.locator('.agent-tool');
+  await expect(card).toHaveAttribute('data-kind','diff');
+  await card.locator('summary').click();
+  await expect(card.locator('.agent-diff-file')).toHaveCount(2);
+  await expect(card.locator('h5[data-op="create"]')).toContainText('src/b.rs');
+  await expect(card.locator('.agent-diff-lines [data-kind="-"]')).toHaveText('-    old();');
+  const box=(await card.boundingBox())!;
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
