@@ -1,0 +1,32 @@
+{
+  "fetched_at": "2026-11-28T08:08:01.155062984Z",
+  "etag": "W/\"synthetic\"",
+  "client_version": "0.172.0",
+  "identity": "synthetic",
+  "models": [
+    {
+      "slug": "gpt-6.1-terra", "display_name": "GPT-6.1-Terra", "description": "Balanced model for everyday work.",
+      "default_reasoning_level": "low", "visibility": "list", "priority": 3,
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "Fast responses with lighter reasoning"},
+        {"effort": "high", "description": "Greater reasoning depth for complex problems"}
+      ],
+      "model_messages": {"instructions_template": "not read by the companion"}
+    },
+    {
+      "slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "description": "Fast, go-to model for coding.",
+      "default_reasoning_level": "medium", "visibility": "list", "priority": 1,
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "Fast responses with lighter reasoning"},
+        {"effort": "medium", "description": "Balances speed and reasoning depth"},
+        {"effort": "max", "description": "Maximum reasoning depth"}
+      ]
+    },
+    {
+      "slug": "codex-auto-review", "display_name": "Auto review", "description": "Internal reviewer.",
+      "default_reasoning_level": "medium", "visibility": "hide", "priority": 2,
+      "supported_reasoning_levels": [{"effort": "medium", "description": "Default"}]
+    },
+    {"slug": "plain-model", "visibility": "list", "priority": 4}
+  ]
+}

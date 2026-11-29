@@ -474,6 +474,10 @@ Claude Code conversation responses can also carry `session.info`, what the sessi
 
 Codex rollouts record no equivalent, so Codex pages have no `info`. `session.info` rides in the same `session` object as the other facts (and in the same watch frames), so a client or companion that does not know it ignores it.
 
+### Models an agent can use
+
+`lazysh-agent models --agent codex|claude` prints the models the agent offers on this host, for the planned Agent view model and effort picker ([#2236](https://github.com/mihazs/lazysh/issues/2236), [#2238](https://github.com/mihazs/lazysh/issues/2238)). It only reads and changes nothing. Codex's list comes from the agent's own `models_cache.json` (under `CODEX_HOME`, default `~/.codex`): the entries it marks `list`, in its priority order, each with its name, one-line description, default effort and the effort levels it supports. Hidden entries are left out. The file must be at most 4 MiB, with at most 64 listed models, 16 levels each and text without control characters; anything else is an error, not a partial list. A host where Codex never ran answers an empty list with reason `ModelCacheMissing`. Claude Code keeps no local list, so it answers an empty list with reason `NoLocalModelList`. `actions.setModel` and `actions.setEffort` are `false` for every agent until the apply and read-back step lands, so a client keeps its model chip read-only.
+
 ### Claude current branch
 
 Use `lazysh-agent transcript --agent claude --view conversation --path /absolute/path/session.jsonl --limit 100` to reconstruct the current main conversation branch. This reads a bounded complete snapshot, picks the latest main user/assistant leaf, follows `parentUuid`, and recovers sibling tool calls and results belonging to responses on that branch. A compaction boundary (`compact_boundary`) restarts the parent chain; the conversation before it stays reachable through `logicalParentUuid`, so a reader that pages back reaches the session's first message across compactions, and the summary record that follows the boundary marks where the model's context was cut. Duplicate UUIDs use their latest record; cycles fail closed.
