@@ -53,6 +53,7 @@
     "test:android-theme-links": "moon run client:test-android-theme-links",
     "test:android-ssh": "moon run client:test-android-ssh",
     "test:android-herdr-navigation": "moon run client:test-android-herdr-navigation",
+    "test:android-native-herdr-navigation": "moon run client:test-android-native-herdr-navigation",
     "test:android-tmux": "moon run client:test-android-tmux",
     "test:android-native-tmux": "moon run client:test-android-native-tmux",
     "test:android-native-rmux": "moon run client:test-android-native-rmux",
