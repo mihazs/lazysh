@@ -1082,7 +1082,17 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                         None,
                     )
                 };
-                let event = event.map(|mut event| {
+                let discovery = source.is_some()
+                    && lazysh_agent::settings::read(&lazysh_agent::state_directory()?)?
+                        .check(lazysh_agent::settings::Operation::TranscriptDiscovery)
+                        .is_ok();
+                let event = lazysh_agent::reported_history::with_vendor_title(
+                    event,
+                    source.as_ref(),
+                    agent,
+                    discovery,
+                )
+                .map(|mut event| {
                     named(&mut event);
                     event
                 });
