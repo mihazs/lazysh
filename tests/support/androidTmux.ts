@@ -68,15 +68,30 @@ export function tmuxGesturesVerified(history:readonly TmuxView[]) {
 /** The names the app gives the window it creates and renames, and the host expects in that order. */
 export const tmuxLifecycleNames=['scratch','renamed'] as const;
 const splitRow=/^(%[0-9]{1,9})\|([1-9][0-9]{0,9})\|([01])\|(\/[^|\n]{0,1023})$/;
-/** Parses the bounded `list-panes` readback of the split window: pane, process, window zoom flag and directory. */
-export function tmuxSplitRows(text:string) {
+/** Parses the bounded `list-panes` readback of the split window: pane, process, window zoom flag and directory. `count` is how many panes it must list. */
+export function tmuxSplitRows(text:string,count=2) {
   const lines=text.trim().split('\n');
-  if(text.length>2048 || lines.length!==2)throw new Error('Owned tmux split topology changed');
+  if(text.length>2048 || lines.length!==count)throw new Error('Owned tmux split topology changed');
   return lines.map(line=>{
     const row=splitRow.exec(line);
     if(!row)throw new Error('Owned tmux split topology changed');
     return {paneId:row[1],pid:Number(row[2]),zoomed:row[3]==='1',path:row[4]};
   });
+}
+/** What the host last sampled of the one pane the app adds to beta by a split, and whether the app closed it again. */
+export type TmuxSplitPane={paneId:string;pid:number;path:string;zoomed:boolean;closed:boolean};
+/**
+ * Folds one `list-panes` sample of beta's window: the original pane alone (before the split, or after the app closed the added pane) or beside the one added pane.
+ * A changed original, a second added pane or one that returns after its close is a changed topology; a sample whose added pane has no directory yet is skipped.
+ */
+export function tmuxSplitPane(text:string,original:{paneId:string;pid:number},seen?:TmuxSplitPane):TmuxSplitPane|undefined {
+  const lines=text.trim().split('\n');
+  if(lines.length===2 && lines.some(line=>line.endsWith('|')))return seen;
+  const rows=tmuxSplitRows(text,lines.length===1?1:2);
+  const added=rows.find(row=>row.paneId!==original.paneId);
+  if(rows.find(row=>row.paneId===original.paneId)?.pid!==original.pid || (added && seen && (seen.paneId!==added.paneId || seen.closed)))throw new Error('Owned tmux split topology changed');
+  if(!added)return seen && {...seen,closed:true};
+  return {paneId:added.paneId,pid:added.pid,path:added.path,zoomed:added.zoomed,closed:false};
 }
 /** Display clients exclude tmux control-mode clients such as the app's Jump binding. */
 export function tmuxDisplayClients(text:string) {
@@ -107,6 +122,8 @@ export function tmuxChatDeliveredOnce(captures:readonly {paneId:string;text:stri
   const holders=captures.filter(item=>item.text.includes(draft));
   if(holders.length!==1 || holders[0].paneId!==expected || holders[0].text.split(draft).length!==2)throw new Error('Owned tmux Chat input did not reach exactly the original pane once');
 }
+/** The name the app gives the session it creates and closes from the Workspaces panel; it is not the saved default's session. */
+export const tmuxPanelName='panel-session';
 /** The session the host's saved Default multiplexer must create, absent on the owned server; tmux refuses `:` and `.` in a name. */
 export const tmuxDefaultName='my-work';
 const sessionRow=/^(\$[0-9]{1,9})\|([A-Za-z0-9_-]{1,32})\|([0-9]{1,3})$/;
@@ -130,10 +147,20 @@ export type TmuxDefaultSession={sessionId:string};
 export function tmuxDefaultSession(rows:ReturnType<typeof tmuxSessionRows>,original:{sessionId:string;name:string},seen?:TmuxDefaultSession):TmuxDefaultSession|undefined {
   const kept=rows.filter(row=>row.sessionId===original.sessionId);
   if(kept.length!==1 || kept[0].name!==original.name)throw new Error('Owned tmux original session changed');
-  const extra=rows.filter(row=>row.sessionId!==original.sessionId);
+  const extra=rows.filter(row=>row.sessionId!==original.sessionId && row.name!==tmuxPanelName);
   if(extra.length>1 || extra.some(row=>row.name!==tmuxDefaultName || row.windows!==1) || (seen && seen.sessionId!==extra[0]?.sessionId))
     throw new Error('Owned tmux default session topology changed');
   return extra[0] && {sessionId:extra[0].sessionId};
+}
+/** The panel's session by tmux's own id, and whether it is gone again. */
+export type TmuxPanelSession={sessionId:string;closed:boolean};
+/** Folds one session readback into the panel session's lifecycle: at most one such session with its one window, never a second creation, never back once closed. */
+export function tmuxPanelSession(rows:ReturnType<typeof tmuxSessionRows>,seen?:TmuxPanelSession):TmuxPanelSession|undefined {
+  const found=rows.filter(row=>row.name===tmuxPanelName);
+  if(found.length>1 || found.some(row=>row.windows!==1) || (found[0] && seen && (seen.closed || seen.sessionId!==found[0].sessionId)))
+    throw new Error('Owned tmux panel session topology changed');
+  if(!found.length)return seen && {...seen,closed:true};
+  return seen??{sessionId:found[0].sessionId,closed:false};
 }
 /** The default session's attach history from its first sighting (the app creates it a moment before it attaches): attach, detach, reattach and final detach. */
 export function tmuxDefaultAttachVerified(history:readonly number[]) {
@@ -225,6 +252,8 @@ export class TmuxFixture {
   private sessionId='';
   private defaultSession:TmuxDefaultSession|undefined;
   private defaultHistory:number[]=[];
+  private panelSession:TmuxPanelSession|undefined;
+  private split:TmuxSplitPane|undefined;
   private modes:number[]=[];
   private agent:OwnedAgent|undefined;
   private constructor(readonly ssh:SshFixture,readonly binary:MuxBinary) {this.name=flavours[binary].session;}
@@ -331,12 +360,17 @@ export class TmuxFixture {
     const windows=tmuxWindowRows(await this.run(['list-windows','-t',`=${this.name}`,'-F','#{window_id}|#{window_name}|#{window_active}|#{window_zoomed_flag}']));
     this.lifecycle=tmuxWindowLifecycle(windows,this.windows,this.lifecycle);
     this.views=[...tmuxViewHistory(windows,this.windows,this.views)];
+    // The app's split case only runs on tmux, and the app closes the split pane before the host's final readback, so the pane is read while it is open.
+    const beta=this.windows.find(window=>window.name==='beta');
+    if(beta && this.binary==='tmux')this.split=tmuxSplitPane(await this.run(['list-panes','-t',beta.windowId,'-F','#{pane_id}|#{pane_pid}|#{window_zoomed_flag}|#{pane_current_path}']),{paneId:beta.paneId,pid:beta.pane.pid},this.split);
     const count=tmuxDisplayClients(await this.run(['list-clients','-t',`=${this.name}`,'-F','#{client_control_mode}']));
     if(this.history.at(-1)!==count) {
       if(this.history.length>=8)throw new Error('Owned tmux attach history exceeded');
       this.history.push(count);
     }
-    this.defaultSession=tmuxDefaultSession(tmuxSessionRows(await this.sessions()),{sessionId:this.sessionId,name:this.name},this.defaultSession);
+    const sessions=tmuxSessionRows(await this.sessions());
+    this.defaultSession=tmuxDefaultSession(sessions,{sessionId:this.sessionId,name:this.name},this.defaultSession);
+    this.panelSession=tmuxPanelSession(sessions,this.panelSession);
     if(this.defaultSession) {
       const clients=tmuxDisplayClients(await this.run(['list-clients','-t',`=${tmuxDefaultName}`,'-F','#{client_control_mode}']));
       if(this.defaultHistory.at(-1)!==clients) {
@@ -387,18 +421,29 @@ export class TmuxFixture {
     await this.observe();
     if(!this.lifecycle?.closed || this.lifecycle.names.join()!==tmuxLifecycleNames.join())throw new Error('Owned tmux window create, rename and close were not observed');
   }
+  /** The app closed the split pane and created and closed one session from the Workspaces panel: the monitor saw that session and no pane or session beyond the originals now. */
+  async verifyPaneAndSessionClose() {
+    await this.observe();
+    if(!this.panelSession?.closed)throw new Error('Owned tmux session create and close were not observed');
+    let rows;
+    try {rows=tmuxPaneRows(await this.panes());} catch {throw new Error('Owned tmux pane close was not observed');}
+    for(const window of this.windows)if(!rows.some(row=>row.paneId===window.paneId))throw new Error('Owned tmux original pane was closed');
+    this.extraPanes=0;
+  }
   /**
-   * The app split beta's original pane top/bottom and zoomed the new pane twice, so the window ends
-   * unzoomed with the original pane untouched and a second pane started in its directory.
+   * The app split beta's original pane top/bottom and zoomed the new pane twice, so the window ended
+   * unzoomed with the original pane untouched and a second pane started in its directory. The host
+   * saw that pane while it was open: the app may have closed it again by the time this runs.
    */
   async verifySplitAndZoom() {
     const beta=this.windows.find(window=>window.name==='beta');
     if(!beta)throw new Error('Owned tmux topology required');
-    const rows=tmuxSplitRows(await this.run(['list-panes','-t',beta.windowId,'-F','#{pane_id}|#{pane_pid}|#{window_zoomed_flag}|#{pane_current_path}']));
-    const original=rows.find(row=>row.paneId===beta.paneId),added=rows.find(row=>row.paneId!==beta.paneId);
-    if(!original || !added || original.pid!==beta.pane.pid || added.pid===beta.pane.pid || rows.some(row=>row.zoomed))throw new Error('Owned tmux split and zoom were not observed');
+    await this.observe();
+    const added=this.split;
+    if(!added)throw new Error('Owned tmux split topology changed');
+    if(added.pid===beta.pane.pid || added.zoomed)throw new Error('Owned tmux split and zoom were not observed');
     if(await realpath(added.path)!==await realpath(this.ssh.directory))throw new Error('Owned tmux split directory differs');
-    this.extraPanes=1;
+    this.extraPanes=added.closed?0:1;
   }
   /** One synthetic Claude record the companion reads, and a draft that is distinct per run and echoed by the pane's tty. */
   private async prepareChat() {
@@ -468,7 +513,7 @@ export class TmuxFixture {
     await this.verifyCopied();
     const deadline=performance.now()+5000;
     while(await this.observe()!==0 && performance.now()<deadline)await delay(25);
-    if(this.history.join(',')!=='0,1,0' || this.lifecycle || this.defaultSession ||
+    if(this.history.join(',')!=='0,1,0' || this.lifecycle || this.defaultSession || this.panelSession ||
       this.views.some(view=>view.zoomed) || this.views.map(view=>view.window).join(',')!=='alpha,beta,alpha,beta')
       throw new Error('Owned tmux native controls did not preserve the original display and windows');
   }
@@ -479,7 +524,7 @@ export class TmuxFixture {
   }
   metadata() {
     if(this.windows.length!==2)throw new Error('Owned tmux topology required');
-    return {binary:this.binary,version:this.version,name:this.name,windows:this.windows.map(({index,name,marker,paneId})=>({index,name,marker,paneId})),lifecycle:[...tmuxLifecycleNames],defaultName:tmuxDefaultName,...(this.chat?{chat:this.chat}:{}),...(this.agent?{agent:this.agent}:{})};
+    return {binary:this.binary,version:this.version,name:this.name,windows:this.windows.map(({index,name,marker,paneId})=>({index,name,marker,paneId})),lifecycle:[...tmuxLifecycleNames],panelSession:tmuxPanelName,defaultName:tmuxDefaultName,...(this.chat?{chat:this.chat}:{}),...(this.agent?{agent:this.agent}:{})};
   }
   private stopping:Promise<void>|undefined;
   /** Idempotent: every caller observes the one teardown's result. */
