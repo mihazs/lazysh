@@ -127,6 +127,32 @@ describe('mouse reports to a program that tracks the mouse', () => {
     expect(core.mice).toEqual(tracked ? [expect.objectContaining({action: 'press', button: 'wheelUp', x: 3, y: 1, mods: {ctrl: true, alt: false, shift: false, meta: false}})] : []);
   });
 
+  describe('scrolling history without mouse tracking', () => {
+    const history = Array.from({length: 30}, (_, i) => `row ${i}\r\n`).join('');
+    const wheel = (element: HTMLElement, deltaY: number, deltaMode: number) => {
+      const event = new WheelEvent('wheel', {deltaY, deltaMode, clientX: 35, clientY: 15, cancelable: true});
+      element.dispatchEvent(event);
+      return event;
+    };
+
+    it.each([['pixel', 0, -30, 3], ['line', 1, -2, 2], ['page', 2, -1, 4]])('scrolls a populated history by a wheel in %s units', async (_unit, deltaMode, deltaY, lines) => {
+      const {adapter, element} = await mounted(history);
+      const bottom = adapter.viewport().top;
+      const event = wheel(element, deltaY, deltaMode);
+      await settle();
+      expect(event.defaultPrevented).toBe(true);
+      expect(adapter.viewport().top).toBe(bottom - lines);
+    });
+
+    it('leaves the wheel to the page on a pane with no history', async () => {
+      const {adapter, element} = await mounted();
+      const event = wheel(element, -30, 0);
+      await settle();
+      expect(event.defaultPrevented).toBe(false);
+      expect(adapter.viewport().top).toBe(0);
+    });
+  });
+
   it('sends a mouse its press, drag motion and release in the cell under it, and selects nothing', async () => {
     const {adapter, fire, core} = await mounted('\x1b[?1002h');
     fire('pointerdown', ...at(2, 1)); fire('pointermove', ...at(5, 1)); fire('pointerup', ...at(5, 1));

@@ -130,10 +130,13 @@ export function attachPointerSelection(adapter: NativeTerminalAdapter, anchor: H
   };
 
   const wheel = (event: WheelEvent) => {
-    const tracking = adapter.modes().mouseTracking;
-    if (event.defaultPrevented || !event.deltaY || tracking === 'none' || tracking === 'x10') return;
+    const tracking = adapter.modes().mouseTracking, {rows, length} = adapter.viewport();
+    // Without mouse tracking the wheel scrolls history; a pane with none leaves the event to the page.
+    if (event.defaultPrevented || !event.deltaY || tracking === 'x10' || (tracking === 'none' && length <= rows)) return;
     event.preventDefault();
-    adapter.wheel({clientX: event.clientX, clientY: event.clientY, deltaY: event.deltaY, unit: 'pixel'}, event);
+    // deltaMode 0 is pixels, 1 lines and 2 pages (a page keeps one line of context, as the scroll keys do).
+    const page = event.deltaMode === 2;
+    adapter.wheel({clientX: event.clientX, clientY: event.clientY, deltaY: page ? event.deltaY * Math.max(1, rows - 1) : event.deltaY, unit: event.deltaMode ? 'line' : 'pixel'}, event);
   };
 
   // The platform's long-press menu would compete with the selection.
