@@ -158,7 +158,7 @@ implemented without full evidence, *part* means partial.
 
 | Capability | tmux | Zellij | Herdr | rmux |
 | --- | --- | --- | --- | --- |
-| Discovery | yes | impl → yes #1145 | yes | yes |
+| Discovery | yes | impl; live, exited and no sessions in `real_zellij_discovery_lists_live_and_exited_sessions_and_an_empty_list_for_none` (#1145) | yes | yes |
 | Attach, reattach | yes | yes (reattach never creates and refuses an exited session, #1145, #2047) | yes | yes while the session exists |
 | Navigation, Jump To, current marker | yes, with pane rows (#1691) | impl (tab Jump To; a current row only while one client is attached, #2046); Android evidence → #1145 | yes; marker assertion #990 | tree and window and pane actions yes; Jump To → #1675 |
 | Create in a directory | yes | part → #1141 | yes | yes |
@@ -170,21 +170,22 @@ implemented without full evidence, *part* means partial.
 | Resize | yes | impl → yes #1685 | yes | yes |
 | History | yes | yes | part: Herdr serves the newest 1000 lines | yes (0.10.0) → #1700 |
 | OSC 52 | impl; `set-clipboard` documented → yes #1699 | impl; default → yes #1699 | impl; default over SSH → yes #1699 | no → #1147 |
-| Confirmed input | yes | no → #1145 | guarded yes; stock #655 | no → #1140 |
-| Agent state | companion hooks | hooks, no pane link → #1146 | native | no → #1146 |
+| Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145) | guarded yes; stock #655 | no → #1140 |
+| Agent state | companion hooks | hooks, pane link `zellij:<session>:<pane>` (#1146) | native | no → #1146 |
 | Notification opens the pane | part → #1146 | part: the attached session's pane #1690 | part → #1146 | no → #1146 |
 | Restore | desktop yes; Android #988 | impl (live session only; GUI and Android evidence → #1145) | impl → #990, #988 | yes while the daemon lives; a vanished session is offered for recreation |
 | Version detection | yes | yes | yes, version and API schema | yes (Limited until #1675) |
 
 Restore after a host reboot is not offered for rmux (in-memory daemon) or Zellij.
-For rmux, lazysh offers to recreate the session instead; Zellij follows #1145.
+For rmux, lazysh offers to recreate the session instead. A Zellij session that is still
+alive is reattached on reconnect and restore, and one that is gone is reported, never created (#1145).
 
 ## Capability table: client platforms and local sessions
 
 | Multiplexer | Android (remote) | Linux remote | Linux local | Windows remote | Windows local |
 | --- | --- | --- | --- | --- | --- |
 | tmux | yes | yes | #1131 | yes; CI evidence → #1149 | n/a natively: no Windows tmux; WSL target in #1129 |
-| Zellij | no → #1145 | yes | #1131 | yes; CI → #1149 | native ≥ 0.44 → #1131 |
+| Zellij | impl (`ownedZellijThroughRealUi` and the restore phases, #1145; awaits a green `main` run) | yes | #1131 | yes; CI → #1149 | native ≥ 0.44 → #1131 |
 | Herdr | yes | yes | #1131 | yes; CI → #1149 | native ≥ 0.8.2 → #1131 |
 | rmux | → #1140 | → #1140 | → #1148 | → #1140 | native → #1148 |
 
