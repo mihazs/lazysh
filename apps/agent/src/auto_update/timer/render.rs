@@ -128,7 +128,6 @@ mod tests {
     }
     /// Paths no sensible install has, to show that nothing in them is read as markup or as a specifier.
     const AWKWARD: &str = "lazysh d&r <x> 'q' \"p\" %x $HOME";
-    const AWKWARD_FOR_SYSTEMD: &str = "lazysh d&r <x> %x $HOME";
     /// `xmllint --xpath string(...)` of the document: what a parser reads out of it.
     fn xpath(file: &Path, expression: &str) -> Option<String> {
         let (ok, text) = validator(
@@ -136,11 +135,15 @@ mod tests {
             &["--noout", "--xpath", expression, file.to_str().unwrap()],
         )?;
         assert!(ok, "{text}");
-        Some(text.trim_end_matches('\n').to_owned())
+        // Windows tools end lines with CRLF.
+        Some(text.trim_end_matches(['\r', '\n']).to_owned())
     }
 
+    // systemd runs on Unix only, and `<` cannot be in a Windows file name.
+    #[cfg(unix)]
     #[test]
     fn the_systemd_units_are_accepted_by_systemd_for_a_path_with_specifier_characters() {
+        const AWKWARD_FOR_SYSTEMD: &str = "lazysh d&r <x> %x $HOME";
         let home = tempfile::tempdir().unwrap();
         let program = home.path().join(AWKWARD_FOR_SYSTEMD).join("lazysh-agent");
         fs::create_dir_all(program.parent().unwrap()).unwrap();
