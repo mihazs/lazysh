@@ -7,7 +7,8 @@ import './SettingsNavigation.css';
  * A settings destination. An entry with `content` opens as a sub-page; one with `onSelect` is an
  * action row that hands off to another surface. Root entries are grouped by their `section`.
  */
-export type SettingsPage={id:string;title:string;parent?:string;section?:string;value?:string;tone?:'danger';disabled?:boolean;keywords?:readonly string[]}
+/** `whenOpen` mounts the content only while its page is open, for panels that call the native bridge on mount; it is not searchable beyond `keywords`. */
+export type SettingsPage={id:string;title:string;parent?:string;section?:string;value?:string;tone?:'danger';disabled?:boolean;whenOpen?:boolean;keywords?:readonly string[]}
   &({content:ReactNode;onSelect?:never}|{content?:never;onSelect:()=>void});
 export type SettingsSection={id:string;title?:string;footer?:string};
 type SearchResult={page:SettingsPage;label:string;match?:string};
@@ -34,7 +35,7 @@ function settingNames(page:Element) {
   return Array.from(page.querySelectorAll(names)).filter(element=>!element.closest('.settings-category-list'));
 }
 
-/** Navigation state is local; every editor remains mounted while its page is hidden. */
+/** Navigation state is local; every editor remains mounted while its page is hidden, except a `whenOpen` page. */
 export default function SettingsNavigation({pages,sections=[],footer,initialPage,onSelectedChange}:{pages:SettingsPage[];sections?:SettingsSection[];footer?:ReactNode;initialPage?:string;onSelectedChange?:(id:string|undefined)=>void}) {
   useUi();
   const ids=useId();
@@ -178,7 +179,7 @@ export default function SettingsNavigation({pages,sections=[],footer,initialPage
     <div className="settings-detail">
       {current && <header className="settings-detail-header"><button type="button" className="settings-back" onClick={()=>back.current()}><ChevronLeft size={22} aria-hidden="true"/>{t('navigationBack')}</button></header>}
       {pages.flatMap(page=>page.content===undefined?[]:[<section key={page.id} data-settings-page={page.id} hidden={selected!==page.id} aria-label={page.title}>
-        {selected===page.id && <h2 tabIndex={-1}>{page.title}</h2>}{page.content}{links(pages.filter(child=>child.parent===page.id))}
+        {selected===page.id && <h2 tabIndex={-1}>{page.title}</h2>}{(!page.whenOpen || selected===page.id) && page.content}{links(pages.filter(child=>child.parent===page.id))}
       </section>])}
     </div>
   </div>;
