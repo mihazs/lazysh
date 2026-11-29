@@ -81,9 +81,10 @@ export async function enterOwnedKey(gui:NativeGui,ssh:SshFixture,connect:Termina
 async function enterKey(gui:NativeGui,ssh:SshFixture,connect:Terminal,recovery:boolean,rememberKey:boolean) {
   const browser=gui.browser!;
   await (await connect.$('button=Private key')).click();
-  const remember=await connect.$('input[type="checkbox"]');
-  if(recovery)expect(await remember.isExisting()).toBe(false);
-  else {expect(await remember.isSelected()).toBe(false);if(rememberKey){await remember.click();expect(await remember.isSelected()).toBe(true);}}
+  // The dialog has more than one checkbox, so the credential one is found through its label.
+  const rememberLabel=await connect.$('label*=Save credentials on this device');
+  if(recovery)expect([await rememberLabel.isExisting(),await (await connect.$('label*=Choose a multiplexer session after connecting')).isExisting()]).toEqual([false,false]);
+  else {const remember=await rememberLabel.$('input[type="checkbox"]');expect(await remember.isSelected()).toBe(false);if(rememberKey){await remember.click();expect(await remember.isSelected()).toBe(true);}}
   const keyInput=await connect.$('textarea');
   expect(await keyInput.getValue()==='').toBe(true);
   // Enter key events keep multiline input on the native keyboard path.
@@ -158,6 +159,10 @@ async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:
   await (await browser.$(`button[aria-label=${JSON.stringify(`Connect to ${name}`)}]`)).click();
   const connect=await browser.$(`[role="dialog"][aria-label=${JSON.stringify(`Connect to ${name}`)}]`);await connect.waitForDisplayed();
   expect(await (await connect.$('select')).getValue()).toBe(transport);
+  // The session choice is offered, and starts off, unless the host already names a default multiplexer.
+  const choice=await connect.$('label*=Choose a multiplexer session after connecting');
+  expect(await choice.isExisting()).toBe(!entry);
+  if(!entry)expect(await (await choice.$('input[type="checkbox"]')).isSelected()).toBe(false);
   await (supply?supply(connect):enterKey(gui,ssh,connect,false,rememberKey));
   await trustOwnedHostKey(gui,ssh);
   gui.stage='owned SSH terminal prompt';
