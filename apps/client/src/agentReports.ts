@@ -22,12 +22,14 @@ export type AgentSession = {
   background?: Background;
 };
 export const maxTitle = 80;
-/** One line without control characters, at most `maxTitle` characters; `undefined` when nothing is left. */
+/** Markup the agent harness injects as a prompt (task notices, messages from other sessions, reminders, command echoes): never a name. */
+const harnessMarkup = /^<(task-notification|cross-session-message|system-reminder|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|user-prompt-submit-hook|bash-input)[\s>/]/;
+/** One line without control characters, at most `maxTitle` characters; `undefined` when nothing is left or it is harness markup. */
 export function cleanTitle(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const line = value.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().replace(/\s+/g, ' ');
   const characters = [...line];
-  return characters.length === 0 ? undefined : characters.length > maxTitle ? `${characters.slice(0, maxTitle - 1).join('')}\u2026` : line;
+  return characters.length === 0 || harnessMarkup.test(line) ? undefined : characters.length > maxTitle ? `${characters.slice(0, maxTitle - 1).join('')}\u2026` : line;
 }
 /** How a session is named for a screen reader: its name, then its agent. */
 export const reportLabel = (row: Pick<AgentSession, 'agent' | 'title'>) => row.title ? `${row.title} (${row.agent})` : row.agent;
