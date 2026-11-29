@@ -111,6 +111,11 @@ enum Command {
         #[arg(long)]
         watch_channel: bool,
     },
+    /// List the models an agent can use on this host, from the agent's own files; changes nothing.
+    Models {
+        #[arg(long, value_enum)]
+        agent: lazysh_agent::agent_models::ModelAgent,
+    },
     /// Focus an exact stock Herdr pane; focus is shared with other clients.
     HerdrFocusPane {
         #[arg(long)]
@@ -677,6 +682,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             )?)
             .map_err(|_| Error::InvalidEvent)?,
         ),
+        Command::Models { agent } => Some(lazysh_agent::agent_models::list(agent)?),
         Command::AccountUsage { watch_channel } => Some(
             serde_json::to_value(lazysh_agent::account_usage::run(watch_channel)?)
                 .map_err(|_| Error::InvalidEvent)?,
