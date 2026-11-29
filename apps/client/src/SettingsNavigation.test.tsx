@@ -1,9 +1,25 @@
 // @vitest-environment jsdom
 import {afterEach,expect,it} from 'vitest';
+import {useEffect} from 'react';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import SettingsNavigation from './SettingsNavigation';
 
 afterEach(cleanup);
+it('mounts a whenOpen page only while it is open, so its native calls never run from other pages',()=>{
+  const log:string[]=[];
+  function Panel() {useEffect(()=>{log.push('mount');return()=>{log.push('unmount');};},[]);return <p>Native panel</p>;}
+  render(<div role="dialog" aria-modal="true"><SettingsNavigation pages={[
+    {id:'inbox',title:'Inbox',whenOpen:true,content:<Panel/>},
+    {id:'language',title:'Language',content:<p>Language controls</p>},
+  ]}/></div>);
+  expect(log).toEqual([]);expect(screen.queryByText('Native panel')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Language'}));expect(log).toEqual([]);
+  fireEvent.click(screen.getByRole('button',{name:'Back'}));
+  fireEvent.click(screen.getByRole('button',{name:'Inbox'}));
+  expect(log).toEqual(['mount']);expect(screen.getByText('Native panel')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Back'}));
+  expect(log).toEqual(['mount','unmount']);expect(screen.queryByText('Native panel')).toBeNull();
+});
 it('routes Back and Escape through parents, preserves mounted drafts and reading position, and restores list focus',()=>{
   const {container}=render(<div role="dialog" aria-modal="true"><div className="dialog-content"><SettingsNavigation pages={[
     {id:'input',title:'Input',content:<p>Input controls</p>},
