@@ -154,6 +154,9 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   header and the row above the composer read **Working in the background** with what runs ("2 sub-agents, 1
   shell or monitor"), the board row lists the same under its summary, and a Herdr pane status of idle or done
   does not outrank it. A companion that sends no `background` changes nothing.
+  Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
+  read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
+  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
 - Each turn is one block: the user prompt, then a folded activity row
   ("Ran 3 commands, edited 2 files, 1m 12s") that expands to tool cards, then the
   answer. A finished turn collapses to its answer. Long prompts collapse.
