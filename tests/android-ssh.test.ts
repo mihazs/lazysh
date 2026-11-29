@@ -2759,6 +2759,7 @@ test('the general Android suite leaves owned tmux and Zellij cases to their fixt
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedTmuxControlsWithNativeEngine');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedZellijThroughRealUi');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedZellijTabsWithNativeEngine');
+  for (const restore of ['Tmux', 'Herdr', 'Zellij']) for (const phase of ['Before', 'After']) expect(excluded).toContain(`app.lazysh.client.NativeWorkspaceTest#owned${restore}Restore${phase}ForceStop`);
   expect((await moonTask('client:test-android-native-zellij')).env?.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ).toBe('1');
   const native = await moonTask('client:test-android-native-tmux');
   expect(native.env?.LAZYSH_ANDROID_UI_NATIVE_TMUX).toBe('1');
