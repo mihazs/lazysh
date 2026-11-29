@@ -82,9 +82,9 @@ async function enterKey(gui:NativeGui,ssh:SshFixture,connect:Terminal,recovery:b
   const browser=gui.browser!;
   await (await connect.$('button=Private key')).click();
   // The dialog has more than one checkbox, so the credential one is found through its label.
-  const rememberLabel=await connect.$('label*=Save credentials on this device'),remember=await rememberLabel.$('input[type="checkbox"]');
+  const rememberLabel=await connect.$('label*=Save credentials on this device');
   if(recovery)expect([await rememberLabel.isExisting(),await (await connect.$('label*=Choose a multiplexer session after connecting')).isExisting()]).toEqual([false,false]);
-  else {expect(await remember.isSelected()).toBe(false);if(rememberKey){await remember.click();expect(await remember.isSelected()).toBe(true);}}
+  else {const remember=await rememberLabel.$('input[type="checkbox"]');expect(await remember.isSelected()).toBe(false);if(rememberKey){await remember.click();expect(await remember.isSelected()).toBe(true);}}
   const keyInput=await connect.$('textarea');
   expect(await keyInput.getValue()==='').toBe(true);
   // Enter key events keep multiline input on the native keyboard path.
