@@ -164,7 +164,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   diff; execute cards show command, exit code and output. An edit is read from the call's own input: the replaced
   and new text (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`), an `*** Begin Patch` patch, or a unified diff
   (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
-  created, edited, deleted or renamed label.
+  created, edited, deleted or renamed label. A file card whose path is absolute and not deleted has an
+  **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file (a
+  relative path is not offered, because the card does not know the agent's folder). Opening the change in the
+  Diff view is not offered yet.
 - The dock above the composer is the **only** place where a live question, menu or
   approval is answered, with large option buttons and, for approvals, the full tool
   input. Timeline question cards are receipts and show the chosen answer.
