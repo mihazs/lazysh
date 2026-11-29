@@ -2820,6 +2820,7 @@ export const english = {
   agentStatusBack: "Back to the conversation",
   agentWorkflowTitle: "Workflow {{name}}",
   agentWorkflowPending: "Waiting",
+  agentWorkflowLaunchOnly: "Started; details are not available yet",
   agentWorkflowTotals: "{{agents}} agents · {{tools}} tool calls · {{tokens}} tokens",
   agentWorkflowToolCalls: "{{value}} tool calls",
   agentWorkflowTokens: "{{value}} tokens",

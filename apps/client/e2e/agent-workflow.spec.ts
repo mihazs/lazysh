@@ -29,3 +29,16 @@ test('a workflow is a live tree that updates in place and opens an agent',async(
   await expect(page.getByText('Reviewed: no findings.')).toHaveCount(0);
   await expect(tree.getByText('review:#1')).toBeVisible();
 });
+
+test('several workflows run side by side and a launch without details says so',async({page})=>{
+  const stamp=(seconds:number)=>new Date(Date.now()-seconds*1000).toISOString();
+  const run=(id:string,title:string,seconds:number,extra:object={})=>({id,kind:'workflow',title,state:'running',events:[],startedAt:stamp(seconds),...extra});
+  await openAgentWork(page,messages,{work:[run('w1','launch-only',120),run('w2','review-fix',60,work('running')[0])]});
+  const panel=page.getByRole('region',{name:'Background work'});
+  await panel.getByRole('button',{name:'2 running'}).click();
+  await expect(panel.getByRole('region',{name:'Workflow review-fix'})).toBeVisible();
+  const launch=panel.getByRole('listitem').filter({hasText:'launch-only'});
+  await expect(launch).toContainText('Started; details are not available yet');
+  const box=(await launch.boundingBox())!;
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

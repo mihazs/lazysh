@@ -24,7 +24,7 @@ function started(name: string, input: Record<string, unknown>): Pick<StatusItem,
     case 'monitor': return {kind: 'monitor', label: text(input.description) ?? text(input.command) ?? '', background: true};
     case 'bash': return input.run_in_background === true ? {kind: 'shell', label: text(input.description) ?? text(input.command) ?? '', background: true} : undefined;
     // shortcut: a workflow has no progress records in the transcript, so it shows as one running row; per-step progress waits for a companion record.
-    case 'workflow': return {kind: 'workflow', label: /name:\s*['"]([^'"]{1,80})['"]/.exec(String(input.script ?? ''))?.[1] ?? '', background: true};
+    case 'workflow': return {kind: 'workflow', label: /name:\s*['"]([^'"]{1,80})['"]/.exec(String(input.script ?? ''))?.[1] ?? text(String(input.scriptPath ?? '').split('/').pop()?.replace(/\.[jt]sx?$/, '')) ?? '', background: true};
   }
 }
 
