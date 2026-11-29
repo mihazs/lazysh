@@ -919,15 +919,20 @@ test('usage returns to its exact terminal and Agents context without expanding m
   await page.screenshot({path:testInfo.outputPath('contextual-back-agents.png')});
 });
 
-for(const shorter of [false,true])test(`Activity scroll returns to the same mobile drawer owner (shorter=${shorter})`,async({page},testInfo)=>{
-  test.skip(shorter && testInfo.project.name!=='phone','Mobile restoration clamp');
-  await openClockedNavigation(page);const phone=testInfo.project.name==='phone';
-  if(phone)await page.setViewportSize({width:393,height:852});
-  await page.evaluate(()=>{const state=(window as unknown as {workspaceNavigationState:{installed:boolean;agentCount:number;reportCount:number}}).workspaceNavigationState;state.installed=true;state.agentCount=80;state.reportCount=80;});
+/** Opens the mobile drawer's reported-activity list with `count` reports; a phone viewport also opens the hosts drawer first. */
+async function openReportedActivity(page:Page,phone:{width:number;height:number}|null,count:number) {
+  await openClockedNavigation(page);
+  if(phone)await page.setViewportSize(phone);
+  await page.evaluate(count=>{const state=(window as unknown as {workspaceNavigationState:{installed:boolean;agentCount:number;reportCount:number}}).workspaceNavigationState;state.installed=true;state.agentCount=count;state.reportCount=count;},count);
   if(phone)await page.getByRole('button',{name:'Open hosts',exact:true}).click();
   await connectPasswordHost(page);await page.getByRole('button',{name:'Workspace tools',exact:true}).click();
-  await (await workspaceControl(page,'Agents' )).click();
+  await (await workspaceControl(page,'Agents')).click();
   await selectAgentSection(page,'activity');
+}
+
+for(const shorter of [false,true])test(`Activity scroll returns to the same mobile drawer owner (shorter=${shorter})`,async({page},testInfo)=>{
+  test.skip(shorter && testInfo.project.name!=='phone','Mobile restoration clamp');
+  await openReportedActivity(page,testInfo.project.name==='phone'?{width:393,height:852}:null,80);
   const sidebar=page.getByRole('complementary',{name:'Hosts and connections',exact:true});
   const scroller=sidebar.locator('.workspace-navigation-scroll'),board=sidebar.getByRole('region',{name:'Agent activity',exact:true});
   await expect(sidebar.locator('.herdr-navigation-row')).toHaveCount(80);
@@ -945,6 +950,21 @@ for(const shorter of [false,true])test(`Activity scroll returns to the same mobi
   expect(retained).toBe(true);expect(after).toBe(shorter?await scroller.evaluate((node,top)=>Math.min(top,node.scrollHeight-node.clientHeight),before):before);
 });
 
+
+test('The last reported activity row scrolls clear of the phone bottom navigation',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='phone','The floating bottom navigation is a phone layout');
+  await openReportedActivity(page,{width:412,height:660},8);
+  const sidebar=page.getByRole('complementary',{name:'Hosts and connections',exact:true});
+  const row=sidebar.locator('.agent-report-row').nth(3);
+  const hit=(centred:boolean)=>row.evaluate((node,centred)=>{
+    if(centred)node.scrollIntoView({block:'center'});else node.closest('.workspace-navigation-scroll')!.scrollTop+=node.getBoundingClientRect().bottom-(innerHeight-7);
+    const r=node.getBoundingClientRect(),top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return {row:node.contains(top),nav:!!top?.closest('.workspace-navigation-modes')};},centred);
+  // Espresso's webScrollIntoView leaves a row that is already inside the window where it is: bottom edge, under the floating navigation.
+  expect(await hit(false)).toEqual({row:false,nav:true});
+  // Centred, a tap at the row's centre reaches the row.
+  expect(await hit(true)).toEqual({row:true,nav:false});
+});
 
 for(const empty of [false,true])test(`Activity view reaches ${empty?'empty':'reported'} activity separately from many live agents without changing owners`,async({page},testInfo)=>{
   await openClockedNavigation(page);
