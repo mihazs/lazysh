@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {executable} from '../../native-e2e/tools';
 import {expect,it} from 'vitest';
 import {disposableVaultArguments,secretServicePid,credentialItemPaths} from '../../native-e2e/fixture';
-import {assertDirectDriverEnvironment,guiEnvironment,ibusDaemonArguments,ibusEnvironment,inputMethodEnvironment,listenerInode,namespaceArguments} from '../../native-e2e/policy';
+import {assertDirectDriverEnvironment,guiEnvironment,hostRootArguments,ibusDaemonArguments,ibusEnvironment,inputMethodEnvironment,listenerInode,namespaceArguments} from '../../native-e2e/policy';
 
 it('refuses a WebDriver client proxy instead of sending owned loopback traffic through it',()=>{
   expect(()=>assertDirectDriverEnvironment({})).not.toThrow();
@@ -36,6 +36,19 @@ it('requires a PID-namespace supervisor and hides host home/runtime/display sock
   expect(()=>namespaceArguments('driver',[],'/tmp/owned','/home/owned','/tmp/.X11-unix/X1200',[])).toThrow();
 });
 
+it('binds the host root entry by entry, leaving the namespace its own owned root, `/home`, `/tmp` and `/run`',()=>{
+  const root=hostRootArguments([
+    {name:'usr',kind:'directory'},{name:'bin',kind:'symlink',target:'usr/bin'},{name:'etc',kind:'directory'},
+    {name:'home',kind:'directory'},{name:'tmp',kind:'directory'},{name:'run',kind:'directory'},{name:'proc',kind:'directory'},{name:'dev',kind:'directory'},
+    {name:'lost+found',kind:'directory'},{name:'swapfile',kind:'other'},{name:'.hidden',kind:'directory'},{name:'bad name',kind:'directory'},
+  ]);
+  expect(root).toEqual(['--ro-bind-try','/usr','/usr','--symlink','usr/bin','/bin','--ro-bind-try','/etc','/etc']);
+  const args=namespaceArguments('/tmp/driver',[],'/tmp/owned','/home/owned','/tmp/.X11-unix/X1200',['/tmp/driver'],root);
+  expect(args.join(' ')).not.toContain('--ro-bind / /');
+  expect(args.join(' ')).toContain('--new-session --ro-bind-try /usr /usr --symlink usr/bin /bin --ro-bind-try /etc /etc --proc /proc');
+  expect(args.join(' ')).toContain('--tmpfs /home/owned --tmpfs /run --tmpfs /tmp');
+  expect(()=>hostRootArguments([{name:'bin',kind:'symlink'}])).toThrow();
+});
 it('keeps the disposable vault foreground, secrets-only and within the existing private GUI namespace',()=>{
   const directory='/tmp/lazysh-native-gui-vault';
   expect(disposableVaultArguments(directory)).toEqual(['--foreground','--unlock','--components=secrets',`--control-directory=${directory}/runtime`]);

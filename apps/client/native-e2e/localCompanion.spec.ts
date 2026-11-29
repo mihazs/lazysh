@@ -42,7 +42,7 @@ it('shows a hook event of a local agent on the Agents board under This device an
   const refresh=await panel.$('button.agent-tool[title="Refresh"]');
 
   gui.stage='local lifecycle report on the Agents board';
-  await gui.hook(['ingest','--agent','claude'],{hook_event_name:'UserPromptSubmit',session_id:'native-local-agent',cwd:project,prompt:'hello'}).finish('local lifecycle report',10_000);
+  await gui.finishHook(gui.hook(['ingest','--agent','claude'],{hook_event_name:'UserPromptSubmit',session_id:'native-local-agent',cwd:project,prompt:'hello'}),'local lifecycle report',10_000);
   const group=await panel.$('section.agent-project-group[aria-label="local-agent on This device"]');
   await browser.waitUntil(async()=>{await refresh.click();return group.isDisplayed();},{timeout:30_000,interval:1000,timeoutMsg:'The local agent was not listed under This device'});
   expect(await (await group.$('.agent-project-host')).getText()).toBe('This device');
@@ -55,7 +55,7 @@ it('shows a hook event of a local agent on the Agents board under This device an
   await card.waitForDisplayed({timeout:30_000});
   expect(await card.getText()).toContain('echo local');
   await (await card.$('button.approval-allow')).click();
-  const decision=JSON.parse(await waiting.finish('local approval decision',20_000)) as {hookSpecificOutput:{decision:{behavior:string}}};
+  const decision=JSON.parse(await gui.finishHook(waiting,'local approval decision',20_000)) as {hookSpecificOutput:{decision:{behavior:string}}};
   expect(decision.hookSpecificOutput.decision.behavior).toBe('allow');
   await card.waitForDisplayed({reverse:true,timeout:20_000});
   expect(gui.connections).toBe(0);

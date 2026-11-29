@@ -6,7 +6,7 @@ import {userInfo} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {OwnedProcess,descendants,identity,type OwnedPid} from '../../../tests/support/ownedProcess';
-import {assertDirectDriverEnvironment,guiEnvironment,inputMethodEnvironment,listenerInode,namespaceArguments} from './policy';
+import {assertDirectDriverEnvironment,guiEnvironment,hostRootArguments,inputMethodEnvironment,listenerInode,namespaceArguments} from './policy';
 import {OwnedInputMethod} from './inputMethod';
 import {acceptedConnectionOwner,socketInventory} from './socketOwner';
 import {ClientTargetObserver} from './clientObserver';
@@ -37,6 +37,12 @@ export function credentialItemPaths(reply:string):string[] {
   if(!reply.startsWith('method return ')||!/^\s*array \[\s*(?:object path "[^"\n]+"\s*)*\]\s*array \[\s*(?:object path "[^"\n]+"\s*)*\]\s*$/.test(body))throw new Error('Invalid disposable credential metadata');
   return paths;
 }
+/** The host's top-level entries, as `hostRootArguments` takes them. */
+export async function hostRootEntries() {
+  return Promise.all((await readdir('/',{withFileTypes:true})).map(async entry=>({name:entry.name,
+    kind:entry.isSymbolicLink()?'symlink' as const:entry.isDirectory()?'directory' as const:'other' as const,
+    target:entry.isSymbolicLink()?await readlink(`/${entry.name}`):undefined})));
+}
 export class NativeGui {
   browser?:Browser;
   private bus?:OwnedProcess;
@@ -58,6 +64,7 @@ export class NativeGui {
   private nativeDriverFile='';
   private resolverFile:string|undefined;
   private companionFile='';
+  private root:string[]|undefined;
   private readonly hooks:OwnedProcess[]=[];
   private readonly home=userInfo().homedir;
   private members:OwnedPid[]=[];
@@ -105,6 +112,8 @@ export class NativeGui {
       this.companionFile=join(this.directory,'data/lazysh/companion/lazysh-agent');
       await mkdir(dirname(this.companionFile),{recursive:true,mode:0o700});
       await writeFile(this.companionFile,companion,{flag:'wx',mode:0o700});
+      // The companion rejects a state path with an ancestor owned by another account, so the namespace gets its own `/`; see hostRootArguments.
+      this.root=hostRootArguments(await hostRootEntries());
     }
     if(reducedMotion) {
       const gtk=join(this.directory,'config','gtk-3.0');await mkdir(gtk,{mode:0o700});
@@ -227,8 +236,8 @@ export class NativeGui {
     }
     return false;
   }
-  private namespaced(program:string,args:string[],captureOutput=true) {
-    return new OwnedProcess('/usr/bin/bwrap',namespaceArguments(program,args,this.directory,this.home,this.xSocket,[this.binary,this.driverFile,this.nativeDriverFile,...(this.resolverFile?[this.resolverFile]:[]),...(this.secretImage?[this.secretImage]:[])]),this.directory,this.env,captureOutput);
+  private namespaced(program:string,args:string[],captureOutput=true,env=this.env) {
+    return new OwnedProcess('/usr/bin/bwrap',namespaceArguments(program,args,this.directory,this.home,this.xSocket,[this.binary,this.driverFile,this.nativeDriverFile,...(this.resolverFile?[this.resolverFile]:[]),...(this.secretImage?[this.secretImage]:[])],this.root),this.directory,env,captureOutput);
   }
   private async connectionOrigin(socket:Socket) {
     const stage=this.stage;
@@ -381,13 +390,19 @@ export class NativeGui {
     if(JSON.stringify(current)!==JSON.stringify(original))throw new Error('Secondary CLI replaced the original GUI owner');
     if((await this.browser!.getWindowHandles()).length!==1)throw new Error('Secondary CLI created another native window');
   }
-  /** Runs the managed companion the way an agent's hook does, with the event on stdin and in the application's own environment, so it reports to the state this device's companion reads. */
+  /** Runs the managed companion the way an agent's hook does, with the event on stdin, in the application's own environment and namespace, so it reports to the state this device's companion reads. */
   hook(args:string[],event:Record<string,unknown>) {
     if(!this.companionFile)throw new Error('Native GUI was not started with a companion');
-    const hook=new OwnedProcess(this.companionFile,args,this.directory,{...this.env,TMUX_PANE:'%7'});
+    // Storage diagnostics name the phase and error class of a refused state, never its content.
+    const hook=this.namespaced(this.companionFile,args,true,{...this.env,TMUX_PANE:'%7',LAZYSH_STORAGE_DIAGNOSTICS:'1'});
     hook.child.stdin!.end(JSON.stringify(event));
     this.hooks.push(hook);
     return hook;
+  }
+  /** Waits for a hook; a failure carries the companion's own stderr, which the exit code alone does not. */
+  async finishHook(hook:OwnedProcess,stage:string,milliseconds:number) {
+    try {return await hook.finish(stage,milliseconds);}
+    catch(error) {throw new Error(`${(error as Error).message}\nstderr: ${hook.stderr.trim()}`,{cause:error});}
   }
   /** Start an owned Python helper that prints `{"event":"ready"}` once it is serving. */
   private async helper(script:string,args:string[]) {
