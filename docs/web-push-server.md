@@ -49,8 +49,16 @@ A clock preceding the captured issuance fails closed instead of refreshing it.
 An already-admitted POST can complete later and cannot be retracted; a native
 consumer must still enforce the absolute payload expiry when it receives it.
 
+The optional `bound-v3` target adds canonical opaque `accountId` and `sourceId`
+inside the authenticated encrypted event. These identifiers are frozen with the
+device snapshot and checked against the stored event's source on every retry.
+The relay does not negotiate a format with the receiver. Update the app to a
+version-3-capable build before configuring `bound-v3`. Existing version-2
+receivers reject unknown fields, so `bound-v2` remains available unchanged.
+Changing formats follows the target reconfiguration process described above.
+
 The clear/wire limits remain 2 KiB/4 KiB, with the original three-attempt ceiling.
-Only the existing public alias and finite kind accompany opaque event/receipt IDs;
+Only the public alias and finite kind accompany the opaque identifiers;
 no endpoint, key, prompt, transcript or host path enters the event. Legacy event,
 webhook and encrypted enrollment-challenge formats are unchanged. Transport
 acceptance does not establish native receipt or display. The current Android

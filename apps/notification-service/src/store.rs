@@ -392,6 +392,16 @@ impl Store {
             &id,
         )?;
         let push = if let Some(config) = &self.push {
+            let binding = if config.event_format() == crate::push::EventFormat::BoundV3 {
+                let account: String =
+                    transaction.query_row("SELECT id FROM account", [], |row| row.get(0))?;
+                Some((
+                    Uuid::parse_str(&account).map_err(|_| ApiError::storage())?,
+                    Uuid::parse_str(&source).map_err(|_| ApiError::storage())?,
+                ))
+            } else {
+                None
+            };
             let snapshot: Option<String> = transaction
                 .query_row(
                     "SELECT subscription FROM event_push WHERE receipt=?1",
@@ -419,13 +429,16 @@ impl Store {
                         device_generation,
                         at,
                         event_expires,
+                        binding,
                     )?;
                     transaction
                         .execute("INSERT INTO event_push VALUES(?1,?2)", params![id, active])?;
                     active
                 }
             };
-            let Some(wire) = crate::push_event::encrypted(config, &snapshot, &receipt, at)? else {
+            let Some(wire) =
+                crate::push_event::encrypted(config, &snapshot, &receipt, at, binding)?
+            else {
                 transaction.execute("UPDATE events SET state=CASE WHEN may_sent=1 THEN 'expired_unknown' ELSE 'expired' END WHERE receipt=?1",[&id])?;
                 transaction.commit()?;
                 return Ok(None);

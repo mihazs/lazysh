@@ -68,6 +68,7 @@ fn push_event_format_is_explicit_private_and_defaults_to_legacy() {
         None,
         Some("legacy"),
         Some("bound-v2"),
+        Some("bound-v3"),
         Some("unknown-format"),
     ]
     .into_iter()
@@ -99,17 +100,17 @@ fn push_event_format_is_explicit_private_and_defaults_to_legacy() {
         let config = PushConfig::read(&path).unwrap();
         assert_eq!(
             config.event_format(),
-            if format == Some("bound-v2") {
-                EventFormat::BoundV2
-            } else {
-                EventFormat::Legacy
+            match format {
+                Some("bound-v2") => EventFormat::BoundV2,
+                Some("bound-v3") => EventFormat::BoundV3,
+                _ => EventFormat::Legacy,
             }
         );
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(
             settings.get("eventFormat").is_some(),
-            format == Some("bound-v2")
+            matches!(format, Some("bound-v2" | "bound-v3"))
         );
         assert_eq!(
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
