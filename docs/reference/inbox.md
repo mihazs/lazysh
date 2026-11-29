@@ -8,4 +8,6 @@ Herdr's event stream adds to this, whether or not a Herdr view is shown (see [li
 
 Selecting an inbox row or supported OS notification action opens only the exact producing SSH connection, if it is still connected to the same saved host. It does not reconnect or send input. Windows reports notification clicks only while the toast is on screen; desktop delivery depends on the notification server and installed-app identity.
 
+Opening a row, from the inbox or from an OS notification, marks its event read on this device. The inbox lists unread rows by default and **Show read** adds the read ones, marked **Read**. A read row becomes unread again when its agent reports a newer event. Read state is kept with the row, so it survives a reload, and a row stored before this existed shows as unread.
+
 For setup, see [agent inbox and local notifications](../notifications.md). For delivery boundaries, see [notification delivery](../explanation/notification-delivery.md).

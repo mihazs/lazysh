@@ -17,7 +17,8 @@ async function expectReachable(page:Page,control:Locator){
   expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);
 }
 
-test('agent inbox groups events by state with reachable row actions and folded settings',async({page},testInfo)=>{
+/** Opens the notification inbox of a local-only app that holds `rows`. */
+async function openInbox(page:Page,rows:ReturnType<typeof inboxRows>){
   await installNativeBridge(page);
   await page.clock.install({time:new Date(now)});
   await page.addInitScript(rows=>{
@@ -28,13 +29,17 @@ test('agent inbox groups events by state with reachable row actions and folded s
       if(command.startsWith('plugin:'))return;
       throw new Error(`Unexpected native command: ${command}`);
     };
-  },inboxRows());
+  },rows);
   await page.goto('/');
   await page.getByRole('button',{name:'Workspace tools',exact:true}).click();
   const tools=page.getByRole('dialog');
   for(const summary of await tools.locator('details:not([open]) > summary').all())await summary.click();
   await tools.getByRole('button',{name:'Open notification inbox',exact:true}).click();
-  const inbox=page.getByRole('region',{name:'Agent inbox',exact:true});
+  return page.getByRole('region',{name:'Agent inbox',exact:true});
+}
+
+test('agent inbox groups events by state with reachable row actions and folded settings',async({page},testInfo)=>{
+  const inbox=await openInbox(page,inboxRows());
   await expect(inbox).toBeVisible();
   await expect(inbox.getByRole('heading',{level:4})).toHaveText([/^Needs you\s*1$/,/^Working\s*1$/,/^Done\s*2$/]);
   const attention=inbox.getByRole('article',{name:'Claude Code'}).first();
@@ -59,6 +64,22 @@ test('agent inbox groups events by state with reachable row actions and folded s
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('lazysh.inbox.v1')!).rows.length)).toBe(3);
   await settings.locator('summary').click();
   await expect(inbox.getByRole('checkbox',{name:'Monitor connected hosts',exact:true})).toBeChecked();
+});
+
+test('agent inbox hides read events, lists them on request and keeps rows apart',async({page})=>{
+  const rows=inboxRows();
+  const read=rows[3]!;
+  const inbox=await openInbox(page,[...rows.slice(0,3),{...read,readEventId:read.eventId}]);
+  await expect(inbox.locator('article')).toHaveCount(3);
+  await expect(inbox.locator('article').filter({hasText:'/srv/notes'})).toHaveCount(0);
+  const boxes=await inbox.locator('article').evaluateAll(nodes=>nodes.map(node=>{const {top,bottom}=node.getBoundingClientRect();return {top,bottom};}));
+  for(const [index,box] of boxes.slice(1).entries())expect(box.top-boxes[index]!.bottom).toBeGreaterThanOrEqual(8);
+  await inbox.getByRole('checkbox',{name:'Show read',exact:true}).check();
+  const notes=inbox.locator('article').filter({hasText:'/srv/notes'});
+  await expect(notes).toContainText('Read');
+  await expect(inbox.locator('article')).toHaveCount(4);
+  await inbox.getByRole('checkbox',{name:'Show read',exact:true}).uncheck();
+  await expect(inbox.locator('article')).toHaveCount(3);
 });
 
 test('approval card counts down and keeps the decision pair side by side and touchable',async({page},testInfo)=>{

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { collectInbox, focusInboxPane, getInbox, openInboxEvent, parseInbox, updateInbox } from './notificationStore';
+import { collectInbox, focusInboxPane, getInbox, isUnread, openInboxEvent, parseInbox, updateInbox } from './notificationStore';
 
 vi.stubGlobal('crypto', webcrypto);
 const session = { id: 'ssh1', hostId: 'host1', name: 'Dev host', connected: true };
@@ -139,4 +139,32 @@ it('carries the server a report names from the inbox row to the tap', async () =
   expect(openInboxEvent(getInbox().rows[0].eventId, [session])).toBe(true);
   expect((navigate.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ paneId: '%1', paneServer: 'tmux:agents' });
   window.removeEventListener('lazysh-inbox-open', navigate);
+});
+
+it('marks an opened event read across reloads, keeps it read on a repeated snapshot and unread again on a newer event', async () => {
+  await collectInbox(session, snapshot(), true);
+  const first = getInbox().rows[0];
+  expect(isUnread(first)).toBe(true);
+  expect(openInboxEvent('unknown', [session])).toBe(false);
+  expect(isUnread(getInbox().rows[0])).toBe(true);
+  expect(openInboxEvent(first.eventId, [{ ...session, connected: false }])).toBe(false);
+  expect(isUnread(getInbox().rows[0])).toBe(true);
+  expect(openInboxEvent(first.eventId, [session])).toBe(true);
+  expect(isUnread(getInbox().rows[0])).toBe(false);
+  // A reload parses the stored state and a repeated snapshot refreshes the row without unreading it.
+  expect(isUnread(parseInbox(JSON.parse(localStorage.getItem('lazysh.inbox.v1')!)).rows[0])).toBe(false);
+  await collectInbox(session, snapshot(), true);
+  expect(isUnread(getInbox().rows[0])).toBe(false);
+  await collectInbox(session, snapshot([{ ...row, eventCount: 2, updatedAt: '2026-10-24T22:05:00Z' }]), true);
+  expect(getInbox().rows).toHaveLength(1);
+  expect(isUnread(getInbox().rows[0])).toBe(true);
+});
+
+it('reads a row stored before read state existed as unread and drops a malformed read marker', async () => {
+  await collectInbox(session, snapshot(), true);
+  const stored = JSON.parse(localStorage.getItem('lazysh.inbox.v1')!);
+  expect(stored.rows[0].readEventId).toBeUndefined();
+  expect(isUnread(parseInbox(stored).rows[0])).toBe(true);
+  stored.rows[0].readEventId = 'not a hash';
+  expect(parseInbox(stored).rows).toEqual([]);
 });
