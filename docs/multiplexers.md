@@ -466,7 +466,7 @@ rmux is a tmux-family kind ([#1140](https://github.com/mihazs/lazysh/issues/1140
 line with `rmux` in place of `tmux`: `rmux -u -L <server> new-window -P -F '#{pane_id}' …`, with the
 server label of the entry (or `default`) and the same `new-window` words.
 
-The agent is the executable's own argv, `<agent> [<arguments>] [<prompt>]`, so nothing is parsed by a shell:
+The agent is the executable's own argv, `<agent> [<arguments>] [<prompt>]` (or `<agent> [<arguments>] <resume words>`, see below), so nothing is parsed by a shell:
 tmux and Zellij both `exec` it directly. A prompt may hold quotes, `$(…)`, backticks, tabs and
 line breaks and reaches the agent byte for byte. Only the codex and claude entries of the table take
 an initial prompt; the prompt cannot start with `-`, contain a backslash or other control
@@ -479,6 +479,16 @@ executable and the prompt (Herdr: after `--`, in the same order). The native sid
 words, a word over 512 bytes, and an empty or blank word, a control character or a backslash in one, like a
 prompt; a request without `args` plans exactly what it did before. The Agent view's **Arguments** field and
 **YOLO** toggle build the list (see [New agent](agent-view.md#new-agent)).
+
+
+An agent request may carry `resume` instead of `prompt`: the ID of an earlier session, which the
+Agent view's **Resume in a new pane** sends ([#1545](https://github.com/mihazs/lazysh/issues/1545)).
+Only Claude Code and Codex have a resume command, so the argv after the executable is the agent's
+own words: `claude --resume <id>` or `codex resume <id>`. Under Herdr the same words follow `--` in
+`herdr agent start`. The ID must be 8 to 64 letters, digits and `-` and cannot start with `-`, so it
+never reads as an option; a `resume` with a `prompt`, or for another agent, is refused before
+anything is created.
+
 The new pane's ID (tmux `%<n>`, Zellij `terminal_<n>`) is read back from the command's output and
 returned as `paneId`; a reply that is not exactly that ID is a failure, never trusted. tmux
 makes the new window the session's current one (no `-d`), so a client attached to the session
@@ -638,7 +648,7 @@ with a hostile branch name, and assert that the pane exists in the directory (or
 break and a trailing `;`), that `git worktree list` shows the worktree, that a folder that does not
 exist stops the launch (tmux would start in another directory), that the new tmux window is the
 session's current one, and that a missing agent or a missing session creates no pane, worktree or
-branch. The real Herdr case also creates a new folder before the workspace. Zellij runs against the pinned 0.45.1; the same case also passed on 0.46.0. The rmux case runs against the pinned, checksum-verified rmux 0.10.0 release that `native-linux-runtimes` installs (a start directory with `#{…}` in its name reaches the pane only through the rmux-specific escaping). The plan builders have platform-neutral unit tests that also
+branch. Each real case also resumes a session: the stub records `resume <id>` (Codex's own words) as its argv in the new pane's folder, and Herdr's `agent start` hands the same words to the stub after `--`. The real Herdr case also creates a new folder before the workspace. Zellij runs against the pinned 0.45.1; the same case also passed on 0.46.0. The rmux case runs against the pinned, checksum-verified rmux 0.10.0 release that `native-linux-runtimes` installs (a start directory with `#{…}` in its name reaches the pane only through the rmux-specific escaping). The plan builders have platform-neutral unit tests that also
 run on macOS and Windows.
 
 These Cargo tests create isolated temporary tmux sockets, Herdr configuration/server state and Zellij runtime/cache directories. They exercise actual lifecycle commands, tree parsing, hostile literal labels, pane splitting, focus and zoom, and (Zellij) the pane list, a pane rename, a divider move read back as the pane's width, a pane close, a session rename and a session close. They never target a pre-existing user multiplexer. Vitest checks session/pane identity and action/error behavior through the actual React panels.
