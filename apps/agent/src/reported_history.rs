@@ -20,6 +20,22 @@ pub struct ReportedSource {
 }
 
 impl ReportedSource {
+    /// The agent's own title of this session, read from the transcript the hook named; none for an agent
+    /// whose title is not read, and none unless the caller already checked the host's transcript discovery setting.
+    pub fn vendor_title(&self, agent: Agent) -> Option<Title> {
+        let agent = match agent {
+            Agent::Claude => crate::transcript::TranscriptAgent::Claude,
+            Agent::Codex => crate::transcript::TranscriptAgent::Codex,
+            _ => return None,
+        };
+        let text = crate::transcript::vendor_title(
+            agent,
+            &self.session_id,
+            self.path.as_deref().map(Path::new),
+        )?;
+        Title::vendor(&text)
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         validate_session_id(&self.session_id)?;
         if self.path.as_deref().is_some_and(|path| !valid_path(path)) {
@@ -36,6 +52,22 @@ impl ReportedSource {
 
 fn valid_path(path: &str) -> bool {
     path.len() <= 4096 && Path::new(path).is_absolute() && !path.chars().any(char::is_control)
+}
+
+/// The event with the agent's own title in place of the prompt title, when the host allows reading the transcript.
+pub fn with_vendor_title(
+    event: Option<Event>,
+    source: Option<&ReportedSource>,
+    agent: Agent,
+    discovery_enabled: bool,
+) -> Option<Event> {
+    event.map(|mut event| {
+        let vendor = source
+            .filter(|_| discovery_enabled)
+            .and_then(|source| source.vendor_title(agent));
+        event.title = vendor.or(event.title);
+        event
+    })
 }
 
 pub fn validate_session_id(id: &str) -> Result<()> {
