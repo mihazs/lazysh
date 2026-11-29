@@ -50,7 +50,7 @@ class PushMessagingService : FirebaseMessagingService() {
 }
 
 @TauriPlugin
-internal class FcmPlugin(private val activity: Activity) : RegistrationPlugin(activity) {
+internal class FcmPlugin(activity: Activity) : RegistrationPlugin(activity) {
     override val providerChoices = listOf("unifiedpush", "fcm")
     private fun controller() = PushRegistration.controller(activity.applicationContext)
     internal fun statusValue() = run {
@@ -117,7 +117,7 @@ internal object GoogleProviderSelection {
 
 /** Both distributors remain opt-in. No provider is switched while it owns state. */
 @TauriPlugin
-class PushPlugin(private val activity: Activity) : app.lazysh.unifiedpush.PushPlugin(activity) {
+class PushPlugin(activity: Activity) : app.lazysh.unifiedpush.PushPlugin(activity) {
     override val providerChoices = listOf("unifiedpush", "fcm")
     private val fcm = FcmPlugin(activity)
     private val choice = GoogleProviderSelection.controller(activity)
