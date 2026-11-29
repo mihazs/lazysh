@@ -80,7 +80,7 @@ class RegistrationService : PushService() {
 }
 
 @TauriPlugin
-open class PushPlugin(private val activity: Activity) : RegistrationPlugin(activity) {
+open class PushPlugin(activity: Activity) : RegistrationPlugin(activity) {
     private fun controller() = PushRegistration.controller(activity)
     protected open fun statusValue() = run {
         val controller = controller()

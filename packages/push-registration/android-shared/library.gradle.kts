@@ -17,5 +17,7 @@ extensions.configure<KotlinAndroidProjectExtension> {
 dependencies {
     add("implementation", project(":tauri-android"))
     add("implementation", "androidx.core:core:1.17.0")
+    // PluginManager.activity is an AppCompatActivity; the app supplies the library.
+    add("compileOnly", "androidx.appcompat:appcompat:1.7.1")
     add("testImplementation", "junit:junit:4.13.2")
 }
