@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Event, SessionState};
+use crate::{Event, SessionState, Waiting};
 use chrono::Utc;
 
 fn config(directory: &std::path::Path) -> Configuration {
@@ -112,6 +112,90 @@ fn only_original_normalized_transitions_admit_ids_and_exclude_private_event_fiel
         }
     }
 }
+#[test]
+fn a_different_attention_kind_queues_a_new_notification_without_repeating_generic_reports() {
+    let (_directory, mut store) = enabled();
+    let mut request = event(SessionState::NeedsAttention);
+    request.waiting = Some(Waiting::Approval);
+    store.ingest(&request, Utc::now()).unwrap();
+    request.waiting = Some(Waiting::Unknown);
+    store.ingest(&request, Utc::now()).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 1);
+    request.waiting = Some(Waiting::Question);
+    store.ingest(&request, Utc::now()).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 2);
+    store.ingest(&request, Utc::now()).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 2);
+}
+
+#[test]
+fn a_generic_report_followed_by_its_specific_kind_does_not_notify_twice() {
+    let (_directory, mut store) = enabled();
+    let mut request = event(SessionState::NeedsAttention);
+    request.waiting = Some(Waiting::Unknown);
+    store.ingest(&request, Utc::now()).unwrap();
+    request.waiting = Some(Waiting::Question);
+    store.ingest(&request, Utc::now()).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 1);
+}
+
+fn outbox_kinds(store: &Store) -> Vec<String> {
+    store
+        .connection
+        .prepare("SELECT kind FROM relay_outbox ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect()
+}
+
+#[test]
+fn provider_interruptions_queue_attention_and_keep_the_session_done() {
+    for (agent, payload) in [
+        (
+            crate::Agent::Codex,
+            serde_json::json!({"session_id":"codex", "cwd":"/work", "hook_event_name":"Interrupt"}),
+        ),
+        (
+            crate::Agent::Grok,
+            serde_json::json!({"session_id":"grok", "cwd":"/work", "hook_event_name":"StopCancelled"}),
+        ),
+        (
+            crate::Agent::Cursor,
+            serde_json::json!({"conversation_id":"cursor", "cwd":"/work", "hook_event_name":"stop", "status":"aborted"}),
+        ),
+    ] {
+        let (_directory, mut store) = enabled();
+        let interrupted = crate::normalize(&payload, agent, None).unwrap().unwrap();
+        let mut working = interrupted.clone();
+        working.state = SessionState::Working;
+        working.summary = "Working".into();
+        store.ingest(&working, Utc::now()).unwrap();
+        store.ingest(&interrupted, Utc::now()).unwrap();
+        store.ingest(&interrupted, Utc::now()).unwrap();
+        let kinds = outbox_kinds(&store);
+        assert_eq!(kinds, ["working", "needs_attention"]);
+        let snapshot = store.snapshot(10, Utc::now()).unwrap();
+        assert_eq!(snapshot.sessions[0].event.state, SessionState::Done);
+        assert_eq!(snapshot.sessions[0].event.summary, "Turn interrupted");
+    }
+}
+
+#[test]
+fn interruption_after_a_done_report_is_not_mistaken_for_a_duplicate() {
+    let (_directory, mut store) = enabled();
+    let mut report = event(SessionState::Done);
+    report.agent = "Codex".into();
+    report.summary = "Turn finished".into();
+    store.ingest(&report, Utc::now()).unwrap();
+    report.summary = "Turn interrupted".into();
+    store.ingest(&report, Utc::now()).unwrap();
+    store.ingest(&report, Utc::now()).unwrap();
+    let kinds = outbox_kinds(&store);
+    assert_eq!(kinds, ["done", "needs_attention"]);
+}
+
 #[test]
 fn unexpected_outbox_failure_rolls_back_the_local_event_and_does_not_count_capacity() {
     let (_directory, mut store) = enabled();

@@ -199,3 +199,31 @@ fn a_working_row_is_settled_only_by_a_main_thread_marker_newer_than_its_last_rep
     ]);
     assert_eq!(host.row()["state"], "working");
 }
+
+#[test]
+fn rejected_claude_question_queues_attention_once() {
+    let host = Host::new();
+    lazysh_agent::Store::open(host.state.path()).unwrap();
+    let db = rusqlite::Connection::open(host.state.path().join("events.sqlite3")).unwrap();
+    let account = uuid::Uuid::new_v4().to_string();
+    let source = uuid::Uuid::new_v4().to_string();
+    let binding = json!({"schemaVersion":1,"origin":"https://relay.invalid","accountId":account,"sourceId":source,"capabilityHash":"a".repeat(64),"caHash":null});
+    let config = json!({"schemaVersion":1,"capabilityFile":host.state.path().join("capability"),"caFile":null,"binding":binding.to_string(),"accountId":account,"sourceId":source,"remoteGeneration":1});
+    db.execute(
+        "INSERT INTO relay_policy VALUES(1,1,1,?1,0)",
+        [config.to_string()],
+    )
+    .unwrap();
+    host.hook("PermissionRequest", Some("AskUserQuestion"));
+    host.append(&rejection());
+    assert_eq!(host.row()["summary"], "Turn interrupted");
+    host.row();
+    let kinds: Vec<String> = db
+        .prepare("SELECT kind FROM relay_outbox ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(kinds, ["needs_attention", "needs_attention"]);
+}

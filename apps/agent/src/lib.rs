@@ -799,13 +799,15 @@ fn write_event(
     now: f64,
     admission: notification_policy::Admission,
 ) -> Result<()> {
-    let prior: Option<String> = transaction
-        .query_row(
-            "SELECT state FROM sessions WHERE agent=?1 AND session_id=?2",
-            params![event.agent, event.session_id],
-            |row| row.get(0),
-        )
-        .optional()
+    let prior: Option<(String, String)> = transaction
+        .prepare("SELECT state,summary FROM sessions WHERE agent=?1 AND session_id=?2")
+        .and_then(|mut query| {
+            query
+                .query_row(params![event.agent, event.session_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .optional()
+        })
         .map_err(|e| storage_failure(StoragePhase::PriorState, e.into()))?;
     // An open wait keeps its specific kind and start when a generic notification repeats it.
     let open: Option<(String, f64)> = transaction
@@ -816,11 +818,12 @@ fn write_event(
         )
         .optional()
         .map_err(|e| storage_failure(StoragePhase::PriorState, e.into()))?
-        .filter(|_| prior.as_deref() == Some(SessionState::NeedsAttention.as_str()));
-    let waiting = match (
-        event.waiting,
-        open.as_ref().and_then(|(kind, _)| Waiting::parse(kind)),
-    ) {
+        .filter(|_| {
+            prior.as_ref().map(|(state, _)| state.as_str())
+                == Some(SessionState::NeedsAttention.as_str())
+        });
+    let previous_waiting = open.as_ref().and_then(|(kind, _)| Waiting::parse(kind));
+    let waiting = match (event.waiting, previous_waiting) {
         (Some(Waiting::Unknown), Some(kept)) => Some(kept),
         (waiting, _) => waiting,
     };
@@ -859,7 +862,15 @@ fn write_event(
         ON CONFLICT(agent,session_id) DO UPDATE SET project=excluded.project,state=excluded.state,
         summary=excluded.summary,pane_id=excluded.pane_id,updated_at=excluded.updated_at,event_count=sessions.event_count+1",
         params![event.agent,event.session_id,event.project,event.state.as_str(),event.summary,event.pane_id,now]).map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    // These provider-owned lifecycle reports distinguish an interruption from a completed turn locally.
+    let interrupted = event.state == SessionState::Done
+        && event.summary == "Turn interrupted"
+        && matches!(
+            event.agent.as_str(),
+            "Claude Code" | "Codex" | "Grok Build" | "Cursor CLI"
+        );
     let kind = match event.state {
+        SessionState::Done if interrupted => lazysh_notification_client::Kind::NeedsAttention,
         SessionState::Working => lazysh_notification_client::Kind::Working,
         SessionState::NeedsAttention => lazysh_notification_client::Kind::NeedsAttention,
         SessionState::Done => lazysh_notification_client::Kind::Done,
@@ -868,7 +879,15 @@ fn write_event(
         transaction,
         kind,
         event,
-        prior.as_deref() != Some(event.state.as_str())
+        (prior.as_ref().map(|(state, _)| state.as_str()) != Some(event.state.as_str())
+            || (interrupted
+                && prior
+                    .as_ref()
+                    .is_some_and(|(_, summary)| summary != "Turn interrupted"))
+            || (event.state == SessionState::NeedsAttention
+                && previous_waiting.is_some_and(|previous| previous != Waiting::Unknown)
+                && waiting.is_some_and(|current| current != Waiting::Unknown)
+                && previous_waiting != waiting))
             && admission == notification_policy::Admission::Queue,
         now as i64,
     )
