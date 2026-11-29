@@ -123,6 +123,25 @@ describe('AgentStatusPanel from the companion work list', () => {
     rerender(<AgentStatusPanel messages={[]} work={[work[3]]} />);
     expect(screen.getByRole('button', {name: '1 not confirmed'})).toBeTruthy();
   });
+  it('lists every concurrent workflow, running ones newest first, and says when a launch has no details yet', () => {
+    vi.useFakeTimers({now: clock});
+    const run = (id: string, title: string, startedAgo: number, extra: Partial<WorkItem> = {}): WorkItem => ({id, kind: 'workflow', title, state: 'running', startedAt: agoIso(startedAgo), events: [], ...extra});
+    const tree = {name: 'review-fix', phases: [{title: 'Review', state: 'running' as const}], agents: [], totals: {agents: 2, tokens: 10, toolCalls: 3}};
+    render(<AgentStatusPanel messages={[]} work={[
+      run('w1', 'old-run', 300_000, {state: 'done', endedAt: agoIso(200_000)}), run('w2', 'launch-only', 120_000), run('w3', 'review-fix', 60_000, {workflow: tree})]} />);
+    fireEvent.click(screen.getByRole('button', {name: '2 running'}));
+    const text = screen.getByRole('region', {name: 'Background work'}).textContent ?? '';
+    const at = (label: string) => text.indexOf(label);
+    expect(at('review-fix')).toBeGreaterThan(-1);
+    expect([at('review-fix'), at('launch-only'), at('old-run')]).toEqual([...[at('review-fix'), at('launch-only'), at('old-run')]].sort((x, y) => x - y));
+    expect(at('old-run')).toBeGreaterThan(at('launch-only'));
+    expect(text.match(/details are not available/g)).toHaveLength(1);
+    expect(screen.getByText('launch-only').closest('li')!.textContent).toContain('Started; details are not available yet');
+  });
+  it('titles a workflow launched from a script file by the file name', () => {
+    const items = deriveStatus([use('wf', 'Workflow', {scriptPath: '/repo/.claude/workflows/ship-release.js'}, 0)]);
+    expect(items.map(item => [item.kind, item.label])).toEqual([['workflow', 'ship-release']]);
+  });
   it('refuses a work list that is not what the companion sends', () => {
     expect(parseWork(undefined)).toBeUndefined();
     expect(parseWork(work)).toEqual(work);

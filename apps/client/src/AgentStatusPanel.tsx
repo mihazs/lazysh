@@ -28,6 +28,7 @@ function Row({item, now, onOpen, stop}: {item: StatusItem; now: number; onOpen?:
     {item.command && <pre>{item.command}</pre>}
     {output && <pre aria-label={t('agentStatusOutput')}>{output}</pre>}
   </details> : head}
+    {item.kind === 'workflow' && item.state === 'running' && <small className="agent-status-launch">{t('agentWorkflowLaunchOnly')}</small>}
     {item.detail && item.kind !== 'agent' && <small>{item.detail}</small>}
     {item.childPath && onOpen && <button type="button" className="subtle-button agent-status-open" onClick={() => onOpen(item)}>{t('agentStatusOpen')}</button>}
     {stop && <AgentTaskStop item={item} send={stop} />}

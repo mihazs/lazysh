@@ -2824,6 +2824,7 @@ const translations = {
   agentStatusBack: ["Voltar à conversa", "Volver a la conversación"],
   agentWorkflowTitle: ["Fluxo de trabalho {{name}}", "Flujo de trabajo {{name}}"],
   agentWorkflowPending: ["Aguardando", "En espera"],
+  agentWorkflowLaunchOnly: ["Iniciado; os detalhes ainda não estão disponíveis", "Iniciado; los detalles aún no están disponibles"],
   agentWorkflowTotals: ["{{agents}} agentes · {{tools}} chamadas de ferramenta · {{tokens}} tokens", "{{agents}} agentes · {{tools}} llamadas de herramienta · {{tokens}} tokens"],
   agentWorkflowToolCalls: ["{{value}} chamadas de ferramenta", "{{value}} llamadas de herramienta"],
   agentWorkflowTokens: ["{{value}} tokens", "{{value}} tokens"],
