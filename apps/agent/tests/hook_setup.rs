@@ -1189,7 +1189,7 @@ impl ProfileFixture {
         json_output::decode(command.output().unwrap())
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 impl ProfileFixture {
     /// A hand-saved copy of the owned file is foreign: install refuses it, leaves it as it was, and the way is then cleared.
     fn assert_manual_copy_is_foreign(&self, manual: &str) {
