@@ -10,6 +10,13 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.115.0] - 2026-11-29
+
+### New
+
+- **client:** show Sessions, Jump To and the multiplexer tab strip in local desktop sessions ([#2864](https://github.com/mihazs/lazysh/pull/2864))
+- **rmux:** accept an rmux entry in the agent launch primitive ([#2870](https://github.com/mihazs/lazysh/pull/2870))
+
 ## [1.114.0] - 2026-11-29
 
 ### New
