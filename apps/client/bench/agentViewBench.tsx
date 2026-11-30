@@ -13,13 +13,15 @@ import heavyUrl from './fixtures/agent-page-heavy.json?url';
 export type Model = {execMs: number; controlMs: number; hostMs: number; page: 'typical' | 'heavy'; stream: boolean; mode: 'tmux' | 'herdr';
   /** The exec counts of the baseline commit 9d0da93e: every companion command repeated the probe, the Herdr conversation read ran four execs. */
   legacy: boolean;
+  /** Open once first, as a person who has looked at this conversation before, then measure opening it again. */
+  revisit: boolean;
   /** Sequential execs per native command. */
   execs: Record<string, number>};
 const LEGACY_EXECS = {agent_snapshot: 2, agent_reported_history: 2, agent_transcript: 2, agent_watch_start: 2, multiplexer_sessions: 1, herdr_tree: 1, agent_herdr_conversation: 4};
 /** With the host probe cached the command is the only exec; a Herdr conversation read is the tree check overlapped with the conversation,
  * then the tree again. The first companion command of a connection also waits for the one probe exec (`probe` below). */
 const EXECS = {agent_snapshot: 1, agent_reported_history: 1, agent_transcript: 1, agent_watch_start: 1, multiplexer_sessions: 1, herdr_tree: 1, agent_herdr_conversation: 2};
-export const DEFAULT_MODEL: Model = {execMs: 8, controlMs: 4, hostMs: 90, page: 'typical', stream: true, mode: 'tmux', legacy: false, execs: EXECS};
+export const DEFAULT_MODEL: Model = {execMs: 8, controlMs: 4, hostMs: 90, page: 'typical', stream: true, mode: 'tmux', legacy: false, revisit: false, execs: EXECS};
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
@@ -128,7 +130,11 @@ function meter() {
   return {stop() { running = false; observer.takeRecords().forEach(entry => tasks.push({start: entry.startTime - started, duration: entry.duration})); observer.disconnect(); return {tasks, intervals}; }};
 }
 
-async function open(next: Partial<Model> = {}) {
+async function open(next: Partial<Model> = {}): ReturnType<typeof openOnce> {
+  if (next.revisit) { await openOnce({...next, revisit: false, execMs: 4, hostMs: 5}); await sleep(100); }
+  return openOnce(next);
+}
+async function openOnce(next: Partial<Model> = {}) {
   model = {...DEFAULT_MODEL, ...next, execs: {...DEFAULT_MODEL.execs, ...next.execs}};
   model.controlMs = Math.max(4, model.execMs / 2);
   if (model.legacy) model.execs = LEGACY_EXECS;
