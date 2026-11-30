@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {openLocalizedApp} from './fixtures/localizedApp';
 import type {mountAllHostsBoard} from './fixtures/AllHostsBoardHarness';
+import {refreshAgents} from './fixtures/workspaceControl';
 declare global {interface Window {allHosts:ReturnType<typeof mountAllHostsBoard>;}}
 
 const base={agent:'Claude Code',paneId:'%3',eventCount:1,updatedAt:'2026-10-25T12:40:00.000Z'};
@@ -28,7 +29,7 @@ for(const locale of ['en','pt-BR','es']) {
   test(`${locale}: the merged board groups two connected hosts by state, host and project, and one failing host keeps its own error`,async({page},testInfo)=>{
     await openLocalizedApp(page,locale);
     const root=await mount(page);
-    const labels=await page.evaluate(async()=>{const {t}=await import('/src/i18n/core.ts');return {all:t('agentsScopeAll'),host:t('agentsScopeHost'),working:t('agentsWorking'),needs:t('agentsNeedsYou'),done:t('agentsDone'),open:t('agentsOpenReport',{agent:'Claude Code',project:'/srv/deploy',host:'Staging box'}),refresh:t('agentsRefresh')};});
+    const labels=await page.evaluate(async()=>{const {t}=await import('/src/i18n/core.ts');return {all:t('agentsScopeAll'),host:t('agentsScopeHost'),working:t('agentsWorking'),needs:t('agentsNeedsYou'),done:t('agentsDone'),open:t('agentsOpenReport',{agent:'Claude Code',project:'/srv/deploy',host:'Staging box'})};});
 
     // The per-connection board stays the default and reads only its own host.
     await expect(root.getByText('Implement parser',{exact:true})).toBeVisible();
@@ -47,14 +48,14 @@ for(const locale of ['en','pt-BR','es']) {
 
     // A host that cannot answer shows its own error and the other host's reports stay.
     await page.evaluate(()=>window.allHosts.fail('ssh:staging',true));
-    await root.getByRole('button',{name:labels.refresh,exact:true}).click();
+    await refreshAgents(page);
     await expect(root.getByRole('alert')).toContainText('Staging box');
     await expect(root.getByRole('alert')).toContainText('Owned fixture companion unavailable');
     await expect(root.getByText('Approve the deploy',{exact:true})).toHaveCount(0);
     await expect(root.getByText('Implement parser',{exact:true})).toBeVisible();
     expect(await root.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
     await page.evaluate(()=>window.allHosts.fail('ssh:staging',false));
-    await root.getByRole('button',{name:labels.refresh,exact:true}).click();
+    await refreshAgents(page);
     await expect(root.getByRole('alert')).toHaveCount(0);
     await expect(root.getByText('Approve the deploy',{exact:true})).toBeVisible();
 
@@ -69,7 +70,7 @@ test('a connected host without reports still offers the merged board, and the bo
   await openLocalizedApp(page,'en');
   const root=await mount(page);
   await page.evaluate(()=>window.allHosts.setReports('ssh:build',[]));
-  await root.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   await expect(root.getByText('No agent events yet.',{exact:true})).toBeVisible();
   const merged=root.getByRole('button',{name:'All hosts',exact:true});
   await expect(merged).toBeVisible();

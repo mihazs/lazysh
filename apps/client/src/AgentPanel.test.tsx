@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AgentPanel, parseReportedHistory, parseSnapshot,type ReportedHistorySource } from './AgentPanel';
 import {applyAccessStatus,captureAccess} from './access';
+import {refreshAgents} from './agentsRefresh';
 import HerdrAgentsPanel,{parseHerdrAgents} from './HerdrAgentsPanel';
 import HerdrNavigation from './HerdrNavigation';
 import {herdrNavigationTree as tree} from './test/herdrNavigation';
@@ -137,7 +138,7 @@ it.each(['missing','ambiguous'] as const)('keeps the board/settings and manual f
   await screen.findByText(t(status==='missing'?'agentsHistoryMissing':'agentsHistoryAmbiguous'));
   expect(screen.getByText(t('agentsHistoryManual'))).toBeTruthy();expect(screen.getByText('Permission requested')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:t('agentsSetupAction')}));expect(screen.getByRole('region',{name:'Host companion settings'})).toBeTruthy();expect(route).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));await waitFor(()=>expect(invoke.mock.calls.filter(([command])=>command==='agent_snapshot')).toHaveLength(2));
+  act(()=>refreshAgents());await waitFor(()=>expect(invoke.mock.calls.filter(([command])=>command==='agent_snapshot')).toHaveLength(2));
 });
 it.each(['old companion: unrecognized arguments: reported-history','agentsHistoryInvalid'])('keeps old companion/raw failures verbatim with a static manual hint: %s',async raw=>{
   await historyFixture(()=>Promise.reject(raw));render(<SetupBoard sessionId="ssh-one" onUseReportedHistory={vi.fn()}/>);
@@ -288,12 +289,12 @@ it.each(['success','failure'])('retires vanished reports and drops their held hi
   render(<AgentPanel sessionId="row-owner" onUseReportedHistory={route}/>);
   fireEvent.click(await screen.findByRole('button',{name:'View Claude Code report for /work'}));
   fireEvent.click(screen.getByRole('button',{name:'Use reported history'}));
-  rows.splice(0);fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+  rows.splice(0);act(()=>refreshAgents());
   await waitFor(()=>expect(document.querySelectorAll('.agent-card')).toHaveLength(0));
   expect(screen.queryByRole('region',{name:'Selected report'})).toBeNull();
   await act(async()=>{if(outcome==='success')finish(reported);else fail('retired row error');});
   expect(route).not.toHaveBeenCalled();expect(screen.queryByText('retired row error')).toBeNull();
-  rows.push(session);fireEvent.click(screen.getByRole('button',{name:'Refresh'}));await screen.findByText('Permission requested');
+  rows.push(session);act(()=>refreshAgents());await screen.findByText('Permission requested');
   expect(screen.queryByRole('region',{name:'Selected report'})).toBeNull();
   expect(invoke.mock.calls.filter(([command])=>command==='agent_reported_history')).toHaveLength(1);
 });
@@ -301,10 +302,10 @@ it('hides old reports after refresh failure and preserves the query for explicit
   const invoke=await historyFixture(reported);render(<AgentPanel sessionId="failed-refresh"/>);
   fireEvent.click(await screen.findByRole('button',{name:'View Claude Code report for /work'}));
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'Permission'}});
-  invoke.mockRejectedValueOnce('snapshot unavailable');fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+  invoke.mockRejectedValueOnce('snapshot unavailable');act(()=>refreshAgents());
   await screen.findByText('snapshot unavailable');expect(document.querySelectorAll('.agent-card')).toHaveLength(0);
   expect(screen.queryByRole('region',{name:'Selected report'})).toBeNull();expect(screen.getByRole('searchbox')).toHaveProperty('value','Permission');
-  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));await screen.findByText('Permission requested');
+  act(()=>refreshAgents());await screen.findByText('Permission requested');
   expect(screen.queryByRole('region',{name:'Selected report'})).toBeNull();
 });
 it('refuses ambiguous board selection when reports duplicate the same identity',async()=>{
@@ -326,7 +327,7 @@ it('keeps the selected identity and focused search draft when explicit refresh u
   const originalRow=screen.getByRole('button',{name:'View Claude Code report for /work'});
   fireEvent.change(search,{target:{value:'/work'}});search.focus();
   rows[0]={...session,state:'done',eventCount:9,summary:'Completed permission review'};
-  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+  act(()=>refreshAgents());
   await within(details).findByText('Completed permission review');
   expect(screen.getByRole('region',{name:'Selected report'})).toBe(details);
   expect(within(details).getByText('Done')).toBeTruthy();expect(within(details).getByText('9')).toBeTruthy();
@@ -436,7 +437,7 @@ it('refreshes a newly installed companion before a held pre-install read can pub
   await screen.findByText('Missing companion');fireEvent.click(screen.getByRole('button',{name:t('agentsSetupAction')}));
   fireEvent.click(await screen.findByRole('button',{name:'Install companion'}));
   await screen.findByText('Missing companion');
-  fireEvent.click(screen.getByRole('button',{name:'Refresh'}));expect(reads).toBe(2);
+  act(()=>refreshAgents());expect(reads).toBe(2);
   await act(async()=>{finishInstall({schemaVersion:1,status:'installed',version:'1.0.0',path:'/owned/agent',cleanup:'complete'});});
   expect(await screen.findByText('Permission requested')).toBeTruthy();expect(reads).toBe(3);
   await act(async()=>{rejectOld({message:'Obsolete companion failure'});});
@@ -451,15 +452,16 @@ it('keeps the companion empty state stable during polling and retains an error u
       if(command==='multiplexer_sessions')return Promise.resolve([]);
       return Promise.resolve({schemaVersion:1,revision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true});
     });
-    render(<AgentPanel sessionId="stable-reports"/>);
+    render(<SetupBoard sessionId="stable-reports"/>);
     await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+    fireEvent.click(screen.getByRole('button',{name:t('agentsSetupAction')}));
     const region=screen.getByRole('region',{name:t('agentsTitle')}),panel=within(region);
     const empty=panel.getByRole('heading',{name:t('agentsEmpty')}),count=panel.getByText(t('agentsResultCount',{shown:'0',total:'0'}));
     await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
     expect(panel.getByRole('heading',{name:t('agentsEmpty')})).toBe(empty);
     expect(panel.getByText(t('agentsResultCount',{shown:'0',total:'0'}))).toBe(count);
     expect(panel.queryByText(t('agentsReading'))).toBeNull();
-    const refresh=panel.getByRole('button',{name:t('agentsRefresh')});
+    const refresh=screen.getByRole('button',{name:t('agentsRefresh')});
     expect(refresh).toHaveProperty('disabled',true);expect(refresh.getAttribute('aria-busy')).toBe('true');
     await act(async()=>{await vi.advanceTimersByTimeAsync(15000);});expect(reads).toBe(2);
     await act(async()=>pending.reject(new Error('Owned report read unavailable')));
@@ -1075,7 +1077,7 @@ describe('project groups and archive', () => {
     vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:rows.current}:{schemaVersion:1,revision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true});
   }
   const groupNames=(state:string)=>within(screen.getByRole('region',{name:state})).getAllByRole('region').map(region=>region.getAttribute('aria-label'));
-  const refresh=async()=>{fireEvent.click(screen.getByRole('button',{name:'Refresh'}));await act(async()=>{});};
+  const refresh=async()=>{act(()=>refreshAgents());await act(async()=>{});};
 
   it('groups each state by project on the connected host, newest project first', async () => {
     await board({current:[report('a1','/work/api','API one','2026-10-24T19:35:00Z'),report('b1','/work/docs','Docs one','2026-10-24T19:34:00Z'),report('a2','/work/api','API two','2026-10-24T19:33:00Z'),{...report('c1','/work/api','API done','2026-10-24T19:32:00Z'),state:'done'}]});
@@ -1157,7 +1159,7 @@ it.each([['bundled','Bundled'],['managed','Managed copy'],['path','On PATH']] as
 });
 
 it('places activity configuration in Preferences while keeping the board usable',async()=>{
-  await historyFixture(reported);
+  const invoke=await historyFixture(reported);
   const preferences=document.createElement('div');
   document.body.append(preferences);
   const open=vi.fn();
@@ -1166,9 +1168,14 @@ it('places activity configuration in Preferences while keeping the board usable'
     await screen.findByText('Permission requested');
     fireEvent.click(screen.getByRole('button',{name:t('agentsSetupAction')}));
     expect(open).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button',{name:t('agentsRefresh')})).toBeNull();
     expect(within(view.container).queryByRole('region',{name:'Host companion settings'})).toBeNull();
     view.rerender(<AgentPanel sessionId="settings-host" showHerdr={false} settingsTarget={preferences} settingsActive onOpenSetup={open}/>);
     expect(await within(preferences).findByRole('region',{name:'Host companion settings'})).toBeTruthy();
+    const reads=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='agent_snapshot').length;
+    const before=reads();
+    fireEvent.click(within(preferences).getByRole('button',{name:t('agentsRefresh')}));
+    await waitFor(()=>expect(reads()).toBe(before+1));
     expect(within(preferences).getByText(t('hooksTitle'))).toBeTruthy();
     expect(within(preferences).getByText(t('companionInstallTitle'))).toBeTruthy();
     expect(within(preferences).getByText(t('keepAwakeLabel'))).toBeTruthy();
