@@ -483,6 +483,12 @@ process or from the newest file of a folder. The record format and the hook inpu
 snapshot and synthetic fixtures only: the development host has no Grok Build binary and no account, so the runtime case
 against a real agent is still open ([#1842](https://github.com/mihazs/lazysh/issues/1842)).
 
+### Long titles and chips in the header
+
+The session title and the row of chips under it (folder, state, mode, approval and sandbox, context, branch) never end in an ellipsis. The title wraps and shows two lines (one in a window under 620 px tall); the chips wrap and show one line, and the rest of each is reached by scrolling it. The two regions scroll independently and never pass a scroll on to the page, the conversation or each other. Text that fits keeps today's 44 px header; the header grows by at most one title line, and only for a long title. A reported or chosen name is cut at 80 characters, so a wide window shows most titles whole.
+
+A region that overflows scrolls by itself: it rests 5 seconds at the top, advances one visible page every 5 seconds, rests 5 seconds at the end, and starts again. A touch, wheel, key press, focus or (with a mouse) hover hands the region to you; it resumes from where it is after 10 seconds without input. Under the system's reduced-motion setting it never moves by itself. **Preferences > Appearance and fonts > Auto-scroll long titles in the Agent view** turns the loop off on this device (on by default; it never overrides reduced motion). The timings are the constants of `apps/client/src/agentAutoScroll.ts`. A screen reader reads the full text without scrolling, and an overflowing region takes keyboard focus (named in English, Portuguese and Spanish) so the arrow keys scroll it.
+
 ### Header mode chips
 
 The header always shows the mode, and the approval policy and sandbox, that the agent last reported in the `session` object of its
