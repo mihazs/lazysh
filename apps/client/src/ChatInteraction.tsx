@@ -1,6 +1,6 @@
 import {memo} from 'react';
 import Markdown from 'react-markdown';
-import QuestionAnswers, {answerable} from './AgentQuestionAnswer';
+import QuestionAnswers, {answerable, type QuestionKeys} from './AgentQuestionAnswer';
 import type {DialogAnswerer} from './ChatTerminalInput';
 import {ChatRich} from './ChatRich';
 import {t} from './i18n/core';
@@ -111,7 +111,7 @@ export function ChatActivity({activity}:{activity?:Activity}) {
 const errorNext={rate_limit:'chatErrorRateLimit',server_error:'chatErrorServer',invalid_request:'chatErrorRequest',unknown:'chatErrorUnknown'} as const;
 
 /** `answerer` makes a single-question card answerable here; without it the card only shows the question. */
-export function ChatCard({card,body,answered,onOpenTerminal,answerer}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer}) {
+export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;keys?:QuestionKeys}) {
   if(card.kind==='plan')return <section className="chat-card chat-plan-card" aria-label={t('chatPlanTitle')}>
     <h5>{t('chatPlanTitle')}</h5>
     {card.explanation && <p>{card.explanation}</p>}
@@ -142,8 +142,8 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer}:{card:Card
       </ul> : <p>{t('chatQuestionFreeform')}</p>}
       {question.multiple && <p>{t('chatQuestionMultiple')}</p>}
     </fieldset>)}
-    {answerer && !answered && answerable(card.questions)
-      ? <QuestionAnswers questions={card.questions} answerer={answerer}/>
+    {answerer && !answered && answerable(card.questions, keys)
+      ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys}/>
       : <p role="note">{t(answered ? 'chatQuestionAnswered' : 'chatQuestionUnanswered')} {t('chatQuestionTerminal')}</p>}
     {onOpenTerminal && !answered && <button type="button" onClick={onOpenTerminal}>{t('chatOpenTerminal')}</button>}
   </section>;
