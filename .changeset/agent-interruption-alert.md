@@ -1,5 +1,5 @@
 ---
-"lazysh-agent": patch
+"@lazysh/agent": patch
 ---
 
 fix(notifications): alert when an agent turn is interrupted or its attention type changes
