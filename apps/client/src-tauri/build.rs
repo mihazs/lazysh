@@ -152,6 +152,8 @@ fn main() {
         "host_browser_ack",
         "host_browser_pause",
         "host_browser_resume",
+        "host_browser_control",
+        "host_browser_input",
         "host_browser_stop",
         "sync_status",
         "sync_configure",

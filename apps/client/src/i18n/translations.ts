@@ -2208,7 +2208,7 @@ const translations = {
   hostBrowserPageAddress: ["Endereço da página", "Dirección de la página"],
   hostBrowserNoTitle: ["(sem título)", "(sin título)"],
   hostBrowserCanvas: ["Visão ao vivo da página aberta no navegador do host", "Vista en vivo de la página abierta en el navegador del host"],
-  hostBrowserViewOnly: ["Somente visualização. Toques e teclas não são enviados à página. A visão pausa enquanto está oculta, o app está em segundo plano ou a tela está apagada.", "Solo vista. Los toques y las teclas no se envían a la página. La vista se pausa mientras está oculta, la app está en segundo plano o la pantalla está apagada."],
+  hostBrowserViewOnly: ["O controle fica desligado até você ligá-lo: toques e teclas não são enviados à página. A visão pausa enquanto está oculta, o app está em segundo plano ou a tela está apagada.", "El control está apagado hasta que lo actives: los toques y las teclas no se envían a la página. La vista se pausa mientras está oculta, la app está en segundo plano o la pantalla está apagada."],
   hostBrowserInvalidMessage: ["O navegador do host enviou algo que o app não conseguiu ler. Inicie de novo.", "El navegador del host envió algo que la app no pudo leer. Inícialo de nuevo."],
   hostBrowserReasonDisabled: ["O navegador do host está desativado neste host. Ative-o nas configurações do host e inicie de novo.", "El navegador del host está desactivado en este host. Actívalo en los ajustes del host e inicia de nuevo."],
   hostBrowserReasonNotFound: ["Nenhum Chrome ou Chromium foi encontrado neste host. Instale um ou coloque-o no PATH.", "No se encontró Chrome ni Chromium en este host. Instala uno o ponlo en el PATH."],
