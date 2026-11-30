@@ -1,5 +1,5 @@
 ---
-"lazysh-agent": minor
+"@lazysh/agent": minor
 ---
 
 feat(agent): add `lazysh-agent models` to list the models Codex offers on a host
