@@ -522,6 +522,9 @@ fn agent_detection_marks_only_executables_found_by_command_v_as_installed() {
 
 /// Steps and reads on this device run through the real local host: argv stays literal,
 /// the exit status is data, and the shell builtin `command` resolves as it does over SSH.
+// Unix only: a Herdr create plan is POSIX (`/`-rooted paths without backslashes, `command -v`, quoting for sh), so a Windows
+// local host never runs it.
+#[cfg(unix)]
 mod local {
     use super::*;
     use crate::host::tests::local::{lease, Isolated};
