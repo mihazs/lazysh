@@ -81,6 +81,9 @@ pub struct Args {
     /// The caller's byte count of the release asset; the release must match it exactly.
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..=MAX_BINARY), requires = "expect_sha256")]
     expect_bytes: Option<u64>,
+    /// With `--rollback`: refuse (exit 31) unless the kept previous companion has exactly this SHA-256.
+    #[arg(long, value_parser = parse_sha256, requires = "rollback")]
+    expect_previous_sha256: Option<String>,
     /// Do not ask for confirmation. Required without a terminal and with `--json`.
     #[arg(long, conflicts_with_all = ["check", "status"])]
     yes: bool,
