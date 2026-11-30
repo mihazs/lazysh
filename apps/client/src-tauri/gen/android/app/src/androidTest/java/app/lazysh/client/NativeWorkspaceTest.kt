@@ -5702,9 +5702,12 @@ class NativeWorkspaceTest {
             var imeShown: Boolean? = null
             scenario.onActivity { imeShown = ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) }
             assertTrue("The soft keyboard must be closed so Back reaches the detail, not the keyboard", imeShown != true)
-            assertTrue("Android Back must be delivered", UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack())
-            await("Android Back returns the detail to the list with its search, focused row and Agents view",
-                "!s.detail && !s.detailView && s.panel && s.query==='ta' && s.cards===2 && s.rowFocus && s.documentFocus")
+            // UiDevice.pressBack returns false when the page changes without a window event, even though the key was injected and the
+            // detail closed (#3078); the key injection is the delivery, the page state below is the proof.
+            assertTrue("Android Back key must be injected", UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressKeyCode(KeyEvent.KEYCODE_BACK))
+            val observeBack = { remaining: Long -> evaluate(scenario, "JSON.stringify({state:$snapshot,href:location.href,history:history.length,visibility:document.visibilityState})", remaining) }
+            awaitDocument(scenario, "Android Back returns the detail to the list with its search, focused row and Agents view",
+                "(s=>!s.detail && !s.detailView && s.panel && s.query==='ta' && s.cards===2 && s.rowFocus && s.documentFocus)($snapshot)", observe = observeBack)
             // Later steps expect the unfiltered board.
             onWebView().withElement(findElement(Locator.XPATH, "//button[normalize-space(.)='Clear filters']")).perform(webScrollIntoView()).perform(webClick())
             await("filters cleared for the next board step", "s.query==='' && s.cards===3")
