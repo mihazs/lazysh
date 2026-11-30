@@ -63,6 +63,9 @@ export async function openAgentSetup(page: Page) {
   await button.click();
 }
 
+/** What a touch pull and Settings > Agents > Refresh both send: the mounted Agents readers read again. */
+export const refreshAgents=(page: Page)=>page.evaluate(async()=>{const {refreshAgents}=await import('/src/agentsRefresh.ts');refreshAgents();});
+
 /** Opens Preferences → Input → Toolbar keys and order. */
 export async function openToolbarSettings(page:Page) {
   await (await workspaceControl(page,'Preferences')).click();
