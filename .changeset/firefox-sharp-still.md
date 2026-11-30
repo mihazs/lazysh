@@ -1,5 +1,5 @@
 ---
-"lazysh-agent": patch
+"@lazysh/agent": patch
 ---
 
 perf(browser): send one sharp still of the host Firefox page when it stops changing
