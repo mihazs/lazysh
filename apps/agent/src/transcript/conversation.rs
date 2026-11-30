@@ -836,6 +836,26 @@ mod snapshot_audit {
         }
     }
     #[test]
+    fn claude_session_reports_the_model_and_effort_changed_in_the_tui() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("changed.jsonl");
+        let mut file = File::create(&path).unwrap();
+        let rows = [
+            json!({"type":"user","uuid":"u1","parentUuid":null,"message":{"role":"user","content":"hi"}}),
+            json!({"type":"assistant","uuid":"a1","parentUuid":"u1","effort":"high","message":{"model":"claude-opus-5-5","content":[]}}),
+            json!({"type":"user","uuid":"c1","parentUuid":"a1","message":{"role":"user","content":"<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions with `xhigh` effort</local-command-stdout>"}}),
+        ];
+        for row in rows {
+            writeln!(file, "{row}").unwrap();
+        }
+        let page =
+            conversation_window(&path, TranscriptAgent::Claude, 10, false, &Window::Tail).unwrap();
+        let session = page.session.unwrap();
+        assert_eq!(session["model"], "Sonnet 5.5");
+        assert_eq!(session["effort"], "xhigh");
+    }
+
+    #[test]
     fn claude_pages_across_a_conversation_larger_than_the_snapshot_budget() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("long.jsonl");
