@@ -284,6 +284,10 @@ default. Any Markdown, including lists and code.
   pull request, and the same text is written to the root `CHANGELOG.md` and the
   GitHub release. `bun run changelog:preview` prints the pending fragments grouped
   that way.
+- A fragment may name only workspace packages (the `name` in each `apps/*` and
+  `packages/*` `package.json`, such as `@lazysh/agent`, not `lazysh-agent`).
+  `release-tools` fails a pull request that names another, as `changeset status`
+  would after the merge, and prints the fragment, the name and the valid names.
 - The pre-commit hook checks only the fragments you stage
   (`bun .changeset/lint-fragments.ts <files>` runs it by hand) and prints the line
   to fix. Fragments written before this format keep working: their first sentence

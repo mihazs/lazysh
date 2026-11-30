@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import changelog from '../.changeset/changelog.mjs';
 import { changelogSection } from '../.changeset/changelog-model.mjs';
 import { fastlaneChangelog, rotate } from '../.changeset/changelog-rotate';
 import { releaseNotes } from '../.changeset/release-artifacts';
-import { fragmentProblems } from '../.changeset/lint-fragments';
+import { fragmentProblems, lintFragments, unknownPackageProblems, workspacePackageNames } from '../.changeset/lint-fragments';
 import { previewPending } from '../.changeset/changelog-preview';
 import { gitFixtureRoots, project as source } from './support/gitFixture';
 
@@ -88,6 +88,45 @@ test('the linter script exits non-zero with file:line errors for a bad fragment 
   expect(failed.stderr.toString()).not.toContain('good.md');
   expect(failed.stderr.toString()).not.toContain('README.md:');
   expect(run('good.md', 'README.md').exitCode).toBe(0);
+});
+
+const fragment = (...packages: string[]) => `---\n${packages.map(name => `"${name}": patch`).join('\n')}\n---\n\nfix(ssh): Keep the binding\n`;
+
+test('workspace package names come from the root workspaces globs', async () => {
+  const directory = await scratch();
+  await Bun.write(join(directory, 'package.json'), JSON.stringify({ workspaces: ['apps/*', 'libs/*'] }));
+  await Bun.write(join(directory, 'apps/web/package.json'), JSON.stringify({ name: '@acme/web' }));
+  await Bun.write(join(directory, 'libs/core/package.json'), JSON.stringify({ name: 'acme-core' }));
+  await Bun.write(join(directory, 'tools/other/package.json'), JSON.stringify({ name: 'not-a-workspace' }));
+  expect(await workspacePackageNames(directory)).toEqual(['@acme/web', 'acme-core']);
+});
+
+test('a fragment naming a package outside the workspace fails with the package, a did-you-mean and the valid names', () => {
+  const names = ['@lazysh/agent', '@lazysh/client'];
+  expect(unknownPackageProblems(fragment('@lazysh/agent'), names)).toEqual([]);
+  expect(unknownPackageProblems('---\n---\n', names)).toEqual([]);
+  const [problem, ...rest] = unknownPackageProblems(fragment('@lazysh/client', 'lazysh-agent'), names);
+  expect(rest).toEqual([]);
+  expect(problem.line).toBe(3);
+  expect(problem.message).toContain('"lazysh-agent" is not a workspace package; did you mean "@lazysh/agent"?');
+  expect(problem.message).toContain('Valid names: @lazysh/agent, @lazysh/client');
+  expect(unknownPackageProblems(fragment('left-pad'), names)[0].message).not.toContain('did you mean');
+});
+
+test('every fragment on main names a workspace package, so `changeset status` passes after the merge', async () => {
+  const directory = join(source, '.changeset');
+  const fragments = (await readdir(directory)).filter(name => name.endsWith('.md')).map(name => join(directory, name));
+  expect(fragments.length).toBeGreaterThan(0);
+  expect(await lintFragments(fragments, await workspacePackageNames(), { format: false })).toEqual([]);
+});
+
+test('the linter script rejects a fragment naming lazysh-agent, printing its path, the line and the valid names', async () => {
+  const directory = await scratch();
+  await Bun.write(join(directory, 'wrong-name.md'), fragment('lazysh-agent'));
+  const run = Bun.spawnSync(['bun', join(source, '.changeset/lint-fragments.ts'), join(directory, 'wrong-name.md')], { stdout: 'pipe', stderr: 'pipe' });
+  expect(run.exitCode).toBe(1);
+  expect(run.stderr.toString()).toContain(`${join(directory, 'wrong-name.md')}:2: "lazysh-agent" is not a workspace package; did you mean "@lazysh/agent"?`);
+  expect(run.stderr.toString()).toContain('@lazysh/client');
 });
 
 test('pending fragments are previewed grouped like release notes, empty fragments skipped', async () => {
