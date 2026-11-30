@@ -119,7 +119,9 @@ def answer(message):
             same = mode == "same"
             # The context is in the picture, so that a test can tell which page streams.
             tag = params["context"].encode()
-            return ok({"data": base64.b64encode(JPEG + tag + (b"" if same else bytes([captures % 256]))).decode()})
+            # A sharp capture (JPEG quality above 0.8) is a different picture of the same page.
+            sharp = b"sharp" if params.get("format", {}).get("quality", 0) > 0.8 else b""
+            return ok({"data": base64.b64encode(JPEG + tag + sharp + (b"" if same else bytes([captures % 256]))).decode()})
         if method == "input.performActions":
             if mode == "input-error":
                 return error("invalid argument", "bad sequence")
