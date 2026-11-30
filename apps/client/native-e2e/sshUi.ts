@@ -105,8 +105,8 @@ export async function openOwnedRememberedMosh(gui:NativeGui,ssh:SshFixture,entry
   return openSsh(gui,ssh,'mosh',port,entry,true);
 }
 /** `supply` chooses the identity in the open connection dialog and presses Connect itself. */
-export async function openOwnedSshWith(gui:NativeGui,ssh:SshFixture,supply:(connect:Terminal)=>Promise<void>) {
-  return openSsh(gui,ssh,'ssh',ssh.port,undefined,false,'Owned SSH GUI host',supply);
+export async function openOwnedSshWith(gui:NativeGui,ssh:SshFixture,supply:(connect:Terminal)=>Promise<void>,trustReviewed=false) {
+  return openSsh(gui,ssh,'ssh',ssh.port,undefined,false,'Owned SSH GUI host',supply,trustReviewed);
 }
 /** Save a host through the visible editor without connecting; its generated ID is read from the saved file. */
 export async function saveOwnedSshHost(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:number,entry?:NonNullable<import('../src/bridge').Host['defaultMultiplexer']>,name:OwnedHostLabel='Owned SSH GUI host') {
@@ -152,7 +152,7 @@ export async function trustOwnedHostKey(gui:NativeGui,ssh:SshFixture) {
   expect(await trust.getText()).toContain(ssh.fingerprint);
   await (await trust.$('button=Trust key and connect')).click();
 }
-async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:number,entry:NonNullable<import('../src/bridge').Host['defaultMultiplexer']>|undefined,rememberKey:boolean,name:OwnedHostLabel='Owned SSH GUI host',supply?:(connect:Terminal)=>Promise<void>) {
+async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:number,entry:NonNullable<import('../src/bridge').Host['defaultMultiplexer']>|undefined,rememberKey:boolean,name:OwnedHostLabel='Owned SSH GUI host',supply?:(connect:Terminal)=>Promise<void>,trustReviewed=false) {
   const browser=gui.browser!,owner=await gui.appOwner();
   await saveOwnedSshHost(gui,ssh,transport,port,entry,name);
   gui.stage='owned SSH manual key';
@@ -164,7 +164,7 @@ async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:
   expect(await choice.isExisting()).toBe(!entry);
   if(!entry)expect(await (await choice.$('input[type="checkbox"]')).isSelected()).toBe(false);
   await (supply?supply(connect):enterKey(gui,ssh,connect,false,rememberKey));
-  await trustOwnedHostKey(gui,ssh);
+  if(!trustReviewed)await trustOwnedHostKey(gui,ssh);
   gui.stage='owned SSH terminal prompt';
   const terminalName=entry?`${name} / ${entry.name}`:name;
   const terminal=await browser.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for ${terminalName}`)}] .xterm-screen`);
