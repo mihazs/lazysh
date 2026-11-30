@@ -60,7 +60,8 @@ async function fixture(legacyCopy = false, install = true): Promise<Fixture> {
   }
   await chmod(join(repo, '.githooks/pre-commit'), 0o755);
   const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
-  await put(f, 'package.json', JSON.stringify({ private: true, scripts: manifest.scripts }));
+  await put(f, 'package.json', JSON.stringify({ private: true, workspaces: ['packages/*'], scripts: manifest.scripts }));
+  await put(f, 'packages/client/package.json', JSON.stringify({ name: '@lazysh/client' }));
   await put(f, '.gitignore', 'node_modules/\n');
   await put(f, 'source.ts', source);
   if (legacyCopy) await put(f, 'accepted legacy copy.ts', source);
