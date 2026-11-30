@@ -18,7 +18,7 @@ mod render;
 #[path = "../src/hook_setup/state.rs"]
 mod state;
 use files::Action;
-use lazysh_agent::{claude_config, hooks, kimi_code, Error, Result};
+use lazysh_agent::{claude_config, hooks, kimi_code, reported_history, Error, Result};
 use lazysh_common::windows_acl::{self, Need};
 use serde_json::Value;
 use std::{

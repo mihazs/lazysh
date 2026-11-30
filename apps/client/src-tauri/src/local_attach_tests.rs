@@ -1305,7 +1305,10 @@ esac"#;
     #[tokio::test]
     async fn herdr_attaches_from_the_user_install_after_the_path() {
         let temp = tempfile::tempdir().unwrap();
-        let (home, empty) = (temp.path().join("home"), temp.path().join("empty"));
+        // macOS TMPDIR is below the /var -> /private/var symlink, which the owner-checked
+        // install admission rejects by design; use the canonical directory.
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        let (home, empty) = (root.join("home"), root.join("empty"));
         std::fs::create_dir(&empty).unwrap();
         install(
             &home.join(".local/bin"),
