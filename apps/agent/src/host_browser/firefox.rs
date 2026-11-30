@@ -49,6 +49,8 @@ const FRAME: Duration = Duration::from_micros(16_667);
 /// Between screenshot requests once the page has stopped changing (never shorter than the rung's own interval).
 const IDLE_INTERVAL: Duration = Duration::from_millis(250);
 const IDLE_AFTER: u32 = 8;
+/// The JPEG quality of the one still sent when a page stops changing, if the rung's own is lower.
+const SHARP_QUALITY: u8 = 90;
 const PAGE_POLL: Duration = Duration::from_secs(1);
 const END_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_ERRORS: u32 = 5;
@@ -425,8 +427,9 @@ fn sized(context: &str, viewport: Viewport) -> Value {
 }
 
 enum Pending {
-    /// A screenshot of this context: dropped when another one is shown by the time it arrives.
-    Capture(String),
+    /// A screenshot of this context: dropped when another one is shown by the time it arrives. `true` for the
+    /// sharp still of a page that stopped changing.
+    Capture(String, bool),
     /// The tree, as of this change count of the tab list; an older answer is ignored.
     Tree(u32),
     /// The title of this context.
@@ -459,6 +462,8 @@ struct Stream<'l, 'a> {
     /// The last frame sent, and how many captures in a row matched it.
     last: Vec<u8>,
     same: u32,
+    /// Whether the sharp still of the page as it is now was asked for: one per stretch without change.
+    sharp: bool,
     next_capture: Instant,
     polled: Instant,
     errors: u32,
@@ -495,6 +500,7 @@ impl<'l, 'a> Stream<'l, 'a> {
             pending: Vec::new(),
             last: Vec::new(),
             same: 0,
+            sharp: false,
             next_capture: now,
             // The first read is due at once: it gives the titles and any page that opened meanwhile.
             polled: now.checked_sub(PAGE_POLL).unwrap_or(now),
@@ -517,7 +523,7 @@ impl<'l, 'a> Stream<'l, 'a> {
     fn capturing(&self) -> usize {
         self.pending
             .iter()
-            .filter(|(_, kind)| matches!(kind, Pending::Capture(_)))
+            .filter(|(_, kind)| matches!(kind, Pending::Capture(..)))
             .count()
     }
 
@@ -550,6 +556,16 @@ impl<'l, 'a> Stream<'l, 'a> {
                     } else {
                         interval
                     };
+                // A still page gets one sharp capture once the idle pace has begun, because the rung's quality is
+                // what a moving page can afford.
+                let sharp = self.same >= IDLE_AFTER
+                    && !self.sharp
+                    && self.screencast.quality < SHARP_QUALITY;
+                let quality = if sharp {
+                    SHARP_QUALITY
+                } else {
+                    self.screencast.quality
+                };
                 self.request(
                     "browsingContext.captureScreenshot",
                     json!({
@@ -557,11 +573,12 @@ impl<'l, 'a> Stream<'l, 'a> {
                         "origin": "viewport",
                         "format": {
                             "type": "image/jpeg",
-                            "quality": f64::from(self.screencast.quality) / 100.0,
+                            "quality": f64::from(quality) / 100.0,
                         },
                     }),
-                    Pending::Capture(context),
+                    Pending::Capture(context, sharp),
                 )?;
+                self.sharp |= sharp;
             }
             if self.poll_due().is_some_and(|due| due <= now) {
                 self.polled = now;
@@ -632,6 +649,7 @@ impl<'l, 'a> Stream<'l, 'a> {
         self.outbox.pause(paused);
         self.last.clear();
         self.same = 0;
+        self.sharp = false;
         self.next_capture = Instant::now();
         self.polled = Instant::now();
         self.outbox
@@ -708,6 +726,7 @@ impl<'l, 'a> Stream<'l, 'a> {
         self.launched.context = id.to_string();
         self.last.clear();
         self.same = 0;
+        self.sharp = false;
         self.next_capture = Instant::now();
         self.page = Default::default();
         self.publish();
@@ -840,8 +859,8 @@ impl<'l, 'a> Stream<'l, 'a> {
         self.errors = 0;
         let result = &message["result"];
         match kind {
-            Pending::Capture(context) if context == self.launched.context => {
-                self.frame(result["data"].as_str().unwrap_or_default());
+            Pending::Capture(context, sharp) if context == self.launched.context => {
+                self.frame(result["data"].as_str().unwrap_or_default(), sharp);
             }
             Pending::Tree(epoch) if epoch == self.epoch => return self.refresh(result),
             Pending::Title(id) if result["result"]["type"] == "string" => {
@@ -863,7 +882,7 @@ impl<'l, 'a> Stream<'l, 'a> {
     fn failed(&mut self, kind: Pending, message: &Value) -> Result<Option<&'static str>> {
         match kind {
             Pending::Title(_) | Pending::Action | Pending::Release => return Ok(None),
-            Pending::Capture(context) if message["error"] == "no such frame" => {
+            Pending::Capture(context, _) if message["error"] == "no such frame" => {
                 return self.gone(&context);
             }
             // A sequence that Firefox rejected may have pressed a key or a button already: let go of everything,
@@ -886,7 +905,7 @@ impl<'l, 'a> Stream<'l, 'a> {
         Ok(None)
     }
 
-    fn frame(&mut self, data: &str) {
+    fn frame(&mut self, data: &str, sharp: bool) {
         // Base64 is a third larger than the bytes it carries.
         if self.paused || data.len() > wire::MAX_JPEG / 3 * 4 + 4 {
             return;
@@ -897,6 +916,12 @@ impl<'l, 'a> Stream<'l, 'a> {
         if jpeg.len() > wire::MAX_JPEG {
             return;
         }
+        if sharp {
+            // The page is still: this frame replaces what the device shows and proves nothing to the ladder. What
+            // later captures are compared with stays the rung's own, so that they do not read as a change.
+            self.send(jpeg);
+            return;
+        }
         if jpeg == self.last {
             if !self.ladder.boosting(Instant::now()) {
                 self.same = self.same.saturating_add(1);
@@ -904,8 +929,13 @@ impl<'l, 'a> Stream<'l, 'a> {
             return;
         }
         self.same = 0;
+        self.sharp = false;
         self.ladder.produced();
         self.last.clone_from(&jpeg);
+        self.send(jpeg);
+    }
+
+    fn send(&mut self, jpeg: Vec<u8>) {
         self.sequence = self.sequence.wrapping_add(1);
         self.outbox.frame(&wire::Frame {
             sequence: self.sequence,
