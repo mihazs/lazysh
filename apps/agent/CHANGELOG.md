@@ -1,5 +1,27 @@
 # @lazysh/agent
 
+## 1.116.0
+
+### Minor Changes
+
+- feat(agent): add `lazysh-agent models` to list the models Codex offers on a host ([#3097](https://github.com/mihazs/lazysh/pull/3097))
+
+  <details><summary>Details</summary>
+
+  The new read-only command prints each listed Codex model with its description and supported effort levels from the agent's own cache, and answers a fixed reason where no list exists (Codex never ran, or Claude Code). It changes no model or effort yet.
+
+  </details>
+
+### Patch Changes
+
+- fix(notifications): alert when an agent turn is interrupted or its attention type changes ([#3056](https://github.com/mihazs/lazysh/pull/3056))
+
+  <details><summary>Details</summary>
+
+  A supported provider interruption (Claude Code, Codex, Grok Build, Cursor CLI) is now sent as needs-attention instead of a completed turn, and a change between specific waiting kinds (for example approval to question) queues a new push. Repeated generic notifications stay deduplicated. Host restarts and multiplexer loss are tracked separately.
+
+  </details>
+
 ## 1.115.0
 
 No changes in this release.

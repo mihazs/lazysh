@@ -10,6 +10,38 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.116.0] - 2026-11-30
+
+### New
+
+- **agents:** mark opened inbox notifications read and list only unread ones by default ([#3068](https://github.com/mihazs/lazysh/pull/3068))
+- **agents:** show a unified diff from a patch tool as one card per file in the Agent view ([#3072](https://github.com/mihazs/lazysh/pull/3072))
+- **agents:** name a Claude Code or Codex session in the Agent view by the title the vendor already gave it ([#3065](https://github.com/mihazs/lazysh/pull/3065))
+- **connections:** choose a multiplexer session right after connecting ([#2875](https://github.com/mihazs/lazysh/pull/2875))
+- **agents:** resume an earlier Agent view session in a new pane under tmux, Zellij and Herdr ([#3061](https://github.com/mihazs/lazysh/pull/3061))
+- **agents:** say when a running workflow has no details yet instead of showing an empty row ([#3071](https://github.com/mihazs/lazysh/pull/3071))
+- **agent:** add `lazysh-agent models` to list the models Codex offers on a host ([#3097](https://github.com/mihazs/lazysh/pull/3097))
+- **notifications:** add source-bound encrypted notification events ([#3060](https://github.com/mihazs/lazysh/pull/3060))
+
+### Fixed
+
+- **terminal:** scroll native terminal history with the desktop mouse wheel ([#3044](https://github.com/mihazs/lazysh/pull/3044))
+- **test:** run only the native session case in the Android terminal session and Mosh resize jobs ([#3046](https://github.com/mihazs/lazysh/pull/3046))
+- **android:** keep push registration working after the activity is recreated ([#3077](https://github.com/mihazs/lazysh/pull/3077))
+- **notifications:** alert when an agent turn is interrupted or its attention type changes ([#3056](https://github.com/mihazs/lazysh/pull/3056))
+
+### Documentation
+
+- **zellij:** bring the multiplexer capability table up to date with confirmed input, pane links and Android coverage ([#3062](https://github.com/mihazs/lazysh/pull/3062))
+
+### Under the hood
+
+- **herdr:** verify Spaces layouts, pane focus and agent-to-pane navigation on a real Herdr server ([#2891](https://github.com/mihazs/lazysh/pull/2891))
+- **client:** cover a local agent's hook event and approval in the Linux native GUI ([#2846](https://github.com/mihazs/lazysh/pull/2846))
+- **fonts:** run the CJK font download success case in CI against the pinned asset ([#3047](https://github.com/mihazs/lazysh/pull/3047))
+- **terminal:** paint-check the cursor shape and blink chosen in Preferences ([#3045](https://github.com/mihazs/lazysh/pull/3045))
+- **chat:** run the recorded-image OpenSSH case in native Linux CI ([#3055](https://github.com/mihazs/lazysh/pull/3055))
+
 ## [1.115.0] - 2026-11-29
 
 ### New
