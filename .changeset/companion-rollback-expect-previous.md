@@ -1,5 +1,5 @@
 ---
-"lazysh-agent": minor
+"@lazysh/agent": minor
 ---
 
 feat(companion): refuse a rollback when the kept previous companion is not the one the caller expected
