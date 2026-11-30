@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { t, useUi } from '../i18n/core';
 import type { FrameMetadata } from './cdp';
 import { Gestures, keyMessage, noZoom, type InputMessage, type Zoom } from './input';
@@ -12,9 +12,12 @@ import './HostBrowserInput.css';
  *
  * `active` says the view is live; Control goes off when it is not, so every session starts with Control off.
  * `frame` returns what the browser said about the frame on screen, which maps a point of it to a page pixel.
+ * `onControl` hears every change of the switch, so whoever owns the browser can tell it; `viewRef` is the element the frame is
+ * laid out in, for a caller that sizes the page to it.
  */
-export function HostBrowserInput({ active, frame, send, children }: {
-  active: boolean; frame: () => FrameMetadata; send: (message: InputMessage) => void; children: ReactNode;
+export function HostBrowserInput({ active, frame, send, onControl, viewRef, children }: {
+  active: boolean; frame: () => FrameMetadata; send: (message: InputMessage) => void; onControl?: (on: boolean) => void;
+  viewRef?: RefObject<HTMLElement | null>; children: ReactNode;
 }) {
   useUi();
   const [control, setControl] = useState(false);
@@ -22,8 +25,8 @@ export function HostBrowserInput({ active, frame, send, children }: {
   const [zoom, setZoom] = useState<Zoom>(noZoom);
   const view = useRef<HTMLDivElement>(null);
   const sink = useRef<HTMLTextAreaElement>(null);
-  const latest = useRef({ control, frame, send });
-  latest.current = { control, frame, send };
+  const latest = useRef({ control, frame, send, onControl });
+  latest.current = { control, frame, send, onControl };
   // The one place input leaves this component, and the one place Control is checked.
   const emit = (message: InputMessage) => { if (latest.current.control) latest.current.send(message); };
   const gestures = useRef<Gestures>(null);
@@ -39,7 +42,9 @@ export function HostBrowserInput({ active, frame, send, children }: {
 
   const switchControl = (on: boolean) => {
     // The ref changes now, not after the next render, so a touch between the tap and the render is still refused.
+    const changed = latest.current.control !== on;
     latest.current.control = on;
+    if (changed) latest.current.onControl?.(on);
     setControl(on);
     if (!on) {
       touch.reset();
@@ -69,7 +74,7 @@ export function HostBrowserInput({ active, frame, send, children }: {
       <button type="button" className="subtle-button" disabled={!control} onClick={() => sink.current?.focus()}>{t('hostBrowserKeyboard')}</button>
       <button type="button" className="subtle-button" disabled={!control || zoom.scale === 1} onClick={() => touch.commit()}>{t('hostBrowserZoomPage')}</button>
     </div>
-    <div ref={view} className="host-browser-viewport" onContextMenu={event => event.preventDefault()}
+    <div ref={element => { view.current = element; if (viewRef) viewRef.current = element; }} className="host-browser-viewport" onContextMenu={event => event.preventDefault()}
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
