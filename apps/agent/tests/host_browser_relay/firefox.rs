@@ -349,6 +349,8 @@ fn a_page_that_stopped_changing_is_not_sent_again_but_is_still_watched() {
     let fixture = fixture();
     let relay = serve(&fixture, "same", "160.0");
     relay.next("frame");
+    // The one sharp still of a page that stopped changing; nothing is sent after it.
+    relay.next("frame");
     assert!(
         relay.quiet(QUIET * 2),
         "an unchanged page produced another frame"
@@ -393,6 +395,42 @@ fn a_hidden_view_stops_the_captures_and_showing_it_again_sends_a_frame() {
     assert_eq!(relay.next_json("state")["state"], "running");
     // The page did not change, yet the shown view must not stay empty.
     relay.next("frame");
+    relay.stop();
+}
+
+/// A page that stops changing is captured once at a high JPEG quality, because the rung's is what a moving page can
+/// afford; the captures after it are at the rung's quality again and do not read as a change.
+#[test]
+fn a_page_that_stops_changing_gets_one_sharp_still_and_a_moving_one_none() {
+    let fixture = fixture();
+    let relay = serve(&fixture, "same", "160.0");
+    relay.next("frame");
+    let qualities = |fixture: &Fixture| -> Vec<f64> {
+        captures(fixture)
+            .iter()
+            .map(|capture| capture["params"]["format"]["quality"].as_f64().unwrap())
+            .collect()
+    };
+    // Eight matching captures at 50 ms, then the idle pace of 250 ms.
+    std::thread::sleep(QUIET * 4);
+    let sharp = |qualities: &[f64]| qualities.iter().filter(|quality| **quality > 0.8).count();
+    let seen = qualities(&fixture);
+    assert_eq!(sharp(&seen), 1, "{seen:?}");
+    assert!(
+        seen.iter().filter(|quality| **quality <= 0.8).count() > 8,
+        "{seen:?}"
+    );
+    // The device is shown the still, and the page staying still asks for no second one.
+    std::thread::sleep(QUIET * 4);
+    assert_eq!(sharp(&qualities(&fixture)), 1);
+    relay.stop();
+
+    // A page that changes with every capture never settles, so it is never sharpened.
+    let moving = self::fixture();
+    let relay = serve(&moving, "", "160.0");
+    relay.next("frame");
+    std::thread::sleep(QUIET * 4);
+    assert_eq!(sharp(&qualities(&moving)), 0);
     relay.stop();
 }
 
