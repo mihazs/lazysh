@@ -38,6 +38,25 @@ const context=document.querySelector('canvas').getContext('2d');
 function draw(){for(let i=0;i<400;i++){context.fillStyle=\`rgb(\${Math.random()*255|0},\${Math.random()*255|0},\${Math.random()*255|0})\`;context.fillRect(Math.random()*412,Math.random()*915,60,60);}requestAnimationFrame(draw)}draw();
 </script>`;
 
+/**
+ * A page for the input: a click, an exact text and a scroll each turn one of three marks at the top green; a button
+ * and an input sit below them, and the page is tall enough to scroll. Sizes are percentages, whatever the tool's size.
+ */
+const inputFixture = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>input</title>
+<style>
+html,body{margin:0}body{height:4000px;background:#00d}
+#marks{position:fixed;top:0;left:0;right:0;height:6%;display:flex}#marks i{flex:1;background:#888}
+#tap{position:fixed;top:6%;left:0;right:0;height:24%;border:0;background:#fa0;font-size:40px}
+#t{position:fixed;left:0;right:0;bottom:0;height:20%;width:100%;box-sizing:border-box;font-size:40px}
+</style>
+<div id=marks><i id=m0></i><i id=m1></i><i id=m2></i></div><button id=tap>tap</button><input id=t autocomplete=off>
+<script>
+const mark = n => { document.getElementById('m' + n).style.background = '#0a0'; };
+tap.addEventListener('click', () => mark(0));
+t.addEventListener('input', () => { if (t.value === 'héllo 😀') mark(1); });
+addEventListener('scroll', () => { if (scrollY > 100) mark(2); });
+</script>`;
+
 const message = (value: object) => {
   const body = Buffer.from(JSON.stringify(value));
   const out = Buffer.alloc(5 + body.length);
@@ -55,7 +74,7 @@ function relayBridge(state: string, url: string, link?: Link) {
   let pending = Buffer.alloc(0);
   const queue: Buffer[] = [];
   const wake: (() => void)[] = [];
-  const tally = {frames: 0, commands: [] as string[], exitCode: undefined as number | null | undefined, started:0, acks:0, rungs:[] as {rung:string;at:number}[]};
+  const tally = {frames: 0, commands: [] as string[], controls: [] as boolean[], inputs: 0, exitCode: undefined as number | null | undefined, started:0, acks:0, rungs:[] as {rung:string;at:number}[]};
   let linkFree=0;
   const timers=new Set<ReturnType<typeof setTimeout>>();
   const later=(fn:()=>void,ms:number)=>{const timer=setTimeout(()=>{timers.delete(timer);fn();},ms);timers.add(timer);};
@@ -73,7 +92,7 @@ function relayBridge(state: string, url: string, link?: Link) {
     tally,
     get running() { return relay !== undefined && tally.exitCode === undefined; },
     get pid() { return relay?.pid; },
-    async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}}) {
+    async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object}) {
       if (command === 'host_browser_start') {
         relay = spawn(agent, ['host-browser', 'serve', '--no-sandbox', ...chrome ? ['--binary', chrome] : []], {env: {...process.env, LAZYSH_STATE_DIR: state}});
         // The write callback rejects the bridge command. The same stream error must not crash the worker.
@@ -111,6 +130,8 @@ function relayBridge(state: string, url: string, link?: Link) {
       if (command === 'host_browser_pause') { tally.commands.push('pause'); await send({type: 'pause'}); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
       if (command === 'host_browser_quality') { const dataSaver = (args as {dataSaver: boolean}).dataSaver; tally.commands.push(dataSaver ? 'minimal' : 'auto'); await send({type: 'quality', rung: dataSaver ? 'minimal' : 'auto'}); }
       if (command === 'host_browser_resume') { tally.commands.push('resume'); await send({type: 'resume'}); }
+      if (command === 'host_browser_control') { tally.controls.push(args.on!); await send({type: 'control', on: args.on}); }
+      if (command === 'host_browser_input') { tally.inputs++; await send(args.input!); }
       if (command === 'host_browser_stop') await this.stop();
       return undefined;
     },
@@ -128,12 +149,12 @@ function relayBridge(state: string, url: string, link?: Link) {
 }
 
 type Run = {page: Page; state: string; bridge: ReturnType<typeof relayBridge>; fixtureUrl: string};
-async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link) {
+async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link, html = fixture) {
   const state = mkdtempSync(join(tmpdir(), 'lazysh-host-browser-viewer-'));
   let server: Server | undefined;
   let bridge: ReturnType<typeof relayBridge> | undefined;
   try {
-    server = createServer((_, response) => response.writeHead(200, {'content-type': 'text/html'}).end(link ? noise : fixture));
+    server = createServer((_, response) => response.writeHead(200, {'content-type': 'text/html'}).end(link ? noise : html));
     await new Promise<void>(done => server!.listen(0, '127.0.0.1', done));
     const fixtureUrl = `http://127.0.0.1:${(server.address() as {port: number}).port}/`;
     execFileSync(agent, ['settings', 'host-browser', 'update', '--expected-revision', '0', '--host-browser-enabled', 'true'], {env: {...process.env, LAZYSH_STATE_DIR: state}});
@@ -167,6 +188,7 @@ const colorAt = (page: Page, x: number, y: number) => page.evaluate(({x, y}) => 
   const [r, g, b] = canvas.getContext('2d')!.getImageData(Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1).data;
   return {r, g, b};
 }, {x, y});
+const isGreen = ({r, g, b}: Rgb) => g > 120 && r < 90 && b < 90;
 const isBlue = ({r, g, b}: Rgb) => b > 150 && r < 90 && g < 90;
 const isTopHalf = ({r, g, b}: Rgb) => (r > 150 && g < 90 && b < 90) || (g > 100 && r < 90 && b < 90);
 
@@ -385,4 +407,51 @@ test('measures the busy page without a screencast',async()=>{
     rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
     }
   }
+});
+
+test('Control is off at the start and a tap does nothing; with Control on the real relay taps, scrolls and types accents and an emoji', async ({page}) => {
+  test.setTimeout(120_000);
+  await withHostBrowser(page, async ({page, bridge}) => {
+    await expect(viewState(page)).toHaveText('Live', {timeout: 30_000});
+    const control = page.getByRole('switch', {name: 'Control'});
+    const canvas = page.locator('canvas');
+    const at = async (x: number, y: number) => { const box = (await canvas.boundingBox())!; return {x: box.x + box.width * x, y: box.y + box.height * y}; };
+    const touch = async (x: number, y: number) => { const point = await at(x, y); await page.mouse.move(point.x, point.y); await page.mouse.down(); await page.mouse.up(); };
+    const marked = (n: number) => expect.poll(async () => isGreen(await colorAt(page, 0.17 + 0.33 * n, 0.03)), {timeout: 15_000, message: `mark ${n} turned green`}).toBe(true);
+    await expect.poll(async () => isBlue(await colorAt(page, 0.5, 0.5)), {timeout: 15_000, message: 'the fixture page is drawn'}).toBe(true);
+
+    // Control is off at the start: the tap that works below leaves the page as it was, and nothing was sent.
+    await expect(control).toHaveAttribute('aria-checked', 'false');
+    await touch(0.5, 0.18);
+    await page.waitForTimeout(600);
+    expect(isGreen(await colorAt(page, 0.17, 0.03))).toBe(false);
+    expect([bridge.tally.inputs, bridge.tally.controls]).toEqual([0, []]);
+
+    await control.click();
+    await touch(0.5, 0.18);
+    await marked(0);
+
+    // A one-finger drag scrolls the page, which its own scroll listener reports.
+    const from = await at(0.5, 0.75);
+    const to = await at(0.5, 0.4);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, (from.y + to.y) / 2, {steps: 6});
+    await page.mouse.move(to.x, to.y, {steps: 6});
+    await page.mouse.up();
+    await marked(2);
+
+    // Accents and an emoji reach the page's focused input exactly as typed.
+    await touch(0.5, 0.92);
+    await page.getByRole('button', {name: 'Keyboard'}).click();
+    await page.keyboard.insertText('héllo 😀');
+    await marked(1);
+
+    await control.click();
+    expect(bridge.tally.controls).toEqual([true, false]);
+    const sent = bridge.tally.inputs;
+    await touch(0.5, 0.18);
+    await page.waitForTimeout(300);
+    expect(bridge.tally.inputs).toBe(sent);
+  }, false, undefined, inputFixture);
 });

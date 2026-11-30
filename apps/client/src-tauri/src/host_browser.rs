@@ -26,6 +26,7 @@ use tokio::{
 };
 use wire::{Control, Decoder, Message, Viewport};
 
+mod input;
 mod outbox;
 #[cfg(test)]
 mod tests;
@@ -495,6 +496,55 @@ pub async fn host_browser_resume(
         .run(async {
             browsers
                 .tell(&session_id, &browser_id, json!({"type": "resume"}))
+                .await
+                .map(drop)
+        })
+        .await
+}
+
+/// Control on or off. The relay starts with Control off, never turns it on and refuses input while it is off.
+#[tauri::command]
+pub async fn host_browser_control(
+    access: AccessLease,
+    browsers: State<'_, HostBrowsers>,
+    session_id: String,
+    browser_id: String,
+    on: bool,
+) -> Protected<()> {
+    access
+        .run(async {
+            browsers
+                .tell(
+                    &session_id,
+                    &browser_id,
+                    json!({"type": "control", "on": on}),
+                )
+                .await
+                .map(drop)
+        })
+        .await
+}
+
+/// One touch, scroll, pinch, key or text of the phone, for the relay to refuse unless Control is on. A message
+/// outside the closed set or its bounds is an error here, and nothing is sent.
+#[tauri::command]
+pub async fn host_browser_input(
+    access: AccessLease,
+    browsers: State<'_, HostBrowsers>,
+    session_id: String,
+    browser_id: String,
+    input: Value,
+) -> Protected<()> {
+    access
+        .run(async {
+            if !input::is_input(&input) {
+                return Err(SshError::new(
+                    "invalid_input",
+                    "The host browser input is not a message the relay takes",
+                ));
+            }
+            browsers
+                .tell(&session_id, &browser_id, input)
                 .await
                 .map(drop)
         })

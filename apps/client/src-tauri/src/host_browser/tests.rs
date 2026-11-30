@@ -302,6 +302,78 @@ async fn a_browser_runs_from_open_to_stop_with_its_frames_as_bytes() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn control_and_input_reach_the_relay_as_the_closed_messages_and_nothing_else_does() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (id, mut relay) = h.running(&gone).await;
+    relay.heard().await;
+    let send = |input: Value| {
+        host_browser_input(
+            h.access.clone(),
+            h.app.state(),
+            "s".into(),
+            id.clone(),
+            input,
+        )
+    };
+
+    host_browser_control(
+        h.access.clone(),
+        h.app.state(),
+        "s".into(),
+        id.clone(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(relay.heard().await, json!({"type":"control","on":true}));
+    for message in [
+        json!({"type":"pointer","kind":"press","x":12.5,"y":34.0,"button":"left","clickCount":2}),
+        json!({"type":"wheel","x":5.0,"y":6.0,"deltaX":0.0,"deltaY":-120.5}),
+        json!({"type":"pinch","scale":3.0}),
+        json!({"type":"key","key":"Enter","modifiers":0}),
+        json!({"type":"text","text":"héllo 😀"}),
+    ] {
+        send(message.clone()).await.unwrap();
+        assert_eq!(relay.heard().await, message);
+    }
+
+    // A message the relay does not know, a field it does not take and a value out of its bounds never leave the app.
+    for refused in [
+        json!({"type":"evaluate","expression":"1"}),
+        json!({"type":"text","text":"a","extra":1}),
+        json!({"type":"pointer","kind":"drag","x":1,"y":1,"button":"left","clickCount":1}),
+        json!({"type":"key","key":"Enter"}),
+        json!("text"),
+        json!({"type":"pointer","kind":"move","x":-1.0,"y":0.0,"button":"none","clickCount":0}),
+        json!({"type":"pointer","kind":"press","x":1.0,"y":1.0,"button":"left","clickCount":4}),
+        json!({"type":"wheel","x":1.0,"y":1.0,"deltaX":0.0,"deltaY":10000.5}),
+        json!({"type":"pinch","scale":0.5}),
+        json!({"type":"key","key":"","modifiers":0}),
+        json!({"type":"text","text":"x".repeat(4097)}),
+    ] {
+        let error = send(refused).await.unwrap_err();
+        assert_eq!(error.into_inner().unwrap().kind(), "invalid_input");
+    }
+    assert!(
+        relay.nothing_more_heard(),
+        "a refused message sends nothing"
+    );
+
+    // Another session's token reaches nothing.
+    assert!(host_browser_control(
+        h.access.clone(),
+        h.app.state(),
+        "other".into(),
+        id.clone(),
+        false
+    )
+    .await
+    .is_err());
+    assert!(relay.nothing_more_heard());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_slow_renderer_gets_the_newest_frame_and_pulls_one_message_at_a_time() {
     let h = Harness::new();
     let (gone, _) = watch::channel(false);

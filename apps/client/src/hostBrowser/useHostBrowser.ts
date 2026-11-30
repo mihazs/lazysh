@@ -1,6 +1,8 @@
 import {type RefObject, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {useProtectedInvoke} from '../access';
 import {captureUiError, LocalUiError, type UiErrorCause} from '../i18n/localError';
+import type {FrameMetadata} from './cdp';
+import type {InputMessage} from './input';
 import {decodeRelayMessage, type RelayMessage} from './relayMessage';
 import {isHostBrowserDataSaver,onHostBrowserDataSaver} from '../hostBrowserConfirmation';
 
@@ -39,6 +41,8 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const [ended, setEnded] = useState<{reason: string; detail?: string} | {error: UiErrorCause}>();
   const shown = useRef(visible);
   const current = useRef<BrowserState | undefined>(undefined);
+  // What the relay said about the frame on screen: the page's size in CSS pixels and where it is scrolled.
+  const frame = useRef<FrameMetadata>({deviceWidth: 1, deviceHeight: 1, offsetTop: 0, timestamp: 0});
   const decoder = useRef(decode);
   decoder.current = decode;
 
@@ -51,6 +55,9 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
     browser.writes=browser.writes.then(()=>current.current===browser ? invoke(command,{sessionId,browserId:browser.id,...extra}) : undefined).catch(browser.fail).finally(()=>{browser.pending--;});
     return browser.writes;
   };
+  /** Control and input go to the browser that is running; the relay itself refuses input while Control is off. */
+  const control = (on: boolean) => { if (current.current) void tell('host_browser_control', current.current.id, {on}); };
+  const send = (input: InputMessage) => { if (current.current) void tell('host_browser_input', current.current.id, {input}); };
   useEffect(() => {
     shown.current = visible;
     const browser = current.current;
@@ -133,6 +140,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
             canvas.current.getContext('2d')?.drawImage(bitmap, 0, 0);
             bitmap.close?.();
             setIdleReleased(false);
+            frame.current = {deviceWidth: message.width, deviceHeight: message.height, offsetTop: 0, timestamp: message.timestampMs, scrollOffsetY: message.scrollY};
             setDrawn(true);
             void tell('host_browser_ack', id, {sequence: message.sequence, decodeMs: Math.round(performance.now() - started)});
           }
@@ -151,5 +159,5 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   }, [visible, ended]);
 
   // The relay's `running` is a promise of frames: the view is live once the first one is on the canvas.
-  return {quality, idleReleased, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
+  return {quality, idleReleased, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
 }
