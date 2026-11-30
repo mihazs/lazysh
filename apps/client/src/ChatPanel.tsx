@@ -16,7 +16,7 @@ import { transcriptAgents as agents, isDiscoveredTranscript } from "./transcript
 import { bindProtectedInvoke, captureAccess, useAccessSnapshot } from './access';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
-import {useDialogAnswerer, useTaskStopper} from './agentDialogAnswer';
+import {publishQuestionCard, useDialogAnswerer, useTaskStopper} from './agentDialogAnswer';
 import {ChatActivity,ChatCard,parseActivity,parseCard,type Activity,type Card} from './ChatInteraction';
 import {errorMessage, captureUiError, uiErrorText, LocalUiError, type UiErrorCause} from './i18n/localError';
 import {validateRecordedPage} from './recordedFollow';
@@ -331,11 +331,11 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const toolCalls = useMemo(() => new Set(messages.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id && (!block.card || block.card.kind === 'plan')).map(block => block.id!)), [messages]);
   // A message whose blocks are all results of loaded calls draws nothing of its own; the call's card carries its anchor so search and copy still find it.
   const resultAnchors = useMemo(() => new Map(messages.filter(message => timeline && message.blocks.length > 0 && message.blocks.every(block => block.type === 'tool_result' && block.id && toolCalls.has(block.id))).flatMap(message => message.blocks.map(block => [block.id!, message.id] as const))), [timeline, messages, toolCalls]);
-  const pendingQuestion = useMemo(() => {
-    if (!timeline) return undefined;
-    const pending = messages.flatMap(message => message.blocks).filter(block => block.card?.kind==='question' && block.id && !answered.has(block.id));
-    return pending.length === 1 ? pending[0].id : undefined;
-  }, [timeline, messages, answered]);
+  const unansweredQuestions = useMemo(() => timeline ? messages.flatMap(message => message.blocks).filter(block => block.card?.kind==='question' && block.id && !answered.has(block.id)) : [], [timeline, messages, answered]);
+  const pendingQuestion = unansweredQuestions.length === 1 ? unansweredQuestions[0].id : undefined;
+  // The dock under the conversation then leaves a question this card shows to it, instead of sending the person to the terminal.
+  const hasQuestionCard = unansweredQuestions.length > 0;
+  useEffect(() => {publishQuestionCard(sessionId, hasQuestionCard); return () => publishQuestionCard(sessionId, false);}, [sessionId, hasQuestionCard]);
   const answerer = useDialogAnswerer(sessionId);
   const stopper = useTaskStopper(sessionId);
   const previewRetained = preview && messages.some(message=>message.id===preview.messageId && message.blocks[preview.blockIndex]?.imagePreview?.data===preview.image.data);
