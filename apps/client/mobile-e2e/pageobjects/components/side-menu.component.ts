@@ -15,8 +15,6 @@ class SideMenuComponent extends Page {
   get terminalView() { return $('[data-testid="session-view-terminal"]'); }
   get agentView() { return $('[data-testid="session-view-agent"]'); }
   endConnection(host: string) { return $(`aria/End ${host} connection`); }
-  /** The agents Herdr lists on the connected host, in the Agents section. */
-  get herdrAgent() { return $('[data-testid="herdr-agent-row"]'); }
 
   /**
    * The left-edge swipe a person starts a few pixels from the screen edge. The app ignores an edge swipe for a moment after typing
@@ -35,9 +33,7 @@ class SideMenuComponent extends Page {
   async chooseTerminalView() { await this.tap(() => this.terminalView); }
   async chooseAgentView() { await this.tap(() => this.agentView); }
   async endConnectionOf(host: string) { await this.tap(() => this.endConnection(host)); }
-  /** Opens the pane of the listed agent; Herdr reads its workspaces first, which can take a few seconds. */
-  async openHerdrAgent() { await this.tap(() => this.herdrAgent, 30_000); }
-  /** The row of the agent whose tab has this label: each row names its agent and the tab it runs in. */
+  /** Opens the pane of the agent whose tab has this label: each row names its agent and the tab it runs in, and Herdr reads its workspaces first, which can take a few seconds. */
   async openHerdrAgentIn(tab: string) { await this.tap(() => $(`button*=${tab}`), 30_000); }
 }
 export default new SideMenuComponent();
