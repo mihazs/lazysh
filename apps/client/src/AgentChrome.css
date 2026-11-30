@@ -2,7 +2,7 @@
  * compact layout for a short window (a landscape phone, or a portrait phone with the on-screen keyboard up). */
 
 /* Header: the agent and what it is doing on two short lines, then up to four 44 px buttons (New agent, search, options, terminal). A hairline, not a border, separates it.
- * The buttons are 44 px circles around an 18 px icon, so they sit 4 px apart and the heading keeps 6 px of its own: that room is what lets a name like "Claude Code · lazysh" show whole on a 415 px phone. */
+ * The buttons are 44 px circles around a 22 px icon that touch each other, and the heading keeps 6 px of its own: that room is what lets a name like "Claude Code · lazysh" show whole on a 415 px phone. */
 .agent-view-header { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px; padding: 0 4px 0 14px; border: 0; box-shadow: 0 1px 0 var(--av-rule); flex-shrink: 0; container-type: inline-size; }
 .agent-view-header > .status-ring { width: 26px; height: 26px; flex: 0 0 26px; }
 .agent-view-header > .status-ring > b { font-size: 12px; }
@@ -14,6 +14,9 @@
 .agent-view-state[data-tone="attention"] { color: var(--theme-warning, var(--accent)); }
 .agent-view-header > .icon-button { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
 .agent-view-header > .icon-button:hover:not(:disabled) { background: var(--av-row-hover); }
+/* The buttons form one group: the 4 px header gap is taken back between them, and 22 px icons fill their 44 px circles, so the drawn icons sit 22 px apart instead of 30. */
+.agent-view-header > .icon-button + .icon-button { margin-inline-start: -4px; }
+.agent-view-header > .icon-button > svg { width: 22px; height: 22px; }
 /* Search sits under the header as one tonal bar; the field is a pill. */
 .agent-view .agent-search { gap: 2px; padding: 6px 8px; border: 0; box-shadow: 0 1px 0 var(--av-rule); }
 .agent-view .agent-search > input[type="search"] { border: 0; border-radius: 999px; background: var(--av-row); padding-inline: 14px; }
@@ -70,6 +73,7 @@
   .agent-view-header { min-height: 36px; padding-left: 12px; }
   .agent-view-header > .status-ring { width: 22px; height: 22px; flex-basis: 22px; }
   .agent-view-header > .icon-button { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+  .agent-view-header > .icon-button > svg { width: 20px; height: 20px; }
   .agent-view-heading { padding-block: 0; }
   .agent-view-heading > strong { font-size: 14px; }
   .agent-view-facts { display: none; }
