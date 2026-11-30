@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {dialogCopy} from './agentDialogScreen';
-import {publishDialogOpen, useComposerControl} from './agentDialogAnswer';
+import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDialogAnswer';
 import {t} from './i18n/core';
 import type {TerminalAdapter} from './terminalAdapter';
 import './AgentPickerDock.css';
@@ -72,9 +72,10 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown'; onShowTerminal: () => void;
 }) {
   const {lift, rows: screenRows} = useScreenLift(terminal, shown, agent);
-  // A Claude approval has its own card. Question cards can be absent or read-only,
-  // so an unliftable live question must still offer a path to the terminal.
-  const ownCard = waiting === 'approval' && agent === 'Claude Code';
+  // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
+  // records do not have it yet, or are not read) is still shown here, as drawn, with a path to the terminal.
+  const questionCard = useQuestionCard(sessionId);
+  const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
   const dialog = lift.kind === 'dialog' ? lift.dialog : undefined;
   const open = shown && lift.kind !== 'none';
