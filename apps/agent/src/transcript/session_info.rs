@@ -12,13 +12,48 @@ const MAX_NAME: usize = 128;
 
 /// A short identifier such as `claude-opus-5-5`, `plan` or `danger-full-access`.
 fn label(value: &Value) -> Option<&str> {
-    value.as_str().filter(|text| {
-        !text.is_empty()
-            && text.len() <= MAX_LABEL
-            && text
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.:/ ".contains(c))
-    })
+    value.as_str().and_then(label_text)
+}
+
+fn label_text(text: &str) -> Option<&str> {
+    (!text.is_empty()
+        && text.len() <= MAX_LABEL
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:/ ".contains(c)))
+    .then_some(text)
+}
+
+/// The model of a non-synthetic assistant record.
+fn reply_model(record: &Value) -> Option<&str> {
+    label(&record["message"]["model"]).filter(|model| !model.starts_with('<'))
+}
+
+/// What `/model` and `/effort` printed into the transcript as `<local-command-stdout>`: the model
+/// (as the agent names it, e.g. `Opus 5.5`) and the effort of a change made in the TUI, which no
+/// assistant record shows until the next reply. A `Kept model` or any other output reports nothing.
+fn command_change(record: &Value) -> Option<(Option<&str>, Option<&str>)> {
+    let body = record["message"]["content"]
+        .as_str()?
+        .strip_prefix("<local-command-stdout>")?
+        .split('<')
+        .next()?;
+    if let Some(rest) = body.strip_prefix("Set model to ") {
+        let (name, tail) = match rest.strip_prefix('`') {
+            Some(quoted) => quoted.split_once('`')?,
+            None => rest
+                .split_once(" and saved")
+                .or_else(|| rest.split_once(" for this session"))
+                .unwrap_or((rest, "")),
+        };
+        let effort = tail
+            .split_once(" with `")
+            .and_then(|(_, after)| after.split_once("` effort"))
+            .and_then(|(level, _)| label_text(level));
+        return Some((label_text(name), effort));
+    }
+    let level = body.strip_prefix("Set effort level to ")?;
+    Some((None, level.split([' ', ':']).next().and_then(label_text)))
 }
 
 /// A folder or branch name: printable text, bounded, since names are not limited to a safe alphabet.
@@ -109,13 +144,32 @@ impl Session {
         let assistants = newest_first
             .iter()
             .filter(|record| record["type"] == "assistant");
+        // A change made in the TUI is recorded by its command output before the next reply does.
         session.set(
             "model",
-            assistants
-                .clone()
-                .find_map(|record| label(&record["message"]["model"]))
-                .filter(|model| !model.starts_with('<'))
+            newest_first
+                .iter()
+                .find_map(|record| match record["type"].as_str() {
+                    Some("assistant") => reply_model(record),
+                    Some("user") => command_change(record).and_then(|(model, _)| model),
+                    _ => None,
+                })
                 .map(|model| json!(model)),
+        );
+        // The newest reply states its effort (absent when its model has none); a newer command may too.
+        session.set(
+            "effort",
+            newest_first
+                .iter()
+                .find_map(|record| match record["type"].as_str() {
+                    Some("assistant") => reply_model(record).map(|_| label(&record["effort"])),
+                    Some("user") => command_change(record)
+                        .and_then(|(_, effort)| effort)
+                        .map(Some),
+                    _ => None,
+                })
+                .flatten()
+                .map(|effort| json!(effort)),
         );
         session.set(
             "usage",
@@ -339,6 +393,89 @@ mod tests {
             Session::claude(&[&odd], Some(&json!("a".repeat(65))), None, None)
                 .into_value()
                 .is_none()
+        );
+    }
+
+    /// Records as Claude Code 2.1.326 writes them: `effort` on each reply, and the output of
+    /// `/model` and `/effort` as a user record (observed on a real session).
+    fn reply(model: &str, effort: Option<&str>) -> Value {
+        let mut record = json!({"type":"assistant","message":{"model":model}});
+        if let Some(effort) = effort {
+            record["effort"] = json!(effort);
+        }
+        record
+    }
+
+    fn command(output: &str) -> Value {
+        json!({"type":"user","message":{"role":"user","content":format!("<local-command-stdout>{output}</local-command-stdout>")}})
+    }
+
+    fn model_effort(oldest_first: &[Value]) -> (Option<Value>, Option<Value>) {
+        let newest: Vec<&Value> = oldest_first.iter().rev().collect();
+        let session = Session::claude(&newest, None, None, None).into_value();
+        let field = |key: &str| session.as_ref().and_then(|s| s.get(key).cloned());
+        (field("model"), field("effort"))
+    }
+
+    #[test]
+    fn claude_model_and_effort_follow_the_last_reply_and_the_last_change_in_the_tui() {
+        let first = reply("claude-opus-5-5", Some("high"));
+        assert_eq!(
+            model_effort(std::slice::from_ref(&first)),
+            (Some(json!("claude-opus-5-5")), Some(json!("high")))
+        );
+        // `/effort` and `/model` before the next reply: the command output is the only record.
+        let set_effort = command("Set effort level to xhigh (saved as your default for new sessions): Deeper reasoning than high, just below maximum (on supported models)");
+        assert_eq!(
+            model_effort(&[first.clone(), set_effort.clone()]),
+            (Some(json!("claude-opus-5-5")), Some(json!("xhigh")))
+        );
+        let set_model = command("Set model to `Fable 5.2` for this session only");
+        assert_eq!(
+            model_effort(&[first.clone(), set_effort.clone(), set_model.clone()]),
+            (Some(json!("Fable 5.2")), Some(json!("xhigh")))
+        );
+        let both = command("Set model to `Sonnet 5.5` and saved as your default for new sessions with `medium` effort");
+        assert_eq!(
+            model_effort(&[first.clone(), both.clone()]),
+            (Some(json!("Sonnet 5.5")), Some(json!("medium")))
+        );
+        // The next reply states both again and wins over the command output.
+        let next = reply("claude-sonnet-5-5", Some("medium"));
+        assert_eq!(
+            model_effort(&[first.clone(), both, next]),
+            (Some(json!("claude-sonnet-5-5")), Some(json!("medium")))
+        );
+        // A reply from a model without effort does not inherit the effort of an older one.
+        assert_eq!(
+            model_effort(&[first.clone(), reply("claude-haiku-5-5", None)]),
+            (Some(json!("claude-haiku-5-5")), None)
+        );
+        // Output that changes nothing, and the unquoted alias form, are handled.
+        let kept = command("Kept model as `Opus 5.5`");
+        assert_eq!(
+            model_effort(&[first.clone(), set_model, kept]),
+            (Some(json!("Fable 5.2")), Some(json!("high")))
+        );
+        assert_eq!(
+            model_effort(&[command("Set model to Sonnet")]),
+            (Some(json!("Sonnet")), None)
+        );
+    }
+
+    #[test]
+    fn claude_without_a_model_or_effort_reports_neither_and_drops_unsafe_values() {
+        let user = json!({"type":"user","message":{"content":"hello"}});
+        assert_eq!(model_effort(&[user]), (None, None));
+        // A synthetic reply, a control character, an oversized value and an unrelated command output.
+        let synthetic = reply("<synthetic>", Some("high"));
+        let escape = reply("claude-opus-5-5", Some("x\u{1b}[31m"));
+        let long = command(&format!("Set effort level to {}", "e".repeat(65)));
+        let other = command("Auto-compact window for Sonnet 5.5 unchanged: 1m tokens");
+        assert_eq!(model_effort(&[synthetic, long, other]), (None, None));
+        assert_eq!(
+            model_effort(&[escape]),
+            (Some(json!("claude-opus-5-5")), None)
         );
     }
 
