@@ -1,5 +1,5 @@
 ---
-"lazysh-agent": minor
+"@lazysh/agent": minor
 ---
 
 feat(agent): report the current model and effort of a Claude Code session
