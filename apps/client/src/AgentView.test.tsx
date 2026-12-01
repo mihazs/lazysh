@@ -220,6 +220,37 @@ describe('Switch model in the options',()=>{
     expect(screen.getByText('[File #1] notes.txt')).toBeTruthy();
   });
 
+  it('updates the model chip as the bound conversation reports new session metadata',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    let session: unknown={model:'claude-opus-4-7',effort:'high'};
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      const reply=await base(command,args);
+      return command==='agent_reported_conversation'?{...(reply as object),session}:reply;
+    });
+    mount();await advance(0);
+    const chip=(name:string)=>screen.queryByRole('button',{name});
+    expect(chip('Model Opus 4.7, effort high. Change')).toBeTruthy();
+
+    session={model:'claude-sonnet-4-6',effort:'medium'};
+    await advance(3000);
+    expect(chip('Model Sonnet 4.6, effort medium. Change')).toBeTruthy();
+    expect(chip('Model Opus 4.7, effort high. Change')).toBeNull();
+
+    session={model:'claude-sonnet-4-6'};
+    await advance(3000);
+    expect(chip('Model Sonnet 4.6. Change')).toBeTruthy();
+
+    session={mode:'default'};
+    await advance(3000);
+    expect(chip('Model Unknown model. Change')?.textContent).toBe('Model · —');
+
+    session=undefined;
+    await advance(3000);
+    expect(chip('Model Unknown model. Change')).toBeNull();
+    expect(inputs()).toEqual([]);
+  });
+
   it('offers it for no other agent',async()=>{
     host('codex',[row('Codex','%3')],'available',[turn('First prompt','First answer')]);
     mount();await advance(0);

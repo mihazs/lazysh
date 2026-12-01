@@ -589,6 +589,41 @@ async function openWithShell(page:Page) {
 }
 const typedInputs=(page:Page)=>page.evaluate(()=>window.agentView.inputs.filter(action=>action.kind==='input'));
 
+test('keeps the draft and composer position while the model and background work change',async({page})=>{
+  await open(page);await asClaude(page);
+  await page.evaluate(()=>{
+    window.agentView.session={model:'claude-opus-4-7',effort:'high'};
+    const base=window.nativeFixtureInvoke!;
+    window.nativeFixtureInvoke=async(command,args)=>{
+      const result=await base(command,args);
+      if(command!=='agent_reported_conversation')return result;
+      const session=window.agentView.session as {effort?:string};
+      const work=session.effort==='medium'
+        ? [{id:'monitor',kind:'monitor',title:'Watch CI',state:'running',events:[]}]
+        : [];
+      return {...(result as object),work};
+    };
+  });
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const agent=agentView(page);
+  await expect(agent.getByRole('button',{name:'Model Opus 4.7, effort high. Change'})).toBeVisible();
+  const draft=agent.getByRole('textbox',{name:'Draft for this terminal'});
+  await draft.fill('Keep this draft');
+  const y=(await draft.boundingBox())!.y;
+
+  await page.evaluate(()=>{window.agentView.session={model:'claude-sonnet-4-6',effort:'medium'};});
+  await expect(agent.getByRole('button',{name:'Model Sonnet 4.6, effort medium. Change'})).toBeVisible();
+  await expect(agent.getByRole('button',{name:'1 monitor'})).toBeVisible();
+  expect((await draft.boundingBox())!.y).toBe(y);
+  await expect(draft).toHaveValue('Keep this draft');
+
+  await page.evaluate(()=>{window.agentView.session={model:'claude-sonnet-4-6'};});
+  await expect(agent.getByRole('button',{name:'1 monitor'})).toHaveCount(0);
+  await expect(agent.getByRole('button',{name:'Model Sonnet 4.6. Change'})).toBeVisible();
+  expect((await draft.boundingBox())!.y).toBe(y);
+  await expect(draft).toHaveValue('Keep this draft');
+});
+
 test('stops a background task with one confirmed message through the bound input, and nothing before the confirmation',async({page})=>{
   const panel=await openWithShell(page);
   await panel.getByRole('button',{name:'Stop Watch CI'}).click();
@@ -606,13 +641,17 @@ test('offers no Stop while the agent waits for an answer, because Enter would an
   expect(await typedInputs(page)).toEqual([]);
 });
 
-test('Switch model in the options asks a Claude pane for its model list once and closes the options',async({page})=>{
+for(const entry of ['options','chip'] as const)test(`Switch model through the ${entry} asks a Claude pane for its model list once`,async({page})=>{
   const agent=await showClaudeAgent(page);
   await expect(agent.getByRole('button',{name:'Switch permission mode (Shift+Tab)',exact:true})).toBeEnabled({timeout:8000});
-  await agent.getByRole('button',{name:'Agent view options',exact:true}).click();
   const menu=agent.getByRole('group',{name:'Agent view options',exact:true});
-  const button=menu.getByRole('button',{name:'Switch model (/model)',exact:true});
-  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  if(entry==='options')await agent.getByRole('button',{name:'Agent view options',exact:true}).click();
+  else await page.evaluate(()=>{window.agentView.session={model:'claude-opus-4-7',effort:'high'};});
+  const button=entry==='options'
+    ? menu.getByRole('button',{name:'Switch model (/model)',exact:true})
+    : agent.getByRole('button',{name:'Model Opus 4.7, effort high. Change'});
+  await expect(button).toBeEnabled();
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(entry==='options'?36:44);
   await button.click();
   await expect(menu).toHaveCount(0);
   await expect.poll(async()=>(await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([expect.objectContaining({operation:1,input:{kind:'send',text:'/model'}})]);
