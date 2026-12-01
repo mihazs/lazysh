@@ -860,7 +860,12 @@ impl Relay {
     // that hangs while attached stalls the session until the timeout ends it; upgrade to one pending call per step
     // if a hung page is ever seen in practice.
     fn show(&mut self, id: &str) -> Result<bool> {
-        let session = match self.link.attach(id, self.viewport) {
+        // Attach and size the foreground tab so Chrome captures its surface, rather than the
+        // previous tab's pixels on the first frame of a newly attached screencast.
+        let activated = self
+            .link
+            .call("Target.activateTarget", json!({"targetId": id}), None);
+        let session = match activated.and_then(|_| self.link.attach(id, self.viewport)) {
             Ok(session) => session,
             Err(Error::Browser("BrowserProtocolError")) => {
                 self.tabs.retain(|tab| tab.id != id);
@@ -869,10 +874,6 @@ impl Relay {
             }
             Err(error) => return Err(error),
         };
-        // Without this a background page produces no frames.
-        self.link
-            .cdp
-            .send("Target.activateTarget", json!({"targetId": id}), None)?;
         // A dialog left open would keep its page blocked for as long as nobody looks at it.
         if self.dialog {
             self.page_call("Page.handleJavaScriptDialog", json!({"accept": false}))?;
