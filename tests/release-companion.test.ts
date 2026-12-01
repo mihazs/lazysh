@@ -55,6 +55,12 @@ test('native matrix is complete and candidates cannot upload publication receipt
   const harness = steps.find((step: any) => step.name?.startsWith('Native host harness'));
   expect(harness.run).toContain('--test installation');
   expect(harness.env.LAZYSH_TEST_COMPANION_BINARY).toBe('${{ steps.prepare.outputs.binary }}');
+  const timer = steps.find((step: any) => step.name === 'Lint the managed auto-update launchd plist on macOS');
+  expect(timer.if).toBe("runner.os == 'macOS'");
+  expect(timer.env.LAZYSH_TEST_COMPANION_BINARY).toBe('${{ steps.prepare.outputs.binary }}');
+  expect(timer.run).toContain("grep -Fx 'managed_auto_update_writes_a_timer_with_an_isolated_manager: test'");
+  expect(timer.run).toContain('managed_auto_update_writes_a_timer_with_an_isolated_manager -- --ignored --exact --nocapture');
+  expect(timer['continue-on-error']).toBeUndefined();
   const windowsOwner = steps.find((step: any) => step.id === 'windows_storage_owner');
   expect(windowsOwner?.if).toBe("runner.os == 'Windows'");
   expect(windowsOwner?.run).toContain('--test cli --test settings --test storage_wal --test installation');
