@@ -1103,7 +1103,7 @@ async function expectNoTerminalInput(page:Page){
 }
 
 /** Drag across the tool pages with a finger on a phone and with the mouse on desktop. */
-async function swipeToolPages(page:Page,direction:'next'|'previous',phone:boolean){
+async function swipeToolPages(page:Page,direction:'next'|'previous',phone:boolean,pauseDuringTouch=false){
   const box=(await page.locator('.workspace-tools-track').boundingBox())!;
   const y=box.y+Math.min(box.height/2,60),[from,to]=direction==='next'?[.85,.15]:[.15,.85];
   const at=(fraction:number)=>({x:box.x+box.width*fraction,y});
@@ -1114,7 +1114,15 @@ async function swipeToolPages(page:Page,direction:'next'|'previous',phone:boolea
   }
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[at(from)]});
-  for(let step=1;step<=12;step++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[at(from+(to-from)*step/12)]});
+  for(let step=1;step<=12;step++){
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[at(from+(to-from)*step/12)]});
+    if(pauseDuringTouch && step===6){
+      const track=page.locator('.workspace-tools-track');
+      await expect.poll(()=>track.evaluate(node=>node.scrollLeft)).toBeGreaterThan(box.width/5);
+      await page.clock.runFor(180);
+      expect(await track.evaluate(node=>node.scrollLeft)).toBeGreaterThan(box.width/5);
+    }
+  }
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await cdp.detach();
 }
@@ -1150,7 +1158,7 @@ test('Workspace tools swipe between labelled carousel pages and remember the las
   for(const target of [...await tabs.all(),carousel.getByRole('button',{name:'Next tools page',exact:true})]){
     const box=(await target.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(24);
   }
-  await swipeToolPages(page,'next',phone);
+  await swipeToolPages(page,'next',phone,true);
   await shows('More tools, 2 of 4',1);
   // Reproduce a WebView scroll that stops partway through the selected page.
   await panel.evaluate(node=>{
