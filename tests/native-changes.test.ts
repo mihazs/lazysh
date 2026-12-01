@@ -60,7 +60,7 @@ async function classify(paths: string[], { event = 'pull_request', seed = [] as 
     await copyFile(join(dirname(script), 'moon-areas.mjs'), join(scripts, 'moon-areas.mjs'));
     await writeFile(join(root, 'moon'), `#!/usr/bin/env node
 const fs = require('node:fs');
-fs.writeFileSync('moon-started', String(process.pid));
+fs.appendFileSync('moon-started', String(process.pid) + ' ');
 setTimeout(() => fs.writeFileSync('moon-finished', ''), 12000);
 `, { mode: 0o755 });
     env.PATH = `${root}:${env.PATH}`;
@@ -69,8 +69,9 @@ setTimeout(() => fs.writeFileSync('moon-finished', ''), 12000);
   expect(result.code).toBe(0);
   expect(result.stderr).toBe('');
   if (stalledMoon) {
-    const pid = Number(await readFile(join(root, 'moon-started'), 'utf8'));
-    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+    const pids = (await readFile(join(root, 'moon-started'), 'utf8')).trim().split(' ').map(Number);
+    expect(pids).toHaveLength(1);
+    expect(() => process.kill(pids[0], 0)).toThrow(/ESRCH/);
     expect(await Bun.file(join(root, 'moon-finished')).exists()).toBe(false);
   }
   return parse(result.stdout);
@@ -187,7 +188,7 @@ test.each([
 });
 
 test('a stalled Moon query is terminated and selects the full pull request matrix', async () => {
-  const outputs = await classify(['packages/new-package/src/lib.rs'], { stalledMoon: true });
+  const outputs = await classify(['packages/new-package/src/lib.rs', 'packages/new-package/src/other.rs'], { stalledMoon: true });
   expect(outputs).toEqual(pullRequestEverything);
   expect(await runningJobs(outputs)).toEqual(onPullRequest(fullRun));
 });
