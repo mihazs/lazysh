@@ -107,7 +107,7 @@ test('CI actually invokes the stock two-display native case through its own unca
   const root=join(import.meta.dir,'..');
   const workflow=Bun.YAML.parse(await readFile(join(root,'.github/workflows/checks.yml'),'utf8')) as any;
   const source=await readFile(join(root,'tests/android-ssh-host.test.ts'),'utf8');
-  const names=[...source.matchAll(/\('([^']*actual Android two-display stock Herdr navigation[^']*)',async/g)];
+  const names=[...source.matchAll(/\['LAZYSH_ANDROID_UI_HERDR_NAVIGATION','([^']+)'\]/g)];
   expect(names).toHaveLength(1);
   const name=names[0][1];
   // The restore after a force-stop shares the job, the emulator and the fixture, so its test runs in the same task.
@@ -129,6 +129,29 @@ test('CI actually invokes the stock two-display native case through its own unca
   expect(emulator.with.script).toContain('bun run test:android-herdr-navigation');
   expect(emulator.with.script).toContain('Unknown Android runtime owner');
   expect(job.steps.find((step:any)=>step.name==='Verify same-run stock Herdr').env.STOCK_HERDR_SHA256).toBe('${{ needs.herdr-native.outputs.stock-sha256 }}');
+  const nativeNames=[...source.matchAll(/\['LAZYSH_ANDROID_UI_NATIVE_HERDR','([^']+)'\]/g)];
+  expect(nativeNames).toHaveLength(1);
+  expect(source).toContain("test.skipIf(process.env[flag]!=='1')(title,async()=>{");
+  const nativeTask=await moonTask('client:test-android-native-herdr-navigation');
+  expect(nativeTask.env).toEqual({LAZYSH_ANDROID_UI_NATIVE_HERDR:'1'});
+  expect(nativeTask.command).toBe('bun');
+  expect(nativeTask.args!.slice(0,2)).toEqual(['test','../../tests/android-ssh-host.test.ts']);
+  expect(nativeTask.args!.slice(-2)).toEqual(['--test-name-pattern',`^${nativeNames[0][1]}$`]);
+  expect(nativeTask.args).not.toContain('--pass-with-no-tests');
+  expect(nativeTask.options.cache).toBe(false);
+  expect(nativeTask.deps!.map(dep=>dep.target)).toEqual(['client:build-android-emulator-terminal-core']);
+  const nativeJob=workflow.jobs['native-android-terminal-herdr-navigation'];
+  expect(nativeJob.needs).toEqual(['changes','herdr-native']);
+  expect(nativeJob.env.LAZYSH_ANDROID_UI_NATIVE_HERDR).toBe('1');
+  expect(nativeJob.env.LAZYSH_ANDROID_RUNTIME_OWNER).toBe('herdr-navigation');
+  expect(nativeJob.steps).toEqual(job.steps);
+  const zig=nativeJob.steps.find((step:any)=>step.uses==='./.github/actions/ghostty-zig');
+  expect(zig.if).toBe("env.LAZYSH_ANDROID_UI_NATIVE_HERDR == '1'");
+  expect(zig.with['link-source']).toBe('true');
+  const ndk=nativeJob.steps.find((step:any)=>step.name==='Give the native Herdr navigation APK the pinned NDK');
+  expect(ndk.if).toBe(zig.if);
+  expect(ndk.run).toContain('ANDROID_NDK_HOME=$NDK_HOME');
+  expect(emulator.with.script).toContain('if [[ "${LAZYSH_ANDROID_UI_NATIVE_HERDR:-0}" == 1 ]]; then bun run test:android-native-herdr-navigation; else bun run test:android-herdr-navigation; fi');
 });
 
 test('the shared emulator wrapper rejects unknown owners and all exact command bodies parse without execution',async()=>{
