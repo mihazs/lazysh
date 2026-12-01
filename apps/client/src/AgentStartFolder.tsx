@@ -9,12 +9,12 @@ import {validAbsolutePath} from './herdrCreate';
 import {Modal} from './HerdrWorkspaceCreateDialog';
 import {t,useUi} from './i18n/core';
 
-export const startAgents={claude:'Claude Code',codex:'Codex'} as const;
+export const startAgents={claude:'Claude Code',codex:'Codex',agy:'Antigravity'} as const;
 type StartAgent=keyof typeof startAgents;
 /** The command staged for review: it changes into the chosen folder, then starts the agent there with the chosen arguments. */
 export const startCommand=(agent:StartAgent,directory:string,yolo=false,args:readonly string[]=[])=>`cd ${shellPath(directory)} && ${agentCommand(agent,yolo,args)}`;
 
-/** Starts Claude Code or Codex in a folder of the host: choose the agent and folder, review the exact command, then stage it in the terminal composer. It never runs from here. */
+/** Stages an agent command in a folder of the host: choose the agent and folder, review the exact command, then stage it in the terminal composer. It never runs from here. */
 export default function AgentStartFolder({sessionId,invoke,recent,disabled,onStaged}:{sessionId:string;invoke:ReturnType<typeof bindProtectedInvoke>;recent:readonly string[];disabled:boolean;onStaged:()=>void}) {
   useUi();
   const [open,setOpen]=useState(false);

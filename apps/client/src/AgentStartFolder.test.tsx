@@ -67,3 +67,16 @@ it('forgets the choices when the dialog closes, so YOLO never carries over to th
   fireEvent.click(screen.getByRole('button',{name:'Start in a folder'}));
   expect((within(screen.getByRole('dialog')).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
 });
+
+it('stages the reviewed Antigravity command with quoted arguments',()=>{
+  const dialog=open();
+  fireEvent.click(within(dialog).getByRole('radio',{name:'Antigravity'}));
+  expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  fill(dialog,'/work/my project', '--model "two words" "$(touch x);"');
+  review(dialog);
+  const command = `cd '/work/my project' && agy --model 'two words' '$(touch x);'`;
+  expect(within(dialog).getByText(command)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button',{name:'Stage in the terminal'}));
+  expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:command});
+  expect(invoke).not.toHaveBeenCalled();
+});

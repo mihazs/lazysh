@@ -326,13 +326,13 @@ Not covered: names for the notification inbox rows (they come from their own jou
   focuses the new workspace and links to its agent as soon as Herdr reports the session. See
   [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents) for the dialog's branch, base and path rules.
 - **Start in a folder** (plain shells, and Herdr without the launcher; tmux and Zellij offer [New agent](#new-agent) instead): choose Claude
-  Code or Codex and a host folder (typed, a known folder, or browsed over SFTP). The review step shows
-  the exact command, `cd '<folder>' && claude` or `… && codex` with the folder shell-quoted, and
+  Code, Codex or Antigravity and a host folder (typed, a known folder, or browsed over SFTP). The review step shows
+  the exact command, `cd '<folder>' && claude`, `… && codex` or `… && agy` with the folder shell-quoted, and
   **Stage in the terminal** puts it in the terminal composer and shows the terminal. Nothing runs
   until you send it there; no multiplexer window or pane is created, so this starts the agent in the
   pane you are in.
 
-  The dialog also takes **Arguments** (optional) and offers **YOLO**. Spaces separate arguments, quotes
+  The dialog also takes **Arguments** (optional) and offers **YOLO** for Claude Code and Codex. Spaces separate arguments, quotes
   group one that holds spaces and a backslash escapes the next character; at most 32 arguments of 512
   bytes, without line breaks or control characters. Every argument is quoted again in the staged
   command, so `;`, `&&`, `$(…)` and `*` reach the agent as text and never run. **YOLO** is off every time
