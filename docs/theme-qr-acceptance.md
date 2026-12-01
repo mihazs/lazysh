@@ -81,11 +81,11 @@ Executed, with the evidence each check produces:
 - **Android image fallback through the real system picker.**
   `NativeWorkspaceTest.qrImageFallbackChoosesAFileThroughTheRealSystemPicker`
   taps the enabled `Choose PNG or JPEG QR image` input with a real finger tap,
-  selects the owned `theme-qr.png` in DocumentsUI by its visible name and requires
+  selects the owned `theme-qr.png` by name in DocumentsUI or as the newest Photo Picker tile, then requires
   the natively decoded `QR fixture` preview with preferences unchanged and no
   Apply. Executed on Waydroid (Android 13, AOSP DocumentsUI), two runs, method
-  executed and not skipped. The hosted API 36 run (`native-android-runtime`) is
-  not recorded yet, so that image is unverified; see
+  executed and not skipped. The hosted API 36 case passed in `main` run 46296066887
+  (artifact 15325434899). The overall runtime job failed separately. See
   [Android testing](android-testing.md#real-system-file-picker-for-the-qr-image-fallback-1752).
 - **Browser lifecycle.** `apps/client/e2e/theme-qr.spec.ts` covers scan, mandatory
   Apply, cancel, deadline and track cleanup with synthetic media and mocked native
