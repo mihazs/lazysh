@@ -94,8 +94,15 @@ hook() {
 shown() { [[ -z $report ]] || printf '\r\n> %s\r\n' "${1//$'\n'/$'\r\n'}"; }
 draw() { printf '\033[2J\033[H> \r\n\r\n  ⏸ %s · ? for shortcuts' "${modes[$mode]}"; }
 # The mode line is also where Claude Code shows `esc to interrupt` while a turn runs, which is what a multiplexer that reads the
-# screen (Herdr) takes for a working agent. Rewritten in place, so nothing else on the screen moves.
-hint() { printf '\x1b7\033[3;1H\033[2K  ⏸ %s · %s\x1b8' "${modes[$mode]}" "$1"; }
+# screen (Herdr) takes for a working agent.
+hint() {
+  if [[ -n $report ]]; then
+    # The prompt may occupy the old status row after tmux resizes a short pane.
+    printf '\r\n  ⏸ %s · %s\r\n' "${modes[$mode]}" "$1"
+  else
+    printf '\x1b7\033[3;1H\033[2K  ⏸ %s · %s\x1b8' "${modes[$mode]}" "$1";
+  fi
+}
 
 if [[ $report == opencode ]]; then
   mkdir -p "${transcript%/*}"
