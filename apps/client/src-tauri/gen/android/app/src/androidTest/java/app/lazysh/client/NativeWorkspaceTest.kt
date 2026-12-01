@@ -3691,10 +3691,10 @@ class NativeWorkspaceTest {
         val composer = "$view textarea[aria-label='Draft for this terminal']"
         val send = "$view button[aria-label='Send to the agent']"
         pasteOwnedText(scenario, composer, sent, label)
-        closeSoftKeyboard()
-        // The keyboard can keep the pasted last word as an open composition, which the composer answers with Send off until it ends
-        // (observed on Waydroid: compositionstart and compositionupdate, never compositionend). Leaving the field ends it.
-        evaluate(scenario, "(()=>{document.activeElement?.blur();return true;})()")
+        check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+            androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        } != null) { "Activity did not respond to the composer keyboard hide request" }
         assertEquals("Native paste must preserve the exact prompt", "true", evaluate(scenario, "document.querySelector(${JSONObject.quote(composer)})?.value===${JSONObject.quote(sent)}"))
         awaitDocument(scenario, "the Agent view composer is bound to the pane", "Boolean(document.querySelector(${JSONObject.quote(send)}) && !document.querySelector(${JSONObject.quote(send)}).disabled)",
             observe = { remaining -> evaluate(scenario, """(()=>{const row=document.querySelector(${JSONObject.quote("$view .agent-composer")});
