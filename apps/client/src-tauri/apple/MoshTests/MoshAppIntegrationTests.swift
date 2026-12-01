@@ -148,6 +148,20 @@ final class MoshAppIntegrationTests: XCTestCase {
         editor.dispatchEvent(new KeyboardEvent('keydown', enter));
         editor.dispatchEvent(new KeyboardEvent('keyup', enter));
       };
+      const handbackState = () => {
+        const tools = document.querySelector('[role=dialog]:has(.workspace-tools-content)');
+        const engine = tools?.querySelector('.terminal-engine-line')?.textContent ?? '';
+        const error = document.querySelector('.global-error[role=alert]');
+        return {
+          toolsOpen: !!tools && !!visible(tools),
+          engine: engine.includes('xterm.js') ? 'xterm' : engine.includes('Native') ? 'native' : 'unavailable',
+          nativeSurface: !!surface(),
+          xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
+          globalError: !!error && !!visible(error),
+          screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),
+        };
+      };
+      let handbackBefore;
       let stage = 'open add-host form';
       try {
         localStorage.setItem(engineKey, 'native');
@@ -181,6 +195,7 @@ final class MoshAppIntegrationTests: XCTestCase {
         const page = control.closest('.workspace-tools-page');
         const tab = [...tools.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-controls') === page.id);
         if (tab?.getAttribute('aria-selected') === 'false') tab.click();
+        handbackBefore = handbackState();
         await click(action, tools);
         stage = 'show xterm.js after switching';
         await waitFor('native surface removed', () => !surface());
@@ -208,7 +223,8 @@ final class MoshAppIntegrationTests: XCTestCase {
         const type = error instanceof TypeError ? 'TypeError' : error instanceof Error ? 'Error' : typeof error;
         const condition = error instanceof Error && error.message.startsWith('Timed out waiting for ')
           ? error.message.split(host).join('[fixture host]') : type;
-        return {passed: false, stage, condition};
+        const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState()}) : '';
+        return {passed: false, stage, condition: detail ? condition + '; handback ' + detail : condition};
       } finally {
         restore(engineKey, previousEngine);
         restore(topBarKey, previousTopBar);
