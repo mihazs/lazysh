@@ -118,7 +118,11 @@ def answer(message):
             tag = params["context"].encode()
             # A sharp capture (JPEG quality above 0.8) is a different picture of the same page.
             sharp = b"sharp" if params.get("format", {}).get("quality", 0) > 0.8 else b""
-            return ok({"data": base64.b64encode(JPEG + tag + sharp + (b"" if same else bytes([captures % 256]))).decode()})
+            if mode == "reordered-sharp":
+                change = b"new" if captures > 9 and not sharp else b""
+            else:
+                change = b"" if same else bytes([captures % 256])
+            return ok({"data": base64.b64encode(JPEG + tag + sharp + change).decode()})
         if method == "input.performActions":
             if mode == "input-error":
                 return error("invalid argument", "bad sequence")
@@ -152,6 +156,7 @@ def send(conn, opcode, payload):
 
 
 def serve(conn, port):
+    held = None
     try:
         raw = b""
         while b"\r\n\r\n" not in raw:
@@ -188,7 +193,17 @@ def serve(conn, port):
                 with lock:
                     commands.write(payload.decode() + "\n")
                     commands.flush()
-                reply = answer(json.loads(payload))
+                message = json.loads(payload)
+                reply = answer(message)
+                if mode == "reordered-sharp" and message["method"] == "browsingContext.captureScreenshot":
+                    if message["params"]["format"]["quality"] > 0.8 and held is None:
+                        held = reply
+                        continue
+                    if held is not None:
+                        send(conn, 1, json.dumps(reply).encode())
+                        send(conn, 1, json.dumps(held).encode())
+                        held = None
+                        continue
                 if reply is not None:
                     send(conn, 1, json.dumps(reply).encode())
     except (EOFError, OSError):

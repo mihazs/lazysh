@@ -427,9 +427,8 @@ fn sized(context: &str, viewport: Viewport) -> Value {
 }
 
 enum Pending {
-    /// A screenshot of this context: dropped when another one is shown by the time it arrives. `true` for the
-    /// sharp still of a page that stopped changing.
-    Capture(String, bool),
+    /// A sharp still carries the sequence of the page it sharpens.
+    Capture(String, Option<u32>),
     /// The tree, as of this change count of the tab list; an older answer is ignored.
     Tree(u32),
     /// The title of this context.
@@ -576,7 +575,7 @@ impl<'l, 'a> Stream<'l, 'a> {
                             "quality": f64::from(quality) / 100.0,
                         },
                     }),
-                    Pending::Capture(context, sharp),
+                    Pending::Capture(context, sharp.then_some(self.sequence)),
                 )?;
                 self.sharp |= sharp;
             }
@@ -853,8 +852,11 @@ impl<'l, 'a> Stream<'l, 'a> {
         self.errors = 0;
         let result = &message["result"];
         match kind {
-            Pending::Capture(context, sharp) if context == self.launched.context => {
-                self.frame(result["data"].as_str().unwrap_or_default(), sharp);
+            Pending::Capture(context, sharp)
+                if context == self.launched.context
+                    && sharp.is_none_or(|sequence| sequence == self.sequence) =>
+            {
+                self.frame(result["data"].as_str().unwrap_or_default(), sharp.is_some());
             }
             Pending::Tree(epoch) if epoch == self.epoch => return self.refresh(result),
             Pending::Title(id) if result["result"]["type"] == "string" => {

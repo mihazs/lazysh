@@ -434,6 +434,21 @@ fn a_page_that_stops_changing_gets_one_sharp_still_and_a_moving_one_none() {
     relay.stop();
 }
 
+#[test]
+fn a_delayed_sharp_frame_does_not_replace_a_newer_page() {
+    let fixture = fixture();
+    let mut relay = serve(&fixture, "reordered-sharp", "160.0");
+    let (first, _) = relay.next_frame();
+    let (_, changed) = relay.next_frame();
+    assert!(changed.ends_with(b"new"));
+    relay.send(json!({"type": "ack", "sequence": first, "decodeMs": 3}));
+    assert!(
+        relay.quiet(Duration::from_millis(200)),
+        "stale sharp frame replaced the changed page"
+    );
+    relay.stop();
+}
+
 /// Whatever ends the session, the relay ends the BiDi session first: a session that is left open blocks every
 /// later client until Firefox exits.
 #[test]
