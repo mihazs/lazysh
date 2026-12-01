@@ -2420,6 +2420,7 @@ export const english = {
   jumpUnavailable: "Jump To unavailable:",
   jumpHint: "Jumping changes this client's session, the destination session's current window and, for a pane row, that window's active pane.",
   jumpHintZellij: "Jumping changes the current tab of this Zellij session.",
+  jumpZellijNoClient: "Zellij reports no attached client. Reopen Jump To once your terminal is connected.",
   jumpZellijSharedSession: "Another client is attached to this Zellij session, so Zellij cannot tell which tab this terminal shows and a jump could move that client instead. Detach it to use Jump To.",
   pushTitle: "Remote push registration",
   pushProvider: "Push service",

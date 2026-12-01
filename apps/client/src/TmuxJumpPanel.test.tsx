@@ -231,14 +231,14 @@ it('jumps to a Zellij tab by its id and moves the current row without another re
   expect(close).toHaveBeenCalledOnce();
   expect(jumped).toHaveBeenCalledOnce();
 });
-it('shows the tabs but offers no jump and no current row while another client is attached to the Zellij session',async()=>{
+it.each([[0,/Zellij reports no attached client/],[2,/Another client is attached to this Zellij session/]] as const)('disables jumping and explains a Zellij client count of %s',async(clients,reason)=>{
   access(false);
-  vi.mocked(invoke).mockResolvedValue({...zellijTree,clients:2,tabs:zellijTree.tabs.map(tab=>({...tab,active:true}))});
+  vi.mocked(invoke).mockResolvedValue({...zellijTree,clients,tabs:zellijTree.tabs.map(tab=>({...tab,active:true}))});
   const {container}=render(<TmuxJumpPanel sessionId="display" zellij="work" onClose={vi.fn()}/>);
   const tab=await screen.findByRole('button',{name:'2: <b>logs</b>'}) as HTMLButtonElement;
   expect(tab.disabled).toBe(true);
   expect(container.querySelectorAll('[aria-current]')).toHaveLength(0);
-  expect(screen.getByText(/Another client is attached to this Zellij session/)).toBeTruthy();
+  expect(screen.getByText(reason)).toBeTruthy();
   fireEvent.click(tab);
   expect(invoke).toHaveBeenCalledOnce();
 });
