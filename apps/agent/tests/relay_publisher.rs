@@ -871,7 +871,7 @@ async fn owned_startup_unit_runs_the_pinned_sender_after_a_restart() {
     let systemctl = tools.join("systemctl");
     std::fs::write(
         &systemctl,
-        "#!/bin/sh\ncase \"$2\" in is-enabled) exit 1;; esac\n",
+        "#!/bin/sh\ncase \"$2\" in is-enabled) exit 1;; enable) exit \"${TEST_SYSTEMCTL_ENABLE_STATUS:-0}\";; esac\n",
     )
     .unwrap();
     std::fs::set_permissions(&systemctl, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -900,6 +900,14 @@ async fn owned_startup_unit_runs_the_pinned_sender_after_a_restart() {
             .status
             .success()
     );
+    let refused = manager(&enable)
+        .env("TEST_SYSTEMCTL_ENABLE_STATUS", "1")
+        .output()
+        .await
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(!unit.exists(), "failed initial install left a startup unit");
+
     let output = manager(&enable).output().await.unwrap();
     assert!(
         output.status.success(),
@@ -907,6 +915,26 @@ async fn owned_startup_unit_runs_the_pinned_sender_after_a_restart() {
         String::from_utf8_lossy(&output.stderr)
     );
     let text = std::fs::read_to_string(&unit).unwrap();
+    let previous = format!("{text}# prior managed content\n");
+    std::fs::write(&unit, &previous).unwrap();
+    let refused = manager(&enable)
+        .env("TEST_SYSTEMCTL_ENABLE_STATUS", "1")
+        .output()
+        .await
+        .unwrap();
+    assert!(!refused.status.success());
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), previous);
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(unit.with_extension("lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let busy = manager(&disable).output().await.unwrap();
+    assert!(!busy.status.success());
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("RelayStartupBusy"));
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), previous);
+    lock.unlock().unwrap();
     assert!(text.contains("WantedBy=default.target"));
     match Command::new("systemd-analyze")
         .arg("verify")
