@@ -148,17 +148,21 @@ final class MoshAppIntegrationTests: XCTestCase {
         editor.dispatchEvent(new KeyboardEvent('keydown', enter));
         editor.dispatchEvent(new KeyboardEvent('keyup', enter));
       };
-      let releaseReceipt = 'unobserved';
       const originalFetch = window.fetch;
-      const releaseUrl = ipc.convertFileSrc('terminal_core_release', 'ipc');
+      const receipts = {screenReaderReceipt: 'unobserved', releaseReceipt: 'unobserved'};
+      const observedCommands = new Map([
+        [ipc.convertFileSrc('screen_reader_active', 'ipc'), 'screenReaderReceipt'],
+        [ipc.convertFileSrc('terminal_core_release', 'ipc'), 'releaseReceipt'],
+      ]);
       const observeRelease = (resource, options) => {
         const pending = originalFetch.call(window, resource, options);
-        if (resource === releaseUrl) {
-          releaseReceipt = 'requested';
+        const key = observedCommands.get(resource);
+        if (key) {
+          receipts[key] = 'requested';
           // Keep the original promise and observe only the finite response class.
           pending.then(response => {
-            releaseReceipt = response.headers.get('Tauri-Response') === 'ok' ? 'ok' : 'refused';
-          }, () => { releaseReceipt = 'fetch-failed'; });
+            receipts[key] = response.headers.get('Tauri-Response') === 'ok' ? 'ok' : 'refused';
+          }, () => { receipts[key] = 'fetch-failed'; });
         }
         return pending;
       };
@@ -170,7 +174,7 @@ final class MoshAppIntegrationTests: XCTestCase {
           toolsOpen: !!tools && !!visible(tools),
           engine: engine.includes('xterm.js') ? 'xterm' : engine.includes('Native') ? 'native' : 'unavailable',
           nativeSurface: !!surface(),
-          releaseReceipt,
+          ...receipts,
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
           globalError: !!error && !!visible(error),
           screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),
