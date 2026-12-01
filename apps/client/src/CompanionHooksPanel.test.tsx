@@ -3,12 +3,12 @@ import {it,expect,vi,beforeEach,afterEach} from 'vitest';
 import {render,screen,fireEvent,act,cleanup} from '@testing-library/react';
 import {applyAccessStatus} from './access';
 import {formatDateTime,t,uiI18n} from './i18n/core';
-const {hooks,discover}=vi.hoisted(()=>({hooks:vi.fn(),discover:vi.fn()}));
-vi.mock('./bridge',()=>({api:{companionHooks:hooks,companionHookDiscovery:discover}}));
+const {hooks,discover,discoverV6}=vi.hoisted(()=>({hooks:vi.fn(),discover:vi.fn(),discoverV6:vi.fn()}));
+vi.mock('./bridge',()=>({api:{companionHooks:hooks,companionHookDiscovery:(session:string,version:number)=>version===6?discoverV6(session,version):discover(session,version)}}));
 import CompanionHooksPanel,{parseHookStatus,parseHookDiscovery} from './CompanionHooksPanel';
 const inspected={schemaVersion:1,supported:true,state:null,installPlan:'a'.repeat(64),removePlan:'b'.repeat(64),reporting:'notChecked',trust:'notChecked'};
 let epoch=1000;
-beforeEach(async()=>{hooks.mockReset();discover.mockReset().mockResolvedValue({schemaVersion:5,supported:true,managedSetupSupported:true,agents:[],truncated:false});await uiI18n.changeLanguage('en');applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++epoch),nonce:'d'.repeat(64)});});
+beforeEach(async()=>{hooks.mockReset();discoverV6.mockReset().mockRejectedValue({kind:'remote_command_failed'});discover.mockReset().mockResolvedValue({schemaVersion:5,supported:true,managedSetupSupported:true,agents:[],truncated:false});await uiI18n.changeLanguage('en');applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++epoch),nonce:'d'.repeat(64)});});
 afterEach(cleanup);
 function selectProfile(agent='codex'){fireEvent.change(screen.getByLabelText('Hook provider'),{target:{value:agent}});fireEvent.change(screen.getByLabelText('Host profile directory'),{target:{value:'/owned/profile'}});}
 it('refuses unsafe plans and treats conflicts and unsupported filesystems as non-writable',()=>{
@@ -186,6 +186,7 @@ it('retires inspected plans when another detected profile is explicitly selected
 it('late discovery never overwrites an explicitly entered target or inspects it',async()=>{
   let finish!:(value:unknown)=>void;discover.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
   const view=render(<CompanionHooksPanel sessionId="manual-during-discovery" visible/>);openDiscovery(view.container);
+  await act(async()=>{});
   fireEvent.change(screen.getByLabelText('Hook provider'),{target:{value:'gemini'}});fireEvent.change(screen.getByLabelText('Host profile directory'),{target:{value:'/owned/manual'}});
   await act(async()=>finish(detectedV5));
   expect(screen.getByLabelText('Hook provider')).toHaveProperty('value','gemini');expect(screen.getByLabelText('Host profile directory')).toHaveProperty('value','/owned/manual');expect(hooks).not.toHaveBeenCalled();
@@ -284,7 +285,7 @@ it('admits Amp from explicit v3 while preserving v1 and v2 mappings',()=>{
   }
   expect(parseHookDiscovery({...detectedV3,agents:[{...amp,setup:'managed'}]},3).agents[0].setup).toBe('managed');
   expect(()=>parseHookDiscovery({...detectedV3,agents:[amp]},3)).toThrow();
-  expect(()=>parseHookDiscovery({...detected,schemaVersion:6},6 as never)).toThrow();
+  expect(()=>parseHookDiscovery({...detected,schemaVersion:7},7 as never)).toThrow();
 });
 it('falls back through each older schema on native remote-command rejection to v2 without enabling Amp or Kimi Code',async()=>{
   discover.mockRejectedValueOnce(unsupportedCompanion).mockRejectedValueOnce(unsupportedCompanion).mockRejectedValueOnce(unsupportedCompanion).mockResolvedValue(detectedV2);
@@ -489,4 +490,18 @@ it.each([['pt-BR','Inicie uma nova sessão do Grok Build'],['es','Inicia una nue
   fireEvent.click(screen.getByRole('button',{name:t('hooksInspect')}));
   expect(await screen.findByText(new RegExp(`^${start}`))).toBeTruthy();
   expect(screen.getByText(/allow_managed_hooks_only/)).toBeTruthy();
+});
+
+it('discovers Antigravity on v6 and uses its inspected profile for installation',async()=>{
+  const row={agent:'antigravity',setup:'managed',executable:{path:'/owned/bin/agy',source:'path'},profiles:[{path:'/owned/.gemini/config',source:'HOME',state:'directory'}]};
+  expect(()=>parseHookDiscovery({...detectedV5,agents:[row]},5)).toThrow();
+  discoverV6.mockResolvedValue({...detected,schemaVersion:6,agents:[row]});
+  hooks.mockResolvedValueOnce(inspected).mockResolvedValueOnce({schemaVersion:1,outcome:{status:'configured'},reporting:'notChecked',trust:'notChecked'}).mockResolvedValueOnce({...inspected,state:'configured'});
+  const view=render(<CompanionHooksPanel sessionId="owned-antigravity" visible/>);openDiscovery(view.container);
+  fireEvent.click(await screen.findByRole('button',{name:/Antigravity.*HOME/}));
+  expect(screen.getByLabelText('Hook provider')).toHaveProperty('value','antigravity');
+  fireEvent.click(screen.getByRole('button',{name:'Inspect setup'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Install or update hooks'}));
+  await screen.findByText('Hooks configured. Live reporting has not been verified.');
+  expect(hooks.mock.calls[1]).toEqual(['owned-antigravity',{agent:'antigravity',action:'install',profileRoot:'/owned/.gemini/config',expectedPlan:inspected.installPlan}]);
 });

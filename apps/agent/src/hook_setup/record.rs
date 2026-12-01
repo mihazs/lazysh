@@ -19,6 +19,7 @@ pub(super) enum Agent {
     #[serde(rename = "kimi-code")]
     KimiCode,
     Grok,
+    Antigravity,
 }
 impl Agent {
     pub(super) fn is_whole_file(self) -> bool {
@@ -34,7 +35,7 @@ impl Agent {
     pub(super) fn provider_name(self) -> &'static str {
         match self {
             Self::Claude | Self::Gemini => "settings.json",
-            Self::Codex | Self::Droid | Self::Cursor => "hooks.json",
+            Self::Codex | Self::Droid | Self::Cursor | Self::Antigravity => "hooks.json",
             Self::Opencode | Self::Cline | Self::Amp => "lazysh.js",
             Self::Copilot | Self::Grok => "lazysh.json",
             Self::KimiCode => "config.toml",
@@ -53,6 +54,7 @@ impl Agent {
             Self::Amp => "amp",
             Self::KimiCode => "kimi-code",
             Self::Grok => "grok",
+            Self::Antigravity => "antigravity",
         }
     }
 }
@@ -175,6 +177,7 @@ impl Record {
                 | Agent::Gemini
                 | Agent::Cursor
                 | Agent::KimiCode
+                | Agent::Antigravity
                     if owned.plugin_sha256.is_none()
                         && !owned.entries.is_empty()
                         && owned.entries.len() <= 16 =>

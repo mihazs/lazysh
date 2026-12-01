@@ -431,7 +431,8 @@ impl Inspection {
     pub(super) fn legacy_duplicates(&self) -> Vec<(String, String)> {
         let (Some(contents), false) = (
             &self.provider.contents,
-            self.target.agent.is_whole_file() || self.target.agent == Agent::KimiCode,
+            self.target.agent.is_whole_file()
+                || matches!(self.target.agent, Agent::KimiCode | Agent::Antigravity),
         ) else {
             return Vec::new();
         };

@@ -3,6 +3,26 @@ use std::path::Path;
 
 // Persisted v1 records must survive later additions to the public config printers.
 pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry, &'static str> {
+    if agent == Agent::Antigravity {
+        if event != "lazysh" {
+            return Err("HooksInvalidTemplate");
+        }
+        let executable = binary.to_str().ok_or("HooksInvalidBinary")?;
+        let executable = format!("'{}'", executable.replace('\'', "'\\''"));
+        let command = format!(
+            "{executable} ingest --agent antigravity >/dev/null 2>&1 || :; printf '{{}}\\n'"
+        );
+        let stop = format!("{executable} ingest --agent antigravity >/dev/null 2>&1 || :; printf '{{\"decision\":\"\"}}\\n'");
+        let group = serde_json::json!({
+            "PreInvocation":[{"type":"command","command":command,"timeout":5}],
+            "PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":command,"timeout":5}]}],
+            "Stop":[{"type":"command","command":stop,"timeout":5}]
+        });
+        return Ok(Entry {
+            event: event.into(),
+            group,
+        });
+    }
     let common = matches!(
         event,
         "UserPromptSubmit"
@@ -13,6 +33,7 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
             | "SessionEnd"
     );
     let (valid, timeout) = match agent {
+        Agent::Antigravity => unreachable!(),
         Agent::Claude => (
             common || matches!(event, "PostToolUseFailure" | "Notification"),
             5,
@@ -80,7 +101,11 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
 }
 
 pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'static str> {
+    if agent == Agent::Antigravity {
+        return Ok(vec![v1_entry(agent, binary, "lazysh")?]);
+    }
     let config = match agent {
+        Agent::Antigravity => unreachable!(),
         Agent::Claude => crate::claude_config(),
         Agent::Codex => crate::hooks::codex_config(),
         Agent::Droid => crate::hooks::droid_config(),
@@ -238,6 +263,9 @@ pub(super) fn configuration(
     previous: &[Entry],
     next: &[Entry],
 ) -> Result<String, super::json::Fault> {
+    if agent == Agent::Antigravity {
+        return super::json::rewrite_named(input, previous, next);
+    }
     if agent == Agent::KimiCode {
         return super::kimi_toml::rewrite(input, previous, next);
     }

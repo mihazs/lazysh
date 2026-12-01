@@ -39,6 +39,7 @@ pub enum AgentProfile {
     #[serde(rename = "kimi-code")]
     KimiCode,
     Grok,
+    Antigravity,
 }
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 impl AgentProfile {
@@ -55,6 +56,7 @@ impl AgentProfile {
             Self::Copilot => "GitHub Copilot CLI",
             Self::Amp => "Amp",
             Self::Grok => "Grok Build",
+            Self::Antigravity => "Antigravity",
             Self::KimiCode => crate::kimi_code::AGENT,
         }
     }
@@ -71,6 +73,7 @@ impl AgentProfile {
             Self::Amp => record::Agent::Amp,
             Self::KimiCode => record::Agent::KimiCode,
             Self::Grok => record::Agent::Grok,
+            Self::Antigravity => record::Agent::Antigravity,
         }
     }
 }
@@ -87,7 +90,7 @@ pub enum Command {
     /// Discover known installed executables and profile directories without reading configuration.
     Discover {
         /// Explicitly opt into newer managed-provider metadata; default v1 stays compatible.
-        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=5))]
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=6))]
         schema_version: u8,
     },
     /// Preview a hook asset without accessing a provider profile; output labels its dialect and binding.
@@ -170,7 +173,9 @@ fn preview(agent: AgentProfile) -> Result<Value> {
         )
     } else {
         let entries = render::entries(agent, &source).map_err(Error::Installation)?;
-        let asset = if matches!(
+        let asset = if agent == record::Agent::Antigravity {
+            serde_json::json!({"lazysh":entries[0].group})
+        } else if matches!(
             agent,
             record::Agent::Gemini | record::Agent::Cursor | record::Agent::Droid
         ) {
@@ -203,6 +208,7 @@ fn unbound_preview(agent: AgentProfile) -> Value {
         AgentProfile::Cursor => (crate::hooks::cursor_config(), "posix-shell"),
         AgentProfile::Copilot => (crate::hooks::copilot_config(), "shell-free-exec"),
         AgentProfile::Grok => (crate::reported_history::grok_config(), "posix-shell"),
+        AgentProfile::Antigravity => (crate::hooks::antigravity_config(), "posix-shell"),
         AgentProfile::Cline => (
             crate::hooks::cline_plugin()["content"].clone(),
             "cline-javascript",
