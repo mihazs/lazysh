@@ -5712,7 +5712,9 @@ class NativeWorkspaceTest {
             val row = "$panel $rowSelector"
             // Espresso's webScrollIntoView only brings the row inside the window, which leaves the last row under the floating
             // bottom navigation (hit-test: its SVG icon); centring it scrolls into the list's reserved bottom padding instead.
-            evaluate(scenario, "document.querySelector(${JSONObject.quote(row)}).scrollIntoView({block:'center'})")
+            val beforeCenter = JSONObject(evaluate(scenario, """(()=>{const row=document.querySelector(${JSONObject.quote(row)}),scroll=row.closest('.workspace-navigation-scroll');
+              const before={top:Math.round(scroll?.scrollTop??0),height:scroll?.clientHeight,content:scroll?.scrollHeight};
+              row.scrollIntoView({block:'center'});return JSON.stringify(before);})()"""))
             awaitDocument(scenario, "touchable reported activity row", workspaceElementVisible(row, true), observe = touchObservation(scenario, row))
             val center = JSONArray(evaluate(scenario, "(()=>{const r=document.querySelector(${JSONObject.quote(row)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,innerWidth];})()"))
             // A tap that focuses the row without opening the detail (#3078) must say where the event path stopped: the recorder keeps
@@ -5724,7 +5726,9 @@ class NativeWorkspaceTest {
               const note=text=>{if(log.length<80)log.push(Math.round(performance.now()-t0)+' '+text);};
               const types=['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','mousedown','mouseup','click','focusin','focusout','lazysh-workspace-back','resize','visibilitychange'];
               const record=event=>{const row=panel?.querySelector(${JSONObject.quote(rowSelector)}),rect=row?.getBoundingClientRect();
-                note(event.type+(event.pointerType?'/'+event.pointerType:'')+' '+name(event.target)+' active='+name(document.activeElement)+(event.defaultPrevented?' prevented':'')+(event.type==='click'?' count='+event.detail:'')+' rowTop='+Math.round(rect?.top??-1)+' scroll='+Array.from((function*(x){for(;x;x=x.parentElement)yield x;})(row)).filter(x=>x.scrollTop).map(x=>name(x)+':'+Math.round(x.scrollTop)).join(','));};
+                const scroll=row?.closest('.workspace-navigation-scroll'),visual=window.visualViewport;
+                const geometry=[scroll?.clientHeight,scroll?.scrollHeight,innerHeight,visual?.height,visual?.offsetTop].map(x=>Math.round(x??-1)).join('/');
+                note(event.type+(event.pointerType?'/'+event.pointerType:'')+' '+name(event.target)+' active='+name(document.activeElement)+(event.defaultPrevented?' prevented':'')+(event.type==='click'?' count='+event.detail:'')+' rowTop='+Math.round(rect?.top??-1)+' scroll='+Array.from((function*(x){for(;x;x=x.parentElement)yield x;})(row)).filter(x=>x.scrollTop).map(x=>name(x)+':'+Math.round(x.scrollTop)).join(',')+' geometry='+geometry);};
               types.forEach(type=>window.addEventListener(type,record,true));
               const observer=new MutationObserver(records=>records.forEach(change=>{
                 if(change.type==='attributes')note('detail attribute='+change.target.getAttribute('data-activity-detail'));
@@ -5733,7 +5737,7 @@ class NativeWorkspaceTest {
               if(panel)observer.observe(panel,{attributes:true,attributeFilter:['data-activity-detail'],childList:true,subtree:true});
               window.__lazyshReportedTapTrace={log,stop(){types.forEach(type=>window.removeEventListener(type,record,true));observer.disconnect();delete window.__lazyshReportedTapTrace;}};return true;})()""")
             val observeTap = { remaining: Long -> evaluate(scenario, """(()=>{const s=$snapshot,visual=window.visualViewport,point=document.elementFromPoint(${center.getDouble(0)},${center.getDouble(1)});
-              return JSON.stringify({events:$trace?.log??'recorder gone',tap:[${center.getDouble(0)},${center.getDouble(1)}],
+              return JSON.stringify({beforeCenter:$beforeCenter,events:$trace?.log??'recorder gone',tap:[${center.getDouble(0)},${center.getDouble(1)}],
                 hit:point&&(point.tagName+'.'+point.className+'['+(point.getAttribute('aria-label')||'')+']'),active:document.activeElement?.tagName+'.'+document.activeElement?.className,
                 viewport:[innerWidth,innerHeight,visual?.height,visual?.offsetTop,visual?.scale,scrollY],state:s});})()""", remaining) }
             try {
