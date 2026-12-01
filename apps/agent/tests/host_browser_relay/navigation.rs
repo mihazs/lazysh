@@ -360,11 +360,11 @@ fn a_page_that_opens_another_shows_it_and_switching_opening_and_closing_tabs_fol
         named(&calls),
         [
             "Page.navigate@S1",
+            "Target.activateTarget",
             "Target.attachToTarget",
             "Page.enable@S2",
             "Page.setInterceptFileChooserDialog@S2",
             "Emulation.setDeviceMetricsOverride@S2",
-            "Target.activateTarget",
             "Page.stopScreencast@S1",
             "Target.detachFromTarget",
             "Page.startScreencast@S2",
@@ -391,11 +391,11 @@ fn a_page_that_opens_another_shows_it_and_switching_opening_and_closing_tabs_fol
     assert_eq!(
         named(&calls),
         [
+            "Target.activateTarget",
             "Target.attachToTarget",
             "Page.enable@S3",
             "Page.setInterceptFileChooserDialog@S3",
             "Emulation.setDeviceMetricsOverride@S3",
-            "Target.activateTarget",
             "Page.stopScreencast@S2",
             "Target.detachFromTarget",
             "Page.startScreencast@S3",
@@ -463,9 +463,12 @@ fn a_page_listed_that_is_gone_by_the_time_it_is_shown_is_dropped_and_the_session
     let before = fixture.made().len();
     client.send(json!({"type": "activateTab", "id": "T9"}));
     client.until("the ghost is dropped", |known| known.ids() == ["T1"]);
-    // The page that was shown was not left for a page that could not be attached.
-    let calls = fixture.made_after(before, 1);
-    assert_eq!(named(&calls), ["Target.attachToTarget"]);
+    // Keep the current session if the newly activated page is gone before attachment.
+    let calls = fixture.made_after(before, 2);
+    assert_eq!(
+        named(&calls),
+        ["Target.activateTarget", "Target.attachToTarget"]
+    );
     assert_eq!(client.known.tabs["activeId"], "T1");
     assert!(client.known.closed.is_none());
     // The poll still lists it, and it stays gone.
