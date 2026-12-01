@@ -85,5 +85,10 @@ export const reprobeBackend = async (id: TerminalBackendId, screenReader: boolea
 
 /** The terminal of one new session, from the backend selection rules. */
 export async function createTerminalAdapter(options: SelectOptions = {}, backends = registry) {
-  return backends.create({override: developerBackendOverride(), ...options, requires: [...(options.requires ?? []), ...await readerRequirements(getPreferences().screenReader)]});
+  const selection = {override: developerBackendOverride(), ...options};
+  // xterm is accessible even when the platform accessibility query is unavailable.
+  const reader = (selection.override ?? selection.preference) === 'xterm'
+    ? screenReaderRequirements(true)
+    : await readerRequirements(getPreferences().screenReader);
+  return backends.create({...selection, requires: [...(options.requires ?? []), ...reader]});
 }
