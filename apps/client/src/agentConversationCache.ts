@@ -10,8 +10,8 @@ export const CACHED_MESSAGES = 100;
 const entries = new Map<string, CachedConversation<never, never, never, never, never>>();
 subscribeAccess(() => {if (accessSnapshot().status?.locked) entries.clear();});
 
-export const conversationKey = (sessionId: string, source: {agent: string; path: string; herdr?: {herdrSession: string}}) =>
-  JSON.stringify([sessionId, source.agent, source.path, source.herdr?.herdrSession ?? null]);
+export const conversationKey = (sessionId: string, source: {agent: string; path: string; reference?: true; transcriptSessionId?: string; herdr?: {herdrSession: string; paneId: string; terminalId: string}}, inlineImages: boolean) =>
+  JSON.stringify([sessionId, source.agent, source.path, source.transcriptSessionId ?? null, source.reference ?? false, source.herdr ? [source.herdr.herdrSession, source.herdr.paneId, source.herdr.terminalId] : null, inlineImages]);
 
 export function cachedConversation<M, A, Q, W, S>(key: string): CachedConversation<M, A, Q, W, S> | undefined {
   const found = entries.get(key);
