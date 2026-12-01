@@ -1,13 +1,14 @@
 import {expect,test} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import type {request} from 'node:https';
-import {json} from '../apps/client/published-native-e2e/release';
+import {bytes,json} from '../apps/client/published-native-e2e/release';
 
 type Reply={status:number;headers?:Record<string,string>;body?:string;error?:Error};
 // A controlled transport: the reader's own logic runs against a scripted reply, never the network.
-const transport=(reply:Reply|Error):typeof request=>((_url:unknown,_options:unknown,answer:(response:EventEmitter&{statusCode:number;headers:Record<string,string>;destroy():void})=>void)=>{
+const transport=(...replies:(Reply|Error)[]):typeof request=>((_url:unknown,_options:unknown,answer:(response:EventEmitter&{statusCode:number;headers:Record<string,string>;destroy():void})=>void)=>{
   const req=Object.assign(new EventEmitter(),{end(){
     queueMicrotask(()=>{
+      const reply=replies.shift()!;
       if(reply instanceof Error){req.emit('error',reply);return;}
       const response=Object.assign(new EventEmitter(),{statusCode:reply.status,headers:reply.headers??{},destroy(){}});
       answer(response);
@@ -27,8 +28,8 @@ test('a valid public metadata response is parsed',async()=>{
 test.each([
   ['a request error names its system code only',code,'network error ENOTFOUND'],
   ['a timeout is its own category',Object.assign(new Error('x'),{name:'TimeoutError'}),'timeout'],
-  ['a rate limit names its status',{status:403,body:'{"message":"rate limit secret"}'},'HTTP status 403'],
-  ['a server error names its status',{status:503},'HTTP status 503'],
+  ['a rate limit names its status',{status:403,body:'{"message":"rate limit secret"}'},'HTTP status 403 (GitHub API)'],
+  ['a server error names its status',{status:503},'HTTP status 503 (GitHub API)'],
   ['an oversize body is reported as such',{status:200,body:'x'.repeat(262_145)},'response too large'],
   ['a compressed body is reported as such',{status:200,headers:{'content-encoding':'gzip'}},'unsupported content encoding'],
 ] as const)('%s and leaks no response detail',async(_name,reply,category)=>{
@@ -38,4 +39,12 @@ test.each([
 
 test('a non-JSON body is reported as a decode failure without its content',async()=>{
   expect(await failure({status:200,body:'<html>secret</html>'})).toBe('Direct public GitHub metadata is invalid: response is not JSON');
+});
+
+test('a redirected HTTP failure identifies the asset hop without exposing the signed URL',async()=>{
+  const response=bytes(new URL('https://api.github.com/repos/mihazs/lazysh/releases/assets/1'),32,true,0,transport(
+    {status:302,headers:{location:'https://release-assets.githubusercontent.com/file?token=private'}},
+    {status:618,body:'private asset response'},
+  ));
+  await expect(response).rejects.toThrow(/^Direct public GitHub evidence request failed: HTTP status 618 \(release asset\)$/);
 });

@@ -37,7 +37,12 @@ export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send
         try{resolve(new URL(response.headers.location,url));}catch{fail('invalid redirect');}
         return;
       }
-      if(status!==200){response.destroy();fail(`HTTP status ${status}`);return;}
+      if(status!==200){
+        response.destroy();
+        const stage=url.hostname==='api.github.com'?'GitHub API':'release asset';
+        fail(`HTTP status ${status} (${stage})`);
+        return;
+      }
       if(response.headers['content-encoding'] && response.headers['content-encoding']!=='identity'){response.destroy();fail('unsupported content encoding');return;}
       const chunks:Buffer[]=[];let length=0;
       response.on('data',(chunk:Buffer)=>{length+=chunk.length;if(length>maximum){response.destroy();fail('response too large');}else chunks.push(chunk);});
