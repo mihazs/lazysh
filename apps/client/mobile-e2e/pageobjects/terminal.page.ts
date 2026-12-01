@@ -33,11 +33,32 @@ class TerminalPage extends Page {
     await browser.waitUntil(async () => pattern.test(await this.text(hostName)), {timeoutMsg: `The terminal never showed ${pattern}`});
   }
 
+  private async waitForInputFocus() {
+    let observation: {screenMounted: boolean; editorMounted: boolean; editorFocused: boolean; documentFocused: boolean} | undefined;
+    try {
+      await browser.waitUntil(async () => {
+        observation = await browser.execute(() => {
+          const editor = '[aria-label="Terminal input"]';
+          return {
+            screenMounted: !!document.querySelector('.terminal-canvas .xterm-screen'),
+            editorMounted: !!document.querySelector(editor),
+            editorFocused: document.activeElement?.matches(editor) ?? false,
+            documentFocused: document.hasFocus(),
+          };
+        });
+        return observation.editorFocused;
+      }, {timeoutMsg: 'The terminal input never got focus'});
+    } catch (error) {
+      if (!observation) throw error;
+      throw new Error(`The terminal input never got focus (${JSON.stringify(observation)})`, {cause: error});
+    }
+  }
+
   /** Types a command through the page's own key events (setup, not the input path under test) and presses Enter. */
   async run(command: string) {
     await this.in(async () => {
       // Keys sent before the terminal's input has focus are lost, and the start of the command goes with them.
-      await browser.waitUntil(() => browser.execute(() => document.activeElement?.getAttribute('aria-label') === 'Terminal input'), {timeoutMsg: 'The terminal input never got focus'});
+      await this.waitForInputFocus();
       await browser.keys([...command, 'Enter']);
     });
   }
@@ -76,7 +97,7 @@ class TerminalPage extends Page {
    */
   async watchPtySize() {
     await this.in(async () => {
-      await browser.waitUntil(() => browser.execute(() => document.activeElement?.getAttribute('aria-label') === 'Terminal input'), {timeoutMsg: 'The terminal input never got focus'});
+      await this.waitForInputFocus();
       await browser.keys([...'while :; do echo "PTY_$(stty size)"; sleep 0.3; done', 'Enter']);
     });
   }
