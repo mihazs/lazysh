@@ -16,8 +16,12 @@ export async function savePrefixAcrossKill(gui:NativeGui,kind:'tmux'|'herdr',ter
   if(await prefix.getValue()!=='Ctrl+b')throw new Error('The default prefix was not offered');
   await prefix.setValue('Ctrl+a');
   await (await panel.$('button=Save prefix key')).click();
-  // Kill only after WebKit has written the saved prefix; page memory alone would not survive.
-  await browser.waitUntil(()=>gui.profileContains('Ctrl+a'),{timeout:20_000,interval:250,timeoutMsg:'Saved prefix was not written to the owned profile'});
+  const savedInStorage=await browser.execute(key=>localStorage.getItem(key)==='Ctrl+a',`lazysh.multiplexer.prefix.${kind}`);
+  if(!savedInStorage)throw new Error('Save prefix key did not update the owned WebKit localStorage');
+
+  gui.stage=`owned ${kind} shortcuts wait for the WebKit profile write`;
+  // Reading localStorage can succeed before WebKit's asynchronous disk write.
+  await browser.waitUntil(()=>gui.profileContains('Ctrl+a'),{timeout:20_000,interval:250,timeoutMsg:'WebKit localStorage had the saved prefix, but its owned disk profile did not'});
 
   gui.stage=`owned application kill and relaunch with the saved ${kind} prefix`;
   await gui.killAndRelaunch();
