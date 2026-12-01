@@ -29,17 +29,29 @@ test('the status panel lists background work compactly and stays inside the view
 });
 
 test('the reported model shares the background-work row and explains read-only access',async({page,isMobile})=>{
-  if(isMobile)await page.setViewportSize({width:360,height:844});
   const model='reported-'+ 'x'.repeat(49);
   await openAgentWork(page,messages,{session:{model,effort:'high'}});
   const row=page.locator('.agent-status-bar');
   const chip=row.getByRole('button',{name:`Model ${model}, effort high. Model changes are unavailable in this view.`});
-  await expect(chip).toBeVisible();
-  await expect(row.getByRole('button',{name:'1 monitor'})).toBeVisible();
-  const [box,bar]=await Promise.all([chip.boundingBox(),row.boundingBox()]);
-  expect(box!.width).toBeGreaterThanOrEqual(44);
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-  expect(box!.width).toBeLessThanOrEqual(bar!.width*.45+1);
+  for(const width of isMobile?[360,390]:[1280]) {
+    const viewport=page.viewportSize()!;
+    await page.setViewportSize({...viewport,width});
+    const counters=['6 running','1 shell','1 monitor'].map(name=>row.getByRole('button',{name}));
+    const buttons=[chip,...counters];
+    for(const button of buttons)await expect(button).toBeVisible();
+    const boxes=await Promise.all(buttons.map(button=>button.boundingBox()));
+    const bar=await row.boundingBox();
+    expect(boxes[0]!.width).toBeLessThanOrEqual(bar!.width*.45+1);
+    for(const [index,first] of boxes.entries()) {
+      expect(first!.width).toBeGreaterThanOrEqual(44);
+      expect(first!.height).toBeGreaterThanOrEqual(44);
+      for(const next of boxes.slice(index+1)) {
+        const overlap=first!.x<next!.x+next!.width && next!.x<first!.x+first!.width
+          && first!.y<next!.y+next!.height && next!.y<first!.y+first!.height;
+        expect(overlap).toBe(false);
+      }
+    }
+  }
   await chip.click();
   await expect(row.getByRole('status')).toHaveText('Model changes are unavailable in this view.');
 });
