@@ -132,9 +132,25 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   Kinds come from a per-agent tool-name table in the companion; unknown tools are
   `other` and still render name, input and result.
 - **Session state** beside the thread: `activity` (working, waiting, idle, stopped,
-  unknown, with its source), `model`, `mode` (permission or plan mode), `usage`
+  unknown, with its source), `model`, `effort` (reasoning level, when the agent
+  records it), `mode` (permission or plan mode), `usage`
   (tokens and context remaining when recorded), `subagents[]`, `lastPrompt`,
-  `queued[]` and `pending[]`.
+  `queued[]` and `pending[]`. `model` and `effort` are optional labels of at most 64
+  characters; an older client ignores a field it does not know.
+
+  Where the companion reads the current model and effort (observed on Claude Code
+  2.1.326; a value is absent when the agent records none, never taken from another
+  session):
+
+  | Agent | Model | Effort | Freshness |
+  | --- | --- | --- | --- |
+  | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing |
+  | Codex | `model` of the newest `turn_context` | `collaboration_mode.settings.reasoning_effort` of the same record | From the next `turn_context` (not observed stale yet) |
+  | Gemini CLI, OpenCode | newest message's model | not reported | Next message |
+  | Grok Build | not reported | not reported | n/a |
+
+  The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
+  records its id (`claude-opus-5-5`); the client shows either.
 - **Pending interaction** `{id, revision, kind: approval|question|menu, options[],
   source, answerPath}`. `answerPath` is the one way it can be answered (see below).
 
@@ -147,7 +163,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - The session header shows a two-segment **Terminal | Agent** switch. The terminal
   toolbar and gestures belong to the terminal view only.
 - The Agent view is full screen: a header strip (agent, model, mode, state dot and
-  word, elapsed time, **Terminal** shortcut), the timeline, a dock for the pending
+  word, elapsed time, and its buttons: New agent, Search, Options and **Terminal**, which touch each other
+  as one group of 44 px targets with 22 px icons), the timeline, a dock for the pending
   interaction, a pinned plan chip, and the composer.
 - A turn that ended is not a finished session. When the companion's report says the session still runs
   background work (`background` on its snapshot row: sub-agents, workflows, shell commands and monitors), the
