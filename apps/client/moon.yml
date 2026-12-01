@@ -120,7 +120,7 @@ tasks:
     options: *envLocal
   build-android-fdroid-emulator:
     type: build
-    command: tauri android build --target x86_64 --debug --apk --ci --features fdroid
+    command: sh ../../.github/scripts/retry-gradle-resolution.sh tauri android build --target x86_64 --debug --apk --ci --features fdroid
     env: *androidBuildEnv
     options: *envLocal
   test-android-push-artifact:

@@ -89,3 +89,16 @@ test('the release source build retries only the fdroid build on a dependency fai
     expect(result.calls.map(call => call.match(/fdroid (\w+)/)![1])).toEqual(['readmeta', 'lint', 'scanner', 'build', 'build']);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
+
+test('the F-Droid emulator APK task retries a Maven 429 with the same Tauri build arguments', async () => {
+  const moon = Bun.YAML.parse(await Bun.file(join(project, 'apps/client/moon.yml')).text()) as {
+    tasks: Record<string, { command: string }>;
+  };
+  const command = moon.tasks['build-android-fdroid-emulator'].command.split(' ')
+    .map(arg => arg.startsWith('../') ? join(project, 'apps/client', arg) : arg);
+  const failure = 'Could not GET kotlin-stdlib-jdk8-1.6.21.pom. Received status code 429 from server: Too Many Requests';
+  const result = await runFakeBuild([`1:${failure}`, '0:BUILD SUCCESSFUL'], 'tauri', () => command, { LAZYSH_RETRY_UNIT: '0' });
+  const args = 'android build --target x86_64 --debug --apk --ci --features fdroid';
+  expect(result).toMatchObject({ exit: 0, calls: [args, args] });
+  expect(result.stdout).toContain(failure);
+});
