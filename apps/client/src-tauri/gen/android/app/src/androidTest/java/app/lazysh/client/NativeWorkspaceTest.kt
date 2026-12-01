@@ -289,16 +289,17 @@ class NativeWorkspaceTest {
     }
 
     private fun evaluateIfPresent(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000): String? {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         val result = AtomicReference<String>()
         val completed = CountDownLatch(1)
-        var dispatched = false
-        scenario.onActivity { activity ->
-            dispatched = dispatchEvaluationIfPresent(activity.window.decorView, expression) { value ->
+        val dispatched = NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
+            dispatchEvaluationIfPresent(activity.window.decorView, expression) { value ->
                 result.set(value); completed.countDown()
             }
         }
-        if (!dispatched) return null
-        assertTrue("WebView evaluation timed out", completed.await(timeoutMillis, TimeUnit.MILLISECONDS))
+        if (dispatched != true) return null
+        assertTrue("WebView evaluation timed out", completed.await(
+            (deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS))
         return result.get()
     }
 

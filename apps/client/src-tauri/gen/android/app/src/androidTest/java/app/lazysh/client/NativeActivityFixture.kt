@@ -85,24 +85,28 @@ internal object NativeActivityFixture {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        fun sample(): Readiness {
-            lateinit var result: Readiness
-            scenario.onActivity { activity ->
-                result = Readiness(activity.lifecycle.currentState, power.isInteractive, keyguard.isKeyguardLocked,
-                    keyguard.isDeviceSecure, activity.hasWindowFocus(), activity.window.decorView.isAttachedToWindow, activity.isFinishing)
-            }
+        return onActivity(scenario, 1_000) { activity ->
+            Readiness(activity.lifecycle.currentState, power.isInteractive, keyguard.isKeyguardLocked,
+                keyguard.isDeviceSecure, activity.hasWindowFocus(), activity.window.decorView.isAttachedToWindow, activity.isFinishing)
+        } ?: Readiness(Lifecycle.State.INITIALIZED, power.isInteractive, keyguard.isKeyguardLocked,
+            keyguard.isDeviceSecure, windowFocused = false, attached = false, finishing = false)
+    }
+
+    /** Run a short sample against the scenario's own activity without off-main queue-idle synchronization. */
+    fun <T> onActivity(scenario: ActivityScenario<MainActivity>, timeoutMillis: Long, action: (MainActivity) -> T): T? {
+        fun sample(): T? {
+            var result: T? = null
+            scenario.onActivity { activity -> result = action(activity) }
             return result
         }
         if (Looper.myLooper() == Looper.getMainLooper()) return sample()
-        // ActivityScenario's off-main reads first wait for the entire WebView UI queue to become idle.
         val task = FutureTask(::sample)
         Handler(Looper.getMainLooper()).post(task)
         return try {
-            task.get(1, TimeUnit.SECONDS)
+            task.get(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
             task.cancel(false)
-            Readiness(Lifecycle.State.INITIALIZED, power.isInteractive, keyguard.isKeyguardLocked,
-                keyguard.isDeviceSecure, windowFocused = false, attached = false, finishing = false)
+            null
         }
     }
 
