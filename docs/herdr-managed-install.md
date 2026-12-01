@@ -88,9 +88,10 @@ binary keeps running after the file is removed (the host keeps the open file unt
 
 The v1.116.0 binary, attribution files and release receipt matched the published `SHA256SUMS`. The receipt matched the
 release tag, pinned Herdr source commit and source manifest. The downloaded executable passed eight tagged acceptance tests
-and a coexistence test beside a stock debug server in private namespaces.
+and a coexistence test beside the official stock Herdr v0.9.5 Linux x86-64 release binary. The servers shared a session
+name and the same private HOME and XDG roots while keeping distinct configuration and sockets.
 [Release verification and harness results](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7304505559)
-[Coexistence results](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7304558461)
+[Coexistence results](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7308453184)
 
 | App and host | Result |
 | --- | --- |
@@ -101,4 +102,4 @@ and a coexistence test beside a stock debug server in private namespaces.
 
 The managed application runs used local integration builds with the released Herdr executable. Backend selection and
 installer-path compatibility are tracked in [#3210](https://github.com/mihazs/lazysh/issues/3210). Real macOS and Windows
-hosts, physical Android devices and coexistence with a release-profile stock executable remain outside this evidence.
+hosts and physical Android devices remain outside this evidence.
