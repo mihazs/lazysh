@@ -156,7 +156,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   does not outrank it. A companion that sends no `background` changes nothing.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
-  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name. A workflow's header shows the time since that workflow's own start (not the
+  session's): it counts up while the run is running and stays at its end time once the run is done, failed or stopped.
 - Each turn is one block: the user prompt, then a folded activity row
   ("Ran 3 commands, edited 2 files, 1m 12s") that expands to tool cards, then the
   answer. A finished turn collapses to its answer. Long prompts collapse.
@@ -164,7 +165,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   diff; execute cards show command, exit code and output. An edit is read from the call's own input: the replaced
   and new text (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`), an `*** Begin Patch` patch, or a unified diff
   (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
-  created, edited, deleted or renamed label.
+  created, edited, deleted or renamed label. A file card whose path is absolute and not deleted has an
+  **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file (a
+  relative path is not offered, because the card does not know the agent's folder). Opening the change in the
+  Diff view is not offered yet.
 - The dock above the composer is the **only** place where a live question, menu or
   approval is answered, with large option buttons and, for approvals, the full tool
   input. Timeline question cards are receipts and show the chosen answer.
@@ -335,8 +339,8 @@ Not covered: names for the notification inbox rows (they come from their own jou
   The dialog also takes **Arguments** (optional) and offers **YOLO** for Claude Code and Codex. Spaces separate arguments, quotes
   group one that holds spaces and a backslash escapes the next character; at most 32 arguments of 512
   bytes, without line breaks or control characters. Every argument is quoted again in the staged
-  command, so `;`, `&&`, `$(…)` and `*` reach the agent as text and never run. **YOLO** is off every time
-  and is not remembered; ticking it adds the agent's own flag that turns its approval prompts off, in
+  command, so `;`, `&&`, `$(…)` and `*` reach the agent as text and never run. **YOLO** starts off, unless you
+  ticked **Remember for this agent** next to it (see below); ticking it adds the agent's own flag that turns its approval prompts off, in
   front of your arguments, and the review step shows it in the command and says what it does. It is
   offered only for an agent whose flag was read from that agent's `--help`:
 
@@ -345,6 +349,12 @@ Not covered: names for the notification inbox rows (they come from their own jou
     (codex-cli 0.172.0, which has no `--yolo` alias).
   - OpenCode: `--auto`, "Auto-approve permissions that are not explicitly denied" (OpenCode 2.3.2; the
     1.x releases do not list it). Offered in [New agent](#new-agent) only.
+
+  **Remember for this agent** appears while YOLO is ticked and is off by default, so nothing is stored
+  until you tick it. Once ticked, the next dialog for that agent starts with YOLO ticked (the review
+  step still shows the flag and what it does); another agent is unaffected. Unticking **Remember for
+  this agent**, or unticking YOLO, clears it. It is kept in this app's settings on this device only,
+  for **Start in a folder** and [New agent](#new-agent) alike.
 
 ### New agent
 
@@ -376,8 +386,8 @@ The agent step also takes **Arguments** (optional) and offers **YOLO**, the same
 The words reach the host as separate argv entries after the agent's name and before the prompt,
 never through a shell, and a word that is empty or holds a backslash is refused before anything
 is planned (the launcher counts the YOLO flag among the 32 words). OpenCode 2.x also has a YOLO
-flag here, `--auto`. **YOLO** is off every time, is not remembered and resets when you pick another
-agent; the review step shows the exact words and says what it turns off. An older client sends no
+flag here, `--auto`. **YOLO** starts off, resets when you pick another
+agent and follows the same **Remember for this agent** choice; the review step shows the exact words and says what it turns off. An older client sends no
 arguments, so its launches are unchanged.
 
 **Review commands** then shows the exact commands, in order, as the host will run them, and nothing

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import AgentStatusPanel from './AgentStatusPanel';
 import {deriveStatus} from './agentBackgroundWork';
@@ -137,6 +137,21 @@ describe('AgentStatusPanel from the companion work list', () => {
     expect(at('old-run')).toBeGreaterThan(at('launch-only'));
     expect(text.match(/details are not available/g)).toHaveLength(1);
     expect(screen.getByText('launch-only').closest('li')!.textContent).toContain('Started; details are not available yet');
+  });
+  it('counts a workflow from its own start, live while it runs and frozen at its end once stopped or failed', () => {
+    vi.useFakeTimers({now: clock});
+    const tree = (name: string, state: 'running' | 'failed' | 'stopped') => ({name, phases: [{title: 'Review', state}], agents: [{agentId: `${name}-1`, label: 'review:#1', phase: 'Review', state}], totals: {agents: 1, tokens: 10, toolCalls: 3}});
+    const run = (id: string, state: WorkItem['state'], startedAgo: number, endedAgo?: number): WorkItem => ({id, kind: 'workflow', title: id, state, startedAt: agoIso(startedAgo), ...(endedAgo === undefined ? {} : {endedAt: agoIso(endedAgo)}), events: [], workflow: tree(id, state as 'running' | 'failed' | 'stopped')});
+    render(<AgentStatusPanel messages={[]} work={[run('live-run', 'running', 90_000), run('broke', 'failed', 600_000, 540_000), run('halted', 'stopped', 300_000, 120_000)]} />);
+    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
+    const header = (name: string) => screen.getByRole('region', {name: `Workflow ${name}`}).querySelector('h5')!.textContent;
+    expect(header('live-run')).toBe('live-run Running 1:30');
+    expect(header('broke')).toBe('broke Failed 1:00');
+    expect(header('halted')).toBe('halted Stopped 3:00');
+    act(() => {vi.advanceTimersByTime(5000);});
+    expect(header('live-run')).toBe('live-run Running 1:35');
+    expect(header('broke')).toBe('broke Failed 1:00');
+    expect(header('halted')).toBe('halted Stopped 3:00');
   });
   it('titles a workflow launched from a script file by the file name', () => {
     const items = deriveStatus([use('wf', 'Workflow', {scriptPath: '/repo/.claude/workflows/ship-release.js'}, 0)]);

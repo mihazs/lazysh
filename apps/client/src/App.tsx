@@ -1323,6 +1323,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [sidebar, setSidebar] = useState(false);
   const [wideSidebar,setWideSidebar]=useState(()=>typeof window.matchMedia==='function'?!window.matchMedia('(max-width: 600px)').matches:true);
   const [navigation,setNavigation]=useState<Record<string,{mode:NavigationMode;agents:boolean}>>({});
+  const [filesTarget,setFilesTarget]=useState<{sessionId:string;path:string}>();
   const navigationOwner=useRef({sessionId:null as string|null,agents:false,activity:false});
   const historyNavigationIntent=useRef(0);
   const historyNavigationGeneration=historyNavigationIntent.current;
@@ -1672,6 +1673,12 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     return true;
   };
   const latestAgentViewToggle=useRef(toggleAgentView);latestAgentViewToggle.current=toggleAgentView;
+  // An Agent view file card asks for its file in the Files view; only a host whose Files tool is available can show it.
+  const latestOpenFile=useRef((_path:string)=>{});
+  latestOpenFile.current=path=>{
+    if(!active?.connected || (active.local && !localView(localCapability,'files',active.target)))return;
+    setFilesTarget({sessionId:active.id,path});visitView('files');
+  };
   useCapturedShortcut(agentViewShortcut,toggleAgentView);
   function showAgentSetup(source:LiveSession) {
     if(!mounted.current || !lease.current() || document.hidden || source.disposed || !source.connected || closingSessions.current.has(source.id)
@@ -2025,7 +2032,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       if (!mounted.current || !reachable(detail.sessionId)) return;
       const target=detail.sessionId;
       setActiveId(target);
-      setView('terminal');setInbox(false);
+      setView('terminal');setInbox(false);setPreferences(false);
       // A needs-you notification leads to the pending card in the Agent view; other events open the agents list.
       const opened=sessionsRef.current.find(session=>session.id===target);
       if('waiting' in detail && detail.waiting===true && opened && !opened.local) {setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'agent'));return;}
@@ -2101,7 +2108,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     };
     window.addEventListener("keydown", keyboard);
     window.addEventListener('lazysh-terminal-action', terminalAction);
+    const openFile = (event: Event) => {const path = (event as CustomEvent<unknown>).detail; if (typeof path === 'string') latestOpenFile.current(path);};
+    window.addEventListener('lazysh-open-host-file', openFile);
     return () => {
+      window.removeEventListener('lazysh-open-host-file', openFile);
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener('lazysh-terminal-action', terminalAction);
     };
@@ -2765,7 +2775,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <HostBrowserPanel key={active.id} sessionId={active.id} visible={view === "hostBrowser"} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'files',active.target)) && view === "files" && (
-                  <FilesPanel key={active.id} sessionId={active.id} />
+                  <FilesPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'diff',active.target)) && view === "diff" && (
                   <RepositoryPanel key={active.id} sessionId={active.id} />
@@ -2899,8 +2909,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             {hosts.map(host => <button type="button" key={host.id} onClick={()=>{setPreferences(false);setEditorMux(true);setEditor(host);}}>{t('appEditValue1',{value1:host.name})}</button>)}
             {!hosts.length && <button type="button" onClick={()=>{setPreferences(false);setEditor('new');}}>{t('appAddHost')}</button>}
           </section>}]:[]),
-            {id:'notifications',section:'agents',title:t('preferencesCategoryNotifications'),value:t('appRemotePushSettings'),onSelect:()=>{setPreferences(false);setPushSettings(true);}},
-            {id:'inbox',section:'agents',title:t('appNotificationInbox'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setInbox(true);}},
+            {id:'notifications',section:'agents',title:t('preferencesCategoryNotifications'),value:t('appRemotePushSettings'),whenOpen:true,content:<Suspense fallback={<p>{t("appLoadingPushSettings")}</p>}><PushSettingsPanel /><RemoteNotificationsPanel /></Suspense>},
+            {id:'inbox',section:'agents',title:t('appNotificationInbox'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<NotificationPanel sessions={inboxSessions} />},
             {id:'agent-images',section:'agents',title:t('agentImagesShow'),content:<fieldset>
               <legend>{t('agentImagesShow')}</legend>
               {(Object.keys(agentNames) as (keyof typeof agentNames)[]).map(agent=><label key={agent}>
@@ -2914,7 +2924,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             {id:'agents',section:'agents',title:t('appAgents'),disabled:!companionActive||pendingMuxRequest,value:companionActive?active?.name:t('settingsNeedsSession'),keywords:[t('keepAwakeLabel'),t('companionInstallTitle'),t('hooksTitle'),t('companionSettingsTitle'),t('companionTranscript'),t('companionUsage'),t('companionDevices'),t('companionAutoUpdate'),t('companionStreaming'),t('companionPortScan')],content:<div ref={setAgentSettingsTarget}/>},
             {id:'voice',section:'agents',title:t('appDictate'),disabled:!voiceReady,value:voiceReady?active?.name:active?t('settingsVoiceUnavailable'):t('settingsNeedsSession'),onSelect:()=>{setPreferences(false);visitView('voice');}},
             {id:'security',section:'security',title:t('preferencesCategorySecurity'),content:<AccessPanel/>},
-            {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setSync(true);}},
+            {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<Suspense fallback={<p>{t("appOpeningSync")}</p>}><SyncPanel onHostsChanged={() => void loadHosts()} /></Suspense>},
             ...(native?[{id:'auth-signin',section:'general',title:t('authSettingsTitle'),content:<AuthSignInSettings hosts={hosts}/>}]:[]),
             {id:'sharing',section:'general',title:t('appShareableUploads'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setSharing(true);}},
             ...(gesturePhone?[{id:'gestures',section:'help',title:t('gestureHelpTitle'),content:<Suspense fallback={null}><GestureTourHelp notes={tourNotes} play={()=>{setPreferences(false);gestureTour.show();}}/></Suspense>}]:[]),

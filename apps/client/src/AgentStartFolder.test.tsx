@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import AgentStartFolder from './AgentStartFolder';
 
 const staged=vi.fn(),shown=vi.fn(),invoke=vi.fn();
-beforeEach(()=>{staged.mockReset();shown.mockReset();window.addEventListener('lazysh-prompt-draft',staged);});
+beforeEach(()=>{localStorage.clear();staged.mockReset();shown.mockReset();window.addEventListener('lazysh-prompt-draft',staged);});
 afterEach(()=>{window.removeEventListener('lazysh-prompt-draft',staged);cleanup();});
 const open=()=>{
   render(<AgentStartFolder sessionId="ssh" invoke={invoke} recent={[]} disabled={false} onStaged={shown}/>);
@@ -79,4 +79,57 @@ it('stages the reviewed Antigravity command with quoted arguments',()=>{
   fireEvent.click(within(dialog).getByRole('button',{name:'Stage in the terminal'}));
   expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:command});
   expect(invoke).not.toHaveBeenCalled();
+});
+
+describe('remembering YOLO per agent',()=>{
+  const yolo=(dialog:HTMLElement)=>within(dialog).getByRole('checkbox',{name:/^YOLO: skip approval prompts/}) as HTMLInputElement;
+  const remember=(dialog:HTMLElement)=>within(dialog).getByRole('checkbox',{name:/^Remember for/}) as HTMLInputElement;
+  const reopen=()=>{
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Cancel'}));
+    fireEvent.click(screen.getByRole('button',{name:'Start in a folder'}));
+    return screen.getByRole('dialog');
+  };
+
+  it('stores nothing and starts off unless the option is ticked, and offers it only while YOLO is ticked',()=>{
+    const dialog=open();
+    expect(within(dialog).queryByRole('checkbox',{name:/^Remember for/})).toBeNull();
+    fireEvent.click(yolo(dialog));
+    expect(remember(dialog).checked).toBe(false);
+    expect(yolo(reopen()).checked).toBe(false);
+    expect(localStorage.getItem('lazysh.agentYolo')).toBeNull();
+  });
+
+  it('pre-ticks the next dialog for that agent only, and unticking the option or YOLO clears it',()=>{
+    let dialog=open();
+    fireEvent.click(yolo(dialog));
+    fireEvent.click(remember(dialog));
+    dialog=reopen();
+    expect(yolo(dialog).checked).toBe(true);
+    expect(remember(dialog).checked).toBe(true);
+    // Another agent is unaffected, and coming back to the first one pre-ticks it again.
+    fireEvent.click(within(dialog).getByRole('radio',{name:'Codex'}));
+    expect(yolo(dialog).checked).toBe(false);
+    fireEvent.click(within(dialog).getByRole('radio',{name:'Claude Code'}));
+    expect(yolo(dialog).checked).toBe(true);
+    fireEvent.click(remember(dialog));
+    expect(yolo(dialog).checked).toBe(true);
+    expect(localStorage.getItem('lazysh.agentYolo')).toBeNull();
+    expect(yolo(reopen()).checked).toBe(false);
+    fireEvent.click(yolo(screen.getByRole('dialog')));
+    fireEvent.click(remember(screen.getByRole('dialog')));
+    fireEvent.click(yolo(screen.getByRole('dialog')));
+    expect(yolo(reopen()).checked).toBe(false);
+  });
+
+  it('keeps each agent\'s choice separate and starts off when the stored value is unreadable',()=>{
+    let dialog=open();
+    fireEvent.click(yolo(dialog));fireEvent.click(remember(dialog));
+    fireEvent.click(within(dialog).getByRole('radio',{name:'Codex'}));
+    fireEvent.click(yolo(dialog));fireEvent.click(remember(dialog));
+    fireEvent.click(yolo(dialog));
+    expect(JSON.parse(localStorage.getItem('lazysh.agentYolo') as string)).toEqual(['claude']);
+    localStorage.setItem('lazysh.agentYolo','{not json');
+    dialog=reopen();
+    expect(yolo(dialog).checked).toBe(false);
+  });
 });
