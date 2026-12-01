@@ -279,6 +279,11 @@ test('Gotify failure phases retain only fixed stages and never arbitrary excepti
     expect(gotifyFailurePhase(value)).toBe('fixture');
 });
 
+test.each(['official Gotify APK download','official Gotify server ZIP download'])('Gotify retains the fixed failure phase %s',phase=>{
+  expect(gotifyFailurePhase(new Error(`Owned Gotify acceptance failed: ${phase}`))).toBe(phase);
+  expect(gotifyFailurePhase(new Error(`Owned Gotify acceptance failed: ${phase} private-value`))).toBe('fixture');
+});
+
 test('proxy admission failure retains only a finite failure artifact without target access',async()=>{
   const root=await mkdtemp(join(tmpdir(),'.lazysh-gotify-finite-'));
   const script=`import {ownedGotifyAndroid} from ${JSON.stringify(resolve(import.meta.dir,'support/androidGotify.ts'))};
