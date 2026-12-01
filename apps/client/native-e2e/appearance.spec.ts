@@ -6,6 +6,39 @@ import {ownedSshGui,typeText,withUiState,workspaceAction} from './sshUi';
 import {controlContrast} from '../e2e/fixtures/controlContrast';
 
 const fixture=ownedSshGui();
+type AppearanceTrace=Window & {appearanceTrace?: {events:string[]; stop:()=>void}};
+
+async function openPreferences(gui:NativeGui) {
+  const browser=gui.browser!;
+  const dialog=await browser.$('[role="dialog"][aria-label="Preferences"]');
+  await browser.execute(()=>{
+    const controller=new AbortController();
+    const events:string[]=[];
+    (window as AppearanceTrace).appearanceTrace={events,stop:()=>controller.abort()};
+    for(const capture of [true,false])for(const type of ['pointerdown','pointerup','click']) {
+      document.addEventListener(type,event=>{
+        if(!(event instanceof MouseEvent) || !(event.target instanceof Element))return;
+        const button=event.target.closest('button');
+        const target=button?.getAttribute('aria-label')??button?.textContent?.trim()??event.target.tagName;
+        events.push(`${event.type} ${capture?'capture':'bubble'} ${target} (${event.clientX}, ${event.clientY})`);
+      },{capture,signal:controller.signal});
+    }
+  });
+  try {
+    const opener=await withUiState(gui,async()=>{
+      const button=await workspaceAction(gui,'Preferences');
+      await dialog.waitForDisplayed();
+      return button;
+    },()=>browser.execute(()=>(window as AppearanceTrace).appearanceTrace?.events));
+    return {dialog,opener};
+  } finally {
+    await browser.execute(()=>{
+      const page=window as AppearanceTrace;
+      page.appearanceTrace?.stop();
+      delete page.appearanceTrace;
+    });
+  }
+}
 async function captureAppearance(gui:NativeGui,state:'brand'|'paper'|'midnight') {
   await gui.screenshot();
   const directory=new URL('../test-results/native-gui/',import.meta.url);
@@ -27,8 +60,7 @@ async function enterAppearance(gui:NativeGui) {
   await browser.waitUntil(async()=>(await terminal.getText()).includes('native-appearance-before'),{timeout:20_000,timeoutMsg:'Original local PTY did not produce its first marker'});
 
   gui.stage='appearance keyboard entry';
-  const opener=await workspaceAction(gui,'Preferences');
-  const dialog=await browser.$('[role="dialog"][aria-label="Preferences"]');await withUiState(gui,()=>dialog.waitForDisplayed());
+  const {opener,dialog}=await openPreferences(gui);
   const appearance=await dialog.$('button[data-settings-target="appearance"]');
   const categories=await dialog.$$('.settings-index button');
   // Traverse the actual tab order; do not focus the target with injected JavaScript.
