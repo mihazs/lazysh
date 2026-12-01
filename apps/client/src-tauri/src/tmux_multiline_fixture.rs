@@ -22,6 +22,9 @@ async fn real_tmux_multiline_modes_hooks_errors_and_lost_ack() {
         "basic",
         "plain",
         "bracketed",
+        "insert",
+        "insert-plain",
+        "insert-stale",
         "tab",
         "maximum",
         "changed",
@@ -44,7 +47,8 @@ async fn probe(case: &str) {
     let servers = NamedServers::chat_a(&f);
     let selected = f.dir.path().join("paste-selected");
     let other = f.dir.path().join("paste-other");
-    let enabled = !matches!(case, "basic" | "plain" | "changed");
+    let insert = case.starts_with("insert");
+    let enabled = !matches!(case, "basic" | "plain" | "changed" | "insert-plain");
     let mode = if enabled { "h" } else { "l" };
     let workload = format!(
         "stty raw -echo; printf '\\033[?2004{mode}MODE_READY'; exec cat > {}",
@@ -100,7 +104,8 @@ async fn probe(case: &str) {
         "maximum" => format!("{}\n", "界".repeat(1365)),
         _ => "- é\n\t'\";$()#{pane_id}\\ 世界\nlast  ".to_owned(),
     };
-    let input = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":1,"input":{"kind":"send","text":text}});
+    let kind = if insert { "insert" } else { "send" };
+    let input = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":1,"input":{"kind":kind,"text":text}});
     let native = state.session(&child).await.unwrap();
     let binding = native.bindings.tmux.lock().unwrap().clone().unwrap();
     let version = std::process::Command::new(&f.tmux)
@@ -121,7 +126,7 @@ async fn probe(case: &str) {
         ))
     );
     let hook = match case {
-        "before" => Some(("after-set-buffer", movement.as_str())),
+        "before" | "insert-stale" => Some(("after-set-buffer", movement.as_str())),
         "after" => Some(("after-paste-buffer", movement.as_str())),
         "exited" => Some(("after-set-buffer", "kill-pane -t %0")),
         "error" => Some(("after-set-buffer", delete_owned.as_str())),
@@ -189,7 +194,7 @@ async fn probe(case: &str) {
             chat_fixture_call(&app, &lease, &child, input.clone()).await
         };
         match case {
-            "before" | "exited" => {
+            "before" | "exited" | "insert-plain" | "insert-stale" => {
                 assert!(result.unwrap_err().contains("tmux_chat_stale"));
                 assert!(tokio::fs::read(&selected).await.unwrap().is_empty());
             }
@@ -206,7 +211,9 @@ async fn probe(case: &str) {
                     result.unwrap(),
                     json!({"kind":"delivered","nextOperation":2})
                 );
-                expected.push(b'\r');
+                if !insert {
+                    expected.push(b'\r');
+                }
                 chat_fixture_bytes(&selected, &expected).await;
                 assert!(chat_fixture_call(&app, &lease, &child, input)
                     .await

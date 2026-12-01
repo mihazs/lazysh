@@ -87,7 +87,13 @@ impl Source {
 /// the original display. S resets inherited window/pane to this session's CURRENT context. L then matches the original
 /// client, including its actual session name against that same live session (names are unique within one server).
 /// User labels are format values, never embedded into format syntax.
-pub(crate) fn input_guard(identity: &Identity, session: &str, window: &str, pane: &str) -> String {
+pub(crate) fn input_guard(
+    identity: &Identity,
+    session: &str,
+    window: &str,
+    pane: &str,
+    bracketed: bool,
+) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
         "#{==:#{client_control_mode},0}".into(),
@@ -95,7 +101,7 @@ pub(crate) fn input_guard(identity: &Identity, session: &str, window: &str, pane
         "#{==:#{m:*active-pane*,#{client_flags}},0}".into(),
         "#{==:#{client_session},#{session_name}}".into(),
     ];
-    let pane_checks = [
+    let mut pane_checks = vec![
         format!("#{{==:#{{session_id}},{session}}}"),
         format!("#{{==:#{{window_id}},{window}}}"),
         format!("#{{==:#{{pane_id}},{pane}}}"),
@@ -103,6 +109,9 @@ pub(crate) fn input_guard(identity: &Identity, session: &str, window: &str, pane
         "#{==:#{pane_in_mode},0}".into(),
         "#{==:#{synchronize-panes},0}".into(),
     ];
+    if bracketed {
+        pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
+    }
     let all = |checks: Vec<String>| {
         checks
             .into_iter()
@@ -110,7 +119,7 @@ pub(crate) fn input_guard(identity: &Identity, session: &str, window: &str, pane
             .unwrap()
     };
     let client_condition = identity.only_this_client(&all(client_checks.into()));
-    let pane_condition = all(pane_checks.into());
+    let pane_condition = all(pane_checks);
     format!("#{{==:#{{S:#{{?{pane_condition},#{{L:#{{?{client_condition},1,}}}},}}}},1}}")
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -189,6 +198,10 @@ impl Action {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
     Send {
+        text: String,
+    },
+    /// Paste a draft into the bound pane without submitting it.
+    Insert {
         text: String,
     },
     RequestStop,
@@ -285,11 +298,11 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
 }
 impl Input {
     pub(crate) fn validate(&self) -> Result<()> {
-        if let Self::Send { text } | Self::SendLong { text } = self {
-            let range = if matches!(self, Self::Send { .. }) {
-                1..=SEND_MAX
-            } else {
-                SEND_MAX + 1..=LONG_MAX
+        if let Self::Send { text } | Self::SendLong { text } | Self::Insert { text } = self {
+            let range = match self {
+                Self::Send { .. } => 1..=SEND_MAX,
+                Self::Insert { .. } => 1..=LONG_MAX,
+                _ => SEND_MAX + 1..=LONG_MAX,
             };
             if !range.contains(&text.len())
                 || text.chars().any(|c| {
@@ -365,7 +378,9 @@ impl Input {
             }
             Self::RequestStop | Self::Dismiss { .. } => format!("send-keys -t {pane} Escape"),
             Self::Select { option, .. } => format!("send-keys -t {pane} -H {:02x}", b'0' + option),
-            Self::SendLong { .. } | Self::Type { .. } => return Err(invalid()),
+            Self::SendLong { .. } | Self::Insert { .. } | Self::Type { .. } => {
+                return Err(invalid())
+            }
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
             Self::Submit { .. } | Self::Pick { .. } => {
                 format!("send-keys -t {pane} {}", self.dialog_keys().join(" "))
@@ -420,16 +435,20 @@ fn bounded(command: String) -> Result<String> {
     }
     Ok(command)
 }
-/// Paste the named buffer, then Enter. Both buffer hooks can change context: recheck before paste AND before CR.
-fn paste_stage(guard: &str, pane: &str, buffer: &str, marker: &str) -> String {
+/// Recheck the target before pasting and again before Enter when submitting.
+fn paste_stage(guard: &str, pane: &str, buffer: &str, marker: &str, submit: bool) -> String {
     let (guard, pane) = (ssh::quote(guard), ssh::quote(pane));
-    let submit = format!(
-        "if-shell -F {guard} {{ send-keys -t {pane} -H 0d; {} }} {{ {} }}",
-        report(marker, "ok"),
-        report(marker, "partial")
-    );
+    let finish = if submit {
+        format!(
+            "if-shell -F {guard} {{ send-keys -t {pane} -H 0d; {} }} {{ {} }}",
+            report(marker, "ok"),
+            report(marker, "partial")
+        )
+    } else {
+        report(marker, "ok")
+    };
     format!(
-        "if-shell -F {guard} {{ paste-buffer -p -r -d -b {buffer} -t {pane}; {submit} }} {{ delete-buffer -b {buffer}; {} }}",
+        "if-shell -F {guard} {{ paste-buffer -p -r -d -b {buffer} -t {pane}; {finish} }} {{ delete-buffer -b {buffer}; {} }}",
         report(marker, "gone")
     )
 }
@@ -444,7 +463,7 @@ fn paste_command(
         "if-shell -F {} {{ set-buffer -b {buffer} -- \"{}\"; {} }} {{ {} }}",
         ssh::quote(guard),
         octal(text.as_bytes()),
-        paste_stage(guard, pane, buffer, marker),
+        paste_stage(guard, pane, buffer, marker, true),
         report(marker, "gone")
     ))
 }
@@ -677,11 +696,16 @@ impl Control {
             &target.session_id,
             &target.window_id,
             &target.pane_id,
+            matches!(input, Input::Insert { .. }),
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
-        let delivered = if let Some(text) = pasted(agent, input) {
-            self.paste_long(&guard, &target.pane_id, text, budget).await
+        let delivered = if let Input::Insert { text } = input {
+            self.paste_long(&guard, &target.pane_id, text, false, budget)
+                .await
+        } else if let Some(text) = pasted(agent, input) {
+            self.paste_long(&guard, &target.pane_id, text, true, budget)
+                .await
         } else if let Some(text) = input.paste_text() {
             let buffer = format!("lazysh-{}", uuid::Uuid::new_v4().simple());
             let command = paste_command(&guard, &target.pane_id, text, &buffer, &marker)?;
@@ -693,13 +717,14 @@ impl Control {
         };
         delivered?.then_some(()).ok_or_else(stale)
     }
-    /// Fill a private buffer chunk by chunk, each step re-checking the destination, then paste it and press Enter once.
+    /// Fill and paste a private buffer, rechecking the destination at each step.
     /// `false` means a step found the destination changed and nothing was pasted.
     async fn paste_long(
         &mut self,
         guard: &str,
         pane: &str,
         text: &str,
+        submit: bool,
         budget: &mut usize,
     ) -> Result<bool> {
         let buffer = format!("lazysh-{}", uuid::Uuid::new_v4().simple());
@@ -711,7 +736,7 @@ impl Control {
             }
         }
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
-        let command = bounded(paste_stage(guard, pane, &buffer, &marker))?;
+        let command = bounded(paste_stage(guard, pane, &buffer, &marker, submit))?;
         self.marked_dispatch(&command, &marker, budget).await
     }
     /// Read the permission mode back off the pane once the TUI had time to repaint.
@@ -1510,6 +1535,21 @@ mod tests {
             append_command(&guard, "lazysh-owned", &[0xff; 9000], "OWNED_MARKER", true).is_err()
         );
     }
+    #[test]
+    fn insert_paste_has_no_submit_step() {
+        let command = paste_stage(
+            "original-context",
+            "%12",
+            "lazysh-owned",
+            "OWNED_MARKER",
+            false,
+        );
+        assert!(command.contains("paste-buffer -p -r -d -b lazysh-owned -t '%12'"));
+        assert!(command.contains("OWNED_MARKER:ok"));
+        assert!(command.contains("OWNED_MARKER:gone"));
+        assert!(!command.contains("send-keys"));
+    }
+
     #[test]
     fn multiline_paste_is_one_bounded_octal_line_with_three_context_guards() {
         let text = "é\n\t; '$#{pane_id}\\ 界";

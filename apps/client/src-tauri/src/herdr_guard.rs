@@ -804,6 +804,7 @@ fn guarded_input(input: &Input) -> WireOutcome<()> {
     if matches!(
         input,
         Input::SendLong { .. }
+            | Input::Insert { .. }
             | Input::Type { .. }
             | Input::Select { .. }
             | Input::Submit { .. }
