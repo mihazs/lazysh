@@ -1,0 +1,118 @@
+//! Synthetic payloads from the public Antigravity hooks contract.
+#[path = "support/pane.rs"]
+mod pane;
+use lazysh_agent::{normalize, Agent, SessionState};
+use serde_json::{json, Value};
+use std::process::{Command, Stdio};
+
+fn event(kind: &str, extra: Value) -> Value {
+    let mut payload = json!({"hookEventName":kind,"conversationId":"conversation-1","cwd":"/work"});
+    payload
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    payload
+}
+
+#[test]
+fn lifecycle_respects_background_work_and_stop_reason() {
+    for (kind, extra, state) in [
+        ("PreInvocation", json!({}), SessionState::Working),
+        ("PostToolUse", json!({}), SessionState::Working),
+        (
+            "Stop",
+            json!({"fullyIdle":false,"terminationReason":"NO_TOOL_CALL"}),
+            SessionState::Working,
+        ),
+        (
+            "Stop",
+            json!({"fullyIdle":true,"terminationReason":"NO_TOOL_CALL"}),
+            SessionState::Done,
+        ),
+        (
+            "Stop",
+            json!({"fullyIdle":true,"terminationReason":"ERROR"}),
+            SessionState::NeedsAttention,
+        ),
+        (
+            "Stop",
+            json!({"fullyIdle":true,"terminationReason":"UNKNOWN"}),
+            SessionState::NeedsAttention,
+        ),
+    ] {
+        let actual = normalize(&event(kind, extra), Agent::Antigravity, Some("%7"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(actual.state, state);
+        assert_eq!(actual.agent, "Antigravity");
+        assert_eq!(actual.session_id, "conversation-1");
+        assert_eq!(actual.pane_id.as_deref(), Some("%7"));
+    }
+    assert!(
+        normalize(&event("Stop", json!({})), Agent::Antigravity, None)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        normalize(&event("PreToolUse", json!({})), Agent::Antigravity, None)
+            .unwrap()
+            .is_none()
+    );
+    assert!(normalize(
+        &json!({"hookEventName":"PreInvocation","conversationId":"","cwd":"/work"}),
+        Agent::Antigravity,
+        None
+    )
+    .is_err());
+}
+
+#[test]
+fn printed_hook_configuration_is_fail_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let printed = pane::run(dir.path(), &["antigravity-config"], &Value::Null);
+    assert!(printed.status.success());
+    let config: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    let hook = &config["lazysh"];
+    let commands = [
+        &hook["PreInvocation"][0],
+        &hook["PostToolUse"][0]["hooks"][0],
+        &hook["Stop"][0],
+    ];
+    assert_eq!(hook["PostToolUse"][0]["matcher"], "*");
+    for (handler, expected) in
+        commands
+            .into_iter()
+            .zip([b"{}\n".as_slice(), b"{}\n", b"{\"decision\":\"\"}\n"])
+    {
+        assert_eq!(handler["type"], "command");
+        assert_eq!(handler["timeout"], 5);
+        let output = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(handler["command"].as_str().unwrap())
+            .env("PATH", dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, expected);
+    }
+}
+
+#[test]
+fn hook_ingestion_reaches_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = pane::run(
+        dir.path(),
+        &["ingest", "--agent", "antigravity"],
+        &event("PreInvocation", json!({})),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let snapshot = pane::run(dir.path(), &["snapshot"], &Value::Null);
+    let body: Value = serde_json::from_slice(&snapshot.stdout).unwrap();
+    assert_eq!(body["sessions"][0]["sessionId"], "conversation-1");
+    assert_eq!(body["sessions"][0]["state"], "working");
+}

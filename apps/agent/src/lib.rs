@@ -173,6 +173,7 @@ pub enum Agent {
     Opencode,
     Gemini,
     Grok,
+    Antigravity,
     Droid,
     Kimi,
     /// Kimi Code 2.4 approval requests only; reads through `kimi_code::read`, not `normalize`.
@@ -357,13 +358,19 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
             event.title = event.title.and_then(|title| Title::vendor(title.as_str()));
             event
         }
-        Agent::Opencode | Agent::Cursor | Agent::Amp | Agent::Cline | Agent::Grok => {
+        Agent::Opencode
+        | Agent::Cursor
+        | Agent::Amp
+        | Agent::Cline
+        | Agent::Grok
+        | Agent::Antigravity => {
             match match agent {
                 Agent::Opencode => hooks::opencode_event(payload, pane),
                 Agent::Cursor => hooks::cursor_event(payload, pane),
                 Agent::Amp => hooks::amp_event(payload, pane),
                 Agent::Cline => hooks::cline_event(payload, pane),
                 Agent::Grok => hooks::grok_event(payload, pane),
+                Agent::Antigravity => hooks::antigravity_event(payload, pane),
                 _ => unreachable!(),
             }? {
                 Some(event) => event,

@@ -866,3 +866,11 @@ generic wrapper is not evidence of native parity. Ten agents have some native
 lifecycle coverage; Aider has health-only callback coverage. Cursor permission
 waits and Kimi per-turn completion remain unavailable. This milestone does not
 close issue #603 or install hooks into any profile automatically.
+
+### Antigravity CLI
+
+For manual, opt-in lifecycle reporting, run `lazysh-agent antigravity-config` and merge the printed `lazysh` block into `~/.gemini/config/hooks.json`. Preserve other named blocks. The command prints configuration and does not edit the file. Antigravity loads that file for its CLI, app and IDE, so the block also reports events from those surfaces when enabled there. See the [Antigravity hooks contract](https://antigravity.google/docs/hooks).
+
+The hook observes model invocations, completed tool calls and execution-loop stops. It sends no approval decisions. A stop with background work still active remains working, a normal idle stop is done, and an idle error or limit needs attention. A canceled turn is reported as interrupted. Unknown stop reasons need attention. Sessions without a nonempty working directory cannot be reported. Hook command errors are suppressed and the handler returns a non-blocking JSON response.
+
+This reports state and the hook process's pane when one is available. It does not establish a verified transcript-to-pane binding, capture permission requests, or provide live input. Antigravity's selected-file step-record reader remains separately available. The printed command uses a POSIX shell and was tested with synthetic payloads, not an authenticated Antigravity session.
