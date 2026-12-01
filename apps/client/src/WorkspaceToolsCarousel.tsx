@@ -116,6 +116,7 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
         turning.current = null;
       }
       if (index !== currentRef.current) select(index);
+      else align('auto'); // A WebView can stop between snap points without changing the selected page.
     };
     const scroll = () => { fit(); window.clearTimeout(timer); timer = window.setTimeout(settle, SETTLE_MS); };
     // A wheel or trackpad gesture takes the scroll over from a control's turn.

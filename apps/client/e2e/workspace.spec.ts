@@ -1152,6 +1152,14 @@ test('Workspace tools swipe between labelled carousel pages and remember the las
   }
   await swipeToolPages(page,'next',phone);
   await shows('More tools, 2 of 4',1);
+  // Reproduce a WebView scroll that stops partway through the selected page.
+  await panel.evaluate(node=>{
+    const track=node.parentElement!;
+    track.style.scrollSnapType='none';
+    track.scrollLeft-=track.clientWidth/3;
+  });
+  await shows('More tools, 2 of 4',1);
+  await panel.evaluate(node=>{node.parentElement!.style.scrollSnapType='';});
   const transcript=dialog.getByRole('button',{name:'Transcript',exact:true});
   await expect(transcript).toBeInViewport({ratio:1});
   await swipeToolPages(page,'next',phone);
