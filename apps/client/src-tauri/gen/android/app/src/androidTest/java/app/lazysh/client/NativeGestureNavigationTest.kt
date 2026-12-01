@@ -3,6 +3,8 @@ package app.lazysh.client
 import android.app.Activity
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.View
@@ -15,6 +17,8 @@ import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -39,6 +43,36 @@ class NativeGestureNavigationTest {
     private val scenario get() = NativeActivityFixture.scenario
     private val category = "com.android.internal.systemui.navbar."
     private val zoneWidthsDp = listOf(16, 40, 96)
+
+    @Test fun readinessSamplesTheActivityWhileItsMainQueueKeepsWorking() {
+        val owned = scenario
+        poll("focused activity before busy queue") {
+            NativeActivityFixture.readiness(owned).takeIf { it.ready }
+        }
+        val handler = Handler(Looper.getMainLooper())
+        val busy = AtomicBoolean(true)
+        val started = CountDownLatch(1)
+        val work = object : Runnable {
+            override fun run() {
+                if (busy.get()) {
+                    handler.post(this)
+                    started.countDown()
+                }
+            }
+        }
+        val worker = Executors.newSingleThreadExecutor()
+        handler.post(work)
+        try {
+            assertTrue("Owned main queue started", started.await(3, TimeUnit.SECONDS))
+            val sample = worker.submit<NativeActivityFixture.Readiness> { NativeActivityFixture.readiness(owned) }
+            assertTrue("Readiness must sample the focused activity without waiting for queue idleness",
+                sample.get(3, TimeUnit.SECONDS).ready)
+        } finally {
+            busy.set(false)
+            handler.removeCallbacks(work)
+            worker.shutdown()
+        }
+    }
 
     private fun shell(command: String): String {
         val pipe = instrumentation.uiAutomation.executeShellCommand(command)
