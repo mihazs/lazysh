@@ -3564,8 +3564,12 @@ fn antigravity_named_block_updates_only_exact_owned_value() {
     .unwrap();
     let foreign = r#"{"other":{"enabled":false,"metadata":{"keep":1}}}"#;
     let installed = json::rewrite_named(foreign, &[], std::slice::from_ref(&old)).unwrap();
-    let updated =
-        json::rewrite_named(&installed, &[old.clone()], std::slice::from_ref(&new)).unwrap();
+    let updated = json::rewrite_named(
+        &installed,
+        std::slice::from_ref(&old),
+        std::slice::from_ref(&new),
+    )
+    .unwrap();
     let parsed: Value = serde_json::from_str(&updated).unwrap();
     assert_eq!(
         parsed["other"],
