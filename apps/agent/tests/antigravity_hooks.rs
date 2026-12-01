@@ -79,7 +79,11 @@ fn printed_hook_configuration_is_fail_open() {
         &hook["Stop"][0],
     ];
     assert_eq!(hook["PostToolUse"][0]["matcher"], "*");
-    for handler in commands {
+    for (handler, expected) in
+        commands
+            .into_iter()
+            .zip([b"{}\n".as_slice(), b"{}\n", b"{\"decision\":\"\"}\n"])
+    {
         assert_eq!(handler["type"], "command");
         assert_eq!(handler["timeout"], 5);
         let output = Command::new("/bin/sh")
@@ -90,7 +94,7 @@ fn printed_hook_configuration_is_fail_open() {
             .output()
             .unwrap();
         assert!(output.status.success());
-        assert_eq!(output.stdout, b"{}\n");
+        assert_eq!(output.stdout, expected);
     }
 }
 

@@ -131,10 +131,11 @@ pub(crate) fn grok_event(payload: &Value, pane: Option<&str>) -> Result<Option<E
 /// Observation hooks never block Antigravity or change its decisions, even when the companion fails.
 pub fn antigravity_config() -> Value {
     let command = "lazysh-agent ingest --agent antigravity >/dev/null 2>&1 || :; printf '{}\\n'";
+    let stop = "lazysh-agent ingest --agent antigravity >/dev/null 2>&1 || :; printf '{\"decision\":\"\"}\\n'";
     json!({"lazysh":{
         "PreInvocation":[{"type":"command","command":command,"timeout":5}],
         "PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":command,"timeout":5}]}],
-        "Stop":[{"type":"command","command":command,"timeout":5}]
+        "Stop":[{"type":"command","command":stop,"timeout":5}]
     }})
 }
 
