@@ -859,6 +859,107 @@ async fn acquire_signal(signal: &Semaphore, count: u32) {
         .forget();
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owned_startup_unit_runs_the_pinned_sender_after_a_restart() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new().await;
+    let config = fixture._root.path().join("configuration");
+    let tools = fixture._root.path().join("systemd-tools");
+    std::fs::create_dir(&tools).unwrap();
+    let systemctl = tools.join("systemctl");
+    std::fs::write(
+        &systemctl,
+        "#!/bin/sh\ncase \"$2\" in is-enabled) exit 1;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&systemctl, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let manager = |args: &[&str]| {
+        let mut command = fixture.command(args);
+        command.env("XDG_CONFIG_HOME", &config).env("PATH", &tools);
+        command
+    };
+    let enable = ["relay", "startup", "enable", "--expected-revision", "1"];
+    let disable = ["relay", "startup", "disable"];
+    let unit = config.join("systemd/user/lazysh-agent-relay.service");
+    let disabled = manager(&["relay", "startup", "enable", "--expected-revision", "0"])
+        .output()
+        .await
+        .unwrap();
+    assert!(!disabled.status.success());
+    assert!(String::from_utf8_lossy(&disabled.stderr).contains("RelayDisabled"));
+    assert!(!unit.exists());
+    fixture.remote_enable().await;
+    fixture.configure("0").await;
+    assert!(
+        !manager(&["relay", "startup", "enable", "--expected-revision", "0"])
+            .output()
+            .await
+            .unwrap()
+            .status
+            .success()
+    );
+    let output = manager(&enable).output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&unit).unwrap();
+    assert!(text.contains("WantedBy=default.target"));
+    match Command::new("systemd-analyze")
+        .arg("verify")
+        .arg(&unit)
+        .output()
+        .await
+    {
+        Ok(output) => assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("{error}"),
+    }
+
+    assert!(!text.contains(fixture.capability.to_str().unwrap()));
+
+    let (shutdown, delivery) = fixture.delivery_worker().await;
+    let previous = fixture.sender("1").await;
+    let _ = stop_sender(previous).await;
+    fixture.ingest("needs_attention").await;
+    let exec = text
+        .lines()
+        .find_map(|line| line.strip_prefix("ExecStart=\""))
+        .unwrap();
+    let (exe, args) = exec.split_once("\" ").unwrap();
+    let state = text
+        .lines()
+        .find_map(|line| line.strip_prefix("Environment=\"LAZYSH_STATE_DIR="))
+        .and_then(|line| line.strip_suffix('"'))
+        .unwrap();
+    let sender = Command::new(exe)
+        .args(args.split_whitespace())
+        .env_clear()
+        .env("LAZYSH_STATE_DIR", state)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    wait_delivery(&fixture.delivery, 1).await;
+    assert_eq!(stop_sender(sender).await["relayRecorded"], 1);
+    shutdown_delivery(shutdown, delivery).await;
+
+    assert!(manager(&disable).output().await.unwrap().status.success());
+    assert!(!unit.exists());
+    std::fs::write(&unit, "[Service]\n").unwrap();
+    assert!(!manager(&enable).output().await.unwrap().status.success());
+    assert!(!manager(&disable).output().await.unwrap().status.success());
+    assert_eq!(std::fs::read_to_string(&unit).unwrap(), "[Service]\n");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn foreground_sender_delivers_new_events_without_manual_flush_and_owns_one_dispatcher() {
     let fixture = Fixture::new().await;
