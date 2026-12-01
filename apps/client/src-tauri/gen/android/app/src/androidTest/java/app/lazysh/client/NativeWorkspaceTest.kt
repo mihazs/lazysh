@@ -5700,7 +5700,8 @@ class NativeWorkspaceTest {
               const name=x=>!x?'null':x===window?'window':x===document?'document':x.tagName.toLowerCase()+(typeof x.className==='string'&&x.className?'.'+x.className.split(' ')[0]:'')+(x.getAttribute('aria-label')?'['+x.getAttribute('aria-label').slice(0,24)+']':'');
               const note=text=>{if(log.length<80)log.push(Math.round(performance.now()-t0)+' '+text);};
               const types=['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','mousedown','mouseup','click','focusin','focusout','lazysh-workspace-back','resize','visibilitychange'];
-              const record=event=>note(event.type+(event.pointerType?'/'+event.pointerType:'')+' '+name(event.target)+' active='+name(document.activeElement)+(event.defaultPrevented?' prevented':'')+(event.type==='click'?' count='+event.detail:''));
+              const record=event=>{const row=panel?.querySelector(${JSONObject.quote(rowSelector)}),rect=row?.getBoundingClientRect();
+                note(event.type+(event.pointerType?'/'+event.pointerType:'')+' '+name(event.target)+' active='+name(document.activeElement)+(event.defaultPrevented?' prevented':'')+(event.type==='click'?' count='+event.detail:'')+' rowTop='+Math.round(rect?.top??-1)+' scroll='+Array.from((function*(x){for(;x;x=x.parentElement)yield x;})(row)).filter(x=>x.scrollTop).map(x=>name(x)+':'+Math.round(x.scrollTop)).join(','));};
               types.forEach(type=>window.addEventListener(type,record,true));
               const observer=new MutationObserver(records=>records.forEach(change=>{
                 if(change.type==='attributes')note('detail attribute='+change.target.getAttribute('data-activity-detail'));
