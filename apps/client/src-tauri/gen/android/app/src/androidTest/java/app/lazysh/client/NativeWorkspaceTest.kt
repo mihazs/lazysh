@@ -3622,8 +3622,9 @@ class NativeWorkspaceTest {
         val view = "section.agent-view:not([hidden])"
         val turns = "$view section.agent-turn"
         val pane = "Array.from(document.querySelectorAll('.terminal-pane')).find(p=>p.style.display!=='none')"
-        fun switchTo(name: String) = onWebView().withElement(findElement(Locator.XPATH,
-            "//div[@role='group' and @aria-label='Session view']/button[@aria-label='$name']")).perform(webScrollIntoView()).perform(webClick())
+        fun switchTo(name: String) = tapOwnedControl(
+            scenario, "[role='group'][aria-label='Session view'] button[aria-label='$name']", withoutEspresso = true,
+        )
         fun turnTexts() = "Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).map(x=>x.textContent)"
         fun observeAgentView(remaining: Long) = evaluate(scenario, """JSON.stringify({view:!!document.querySelector(${JSONObject.quote(view)}),
             header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
@@ -4619,17 +4620,32 @@ class NativeWorkspaceTest {
      * One real finger tap on the one enabled, hit-testable control. A WebView file chooser needs a trusted user activation,
      * which a scripted click does not give.
      */
-    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String) {
+    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false) {
         // Centered, so a sticky bar or the navigation cannot cover the target.
         evaluate(scenario, "(()=>{document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'});return true;})()")
         val css = JSONArray(evaluate(scenario, """
             (()=>{const matches=document.querySelectorAll(${JSONObject.quote(selector)});
               if(matches.length!==1)throw Error('Owned tap target must be unique');
               const element=matches[0],rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-              if(element.disabled||document.elementFromPoint(x,y)!==element)throw Error('Owned tap target must be enabled and hit-testable');
+              if(element.disabled||!element.contains(document.elementFromPoint(x,y)))throw Error('Owned tap target must be enabled and hit-testable');
               return [x,y,innerWidth];})()
         """))
-        tapWebViewAt(css)
+        if (!withoutEspresso) {
+            tapWebViewAt(css)
+            return
+        }
+        val point = NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+            val view = checkNotNull(webView(activity.window.decorView))
+            val origin = IntArray(2)
+            view.getLocationOnScreen(origin)
+            val scale = view.width / css.getDouble(2)
+            val x = css.getDouble(0) * scale
+            val y = css.getDouble(1) * scale
+            require(x > 0 && x < view.width && y > 0 && y < view.height) { "Owned tap outside WebView" }
+            (origin[0] + x).roundToInt() to (origin[1] + y).roundToInt()
+        } ?: error("Native WebView location did not respond")
+        assertTrue("Android accepted the owned tap",
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).click(point.first, point.second))
     }
 
     /**
