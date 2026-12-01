@@ -4,6 +4,7 @@ import {OwnedSshRelay} from './sshRelay';
 import {openOwnedRememberedSsh,ownedSshGui} from './sshUi';
 import {probePane} from './tmuxPane';
 import {muxKits} from './muxKits';
+import {observeZellijRedraw} from './zellijPane';
 
 const fixture=ownedSshGui();
 
@@ -43,15 +44,7 @@ it.each(muxKits)('detects a lost SSH route, retries while it is down and reattac
     try {
       await browser.waitUntil(async()=>kit.probe.identity(await restored.getText(),'BEFORE')===before,{timeout:20_000,timeoutMsg:'Reconnected display did not show the original pane output'});
     } catch(error) {
-      if(kit.kind==='zellij') {
-        const [pane]=before.split(':',1);
-        const [hostMarker, clientCount]=await Promise.all([
-          ssh.zellij(['--session',name,'action','dump-screen','--pane-id',`terminal_${pane}`])
-            .then(text=>kit.probe.identity(text,'BEFORE')===before?'present':'missing',()=>'unavailable'),
-          clients().catch(()=>'unavailable'),
-        ]);
-        console.error('Owned Zellij reconnect observation '+JSON.stringify({hostMarker,clientCount}));
-      }
+      if(kit.kind==='zellij')await observeZellijRedraw(ssh,name,before,'reconnect');
       throw error;
     }
     expect(await probePane(browser,restored,'AFTER','Reconnected pane identity was not observed',kit.probe)).toBe(before);

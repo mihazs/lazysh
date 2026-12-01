@@ -3,7 +3,7 @@ import {NativeGui} from './fixture';
 import {openOwnedRememberedSsh,ownedSshGui,workspaceAction} from './sshUi';
 import {probePane} from './tmuxPane';
 import {muxKits,type MuxKit} from './muxKits';
-import {zellijSessions} from './zellijPane';
+import {observeZellijRedraw,zellijSessions} from './zellijPane';
 
 const fixture=ownedSshGui();
 
@@ -51,7 +51,12 @@ it.each(muxKits)('restores the same durable $kind pane after the app is killed, 
   const restored=await relaunched.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${name}`)}] .xterm-screen`);
   await restored.waitForDisplayed({timeout:20_000});
   // The multiplexer redraws the surviving pane, including the output written before the kill.
-  await relaunched.waitUntil(async()=>kit.probe.identity(await restored.getText(),'BEFORE')===before,{timeout:20_000,timeoutMsg:'Restored display did not show the original pane output'});
+  try {
+    await relaunched.waitUntil(async()=>kit.probe.identity(await restored.getText(),'BEFORE')===before,{timeout:20_000,timeoutMsg:'Restored display did not show the original pane output'});
+  } catch(error) {
+    if(kit.kind==='zellij')await observeZellijRedraw(ssh,name,before,'restore');
+    throw error;
+  }
   expect(await probePane(relaunched,restored,'AFTER','Restored pane identity was not observed',kit.probe)).toBe(before);
   expect(await clients()).toBe(1);
 
