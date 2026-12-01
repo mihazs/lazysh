@@ -469,6 +469,12 @@ export class TmuxFixture {
   }
   private readonly agentFile=(name:string)=>readFile(join(this.ssh.directory,name),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
   private agentLog() {return this.agentFile('agent.log');}
+  async reportingAgentCopyDiagnostic() {
+    if(!this.agent)return;
+    const tag=this.ssh.nonce.slice(0,8);
+    const matches=await this.run(['list-buffers','-F',`#{&&:#{==:#{buffer_size},8},#{==:#{buffer_sample},${tag}}}`]);
+    return {copiedPromptWord:matches.split('\n').includes('1')};
+  }
   /**
    * After the run: the display client attached once and detached, the original server and panes survived, and the stand-in
    * received exactly the three prompts once each, in order, with no other key from any view switch.
