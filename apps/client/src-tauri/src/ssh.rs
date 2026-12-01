@@ -94,10 +94,20 @@ pub enum Transport {
 pub struct DefaultMultiplexer {
     pub kind: crate::multiplexer::MultiplexerKind,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<crate::herdr_backend::HerdrBackend>,
 }
 
 impl DefaultMultiplexer {
     fn validate(&self) -> Result<()> {
+        if self.backend.is_some()
+            && !matches!(self.kind, crate::multiplexer::MultiplexerKind::Herdr)
+        {
+            return Err(SshError::new(
+                "invalid_host",
+                "Only Herdr has a selectable backend",
+            ));
+        }
         crate::multiplexer::default_entry_command(self.kind, &self.name).map(|_| ())
     }
 }
@@ -4710,6 +4720,9 @@ mod tests {
                 "named 'workspace; literal"
             };
             value["defaultMultiplexer"] = serde_json::json!({"kind":kind,"name":selected});
+            if kind == "herdr" {
+                value["defaultMultiplexer"]["backend"] = serde_json::json!("managed");
+            }
             let host: Host = serde_json::from_value(value).unwrap();
             assert_eq!(old.credential_binding(), host.credential_binding());
             let (dir, state) = fixture_state();
@@ -4720,6 +4733,10 @@ mod tests {
             assert_eq!(
                 reloaded.default_multiplexer.as_ref().unwrap().name,
                 selected
+            );
+            assert_eq!(
+                reloaded.default_multiplexer.as_ref().unwrap().backend,
+                (kind == "herdr").then_some(crate::herdr_backend::HerdrBackend::Managed)
             );
             assert_eq!(
                 serde_json::to_value(&reloaded).unwrap()["defaultMultiplexer"]["kind"],
@@ -4742,6 +4759,8 @@ mod tests {
             serde_json::json!({"kind":"tmux","name":"é".repeat(101)}),
             serde_json::json!({"kind":"zellij","name":"--option"}),
             serde_json::json!({"kind":"herdr","name":"ok","command":"bad"}),
+            serde_json::json!({"kind":"herdr","name":"ok","backend":"other"}),
+            serde_json::json!({"kind":"tmux","name":"ok","backend":"managed"}),
             serde_json::json!({"kind":"herdr","name":"bad name"}),
             serde_json::json!({"kind":"herdr","name":".."}),
             serde_json::json!({"kind":"herdr","name":"a".repeat(65)}),

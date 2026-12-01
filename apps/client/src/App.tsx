@@ -277,6 +277,7 @@ async function selectTransport(
   const api = bindProtectedApi(nativeApi, lease);
   const pending = new PendingSessions(); pending.add(shell.session.id);
   const reasons: string[] = [];
+  if(entry?.backend) await api.selectHerdrBackend(shell.session.id,entry.backend);
   const ensureAlive = () => { if (!alive()) throw {kind:'cancelled', message:t("appConnectionCancelled")}; };
   const attempts=mode==='auto'?(entry?['mosh','ssh'] as const:['mosh','et'] as const):mode==='ssh'?(entry?['ssh'] as const:[]):[mode];
   for (const kind of attempts) {
@@ -309,7 +310,7 @@ async function selectTransport(
       if (!child.session.connected) throw {kind:'disconnected', message:t("appClosedBeforeConnection", {name})};
       if (kind === 'mosh') child.session.mosh = options.mosh;
       else if(kind==='et') child.session.et = options.et;
-      if(entry)child.session.attached={kind:entry.kind,name:entry.name,...(entry.tmuxServer===undefined?{}:{tmuxServer:entry.tmuxServer})};
+      if(entry)child.session.attached={kind:entry.kind,name:entry.name,...(entry.tmuxServer===undefined?{}:{tmuxServer:entry.tmuxServer}),...(entry.backend?{backend:entry.backend}:{})};
       if (mode === 'auto') {
         child.session.auto = options;
         child.session.transportNotice = t('appAutoSelected', {name, details: reasons.length ? ` ${reasons.join('; ')}.` : ''});
@@ -480,7 +481,7 @@ export function validateHost(
   if (!Number.isInteger(host.port) || host.port < 1 || host.port > 65535)
     return t("appPortMustBeBetween1And65535");
   const mux=host.defaultMultiplexer;
-  if(mux && (!['tmux','herdr','zellij'].includes(mux.kind) || !mux.name.trim() || new TextEncoder().encode(mux.name).length>200 || /[\x00-\x1f\x7f-\x9f]/.test(mux.name) || (mux.kind==='zellij' && mux.name.startsWith('-')) || (mux.kind==='tmux' && /[:.]/.test(mux.name)) || (mux.kind==='herdr' && (!/^[a-zA-Z0-9._-]{1,64}$/.test(mux.name) || /^\.{1,2}$/.test(mux.name)))))return t('defaultMuxInvalid');
+  if(mux && ((mux.backend!==undefined && (mux.kind!=='herdr' || !['system','managed'].includes(mux.backend))) || !['tmux','herdr','zellij'].includes(mux.kind) || !mux.name.trim() || new TextEncoder().encode(mux.name).length>200 || /[\x00-\x1f\x7f-\x9f]/.test(mux.name) || (mux.kind==='zellij' && mux.name.startsWith('-')) || (mux.kind==='tmux' && /[:.]/.test(mux.name)) || (mux.kind==='herdr' && (!/^[a-zA-Z0-9._-]{1,64}$/.test(mux.name) || /^\.{1,2}$/.test(mux.name)))))return t('defaultMuxInvalid');
   return "";
 }
 
@@ -654,6 +655,10 @@ function HostEditor({
           <option value="">{t('defaultMuxNone')}</option><option value="tmux">tmux</option><option value="herdr">Herdr</option><option value="zellij">Zellij</option>
         </select></label>
         {host.defaultMultiplexer && <>
+          {host.defaultMultiplexer.kind==='herdr' && <label>{t('defaultMuxHerdrBackend')}<select value={host.defaultMultiplexer.backend ?? 'system'} disabled={busy} onChange={event=>setHost({...host,defaultMultiplexer:{...host.defaultMultiplexer!,backend:event.target.value==='managed'?'managed':undefined}})}>
+            <option value="system">{t('defaultMuxHerdrSystem')}</option>
+            <option value="managed">{t('defaultMuxHerdrManaged')}</option>
+          </select></label>}
           <label>{t('defaultMuxName')}<input required maxLength={200} value={host.defaultMultiplexer.name} disabled={busy} onChange={event=>setHost({...host,defaultMultiplexer:{...host.defaultMultiplexer!,name:event.target.value}})} autoCapitalize="none" autoCorrect="off" spellCheck={false}/></label>
           <p className="security-note">{t('defaultMuxSsh')}</p><p className="muted">{t('defaultMuxCreate')}</p>
         </>}
@@ -1843,6 +1848,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       owned.add(connected.sessionId);
       if (!mounted.current) throw {kind:'cancelled',message:t("appWorkspaceRestorationCancelled")};
       if (intent.attached?.kind === 'herdr') {
+        if(intent.attached.backend)await api.selectHerdrBackend(shell.session.id,intent.attached.backend);
         const discovery = await invoke<{tools:MultiplexerTool[]}>('multiplexer_tree', {sessionId:shell.session.id});
         if (!discovery.tools?.some(tool=>tool.kind==='herdr' && !tool.missing.includes('restore'))) throw new LocalUiError('muxLimitedHerdr');
       }
@@ -2227,7 +2233,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             : await sourceApi.attachMultiplexer(source.id, kind, name, pending.onEvent, false, tmuxServer);
       pending.establish(result.sessionId);
       ownership.add(result.sessionId);
-      pending.session.attached = { kind, name, ...(tmuxServer === undefined ? {} : {tmuxServer}) };
+      pending.session.attached = { kind, name, ...(tmuxServer === undefined ? {} : {tmuxServer}), ...(kind==='herdr' && source.attached?.backend ? {backend:source.attached.backend} : {}) };
       owner.assert();
       beforePublish?.();
       sessionConnected(pending.session,undefined,typing);

@@ -417,6 +417,9 @@ const translations = {
 
   defaultMuxPreferencesHint: ["Escolha um multiplexador padrão para cada host salvo. Edite um host para selecionar Herdr, tmux ou Zellij e a sessão para anexar ou criar ao conectar.", "Elige un multiplexor predeterminado para cada host guardado. Edita un host para seleccionar Herdr, tmux o Zellij y la sesión para conectar o crear al conectarte."],
   defaultMuxLabel: ["Multiplexador padrão", "Multiplexor predeterminado"],
+  defaultMuxHerdrBackend: ["Back-end do Herdr", "Backend de Herdr"],
+  defaultMuxHerdrSystem: ["Herdr do sistema", "Herdr del sistema"],
+  defaultMuxHerdrManaged: ["Herdr gerenciado", "Herdr administrado"],
   defaultMuxNone: ["Nenhum — terminal normal", "Ninguno — terminal normal"],
   defaultMuxName: ["Sessão padrão do multiplexador", "Sesión predeterminada del multiplexor"],
   defaultMuxSsh: ["A entrada direta no multiplexador permite SSH ou Mosh. Auto tenta Mosh e depois SSH. A entrada pelo Eternal Terminal usa SSH; a preferência salva não muda.", "La entrada directa al multiplexor permite SSH o Mosh. Auto intenta Mosh y después SSH. La entrada por Eternal Terminal usa SSH; la preferencia guardada no cambia."],

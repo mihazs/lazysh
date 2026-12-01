@@ -33,7 +33,7 @@ export type Host = {
   forwardAgent?: boolean;
   biometricUnlock?: boolean;
   clientEnvironment?: boolean;
-  defaultMultiplexer?: {kind: MultiplexerKind; name: string} | null;
+  defaultMultiplexer?: Pick<MultiplexerEntry,'kind'|'name'|'backend'> | null;
   transport?: TransportMode | null;
   mosh?: MoshOptions | null;
   et?: EtOptions | null;
@@ -154,6 +154,7 @@ export const api = {
     return remoteInvoke<AuthTunnel>('start_auth_tunnel', {sessionId, hint, consent, events});
   },
   stopAuthTunnel: (sessionId: string, tunnelId: string) => remoteInvoke<void>('stop_auth_tunnel', {sessionId, tunnelId}),
+  selectHerdrBackend: (sessionId:string,backend:NonNullable<MultiplexerEntry['backend']>) => remoteInvoke<NonNullable<MultiplexerEntry['backend']>>('herdr_backend_select',{sessionId,backend}),
   attachDefaultMultiplexer: (sessionId:string,target:NonNullable<Host['defaultMultiplexer']>&{tmuxServer?:string},onEvent:(event:SshEvent)=>void) =>
     createRemoteSession('attach_multiplexer',{sessionId,...target,createIfMissing:true,cols:100,rows:30},onEvent),
   /** `reattach` (reconnect and restore) never creates the session: Zellij fails when it is gone instead of starting an empty one. */

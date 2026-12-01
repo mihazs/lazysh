@@ -1,6 +1,6 @@
-import type {AutoOptions, EtOptions, MoshOptions, MultiplexerKind} from "./bridge";
+import type {AutoOptions, EtOptions, MoshOptions, MultiplexerKind, MultiplexerEntry} from "./bridge";
 import {isTmuxFamily} from "./multiplexerFamily";
-export type SessionAttachment = {kind: MultiplexerKind; name: string; restoreName?: string | null; tmuxServer?: string};
+export type SessionAttachment = {kind: MultiplexerKind; name: string; restoreName?: string | null; tmuxServer?: string; backend?: MultiplexerEntry['backend']};
 export type SessionIntent = {
   hostId?: string;
   local?: true;
@@ -9,7 +9,7 @@ export type SessionIntent = {
   auto?: AutoOptions;
   et?: { serverPath: string; port: number };
   mosh?: { serverPath: string; portMin: number; portMax: number };
-  attached?: Pick<SessionAttachment, 'kind' | 'name' | 'tmuxServer'>;
+  attached?: Pick<SessionAttachment, 'kind' | 'name' | 'tmuxServer' | 'backend'>;
 };
 function validMosh(value: MoshOptions) {
   return !!value && typeof value.serverPath === 'string' && value.serverPath.length > 0 && value.serverPath.length <= 4096 && !/[\x00-\x1f\x7f]/.test(value.serverPath)
@@ -39,6 +39,7 @@ function validAttachment(attached: SessionIntent['attached'] & object) {
     attached.name.length > 0 &&
     attached.name.length <= 200 &&
     (!isTmuxFamily(attached.kind) || validTmuxName(attached.name)) &&
+    (attached.backend===undefined || (attached.kind==='herdr' && ['system','managed'].includes(attached.backend))) &&
     (attached.tmuxServer === undefined || (isTmuxFamily(attached.kind) && validTmuxServer(attached.tmuxServer)));
 }
 export function readWorkspace(): SessionIntent[] {
@@ -49,7 +50,7 @@ export function readWorkspace(): SessionIntent[] {
       (item): item is SessionIntent =>
         (item?.local === true && Object.keys(item).every(name => name === 'local' || (name === 'target' && validLocalTarget(item.target)) || name === 'attached')
           // A multiplexer attaches on this device's own shell, never in another target.
-          && (!item.attached || (item.target === undefined && ['tmux', 'herdr', 'zellij'].includes(item.attached.kind) && validAttachment(item.attached)))) || (
+          && (!item.attached || (item.target === undefined && item.attached.backend===undefined && ['tmux', 'herdr', 'zellij'].includes(item.attached.kind) && validAttachment(item.attached)))) || (
         !!item &&
         typeof item === "object" &&
         item.local === undefined &&
@@ -76,7 +77,7 @@ function restorableAttachment({attached}: LiveIntent) {
 /** The saved connection intention of one live session; terminal content and credentials stay out. */
 export function sessionIntent({hostId, attached, mosh, et, auto, local, target}: LiveIntent): SessionIntent {
   const attachment = attached && restorableAttachment({attached})
-    ? { attached: { kind: attached.kind, name: attached.restoreName ?? attached.name, ...(attached.tmuxServer === undefined ? {} : {tmuxServer:attached.tmuxServer}) } }
+    ? { attached: { kind: attached.kind, name: attached.restoreName ?? attached.name, ...(attached.tmuxServer === undefined ? {} : {tmuxServer:attached.tmuxServer}), ...(!local && attached.kind==='herdr' && attached.backend ? {backend:attached.backend} : {}) } }
     : {};
   return local ? {local:true, ...(validLocalTarget(target) ? {target} : attachment)} : ({
     hostId,
