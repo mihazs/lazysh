@@ -18,7 +18,7 @@ async function fakeCurl(cached?: string, cacheName = 'cache') {
   const { root: directory } = await roots.create();
   const bin = join(directory, 'bin'), calls = join(directory, 'calls'), cache = join(directory, cacheName);
   await mkdir(bin);
-  await writeFile(join(bin, 'curl'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALLS"\nif [ "${1:-}" = --write-out ] && [ -n "${HTTP_STATUS:-}" ]; then\n  printf \'%s\' "$HTTP_STATUS"\n  [ "$HTTP_STATUS" = 200 ] || exit 22\nfi\nfor target; do :; done\nprintf \'%s\' "$SERVED" > "$target"\nexit "$CURL_EXIT"\n', { mode: 0o700 });
+  await writeFile(join(bin, 'curl'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALLS"\nif [ "${1:-}" = --write-out ] && [ -n "${HTTP_STATUS:-}" ]; then\n  printf \'%s\' "$HTTP_STATUS"\n  [ "$HTTP_STATUS" = 200 ] || exit 22\nfi\nfor target; do :; done\nprintf \'%s\' "$SERVED" > "$target"\ncase "$*" in *"${UNAVAILABLE_URL:-https://unused.invalid}"*) exit 22;; esac\nexit "$CURL_EXIT"\n', { mode: 0o700 });
   if (cached !== undefined) { await mkdir(cache); await writeFile(join(cache, sha), cached); }
   const run = async (argv: string[], env: Record<string, string>, { served = pinned, curlExit = 0 } = {}) => {
     const child = Bun.spawn(argv, { cwd: project, stdout: 'pipe', stderr: 'pipe',
@@ -112,6 +112,22 @@ exit 28
   expect(await child.exited).toBe(0);
   expect(await read(output)).toBe(pinned);
   expect(await read(join(cache, sha))).toBe(pinned);
+});
+
+test('the tmux fixture retries on Ubuntu and rejects a corrupt fallback archive', async () => {
+  const primary = 'https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz';
+  const mirror = 'https://archive.ubuntu.com/ubuntu/pool/main/t/tmux/tmux_3.4.orig.tar.gz';
+  const checks = await document('.github/workflows/checks.yml');
+  const step = checks.jobs['native-linux'].steps.find((entry: any) => entry.name === 'Build the pinned official tmux fixture outside the checkout');
+  const download = step.run.split('\ntar --extract')[0].split('\n').slice(1).join('\n')
+    .replaceAll('551ab8dea0bf505c0ad6b7bb35ef567cdde0ccb84357df142c254f35a23e19aa', sha)
+    .replaceAll('707213', String(pinned.length));
+  for (const [served, exit] of [[pinned, 0], [pinned.toUpperCase(), 1]] as const) {
+    const { directory, run } = await fakeCurl();
+    const result = await run(['bash', '-e', '-c', download], { UNAVAILABLE_URL: primary, RUNNER_TEMP: directory }, { served });
+    expect(result.exit).toBe(exit);
+    expect(result.calls.map(call => call.match(/https:\/\/\S+/)?.[0])).toEqual([primary, mirror]);
+  }
 });
 
 test('both Zig downloads allow slow progress and still verify the archive before extraction', async () => {
