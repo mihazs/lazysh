@@ -3643,13 +3643,13 @@ class NativeWorkspaceTest {
                 val web = requireNotNull(webView(activity.window.decorView))
                 if (!web.hasFocus()) assertTrue("Native WebView focus was denied", web.requestFocus())
             }
-            fun tap() = onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".terminal-pane[style*='display: flex'] .xterm-screen")).perform(webClick())
-            if (evaluate(scenario, focused) != "true") tap()
+            fun tap() = tapOwnedControl(scenario, ".terminal-pane[style*='display: flex'] .xterm-screen", withoutEspresso = true)
+            var tapped = evaluate(scenario, focused) != "true"
+            if (tapped) tap()
             awaitDocument(scenario, "terminal input focused to type $stage", focused)
             // DOM focus can outlive the keyboard's input connection after Back; one more tap on the pane restores it.
             val typing = typeTextIntoFocusedView(text)
             val typingDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            var tapped = false
             while (true) {
                 var ready = false
                 scenario.onActivity { activity -> ready = typing.constraints.matches(requireNotNull(webView(activity.window.decorView))) }
@@ -3659,7 +3659,7 @@ class NativeWorkspaceTest {
                 Thread.sleep(25)
             }
             onView(isAssignableFrom(WebView::class.java)).perform(typing, pressKey(KeyEvent.KEYCODE_ENTER))
-            closeSoftKeyboard()
+            awaitKeyboardSettled(scenario, stage)
             awaitDocument(scenario, "the pane shows the prompt typed $stage", terminalScreenContains("> $text"))
         }
         sessionView(scenario, "Sessions")
