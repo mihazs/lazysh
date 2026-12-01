@@ -1,7 +1,7 @@
 //! Explicit, bounded ACP initialization. This does not create or control a session.
 use crate::{Error, Result};
 use serde_json::{json, Value};
-use std::{ffi::OsStr, process::Stdio, time::Duration};
+use std::{process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
@@ -20,11 +20,11 @@ pub fn probe() -> Result<Value> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(probe_program(OsStr::new("agy"), BUDGET))
+    runtime.block_on(probe_program(Command::new("agy"), BUDGET))
 }
 
-async fn probe_program(program: &OsStr, budget: Duration) -> Result<Value> {
-    let mut child = Command::new(program)
+async fn probe_program(mut command: Command, budget: Duration) -> Result<Value> {
+    let mut child = command
         .arg("acp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -35,7 +35,6 @@ async fn probe_program(program: &OsStr, budget: Duration) -> Result<Value> {
     let result = timeout(budget, async {
         let mut input = child.stdin.take().ok_or_else(failure)?;
         input.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"lazysh\",\"version\":\"1\"}}}\n").await.map_err(|_| failure())?;
-        drop(input);
         let output = child.stdout.take().ok_or_else(failure)?;
         let mut reader = BufReader::new(output.take(MAX_OUTPUT + 1));
         let mut consumed = 0;
@@ -67,7 +66,9 @@ fn capabilities(message: &Value) -> Result<Value> {
         .get("result")
         .and_then(Value::as_object)
         .ok_or_else(failure)?;
-    if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
+    if message.get("error").is_some()
+        || message.get("method").is_some()
+        || message.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
         || result.get("protocolVersion").and_then(Value::as_u64) != Some(1)
     {
         return Err(failure());
@@ -97,20 +98,21 @@ fn capabilities(message: &Value) -> Result<Value> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::fs;
 
     async fn fixture(script: &str, budget: Duration) -> Result<Value> {
         let directory = tempfile::tempdir().unwrap();
         let program = directory.path().join("agy");
         fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        probe_program(program.as_os_str(), budget).await
+        let mut command = Command::new("/bin/sh");
+        command.arg(program);
+        probe_program(command, budget).await
     }
 
     #[tokio::test]
     async fn correlates_initialization_and_returns_only_capabilities() {
         let value = fixture(
-            r#"cat >/dev/null
+            r#"IFS= read -r request
 printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"secret":"ignore"}}' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"list":{},"close":{}},"promptCapabilities":{"image":true,"embeddedContext":true}},"authMethods":[{"secret":"never return"}]}}'"#,
             BUDGET,
         ).await.unwrap();
@@ -140,17 +142,46 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"secret":"ignore"}}' '{"jsonrpc
     }
 
     #[tokio::test]
+    async fn rejects_responses_with_error_or_method() {
+        for extra in [
+            r#","error":{"code":-1,"message":"failed"}"#,
+            r#","method":"session/update""#,
+        ] {
+            let frame = format!(
+                r#"{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{}}}}{extra}}}"#
+            );
+            let script = format!("IFS= read -r request; printf '%s\\n' '{frame}'");
+            assert!(fixture(&script, BUDGET).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn keeps_input_open_while_server_replies() {
+        let script = r#"python3 -c '
+import os,select,sys
+while os.read(0, 1) != b"\n":
+    pass
+ready, _, _ = select.select([0], [], [], 0.05)
+if ready and os.read(0, 1) == b"":
+    sys.exit(1)
+print("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}", flush=True)
+'"#;
+        assert!(fixture(script, BUDGET).await.is_ok());
+    }
+
+    #[tokio::test]
     async fn terminates_the_provider_after_a_valid_response() {
         let directory = tempfile::tempdir().unwrap();
         let program = directory.path().join("agy");
         let pid_file = directory.path().join("pid");
         let script = format!(
-            "#!/bin/sh\necho $$ > '{}'\nprintf '%s\\n' '{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{}}}}}}'\nexec sleep 10\n",
+            "#!/bin/sh\nIFS= read -r request\necho $$ > '{}'\nprintf '%s\\n' '{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{}}}}}}'\nexec sleep 10\n",
             pid_file.display()
         );
         fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        probe_program(program.as_os_str(), BUDGET).await.unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.arg(program);
+        probe_program(command, BUDGET).await.unwrap();
         let pid: i32 = fs::read_to_string(pid_file)
             .unwrap()
             .trim()
