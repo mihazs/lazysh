@@ -727,9 +727,12 @@ would be. After the connection captures the managed Herdr it checks discovery, t
 attachment, that a different second choice is refused and that the decoy never ran; then, on a host with no managed file,
 that Herdr reads as absent, every call fails and the decoy still never runs.
 `real_ssh_managed_guarded_herdr_binds_the_display_through_the_managed_executable` (`LAZYSH_TEST_HERDR`) does the same with a
-guarded build and checks the guard probe and the bound display. The Herdr at the managed path is a stock or guarded debug
-build, not a `lazysh-managed` release build, and Mosh startup was checked only through composed commands: namespace isolation next
-to a stock server and the exact release artifact are the acceptance of #1761.
+guarded build and checks the guard probe and the bound display.
+On Linux, `real_managed_herdr_preserves_guarded_mosh_display_and_input` takes an absolute
+`LAZYSH_TEST_HERDR_MANAGED` path, `LAZYSH_NATIVE_MOSH_SERVER`, and `LAZYSH_TEST_TMUX` (tmux 3.4).
+It installs the supplied bytes at the managed path in an owned fixture and checks that Mosh retains
+the same guarded display, history and input after the bootstrap closes. Use the checksum-verified
+published executable for #1940. The Linux GUI and Android checks are separate.
 
 ### Fresh verified SSH restoration acceptance
 

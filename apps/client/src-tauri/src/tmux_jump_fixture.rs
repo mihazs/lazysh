@@ -2050,7 +2050,7 @@ async fn real_mosh_tmux_entry_binds_exact_namespace_and_survives_receipt_and_boo
 }
 
 fn owned_herdr_shell_config(fixture: &Fixture) {
-    for variant in ["herdr", "herdr-dev"] {
+    for variant in ["herdr", "herdr-dev", "lazysh-herdr"] {
         let config = fixture.dir.path().join("config-home").join(variant);
         fs::create_dir_all(&config).unwrap();
         fs::write(config.join("config.toml"), "onboarding = false\n[terminal]\ndefault_shell = '/bin/sh'\nshell_mode = 'non_login'\n[update]\nversion_check = false\nmanifest_check = false\n").unwrap();
@@ -4354,8 +4354,12 @@ async fn herdr_server_names(
 }
 /// A user-install fixture whose `~/.local/bin/herdr` is a decoy that records its use and fails. With `install`, the
 /// real binary is at the managed path instead; without it, no managed Herdr exists on the host.
-async fn managed_herdr_fixture(binary: &std::path::Path, install: bool) -> (Fixture, PathBuf) {
-    let f = Fixture::with_mosh_mode_and_user_install(Some(binary), false, true).await;
+async fn managed_herdr_fixture(
+    binary: &std::path::Path,
+    install: bool,
+    mosh: bool,
+) -> (Fixture, PathBuf) {
+    let f = Fixture::with_mosh_mode_and_user_install(Some(binary), mosh, true).await;
     owned_herdr_shell_config(&f);
     let system = f.dir.path().join(".local/bin/herdr");
     if install {
@@ -4415,7 +4419,7 @@ async fn real_ssh_managed_herdr_runs_every_native_call_and_never_the_system_one(
     let binary = PathBuf::from(std::env::var("LAZYSH_TEST_HERDR_STOCK").unwrap());
     let (_authority, lease) = unlocked_authority();
     {
-        let (f, system_used) = managed_herdr_fixture(&binary, true).await;
+        let (f, system_used) = managed_herdr_fixture(&binary, true, false).await;
         let mut servers = HerdrServers::new(&f, &binary);
         start_labeled_server(&mut servers, "owned-managed", "OWNED_MANAGED").await;
         let (app, source) = managed_herdr_source(&f, &lease).await;
@@ -4477,7 +4481,7 @@ async fn real_ssh_managed_herdr_runs_every_native_call_and_never_the_system_one(
         servers.stop().await;
     }
     // No managed Herdr on the host: it reads as absent, every call fails, and the host's own Herdr is never run in its place.
-    let (f, system_used) = managed_herdr_fixture(&binary, false).await;
+    let (f, system_used) = managed_herdr_fixture(&binary, false, false).await;
     let (app, source) = managed_herdr_source(&f, &lease).await;
     assert!(!herdr_discovery_reports_herdr(&app, &lease, &source).await);
     assert!(crate::herdr::herdr_tree(
@@ -4510,7 +4514,7 @@ async fn real_ssh_managed_herdr_runs_every_native_call_and_never_the_system_one(
 async fn real_ssh_managed_guarded_herdr_binds_the_display_through_the_managed_executable() {
     let binary = PathBuf::from(std::env::var("LAZYSH_TEST_HERDR").unwrap());
     let (_authority, lease) = unlocked_authority();
-    let (f, system_used) = managed_herdr_fixture(&binary, true).await;
+    let (f, system_used) = managed_herdr_fixture(&binary, true, false).await;
     let mut servers = HerdrServers::new(&f, &binary);
     start_labeled_server(&mut servers, "owned-guarded", "OWNED_GUARDED").await;
     let (app, source) = managed_herdr_source(&f, &lease).await;
