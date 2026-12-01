@@ -533,6 +533,7 @@ const FAILED_TESTS: &[&str] = &[
     "storage_trace::wal_failure::tests::child_stage_and_parent_readiness_cannot_describe_contradictory_progress",
     "storage_trace::wal_failure_projection_requires_the_actual_owner_and_coherent_unique_records",
     "storage_trace::wal_failure_projection_rejects_private_records_without_leaking_them",
+    "storage_trace::initialization_report_keeps_structured_stderr_without_raw_text",
     "storage_trace::project_owned_initialization_diagnostics",
     "storage_trace::trace_export_rejects_symlinks_and_hard_links_without_reading_them",
     "sustained_storage_contention_is_bounded_and_reports_only_the_sqlite_code",
@@ -602,6 +603,11 @@ fn initialization_projection(bytes: &[u8]) -> Option<Vec<InitializationRecord>> 
         return None;
     }
     Some(records)
+}
+
+pub(super) fn initialization_report(stderr: &[u8]) -> Option<String> {
+    let records = initialization_projection(stderr)?;
+    Some(records.iter().map(InitializationRecord::line).collect())
 }
 
 fn journal_mode_busy_record() -> failure_record::Failure {
@@ -841,6 +847,17 @@ fn contended_observation() -> super::ContendedWorker {
             ),
         )),
     }
+}
+
+#[test]
+fn initialization_report_keeps_structured_stderr_without_raw_text() {
+    let mut worker = InitializationWorker::observed(0, 0, &contended_observation()).unwrap();
+    worker.origin = WorkerOrigin::TransientLock;
+    worker.actual_hold_us = Some(250_000);
+    let line = InitializationRecord::Worker(worker).line();
+    let stderr = format!("private prelude\n{line}private tail\n");
+    assert_eq!(initialization_report(stderr.as_bytes()), Some(line));
+    assert!(initialization_report(format!("{WORKER_PREFIX}{{}}\n").as_bytes()).is_none());
 }
 
 #[test]
