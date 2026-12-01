@@ -322,6 +322,7 @@ impl EntryStartup {
         parent: &Session,
         child: &std::sync::Arc<Session>,
         lease: &crate::app_lock::AccessLease,
+        events: tauri::ipc::Channel<crate::ssh::SshEvent>,
     ) -> Result<()> {
         startup_stage!("binding-begin");
         let result = async {
@@ -367,7 +368,10 @@ impl EntryStartup {
                         .lock()
                         .map_err(|_| entry_failed())? = Some(server.clone());
                     *child.bindings.tmux.lock().map_err(|_| entry_failed())? =
-                        Some(crate::tmux_jump::start(control, child.cancel.subscribe()));
+                        Some(crate::tmux_jump::start(
+                            control.with_events(events),
+                            child.cancel.subscribe(),
+                        ));
                 }
                 EntryBinding::Rmux { marker, server } => {
                     startup_stage!("rmux-receipt-begin");
@@ -797,7 +801,12 @@ mod tests {
                 },
             };
             let result = startup
-                .bind(&fixture.session, &fixture.session, &lease)
+                .bind(
+                    &fixture.session,
+                    &fixture.session,
+                    &lease,
+                    tauri::ipc::Channel::new(|_| Ok(())),
+                )
                 .await;
             assert_eq!(result.is_ok(), accepted, "receipt admission mismatch");
             assert!(fixture.session.bindings.tmux.lock().unwrap().is_none());
