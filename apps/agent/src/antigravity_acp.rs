@@ -73,10 +73,11 @@ fn capabilities(message: &Value) -> Result<Value> {
     {
         return Err(failure());
     }
-    let agent = result
-        .get("agentCapabilities")
-        .and_then(Value::as_object)
-        .ok_or_else(failure)?;
+    let empty = serde_json::Map::new();
+    let agent = match result.get("agentCapabilities") {
+        Some(value) => value.as_object().ok_or_else(failure)?,
+        None => &empty,
+    };
     let sessions = agent.get("sessionCapabilities").and_then(Value::as_object);
     let prompts = agent.get("promptCapabilities").and_then(Value::as_object);
     Ok(json!({
@@ -107,6 +108,32 @@ mod tests {
         let mut command = Command::new("/bin/sh");
         command.arg(program);
         probe_program(command, budget).await
+    }
+
+    #[test]
+    fn omitted_capabilities_use_defaults_and_malformed_values_are_rejected() {
+        let response = |result: Value| json!({"jsonrpc":"2.0","id":1,"result":result});
+        let absent = capabilities(&response(json!({"protocolVersion":1}))).unwrap();
+        let empty = capabilities(&response(
+            json!({"protocolVersion":1,"agentCapabilities":{}}),
+        ))
+        .unwrap();
+        assert_eq!(absent, empty);
+        assert_eq!(
+            absent["sessions"],
+            json!({"load":false,"resume":false,"list":false,"close":false})
+        );
+        assert_eq!(
+            absent["prompts"],
+            json!({"image":false,"embeddedContext":false})
+        );
+        for bad in [Value::Null, json!("invalid"), json!([]), json!(false)] {
+            assert!(capabilities(&response(
+                json!({"protocolVersion":1,"agentCapabilities":bad})
+            ))
+            .is_err());
+        }
+        assert!(capabilities(&response(json!({"protocolVersion":2}))).is_err());
     }
 
     #[tokio::test]
