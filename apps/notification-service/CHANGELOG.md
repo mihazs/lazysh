@@ -1,5 +1,9 @@
 # @lazysh/notification-service
 
+## 1.116.1
+
+No changes in this release.
+
 ## 1.116.0
 
 ### Patch Changes
