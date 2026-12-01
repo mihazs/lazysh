@@ -1,5 +1,17 @@
 # @lazysh/notification-service
 
+## 1.116.0
+
+### Patch Changes
+
+- feat(notifications): add source-bound encrypted notification events ([#3060](https://github.com/mihazs/lazysh/pull/3060))
+
+  <details><summary>Details</summary>
+
+  The optional bound-v3 event format includes opaque account and source identifiers. Existing formats and defaults are unchanged.
+
+  </details>
+
 ## 1.115.0
 
 No changes in this release.

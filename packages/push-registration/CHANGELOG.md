@@ -1,5 +1,17 @@
 # @lazysh/push-registration
 
+## 1.116.0
+
+### Patch Changes
+
+- fix(android): keep push registration working after the activity is recreated ([#3077](https://github.com/mihazs/lazysh/pull/3077))
+
+  <details><summary>Details</summary>
+
+  After Android recreated the app's activity (a rotation, a theme or locale change, or a restored process) the push registration plugin kept the first, destroyed activity: Register finished as cancelled and the notification consent and private enrollment dialogs could not appear until the app was restarted. The plugins now use the activity in front.
+
+  </details>
+
 ## 1.115.0
 
 No changes in this release.

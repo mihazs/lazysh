@@ -1,5 +1,100 @@
 # @lazysh/client
 
+## 1.116.0
+
+### Minor Changes
+
+- feat(agents): mark opened inbox notifications read and list only unread ones by default ([#3068](https://github.com/mihazs/lazysh/pull/3068))
+
+  <details><summary>Details</summary>
+
+  The notification inbox now hides events you have opened. **Show read** lists them again, marked Read, and a newer event from the same agent session is unread again. Read state is stored with the row on this device. Rows stored by an earlier version show as unread. Opening a row from a system notification also marks it read.
+
+  </details>
+- feat(agents): show a unified diff from a patch tool as one card per file in the Agent view ([#3072](https://github.com/mihazs/lazysh/pull/3072))
+
+  <details><summary>Details</summary>
+
+  A patch tool call whose input is a unified diff (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`) now draws a diff card per file, labelled created, edited, deleted or renamed, with added and removed line counts. Before, only the Claude Code edit tools and `*** Begin Patch` patches did. No default changes.
+
+  </details>
+- feat(agents): name a Claude Code or Codex session in the Agent view by the title the vendor already gave it ([#3065](https://github.com/mihazs/lazysh/pull/3065))
+
+  <details><summary>Details</summary>
+
+  When a Claude Code session has a rename (`custom-title`) or a generated title (`ai-title`), or a Codex session has a thread name, the Agent view shows that instead of the first prompt. The companion reads it only from a hook installed with `--reported-history` and only while transcript discovery is on; with discovery off the first-prompt name stays. The name is cut to one line of at most 80 characters like every name. No default changes.
+
+  </details>
+- feat(connections): choose a multiplexer session right after connecting ([#2875](https://github.com/mihazs/lazysh/pull/2875))
+
+  <details><summary>Details</summary>
+
+  Tick **Choose a multiplexer session after connecting** in the connection dialog to open **Sessions** on the new connection instead of its terminal, with tmux, Herdr and Zellij detected and their sessions listed (#478). The plain terminal of that connection stays open in its own tab, nothing is attached or created until you choose, and the saved host and its transport are unchanged. The option is off each time the dialog opens, is not saved, and is not offered for hosts with a saved default multiplexer, command-line launches, sign-in recoveries or reconnects. No defaults change.
+
+  </details>
+- feat(agents): resume an earlier Agent view session in a new pane under tmux, Zellij and Herdr ([#3061](https://github.com/mihazs/lazysh/pull/3061))
+
+  <details><summary>Details</summary>
+
+  **Resume in a new pane** reviews, then starts the agent's own resume command (`claude --resume <id>` or `codex resume <id>`) in a new window, pane or workspace of the session's folder, and the Agent view follows it. Without a launcher, **Resume in the terminal** still stages the command. Nothing runs before the reviewed commands are confirmed.
+
+  </details>
+
+### Patch Changes
+
+- test(herdr): verify Spaces layouts, pane focus and agent-to-pane navigation on a real Herdr server ([#2891](https://github.com/mihazs/lazysh/pull/2891))
+
+  <details><summary>Details</summary>
+
+  Native acceptance now covers the Herdr Spaces layouts, pane focus and agent-to-pane navigation against a real stock Herdr server in the native acceptance: the Android shared-navigation case picks accordion, grid and list through the real selector and checks the stored preference, that a display whose sidebar mounts fresh shows it, and the exact target, and a new Linux GUI case does the same in the actual window, focuses a pane and an agent pane through each layout, and opens an Agents row on its exact pane with the workspace, tab and folder the server reports. Test coverage only; no product change.
+
+  </details>
+- fix(terminal): scroll native terminal history with the desktop mouse wheel ([#3044](https://github.com/mihazs/lazysh/pull/3044))
+- fix(test): run only the native session case in the Android terminal session and Mosh resize jobs ([#3046](https://github.com/mihazs/lazysh/pull/3046))
+
+  <details><summary>Details</summary>
+
+  The runner now selects `NativeTerminalSessionTest#aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart`, so the class's skipped SwiftKey case no longer fails the report check. Test infrastructure only: the application is unchanged.
+
+  </details>
+- fix(android): keep push registration working after the activity is recreated ([#3077](https://github.com/mihazs/lazysh/pull/3077))
+
+  <details><summary>Details</summary>
+
+  After Android recreated the app's activity (a rotation, a theme or locale change, or a restored process) the push registration plugin kept the first, destroyed activity: Register finished as cancelled and the notification consent and private enrollment dialogs could not appear until the app was restarted. The plugins now use the activity in front.
+
+  </details>
+- test(client): cover a local agent's hook event and approval in the Linux native GUI ([#2846](https://github.com/mihazs/lazysh/pull/2846))
+
+  <details><summary>Details</summary>
+
+  The native GUI suite now starts the app with a managed companion and no SSH server, lists a local hook event under This device and answers its approval, which completes the local companion work.
+
+  </details>
+- test(fonts): run the CJK font download success case in CI against the pinned asset ([#3047](https://github.com/mihazs/lazysh/pull/3047))
+
+  <details><summary>Details</summary>
+
+  The client CI job now restores the pinned CJK font into a cache and the success case of the font download runs there instead of only on request. No user-visible behaviour changes.
+
+  </details>
+- docs(zellij): bring the multiplexer capability table up to date with confirmed input, pane links and Android coverage ([#3062](https://github.com/mihazs/lazysh/pull/3062))
+- test(terminal): paint-check the cursor shape and blink chosen in Preferences ([#3045](https://github.com/mihazs/lazysh/pull/3045))
+
+  <details><summary>Details</summary>
+
+  The browser suite now reads each saved cursor shape and blink setting from a real screenshot of the terminal's cursor cell. No user-visible behaviour changes.
+
+  </details>
+- feat(agents): say when a running workflow has no details yet instead of showing an empty row ([#3071](https://github.com/mihazs/lazysh/pull/3071))
+
+  <details><summary>Details</summary>
+
+  A workflow whose launch is known but whose run files are not yet readable shows "Started; details are not available yet" in the background-work panel, and a workflow launched from a script file is titled by that file's name. Several workflows still each get their own row. No default changes.
+
+  </details>
+- test(chat): run the recorded-image OpenSSH case in native Linux CI ([#3055](https://github.com/mihazs/lazysh/pull/3055))
+
 ## 1.115.0
 
 ### Minor Changes

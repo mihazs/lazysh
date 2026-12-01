@@ -1,0 +1,6 @@
+- mark opened inbox notifications read and list only unread ones by default
+- show a unified diff from a patch tool as one card per file in the Agent view
+- name a Claude Code or Codex session in the Agent view by the title the vendor already gave it
+- choose a multiplexer session right after connecting
+- resume an earlier Agent view session in a new pane under tmux, Zellij and Herdr
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.116.0
