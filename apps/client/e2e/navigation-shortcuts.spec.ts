@@ -117,14 +117,21 @@ test('a rebound Agents chord replaces Ctrl+Shift+A, a Workspaces chord that is o
   await page.keyboard.press('Control+Shift+B');
   await expectTerminal(page,false);
   // The old chords are ordinary terminal keypresses now: they reach the terminal's own handlers unprevented and open nothing.
-  const reached=page.evaluate(()=>new Promise<boolean[]>(resolve=>{
-    const input=document.querySelector('.terminal-canvas .xterm-helper-textarea')!;
-    const seen:boolean[]=[];
-    input.addEventListener('keydown',event=>{if(['a','w'].includes((event as KeyboardEvent).key.toLowerCase())){seen.push(event.defaultPrevented);if(seen.length===2)resolve(seen);}});
-  }));
+  const terminal=page.locator('.terminal-canvas:visible .xterm-helper-textarea');
+  await expect(terminal).toBeFocused();
+  await terminal.evaluate(input=>{
+    const observed:string[]=[];
+    input.addEventListener('keydown',function record(event){
+      const key=event.key.toLowerCase();
+      if(key!=='a'&&key!=='w')return;
+      observed.push(`${key}:${event.defaultPrevented}`);
+      input.setAttribute('data-observed-shortcut-keys',observed.join(','));
+      if(observed.length===2)input.removeEventListener('keydown',record);
+    });
+  });
   await page.keyboard.press('Control+Shift+A');
   await page.keyboard.press('Control+Shift+W');
-  expect(await reached).toEqual([false,false]);
+  await expect(terminal).toHaveAttribute('data-observed-shortcut-keys','a:false,w:false');
   await expect(heading(page)).toHaveCount(0);
   await page.keyboard.press('Control+Shift+P');
   const palette=page.getByRole('listbox',{name:'Commands',exact:true});
