@@ -5714,7 +5714,7 @@ class NativeWorkspaceTest {
             // bottom navigation (hit-test: its SVG icon); centring it scrolls into the list's reserved bottom padding instead.
             val beforeCenter = JSONObject(evaluate(scenario, """(()=>{const row=document.querySelector(${JSONObject.quote(row)}),scroll=row.closest('.workspace-navigation-scroll');
               const before={top:Math.round(scroll?.scrollTop??0),height:scroll?.clientHeight,content:scroll?.scrollHeight};
-              row.scrollIntoView({block:'center'});return JSON.stringify(before);})()"""))
+              row.scrollIntoView({block:'center'});return before;})()"""))
             awaitDocument(scenario, "touchable reported activity row", workspaceElementVisible(row, true), observe = touchObservation(scenario, row))
             val center = JSONArray(evaluate(scenario, "(()=>{const r=document.querySelector(${JSONObject.quote(row)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,innerWidth];})()"))
             // A tap that focuses the row without opening the detail (#3078) must say where the event path stopped: the recorder keeps
