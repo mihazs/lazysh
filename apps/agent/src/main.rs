@@ -1081,6 +1081,26 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                     store.record_kimi_code(&observation, chrono::Utc::now(), admission)?;
                     wake_sender = true;
                 }
+            } else if !reported_history && matches!(agent, Agent::Opencode) {
+                let payload = lazysh_agent::read_bounded_json(
+                    io::stdin().lock(),
+                    lazysh_agent::MAX_HOOK_INPUT,
+                )?;
+                if payload["type"] == "session.updated" {
+                    let mut store = Store::open(&lazysh_agent::state_directory()?)?;
+                    store.opencode_title(&payload)?;
+                } else if let Some(mut event) =
+                    lazysh_agent::normalize(&payload, agent, pane.as_deref())?
+                {
+                    named(&mut event);
+                    lazysh_agent::ingest_spool::ingest(
+                        &lazysh_agent::state_directory()?,
+                        agent,
+                        &event,
+                        chrono::Utc::now(),
+                    )?;
+                    wake_sender = true;
+                }
             } else {
                 let (event, source) = if reported_history {
                     lazysh_agent::reported_history::read_hook(

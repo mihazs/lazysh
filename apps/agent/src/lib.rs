@@ -326,7 +326,7 @@ fn field(payload: &Value, name: &str, maximum: usize) -> Result<String> {
     text(value, maximum)?;
     Ok(value.to_owned())
 }
-pub(crate) fn read_bounded_json(mut input: impl Read, maximum: usize) -> Result<Value> {
+pub fn read_bounded_json(mut input: impl Read, maximum: usize) -> Result<Value> {
     let mut bytes = Vec::new();
     input
         .by_ref()
@@ -1076,6 +1076,20 @@ impl Store {
             .map_err(|e| storage_failure(StoragePhase::SqliteConfiguration, e.into()))?;
         drop(bootstrap);
         Ok(Self { connection })
+    }
+    /// Update only a known OpenCode session's name without changing its lifecycle state.
+    pub fn opencode_title(&mut self, payload: &Value) -> Result<()> {
+        let properties = &payload["properties"];
+        let session = field(properties, "sessionID", 256)?;
+        let project = field(payload, "directory", 4096)?;
+        let Some(title) = properties["title"].as_str().and_then(Title::vendor) else {
+            return Ok(());
+        };
+        self.connection.execute(
+            "INSERT INTO session_title (agent,session_id,title,source) SELECT 'OpenCode',session_id,?1,'vendor' FROM sessions WHERE agent='OpenCode' AND session_id=?2 AND project=?3 ON CONFLICT(agent,session_id) DO UPDATE SET title=excluded.title,source=excluded.source",
+            params![title.as_str(), session, project],
+        )?;
+        Ok(())
     }
     pub fn ingest(&mut self, event: &Event, now: DateTime<Utc>) -> Result<()> {
         self.ingest_with_reported_history(

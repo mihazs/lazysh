@@ -444,7 +444,7 @@ pub(crate) fn opencode_event(payload: &Value, pane: Option<&str>) -> Result<Opti
         }
         _ => return Ok(None),
     };
-    Ok(Some(report(
+    let mut event = report(
         field(&payload["properties"], "sessionID", 256)?,
         "OpenCode",
         field(payload, "directory", 4096)?,
@@ -457,5 +457,10 @@ pub(crate) fn opencode_event(payload: &Value, pane: Option<&str>) -> Result<Opti
         } else {
             Waiting::Unknown
         }),
-    )))
+    );
+    event.title = payload
+        .pointer("/properties/title")
+        .and_then(Value::as_str)
+        .and_then(crate::Title::prompt);
+    Ok(Some(event))
 }

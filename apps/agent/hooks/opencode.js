@@ -1,8 +1,9 @@
 // One metadata-only publisher for OpenCode's v1 callbacks and v2 event stream.
-const lifecycle = ['session.status', 'permission.asked', 'question.asked', 'session.deleted', 'session.error'];
+const lifecycle = ['session.created', 'session.updated', 'session.status', 'permission.asked', 'question.asked', 'session.deleted', 'session.error'];
 
 function publisher(directory) {
   const pending = new Map();
+  const titles = new Map();
   let disposed = false;
   let draining;
   let child;
@@ -30,18 +31,28 @@ function publisher(directory) {
   }
   return {
     event({ event }) {
-      const sessionID = event.properties?.sessionID;
+      const sessionID = event.properties?.sessionID ?? event.properties?.info?.id;
       if (disposed || !lifecycle.includes(event.type) || typeof sessionID !== 'string') return Promise.resolve();
-      const payload = { type: event.type, directory, properties: { sessionID } };
+      const info = event.properties?.info;
+      if (event.type === 'session.updated' || event.type === 'session.created') {
+        if (typeof info?.title !== 'string' || (info.id && info.id !== sessionID)) return Promise.resolve();
+        const title = Array.from(info.title).slice(0, 512).join('');
+        titles.delete(sessionID);
+        if (titles.size >= 256) titles.delete(titles.keys().next().value);
+        titles.set(sessionID, title);
+      }
+      const payload = { type: event.type === 'session.created' ? 'session.updated' : event.type, directory, properties: { sessionID, ...(titles.has(sessionID) ? { title: titles.get(sessionID) } : {}) } };
+      if (event.type === 'session.deleted') titles.delete(sessionID);
       if (event.type === 'session.status') payload.properties.status = { type: event.properties.status?.type };
       const completed = new Promise(resolve => {
         // Keep only the latest pending state per session and bound distinct sessions.
-        pending.get(sessionID)?.resolve();
-        if (!pending.has(sessionID) && pending.size >= 64) {
+        const key = `${sessionID}:${payload.type === 'session.updated' ? 'title' : 'state'}`;
+        pending.get(key)?.resolve();
+        if (!pending.has(key) && pending.size >= 64) {
           const [oldest, item] = pending.entries().next().value;
           pending.delete(oldest); item.resolve();
         }
-        pending.set(sessionID, { payload, resolve });
+        pending.set(key, { payload, resolve });
       });
       start();
       return completed;
@@ -73,7 +84,7 @@ export default {
       if (owned.size >= 256) owned.delete(owned.keys().next().value);
       owned.set(id, directory);
     };
-    const types = ['session.created', 'session.moved', 'session.status', 'permission.asked', 'form.created', 'session.deleted', 'session.execution.failed'];
+    const types = ['session.created', 'session.moved', 'session.updated', 'session.status', 'permission.asked', 'form.created', 'session.deleted', 'session.execution.failed'];
     const running = (async () => {
       try {
         for await (const incoming of event.subscribe({ types, signal: controller.signal })) {
@@ -88,6 +99,9 @@ export default {
           }
           if (incoming.type === 'session.created' || incoming.type === 'session.moved') {
             remember(id, properties.location?.directory);
+            if (incoming.type === 'session.created' && properties.location?.directory === location.directory) {
+              void output.event({ event: { type: 'session.created', properties } });
+            }
             continue;
           }
           const directory = incoming.location?.directory ?? owned.get(id);
@@ -112,7 +126,10 @@ export default {
         ]);
         if (!controller.signal.aborted && !overflow) {
           for (const info of (result?.data ?? []).slice(0, 128)) {
-            if (typeof info.id === 'string' && !touched.has(info.id)) remember(info.id, info.location?.directory);
+            if (typeof info.id === 'string' && !touched.has(info.id)) {
+              remember(info.id, info.location?.directory);
+              if (info.location?.directory === location.directory) void output.event({ event: { type: 'session.created', properties: { info } } });
+            }
           }
         }
       } catch { /* Inventory is optional; unattributed events remain ignored. */ }
