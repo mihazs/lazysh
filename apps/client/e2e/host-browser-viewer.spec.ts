@@ -80,13 +80,18 @@ function relayBridge(state: string, url: string) {
       // A frame queued before a pause is dropped, as the bridge does.
       if (command === 'host_browser_pause') { relay!.stdin.write(message({type: 'pause'})); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
       if (command === 'host_browser_resume') relay!.stdin.write(message({type: 'resume'}));
-      if (command === 'host_browser_stop') {
-        relay?.stdin.end();
-        for (let waited = 0; tally.exitCode === undefined && waited < 8000; waited += 50) await new Promise(resume => setTimeout(resume, 50));
-      }
+      if (command === 'host_browser_stop') await this.stop();
       return undefined;
     },
-    kill() { relay?.kill('SIGKILL'); },
+    async stop() {
+      if (!relay || tally.exitCode !== undefined) return;
+      if (!relay.stdin.writableEnded) relay.stdin.end();
+      for (let waited = 0; tally.exitCode === undefined && waited < 8000; waited += 50) await new Promise(resume => setTimeout(resume, 50));
+      if (tally.exitCode === undefined) {
+        relay.kill('SIGKILL');
+        throw new Error(`Host browser relay did not exit during cleanup. Fixture state retained at ${state}`);
+      }
+    },
   };
 }
 
@@ -107,10 +112,15 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>) {
       const {mountHostBrowser: mount} = await import('/e2e/fixtures/HostBrowserHarness.tsx');
       window.hostBrowser = mount();
     });
-    await body({page, state, bridge, fixtureUrl});
+    const run = {page, state, bridge, fixtureUrl};
+    await body(run);
+    return run;
   } finally {
-    bridge?.kill();
-    await new Promise(done => (server ? server.close(done) : done(undefined)));
+    try {
+      await bridge?.stop();
+    } finally {
+      await new Promise(done => (server ? server.close(done) : done(undefined)));
+    }
     rmSync(state, {recursive: true, force: true});
   }
 }
@@ -172,7 +182,7 @@ test('leaving the tool closes the channel, which ends the real browser and remov
 
 test('stops the real relay\'s frames within a second of the page being hidden and draws again when it is shown', async ({page}) => {
   test.setTimeout(120_000);
-  await withHostBrowser(page, async ({page, bridge}) => {
+  const {bridge, state} = await withHostBrowser(page, async ({page, bridge}) => {
     await expect(viewState(page)).toHaveText('Live', {timeout: 30_000});
     const setVisibility = (state: 'visible' | 'hidden') => page.evaluate(state => {
       Object.defineProperty(document, 'visibilityState', {configurable: true, value: state});
@@ -195,4 +205,6 @@ test('stops the real relay\'s frames within a second of the page being hidden an
     await expect.poll(() => bridge.tally.frames, {timeout: 10_000}).toBeGreaterThan(quiet + 2);
     await expect.poll(async () => isTopHalf(await colorAt(page, 0.5, 0.2)), {timeout: 10_000}).toBe(true);
   });
+  expect(bridge.tally.exitCode).toBe(0);
+  expect(existsSync(state)).toBe(false);
 });
