@@ -131,7 +131,7 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     let version = env!("CARGO_PKG_VERSION");
     let arm = cfg!(target_arch = "aarch64");
     let managed = directory.join("data/lazysh/herdr");
-    let binary = managed.join("lazysh-herdr");
+    let binary = managed.join("herdr");
     let mut stock = Stock::seed(directory);
     let candidate = directory.join("candidate");
     fs::write(&candidate, elf(0, arm)).unwrap();
@@ -152,6 +152,23 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     );
     assert_eq!(first["path"], binary.to_str().unwrap());
     assert_eq!(fs::read(&binary).unwrap(), fs::read(&candidate).unwrap());
+    let lookup = || {
+        crate::herdr_path::managed_with_path(
+            "command -v herdr",
+            crate::herdr_path::MANAGED_UNAVAILABLE,
+        )
+    };
+    let resolved = crate::ssh::exec_bounded(
+        &session,
+        lookup(),
+        &lease,
+        Duration::from_secs(5),
+        8192,
+        None,
+    )
+    .await
+    .expect("the installed managed Herdr must be available to native commands");
+    assert_eq!(resolved.trim(), binary.to_str().unwrap());
     assert_eq!(
         fs::metadata(&binary).unwrap().permissions().mode() & 0o777,
         0o700
@@ -164,7 +181,7 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     assert!(
         fs::read_dir(&managed)
             .unwrap()
-            .all(|entry| entry.unwrap().file_name() == "lazysh-herdr"),
+            .all(|entry| entry.unwrap().file_name() == "herdr"),
         "nothing but the managed binary is left in its directory"
     );
     assert_eq!(
@@ -229,6 +246,17 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     // A destination that is a link to the stock executable is refused, and the stock executable is never written.
     super::companion_fixture::settled(&session).await;
     std::os::unix::fs::symlink(directory.join("bin/herdr"), &binary).unwrap();
+    let unsafe_lookup = crate::ssh::exec_bounded(
+        &session,
+        lookup(),
+        &lease,
+        Duration::from_secs(5),
+        8192,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(unsafe_lookup.kind(), "remote_command_failed");
     assert_eq!(
         refusal(&session, &lease, directory, elf(0, arm)).await,
         "herdr_unsafe_location"
@@ -266,6 +294,19 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     assert_eq!(removed["status"], "removed");
     assert_eq!(removed["path"], binary.to_str().unwrap());
     assert!(!binary.exists());
+    assert!(
+        crate::ssh::exec_bounded(
+            &session,
+            lookup(),
+            &lease,
+            Duration::from_secs(5),
+            8192,
+            None,
+        )
+        .await
+        .is_err(),
+        "managed resolution must refuse an absent executable"
+    );
     assert_eq!(
         fs::read(managed.join("kept")).unwrap(),
         b"not the managed binary"

@@ -75,7 +75,7 @@ async function host(tools = TOOLS) {
   const server = Bun.spawn(['sleep', '600'], { stdout: 'ignore', stderr: 'ignore' });
   await writeFile(join(home, '.local/state/herdr/server.pid'), String(server.pid));
   kept[join(home, '.local/state/herdr/server.pid')] = String(server.pid);
-  return { home, data, managed, binary: join(managed, 'lazysh-herdr'), toolbox, kept, server };
+  return { home, data, managed, binary: join(managed, 'herdr'), toolbox, kept, server };
 }
 type Host = Awaited<ReturnType<typeof host>>;
 
@@ -154,7 +154,7 @@ test('install publishes exactly the pinned executable as a private file, then re
   await writeFile(join(h.managed, 'notes'), 'not ours to delete');
   const done = await install(h, staged, p, await plan(h, staged, p));
   expect(done.code).toBe(0);
-  expect(await readdir(h.managed)).toEqual(expect.arrayContaining(['lazysh-herdr', 'notes']));
+  expect(await readdir(h.managed)).toEqual(expect.arrayContaining(['herdr', 'notes']));
   expect(await readFile(join(h.managed, 'notes'), 'utf8')).toBe('not ours to delete');
   expect(done.result).toMatchObject({ outcome: 'installed', existing: { state: 'present', sha256: p.sha, bytes: p.bytes } });
   expect(sha(await readFile(h.binary))).toBe(p.sha);
@@ -185,6 +185,21 @@ test('install replaces an older managed executable in one step and removal then 
   await expect(lstat(h.binary)).rejects.toThrow();
   expect(await readFile(join(h.managed, 'sibling-note'), 'utf8')).toBe('not ours to delete');
   expect((await run(h, ['remove', h.managed])).result).toMatchObject({ outcome: 'absent' });
+  await untouched(h);
+});
+
+test('a verified reinstall makes the executable addressable and explicit removal also removes the previous filename', async () => {
+  const h = await host(), p = pin(working);
+  await privateDirectory(h);
+  const legacy = join(h.managed, 'lazysh-herdr');
+  await writeFile(legacy, working, {mode:0o700});
+  const staged = await stage(h, working);
+  expect((await install(h, staged, p, await plan(h, staged, p))).result).toMatchObject({outcome:'installed'});
+  expect(await readFile(h.binary)).toEqual(working);
+  expect(await readFile(legacy)).toEqual(working);
+  expect((await run(h, ['remove', h.managed])).result).toMatchObject({outcome:'removed'});
+  await expect(lstat(h.binary)).rejects.toThrow();
+  await expect(lstat(legacy)).rejects.toThrow();
   await untouched(h);
 });
 

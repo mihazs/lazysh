@@ -38,9 +38,9 @@ a host to install onto.
    again, run once as `lazysh-herdr --version` in a cleared environment for at most 20 seconds (it must exit 0, so an
    executable the host cannot run, for example one that needs a newer libc, is never published) and then moved into place
    with one `rename`, so the destination is the old file or the new one, never a partial file. The destination is read back
-   and its digest, size and mode confirmed.
+   and its digest, size and mode confirmed. Hosts installed by an earlier release can use Install again to publish verified bytes under the new filename. The previous file stays in place until explicit removal.
 
-The managed binary is `<data>/lazysh/herdr/lazysh-herdr`, where `<data>` is the host's `XDG_DATA_HOME` (default
+The managed binary is `<data>/lazysh/herdr/herdr`, where `<data>` is the host's `XDG_DATA_HOME` (default
 `~/.local/share`) or, on macOS, `~/Library/Application Support`: beside the companion's directory and never inside Herdr's
 own `lazysh-herdr` application namespace for configuration, sockets and state. The directory and the file belong to you and
 are private (`0700`).
@@ -66,7 +66,7 @@ removes its own `.work.*` leftovers under the lock.
 
 ## What removal does
 
-`Remove managed Herdr` deletes `<data>/lazysh/herdr/lazysh-herdr` and **nothing else**. It refuses when that path is not a
+`Remove managed Herdr` deletes `<data>/lazysh/herdr/herdr` and the previous installation filename `lazysh-herdr` in that directory, if present. It refuses when that path is not a
 private regular file owned by you (a link, a directory, another mode), says "not installed" when nothing is there, never stops
 a server and never deletes configuration, state, sockets or sessions of either Herdr. A server started from the managed
 binary keeps running after the file is removed (the host keeps the open file until the server exits); stop it yourself with
