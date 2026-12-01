@@ -2251,12 +2251,14 @@ mod tests {
             "-c",
             // The program writes its own CR LF with output processing off: macOS's tty driver can queue the CR of a
             // newline twice when its output queue overflows, which would put a stray CR into a stream this case compares byte for byte.
-            "stty -echo -opost; read x; printf 'BEGIN\\r\\n'; seq 1 60000 | awk '{printf \"%s\\r\\n\", $0}'; printf 'END\\r\\n'",
+            "stty -echo -opost; printf 'READY\\r\\n'; read x; printf 'BEGIN\\r\\n'; seq 1 60000 | awk '{printf \"%s\\r\\n\", $0}'; printf 'END\\r\\n'",
         ]);
         let connected = desktop::start(&state, command, 80, 24, event)
             .await
             .unwrap();
         let id = connected.session_id;
+        // Input written before `stty` ran could be flushed with the line discipline's settings, leaving `read` waiting.
+        seen_by(&core, b"READY\r\n").await;
         desktop::write(&state, &id, "go\n".into(), access_lease()).unwrap();
         tokio::time::timeout(Duration::from_secs(20), async {
             while !String::from_utf8_lossy(&core.seen.lock().unwrap()).contains("END\r\n") {
@@ -2264,7 +2266,11 @@ mod tests {
             }
         })
         .await
-        .unwrap();
+        .unwrap_or_else(|_| {
+            let seen = core.seen.lock().unwrap();
+            let tail = &seen[seen.len().saturating_sub(64)..];
+            panic!("no END after {} bytes, ending {tail:?}", seen.len())
+        });
         let text = String::from_utf8_lossy(&core.seen.lock().unwrap()).into_owned();
         let body = text
             .split("BEGIN\r\n")
