@@ -29,17 +29,19 @@ test('native SwiftKey-shaped word edits send only committed text and clear on En
   await mountNativeSurface(page,'native');
   await onAdapter(page,adapter=>adapter.focus());
   const ime=await keyboard(page);
+  const inputStream=async()=>{const input=await nativeInput(page);return {...input,text:input.text.join('')};};
   await typeWord(ime,'owned');
   await ime.commit('swipe ');
   for(const text of ['t','te','tex','te','ten'])await ime.compose(text);
-  await expect.poll(()=>nativeInput(page)).toEqual({text:['owned ','swipe '],keys:[],editor:'ten'});
+  await expect.poll(inputStream).toEqual({text:'owned swipe ',keys:[],editor:'ten'});
   await ime.commit('ten ');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Enter');
+  await expect.poll(inputStream).toEqual({text:'owned swipe ten ',keys:['Backspace','Enter'],editor:''});
   await typeWord(ime,'owned');
   await page.keyboard.press('Enter');
   await ime.done();
-  await expect.poll(()=>nativeInput(page)).toEqual({text:['owned ','swipe ','ten ','owned '],keys:['Backspace','Enter','Enter'],editor:''});
+  await expect.poll(inputStream).toEqual({text:'owned swipe ten owned ',keys:['Backspace','Enter','Enter'],editor:''});
 });
 
 
