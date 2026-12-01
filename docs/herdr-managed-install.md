@@ -81,7 +81,25 @@ binary keeps running after the file is removed (the host keeps the open file unt
   a missing digest tool and malformed arguments. It runs under `dash` (Ubuntu) and `bash` as `sh`.
 - The whole path over a real `sshd`, SFTP and the app's own install code with an owned publisher fixture:
   `ssh::tests::openssh_managed_herdr_installs_and_removes_only_its_own_binary` (Linux).
-- The macOS branch of the script (BSD `stat -f`, Mach-O headers) was **simulated** on Linux with shimmed `stat` and `uname`
-  for `inspect` only. No Apple hardware, no Windows host and no real published Herdr release asset have been used.
-- Not exercised: the real release asset, Windows hosts (not supported by this slice), installing over a macOS host and
-  running the installed derivative through the app.
+- The macOS branch of the script (BSD `stat -f`, Mach-O headers) was simulated on Linux with shimmed `stat` and `uname`
+  for `inspect` only.
+
+### Published Linux x64 Herdr
+
+The v1.116.0 binary, attribution files and release receipt matched the published `SHA256SUMS`. The receipt matched the
+release tag, pinned Herdr source commit and source manifest. The downloaded executable passed eight tagged acceptance tests
+and a coexistence test beside the official stock Herdr v0.9.5 Linux x86-64 release binary. The servers shared a session
+name and the same private HOME and XDG roots while keeping distinct configuration and sockets.
+[Release verification and harness results](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7304505559)
+[Coexistence results](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7308453184)
+
+| App and host | Result |
+| --- | --- |
+| Local Linux integration build, owned SSH host | The Sessions panel downloaded and installed the release binary over SFTP, verified its digest, and removed only the managed file. Spaces and Agents navigation, guarded composer input and explicit restore used the managed backend. [Install and removal](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7306990533) [Navigation](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7306030803) [Composer](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7306470223) [Restore](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7306555913) |
+| Local Linux integration build, owned Mosh host | One SSH bootstrap led to a guarded managed display. Confirmed input reached its original receiver. [Mosh run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7306807968) |
+| Local Android x86-64 APK, owned Linux host | API 36 WebView runs selected the managed backend over SSH and Mosh and confirmed the exact input at the original receiver. The Mosh run also passed at a 320 CSS-pixel viewport. [SSH run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7308239865) [320px Mosh run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7308343670) |
+| Published v1.116.0 Linux app, plain SSH host | With no eligible Herdr input route, Stage in terminal preserved the original terminal and placed the exact draft in its composer without sending it. [Stage run](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7307825676) |
+
+The managed application runs used local integration builds with the released Herdr executable. Backend selection and
+installer-path compatibility are tracked in [#3210](https://github.com/mihazs/lazysh/issues/3210). Real macOS and Windows
+hosts and physical Android devices remain outside this evidence.
