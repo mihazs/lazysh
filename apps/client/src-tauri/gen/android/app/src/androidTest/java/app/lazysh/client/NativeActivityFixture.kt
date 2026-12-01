@@ -7,6 +7,8 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -17,6 +19,9 @@ import androidx.lifecycle.Lifecycle
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -80,14 +85,31 @@ internal object NativeActivityFixture {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val activityState = scenario.state
-        lateinit var result: Readiness
-        scenario.onActivity { activity ->
-            result = Readiness(activityState, power.isInteractive, keyguard.isKeyguardLocked, keyguard.isDeviceSecure,
-                activity.hasWindowFocus(), activity.window.decorView.isAttachedToWindow, activity.isFinishing)
-        }
-        return result
+        return onActivity(scenario, 1_000) { activity ->
+            Readiness(activity.lifecycle.currentState, power.isInteractive, keyguard.isKeyguardLocked,
+                keyguard.isDeviceSecure, activity.hasWindowFocus(), activity.window.decorView.isAttachedToWindow, activity.isFinishing)
+        } ?: Readiness(Lifecycle.State.INITIALIZED, power.isInteractive, keyguard.isKeyguardLocked,
+            keyguard.isDeviceSecure, windowFocused = false, attached = false, finishing = false)
     }
+
+    /** Run a short sample against the scenario's own activity without off-main queue-idle synchronization. */
+    fun <T> onActivity(scenario: ActivityScenario<MainActivity>, timeoutMillis: Long, action: (MainActivity) -> T): T? {
+        fun sample(): T? {
+            var result: T? = null
+            scenario.onActivity { activity -> result = action(activity) }
+            return result
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) return sample()
+        val task = FutureTask(::sample)
+        Handler(Looper.getMainLooper()).post(task)
+        return try {
+            task.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            task.cancel(false)
+            null
+        }
+    }
+
     private fun windowField(value: CharSequence?): String {
         if (value == null) return "unavailable"
         if (value.length <= 128) return value.toString()

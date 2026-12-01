@@ -289,16 +289,17 @@ class NativeWorkspaceTest {
     }
 
     private fun evaluateIfPresent(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000): String? {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         val result = AtomicReference<String>()
         val completed = CountDownLatch(1)
-        var dispatched = false
-        scenario.onActivity { activity ->
-            dispatched = dispatchEvaluationIfPresent(activity.window.decorView, expression) { value ->
+        val dispatched = NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
+            dispatchEvaluationIfPresent(activity.window.decorView, expression) { value ->
                 result.set(value); completed.countDown()
             }
         }
-        if (!dispatched) return null
-        assertTrue("WebView evaluation timed out", completed.await(timeoutMillis, TimeUnit.MILLISECONDS))
+        if (dispatched != true) return null
+        assertTrue("WebView evaluation timed out", completed.await(
+            (deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS))
         return result.get()
     }
 
@@ -2001,10 +2002,12 @@ class NativeWorkspaceTest {
         var layout = ""
         var heldSince = System.nanoTime()
         while (System.nanoTime() < deadline) {
-            var shown = false
-            scenario.onActivity { if (SoftKeyboard.visible(it.window)) { shown = true; SoftKeyboard.set(it.window, false) } }
-            val sample = evaluate(scenario, "JSON.stringify([innerHeight,window.visualViewport?.height,window.visualViewport?.offsetTop])")
-            if (shown || sample != layout) { layout = sample; heldSince = System.nanoTime() }
+            val shown = NativeActivityFixture.onActivity(scenario, 500) { activity ->
+                SoftKeyboard.visible(activity.window).also { if (it) SoftKeyboard.set(activity.window, false) }
+            }
+            val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1)
+            val sample = evaluateIfPresent(scenario, "JSON.stringify([innerHeight,window.visualViewport?.height,window.visualViewport?.offsetTop])", remaining) ?: ""
+            if (shown != false || sample.isEmpty() || sample != layout) { layout = sample; heldSince = System.nanoTime() }
             else if (System.nanoTime() - heldSince >= TimeUnit.SECONDS.toNanos(1)) return
             Thread.sleep(200)
         }
@@ -3621,8 +3624,9 @@ class NativeWorkspaceTest {
         val view = "section.agent-view:not([hidden])"
         val turns = "$view section.agent-turn"
         val pane = "Array.from(document.querySelectorAll('.terminal-pane')).find(p=>p.style.display!=='none')"
-        fun switchTo(name: String) = onWebView().withElement(findElement(Locator.XPATH,
-            "//div[@role='group' and @aria-label='Session view']/button[@aria-label='$name']")).perform(webScrollIntoView()).perform(webClick())
+        fun switchTo(name: String) = tapOwnedControl(
+            scenario, "[role='group'][aria-label='Session view'] button[aria-label='$name']", withoutEspresso = true,
+        )
         fun turnTexts() = "Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).map(x=>x.textContent)"
         fun observeAgentView(remaining: Long) = evaluate(scenario, """JSON.stringify({view:!!document.querySelector(${JSONObject.quote(view)}),
             header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
@@ -3639,13 +3643,13 @@ class NativeWorkspaceTest {
                 val web = requireNotNull(webView(activity.window.decorView))
                 if (!web.hasFocus()) assertTrue("Native WebView focus was denied", web.requestFocus())
             }
-            fun tap() = onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".terminal-pane[style*='display: flex'] .xterm-screen")).perform(webClick())
-            if (evaluate(scenario, focused) != "true") tap()
+            fun tap() = tapOwnedControl(scenario, ".terminal-pane[style*='display: flex'] .xterm-screen", withoutEspresso = true)
+            var tapped = evaluate(scenario, focused) != "true"
+            if (tapped) tap()
             awaitDocument(scenario, "terminal input focused to type $stage", focused)
             // DOM focus can outlive the keyboard's input connection after Back; one more tap on the pane restores it.
             val typing = typeTextIntoFocusedView(text)
             val typingDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            var tapped = false
             while (true) {
                 var ready = false
                 scenario.onActivity { activity -> ready = typing.constraints.matches(requireNotNull(webView(activity.window.decorView))) }
@@ -3655,7 +3659,7 @@ class NativeWorkspaceTest {
                 Thread.sleep(25)
             }
             onView(isAssignableFrom(WebView::class.java)).perform(typing, pressKey(KeyEvent.KEYCODE_ENTER))
-            closeSoftKeyboard()
+            awaitKeyboardSettled(scenario, stage)
             awaitDocument(scenario, "the pane shows the prompt typed $stage", terminalScreenContains("> $text"))
         }
         sessionView(scenario, "Sessions")
@@ -3689,7 +3693,10 @@ class NativeWorkspaceTest {
         val composer = "$view textarea[aria-label='Draft for this terminal']"
         val send = "$view button[aria-label='Send to the agent']"
         pasteOwnedText(scenario, composer, sent, label)
-        closeSoftKeyboard()
+        check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+            androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        } != null) { "Activity did not respond to the composer keyboard hide request" }
         // The keyboard can keep the pasted last word as an open composition, which the composer answers with Send off until it ends
         // (observed on Waydroid: compositionstart and compositionupdate, never compositionend). Leaving the field ends it.
         evaluate(scenario, "(()=>{document.activeElement?.blur();return true;})()")
@@ -3702,7 +3709,8 @@ class NativeWorkspaceTest {
                   notes:Array.from(row?.querySelectorAll('[role=status],[role=alert]')??[]).map(x=>x.textContent.slice(0,120)),
                   header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
                   active:document.activeElement?.tagName+':'+(document.activeElement?.getAttribute('aria-label')??'')});})()""", remaining) })
-        onWebView().withElement(findElement(Locator.CSS_SELECTOR, send)).perform(webScrollIntoView()).perform(webClick())
+        awaitKeyboardSettled(scenario, "Agent composer Send")
+        tapOwnedControl(scenario, send, withoutEspresso = true)
         awaitDocument(scenario, "the sent prompt became a turn and the held turn ended", """
             (()=>{const texts=${turnTexts()},running=document.querySelectorAll(${JSONObject.quote("$turns[data-running=true]")}).length;
               return texts.length===2 && running===0 && texts[0].includes('Finished the held work.') && texts[1].includes(${JSONObject.quote("Answered: $sent")});})()""", observe = ::observeAgentView)
@@ -4618,17 +4626,32 @@ class NativeWorkspaceTest {
      * One real finger tap on the one enabled, hit-testable control. A WebView file chooser needs a trusted user activation,
      * which a scripted click does not give.
      */
-    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String) {
+    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false) {
         // Centered, so a sticky bar or the navigation cannot cover the target.
         evaluate(scenario, "(()=>{document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'});return true;})()")
         val css = JSONArray(evaluate(scenario, """
             (()=>{const matches=document.querySelectorAll(${JSONObject.quote(selector)});
               if(matches.length!==1)throw Error('Owned tap target must be unique');
               const element=matches[0],rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-              if(element.disabled||document.elementFromPoint(x,y)!==element)throw Error('Owned tap target must be enabled and hit-testable');
+              if(element.disabled||!element.contains(document.elementFromPoint(x,y)))throw Error('Owned tap target must be enabled and hit-testable');
               return [x,y,innerWidth];})()
         """))
-        tapWebViewAt(css)
+        if (!withoutEspresso) {
+            tapWebViewAt(css)
+            return
+        }
+        val point = NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+            val view = checkNotNull(webView(activity.window.decorView))
+            val origin = IntArray(2)
+            view.getLocationOnScreen(origin)
+            val scale = view.width / css.getDouble(2)
+            val x = css.getDouble(0) * scale
+            val y = css.getDouble(1) * scale
+            require(x > 0 && x < view.width && y > 0 && y < view.height) { "Owned tap outside WebView" }
+            (origin[0] + x).roundToInt() to (origin[1] + y).roundToInt()
+        } ?: error("Native WebView location did not respond")
+        assertTrue("Android accepted the owned tap",
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).click(point.first, point.second))
     }
 
     /**
