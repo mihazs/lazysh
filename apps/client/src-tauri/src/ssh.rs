@@ -2090,6 +2090,24 @@ fn deliver_hint(session: &Session, events: &Channel<SshEvent>, hint: crate::auth
         });
 }
 
+pub(crate) fn tmux_focus_events(
+    session: &Arc<Session>,
+    channel: Channel<SshEvent>,
+) -> impl Fn() + Send + 'static {
+    let session = Arc::downgrade(session);
+    move || {
+        let Some(session) = session.upgrade() else {
+            return;
+        };
+        session.core.pane_focus_changed(
+            &channel,
+            &session.creation,
+            &session.adopted,
+            &session.renderer_gone,
+        );
+    }
+}
+
 async fn spawn_terminal(
     state: &AppState,
     creation: AccessLease,
@@ -4367,9 +4385,11 @@ async fn attach_family_inner(
             .bindings
             .tmux
             .lock()
-            .map_err(|_| SshError::new("tmux_unavailable", "Cannot bind tmux display"))? = Some(
-            crate::tmux_jump::start(control.with_events(events), child.cancel.subscribe()),
-        );
+            .map_err(|_| SshError::new("tmux_unavailable", "Cannot bind tmux display"))? =
+            Some(crate::tmux_jump::start(
+                control.with_focus_changes(tmux_focus_events(&child, events)),
+                child.cancel.subscribe(),
+            ));
     }
     Ok(connected)
 }

@@ -1124,14 +1124,9 @@ async fn product_actor_probe() {
     .await
     .unwrap();
     let (focus, mut changes) = mpsc::unbounded_channel();
-    let control = control.with_events(Channel::new(move |body| {
-        if let tauri::ipc::InvokeResponseBody::Json(json) = body {
-            let event: serde_json::Value = serde_json::from_str(&json).unwrap();
-            assert_eq!(event, serde_json::json!({"type": "panefocuschanged"}));
-            let _ = focus.send(());
-        }
-        Ok(())
-    }));
+    let control = control.with_focus_changes(move || {
+        let _ = focus.send(());
+    });
     let (cancel, mut cancellation) = watch::channel(false);
     let (binding, queued) = crate::tmux_jump::start_with_revoked_queue_fixture(
         control,

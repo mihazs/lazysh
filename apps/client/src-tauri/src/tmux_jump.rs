@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use russh::{client, ChannelMsg};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
-use tauri::{ipc::Channel, State};
+use tauri::State;
 use tokio::sync::{mpsc, oneshot, watch};
 
 #[path = "tmux_chat.rs"]
@@ -352,7 +352,7 @@ pub(crate) struct Control {
     identity: Identity,
     generation: String,
     chat: Option<chat::Receipt>,
-    events: Option<Channel<ssh::SshEvent>>,
+    focus_changed: Option<Box<dyn Fn() + Send>>,
     /// A command write may have been interrupted, leaving a partial line.
     partial: bool,
     #[cfg(test)]
@@ -366,20 +366,20 @@ impl Control {
             identity,
             generation: uuid::Uuid::new_v4().to_string(),
             chat: None,
-            events: None,
+            focus_changed: None,
             partial: false,
             #[cfg(test)]
             chat_before_dispatch: None,
         }
     }
-    pub(crate) fn with_events(mut self, events: Channel<ssh::SshEvent>) -> Self {
-        self.events = Some(events);
+    pub(crate) fn with_focus_changes(mut self, notify: impl Fn() + Send + 'static) -> Self {
+        self.focus_changed = Some(Box::new(notify));
         self
     }
     fn handle_notification(&self, line: &str) -> Result<()> {
         if notification(line)? {
-            if let Some(events) = &self.events {
-                let _ = events.send(ssh::SshEvent::PaneFocusChanged);
+            if let Some(notify) = &self.focus_changed {
+                notify();
             }
         }
         Ok(())

@@ -1518,12 +1518,24 @@ mod desktop {
             .await
             .ok_or("tmux navigation could not be verified for this terminal")?;
         lease.check()?;
+        let owner = Arc::downgrade(&session);
+        let notify = move || {
+            let Some(session) = owner.upgrade() else {
+                return;
+            };
+            session.core.pane_focus_changed(
+                &events,
+                &session.creation,
+                &session.adopted,
+                &session.renderer_gone,
+            );
+        };
         *session
             .bindings
             .tmux
             .lock()
             .map_err(|_| "Local terminal lock failed")? = Some(crate::tmux_jump::start(
-            control.with_events(events),
+            control.with_focus_changes(notify),
             session.cancel.subscribe(),
         ));
         Ok(())
