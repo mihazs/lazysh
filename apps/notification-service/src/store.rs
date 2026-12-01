@@ -1,5 +1,6 @@
 use crate::{
-    digest, ApiError, BoundEvent, BoundReceipt, BoundStatus, Config, Event, Receipt, Source, Status,
+    digest, ApiError, BoundEvent, BoundHostEvent, BoundHostStatus, BoundReceipt, BoundStatus,
+    Config, Event, Receipt, Source, Status,
 };
 use lazysh_common::{
     private_state::{self, SidecarKind},
@@ -256,9 +257,56 @@ impl Store {
             enabled: status.enabled,
         })
     }
+    fn host_events_supported(&self) -> bool {
+        self.push
+            .as_ref()
+            .is_none_or(|config| config.event_format() == crate::push::EventFormat::BoundV3)
+    }
+    pub fn bound_host_status(&self, token: &str) -> Result<BoundHostStatus, ApiError> {
+        let status = self.bound_status(token)?;
+        Ok(BoundHostStatus {
+            schema_version: 1,
+            account_id: status.account_id,
+            source_id: status.source_id,
+            generation: status.generation,
+            enabled: status.enabled,
+            supported: self.host_events_supported(),
+        })
+    }
+    pub fn ingest_bound_host(
+        &mut self,
+        token: &str,
+        bound: BoundHostEvent,
+    ) -> Result<BoundReceipt, ApiError> {
+        // Authenticate before reporting capability or accepting the event.
+        self.authenticate(token)?;
+        if !bound.valid() {
+            return Err(ApiError(
+                axum::http::StatusCode::BAD_REQUEST,
+                "invalid_bound_event",
+            ));
+        }
+        if !self.host_events_supported() {
+            return Err(ApiError(
+                axum::http::StatusCode::NOT_IMPLEMENTED,
+                "host_events_unsupported",
+            ));
+        }
+        self.admit_bound(
+            token,
+            bound.event_id,
+            bound.kind.as_str(),
+            (bound.account_id, bound.source_id, bound.generation),
+        )
+    }
     pub fn ingest(&mut self, source: Uuid, event: Event) -> Result<Receipt, ApiError> {
-        self.ingest_checked(SourceProof::Id(source), event, None)
-            .map(|(receipt, _)| receipt)
+        self.ingest_checked(
+            SourceProof::Id(source),
+            event.event_id,
+            event.kind.as_str(),
+            None,
+        )
+        .map(|(receipt, _)| receipt)
     }
     pub fn ingest_bound(
         &mut self,
@@ -271,16 +319,30 @@ impl Store {
                 "invalid_bound_event",
             ));
         }
-        let event = Event {
-            event_id: bound.event_id,
-            kind: bound.kind,
-        };
-        let (receipt, generation) =
-            self.ingest_checked(SourceProof::Token(digest(token)), event, Some(&bound))?;
+        self.admit_bound(
+            token,
+            bound.event_id,
+            bound.kind.as_str(),
+            (bound.account_id, bound.source_id, bound.generation),
+        )
+    }
+    fn admit_bound(
+        &mut self,
+        token: &str,
+        event_id: Uuid,
+        kind: &str,
+        expected: (Uuid, Uuid, i64),
+    ) -> Result<BoundReceipt, ApiError> {
+        let (receipt, generation) = self.ingest_checked(
+            SourceProof::Token(digest(token)),
+            event_id,
+            kind,
+            Some(expected),
+        )?;
         Ok(BoundReceipt {
             schema_version: 1,
-            account_id: bound.account_id,
-            source_id: bound.source_id,
+            account_id: expected.0,
+            source_id: expected.1,
             generation,
             receipt,
         })
@@ -288,8 +350,9 @@ impl Store {
     fn ingest_checked(
         &mut self,
         proof: SourceProof,
-        event: Event,
-        expected: Option<&BoundEvent>,
+        event_id: Uuid,
+        kind: &str,
+        expected: Option<(Uuid, Uuid, i64)>,
     ) -> Result<(Receipt, i64), ApiError> {
         let transaction = self.connection.transaction()?;
         let (predicate, identity) = match proof {
@@ -311,9 +374,8 @@ impl Store {
                 transaction.query_row("SELECT id,enabled,generation FROM account", [], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })?;
-            if source != expected.source_id
-                || Uuid::parse_str(&account.0).map_err(|_| ApiError::storage())?
-                    != expected.account_id
+            if source != expected.1
+                || Uuid::parse_str(&account.0).map_err(|_| ApiError::storage())? != expected.0
             {
                 return Err(ApiError::target_changed());
             }
@@ -324,14 +386,12 @@ impl Store {
         let existing: Option<(String, String, i64)> = transaction
             .query_row(
                 "SELECT receipt,kind,generation FROM events WHERE source=?1 AND event=?2",
-                params![source.to_string(), event.event_id.to_string()],
+                params![source.to_string(), event_id.to_string()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        if let Some((id, kind, generation)) = existing {
-            if kind != event.kind.as_str()
-                || expected.is_some_and(|bound| bound.generation != generation)
-            {
+        if let Some((id, recorded_kind, generation)) = existing {
+            if recorded_kind != kind || expected.is_some_and(|bound| bound.2 != generation) {
                 return Err(ApiError::conflict());
             }
             let receipt = Self::receipt_on(&transaction, source, &id)?;
@@ -344,7 +404,7 @@ impl Store {
                 Ok((r.get(0)?, r.get(1)?))
             })?,
         };
-        if expected.is_some_and(|bound| bound.generation != generation) {
+        if expected.is_some_and(|bound| bound.2 != generation) {
             return Err(ApiError::target_changed());
         }
         if !enabled {
@@ -360,8 +420,8 @@ impl Store {
             params![
                 id,
                 source.to_string(),
-                event.event_id.to_string(),
-                event.kind.as_str(),
+                event_id.to_string(),
+                kind,
                 alias,
                 generation,
                 now() + 86400

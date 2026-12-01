@@ -6,7 +6,10 @@ pub mod remote;
 mod wire;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
-pub use wire::{BoundEvent, BoundReceipt, BoundStatus, Event, Kind, Receipt, Source, Status};
+pub use wire::{
+    BoundEvent, BoundHostEvent, BoundHostStatus, BoundReceipt, BoundStatus, Event, HostKind, Kind,
+    Receipt, Source, Status,
+};
 use zeroize::Zeroizing;
 
 pub fn secret() -> Zeroizing<String> {

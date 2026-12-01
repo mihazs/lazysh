@@ -22,6 +22,29 @@ macro_rules! bound_message {
     };
 }
 bound_message!(BoundStatus { enabled: bool });
+bound_message!(BoundHostStatus {
+    enabled: bool,
+    supported: bool
+});
+bound_message!(BoundHostEvent {
+    event_id: Uuid,
+    kind: HostKind
+});
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostKind {
+    HostRestarted,
+    MultiplexerFailed,
+}
+impl HostKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::HostRestarted => "host_restarted",
+            Self::MultiplexerFailed => "multiplexer_failed",
+        }
+    }
+}
 bound_message!(BoundEvent {
     event_id: Uuid,
     kind: Kind

@@ -66,7 +66,7 @@ pub struct Receipt {
 
 mod bound;
 pub(crate) use bound::schema_one;
-pub use bound::{BoundEvent, BoundReceipt, BoundStatus};
+pub use bound::{BoundEvent, BoundHostEvent, BoundHostStatus, BoundReceipt, BoundStatus, HostKind};
 
 #[cfg(test)]
 mod tests {

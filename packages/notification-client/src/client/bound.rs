@@ -1,6 +1,8 @@
 //! Captured credentials for the dedicated bound protocol; never downgrade to manual publish.
 use super::{base, bounded_body, capture_capability, captured_transport, hex_digest, Capability};
-use crate::{BoundEvent, BoundReceipt, BoundStatus, Event, Source};
+use crate::{
+    BoundEvent, BoundHostEvent, BoundHostStatus, BoundReceipt, BoundStatus, Event, HostKind, Source,
+};
 use lazysh_common::valid_sha256 as valid_hash;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::path::Path;
@@ -124,20 +126,64 @@ impl CapturedPublisher {
     pub fn binding(&self) -> &PublisherBinding {
         &self.binding
     }
-    pub async fn bound_status(&self) -> Result<BoundStatus, BoundError> {
-        let status: BoundStatus = bound_response(
+    async fn get_status<T: serde::de::DeserializeOwned>(
+        &self,
+        endpoint: String,
+    ) -> Result<T, BoundError> {
+        bound_response(
             self.client
-                .get(self.endpoint())
+                .get(endpoint)
                 .bearer_auth(&self.capability.secret),
         )
-        .await?;
-        if status.account_id != self.binding.account_id
-            || status.source_id != self.binding.source_id
-        {
+        .await
+    }
+    fn check_target(&self, account: Uuid, source: Uuid) -> Result<(), BoundError> {
+        if account != self.binding.account_id || source != self.binding.source_id {
             return Err(BoundError::TargetChanged);
         }
+        Ok(())
+    }
+    pub async fn bound_status(&self) -> Result<BoundStatus, BoundError> {
+        let status: BoundStatus = self.get_status(self.endpoint()).await?;
+        self.check_target(status.account_id, status.source_id)?;
         Ok(status)
     }
+    /// Query host-event support without changing the existing bound status schema.
+    pub async fn host_status(&self) -> Result<BoundHostStatus, BoundError> {
+        let status: BoundHostStatus = self.get_status(self.host_endpoint()).await?;
+        self.check_target(status.account_id, status.source_id)?;
+        Ok(status)
+    }
+
+    /// Host events use a dedicated route so older relays never admit an unknown kind.
+    pub async fn publish_host(
+        &self,
+        event_id: Uuid,
+        kind: HostKind,
+        expected: &PublisherBinding,
+        generation: i64,
+    ) -> Result<BoundReceipt, BoundError> {
+        if &self.binding != expected || generation < 0 {
+            return Err(BoundError::Binding);
+        }
+        let request = BoundHostEvent {
+            schema_version: 1,
+            account_id: expected.account_id,
+            source_id: expected.source_id,
+            generation,
+            event_id,
+            kind,
+        };
+        let result: BoundReceipt = bound_response(
+            self.client
+                .post(self.host_endpoint())
+                .bearer_auth(&self.capability.secret)
+                .json(&request),
+        )
+        .await?;
+        self.check_receipt(result, expected, generation, event_id, kind.as_str())
+    }
+
     pub async fn publish_bound(
         &self,
         event: Event,
@@ -162,13 +208,29 @@ impl CapturedPublisher {
                 .json(&request),
         )
         .await?;
+        self.check_receipt(
+            result,
+            expected,
+            generation,
+            event.event_id,
+            event.kind.as_str(),
+        )
+    }
+    fn check_receipt(
+        &self,
+        result: BoundReceipt,
+        expected: &PublisherBinding,
+        generation: i64,
+        event_id: Uuid,
+        kind: &str,
+    ) -> Result<BoundReceipt, BoundError> {
         let receipt = &result.receipt;
         if result.account_id != expected.account_id
             || result.source_id != expected.source_id
             || result.generation != generation
             || Uuid::parse_str(&receipt.receipt_id).is_err()
-            || Uuid::parse_str(&receipt.event_id).ok() != Some(event.event_id)
-            || receipt.kind != event.kind.as_str()
+            || Uuid::parse_str(&receipt.event_id).ok() != Some(event_id)
+            || receipt.kind != kind
             || receipt.alias != self.capability.alias
             || !matches!(
                 receipt.state.as_str(),
@@ -187,6 +249,9 @@ impl CapturedPublisher {
             return Err(BoundError::InvalidResponse);
         }
         Ok(result)
+    }
+    fn host_endpoint(&self) -> String {
+        format!("{}/v1/bound-host-events", self.binding.origin)
     }
     fn endpoint(&self) -> String {
         format!("{}/v1/bound-events", self.binding.origin)

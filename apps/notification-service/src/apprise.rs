@@ -41,6 +41,8 @@ pub(crate) fn body(kind: &str, alias: &str, tags: &[String]) -> serde_json::Valu
     let (body, kind) = match kind {
         "working" => ("An agent is working.", "info"),
         "needs_attention" => ("An agent needs your attention.", "warning"),
+        "host_restarted" => ("A host restarted.", "warning"),
+        "multiplexer_failed" => ("A terminal multiplexer stopped unexpectedly.", "warning"),
         _ => ("An agent finished.", "success"),
     };
     let mut payload = serde_json::json!({
