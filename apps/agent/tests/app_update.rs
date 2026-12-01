@@ -215,7 +215,16 @@ fn a_corrupted_download_is_refused_and_not_tried_again_for_the_same_app() {
     host.fixture
         .server
         .publish(vec![release_of("99.1.0", &companion("99.1.0"))]);
-    assert_eq!(host.connect("99.1.0").unwrap()["state"], "started");
+    // The previous worker can publish its terminal record before releasing the runner lock.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let update = loop {
+        let update = host.connect("99.1.0").unwrap();
+        if update["state"] != "running" || Instant::now() >= deadline {
+            break update;
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(update["state"], "started");
     assert_eq!(host.settled_for("99.1.0")["state"], "done");
     assert_eq!(host.installed_version(), "lazysh-agent 99.1.0");
 }
