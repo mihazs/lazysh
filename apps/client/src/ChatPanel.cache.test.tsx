@@ -5,6 +5,7 @@ import {act,cleanup,render,screen} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import {chatFollowAccess} from './test/chatFollowAccess';
 import {forgetConversations} from './agentConversationCache';
+import {readFileSync} from 'node:fs';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn(),Channel:class{onmessage:((event:unknown)=>void)|undefined;}}));
 
 const bubble=(id:string,role:string,text:string)=>({id,role,blocks:[{type:'text',text}]});
@@ -16,7 +17,7 @@ let release: (() => void) | undefined;
 /** The host answers `pages` in order; with `hold` the next answer waits until `release()`. */
 function host(pages: unknown[], hold = false) {
   vi.mocked(invoke).mockImplementation(async command => {
-    if (command !== 'agent_transcript') throw new Error(`Unexpected ${command}`);
+    if (command !== 'agent_transcript' && command !== 'agent_reported_conversation') throw new Error(`Unexpected ${command}`);
     if (hold) await new Promise<void>(resolve => {release = resolve;});
     return pages.length > 1 ? pages.shift() : pages[0];
   });
@@ -64,5 +65,34 @@ describe('coming back to a conversation',()=>{
     private_();open();await settle();cleanup();
     chatFollowAccess(true);chatFollowAccess();
     expect(await showsPrivate('/host/a.jsonl','first')).toBe(false);
+  });
+
+  it('does not show a different OpenCode session from the same database',async()=>{
+    host([{...pageOf(bubble('a','assistant','First session answer')),agent:'opencode',branchId:'first'}]);
+    render(<ChatPanel sessionId="host" bound={{agent:'opencode',path:'/host/opencode.db',transcriptSessionId:'first'}} timeline/>);
+    await settle();expect(screen.getByText('First session answer')).toBeTruthy();cleanup();
+    host([{...pageOf(),agent:'opencode',branchId:'second'}],true);
+    render(<ChatPanel sessionId="host" bound={{agent:'opencode',path:'/host/opencode.db',transcriptSessionId:'second'}} timeline/>);
+    await settle();expect(screen.queryByText('First session answer')).toBeNull();
+    release!();await settle();
+  });
+
+  it('does not restore an image-bearing conversation after images are turned off',async()=>{
+    const imagePreview={mimeType:'image/png',data:readFileSync('e2e/fixtures/recorded-images/regions.png').toString('base64'),width:32,height:16};
+    host([pageOf({id:'p',role:'user',blocks:[{type:'text',text:'Image prompt'},{type:'image',text:'Image attachment',imagePreview}]})]);
+    render(<ChatPanel sessionId="host" bound={{agent:'claude',path:'/host/a.jsonl'}} images timeline/>);
+    await settle();expect(screen.getByText('Image prompt')).toBeTruthy();cleanup();
+    host([pageOf()],true);
+    render(<ChatPanel sessionId="host" bound={{agent:'claude',path:'/host/a.jsonl'}} images={false} timeline/>);
+    await settle();expect(screen.queryByText('Image prompt')).toBeNull();
+    release!();await settle();
+  });
+
+  it('keeps reported references separate from transcript paths with the same value',async()=>{
+    host([pageOf(bubble('a','assistant','Path answer'))]);open();await settle();cleanup();
+    host([pageOf()],true);
+    render(<ChatPanel sessionId="first" bound={{agent:'claude',path:'/host/a.jsonl',reference:true}} timeline/>);
+    await settle();expect(screen.queryByText('Path answer')).toBeNull();
+    release!();await settle();
   });
 });

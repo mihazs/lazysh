@@ -285,6 +285,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // A Herdr conversation is resolved from the agent's own data root, which has no named file to read previews from.
   const inlineImages=bound ? images && !bound.herdr : pickedImages;
   const canIncludeImages = (agent==='claude' && ['records','conversation'].includes(view)) || (agent==='codex' && ['records','conversation'].includes(view)) || (agent==='grok-acp' && view==='records');
+  const cacheKey=bound?conversationKey(sessionId,bound,canIncludeImages && inlineImages):undefined;
+  const openedCacheKey=useRef<string | undefined>(undefined);
   const [preview,setPreview]=useState<{image:RecordedImage;messageId:string;blockIndex:number;source:string;attempt:number}>();
   const previewAttempt=useRef(0);
   const [previewBusy,setPreviewBusy]=useState(false);
@@ -646,6 +648,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       )
         throw new LocalUiError('chatChanged');
       if (!currentRequest(current)) return;
+      if (reset) openedCacheKey.current=cacheKey;
       setOpened(source);
       if (prepare || (reset && bound)) {setFollowing(true); followRef.current = true;}
       if (reset) {atLatestRef.current = true; setAtLatest(true);}
@@ -703,7 +706,6 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     loadOlder();
   }, [messages,busy,history.older,history.newer,opened,shown,visible]);
   // Coming back to a conversation read before shows what was last known at once; the host's answer replaces it.
-  const cacheKey=bound?conversationKey(sessionId,bound):undefined;
   const [stale,setStale]=useState(false);
   useEffect(()=>{
     const cached=cacheKey?cachedConversation<Message,Activity,Queued[],WorkItem[],AgentSessionInfo>(cacheKey):undefined;
@@ -713,8 +715,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   },[cacheKey,opened,access]);
   useEffect(()=>{if(opened)setStale(false);},[opened]);
   useEffect(()=>{
-    if(cacheKey && opened && messages.length && !history.newer)rememberConversation(cacheKey,{messages,older:history.older,queued,session});
-  },[cacheKey,opened,messages,history.older,history.newer,queued,session]);
+    if(cacheKey && openedCacheKey.current===cacheKey && opened && sourceMatches && messages.length && !history.newer)rememberConversation(cacheKey,{messages,older:history.older,queued,session});
+  },[cacheKey,opened,sourceMatches,messages,history.older,history.newer,queued,session]);
   // A bound conversation opens with this reader, also after a dropped first read; errors wait for Refresh.
   useEffect(() => {if (shown && bound && path===bound.path && !opened && !error) void read(true);}, [shown, bound, path, opened, error, completed]);
   // A conversation view shows what the harness wrote as compact events, not as the person's bubbles.
