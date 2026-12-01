@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 1.116.1
+
+### Patch Changes
+
+- test(agents): read the host label of the local Agents board from the DOM in native Linux CI ([#3112](https://github.com/mihazs/lazysh/pull/3112))
+
 ## 1.116.0
 
 ### Minor Changes
