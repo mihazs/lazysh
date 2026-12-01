@@ -91,6 +91,11 @@ export async function androidForceStopRestoreAcceptance(kind:RestoreKind='tmux',
       validateInstrumentationRun(output,name);
     };
     await instrument(cases.before,'before-force-stop');
+    if(kind==='zellij') {
+      // Compare the same host-side probe on both sides of detach without exposing the pane contents.
+      const before=await owned.survives().then(present=>present?'present':'missing',()=>'unavailable');
+      console.log(`Owned Zellij restore marker before force-stop: ${before}`);
+    }
 
     await device(['shell','am','force-stop',appPackage]);
     if((await device(['shell',`pidof ${appPackage} || true`])).trim())throw new Error('Owned Android app survived the force-stop');
