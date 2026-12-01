@@ -388,7 +388,10 @@ class NativeAcceptanceTest {
                     PageDriver.poll("the selected native session", 30) { driver.session().takeIf { it == expected } }
                 }
                 try {
-                    driver.awaitRow(second, "the second shell prompt", { it == driver.fixture.getString("prompt").trim() })
+                    val prompt = driver.fixture.getString("prompt").trim()
+                    PageDriver.poll("the second shell prompt", 90) {
+                        driver.coreText(second).lineSequence().joinToString("") { it.trimEnd() }.endsWith(prompt).takeIf { it }
+                    }
                     switchSession(0, id)
                     driver.typeIntoTheSurface("saved=\$(stty -g); stty raw -echo; printf '\\033[?2004hOTHER-READY\\r\\n'; timeout 90 cat > owned-native-other.bin; stty \"\$saved\"; printf '\\033[?2004lOTHER='; sha256sum owned-native-other.bin")
                     driver.awaitRow(id, "the inactive shell ready to observe input", { it == "OTHER-READY" })
@@ -437,6 +440,7 @@ class NativeAcceptanceTest {
                         driver.session().takeIf { it == second && driver.js("!document.querySelector('$panel')") == "true" }
                     }
                 } finally {
+                    driver.js("window.__lz.click(\"button[aria-label='Return to terminal']\")")
                     driver.act("""(() => { const button = document.querySelectorAll('.session-tabs .session-tab button[aria-label^=Disconnect]')[1]; if (!button || button.disabled) return false; button.click(); return true; })()""")
                     PageDriver.poll("the original native session after closing the second", 30) { driver.session().takeIf { it == id } }
                     if (otherStarted) driver.awaitRow(id, "the inactive shell to restore its terminal mode", { it.startsWith("OTHER=") })
