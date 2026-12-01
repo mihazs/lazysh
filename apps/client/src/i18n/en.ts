@@ -2638,6 +2638,8 @@ export const english = {
   agentModelEffortHigh: "high",
   agentModelEffortMax: "max",
   agentModelUnknown: "Unknown model",
+  agentModelUnknownHint: "The agent has not reported a model yet.",
+  agentModelUnknownChoose: "Model not reported yet. Pick one to set it.",
   agentModelChipName: "Model {{model}}",
   agentModelChipEffort: "Model {{model}}, effort {{effort}}",
   agentModelChipChange: "Change",

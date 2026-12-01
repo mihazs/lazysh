@@ -2637,6 +2637,8 @@ const translations = {
   agentModelEffortHigh: ["Alto", "Alto"],
   agentModelEffortMax: ["Máximo", "Máximo"],
   agentModelUnknown: ["Modelo desconhecido", "Modelo desconocido"],
+  agentModelUnknownHint: ["O agente ainda não informou o modelo.", "El agente aún no ha informado el modelo."],
+  agentModelUnknownChoose: ["O modelo ainda não foi informado. Escolha um para defini-lo.", "El modelo aún no se ha informado. Elige uno para establecerlo."],
   agentModelChipName: ["Modelo {{model}}", "Modelo {{model}}"],
   agentModelChipEffort: ["Modelo {{model}}, esforço {{effort}}", "Modelo {{model}}, esfuerzo {{effort}}"],
   agentModelChipChange: ["Alterar", "Cambiar"],

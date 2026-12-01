@@ -243,7 +243,9 @@ describe('Switch model in the options',()=>{
 
     session={mode:'default'};
     await advance(3000);
-    expect(chip('Model Unknown model. Change')?.textContent).toBe('Model · —');
+    const unknown=chip('Model Unknown model. Change');
+    expect(unknown?.textContent).toBe('Model · —');
+    expect(document.getElementById(unknown!.getAttribute('aria-describedby')!)?.textContent).toBe('Model not reported yet. Pick one to set it.');
 
     session=undefined;
     await advance(3000);
