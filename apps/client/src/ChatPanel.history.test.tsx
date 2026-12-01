@@ -202,7 +202,7 @@ describe('reading on by scrolling, without a tap', () => {
       try {await Promise.resolve(); return await serve(command, args);} finally {inFlight--;}
     });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
   it('reads earlier pages while the top is in range until the first message, one at a time and within the window', async () => {
     await open();
