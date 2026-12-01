@@ -1354,7 +1354,7 @@ describe('answering the open question of the agent',()=>{
     await click('Red');
     expect(sent()).toEqual([]);expect(within(card()).getByRole('alert').textContent).toContain('not sent');
   });
-  it('keeps the question read-only while the pane is not bound and for agents without verified keys',async()=>{
+  it('keeps the question read-only while the pane is not bound',async()=>{
     await open(question([single]));
     const bound=vi.mocked(invoke).getMockImplementation()!;
     cleanup();vi.mocked(invoke).mockReset();
@@ -1362,9 +1362,37 @@ describe('answering the open question of the agent',()=>{
     render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
     await advance(0);await advance(0);
     expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getByText(/Answer in the terminal/)).toBeTruthy();
-    cleanup();vi.mocked(invoke).mockReset();
-    await open(question([single]),'needs_attention','codex','Codex');await bind();await advance(400);
-    expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getByText(/Answer in the terminal/)).toBeTruthy();
+  });
+  describe('for Codex',()=>{
+    const codex=(questions:object[])=>open(question(questions).map(message=>({...message,blocks:message.blocks.map(block=>block.type==='tool_use'?{...block,name:'request_user_input'}:block)})),'needs_attention','codex','Codex');
+    it('sends the digit of the chosen option once, which Codex takes as select and submit',async()=>{
+      await codex([single]);await bind();await advance(400);
+      await click('Blue');await click('Blue');
+      expect(sent()).toEqual([{kind:'select',option:2,of:2}]);
+      expect(within(card()).queryByLabelText('Or type your own answer')).toBeNull();
+    });
+    it('answers each question of a batch by its digit, with no review page',async()=>{
+      await codex([single,{...single,question:'Pick a size',options:[{label:'Small'},{label:'Large'}]}]);await bind();await advance(400);
+      await click('Red');await advance(400);expect(within(card()).getByText(/2\/2/)).toBeTruthy();
+      await click('Large');
+      expect(sent()).toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2}]);
+    });
+    it('leaves a multi-select question to the terminal, which Codex never asks',async()=>{
+      await codex([multi]);await bind();await advance(400);
+      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getByText(/Answer in the terminal/)).toBeTruthy();
+    });
+  });
+  // Regression: the dock under the conversation sent a person to the terminal for a question the conversation already shows as a card with its options.
+  it('answers the question from its card without the dock sending the person to the terminal',async()=>{
+    host('claude',[{...row('Claude Code','%3','needs_attention'),summary:'AskUserQuestion'}],'available',[[]]);
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='agent_reported_conversation'?{...page('claude',question([single])),activity:'waiting'}:fallback(command,args,options));
+    const asked=fakeTerminal(onTmux(dialogScreen('ask-single')));
+    render(<AgentView sessionId="ssh" shown tmux terminal={asked.terminal} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await bind();await advance(400);
+    expect(within(card()).getByRole('button',{name:'Blue'})).toBeTruthy();
+    expect(screen.queryByText('The agent is waiting for you in the terminal.')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
   it('shows no answer controls for a question the agent already got an answer to',async()=>{
     await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'answered'}]}]);await bind();await advance(400);
