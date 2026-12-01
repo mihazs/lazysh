@@ -516,10 +516,15 @@ test.skipIf(process.env.LAZYSH_ANDROID_UI_HERDR!=='1').each(['ssh','mosh'] as co
 },610_000);
 
 
-test.skipIf(process.env.LAZYSH_ANDROID_UI_HERDR_NAVIGATION!=='1')('actual Android two-display stock Herdr navigation keeps the selected display and sends zero receiver bytes',async()=>{
-  const owned=await HerdrFixture.start(herdrTools(),undefined,true);
-  await ownedAndroidAcceptance('Herdr',owned,()=>androidSshAcceptance(undefined,owned,false,false,false,true));
-},610_000);
+for(const [flag,title] of [
+  ['LAZYSH_ANDROID_UI_HERDR_NAVIGATION','actual Android two-display stock Herdr navigation keeps the selected display and sends zero receiver bytes'],
+  ['LAZYSH_ANDROID_UI_NATIVE_HERDR','actual Android native terminal follows stock Herdr navigation on two displays'],
+]) {
+  test.skipIf(process.env[flag]!=='1')(title,async()=>{
+    const owned=await HerdrFixture.start(herdrTools(),undefined,true);
+    await ownedAndroidAcceptance('Herdr',owned,()=>androidSshAcceptance(undefined,owned,false,false,false,true));
+  },610_000);
+}
 
 // The same job and fixture: one saved-credential host and two instrumentation processes with a host force-stop between them.
 test.skipIf(process.env.LAZYSH_ANDROID_UI_HERDR_NAVIGATION!=='1')('actual Android app restores the same stock Herdr display only on click after a force-stop and relaunch',async()=>{
