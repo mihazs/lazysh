@@ -4,6 +4,7 @@ import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react
 import {invoke} from '@tauri-apps/api/core';
 import {cleanupNativeMocks} from './test/nativeCoreMock';
 import {chatFollowAccess} from './test/chatFollowAccess';
+import {forgetConversations} from './agentConversationCache';
 import {openFolds} from './test/openFolds';
 import ChatPanel,{parseTranscript} from './ChatPanel';
 vi.mock('@tauri-apps/api/core',async original=>(await import('./test/nativeCoreMock')).mockNativeCore(original));
@@ -72,7 +73,7 @@ describe('a Grok Build conversation in the Agent view',()=>{
   const serve=(messages:unknown[],nextOffset=900)=>{served={...response('unused'),nextOffset,truncated:false,messages};};
   const transcriptReads=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='agent_transcript');
   beforeEach(()=>{
-    vi.useFakeTimers();chatFollowAccess();serve(log);
+    vi.useFakeTimers();chatFollowAccess();forgetConversations();serve(log);
     Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
     vi.mocked(invoke).mockReset().mockImplementation(async command=>{if(command!=='agent_transcript')throw new Error(`Unexpected ${command}`);return served;});
   });
