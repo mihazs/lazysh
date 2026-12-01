@@ -2002,10 +2002,12 @@ class NativeWorkspaceTest {
         var layout = ""
         var heldSince = System.nanoTime()
         while (System.nanoTime() < deadline) {
-            var shown = false
-            scenario.onActivity { if (SoftKeyboard.visible(it.window)) { shown = true; SoftKeyboard.set(it.window, false) } }
-            val sample = evaluate(scenario, "JSON.stringify([innerHeight,window.visualViewport?.height,window.visualViewport?.offsetTop])")
-            if (shown || sample != layout) { layout = sample; heldSince = System.nanoTime() }
+            val shown = NativeActivityFixture.onActivity(scenario, 500) { activity ->
+                SoftKeyboard.visible(activity.window).also { if (it) SoftKeyboard.set(activity.window, false) }
+            }
+            val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1)
+            val sample = evaluateIfPresent(scenario, "JSON.stringify([innerHeight,window.visualViewport?.height,window.visualViewport?.offsetTop])", remaining) ?: ""
+            if (shown != false || sample.isEmpty() || sample != layout) { layout = sample; heldSince = System.nanoTime() }
             else if (System.nanoTime() - heldSince >= TimeUnit.SECONDS.toNanos(1)) return
             Thread.sleep(200)
         }
@@ -3707,7 +3709,8 @@ class NativeWorkspaceTest {
                   notes:Array.from(row?.querySelectorAll('[role=status],[role=alert]')??[]).map(x=>x.textContent.slice(0,120)),
                   header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
                   active:document.activeElement?.tagName+':'+(document.activeElement?.getAttribute('aria-label')??'')});})()""", remaining) })
-        onWebView().withElement(findElement(Locator.CSS_SELECTOR, send)).perform(webScrollIntoView()).perform(webClick())
+        awaitKeyboardSettled(scenario, "Agent composer Send")
+        tapOwnedControl(scenario, send, withoutEspresso = true)
         awaitDocument(scenario, "the sent prompt became a turn and the held turn ended", """
             (()=>{const texts=${turnTexts()},running=document.querySelectorAll(${JSONObject.quote("$turns[data-running=true]")}).length;
               return texts.length===2 && running===0 && texts[0].includes('Finished the held work.') && texts[1].includes(${JSONObject.quote("Answered: $sent")});})()""", observe = ::observeAgentView)
