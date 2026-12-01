@@ -52,6 +52,20 @@ test.skipIf(process.platform!=='linux')('owned tree identity failure reports onl
   } finally {probe.mockRestore();warning.mockRestore();await owned.stop();}
 });
 
+test.skipIf(process.platform!=='linux')('owned supervisor can report a clean exit after its live identity disappears',async()=>{
+  const owned=new OwnedProcess('sh',['-c','read line; exit 0']);
+  const live=owned.liveIdentity.bind(owned);let reads=0;
+  const probe=spyOn(owned,'liveIdentity').mockImplementation(async()=>{
+    if(++reads!==2)return live();
+    setTimeout(()=>owned.child.stdin!.end(),25);
+    return undefined;
+  });
+  try {
+    await expect(stopOwnedTree(owned,'Herdr',true)).resolves.toBeUndefined();
+    expect(owned.child.exitCode).toBe(0);
+  } finally {probe.mockRestore();await owned.stop();}
+});
+
 test.skipIf(process.platform!=='linux').each(['clean','nonzero','signaled'] as const)('owned exited root reports %s without process data',async exit=>{
   const owned=exit==='signaled'?new OwnedProcess('sleep',['60']):
     new OwnedProcess(process.execPath,['-e',`process.exit(${exit==='clean'?0:31})`,'private-fixture-secret']);
