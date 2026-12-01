@@ -111,6 +111,11 @@ test('a fragment naming a package outside the workspace fails with the package, 
   expect(problem.message).toContain('"lazysh-agent" is not a workspace package; did you mean "@lazysh/agent"?');
   expect(problem.message).toContain('Valid names: @lazysh/agent, @lazysh/client');
   expect(unknownPackageProblems(fragment('left-pad'), names)[0].message).not.toContain('did you mean');
+  for (const header of ["lazysh-agent: patch", "'lazysh-agent': patch", "{lazysh-agent: patch}"]) {
+    const problems = unknownPackageProblems(`---\n${header}\n---\n`, names);
+    expect(problems).toHaveLength(1);
+    expect(problems[0].message).toContain('"lazysh-agent" is not a workspace package');
+  }
 });
 
 test('every fragment on main names a workspace package, so `changeset status` passes after the merge', async () => {

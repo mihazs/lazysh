@@ -1,3 +1,4 @@
+import { parseChangesetFile } from '@changesets/parse';
 import { basename, join, resolve } from 'node:path';
 import { splitFragment, summaryProblems } from './changelog-model.mjs';
 
@@ -35,11 +36,20 @@ const unscoped = (name: string) => name.split('/').pop();
 
 /** Problems for every package a fragment names that is not a workspace package; `changeset status` rejects those only after the merge. */
 export function unknownPackageProblems(content: string, names: string[]): Problem[] {
-  return (splitFragment(content)?.header ?? []).flatMap((line, index) => {
-    const name = /^"([^"]+)":/.exec(line.trim())?.[1];
-    if (!name || names.includes(name)) return [];
+  let releases: ReturnType<typeof parseChangesetFile>['releases'];
+  try {
+    ({ releases } = parseChangesetFile(content));
+  } catch (error) {
+    return [{ line: 1, message: error instanceof Error ? error.message : String(error) }];
+  }
+  const lines = content.split('\n');
+  return releases.filter(({ name }) => !names.includes(name)).map(({ name }) => {
+    const index = lines.findIndex(line => {
+      const key = line.split(':', 1)[0].trim();
+      return key === name || key === JSON.stringify(name) || key === `'${name}'`;
+    });
     const guess = names.find(known => slug(known) === slug(name) || unscoped(known) === unscoped(name));
-    return [{ line: index + 2, message: `"${name}" is not a workspace package${guess ? `; did you mean "${guess}"?` : ''} Valid names: ${names.join(', ')}` }];
+    return { line: index < 0 ? 2 : index + 1, message: `"${name}" is not a workspace package${guess ? `; did you mean "${guess}"?` : ''} Valid names: ${names.join(', ')}` };
   });
 }
 
