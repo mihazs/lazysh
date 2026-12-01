@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import {useId, useMemo, useState} from 'react';
 import {ChevronDown, ChevronRight} from 'lucide-react';
 import {deriveStatus, fromWork, runningOf, type StatusItem, type StatusKind} from './agentBackgroundWork';
@@ -37,7 +38,7 @@ function Row({item, now, onOpen, stop}: {item: StatusItem; now: number; onOpen?:
 
 /** The area under the prompt in the Claude Code TUI: counters for background shells and monitors that open their list, and the
  * tree of sub-agents and workflows. Compact (one row) until opened; nothing while no background work runs. */
-export default function AgentStatusPanel({messages, work, onOpen, stop}: {messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
+export default function AgentStatusPanel({messages, work, onOpen, stop, modelChip}: {modelChip?: ReactNode; messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
   // The companion reads the whole conversation; without it the loaded messages are all there is.
   const derived = useMemo(() => work ? fromWork(work) : deriveStatus(messages), [messages, work]);
   const live = derived.some(item => item.state === 'running' || item.state === 'unknown');
@@ -46,24 +47,25 @@ export default function AgentStatusPanel({messages, work, onOpen, stop}: {messag
   const [open, setOpen] = useState(false), [more, setMore] = useState(false), [viewer, setViewer] = useState<StatusKind>();
   const treeId = useId(), viewerId = useId();
   const running = items.filter(item => item.state === 'running').length;
-  if (!live) return null;
+  if (!live && !modelChip) return null;
   const counters = (['shell', 'monitor'] as const).map(kind => [kind, runningOf(items, kind)] as const).filter(([, count]) => count > 0);
   const tree = items.filter(item => item.kind === 'agent' || item.kind === 'workflow').sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || (b.startedAt ?? 0) - (a.startedAt ?? 0));
   const rows = more ? tree : tree.slice(0, shown);
   const listed = items.filter(item => item.kind === viewer);
   return <section className="agent-status" aria-label={t('agentStatusTitle')}>
     <div className="agent-status-bar">
-      <button type="button" className="agent-status-toggle" aria-expanded={open} aria-controls={treeId} onClick={() => setOpen(value => !value)}>
+      {modelChip}
+      {live && <><button type="button" className="agent-status-toggle" aria-expanded={open} aria-controls={treeId} onClick={() => setOpen(value => !value)}>
         {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
         <span>{running > 0 ? t('agentStatusRunningCount', {count: running}) : t('agentStatusUnknownCount', {count: items.filter(item => item.state === 'unknown').length})}</span>
       </button>
       {counters.map(([kind, count]) => <button key={kind} type="button" className="agent-status-counter" aria-expanded={viewer === kind} aria-controls={viewerId}
-        onClick={() => setViewer(current => current === kind ? undefined : kind)}>{t(kinds[kind], {count})}</button>)}
+        onClick={() => setViewer(current => current === kind ? undefined : kind)}>{t(kinds[kind], {count})}</button>)}</>}
     </div>
-    <div id={treeId} hidden={!open}>{open && <>
+    <div id={treeId} hidden={!live || !open}>{live && open && <>
       {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}
       {tree.length > shown && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: tree.length - shown})}</button>}
     </>}</div>
-    <div id={viewerId} hidden={!viewer}>{viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: listed.length})}>{listed.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}</div>
+    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: listed.length})}>{listed.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}</div>
   </section>;
 }

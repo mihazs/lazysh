@@ -27,3 +27,19 @@ test('the status panel lists background work compactly and stays inside the view
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x+box!.width).toBeLessThanOrEqual(viewport.width);
 });
+
+test('the reported model shares the background-work row and explains read-only access',async({page,isMobile})=>{
+  if(isMobile)await page.setViewportSize({width:360,height:844});
+  const model='reported-'+ 'x'.repeat(49);
+  await openAgentWork(page,messages,{session:{model,effort:'high'}});
+  const row=page.locator('.agent-status-bar');
+  const chip=row.getByRole('button',{name:`Model ${model}, effort high. Model changes are unavailable in this view.`});
+  await expect(chip).toBeVisible();
+  await expect(row.getByRole('button',{name:'1 monitor'})).toBeVisible();
+  const [box,bar]=await Promise.all([chip.boundingBox(),row.boundingBox()]);
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(box!.width).toBeLessThanOrEqual(bar!.width*.45+1);
+  await chip.click();
+  await expect(row.getByRole('status')).toHaveText('Model changes are unavailable in this view.');
+});

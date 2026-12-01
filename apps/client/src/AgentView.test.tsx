@@ -196,6 +196,22 @@ describe('Switch model in the options',()=>{
     expect(screen.getByText(/Asked the agent for its models/)).toBeTruthy();
   });
 
+  it('opens the reported model from the chip once and keeps the draft',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      const reply=await base(command,args);
+      return command==='agent_reported_conversation'?{...(reply as object),session:{model:'claude-opus-4-7',effort:'high'}}:reply;
+    });
+    mount();await advance(0);
+    const draft=screen.getByRole('textbox',{name:'Draft for this terminal'});
+    fireEvent.change(draft,{target:{value:'Keep the draft'}});
+    const chip=screen.getByRole('button',{name:'Model Opus 4.7, effort high. Change'});
+    fireEvent.click(chip);fireEvent.click(chip);await advance(0);
+    expect(inputs()).toEqual([{kind:'send',text:'/model'}]);
+    expect(draft).toHaveProperty('value','Keep the draft');
+  });
+
   it('offers it for no other agent',async()=>{
     host('codex',[row('Codex','%3')],'available',[turn('First prompt','First answer')]);
     mount();await advance(0);
