@@ -15,13 +15,20 @@ export function swipe(from: ScreenPoint, to: ScreenPoint, durationMs = 250) {
 /** The size of the screen in device pixels. */
 export const screenSize = () => inNative(() => browser.getWindowSize());
 
+/** The element once the page has rendered it: right after a connect the terminal is not in the DOM yet, and `execute` does not wait for its argument. */
+async function rendered(element: () => ChainablePromiseElement) {
+  const node = element();
+  await node.waitForExist({timeoutMsg: 'The element to measure was never rendered'});
+  return node;
+}
+
 /**
  * Where a WebView element is on the screen in device pixels: its CSS box, scaled by the device pixel ratio and shifted by where
  * the WebView sits below the status bar. `element` is a thunk so the lookup runs inside the WebView context.
  */
 export async function screenBox(element: () => ChainablePromiseElement) {
   const {box, ratio, scrollY} = await inWebView(async () => ({
-    box: await browser.execute(node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; }, await element()),
+    box: await browser.execute(node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; }, await rendered(element)),
     ratio: await browser.execute(() => window.devicePixelRatio),
     scrollY: await browser.execute(() => window.visualViewport?.offsetTop ?? 0),
   }));

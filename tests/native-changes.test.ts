@@ -124,16 +124,16 @@ const tmuxRuns = { 'native-android-tmux': 1, 'native-android-terminal-tmux': 1 }
 const fullRun = { ...alwaysRun, 'companion-candidates': 5, 'herdr-native': 1, 'terminal-perf': 1, 'terminal-macos': 1, 'terminal-windows': 1, 'terminal-ios': 1, 'native-linux-surface': 1, 'native-linux': 1, 'native-terminal-bridge': 1, 'native-desktop': 2, 'native-windows-linux-host': 1,
   'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1, 'native-android-terminal-session': 1, 'native-android-mosh': 1, 'native-android-herdr-navigation': 1, ...tmuxRuns, ...zellijRuns,
   'native-android-ssh-parity': 1, 'native-linux-runtimes': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 2, 'native-android-gotify': 1, 'native-ios-simulator': 1,
-  'native-android-biometric': 1, 'native-android-appium': 1 };
+  'native-android-biometric': 1, 'native-android-appium': 2 };
 const clientRun = { ...alwaysRun, 'herdr-native': 1, 'native-linux': 1, 'native-linux-runtimes': 1, 'native-terminal-bridge': 1, 'native-desktop': 2, 'native-windows-linux-host': 1,
-  'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-biometric': 1, 'native-android-appium': 1 };
+  'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-biometric': 1, 'native-android-appium': 2 };
 const agentRun = { ...alwaysRun, 'companion-candidates': 5, 'herdr-native': 1, 'native-linux': 1, 'native-desktop': 2, 'native-windows-linux-host': 1,
-  'native-android-runtime': 1, 'native-android-herdr-navigation': 1, 'native-android-auxiliary': 1, 'native-android-appium': 1 };
+  'native-android-runtime': 1, 'native-android-herdr-navigation': 1, 'native-android-auxiliary': 1, 'native-android-appium': 2 };
 const androidRun = { ...alwaysRun, 'herdr-native': 1, 'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1,
-  'native-android-herdr-navigation': 1, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 1, 'native-android-biometric': 1, 'native-android-appium': 1 };
+  'native-android-herdr-navigation': 1, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 1, 'native-android-biometric': 1, 'native-android-appium': 2 };
 const iosRun = { ...alwaysRun, 'native-ios-simulator': 1 };
 const herdrRun = { ...alwaysRun, 'herdr-native': 1, 'native-linux': 1,
-  'native-linux-runtimes': 1, 'native-android-runtime': 1, 'native-android-herdr-navigation': 1, 'native-android-appium': 1 };
+  'native-linux-runtimes': 1, 'native-android-runtime': 1, 'native-android-herdr-navigation': 1, 'native-android-appium': 2 };
 
 test.each([
   [['docs/connections.md']],
@@ -281,7 +281,7 @@ test('the terminal performance gate runs on a pull request for the runtime and t
 test('the nightly runs the Appium suite and the Herdr it needs, and nothing else', async () => {
   const outputs = await classify([], { event: 'schedule' });
   expect(outputs).toEqual({ ...nothing, herdr: 'true', android_appium: 'true', native: 'true', docs_only: 'false' });
-  expect(await runningJobs(outputs, 'schedule')).toEqual({ changes: 1, 'herdr-native': 1, 'native-android-appium': 1 });
+  expect(await runningJobs(outputs, 'schedule')).toEqual({ changes: 1, 'herdr-native': 1, 'native-android-appium': 2 });
 });
 
 test('a manual dispatch runs only the named areas, by default the macOS and iOS terminal core jobs', async () => {
