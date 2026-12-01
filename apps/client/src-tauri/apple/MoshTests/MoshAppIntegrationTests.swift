@@ -148,6 +148,20 @@ final class MoshAppIntegrationTests: XCTestCase {
         editor.dispatchEvent(new KeyboardEvent('keydown', enter));
         editor.dispatchEvent(new KeyboardEvent('keyup', enter));
       };
+      let releaseReceipt = 'unobserved';
+      const originalFetch = window.fetch;
+      const releaseUrl = ipc.convertFileSrc('terminal_core_release', 'ipc');
+      const observeRelease = (resource, options) => {
+        const pending = originalFetch.call(window, resource, options);
+        if (resource === releaseUrl) {
+          releaseReceipt = 'requested';
+          // Keep the original promise and observe only the finite response class.
+          pending.then(response => {
+            releaseReceipt = response.headers.get('Tauri-Response') === 'ok' ? 'ok' : 'refused';
+          }, () => { releaseReceipt = 'fetch-failed'; });
+        }
+        return pending;
+      };
       const handbackState = () => {
         const tools = document.querySelector('[role=dialog]:has(.workspace-tools-content)');
         const engine = tools?.querySelector('.terminal-engine-line')?.textContent ?? '';
@@ -156,6 +170,7 @@ final class MoshAppIntegrationTests: XCTestCase {
           toolsOpen: !!tools && !!visible(tools),
           engine: engine.includes('xterm.js') ? 'xterm' : engine.includes('Native') ? 'native' : 'unavailable',
           nativeSurface: !!surface(),
+          releaseReceipt,
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
           globalError: !!error && !!visible(error),
           screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),
@@ -196,6 +211,7 @@ final class MoshAppIntegrationTests: XCTestCase {
         const tab = [...tools.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-controls') === page.id);
         if (tab?.getAttribute('aria-selected') === 'false') tab.click();
         handbackBefore = handbackState();
+        window.fetch = observeRelease;
         await click(action, tools);
         stage = 'show xterm.js after switching';
         await waitFor('native surface removed', () => !surface());
@@ -226,6 +242,7 @@ final class MoshAppIntegrationTests: XCTestCase {
         const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState()}) : '';
         return {passed: false, stage, condition: detail ? condition + '; handback ' + detail : condition};
       } finally {
+        if (window.fetch === observeRelease) window.fetch = originalFetch;
         restore(engineKey, previousEngine);
         restore(topBarKey, previousTopBar);
         window.dispatchEvent(new Event('lazysh-show-top-bar'));
