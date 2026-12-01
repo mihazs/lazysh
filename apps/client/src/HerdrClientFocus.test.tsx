@@ -53,6 +53,7 @@ describe('Herdr Spaces current marker',()=>{
   it.each([
     ['stock Herdr, which has no guard',()=>{throw {kind:'herdr_chat_unavailable'};}],
     ['another server',()=>observed('other')],
+    ['a reused pane without a valid generation',()=>({...observed(),destination:{...observed().destination,runtimeGeneration:'0'}})],
     ['a destination that is not in the tree',()=>({...observed(),destination:{...observed().destination,pane:''}})],
     ['an unexpected reply',()=>({kind:'status',available:true})],
   ])('keeps the shared focus for %s',async(_name,chat)=>{

@@ -1576,10 +1576,21 @@ describe("terminal interactions", () => {
     }
     expect(wheels.map(event=>[event.deltaY,event.deltaMode])).toEqual(Array.from({length:4},()=>[20,WheelEvent.DOM_DELTA_PIXEL]));
   });
+  const herdrDestination={workspace:'w1',tab:'w1:t1',pane:'owned',terminal:'terminal-1',runtimeGeneration:'1',viewport:{x:0,y:0,width:80,height:24}};
+  const observedHerdr=(destination:unknown=herdrDestination)=>({kind:'observed',server:'default',destination});
+  it('refuses guarded Herdr history when the destination has no runtime generation',async()=>{
+    terminal.modes.mouseTrackingMode='vt200';
+    const {runtimeGeneration: _generation,...destination}=herdrDestination;
+    mocks.invoke.mockResolvedValueOnce(observedHerdr(destination));
+    const {touch,wheels}=touchScrollFixture(480,true);
+    await swipe(touch);
+    expect(mocks.invoke.mock.calls.map(([,args])=>args.action)).toEqual([{kind:'observe'}]);
+    expect(wheels).toHaveLength(0);expect(mocks.write).not.toHaveBeenCalled();
+  });
   it('sends Herdr touch history through the owned display without wheel or terminal input',async()=>{
     terminal.modes.mouseTrackingMode='vt200';
-    const destination={pane:'owned',viewport:{x:0,y:0,width:80,height:24}};
-    mocks.invoke.mockResolvedValueOnce({kind:'observed',destination}).mockResolvedValue({kind:'scrolled'});
+    const destination=herdrDestination;
+    mocks.invoke.mockResolvedValueOnce(observedHerdr(destination)).mockResolvedValue({kind:'scrolled'});
     const {wheels,touch}=touchScrollFixture(480,true);
     await act(async()=>{touch('touchstart',100,100);touch('touchmove',100,60);touch('touchmove',100,80);touch('touchend',100,80);});
     expect(mocks.invoke.mock.calls.map(([,args])=>args.action)).toEqual([
@@ -1591,8 +1602,8 @@ describe("terminal interactions", () => {
   });
   it('coalesces queued Herdr scroll rows without changing their distance',async()=>{
     terminal.modes.mouseTrackingMode='vt200';
-    const destination={pane:'owned'};
-    mocks.invoke.mockResolvedValueOnce({kind:'observed',destination}).mockResolvedValue({kind:'scrolled'});
+    const destination=herdrDestination;
+    mocks.invoke.mockResolvedValueOnce(observedHerdr(destination)).mockResolvedValue({kind:'scrolled'});
     const {touch}=touchScrollFixture(480,true);
     await act(async()=>{touch('touchstart',100,100);touch('touchmove',100,80);touch('touchmove',100,60);touch('touchmove',100,40);});
     expect(mocks.invoke.mock.calls.map(([,args])=>args.action)).toEqual([
@@ -1601,8 +1612,8 @@ describe("terminal interactions", () => {
   });
   it('caps a Herdr history request at the native protocol limit',async()=>{
     terminal.modes.mouseTrackingMode='vt200';
-    const destination={pane:'owned'};
-    mocks.invoke.mockResolvedValueOnce({kind:'observed',destination}).mockResolvedValue({kind:'released'});
+    const destination=herdrDestination;
+    mocks.invoke.mockResolvedValueOnce(observedHerdr(destination)).mockResolvedValue({kind:'released'});
     const {touch}=touchScrollFixture(24,true);
     await act(async()=>{touch('touchstart',100,10);touch('touchmove',100,-290);touch('touchend',100,-290);});
     expect(mocks.invoke.mock.calls.map(([,args])=>args.action)).toEqual([
@@ -1618,7 +1629,7 @@ describe("terminal interactions", () => {
     target.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:1}));
     expect(wheels).toHaveLength(1);
     access(true);
-    await act(async()=>observe({kind:'observed',destination:{pane:'owned'}}));
+    await act(async()=>observe(observedHerdr()));
     expect(mocks.invoke).toHaveBeenCalledTimes(1);expect(mocks.write).not.toHaveBeenCalled();
   });
   it('does not apply a Herdr swipe after touch cancellation',async()=>{
@@ -1628,7 +1639,7 @@ describe("terminal interactions", () => {
     const {touch}=touchScrollFixture(480,true);
     await act(async()=>{touch('touchstart',100,100);touch('touchmove',100,60);});
     touch('touchcancel',100,60);
-    await act(async()=>observe({kind:'observed',destination:{pane:'owned'}}));
+    await act(async()=>observe(observedHerdr()));
     expect(mocks.invoke).toHaveBeenCalledTimes(1);expect(mocks.write).not.toHaveBeenCalled();
   });
   it.each([
@@ -1657,7 +1668,7 @@ describe("terminal interactions", () => {
   it.each(['tracking','alternate'])('reports a failed Herdr history scroll in %s mode without forwarding the swipe into the menu',async mode=>{
     if(mode==='tracking')terminal.modes.mouseTrackingMode='vt200';
     else Object.assign(terminal.buffer.active,{type:'alternate'});
-    mocks.invoke.mockResolvedValueOnce({kind:'observed',destination:{pane:'owned'}}).mockRejectedValue({kind:'herdr_chat_unavailable',message:'Herdr history unavailable'});
+    mocks.invoke.mockResolvedValueOnce(observedHerdr()).mockRejectedValue({kind:'herdr_chat_unavailable',message:'Herdr history unavailable'});
     const reportError=vi.fn(),{wheels,touch}=touchScrollFixture(480,true,reportError);
     await swipe(touch);
     expect(reportError).toHaveBeenCalledWith(expect.objectContaining({key:'unavailable'}));

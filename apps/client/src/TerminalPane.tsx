@@ -455,7 +455,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     if (!element || preferences.screenReader) return;
     let alive = true;
     let historyQueue: Promise<void> = Promise.resolve();
-    let historyGesture: {target?: unknown; failed: boolean; cancelled?: boolean} = {failed:false};
+    let historyGesture: {target?: Awaited<ReturnType<typeof observeHerdrHistory>>; failed: boolean; cancelled?: boolean} = {failed:false};
     let historyTail: {gesture: typeof historyGesture; x:number; y:number; lines:number; started:boolean} | null = null;
     const historyScroll = (x: number, y: number, lines: number) => {
       const rect = session.adapter.screenBounds(), {columns, rows} = session.adapter.size();
