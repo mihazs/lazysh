@@ -150,6 +150,12 @@ final class MoshAppIntegrationTests: XCTestCase {
       };
       const originalFetch = window.fetch;
       const receipts = {screenReaderReceipt: 'unobserved', releaseReceipt: 'unobserved'};
+      const callbackIds = new Map();
+      const callbackState = key => {
+        const ids = callbackIds.get(key);
+        if (!ids || !(ipc.callbacks instanceof Map)) return 'unobserved';
+        return ids.some(id => ipc.callbacks.has(id)) ? 'pending' : 'settled';
+      };
       const observedCommands = new Map([
         [ipc.convertFileSrc('screen_reader_active', 'ipc'), 'screenReaderReceipt'],
         [ipc.convertFileSrc('terminal_core_release', 'ipc'), 'releaseReceipt'],
@@ -159,6 +165,10 @@ final class MoshAppIntegrationTests: XCTestCase {
         const key = observedCommands.get(resource);
         if (key) {
           receipts[key] = 'requested';
+          const ids = ['Tauri-Callback', 'Tauri-Error'].map(name => options?.headers?.get(name));
+          if (ids.every(id => typeof id === 'string' && /^[0-9]+$/.test(id))) {
+            callbackIds.set(key, ids.map(Number));
+          }
           // Keep the original promise and observe only the finite response class.
           pending.then(response => {
             receipts[key] = response.headers.get('Tauri-Response') === 'ok' ? 'ok' : 'refused';
@@ -175,6 +185,8 @@ final class MoshAppIntegrationTests: XCTestCase {
           engine: engine.includes('xterm.js') ? 'xterm' : engine.includes('Native') ? 'native' : 'unavailable',
           nativeSurface: !!surface(),
           ...receipts,
+          screenReaderCallback: callbackState('screenReaderReceipt'),
+          releaseCallback: callbackState('releaseReceipt'),
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
           globalError: !!error && !!visible(error),
           screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),
