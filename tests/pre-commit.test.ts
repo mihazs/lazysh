@@ -43,6 +43,7 @@ async function binaries(repo: string) {
   for (const name of ['jscpd', 'lint-staged']) {
     await symlink(join(project, 'node_modules', '.bin', name), join(repo, 'node_modules', '.bin', name));
   }
+  await symlink(join(project, 'node_modules', '@changesets'), join(repo, 'node_modules', '@changesets'));
   await writeFile(join(repo, 'node_modules', 'ignored sentinel'), 'ignored dependencies stay in place');
 }
 async function fixture(legacyCopy = false, install = true): Promise<Fixture> {
