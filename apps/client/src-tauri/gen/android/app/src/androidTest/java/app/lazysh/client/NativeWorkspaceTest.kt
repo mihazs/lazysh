@@ -2399,16 +2399,37 @@ class NativeWorkspaceTest {
                 "localStorage.getItem('lazysh.agent-board.keep-awake.v1')==='true'"))
             awaitFlag(false, "persistent board hidden")
             closeSettings()
-            sessionView(scenario, "Agents")
-            awaitDocument(scenario, "persistent board revealed", "document.querySelector('.workspace-navigation-agents')?.hidden===false", observe = { remaining ->
-                evaluate(scenario, """
-                    (()=>{const sidebar=document.querySelector('.sidebar');
-                      return JSON.stringify({board:document.querySelector('.workspace-navigation-agents')?.hidden??null,sidebar:sidebar?.className,mode:sidebar?.dataset.navigation,
-                        jumps:Array.from(document.querySelectorAll('.agent-section-jumps button')).map(b=>b.getAttribute('aria-label')+':'+b.getAttribute('aria-pressed')),
-                        jumpsHidden:document.querySelector('.agent-section-jumps')?.hidden??null,dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(d=>d.getAttribute('aria-label')),
-                        main:document.querySelector('main.workspace')?.inert??null});})()
-                """, remaining)
-            })
+            evaluate(scenario, """
+                (()=>{const controller=new AbortController(),events=[];
+                  const mode=()=>document.querySelector('.sidebar')?.dataset.navigation??null;
+                  const trace={initial:mode(),events,stop:()=>controller.abort()};
+                  window.ownedBoardReveal=trace;
+                  document.addEventListener('click',event=>{
+                    const button=event.target instanceof Element?event.target.closest('button'):null;
+                    const surface=button?.closest('.view-tabs,.mobile-session-views,.workspace-navigation-modes');
+                    if(!surface||events.length>=8)return;
+                    const observed={surface:surface.className,agents:button.textContent.trim()==='Agents',
+                      disabled:button.disabled,trusted:event.isTrusted,before:mode(),after:null};
+                    events.push(observed);
+                    queueMicrotask(()=>{observed.after=mode();});
+                  },{capture:true,signal:controller.signal});
+                  return true;})()
+            """.trimIndent())
+            try {
+                sessionView(scenario, "Agents")
+                awaitDocument(scenario, "persistent board revealed", "document.querySelector('.workspace-navigation-agents')?.hidden===false", observe = { remaining ->
+                    evaluate(scenario, """
+                        (()=>{const sidebar=document.querySelector('.sidebar'),trace=window.ownedBoardReveal;
+                          return JSON.stringify({board:document.querySelector('.workspace-navigation-agents')?.hidden??null,sidebar:sidebar?.className,mode:sidebar?.dataset.navigation,
+                            jumps:Array.from(document.querySelectorAll('.agent-section-jumps button')).map(b=>b.getAttribute('aria-label')+':'+b.getAttribute('aria-pressed')),
+                            jumpsHidden:document.querySelector('.agent-section-jumps')?.hidden??null,dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(d=>d.getAttribute('aria-label')),
+                            main:document.querySelector('main.workspace')?.inert??null,
+                            initialMode:trace?.initial,clicks:trace?.events});})()
+                    """, remaining)
+                })
+            } finally {
+                runCatching { evaluate(scenario, "window.ownedBoardReveal?.stop(); delete window.ownedBoardReveal") }
+            }
             awaitFlag(true, "persisted opt-in on board reveal", 30)
             toggle {
                 awaitDocument(scenario, "final explicit board off", status(off))
