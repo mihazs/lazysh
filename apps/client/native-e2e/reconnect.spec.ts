@@ -40,7 +40,20 @@ it.each(muxKits)('detects a lost SSH route, retries while it is down and reattac
     const restored=await browser.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${name}`)}] .xterm-screen`);
     await restored.waitForDisplayed({timeout:20_000});
     // The multiplexer redraws the surviving pane, including the output written before the loss.
-    await browser.waitUntil(async()=>kit.probe.identity(await restored.getText(),'BEFORE')===before,{timeout:20_000,timeoutMsg:'Reconnected display did not show the original pane output'});
+    try {
+      await browser.waitUntil(async()=>kit.probe.identity(await restored.getText(),'BEFORE')===before,{timeout:20_000,timeoutMsg:'Reconnected display did not show the original pane output'});
+    } catch(error) {
+      if(kit.kind==='zellij') {
+        const [pane]=before.split(':',1);
+        const [hostMarker, clientCount]=await Promise.all([
+          ssh.zellij(['--session',name,'action','dump-screen','--pane-id',`terminal_${pane}`])
+            .then(text=>kit.probe.identity(text,'BEFORE')===before?'present':'missing',()=>'unavailable'),
+          clients().catch(()=>'unavailable'),
+        ]);
+        console.error('Owned Zellij reconnect observation '+JSON.stringify({hostMarker,clientCount}));
+      }
+      throw error;
+    }
     expect(await probePane(browser,restored,'AFTER','Reconnected pane identity was not observed',kit.probe)).toBe(before);
     expect(await clients()).toBe(1);
     // Saved credentials were reused; nothing new was stored and nothing prompted.
