@@ -4431,7 +4431,14 @@ class NativeWorkspaceTest {
         marker = { zellijRestoreTabs(it).first.getString("marker") }, restored = { zellijRestoreTabs(it).second.getString("marker") },
         prepare = { scenario, parity ->
             val (alpha, beta) = zellijRestoreTabs(parity)
-            jumpOwnedZellij(scenario, "owned-zellij", alpha, beta)
+            fun attachedClients() = runCatching { parity.control("observe").getInt("clients") }.getOrNull()
+            val before = attachedClients()
+            try {
+                jumpOwnedZellij(scenario, "owned-zellij", alpha, beta)
+            } catch (failure: AssertionError) {
+                println("Owned Zellij restore Jump To client count: before=${before ?: "unavailable"}, after=${attachedClients() ?: "unavailable"}")
+                throw failure
+            }
             sessionView(scenario, "Terminal")
             awaitDocument(scenario, "owned zellij display on the tab Jump To chose", terminalScreenContains(beta.getString("marker")))
         })
