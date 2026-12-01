@@ -128,6 +128,44 @@ pub(crate) fn grok_event(payload: &Value, pane: Option<&str>) -> Result<Option<E
     }))
 }
 
+/// Observation hooks never block Antigravity or change its decisions, even when the companion fails.
+pub fn antigravity_config() -> Value {
+    let command = "lazysh-agent ingest --agent antigravity >/dev/null 2>&1 || :; printf '{}\\n'";
+    json!({"lazysh":{
+        "PreInvocation":[{"type":"command","command":command,"timeout":5}],
+        "PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":command,"timeout":5}]}],
+        "Stop":[{"type":"command","command":command,"timeout":5}]
+    }})
+}
+
+pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<Option<Event>> {
+    let (state, summary) = match payload.get("hookEventName").and_then(Value::as_str) {
+        Some("PreInvocation" | "PostToolUse") => (SessionState::Working, "Working on your prompt"),
+        Some("Stop") => match (
+            payload.get("fullyIdle").and_then(Value::as_bool),
+            payload.get("terminationReason").and_then(Value::as_str),
+        ) {
+            (Some(false), _) => (SessionState::Working, "Background work is active"),
+            (Some(true), Some("NO_TOOL_CALL")) => (SessionState::Done, "Turn finished"),
+            (Some(true), Some("USER_CANCELED")) => (SessionState::Done, "Turn interrupted"),
+            (Some(true), Some(_)) => (SessionState::NeedsAttention, "Turn stopped"),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    Ok(Some(Event {
+        session_id: field(payload, "conversationId", 256)?,
+        agent: "Antigravity".into(),
+        project: field(payload, "cwd", 4096)?,
+        state,
+        summary: summary.into(),
+        pane_id: pane.map(str::to_owned),
+        pane_server: None,
+        waiting: None,
+        title: None,
+    }))
+}
+
 pub fn droid_config() -> Value {
     let mut config = command_config(
         "droid",

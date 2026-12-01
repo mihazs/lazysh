@@ -257,6 +257,8 @@ enum Command {
         #[arg(long)]
         reported_history: bool,
     },
+    /// Print an Antigravity observation hook block; never changes settings.
+    AntigravityConfig,
     /// Print a standalone Droid hooks.json fragment; never changes settings.
     DroidConfig,
     /// Print Kimi TOML hooks; never changes settings. The default is legacy Kimi CLI 1.52; `--dialect kimi-code-2.4`
@@ -816,6 +818,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         } else {
             lazysh_agent::hooks::grok_config()
         }),
+        Command::AntigravityConfig => Some(lazysh_agent::hooks::antigravity_config()),
         Command::DroidConfig => Some(lazysh_agent::hooks::droid_config()),
         Command::KimiConfig { dialect } => Some(match dialect {
             KimiDialect::Legacy => lazysh_agent::hooks::kimi_config(),
