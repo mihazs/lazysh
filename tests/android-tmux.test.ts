@@ -207,6 +207,7 @@ test('lost-connection control answers only its nonce, cuts and restores a real r
     for(const request of [undefined,{nonce:'foreign',action:'cut'},{nonce:'owner',action:'remove'}])await expect(control.reply(request)).rejects.toThrow();
     expect(relay.refused).toBe(0);
     expect(await open()).toBe('echoed');
+    await wait(()=>relay.active===0);
     const held=connect({host:'127.0.0.1',port:relay.port});held.on('error',()=>{});
     await new Promise(resolve=>held.once('connect',resolve));
     expect(await control.reply({nonce:'owner',action:'observe'})).toEqual({clients:1,refused:0,active:1});
