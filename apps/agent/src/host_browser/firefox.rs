@@ -557,7 +557,8 @@ impl<'l, 'a> Stream<'l, 'a> {
                     };
                 // A still page gets one sharp capture once the idle pace has begun, because the rung's quality is
                 // what a moving page can afford.
-                let sharp = self.same >= IDLE_AFTER
+                let sharp = !self.ladder.rung().1
+                    && self.same >= IDLE_AFTER
                     && !self.sharp
                     && self.screencast.quality < SHARP_QUALITY;
                 let quality = if sharp {
@@ -860,7 +861,9 @@ impl<'l, 'a> Stream<'l, 'a> {
         match kind {
             Pending::Capture(context, sharp)
                 if context == self.launched.context
-                    && sharp.is_none_or(|sequence| sequence == self.sequence) =>
+                    && sharp.is_none_or(|sequence| {
+                        sequence == self.sequence && !self.ladder.rung().1
+                    }) =>
             {
                 self.frame(result["data"].as_str().unwrap_or_default(), sharp.is_some());
             }
