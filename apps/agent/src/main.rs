@@ -252,6 +252,8 @@ enum Command {
         #[arg(long)]
         reported_history: bool,
     },
+    /// Probe the installed Antigravity ACP server without starting a session.
+    AntigravityAcpProbe,
     /// Print a Grok Build hooks fragment for `~/.grok/hooks/`; never changes settings.
     GrokConfig {
         #[arg(long)]
@@ -813,6 +815,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         } else {
             lazysh_agent::hooks::gemini_config()
         }),
+        Command::AntigravityAcpProbe => Some(lazysh_agent::antigravity_acp::probe()?),
         Command::GrokConfig { reported_history } => Some(if reported_history {
             lazysh_agent::reported_history::grok_config()
         } else {

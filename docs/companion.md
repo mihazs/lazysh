@@ -1530,3 +1530,9 @@ inherited model context from that child's conversation. An incomplete trailing
 JSONL record waits for its newline; append-only growth does not silently splice a
 new source into the captured page. These are offline reader checks, not proof of
 an actual Codex/provider lifecycle or native Android/desktop acceptance.
+
+### Antigravity ACP capability probe
+
+Run `lazysh-agent antigravity-acp-probe` on the host to check whether its `agy acp` command accepts ACP protocol version 1. The command returns a JSON summary of the advertised session load, resume, list and close capabilities and image and embedded-context prompt capabilities. It sends only an initialization request, accepts at most 64 KiB of output within five seconds, then terminates the provider process. It suppresses provider output on failure.
+
+The probe starts the `agy` executable on the host's PATH, so Antigravity can read its own configuration and credentials. It creates no session and does not test whether authentication, prompting or permission handling works. Those capabilities remain tracked in [#3207](https://github.com/mihazs/lazysh/issues/3207).

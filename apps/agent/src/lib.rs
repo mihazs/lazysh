@@ -1,6 +1,7 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 pub mod account_usage;
 pub mod agent_models;
+pub mod antigravity_acp;
 pub mod approvals;
 pub mod auto_update;
 pub mod background;
