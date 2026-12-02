@@ -2390,7 +2390,7 @@ class NativeWorkspaceTest {
             closeHostsDrawer(scenario, "hosts closed before Preferences")
             // Preferences edits the preference while the mounted board is hidden; the board itself stays released.
             openPreferences(scenario)
-            preferencesCategory(scenario, "agents")
+            preferencesCategory(scenario, "agents", diagnoseClick = true)
             awaitDocument(scenario, "persistent board mounted but hidden",
                 "document.querySelectorAll('.keep-awake-control').length===1 && " +
                     "document.querySelector('.workspace-navigation-agents')?.hidden===true && " +
@@ -8257,7 +8257,7 @@ class NativeWorkspaceTest {
     }
 
     // `opened` is the selector a row that opens its own dialog, instead of a page, leaves shown.
-    private fun preferencesCategory(scenario: ActivityScenario<MainActivity>, id: String, opened: String? = null) {
+    private fun preferencesCategory(scenario: ActivityScenario<MainActivity>, id: String, opened: String? = null, diagnoseClick: Boolean = false) {
         val active = opened ?: ".settings-navigation [data-settings-page='$id']:not([hidden])"
         val target = ".settings-navigation button[data-settings-target='$id']"
         repeat(3) {
@@ -8265,8 +8265,28 @@ class NativeWorkspaceTest {
             // The grouped list can be taller than the phone; scroll a shown row into view as a reader would.
             evaluate(scenario, "(document.querySelector(${JSONObject.quote(target)})?.scrollIntoView({block:'center'}), true)")
             if (evaluate(scenario, workspaceElementVisible(target)) == "true") {
-                onWebView().withElement(findElement(Locator.CSS_SELECTOR, target)).perform(webScrollIntoView()).perform(webClick())
-                awaitDocument(scenario, "selected preferences category", "Boolean(document.querySelector(${JSONObject.quote(active)}))")
+                var clickReturned = false
+                try {
+                    onWebView().withElement(findElement(Locator.CSS_SELECTOR, target)).perform(webScrollIntoView()).perform(webClick())
+                    clickReturned = true
+                    awaitDocument(scenario, "selected preferences category", "Boolean(document.querySelector(${JSONObject.quote(active)}))")
+                } catch (failure: Throwable) {
+                    if (diagnoseClick) {
+                        val diagnostic = runCatching {
+                            val snapshot = JSONObject(evaluate(scenario, """
+                                (()=>{const target=document.querySelector(${JSONObject.quote(target)});
+                                  return {targetPresent:!!target,targetVisible:${workspaceElementVisible(target)},
+                                    selectedPagePresent:!!document.querySelector(${JSONObject.quote(active)}),
+                                    visiblePagePresent:!!document.querySelector('.settings-navigation [data-settings-page]:not([hidden])')};})()
+                            """.trimIndent(), 500))
+                            listOf("targetPresent", "targetVisible", "selectedPagePresent", "visiblePagePresent").joinToString(" ") { field ->
+                                "$field=${snapshot.get(field) as Boolean}"
+                            }
+                        }.getOrDefault("snapshot=unavailable")
+                        println("Owned Preferences click: targetVisibleBefore=true clickReturned=$clickReturned $diagnostic")
+                    }
+                    throw failure
+                }
                 return
             }
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".settings-detail-header button")).perform(webScrollIntoView()).perform(webClick())
