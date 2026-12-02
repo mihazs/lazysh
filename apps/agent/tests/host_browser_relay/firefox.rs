@@ -435,6 +435,41 @@ fn a_page_that_stops_changing_gets_one_sharp_still_and_a_moving_one_none() {
 }
 
 #[test]
+fn a_static_page_keeps_the_pinned_data_saver_quality() {
+    let fixture = fixture();
+    let mut relay = serve(&fixture, "same", "160.0");
+    wait_for_rung(&relay, "high", false);
+    relay.send(json!({"type": "pause"}));
+    assert_eq!(relay.next_json("state")["state"], "paused");
+    relay.send(json!({"type": "quality", "rung": "minimal"}));
+    wait_for_rung(&relay, "minimal", true);
+    let before = captures(&fixture).len();
+    relay.send(json!({"type": "resume"}));
+    assert_eq!(relay.next_json("state")["state"], "running");
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        let requests = captures(&fixture);
+        if requests.len() >= before + 12 {
+            let qualities: Vec<_> = requests[before..]
+                .iter()
+                .map(|capture| capture["params"]["format"]["quality"].as_f64().unwrap())
+                .collect();
+            assert!(
+                qualities.iter().all(|&quality| quality == 0.35),
+                "{qualities:?}"
+            );
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "pinned captures did not reach idle"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    relay.stop();
+}
+
+#[test]
 fn a_delayed_sharp_frame_does_not_replace_a_newer_page() {
     let fixture = fixture();
     let mut relay = serve(&fixture, "reordered-sharp", "160.0");
