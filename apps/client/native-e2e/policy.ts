@@ -12,7 +12,7 @@ export function guiEnvironment(directory:string,bus:string,display?:number):Node
     PATH:`${path.join(directory,'bin')}:/usr/bin:/bin`,LANG:'C',LC_ALL:'C',SHELL:'/bin/sh',GDK_BACKEND:'x11',
     HOME:path.join(directory,'home'),XDG_CONFIG_HOME:path.join(directory,'config'),XDG_CONFIG_DIRS:path.join(directory,'config'),
     XDG_DATA_HOME:path.join(directory,'data'),XDG_DATA_DIRS:path.join(directory,'data'),XDG_CACHE_HOME:path.join(directory,'cache'),
-    XDG_RUNTIME_DIR:path.join(directory,'runtime'),TMPDIR:path.join(directory,'runtime'),
+    XDG_RUNTIME_DIR:path.join(directory,'runtime'),TMPDIR:path.join(directory,'runtime'),TMUX_TMPDIR:path.join(directory,'runtime'),
     GSETTINGS_SCHEMA_DIR:'/usr/share/glib-2.0/schemas',GSETTINGS_BACKEND:'memory',
     DBUS_SESSION_BUS_ADDRESS:bus,DBUS_SYSTEM_BUS_ADDRESS:bus,
     TAURI_WEBVIEW_AUTOMATION:'true',XAUTHORITY:path.join(directory,'authority'),
