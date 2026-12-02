@@ -977,6 +977,7 @@ async fn owned_startup_unit_runs_the_pinned_sender_after_a_restart() {
         .spawn()
         .unwrap();
     wait_delivery(&fixture.delivery, 1).await;
+    fixture.wait_status("retainedRecorded", 1).await;
     assert_eq!(stop_sender(sender).await["relayRecorded"], 1);
     shutdown_delivery(shutdown, delivery).await;
 
