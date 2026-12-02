@@ -2534,6 +2534,18 @@ class NativeWorkspaceTest {
                     assertFalse(filtered.dispatchTouchEvent(foreign)); assertEquals(before + 1, calls)
                     assertEquals(0, JSONObject(filtered.snapshot()).getJSONArray("events").length())
                 } finally { foreign.recycle(); expected = event }
+                val tapObserver = OwnedFingerWindowObserver(delegate, epoch) { epoch + 3 }
+                val tapDown = android.view.MotionEvent.obtain(epoch, epoch + 1, android.view.MotionEvent.ACTION_DOWN, 10f, 20f, 0)
+                val tapUp = android.view.MotionEvent.obtain(epoch, epoch + 2, android.view.MotionEvent.ACTION_UP, 10f, 20f, 0)
+                try {
+                    expected = tapDown; tapObserver.dispatchTouchEvent(tapDown)
+                    expected = tapUp; tapObserver.dispatchTouchEvent(tapUp)
+                    val tapSummary = JSONObject(tapObserver.failureSummary())
+                    val events = tapSummary.getJSONArray("events")
+                    assertEquals(2, events.length()); assertEquals("down", events.getJSONObject(0).getString("action"))
+                    assertEquals("up", events.getJSONObject(1).getString("action"))
+                    assertFalse(tapSummary.toString().contains("\"point\""))
+                } finally { tapDown.recycle(); tapUp.recycle(); expected = event }
                 window.callback = delegate
                 window.callback = observer
                 observer.restore(window); assertSame(delegate, window.callback)
@@ -2544,6 +2556,63 @@ class NativeWorkspaceTest {
             } finally {
                 if (window.callback === observer || window.callback === delegate) window.callback = original
                 event.recycle()
+            }
+        }
+    }
+
+    @Test fun ownedFingerWindowObserverSeesAnInjectedTapAndRestoresTheWindow() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scenario = NativeActivityFixture.scenario
+        var window: android.view.Window? = null
+        var overlay: android.widget.FrameLayout? = null
+        var observer: OwnedFingerWindowObserver? = null
+        var original: android.view.Window.Callback? = null
+        val point = IntArray(2)
+        try {
+            scenario.onActivity { activity ->
+                val target = activity.window
+                val callback = checkNotNull(target.callback)
+                val view = android.widget.FrameLayout(activity).apply {
+                    isClickable = true
+                    setOnTouchListener { _, _ -> true }
+                }
+                activity.addContentView(view, android.view.ViewGroup.LayoutParams(200, 200))
+                window = target; original = callback; overlay = view
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val view = checkNotNull(overlay)
+                check(view.isAttachedToWindow && view.isShown && view.hasWindowFocus() && view.width > 0 && view.height > 0) {
+                    "Owned tap overlay must be attached, visible, focused and measured"
+                }
+                view.getLocationOnScreen(point)
+                point[0] += view.width / 2; point[1] += view.height / 2
+            }
+            val epoch = android.os.SystemClock.uptimeMillis()
+            instrumentation.runOnMainSync {
+                val target = checkNotNull(window)
+                val owned = OwnedFingerWindowObserver(checkNotNull(original), epoch)
+                check(target.callback === original)
+                target.callback = owned; observer = owned
+            }
+            val finger = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER }
+            val coords = android.view.MotionEvent.PointerCoords().apply { x = point[0].toFloat(); y = point[1].toFloat(); pressure = 1f; size = 1f }
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(epoch, epoch, action, 1, arrayOf(finger), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, false)) } finally { event.recycle() }
+            }
+            instrumentation.waitForIdleSync()
+            val summary = JSONObject(checkNotNull(observer).failureSummary())
+            assertEquals("observed", summary.getString("state")); assertFalse(summary.getBoolean("overflow"))
+            val events = summary.getJSONArray("events")
+            assertEquals(2, events.length()); assertEquals("down", events.getJSONObject(0).getString("action"))
+            assertEquals("up", events.getJSONObject(1).getString("action")); assertEquals("handled", events.getJSONObject(1).getString("outcome"))
+            assertFalse(summary.toString().contains("\"point\""))
+        } finally {
+            instrumentation.runOnMainSync {
+                try { observer?.restore(checkNotNull(window)) }
+                finally { overlay?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) } }
+                if (original != null) assertSame(original, checkNotNull(window).callback)
             }
         }
     }
@@ -5216,6 +5285,8 @@ class NativeWorkspaceTest {
         val tapKey = JSONObject.quote("__lazyshOwnedTransportTap_$nonce")
         val tapToken = JSONObject.quote(java.util.UUID.randomUUID().toString())
         val nativeTap = AtomicReference(JSONObject())
+        var windowObserver: OwnedFingerWindowObserver? = null
+        var observedWindow: android.view.Window? = null
         var tapFailure: Throwable? = null
         try {
             assertEquals("Only a fresh case-owned passive tap observer may be installed", "true", evaluate(scenario, """
@@ -5249,6 +5320,13 @@ class NativeWorkspaceTest {
             // Espresso's single tap can oversleep between events and turn the select into a long press.
             // Queue both native finger events without waiting for dispatch between DOWN and UP.
             val time = android.os.SystemClock.uptimeMillis()
+            scenario.onActivity { activity ->
+                val window = activity.window
+                val observer = OwnedFingerWindowObserver(checkNotNull(window.callback), time)
+                window.callback = observer
+                observedWindow = window
+                windowObserver = observer
+            }
             val finger = android.view.MotionEvent.PointerProperties().apply {
                 id = 0
                 toolType = android.view.MotionEvent.TOOL_TYPE_FINGER
@@ -5288,6 +5366,7 @@ class NativeWorkspaceTest {
             println("lazysh SSH UI: native transport selected")
         } catch (failure: Throwable) {
             tapFailure = failure
+            failure.addSuppressed(AssertionError("Owned native transport window: ${windowObserver?.failureSummary() ?: "unavailable"}"))
             val observation = runCatching {
                 val events = JSONObject(evaluate(scenario,
                     "(()=>{const owned=window[$tapKey];return owned?.token===$tapToken?owned.tracker.read():null;})()", 1000))
@@ -5297,13 +5376,18 @@ class NativeWorkspaceTest {
             failure.addSuppressed(AssertionError("Owned native transport tap: $observation"))
             throw failure
         } finally {
+            val windowCleanup = runCatching {
+                instrumentation.runOnMainSync { windowObserver?.restore(checkNotNull(observedWindow)) }
+            }.exceptionOrNull()
             val removed = runCatching { evaluate(scenario, """
                 (()=>{const owned=window[$tapKey];if(!owned)return true;if(owned.token!==$tapToken)return false;
                   owned.tracker.close();delete window[$tapKey];return !Object.prototype.hasOwnProperty.call(window,$tapKey);})()
             """, 1000) == "true" }.getOrDefault(false)
-            if (!removed) {
-                val cleanupFailure = AssertionError("Owned native tap observer cleanup unavailable")
-                if (tapFailure != null) tapFailure!!.addSuppressed(cleanupFailure) else throw cleanupFailure
+            val cleanupFailure = if (!removed) AssertionError("Owned native tap observer cleanup unavailable") else null
+            if (windowCleanup != null || cleanupFailure != null) {
+                val failure = windowCleanup ?: cleanupFailure!!
+                if (windowCleanup != null && cleanupFailure != null) failure.addSuppressed(cleanupFailure)
+                if (tapFailure != null) tapFailure!!.addSuppressed(failure) else throw failure
             }
         }
     }
