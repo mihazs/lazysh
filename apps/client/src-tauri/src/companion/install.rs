@@ -179,7 +179,10 @@ impl Operation {
     ) -> Result<(resolve::Unix, release::Selection)> {
         let unix = self.detect(work).await?;
         self.work_stage(&mut work.phase, Stage::CheckingRelease);
-        let selection = publisher.select(&subject.target(&unix)).await?;
+        let selection = publisher
+            .select(&subject.target(&unix))
+            .await
+            .map_err(|error| release::selection_error(error, &mut work.detail))?;
         Ok((unix, selection))
     }
     async fn perform(&self, work: &mut Work, publisher: &release::Publisher) -> Result<Installed> {
