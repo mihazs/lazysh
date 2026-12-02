@@ -862,9 +862,12 @@ test('stock Herdr: the Agent view lists the live agents, and selecting one opens
   await expect(agent.getByRole('region',{name:'Turn',exact:true})).toHaveCount(1);
   await expect(agent.locator('header')).toContainText('Claude Code · project-5');
   expect([...new Set((await herdrFixture(page)).conversations)]).toEqual(['00000005-0000-4000-8000-000000000000']);
+  const focus={type:'focusPane',target:'w5:p1'};
+  await expect.poll(async()=>(await herdrFixture(page)).entered,{message:'Opening the conversation focuses its Herdr pane'}).toEqual([focus]);
   await agent.getByRole('button',{name:'Agent view options',exact:true}).click();
   await agent.getByRole('button',{name:'Enter session',exact:true}).click();
-  await expect.poll(async()=>(await herdrFixture(page)).entered).toEqual([{type:'focusPane',target:'w5:p1'},{type:'focusPane',target:'w5:p1'}]); // the pick focuses the pane, then Enter session does
+  await expect.poll(async()=>(await herdrFixture(page)).entered,{message:'Enter session focuses the same Herdr pane again'}).toEqual([focus,focus]);
+  await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('stock Herdr: the composer sends through Herdr\'s own agent input, and a refused send shows one notice that keeps the draft',async({page})=>{
