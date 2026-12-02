@@ -5168,7 +5168,8 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
             .unwrap()
         )
     );
-    assert_eq!(native.bindings.tmux.lock().unwrap().is_some(), guarded);
+    let binding = native.bindings.tmux.lock().unwrap().clone();
+    assert_eq!(binding.is_some(), guarded);
     // Typed before the rmux client takes over the terminal, the line is echoed by the SSH tty and never reaches the pane.
     owned_terminal_output(&app, &child.session_id, &mut output, b"\x1b[?1049h").await;
     Box::pin(write_stdin(
@@ -5264,6 +5265,22 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
     .await;
     assert_eq!(snapshot.is_ok(), guarded);
     if guarded {
+        let other = RmuxServer {
+            binary: server.binary.clone(),
+            sockets: server.sockets.clone(),
+            label: "owned other",
+        };
+        create_rmux_session(
+            &app,
+            &lease,
+            &source,
+            (other.label, "owned work"),
+            &directory,
+        )
+        .await;
+        let other_tree = rmux_tree(&app, &lease, &source_id, Some(other.label)).await;
+        assert_eq!(other_tree["sessions"][0]["id"], session_id);
+        let original_other_pane = other.identity("owned work");
         let snapshot = serde_json::to_value(snapshot.unwrap().into_inner().unwrap()).unwrap();
         Box::pin(jump_to_other_rmux_window(
             &app,
@@ -5272,11 +5289,23 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
             snapshot,
         ))
         .await;
+        assert_eq!(other.identity("owned work"), original_other_pane);
+        assert!(rmux_control_client_present(&server));
     }
     // Closing the tab leaves the durable session behind.
     Box::pin(disconnect_inner(&state, child.session_id.clone()))
         .await
         .unwrap();
+    if let Some(binding) = binding {
+        timeout(BOUND, binding.retired()).await.unwrap();
+        timeout(BOUND, async {
+            while rmux_control_client_present(&server) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
     let after = rmux_tree(&app, &lease, &source_id, Some(label)).await;
     assert_eq!(after["sessions"].as_array().unwrap().len(), 2);
 }
@@ -5616,6 +5645,18 @@ async fn jump_to_other_rmux_window(
     .unwrap();
     let moved = Box::pin(snapshot_value(app, lease, id)).await;
     assert_eq!(moved["current"]["windowId"], next["id"]);
+}
+
+fn rmux_control_client_present(server: &RmuxServer) -> bool {
+    let output = server
+        .command(&["list-clients", "-F", "#{client_control_mode}"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .any(|line| line == "1")
 }
 
 async fn create_rmux_session(
