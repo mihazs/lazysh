@@ -166,6 +166,16 @@ test('native tool stdin failure remains bounded and redacts input', async () => 
   await expect(platform.native(process.execPath, ['-e', 'process.exit(70)'], process.env, 1000, 'private-fixture-input'))
     .rejects.toThrow('Release validation failed:');
 });
+test('Windows candidate runs the owned app-update lifecycle cases as a gate', async () => {
+  const workflow = Bun.YAML.parse(await Bun.file(new URL('../.github/workflows/companion-artifacts.yml', import.meta.url)).text()) as any;
+  const step = workflow.jobs.binary.steps.find((item: any) => item.name === 'Exercise app-driven companion updates on Windows');
+  expect(step.if).toBe("${{ !cancelled() && runner.os == 'Windows' }}");
+  expect(step['continue-on-error']).toBeUndefined();
+  expect(step.run).toContain('cargo test --release --locked');
+  expect(step.run).toContain('--features update-test-endpoint --test app_update');
+  for (const name of ['a_newer_app_updates_the_companion_once_however_many_connect_at_once','the_reply_comes_back_before_the_update_ends','off_and_notify_never_update_and_install_is_the_default','a_corrupted_download_is_refused_and_not_tried_again_for_the_same_app','an_update_that_does_not_come_up_is_rolled_back']) expect(step.run).toContain(name);
+  expect(step.run).toContain('grep -Fx "$case_name: test"');
+});
 test.skipIf(!process.env.LAZYSH_TEST_COMPANION_BINARY)('actual final companion copy executes without a publication receipt or operator profile', async () => {
   const target = process.env.LAZYSH_TEST_COMPANION_TARGET as CompanionTarget;
   const binary = process.env.LAZYSH_TEST_COMPANION_BINARY!;

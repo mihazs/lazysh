@@ -147,6 +147,18 @@ jobs:
       - name: Replace, keep and roll back a running companion on Windows
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: cargo test --locked --package lazysh-agent --features update-test-endpoint --test update_stub
+      - name: Exercise app-driven companion updates on Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          # The test-seam binary is built in target/release, separate from the prepared publication bytes.
+          cases=(a_newer_app_updates_the_companion_once_however_many_connect_at_once the_reply_comes_back_before_the_update_ends an_app_that_is_not_newer_changes_nothing an_app_version_that_is_not_a_stable_release_is_ignored off_and_notify_never_update_and_install_is_the_default a_corrupted_download_is_refused_and_not_tried_again_for_the_same_app an_update_that_does_not_come_up_is_rolled_back queued_runner_respects_policy_disabled_before_it_starts)
+          for case_name in "${cases[@]}"; do
+            cargo test --release --locked --package lazysh-agent --features update-test-endpoint --test app_update -- --list --exact "$case_name" | grep -Fx "$case_name: test"
+            cargo test --release --locked --package lazysh-agent --features update-test-endpoint --test app_update -- --exact "$case_name"
+          done
       - name: Refuse unsafe Windows companion namespaces with the exact prepared executable
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
