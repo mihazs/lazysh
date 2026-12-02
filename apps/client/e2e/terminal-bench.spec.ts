@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { androidDevice, androidFocused, androidProbe, androidSerial, benchUrl, cost, git, read, require, root, setUpBenchSpec, snapshot, test, writeBenchResult } from './fixtures/benchEnvironment';
+import { androidDevice, androidFocused, androidProbe, androidSerial, benchUrl, cost, git, read, require, root, setUpBenchSpec, snapshot, test } from './fixtures/benchEnvironment';
 import { medianOf, rng } from '../bench/workloads';
 
 // Baseline benchmark of the current xterm.js pipeline (docs/architecture/terminal-benchmarks.md).
@@ -255,13 +255,17 @@ test('W13 sustained terminal output', async ({ page, browser, browserName, baseU
   } while ((samples.at(-1)?.elapsedMs ?? 0) < durationMs);
   expect(await page.evaluate(() => window.terminalBench.contextLosses())).toBe(0);
   expect(await page.evaluate(() => window.terminalBench.adapterWrites())).toBeGreaterThan(0);
-  writeBenchResult('terminal-w13', full, info.project.name, {
+  const document = {
     schema: 1, workload: 'W13', durationMs, candidate: `xterm-${candidate}`, writePath: 'adapter',
     source: { commit: git('rev-parse', 'HEAD'), dirty: (git('status', '--porcelain') ?? '').length > 0 },
     host: { os: `${os.type()} ${os.release()}`, cpu: os.cpus()[0]?.model, chromium: androidSerial ? null : browser.version() },
     android: androidDevice(), page: geometry, fixture, samples,
     limits: 'Repeated unpaced W2 streams with a reset between streams. Android focus is sampled at each window boundary. No thermal, battery or energy counter is recorded; desktop and emulator results are not physical-device evidence.',
-  });
+  };
+  const out = process.env.LAZYSH_BENCH_W13_OUT ?? path.resolve(root, `apps/client/bench-results/terminal-w13-${full ? 'full' : 'smoke'}-${candidate}-${androidSerial ? 'android' : info.project.name}.json`);
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, JSON.stringify(document, null, 2) + '\n');
+  await info.attach('terminal-w13.json', { path: out });
 });
 
 // A shared host drifts more between two full runs than the adapter's per-chunk Promise can add, so this loads the page once per
