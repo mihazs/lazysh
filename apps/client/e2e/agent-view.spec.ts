@@ -167,6 +167,28 @@ async function showAgent(page:Page) {
 }
 const fixture=(page:Page)=>page.evaluate(()=>({...window.agentView,channels:undefined,watch:undefined,emit:undefined,messages:undefined,holdEarlier:undefined}));
 
+test('the companion update notice keeps the header stable and opens installation by keyboard',async({page})=>{
+  await open(page);
+  await page.evaluate(()=>{
+    const base=window.agentViewBase;
+    const pending=new Promise(resolve=>{(window as Window & {finishNotice?:()=>void}).finishNotice=()=>resolve({version:'1.2.3',available:'1.3.0'});});
+    window.agentViewBase=command=>command==='companion_update_notice'?{value:pending}:base(command);
+  });
+  const agent=await showAgent(page);
+  const before=await agent.locator('header').boundingBox();
+  await page.evaluate(()=>(window as Window & {finishNotice:()=>void}).finishNotice());
+  const badge=agent.getByRole('button',{name:'Update available: 1.3.0'});
+  await expect(badge).toBeVisible();
+  const bounds=await badge.evaluate(node=>{const button=node.getBoundingClientRect(),line=node.parentElement!.parentElement!.getBoundingClientRect();return {left:button.left,right:button.right,from:line.left,to:line.right};});
+  expect(bounds.left).toBeGreaterThanOrEqual(bounds.from);expect(bounds.right).toBeLessThanOrEqual(bounds.to);
+  expect((await agent.locator('header').boundingBox())?.height).toBe(before?.height);
+  await expect(agent.getByText('Companion 1.2.3')).toBeVisible();
+  await badge.focus();await expect(badge).toBeFocused();await page.keyboard.press('Enter');
+  const install=page.getByRole('group',{name:'Host companion installation'});
+  await expect(install).toHaveAttribute('open','');
+  await expect(install.getByRole('button',{name:'Update companion'})).toBeFocused();
+});
+
 test('switches the same tmux session between Terminal and Agent mid-turn without touching the terminal, and both inputs reach both views',async({page})=>{
   await open(page);
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');

@@ -14,6 +14,12 @@
 /* Chips keep their width (no snapping: it would pull the loop's own stops back). */
 .agent-view-facts > *, .agent-pill { flex: 0 0 auto; }
 .agent-view-heading > :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.agent-view-facts > .agent-view-state { flex: none; }
+.agent-view-facts > .companion-update-notice { order: -1; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; }
+.companion-update-notice { display: inline-flex; align-items: center; gap: 6px; }
+.companion-update-notice > button { flex: 0 0 auto; min-height: 44px; max-width: 100%; white-space: normal; }
+.companion-update-notice > span { flex: 0 0 auto; }
+.agent-view-facts .companion-update-notice > button { height: 44px; padding: 0 3px; font-size: 11px; line-height: 1.1; }
 .agent-view-state[data-tone="working"] { color: var(--accent); }
 .agent-view-state[data-tone="attention"] { color: var(--theme-warning, var(--accent)); }
 .agent-view-header > .icon-button { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
