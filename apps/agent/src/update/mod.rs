@@ -69,6 +69,9 @@ pub struct Args {
     /// Allow `--version` to name a release older than the installed one.
     #[arg(long, requires = "version")]
     allow_downgrade: bool,
+    /// Ensure the managed copy matches the selected release, even when the version already matches.
+    #[arg(long, conflicts_with_all = ["check", "status", "rollback"])]
+    ensure_managed: bool,
     /// Defaults to stable.
     #[arg(long, value_enum, conflicts_with_all = ["rollback", "status"])]
     channel: Option<Channel>,
