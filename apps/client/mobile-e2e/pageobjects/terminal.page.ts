@@ -10,7 +10,7 @@ class TerminalPage extends Page {
   screen(hostName: string) { return $(`aria/Terminal for ${hostName}`); }
   get root() { return $('aria/Terminal'); }
 
-  get display() { return $('.terminal-canvas .xterm-screen'); }
+  get display() { return $('.terminal-pane:not(.terminal-pane-swiping):not([style*="display: none"]) .terminal-canvas .xterm-screen'); }
   get unavailable() { return $('//*[@role="alert" and contains(normalize-space(.), "Unavailable")]'); }
   displayedRows() { return this.in(() => this.display.getText()); }
 
