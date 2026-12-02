@@ -24,12 +24,14 @@ it('delivers inbox notifications to the desktop notification server, pauses them
   const {browser,terminal,owner}=await openOwnedSsh(gui,ssh);
   fixture.captureSafe=true;
   await challengeOwnedSsh(gui,ssh,terminal,owner);
+  // Keep the inbox selector at the browser root because a notification action can remove Preferences itself.
+  const inboxSelector='[role="dialog"][aria-label="Preferences"] [data-settings-page="inbox"]';
   const openInbox=async()=>{
     await workspaceAction(gui,'Preferences');
     const preferences=await browser.$('[role="dialog"][aria-label="Preferences"]');await preferences.waitForDisplayed();
     await (await preferences.$('button[data-settings-target="inbox"]')).click();
     // The inbox opens as a page inside Preferences, not as its own dialog.
-    const inbox=await preferences.$('[data-settings-page="inbox"]');await inbox.waitForDisplayed();
+    const inbox=await browser.$(inboxSelector);await inbox.waitForDisplayed();
     return inbox;
   };
   const row=(inbox:Awaited<ReturnType<typeof openInbox>>,state:string)=>inbox.$(`.inbox-group[data-state="${state}"] article.inbox-row`);
