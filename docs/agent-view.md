@@ -362,6 +362,7 @@ Not covered: names for the notification inbox rows (they come from their own jou
   - OpenCode: `--auto`, "Auto-approve permissions that are not explicitly denied" (OpenCode 2.3.2; the
     1.x releases do not list it). Offered in [New agent](#new-agent) only.
   - Gemini CLI: `--yolo`, automatically accepting actions (Gemini CLI 0.72.0). Offered in [New agent](#new-agent) only.
+  - Qwen Code: `--yolo`, automatically approving all tools (Qwen Code 0.29.2). Offered in [New agent](#new-agent) only.
 
   **Remember for this agent** appears while YOLO is ticked and is off by default, so nothing is stored
   until you tick it. Once ticked, the next dialog for that agent starts with YOLO ticked (the review

@@ -3,13 +3,14 @@ export type LaunchOptions={yolo:boolean;text:string};
 export const noOptions:LaunchOptions={yolo:false,text:''};
 
 /** The flag that turns off an agent's approval prompts, only for agents whose installed CLI lists it in `--help` (Claude Code 2.1.326,
- * codex-cli 0.172.0, which has no `--yolo` alias, and OpenCode 2.3.2, which older 1.x releases do not have, and Gemini CLI 0.72.0). An agent without a
- * verified flag gets no preset. */
+ * codex-cli 0.172.0, OpenCode 2.3.2, Gemini CLI 0.72.0 and Qwen Code 0.29.2). Codex has no `--yolo` alias and OpenCode 1.x
+ * does not list `--auto`. An agent without a verified flag gets no preset. */
 export const yoloFlags:Readonly<Record<string,string>>={
   claude:'--dangerously-skip-permissions',
   codex:'--dangerously-bypass-approvals-and-sandbox',
   opencode:'--auto',
   gemini:'--yolo',
+  qwen:'--yolo',
 };
 
 const yoloKey='lazysh.agentYolo';

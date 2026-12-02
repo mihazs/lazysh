@@ -2,6 +2,6 @@
 "@lazysh/client": minor
 ---
 
-feat(agents): offer Gemini CLI's YOLO flag when starting an agent
+feat(agents): offer Gemini CLI and Qwen Code YOLO flags when starting an agent
 
-The New agent launcher offers Gemini CLI's `--yolo` flag as an explicit choice. It remains off by default and is remembered only when you opt in; the review step shows the flag and its effect.
+The New agent launcher offers the `--yolo` flag for Gemini CLI and Qwen Code as an explicit choice. It remains off by default and is remembered only when you opt in; the review step shows the flag and its effect.

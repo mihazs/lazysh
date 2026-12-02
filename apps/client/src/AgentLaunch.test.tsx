@@ -12,6 +12,7 @@ const kinds=[
   {kind:'claude',label:'Claude Code',executable:'claude',prompt:true,installed:false},
   {kind:'opencode',label:'OpenCode',executable:'opencode',prompt:false,installed:true},
   {kind:'gemini',label:'Gemini CLI',executable:'gemini',prompt:false,installed:true},
+  {kind:'qwen',label:'Qwen Code',executable:'qwen',prompt:false,installed:true},
 ];
 const repository={root:'/srv/app',main:'/srv/app',head:'main',detached:false,worktrees:['/srv/app','/srv/app-worktrees/old']};
 const plan={steps:[{stage:'agentCheck',argv:['command'],command:"'command' '-v' '--' 'codex'"},{stage:'window',argv:['tmux'],command:"'tmux' 'new-window'"}]};
@@ -67,7 +68,7 @@ describe('the New agent launcher',()=>{
   it('lists every supported agent and offers only the installed ones',async()=>{
     const dialog=await open();
     const options=within(dialog).getAllByRole('option').map(option=>[option.textContent,(option as HTMLOptionElement).disabled]);
-    expect(options).toEqual([['Choose an agent',false],['Codex (codex)',false],['Claude Code (claude) · not installed',true],['OpenCode (opencode)',false],['Gemini CLI (gemini)',false]]);
+    expect(options).toEqual([['Choose an agent',false],['Codex (codex)',false],['Claude Code (claude) · not installed',true],['OpenCode (opencode)',false],['Gemini CLI (gemini)',false],['Qwen Code (qwen)',false]]);
   });
 
   it('starts an agent in an existing folder of the tmux session only after the reviewed commands are confirmed',async()=>{
@@ -251,10 +252,20 @@ describe('resuming an earlier session',()=>{
       cleanup();
       dialog=await open();
       choose(dialog);expect(yoloBox(dialog,'--dangerously-bypass-approvals-and-sandbox').checked).toBe(false);
+      choose(dialog,'qwen');expect(yoloBox(dialog,'--yolo').checked).toBe(false);
       choose(dialog,'gemini');folder(dialog,'/srv/api');
       expect(yoloBox(dialog,'--yolo').checked).toBe(true);
       await review(dialog);
       expect(calls('multiplexer_launch_plan')[0]).toMatchObject({request:{agent:{kind:'gemini',args:['--yolo']}}});
+    });
+
+    it('includes Qwen YOLO only when chosen and shows it in the reviewed request',async()=>{
+      const dialog=await open();
+      choose(dialog,'qwen');folder(dialog,'/srv/api');
+      expect(yoloBox(dialog,'--yolo').checked).toBe(false);
+      fireEvent.click(yoloBox(dialog,'--yolo'));
+      await review(dialog);
+      expect(calls('multiplexer_launch_plan')[0]).toMatchObject({request:{agent:{kind:'qwen',args:['--yolo']}}});
     });
 
     it('refuses arguments the host would not run as one word before any plan is asked for',async()=>{
