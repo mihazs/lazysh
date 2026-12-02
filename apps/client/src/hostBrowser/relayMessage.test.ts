@@ -6,6 +6,9 @@ import {frameBytes, jsonBytes} from '../test/hostBrowserRelay';
 it('reads what the bridge hands over: nothing, the four JSON messages and a frame with its header', () => {
   expect(decodeRelayMessage(new Uint8Array([0]))).toEqual({kind: 'idle'});
   expect(decodeRelayMessage(jsonBytes({type: 'state', state: 'paused', browser: 'Chrome/150'}))).toEqual({kind: 'state', run: 'paused'});
+  expect(decodeRelayMessage(jsonBytes({type:'quality',rung:'minimal',pinned:true}))).toEqual({kind:'quality',rung:'minimal',pinned:true});
+  expect(()=>decodeRelayMessage(jsonBytes({type:'quality',rung:'ultra',pinned:true}))).toThrow(LocalUiError);
+  expect(()=>decodeRelayMessage(jsonBytes({type:'quality',rung:'low',pinned:'yes'}))).toThrow(LocalUiError);
   expect(decodeRelayMessage(jsonBytes({type: 'page', title: 'Sign in', url: 'https://example.test/'}))).toEqual({kind: 'page', title: 'Sign in', url: 'https://example.test/'});
   expect(decodeRelayMessage(jsonBytes({type: 'refused', reason: 'ControlOff', count: 4}))).toEqual({kind: 'refused', reason: 'ControlOff', count: 4});
   expect(decodeRelayMessage(jsonBytes({type: 'closed', reason: 'BrowserVersionUnsupported', detail: 'Chrome/99'}))).toEqual({kind: 'closed', reason: 'BrowserVersionUnsupported', detail: 'Chrome/99'});

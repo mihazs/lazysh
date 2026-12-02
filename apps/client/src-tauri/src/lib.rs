@@ -296,6 +296,7 @@ pub fn run() {
                 host_browser::host_browser_start,
                 host_browser::host_browser_next,
                 host_browser::host_browser_ack,
+                host_browser::host_browser_quality,
                 host_browser::host_browser_pause,
                 host_browser::host_browser_resume,
                 host_browser::host_browser_stop,

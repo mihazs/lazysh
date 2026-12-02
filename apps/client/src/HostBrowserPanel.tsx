@@ -15,7 +15,7 @@ const reasonTexts = {
   OpenTimeout: 'hostBrowserReasonTimeout', BrowserStartTimeout: 'hostBrowserReasonTimeout', StartTimeout: 'hostBrowserReasonTimeout',
   Disconnected: 'hostBrowserReasonDisconnected', ConnectFailed: 'hostBrowserReasonChannel', ChannelFailed: 'hostBrowserReasonChannel',
   ChannelEnded: 'hostBrowserReasonChannel', HostCommandFailed: 'hostBrowserReasonChannel', CompanionRequired: 'hostBrowserReasonCompanion',
-  Stopped: 'hostBrowserReasonStopped', ClientClosed: 'hostBrowserReasonStopped',
+  Stopped: 'hostBrowserReasonStopped', ClientClosed: 'hostBrowserReasonStopped', IdleReleased: 'hostBrowserReasonIdle',
 } as const satisfies Record<string, UiKey>;
 
 function reasonText(reason: string, detail?: string) {
@@ -45,17 +45,20 @@ export default function HostBrowserPanel({sessionId, visible = true}: {sessionId
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const foreground = useForeground();
-  const {phase, drawn, page, ended, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: visible && foreground});
+  const {phase, drawn, page, ended, quality, idleReleased, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: visible && foreground});
   const over = phase === 'closed' || phase === 'failed';
   const reason = ended && ('error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
-  const stopped = !!ended && 'reason' in ended && ended.reason === 'Stopped';
+  const stopped = !!ended && 'reason' in ended && ['Stopped','IdleReleased'].includes(ended.reason);
+  const qualityKeys = {high:'hostBrowserQualityHigh',balanced:'hostBrowserQualityBalanced',low:'hostBrowserQualityLow',minimal:'hostBrowserQualityMinimal'} as const;
   return <section className="tool-panel host-browser" aria-labelledby={heading} hidden={!visible}>
     <div className="tool-bar">
       <h3 id={heading}>{t('appHostBrowser')}</h3>
       <span className="host-browser-state" role="status" data-phase={phase}>{phaseLabel(phase)}</span>
+      {quality && !over && <span aria-live="polite">{t(quality.pinned ? 'hostBrowserQualityPinned' : 'hostBrowserQuality', {rung:t(qualityKeys[quality.rung])})}</span>}
       <button type="button" onClick={over ? restart : stop}>{over ? t('hostBrowserStart') : t('hostBrowserStopSession')}</button>
     </div>
     {over && reason && <p className="host-browser-reason" role={stopped ? undefined : 'alert'}>{reason}</p>}
+    {!over && idleReleased && <p className="host-browser-reason">{t('hostBrowserReasonIdle')}</p>}
     {page && !over && <dl className="host-browser-page">
       <dt>{t('hostBrowserPageTitle')}</dt><dd>{page.title || t('hostBrowserNoTitle')}</dd>
       <dt>{t('hostBrowserPageAddress')}</dt><dd>{page.url}</dd>

@@ -5,6 +5,7 @@ import {invoke} from '@tauri-apps/api/core';
 import HostBrowserPanel from './HostBrowserPanel';
 import {uiI18n, t} from './i18n/core';
 import {frameBytes, jsonBytes, relayBridge} from './test/hostBrowserRelay';
+import {setHostBrowserDataSaver} from './hostBrowserConfirmation';
 vi.mock('@tauri-apps/api/core', async original => ({...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn()}));
 
 const drawImage = vi.fn();
@@ -19,6 +20,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  setHostBrowserDataSaver(false);
   visibility('visible');
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -220,4 +222,207 @@ it('fails on a command error or a message it cannot read, and starts again from 
   expect((await screen.findByRole('alert')).textContent).toBe(t('hostBrowserInvalidMessage'));
   expect(state()).toBe('Failed');
   expect(within(screen.getByRole('alert')).queryByRole('button')).toBeNull();
+});
+
+
+it('pauses and pins Data saver before displaying a first frame, then sends auto when disabled', async () => {
+  setHostBrowserDataSaver(true);
+  const bridge=relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_pause')).toHaveLength(1));
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(1));
+  bridge.push(frameBytes({sequence:1}));
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(2));
+  expect(drawImage).not.toHaveBeenCalled();
+  bridge.push(jsonBytes({type:'state',state:'paused'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_quality')).toEqual([{sessionId:'s1',browserId:'browser-1',dataSaver:true}]));
+  bridge.push(jsonBytes({type:'quality',rung:'minimal',pinned:true}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_resume')).toHaveLength(1));
+  expect(screen.getByText('Quality: Minimal (fixed)')).toBeTruthy();
+  bridge.push(frameBytes({sequence:2}));
+  await vi.waitFor(()=>expect(drawImage).toHaveBeenCalledTimes(1));
+  act(()=>setHostBrowserDataSaver(false));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_quality')).toEqual([
+    {sessionId:'s1',browserId:'browser-1',dataSaver:true},{sessionId:'s1',browserId:'browser-1',dataSaver:false},
+  ]));
+});
+
+it('restarts an idle-released browser when the hidden tool is shown again', async () => {
+  const bridge=relayBridge();
+  const view=render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(1));
+  view.rerender(<HostBrowserPanel sessionId="s1" visible={false}/>);
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_pause')).toHaveLength(1));
+  bridge.push(jsonBytes({type:'closed',reason:'IdleReleased'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_stop')).toHaveLength(1));
+  expect(screen.queryByRole('alert')).toBeNull();
+  view.rerender(<HostBrowserPanel sessionId="s1" visible/>);
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  expect(screen.getByText('The browser was released after being hidden.')).toBeTruthy();
+});
+
+
+async function pendingSaver() {
+  setHostBrowserDataSaver(true);
+  const bridge=relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(1));
+  bridge.push(jsonBytes({type:'state',state:'paused'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_quality')).toHaveLength(1));
+  return bridge;
+}
+
+it('fails safely if a companion refuses the initial quality command',async()=>{
+  const bridge=await pendingSaver();
+  bridge.push(jsonBytes({type:'refused',reason:'Unlisted',count:1}));
+  expect((await screen.findByRole('alert')).textContent).toContain('could not enable Data saver');
+  expect(drawImage).not.toHaveBeenCalled();
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_stop')).toHaveLength(1));
+});
+
+
+it('stops the browser and reports an error if changing quality fails',async()=>{
+  const bridge=await live();
+  const original=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='host_browser_quality' ? Promise.reject(new Error('quality failed')) : original(command,...args));
+  act(()=>setHostBrowserDataSaver(true));
+  expect((await screen.findByRole('alert')).textContent).toContain('quality failed');
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_stop')).toHaveLength(1));
+});
+
+it('applies the latest Data saver choice made while initial quality is being confirmed',async()=>{
+  const bridge=await pendingSaver();
+  act(()=>setHostBrowserDataSaver(false));
+  bridge.push(jsonBytes({type:'quality',rung:'minimal',pinned:true}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_quality')).toEqual([
+    {sessionId:'s1',browserId:'browser-1',dataSaver:true},{sessionId:'s1',browserId:'browser-1',dataSaver:false},
+  ]));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_resume')).toHaveLength(1));
+});
+
+async function expectSaverTimeout(bridge:ReturnType<typeof relayBridge>) {
+  await act(async()=>{await vi.advanceTimersByTimeAsync(150000);});
+  expect(screen.getByRole('alert').textContent).toContain('could not enable Data saver');
+  expect(drawImage).not.toHaveBeenCalled();
+  expect(bridge.calls('host_browser_stop')).toHaveLength(1);
+}
+
+it('stops waiting for a companion that never confirms Data saver',async()=>{
+  vi.useFakeTimers();
+  setHostBrowserDataSaver(true);
+  const bridge=relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+  bridge.push(jsonBytes({type:'state',state:'paused'}));
+  await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+  expect(bridge.calls('host_browser_quality')).toHaveLength(1);
+  await expectSaverTimeout(bridge);
+});
+
+it('orders a hide behind the initial resume when that request is still in flight',async()=>{
+  setHostBrowserDataSaver(true);
+  const bridge=relayBridge();
+  const original=vi.mocked(invoke).getMockImplementation()!;
+  let finish!:()=>void;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='host_browser_resume'
+    ? new Promise(resolve=>{finish=()=>resolve(undefined);}) : original(command,...args));
+  const view=render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(1));
+  bridge.push(jsonBytes({type:'state',state:'paused'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_quality')).toHaveLength(1));
+  bridge.push(jsonBytes({type:'quality',rung:'minimal',pinned:true}));
+  await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));
+  view.rerender(<HostBrowserPanel sessionId="s1" visible={false}/>);
+  expect(bridge.calls('host_browser_pause')).toHaveLength(2);
+  await act(async()=>finish());
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_pause')).toHaveLength(3));
+});
+
+it('does not let an old quality failure close a replacement browser',async()=>{
+  const bridge=await live();
+  const original=vi.mocked(invoke).getMockImplementation()!;
+  let fail!:(error:Error)=>void;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='host_browser_quality'
+    ? new Promise((_,reject)=>{fail=reject;}) : original(command,...args));
+  act(()=>setHostBrowserDataSaver(true));
+  await vi.waitFor(()=>expect(fail).toBeTypeOf('function'));
+  fireEvent.click(screen.getByRole('button',{name:'Stop browser'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_stop')).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button',{name:'Start again'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  await act(async()=>fail(Error('old request failed')));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('localizes the reported pinned quality without moving focus',async()=>{
+  const bridge=await live();
+  const button=screen.getByRole('button',{name:'Stop browser'});
+  button.focus();
+  bridge.push(jsonBytes({type:'quality',rung:'minimal',pinned:true}));
+  const status=await screen.findByText('Quality: Minimal (fixed)');
+  const changes=vi.fn();const observer=new MutationObserver(changes);
+  observer.observe(status,{childList:true,characterData:true,subtree:true});
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(4));
+  bridge.push(jsonBytes({type:'quality',rung:'minimal',pinned:true}));
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(5));
+  expect(changes).not.toHaveBeenCalled();observer.disconnect();
+  for(const [locale,text] of [['pt-BR','Qualidade: Mínima (fixa)'],['es','Calidad: Mínima (fija)']] as const){
+    await act(async()=>{await uiI18n.changeLanguage(locale);});
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(document.activeElement).toBe(button);
+  }
+});
+
+it('keeps a replacement browser active when the previous pull ends late',async()=>{
+  const bridge=await live();
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(3));
+  fireEvent.click(screen.getByRole('button',{name:'Stop browser'}));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_stop')).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button',{name:'Start again'}));
+  await vi.waitFor(()=>expect(bridge.pulls()).toBe(4));
+  await act(async()=>{bridge.push(new Uint8Array([0]));await Promise.resolve();});
+  act(()=>visibility('hidden'));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_pause')).toEqual([
+    {sessionId:'s1',browserId:'browser-1'},
+  ]));
+});
+
+
+it('pauses immediately when hidden even if a quality request is stalled',async()=>{
+  const bridge=await live();
+  const original=vi.mocked(invoke).getMockImplementation()!;
+  let release!:()=>void;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='host_browser_quality'
+    ? new Promise(resolve=>{release=()=>resolve(undefined);}) : original(command,...args));
+  act(()=>setHostBrowserDataSaver(true));
+  await vi.waitFor(()=>expect(release).toBeTypeOf('function'));
+  act(()=>visibility('hidden'));
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_pause')).toHaveLength(1));
+  await act(async()=>release());
+  await vi.waitFor(()=>expect(bridge.calls('host_browser_pause')).toHaveLength(2));
+});
+
+function stalledPause() {
+  vi.useFakeTimers();
+  setHostBrowserDataSaver(true);
+  const bridge=relayBridge();
+  const original=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='host_browser_pause'
+    ? new Promise(()=>{}) : original(command,...args));
+  return {bridge,view:render(<HostBrowserPanel sessionId="s1"/>)};
+}
+
+it('bounds a stalled initial pause before showing any frame',async()=>{
+  const {bridge}=stalledPause();
+  await expectSaverTimeout(bridge);
+});
+
+
+it('clears the handshake deadline when a stalled browser is closed',async()=>{
+  const {bridge,view}=stalledPause();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+  view.unmount();
+  await act(async()=>{await Promise.resolve();});
+  expect(vi.getTimerCount()).toBe(0);
+  expect(bridge.calls('host_browser_stop')).toHaveLength(1);
 });

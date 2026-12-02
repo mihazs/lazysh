@@ -188,6 +188,12 @@ impl Harness {
             "ack" => host_browser_ack(access, browsers, session, id, 1, Some(4))
                 .await
                 .map(drop),
+            "minimal" => host_browser_quality(access, browsers, session, id, true)
+                .await
+                .map(drop),
+            "auto" => host_browser_quality(access, browsers, session, id, false)
+                .await
+                .map(drop),
             "pause" => host_browser_pause(access, browsers, session, id)
                 .await
                 .map(drop),
@@ -197,6 +203,28 @@ impl Harness {
         };
         answer.map_err(|error| error.into_inner().unwrap())
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn quality_is_scoped_to_its_browser_and_relay_messages_are_validated() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (id, mut relay) = h.start("s", &gone).await.unwrap();
+    relay.heard().await;
+    assert!(h.tell("minimal", "wrong-session", &id).await.is_err());
+    h.tell("minimal", "s", &id).await.unwrap();
+    assert_eq!(
+        relay.heard().await,
+        json!({"type":"quality","rung":"minimal"})
+    );
+    relay.json(json!({"type":"quality","rung":"minimal","pinned":true,"ignored":"private"}));
+    assert_eq!(
+        h.json("s", &id).await,
+        json!({"type":"quality","rung":"minimal","pinned":true})
+    );
+    h.tell("auto", "s", &id).await.unwrap();
+    assert_eq!(relay.heard().await, json!({"type":"quality","rung":"auto"}));
+    h.stop("s", &id).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]

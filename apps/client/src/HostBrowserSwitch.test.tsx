@@ -280,3 +280,29 @@ it('treats an answer of another shape as an unsupported companion and shows noth
   expect((await screen.findByRole('alert')).textContent).toMatch(/Unsupported companion settings/);
   expect(screen.queryByText(/Browser data cleared/)).toBeNull();
 });
+
+
+it('keeps Data saver on this device across settings remounts',async()=>{
+  answer({get_host_browser_settings:[off,off]});
+  const view=render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  const saver=screen.getByRole('checkbox',{name:'Data saver'}) as HTMLInputElement;
+  expect(saver.checked).toBe(false);
+  fireEvent.click(saver);
+  expect(saver.checked).toBe(true);
+  expect(localStorage.getItem('lazysh.hostBrowserDataSaver.v1')).toBe('true');
+  expect(JSON.stringify(syncablePreferences(getPreferences()))).not.toContain('hostBrowserDataSaver');
+  view.unmount();
+  render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  expect((screen.getByRole('checkbox',{name:'Data saver'}) as HTMLInputElement).checked).toBe(true);
+});
+
+it('uses Data saver for the current session when device storage cannot be written',async()=>{
+  answer({get_host_browser_settings:[off]});
+  const blocked=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw Error('blocked');});
+  render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  const saver=screen.getByRole('checkbox',{name:'Data saver'}) as HTMLInputElement;
+  fireEvent.click(saver);
+  expect(saver.checked).toBe(true);
+  blocked.mockRestore();
+  fireEvent.click(saver);
+});

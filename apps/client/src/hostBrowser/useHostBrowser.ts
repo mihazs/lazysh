@@ -1,13 +1,15 @@
-import {type RefObject, useEffect, useRef, useState} from 'react';
+import {type RefObject, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {useProtectedInvoke} from '../access';
 import {captureUiError, LocalUiError, type UiErrorCause} from '../i18n/localError';
-import {decodeRelayMessage} from './relayMessage';
+import {decodeRelayMessage, type RelayMessage} from './relayMessage';
+import {isHostBrowserDataSaver,onHostBrowserDataSaver} from '../hostBrowserConfirmation';
 
 export type HostBrowserPhase = 'connecting' | 'running' | 'paused' | 'closed' | 'failed';
 export type HostBrowserPage = {title: string; url: string};
 /** What a decoded frame needs: pixels to draw and a way to release them. */
 export type Decoded = CanvasImageSource & {width: number; height: number; close?: () => void};
 export type Decode = (jpeg: Uint8Array) => Promise<Decoded>;
+type BrowserState = {id: string; paused: boolean; booting: boolean; pending: number; writes: Promise<unknown>; fail: (failure: unknown) => void};
 
 const decodeJpeg: Decode = jpeg => createImageBitmap(new Blob([jpeg as BlobPart], {type: 'image/jpeg'}));
 const clamp = (value: number) => Math.min(2048, Math.max(100, Math.round(value) || 0));
@@ -26,13 +28,17 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   sessionId: string; canvas: RefObject<HTMLCanvasElement | null>; stage: RefObject<HTMLElement | null>; visible: boolean; decode?: Decode;
 }) {
   const invoke = useProtectedInvoke();
+  const dataSaver=useSyncExternalStore(onHostBrowserDataSaver,isHostBrowserDataSaver,isHostBrowserDataSaver);
+  const saver=useRef(dataSaver);saver.current=dataSaver;
+  const [quality,setQuality]=useState<Extract<RelayMessage,{kind:'quality'}>>();
+  const [idleReleased,setIdleReleased]=useState(false);
   const [run, setRun] = useState(1);
   const [phase, setPhase] = useState<HostBrowserPhase>('connecting');
   const [page, setPage] = useState<HostBrowserPage>();
   const [drawn, setDrawn] = useState(false);
   const [ended, setEnded] = useState<{reason: string; detail?: string} | {error: UiErrorCause}>();
   const shown = useRef(visible);
-  const current = useRef<{id: string; paused: boolean} | undefined>(undefined);
+  const current = useRef<BrowserState | undefined>(undefined);
   const decoder = useRef(decode);
   decoder.current = decode;
 
@@ -40,37 +46,85 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const isShown = () => shown.current && document.visibilityState !== 'hidden';
   const tell = (command: string, id: string, extra?: Record<string, unknown>) =>
     invoke(command, {sessionId, browserId: id, ...extra}).catch(() => {});
+  const queue = (browser: BrowserState, command: string, extra?: Record<string, unknown>) => {
+    browser.pending++;
+    browser.writes=browser.writes.then(()=>current.current===browser ? invoke(command,{sessionId,browserId:browser.id,...extra}) : undefined).catch(browser.fail).finally(()=>{browser.pending--;});
+    return browser.writes;
+  };
   useEffect(() => {
     shown.current = visible;
     const browser = current.current;
-    if (!browser || browser.paused === !visible) return;
+    if (!browser || browser.booting || browser.paused === !visible) return;
     browser.paused = !visible;
-    void tell(visible ? 'host_browser_resume' : 'host_browser_pause', browser.id);
+    if (!visible && browser.pending) void tell('host_browser_pause',browser.id);
+    void queue(browser,visible ? 'host_browser_resume' : 'host_browser_pause');
   }, [visible]);
 
   useEffect(() => {
+    const browser=current.current;
+    if (!browser || browser.booting) return;
+    void queue(browser,'host_browser_quality',{dataSaver});
+  }, [dataSaver]);
+
+  useEffect(() => {
     setPage(undefined);
+    setQuality(undefined);
     setDrawn(false);
     setEnded(undefined);
-    if (run === 0) { setPhase('closed'); setEnded({reason: 'Stopped'}); return; }
+    if (run === 0) { setIdleReleased(false); setPhase('closed'); setEnded({reason: 'Stopped'}); return; }
     setPhase('connecting');
     let cancelled = false;
+    const abort=new AbortController();
     let token: string | undefined;
-    const stop = () => { const id = token; token = undefined; current.current = undefined; if (id) void tell('host_browser_stop', id); };
+    let owned: BrowserState | undefined;
+    const stop = () => { const id = token; token = undefined; if(current.current===owned)current.current=undefined; if (id) void tell('host_browser_stop', id); };
     void (async () => {
       try {
         const id = await invoke<string>('host_browser_start', {sessionId, viewport: viewportOf(stage.current)});
         token = id;
         if (cancelled) return;
-        current.current = {id, paused: !isShown()};
-        if (!isShown()) void tell('host_browser_pause', id);
+        const browser={id, paused: !isShown(), booting: saver.current, pending: 0, writes: Promise.resolve() as Promise<unknown>, fail:(failure:unknown)=>{
+          if(!cancelled && current.current===browser){cancelled=true;stop();setPhase('failed');setEnded({error:captureUiError(failure)});}
+        }};
+        owned=browser;current.current = browser;
+        let bootstrap: 'pause' | 'quality' | undefined = browser.booting ? 'pause' : undefined;
+        const deadline=performance.now()+150000;
+        const withinDeadline=<T,>(promise:Promise<T>):Promise<T>=>{
+          let timer:ReturnType<typeof setTimeout> | undefined;
+          let onAbort:()=>void=()=>{};
+          return Promise.race([promise,new Promise<never>((_,reject)=>{
+            onAbort=()=>reject(new Error('Browser stopped'));
+            if(abort.signal.aborted)onAbort();else abort.signal.addEventListener('abort',onAbort,{once:true});
+            timer=setTimeout(()=>reject(new LocalUiError('hostBrowserQualityUnavailable')),Math.max(1,deadline-performance.now()));
+          })]).finally(()=>{clearTimeout(timer);abort.signal.removeEventListener('abort',onAbort);});
+        };
+        if (bootstrap) { browser.paused=true; await withinDeadline(invoke('host_browser_pause', {sessionId,browserId:id})); }
+        else if (!isShown()) void queue(browser,'host_browser_pause');
         while (!cancelled) {
-          const message = decodeRelayMessage(await invoke<ArrayBuffer>('host_browser_next', {sessionId, browserId: id}));
+          const pull=invoke<ArrayBuffer>('host_browser_next', {sessionId, browserId: id});
+          const answer=bootstrap ? await withinDeadline(pull) : await pull;
+          const message = decodeRelayMessage(answer);
           if (cancelled) break;
-          if (message.kind === 'state') setPhase(message.run);
+          if (bootstrap === 'pause' && message.kind === 'state' && message.run === 'paused') {
+            bootstrap='quality';
+            if(cancelled)break;
+            await withinDeadline(invoke('host_browser_quality',{sessionId,browserId:id,dataSaver:true}));
+          } else if (bootstrap === 'quality' && message.kind === 'quality' && message.rung === 'minimal' && message.pinned) {
+            let applied=true;
+            while (!cancelled && saver.current!==applied) {
+              applied=saver.current;
+              await withinDeadline(invoke('host_browser_quality',{sessionId,browserId:id,dataSaver:applied}));
+            }
+            if (cancelled) break;
+            bootstrap=undefined;browser.booting=false;
+            if (isShown()) { browser.paused=false; await withinDeadline(queue(browser,'host_browser_resume')); }
+          } else if (bootstrap && message.kind === 'refused') throw new LocalUiError('hostBrowserQualityUnavailable');
+          if (cancelled) break;
+          if (message.kind === 'state' && !bootstrap) setPhase(message.run);
+          else if (message.kind === 'quality') setQuality(message);
           else if (message.kind === 'page') setPage({title: message.title, url: message.url});
-          else if (message.kind === 'closed') { setPhase('closed'); setEnded({reason: message.reason, ...message.detail === undefined ? {} : {detail: message.detail}}); break; }
-          else if (message.kind === 'frame' && isShown()) {
+          else if (message.kind === 'closed') { setIdleReleased(message.reason === 'IdleReleased'); setPhase('closed'); setEnded({reason: message.reason, ...message.detail === undefined ? {} : {detail: message.detail}}); break; }
+          else if (message.kind === 'frame' && !bootstrap && isShown()) {
             const started = performance.now();
             const bitmap = await decoder.current(message.jpeg).catch(() => { throw new LocalUiError('hostBrowserInvalidMessage'); });
             // A frame decoded after the view was hidden is dropped without an acknowledgement: resuming forgets it.
@@ -78,6 +132,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
             if (canvas.current.width !== bitmap.width || canvas.current.height !== bitmap.height) { canvas.current.width = bitmap.width; canvas.current.height = bitmap.height; }
             canvas.current.getContext('2d')?.drawImage(bitmap, 0, 0);
             bitmap.close?.();
+            setIdleReleased(false);
             setDrawn(true);
             void tell('host_browser_ack', id, {sequence: message.sequence, decodeMs: Math.round(performance.now() - started)});
           }
@@ -88,9 +143,13 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
         stop();
       }
     })();
-    return () => { cancelled = true; stop(); };
+    return () => { cancelled = true; abort.abort(); stop(); };
   }, [sessionId, run]);
 
+  useEffect(() => {
+    if (visible && ended && 'reason' in ended && ended.reason === 'IdleReleased') setRun(before=>before+1);
+  }, [visible, ended]);
+
   // The relay's `running` is a promise of frames: the view is live once the first one is on the canvas.
-  return {phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
+  return {quality, idleReleased, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
 }
