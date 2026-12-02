@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ownedWorkspaces, synchronizeWorkspaceVersions, verifyRelease } from '../.changeset/bun-lock';
+import { runnerJobs } from './support/workflowGraph';
 
 const source = new URL('../', import.meta.url).pathname;
 const tauriCli = join(source, 'node_modules/@tauri-apps/cli/tauri.js');
@@ -289,6 +290,16 @@ test('malformed fragments and mismatched native/JS versions fail without native 
   expect(await Bun.file(join(directory, '.changeset/owned-test.md')).text()).toBe(fragment('patch'));
 }, 60_000);
 
+test.each([
+  ['push', 'refs/heads/main', 'version-pr'],
+  ['workflow_dispatch', 'refs/heads/main', 'version-pr'],
+  ['pull_request', 'refs/pull/1/merge', 'release-tools'],
+  ['workflow_dispatch', 'refs/heads/topic', undefined],
+])('version %s on %s queues only %s', async (event_name, ref, expected) => {
+  const jobs = await runnerJobs('.github/workflows/version.yml', { github: { event_name, ref } });
+  expect(jobs.map(job => [job.id, job.queueEntry])).toEqual(expected ? [[expected, 1]] : []);
+});
+
 test('version automation is main-only, version-only, pinned, and retains review sections', async () => {
   const workflow = Bun.YAML.parse(await Bun.file(join(source, '.github/workflows/version.yml')).text()) as any;
   expect(workflow.on.push.branches).toEqual(['main']);
@@ -296,6 +307,13 @@ test('version automation is main-only, version-only, pinned, and retains review 
   const job = workflow.jobs['version-pr'];
   expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'write' });
   expect(job.if).toBe("github.event_name != 'pull_request' && github.ref == 'refs/heads/main'");
+  const [checkout, setup, install, validate, pending] = job.steps;
+  expect(checkout.with['persist-credentials']).toBe(false);
+  expect([setup, install, validate]).toEqual(workflow.jobs['release-tools'].steps.slice(1));
+  expect(validate).toEqual({ run: 'bun run test:release' });
+  expect(pending.id).toBe('pending');
+  expect(workflow.jobs['release-tools'].permissions).toBeUndefined();
+  expect(job.steps.slice(4).map((item: any) => item.if).join('\n')).not.toMatch(/always\(|failure\(|cancelled\(/);
   const step = job.steps.find((item: any) => item.id === 'version');
   expect(step.uses).toBe('changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51');
   expect(step.with.script).toBe('bun run release:prepare');
