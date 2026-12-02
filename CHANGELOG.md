@@ -10,6 +10,18 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.117.0] - 2026-12-02
+
+### New
+
+- **agents:** stage an Antigravity CLI command in a chosen host folder ([#3208](https://github.com/mihazs/lazysh/pull/3208))
+- **agents:** inspect Antigravity ACP initialization capabilities ([#3243](https://github.com/mihazs/lazysh/pull/3243))
+- **agents:** report Antigravity execution state through opt-in hooks ([#3191](https://github.com/mihazs/lazysh/pull/3191))
+
+### Fixed
+
+- **browser:** show the selected Chrome tab instead of a stale frame after switching ([#3254](https://github.com/mihazs/lazysh/pull/3254))
+
 ## [1.116.1] - 2026-12-01
 
 ### Under the hood
