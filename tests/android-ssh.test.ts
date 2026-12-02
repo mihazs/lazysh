@@ -1,5 +1,5 @@
 import {expect,test,spyOn} from 'bun:test';
-import {chmod,link,lstat,mkdir,mkdtemp,readFile,rename,rm,symlink,utimes,writeFile} from 'node:fs/promises';
+import {chmod,link,lstat,mkdir,mkdtemp,readdir,readFile,rename,rm,symlink,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -12,7 +12,7 @@ import {reportOwnedSshPromptFailure,receiverProbeErrors,stopOwnedTree} from './s
 import type {HerdrFixture} from './support/androidHerdr';
 import {observeAndroidMoshBackground} from './support/androidMoshBackground';
 import {OwnedCaseCrashParser} from './support/androidCaseCrash';
-import {SshFixture,OwnedProcess,identity,checkRawReceiverIdentity,packageExitInfo,androidSshCleanup,emulatorContinuity,adbdIdentityScript,compareEmulatorContinuity,hostAdbServerIdentity,compareHostAdbServer,gradleFailureClasses,instrumentationFailures,reportInstrumentationFailures,captureOwnedCaseCrashes,recoverOwnedCaseCrash,ownedAndroidPackagePresence,androidSshAcceptance,ownedSoftwareKeyboard,attachmentReceipt,attachmentIdentity,verifyImeReceiverBytes,IME_TRANSACTION_WIRE,IME_CHAT_WIRE,imeExpectedWire,readRawReceiverBytes,observeImeReceiverWire,dpadReceipt,verifyDpadReceiverBytes,validateSharedHerdrReport,validateRecordedConversationReport,sharedHerdrReportIdentity,verifySharedHerdrResult} from './support/androidSsh';
+import {SshFixture,OwnedProcess,identity,checkRawReceiverIdentity,packageExitInfo,androidSshCleanup,emulatorContinuity,adbdIdentityScript,compareEmulatorContinuity,hostAdbServerIdentity,compareHostAdbServer,gradleFailureClasses,instrumentationFailures,reportInstrumentationFailures,retainInstrumentationReport,captureOwnedCaseCrashes,recoverOwnedCaseCrash,ownedAndroidPackagePresence,androidSshAcceptance,ownedSoftwareKeyboard,attachmentReceipt,attachmentIdentity,verifyImeReceiverBytes,IME_TRANSACTION_WIRE,IME_CHAT_WIRE,imeExpectedWire,readRawReceiverBytes,observeImeReceiverWire,dpadReceipt,verifyDpadReceiverBytes,validateSharedHerdrReport,validateRecordedConversationReport,sharedHerdrReportIdentity,verifySharedHerdrResult} from './support/androidSsh';
 
 test('Chat IME hit diagnostic uses bounded geometry and fixed categories without DOM text', async()=>{
   const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
@@ -869,6 +869,29 @@ test('instrumentation failures are bounded, printable and mask nonces, and ignor
   expect(masked.failure).toBe('java.lang.AssertionError: nonce <nonce> ?[31mred?');
   expect(instrumentationFailures('private-secret\n<testcase name="skipped"><skipped/></testcase>\n')).toEqual([]);
   expect(instrumentationFailures('')).toEqual([]);
+});
+
+test('successive instrumentation invocations retain their prior result without inventing missing reports',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'lazysh-report-retention-'));
+  const source=join(root,'tmux-ui'),archive=join(root,'retained');
+  try {
+    await retainInstrumentationReport(source,archive);
+    await mkdir(source);await writeFile(join(source,'TEST-device.xml'),junit(failedCase('first','assertion')));
+    await retainInstrumentationReport(source,archive);
+    await mkdir(source);await writeFile(join(source,'TEST-device.xml'),'<testsuites tests="1" failures="0"><testcase name="second"/></testsuites>');
+    await retainInstrumentationReport(source,archive);
+    const entries=await readdir(archive,{recursive:true});
+    const xml=await Promise.all(entries.filter(name=>name.endsWith('.xml')).map(name=>readFile(join(archive,name),'utf8')));
+    expect(xml).toHaveLength(2);
+    expect(xml.some(text=>text.includes('name="first"') && text.includes('<failure'))).toBe(true);
+    expect(xml.some(text=>text.includes('name="second"') && !text.includes('<failure'))).toBe(true);
+    await mkdir(source);await writeFile(join(source,'TEST-device.xml'),'<broken');
+    await retainInstrumentationReport(source,archive);
+    const after=await readdir(archive,{recursive:true});
+    expect(await Promise.all(after.filter(name=>name.endsWith('.xml')).map(name=>readFile(join(archive,name),'utf8')))).toContain('<broken');
+    await retainInstrumentationReport(source,archive);
+    expect((await readdir(archive,{recursive:true})).filter(name=>name.endsWith('.xml'))).toHaveLength(3);
+  } finally {await rm(root,{recursive:true,force:true});}
 });
 
 test('the failure report reads every JUnit file below its results directory and never throws',async()=>{
@@ -1733,7 +1756,7 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
   const end=source.indexOf('  } finally {\n    await moshWitness?.stop();',start);
   expect(start>0 && end>start).toBe(true);
   const body=source.slice(start+'  } catch(error) {'.length,end);
-  const names=['herdr','tmux','zellij','sharedHerdr','moshWitness','navigationScreenshots','root','dpad','ime','companion','attachments','moshBackground','deniedNotification','crashes','observeImeReceiverWire','imeDirectory','fixture','hostAdbServerIdentity','adb','serial','hostServerBefore','packageExitInfo','emulatorContinuity','reverse','retainedPackages','ownedAndroidPackagePresence','before','keyboard','timing','gradleFailureClasses','reportInstrumentationFailures','gradle','recorded','compareEmulatorContinuity','compareHostAdbServer','mkdir','writeFile','join'];
+  const names=['herdr','tmux','zellij','sharedHerdr','moshWitness','navigationScreenshots','root','dpad','ime','companion','attachments','moshBackground','deniedNotification','crashes','observeImeReceiverWire','imeDirectory','fixture','hostAdbServerIdentity','adb','serial','hostServerBefore','packageExitInfo','emulatorContinuity','reverse','retainedPackages','ownedAndroidPackagePresence','before','keyboard','timing','gradleFailureClasses','reportInstrumentationFailures','gradle','recorded','compareEmulatorContinuity','compareHostAdbServer','mkdir','writeFile','join','resultDirectory'];
   const compiled=new Bun.Transpiler({loader:'ts'}).transformSync(`async function run(context){const {${names.join(',')}}=context;let primary=false;try{throw context.failure;}catch(error){${body}}}`);
   const run=Function(compiled+';return run;')() as (context:Record<string,unknown>)=>Promise<void>;
   const directory=await mkdtemp(join(tmpdir(),'lazysh-ime-handler-')),nonce='0'.repeat(32),imeDirectory=join(directory,'ime'),wire=imeExpectedWire(nonce);
@@ -1742,7 +1765,7 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
     await mkdir(imeDirectory);await writeFile(join(imeDirectory,'received-bytes'),wire,{mode:0o600});
     for(const mode of ['available','missing','write-failure','observer-failure','non-ime']) {
       const root=join(directory,mode),failure=new Error('private-primary'),ime=mode!=='non-ime';let observations=0;
-      const context={root,recorded:false,imeDirectory:mode==='missing'?join(directory,'absent'):imeDirectory,ime,fixture:{nonce,port:1},failure,mkdir,join,
+      const context={root,recorded:false,resultDirectory:join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui'),imeDirectory:mode==='missing'?join(directory,'absent'):imeDirectory,ime,fixture:{nonce,port:1},failure,mkdir,join,
         observeImeReceiverWire:async(path:string,value:string)=>{observations++;if(mode==='observer-failure')throw new Error('private-observer');return observeImeReceiverWire(path,value);},
         hostAdbServerIdentity:async()=>({}),packageExitInfo:async()=>({}),emulatorContinuity:async()=>({}),
         timing:{gradleStartMs:0},gradleFailureClasses:()=>({}),reportInstrumentationFailures:async(results:string)=>{reported.push(results);},compareEmulatorContinuity:()=>({}),compareHostAdbServer:()=> 'same',
