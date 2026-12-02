@@ -10,6 +10,7 @@ pub mod desktop_lock;
 pub mod devices;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod directory_listing;
+pub mod event_journal;
 pub mod herdr;
 pub mod herdr_events;
 pub mod herdr_pane_input;
@@ -789,11 +790,13 @@ fn apply_schema(
         PANE_SERVER_SCHEMA,
         PANE_SERVER_INSTANCE_SCHEMA,
         session_title::SCHEMA,
+        event_journal::SCHEMA,
     ] {
         transaction
             .execute_batch(schema)
             .map_err(|e| (StoragePhase::SessionsSchema, e.into()))?;
     }
+    event_journal::initialize(transaction).map_err(|e| (StoragePhase::SessionsSchema, e))?;
     relay::initialize(transaction).map_err(|e| (StoragePhase::RelaySchema, e))
 }
 
@@ -947,6 +950,8 @@ fn write_event(
             event.agent.as_str(),
             "Claude Code" | "Codex" | "Grok Build" | "Cursor CLI"
         );
+    event_journal::record(transaction, event, waiting, interrupted, now)
+        .map_err(|e| storage_failure(StoragePhase::SessionWrite, e))?;
     let kind = match event.state {
         SessionState::Done if interrupted => lazysh_notification_client::Kind::NeedsAttention,
         SessionState::Working => lazysh_notification_client::Kind::Working,
