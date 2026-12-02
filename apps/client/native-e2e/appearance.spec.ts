@@ -21,6 +21,17 @@ async function openPreferences(gui:NativeGui) {
         const button=event.target.closest('button');
         const target=button?.getAttribute('aria-label')??button?.textContent?.trim()??event.target.tagName;
         events.push(`${event.type} ${capture?'capture':'bubble'} ${target} (${event.clientX}, ${event.clientY})`);
+        if(capture&&type==='pointerdown') {
+          const group=button?.closest('.workspace-tools-group');
+          const preferences=Array.from(group?.querySelectorAll('button')??[]).find(control=>control.textContent?.trim()==='Preferences');
+          if(!preferences||!button)return;
+          const intended=preferences.getBoundingClientRect(),actual=button.getBoundingClientRect();
+          const center=document.elementFromPoint(intended.left+intended.width/2,intended.top+intended.height/2);
+          const menu=group?.closest('[role="dialog"]');
+          events.push(`Preferences geometry ${JSON.stringify({
+            intended,actual,centerHitsPreferences:preferences.contains(center),scrollTop:menu?.scrollTop,
+          })}`);
+        }
       },{capture,signal:controller.signal});
     }
   });
