@@ -2212,6 +2212,23 @@
               "additionalProperties": false,
               "properties": {
                 "kind": {
+                  "const": "insert",
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
                   "const": "request_stop",
                   "type": "string"
                 }
