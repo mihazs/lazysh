@@ -1640,6 +1640,13 @@ test.skipIf(process.platform!=='linux')('raw receiver identity checker rejects l
   await expect(checkRawReceiverIdentity(current,current,process.pid,'0'.repeat(64))).rejects.toThrow('image differs');
   await expect(checkRawReceiverIdentity(current,{...current,start:'0'},process.pid,hash)).rejects.toThrow('replaced');
   await expect(checkRawReceiverIdentity(current,{...current,pid:current.pid+1},process.pid,hash)).rejects.toThrow('replaced');
+  const atRoot={...current,parent:0};
+  await expect(checkRawReceiverIdentity(atRoot,current,2147483647,hash)).rejects.toThrow(
+    'Owned IME receiver identity unavailable (ancestry root after admission)',
+  );
+  await expect(checkRawReceiverIdentity(atRoot,undefined,2147483647,hash)).rejects.toThrow(
+    'Owned IME receiver identity unavailable (ancestry root before admission)',
+  );
   await expect(checkRawReceiverIdentity(current,current,2147483647,hash)).rejects.toThrow('identity unavailable');
   await expect(checkRawReceiverIdentity(undefined,undefined,process.pid,hash)).rejects.toThrow('not observed');
   // A missing/terminal first sample cannot excuse an independently still-live
@@ -1756,7 +1763,7 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
   const end=source.indexOf('  } finally {\n    await moshWitness?.stop();',start);
   expect(start>0 && end>start).toBe(true);
   const body=source.slice(start+'  } catch(error) {'.length,end);
-  const names=['herdr','tmux','zellij','sharedHerdr','moshWitness','navigationScreenshots','root','dpad','ime','companion','attachments','moshBackground','deniedNotification','crashes','observeImeReceiverWire','imeDirectory','fixture','hostAdbServerIdentity','adb','serial','hostServerBefore','packageExitInfo','emulatorContinuity','reverse','retainedPackages','ownedAndroidPackagePresence','before','keyboard','timing','gradleFailureClasses','reportInstrumentationFailures','gradle','recorded','compareEmulatorContinuity','compareHostAdbServer','mkdir','writeFile','join','resultDirectory'];
+  const names=['herdr','tmux','zellij','sharedHerdr','moshWitness','navigationScreenshots','root','dpad','ime','companion','attachments','moshBackground','deniedNotification','crashes','observeImeReceiverWire','imeWireAtFailure','imeDirectory','fixture','hostAdbServerIdentity','adb','serial','hostServerBefore','packageExitInfo','emulatorContinuity','reverse','retainedPackages','ownedAndroidPackagePresence','before','keyboard','timing','gradleFailureClasses','reportInstrumentationFailures','gradle','recorded','compareEmulatorContinuity','compareHostAdbServer','mkdir','writeFile','join','resultDirectory'];
   const compiled=new Bun.Transpiler({loader:'ts'}).transformSync(`async function run(context){const {${names.join(',')}}=context;let primary=false;try{throw context.failure;}catch(error){${body}}}`);
   const run=Function(compiled+';return run;')() as (context:Record<string,unknown>)=>Promise<void>;
   const directory=await mkdtemp(join(tmpdir(),'lazysh-ime-handler-')),nonce='0'.repeat(32),imeDirectory=join(directory,'ime'),wire=imeExpectedWire(nonce);
@@ -1765,7 +1772,8 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
     await mkdir(imeDirectory);await writeFile(join(imeDirectory,'received-bytes'),wire,{mode:0o600});
     for(const mode of ['available','missing','write-failure','observer-failure','non-ime']) {
       const root=join(directory,mode),failure=new Error('private-primary'),ime=mode!=='non-ime';let observations=0;
-      const context={root,recorded:false,resultDirectory:join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui'),imeDirectory:mode==='missing'?join(directory,'absent'):imeDirectory,ime,fixture:{nonce,port:1},failure,mkdir,join,
+      const imeWireAtFailure=mode==='available'?{state:'available',byteLength:7,exactExpectedMatch:false,fixedPrefixMatchLength:7}:undefined;
+      const context={root,recorded:false,imeWireAtFailure,resultDirectory:join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui'),imeDirectory:mode==='missing'?join(directory,'absent'):imeDirectory,ime,fixture:{nonce,port:1},failure,mkdir,join,
         observeImeReceiverWire:async(path:string,value:string)=>{observations++;if(mode==='observer-failure')throw new Error('private-observer');return observeImeReceiverWire(path,value);},
         hostAdbServerIdentity:async()=>({}),packageExitInfo:async()=>({}),emulatorContinuity:async()=>({}),
         timing:{gradleStartMs:0},gradleFailureClasses:()=>({}),reportInstrumentationFailures:async(results:string)=>{reported.push(results);},compareEmulatorContinuity:()=>({}),compareHostAdbServer:()=> 'same',
@@ -1775,6 +1783,7 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
       expect(reported.splice(0)).toEqual([join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui')]);
       if(['write-failure','observer-failure'].includes(mode))continue;
       const receipt=JSON.parse(await readFile(join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui','package-exit.json'),'utf8'));
+      expect(receipt.imeWireAtFailure).toEqual(imeWireAtFailure);
       if(mode==='non-ime')expect(Object.hasOwn(receipt,'imeWire')).toBe(false);
       else expect(receipt.imeWire).toEqual(mode==='missing'?{state:'unavailable'}:{state:'available',byteLength:wire.length,exactExpectedMatch:true,fixedPrefixMatchLength:wire.length});
       expect(JSON.stringify(receipt)).not.toMatch(/private|owned-current|00000000|received-bytes/);
