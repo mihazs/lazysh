@@ -178,12 +178,13 @@ export class SshFixture {
     if(this.toolNamespace || !this.environment?.XDG_RUNTIME_DIR)throw new Error('Owned Zellij fixture required');
     return new OwnedProcess(join(this.directory,'bin','zellij'),args,this.directory,this.environment).finish('owned Zellij observation',5000);
   }
-  static async start(tools?:HerdrTools,options:{privateTtyGroup?:boolean;companion?:boolean;moshBinary?:string;observeMoshBootstraps?:boolean;sharedNavigation?:boolean;ownedReceiverRoot?:boolean;tmuxBinary?:string;rmuxBinary?:string;agentBinary?:string;tmux?:boolean|string;zellijBinary?:string;password?:string;log?:boolean;shellSeconds?:number;exec?:boolean;sftp?:boolean;acceptEnv?:boolean;agent?:{binary:string;sdk:string}}={}) {
+  static async start(tools?:HerdrTools,options:{privateTtyGroup?:boolean;companion?:boolean;moshBinary?:string;observeMoshBootstraps?:boolean;sharedNavigation?:boolean;ownedReceiverRoot?:boolean;tmuxBinary?:string;rmuxBinary?:string;agentBinary?:string;tmux?:boolean|string;zellijBinary?:string;commands?:Readonly<Record<string,string>>;password?:string;log?:boolean;shellSeconds?:number;exec?:boolean;sftp?:boolean;acceptEnv?:boolean;agent?:{binary:string;sdk:string}}={}) {
     if((options.password!==undefined || options.log || options.sftp || options.acceptEnv || options.agent) && (tools || options.privateTtyGroup || options.companion || options.moshBinary || options.tmux || options.tmuxBinary || options.rmuxBinary || options.zellijBinary || options.ownedReceiverRoot || options.sharedNavigation))throw new Error('Owned password, log, SFTP and agent fixtures must be the plain loopback sshd');
     if(options.password!==undefined && !/^[A-Za-z0-9]{12,64}$/.test(options.password))throw new Error('Owned fixture password must be 12-64 ASCII letters or digits');
     // The companion reads Chat transcripts for a tmux display; it is only ever added beside the pinned tmux.
     if(options.agentBinary!==undefined && !options.tmuxBinary)throw new Error('Owned agent binary requires the pinned tmux fixture');
     if(options.tmux && options.tmuxBinary)throw new Error('Owned tmux fixture uses either the system or a pinned tmux');
+    if(options.commands && (!options.tmux || Object.keys(options.commands).some(name=>!/^[a-z][a-z0-9-]*$/.test(name))))throw new Error('Owned command stand-ins need the system tmux fixture and plain lowercase names');
     if(options.rmuxBinary && (options.tmux || options.tmuxBinary || options.zellijBinary))throw new Error('Owned rmux needs its own fixture');
     // The system tmux may share the companion's owned root, so an agent pane can report to the companion over the same SSH server.
     if((options.tmux || options.tmuxBinary || options.rmuxBinary || options.zellijBinary) && (tools || options.privateTtyGroup!==true || (options.companion && !options.tmux) || options.moshBinary || options.sharedNavigation || options.ownedReceiverRoot))throw new Error('Owned tmux and Zellij require their isolated private namespace fixture');
@@ -241,6 +242,11 @@ export class SshFixture {
       if(options.rmuxBinary)environment=await privateEnvironment(directory,await installOwnedTree(directory,'rmux',options.rmuxBinary)+':/usr/bin:/bin',[...toolDirectories,['RMUX_TMPDIR','rmux']]);
       // A private socket directory keeps every system tmux command away from the account's own servers.
       if(options.tmux && !options.companion)environment=await privateEnvironment(directory,systemPath,[['TMUX_TMPDIR','tmux']]);
+      if(options.commands) {
+        const bin=join(directory,'bin');await mkdir(bin,{mode:0o700,recursive:true});
+        for(const [name,script] of Object.entries(options.commands))await writeFile(join(bin,name),script,{mode:0o700,flag:'wx'});
+        environment!.PATH=`${bin}:${environment!.PATH}`;
+      }
       // A pinned Zellij keeps its sockets and cache in the owned directory; a plain layout avoids loading its bar plugins.
       if(options.zellijBinary) {
         environment=await privateEnvironment(directory,await installOwnedBinary(directory,'zellij',options.zellijBinary)+':/usr/bin:/bin',toolDirectories.filter(([key])=>key!=='TMUX_TMPDIR'));
