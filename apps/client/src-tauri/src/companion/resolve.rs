@@ -185,7 +185,7 @@ impl Unix {
         format!("{}/lazysh/herdr", self.data.trim_end_matches('/'))
     }
     pub fn herdr(&self) -> String {
-        format!("{}/lazysh-herdr", self.herdr_dir())
+        format!("{}/herdr", self.herdr_dir())
     }
     fn stat(&self) -> &'static str {
         if self.os == "linux" {

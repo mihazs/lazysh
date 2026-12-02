@@ -3,9 +3,9 @@
 #   inspect DIR TARGET SHA256 BYTES STAGED         print the plan; change nothing
 #   install DIR TARGET SHA256 BYTES STAGED PLAN    publish exactly that plan or fail
 #   remove  DIR                                    delete the managed binary and nothing else
-# DIR is the fixed managed directory (.../lazysh/herdr); the binary is DIR/lazysh-herdr. STAGED is the file the app uploaded
+# DIR is the fixed managed directory (.../lazysh/herdr); the binary is DIR/herdr. STAGED is the file the app uploaded
 # over SFTP and pinned from the verified release. This file never reads, writes, signals or restarts the system herdr, its
-# configuration, its servers or its sessions: it only ever touches DIR/lazysh-herdr and its own staging inside DIR.
+# configuration, its servers or its sessions: it only ever touches its own binaries and staging inside DIR.
 # Output: one JSON line. Keep this file free of backslash pairs and quote-escapes: the login shell that receives it may be fish.
 set -eu
 umask 077
@@ -41,7 +41,8 @@ dir=$2
 case $dir in /*/lazysh/herdr) ;; *) usage;; esac
 case $dir in *[[:cntrl:]]*) usage;; esac
 case $dir/ in */../*|*/./*|*//*) usage;; esac
-dest=$dir/lazysh-herdr
+dest=$dir/herdr
+legacy=$dir/lazysh-herdr
 if [ "$action" != remove ]; then
   target=$3 sha=$4 bytes=$5 staged=$6
   case $target in linux-herdr-x64|linux-herdr-arm64|macos-herdr-x64|macos-herdr-arm64) ;; *) usage;; esac
@@ -99,14 +100,15 @@ safe_chain() {
 own_dir() { set -- $(fields "$dir") && [ "$1" = "$uid" ] && [ "$((0$2 & 077))" -eq 0 ]; }
 # The destination is either absent or this user's private regular file: anything else is unsafe and never replaced.
 existing() {
+  file=${1:-$dest}
   state=missing ex_sha= ex_bytes=
-  [ ! -L "$dest" ] || return 1
-  [ -e "$dest" ] || return 0
-  [ -f "$dest" ] || return 1
-  set -- $(fields "$dest")
+  [ ! -L "$file" ] || return 1
+  [ -e "$file" ] || return 0
+  [ -f "$file" ] || return 1
+  set -- $(fields "$file")
   [ "$#" -eq 4 ] && [ "$1" = "$uid" ] && [ "$2" = 700 ] && [ "$3" = 1 ] || return 1
   ex_bytes=$4
-  ex_sha=$(hash_of "$dest") || return 1
+  ex_sha=$(hash_of "$file") || return 1
   state=present
 }
 existing_json() {
@@ -149,8 +151,10 @@ if [ "$action" = remove ]; then
   [ -d "$dir" ] || finish 0 '"outcome":"absent"'
   take_lock
   existing || fail 4 unsafeLocation
-  [ "$state" = present ] || finish 0 '"outcome":"absent"'
-  rm -f "$dest"
+  current=$state
+  existing "$legacy" || fail 4 unsafeLocation
+  [ "$current/$state" != missing/missing ] || finish 0 '"outcome":"absent"'
+  rm -f "$dest" "$legacy"
   finish 0 '"outcome":"removed"'
 fi
 

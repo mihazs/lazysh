@@ -9,7 +9,7 @@ const SYSTEM: [&str; 3] = [
     OWNED,
     "  if [ \"$candidate_ok\" = 1 ]; then PATH=\"${PATH:+$PATH:}$HOME/.local/bin\"; export PATH; fi\nfi\n",
 ];
-/// The managed derivative lives at one fixed path below `$HOME`, never on a shared PATH.
+/// The previous manually managed location, retained for existing hosts.
 pub(crate) const MANAGED_EXECUTABLE: &str = ".local/libexec/lazysh-herdr/herdr";
 /// What the managed script does when its executable is absent or not owner-controlled.
 pub(crate) const MANAGED_UNAVAILABLE: &str =
@@ -146,7 +146,22 @@ pub(crate) fn managed_with_path(command: &str, unavailable: &str) -> String {
 /// The lines of [`managed_with_path`] that come before the command, for a larger `sh` script.
 pub(crate) fn managed_script(unavailable: &str) -> String {
     format!(
-        "\ncandidate=\"$HOME/{MANAGED_EXECUTABLE}\"\n{OWNED}\nif [ \"$candidate_ok\" = 1 ] && PATH=\"${{candidate%/*}}${{PATH:+:$PATH}}\" && export PATH && [ \"$(command -v herdr)\" = \"$candidate\" ]; then :; else {unavailable}; fi\n"
+        r#"
+case $(/usr/bin/uname -s 2>/dev/null) in
+  Linux) case ${{XDG_DATA_HOME-}} in /*) data=$XDG_DATA_HOME;; *) data=$HOME/.local/share;; esac;;
+  Darwin) data=$(cd -P "$HOME" && pwd -P) || {{ {unavailable}; }}; data="$data/Library/Application Support";;
+  *) {unavailable};;
+esac
+case $data in /*) ;; *) {unavailable};; esac
+case $data in *:*|*[[:cntrl:]]*|*/./*|*/../*|*/.|*/..) {unavailable};; esac
+while [ "${{data%/}}" != "$data" ]; do data=${{data%/}}; done
+candidate="$data/lazysh/herdr/herdr"
+if [ ! -e "$candidate" ] && [ ! -L "$candidate" ]; then
+  candidate="$HOME/{MANAGED_EXECUTABLE}"
+fi
+{OWNED}
+if [ "$candidate_ok" = 1 ] && PATH="${{candidate%/*}}${{PATH:+:$PATH}}" && export PATH && [ "$(command -v herdr)" = "$candidate" ]; then :; else {unavailable}; fi
+"#
     )
 }
 
