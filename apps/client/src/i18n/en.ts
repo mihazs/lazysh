@@ -2752,6 +2752,8 @@ export const english = {
   agentLaunchArgumentsPlain: "Arguments here cannot be empty or hold a backslash.",
   agentLaunchYolo: "YOLO: skip approval prompts ({{flag}})",
   agentLaunchYoloRemember: "Remember for {{agent}}: start with YOLO ticked next time",
+  agentLaunchCursorYolo: "YOLO: allow commands unless explicitly denied ({{flag}})",
+  agentLaunchCursorYoloHint: "Cursor YOLO ({{flag}}) allows commands without asking; explicit deny rules still apply. Leave it off unless you trust what it will do.",
   agentLaunchKimiYolo: "YOLO: automatically run routine actions ({{flag}})",
   agentLaunchKimiYoloHint: "Kimi YOLO ({{flag}}) runs routine edits and commands without asking; risky actions, questions and plans still ask. Leave it off unless you trust what it will do.",
   agentLaunchYoloHint: "YOLO turns off {{agent}}'s approval prompts and, where the flag says so, its sandbox ({{flag}}): it runs commands and changes files without asking. Leave it off unless you trust what it will do.",

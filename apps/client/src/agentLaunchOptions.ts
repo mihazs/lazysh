@@ -1,9 +1,9 @@
-/** What a person can add when starting an agent: their own arguments, and the agent's flag that turns its approval prompts off. */
+/** What a person can add when starting an agent: their own arguments and an approval-mode flag. */
 export type LaunchOptions={yolo:boolean;text:string};
 export const noOptions:LaunchOptions={yolo:false,text:''};
 
 /** The agent's approval-mode flag, only for agents whose installed CLI lists it in `--help` (Claude Code 2.1.326,
- * codex-cli 0.172.0, OpenCode 2.3.2, Gemini CLI 0.72.0, Qwen Code 0.29.2 and Kimi Code CLI 2.8.1). Codex has no `--yolo` alias and OpenCode 1.x
+ * codex-cli 0.172.0, OpenCode 2.3.2, Gemini CLI 0.72.0, Qwen Code 0.29.2, Kimi Code CLI 2.8.1 and Cursor Agent 2026.12.02-5c6ebdc). Codex has no `--yolo` alias and OpenCode 1.x
  * does not list `--auto`. An agent without a verified flag gets no preset. */
 export const yoloFlags:Readonly<Record<string,string>>={
   claude:'--dangerously-skip-permissions',
@@ -12,6 +12,7 @@ export const yoloFlags:Readonly<Record<string,string>>={
   gemini:'--yolo',
   qwen:'--yolo',
   kimi:'--yolo',
+  cursor:'--yolo',
 };
 
 const yoloKey='lazysh.agentYolo';
