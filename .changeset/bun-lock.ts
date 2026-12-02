@@ -70,7 +70,7 @@ async function inspect(root: string, allowPreviousVersion: boolean) {
   requireRelease(present.length === paths.length && present.every(path => paths.includes(path)), 'unexpected workspace paths');
   const lockText = await Bun.file(join(root, 'bun.lock')).text();
   const lock = Bun.JSONC.parse(lockText);
-  requireRelease(lock.lockfileVersion === 1 && (lock.configVersion === 0 || lock.configVersion === 1) && lock.workspaces
+  requireRelease((lock.lockfileVersion === 1 || lock.lockfileVersion === 2) && (lock.configVersion === 0 || lock.configVersion === 1) && lock.workspaces
     && lock.packages && typeof lock.packages === 'object' && !Array.isArray(lock.packages), 'unsupported Bun lock schema');
   const keys = Object.keys(lock.workspaces);
   requireRelease(keys.length === paths.length + 1 && keys.every(path => path === '' || paths.includes(path)), 'unexpected lock workspace paths');
