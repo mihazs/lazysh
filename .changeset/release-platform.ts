@@ -359,11 +359,21 @@ export async function restoreAppImageCompanion(image: string, published: Publish
     await installCompanion(published.file, installed);
     // Extraction can leave the AppDir owner-only, which appimagetool rejects.
     await native('chmod', ['-R', 'a+rX', appDir]);
+    // The packer otherwise downloads a fresh runtime even when the input already contains one.
+    const offsetText = await native(resolve(image), ['--appimage-offset']);
+    const offset = Number(offsetText);
+    const inputImage = Bun.file(image);
+    requirePlatform(/^\d+$/.test(offsetText) && offset >= 64 && offset <= 32 * 1024 * 1024 && offset < inputImage.size,
+      'invalid AppImage runtime offset');
+    const runtime = join(directory, 'appimage-runtime');
+    const runtimeBytes = await inputImage.slice(0, offset).arrayBuffer();
+    requirePlatform(runtimeBytes.byteLength === offset, 'incomplete AppImage runtime');
+    await Bun.write(runtime, runtimeBytes);
     const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
     const packer = join(cache, 'tauri/linuxdeploy-plugin-appimage.AppImage');
     const candidate = join(directory, 'restored.AppImage');
     await native(packer, ['--appdir', appDir], {
-      ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ARCH: 'x86_64', OUTPUT: candidate,
+      ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ARCH: 'x86_64', LDAI_RUNTIME_FILE: runtime, OUTPUT: candidate,
     }, 240_000, undefined, directory);
     await appImageCompanion(candidate, published, version);
     await rename(candidate, resolve(image));

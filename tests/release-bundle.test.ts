@@ -213,11 +213,12 @@ test('the published companion is installed executable even when its downloaded c
   expect(await readFile(destination, 'utf8')).toBe('companion');
 }));
 
-test.skipIf(process.platform !== 'linux')('AppImage repack restores permissions inside the extracted package', () => owned(async root => {
+test.skipIf(process.platform !== 'linux')('AppImage repack restores permissions and reuses the original runtime bytes', () => owned(async root => {
   const script = Buffer.from('#!/bin/sh\nprintf "lazysh-agent 0.23.0\\n"\n');
   const published = await publishedCompanion(identity, 'linux-x64', await stagedCompanion(root, 'linux-agent-x64', script));
   const image = await appImageWith(root, 'restricted', published.file);
-  const extractor = await readFile(image, 'utf8');
+  const extractor = (await readFile(image, 'utf8')).replace('#!/bin/sh\n',
+    '#!/bin/sh\nif [ "$1" = --appimage-offset ]; then echo 64; exit 0; fi\n');
   await writeFile(image, extractor + 'chmod -R go-rwx squashfs-root\n');
 
   const cache = join(root, 'cache');
@@ -229,11 +230,16 @@ set -eu
 [ "$(stat -c %a "$2/usr/bin")" = 755 ]
 [ "$(stat -c %a "$2/usr/bin/lazysh")" = 644 ]
 [ "$(stat -c %a "$2/usr/bin/lazysh-agent")" = 755 ]
+head -c 64 "${image}" | cmp - "$LDAI_RUNTIME_FILE"
 cp "${image}" "$OUTPUT"
 `, { mode: 0o755 });
   const previous = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = cache;
-  try { await restoreAppImageCompanion(image, published, identity.version); }
+  try {
+    await restoreAppImageCompanion(image, published, identity.version);
+    await writeFile(image, extractor.replace('echo 64;', 'echo 0;'));
+    await expect(restoreAppImageCompanion(image, published, identity.version)).rejects.toThrow('invalid AppImage runtime offset');
+  }
   finally {
     if (previous === undefined) delete process.env.XDG_CACHE_HOME;
     else process.env.XDG_CACHE_HOME = previous;
