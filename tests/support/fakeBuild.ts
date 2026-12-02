@@ -15,6 +15,7 @@ export async function runFakeBuild(plan: string[], name: string, argv: (build: s
     await mkdir(bin);
     await writeFile(build, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$0.calls"\nstep=$(printf "%s\\n" "$PLAN" | sed -n "$(wc -l < "$0.calls")p")\nprintf "%s\\n" "${step#*:}" >&2\nexit "${step%%:*}"\n', { mode: 0o700 });
     const result = await execute(argv(build, bin), fixture, { PLAN: plan.join('\n'), ...env, PATH: `${bin}:${process.env.PATH}` });
-    return { ...result, calls: (await Bun.file(build + '.calls').text()).trim().split('\n') };
+    const calls = Bun.file(build + '.calls');
+    return { ...result, calls: await calls.exists() ? (await calls.text()).trimEnd().split('\n') : [] };
   } finally { await rm(fixture, { recursive: true, force: true }); }
 }

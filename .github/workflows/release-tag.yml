@@ -58,8 +58,13 @@ jobs:
           mkdir -p "$LAZYSH_RELEASE_DIRECTORY"
           cp -R fdroid/. "$LAZYSH_RELEASE_DIRECTORY/"
           bun .changeset/release-tag.ts prepare
-      - name: Reclaim unused host toolchains for container build
+      - name: Restore Gradle downloads for the source build
         if: &admitted steps.prepare.outputs.enabled == 'true'
+        uses: ./.github/actions/android-toolchains
+        with:
+          cache-only: 'true'
+      - name: Reclaim unused host toolchains for container build
+        if: *admitted
         run: |
           df -h /
           # The pinned container supplies build toolchains; these host SDKs only consume disk.
@@ -83,6 +88,15 @@ jobs:
             /home/vagrant/fdroid-tools/bin/pip install fdroidserver==2.4.5
             sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "cmdline-tools;latest"
           '
+      - name: Seed the container Gradle dependency cache
+        if: *admitted
+        run: |
+          cache="$HOME/.gradle/caches"
+          if [[ -d "$cache/modules-2" ]]; then
+            docker exec --user vagrant "$BUILD_CONTAINER" mkdir -p /home/vagrant/.gradle/caches
+            tar --exclude='*.lock' --exclude=gc.properties -C "$cache" -cf - modules-2 |
+              docker exec --interactive --user vagrant "$BUILD_CONTAINER" tar -xf - -C /home/vagrant/.gradle/caches
+          fi
       - name: Source scan exact candidate, then build with binary scans
         if: *admitted
         env: &version-code

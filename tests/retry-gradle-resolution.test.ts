@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runFakeBuild } from './support/fakeBuild';
+import { execute, runFakeBuild } from './support/fakeBuild';
 import { project } from './support/gitFixture';
 import { document } from './support/workflowGraph';
 
@@ -75,6 +75,27 @@ test('the release Android build retries one flavor on a dependency failure and s
     : call.includes('apk-engine.ts') ? `engine ${call.split(' ').slice(-2).join(' ')}` : `validate ${call.split(' ')[1]}`;
   expect(result.exit).toBe(0);
   expect(result.calls.map(label)).toEqual(['build foss', 'build foss', 'validate android-foss-arm64', 'engine foss on', 'build google', 'validate android-google-arm64', 'engine google on']);
+});
+
+test('the source job seeds only the Gradle modules cache into its owned container when available', async () => {
+  const step = await stepNamed('.github/workflows/release-tag.yml', 'Seed the container Gradle dependency cache');
+  const temp = await mkdtemp(join(tmpdir(), 'lazysh-gradle-seed-'));
+  try {
+    const docker = `docker() {
+      case "$*" in
+        'exec --user vagrant owned mkdir -p /home/vagrant/.gradle/caches') ;;
+        'exec --interactive --user vagrant owned tar -xf - -C /home/vagrant/.gradle/caches') tar -tf - ;;
+        *) return 1 ;;
+      esac
+    }`;
+    const run = () => execute(['bash', '-eo', 'pipefail', '-c', `${docker}\n${step.run}`], temp,
+      { HOME: temp, BUILD_CONTAINER: 'owned' });
+    expect(await run()).toMatchObject({ exit: 0, stdout: '' });
+    const cache = join(temp, '.gradle/caches/modules-2');
+    await mkdir(cache, { recursive: true });
+    await Promise.all(['dependency.pom', 'modules-2.lock', 'gc.properties'].map(name => writeFile(join(cache, name), '')));
+    expect(await run()).toMatchObject({ exit: 0, stdout: 'modules-2/\nmodules-2/dependency.pom\n' });
+  } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
 test('the release source build retries only the fdroid build on a dependency failure, not the scans before it', async () => {
