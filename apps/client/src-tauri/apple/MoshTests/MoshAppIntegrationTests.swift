@@ -150,6 +150,7 @@ final class MoshAppIntegrationTests: XCTestCase {
       };
       const originalFetch = window.fetch;
       const receipts = {screenReaderReceipt: 'unobserved', releaseReceipt: 'unobserved'};
+      let coreSession;
       const callbackIds = new Map();
       const callbackState = key => {
         const ids = callbackIds.get(key);
@@ -160,8 +161,40 @@ final class MoshAppIntegrationTests: XCTestCase {
         [ipc.convertFileSrc('screen_reader_active', 'ipc'), 'screenReaderReceipt'],
         [ipc.convertFileSrc('terminal_core_release', 'ipc'), 'releaseReceipt'],
       ]);
+      const inputCommand = ipc.convertFileSrc('terminal_core_input', 'ipc');
+      const rememberSession = payload => {
+        if (typeof payload?.sessionId === 'string') coreSession = payload.sessionId;
+      };
+      const postHandler = window.webkit?.messageHandlers?.ipc;
+      const originalPost = postHandler?.postMessage;
+      let postObserverInstalled = false;
+      let postRelease = 'unobserved';
+      const observePost = data => {
+        try {
+          const message = JSON.parse(data);
+          if (message.cmd === 'terminal_core_input' || message.cmd === 'terminal_core_release') rememberSession(message.payload);
+          if (message.cmd === 'terminal_core_release') {
+            postRelease = 'requested';
+            if (Number.isSafeInteger(message.callback) && Number.isSafeInteger(message.error)) {
+              callbackIds.set('postRelease', [message.callback, message.error]);
+            }
+          }
+        } catch { /* Observation must not change IPC. */ }
+        return originalPost.call(postHandler, data);
+      };
+      const coreProbe = async () => {
+        if (!coreSession) return 'no-session';
+        return Promise.race([
+          Promise.resolve().then(() => ipc.invoke('terminal_core_text', {sessionId: coreSession}, {headers: {'X-Lazysh-Access': access.nonce ?? ''}}))
+            .then(() => 'available', () => 'refused-or-unavailable'),
+          new Promise(resolve => setTimeout(() => resolve('timeout'), 750)),
+        ]);
+      };
       const observeRelease = (resource, options) => {
         const pending = originalFetch.call(window, resource, options);
+        if ((resource === inputCommand || resource === ipc.convertFileSrc('terminal_core_release', 'ipc')) && typeof options?.body === 'string') {
+          try { rememberSession(JSON.parse(options.body)); } catch { /* The transport may use a different encoding. */ }
+        }
         const key = observedCommands.get(resource);
         if (key) {
           receipts[key] = 'requested';
@@ -185,6 +218,9 @@ final class MoshAppIntegrationTests: XCTestCase {
           engine: engine.includes('xterm.js') ? 'xterm' : engine.includes('Native') ? 'native' : 'unavailable',
           nativeSurface: !!surface(),
           ...receipts,
+          postObserver: postObserverInstalled && window.webkit?.messageHandlers?.ipc === postHandler ? 'installed' : 'unavailable',
+          postRelease,
+          postReleaseCallback: callbackState('postRelease'),
           screenReaderCallback: callbackState('screenReaderReceipt'),
           releaseCallback: callbackState('releaseReceipt'),
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
@@ -217,6 +253,8 @@ final class MoshAppIntegrationTests: XCTestCase {
         await waitFor('the native terminal surface', surface);
         button(document, 'Skip')?.click();
         stage = 'type through native editor';
+        window.fetch = observeRelease;
+        try { postObserverInstalled = !!originalPost && Reflect.set(postHandler, 'postMessage', observePost) && postHandler.postMessage === observePost; } catch { /* WebKit may not expose a writable handler. */ }
         await sendInput('[data-terminal-surface=native] [data-terminal-editor]', 'LAZYSH_IOS_NATIVE');
         stage = 'switch engines through workspace tools';
         await click('Workspace tools');
@@ -227,7 +265,6 @@ final class MoshAppIntegrationTests: XCTestCase {
         const tab = [...tools.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-controls') === page.id);
         if (tab?.getAttribute('aria-selected') === 'false') tab.click();
         handbackBefore = handbackState();
-        window.fetch = observeRelease;
         await click(action, tools);
         stage = 'show xterm.js after switching';
         await waitFor('native surface removed', () => !surface());
@@ -255,10 +292,11 @@ final class MoshAppIntegrationTests: XCTestCase {
         const type = error instanceof TypeError ? 'TypeError' : error instanceof Error ? 'Error' : typeof error;
         const condition = error instanceof Error && error.message.startsWith('Timed out waiting for ')
           ? error.message.split(host).join('[fixture host]') : type;
-        const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState()}) : '';
+        const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState(), coreProbe: await coreProbe()}) : '';
         return {passed: false, stage, condition: detail ? condition + '; handback ' + detail : condition};
       } finally {
         if (window.fetch === observeRelease) window.fetch = originalFetch;
+        try { if (postObserverInstalled && postHandler.postMessage === observePost) Reflect.set(postHandler, 'postMessage', originalPost); } catch { /* Continue fixture cleanup. */ }
         restore(engineKey, previousEngine);
         restore(topBarKey, previousTopBar);
         window.dispatchEvent(new Event('lazysh-show-top-bar'));
