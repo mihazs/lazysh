@@ -2240,6 +2240,12 @@ class NativeWorkspaceTest {
             closePreferences()
             awaitDocument(scenario, "agent settings closed", preferencesClosed)
         }
+        fun recordReadiness(failure: Throwable, stage: String) {
+            runCatching {
+                val sample = BoardReadinessObservation.collect(observedActivity, ::webView)
+                failure.addSuppressed(AssertionError("Board readiness $stage: $sample"))
+            }
+        }
         // Runs `block` with Preferences > Agents open over the board, then closes it again.
         fun inSettings(block: () -> Unit) {
             onWebView().withElement(findElement(Locator.CSS_SELECTOR,
@@ -2251,7 +2257,14 @@ class NativeWorkspaceTest {
                 workspaceButtonVisible(".agent-panel:not([hidden]) > .tool-bar", "Setup")))
             button.perform(webClick())
             awaitDocument(scenario, "agent settings page", "Boolean(document.querySelector('$checkbox'))")
-            try { block() } finally { runCatching { closePreferences() } }
+            try {
+                block()
+            } catch (failure: Throwable) {
+                recordReadiness(failure, "before closing Preferences")
+                throw failure
+            } finally {
+                runCatching { closePreferences() }
+            }
             awaitDocument(scenario, "agent settings closed", preferencesClosed)
         }
         // Flips the switch in Preferences, lets `settle` observe the result there, and returns to the board.
@@ -2420,7 +2433,7 @@ class NativeWorkspaceTest {
             println("lazysh board keep-awake: packaged opt-in/off, background/foreground and persistent board hide/reveal verified against actual Window flag")
         } catch (failure: Throwable) {
             primaryFailure = failure
-            runCatching { failure.addSuppressed(AssertionError("Board readiness after failure: ${BoardReadinessObservation.collect(observedActivity, ::webView)}")) }
+            recordReadiness(failure, "after failure")
             throw failure
         } finally {
             try {
