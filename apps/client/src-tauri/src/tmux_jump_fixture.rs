@@ -4668,12 +4668,14 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .iter()
         .find(|tool| tool["kind"] == "rmux")
         .unwrap();
+    let missing = match tool["version"].as_str() {
+        Some("0.10.0") => serde_json::json!(["jump", "confirmedInput"]),
+        Some("0.11.0") => serde_json::json!(["jump", "confirmedInput", "history"]),
+        version => panic!("unpinned rmux fixture version: {version:?}"),
+    };
     assert_eq!(
         (&tool["support"], &tool["missing"]),
-        (
-            &serde_json::json!("degraded"),
-            &serde_json::json!(["jump", "confirmedInput"])
-        )
+        (&serde_json::json!("degraded"), &missing)
     );
     assert!(
         !socket_named(sockets.path(), label),
