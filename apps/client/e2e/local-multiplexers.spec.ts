@@ -11,8 +11,8 @@ const tools={files:true,repository:true,companion:false,tmux:true,herdr:false,ze
 const sent=(page:Page,...commands:string[])=>page.evaluate(commands=>window.localMuxCalls.filter(call=>commands.includes(call.command)),commands);
 
 /** Installs a native bridge whose local target reports `targetTools`; `local_connect` with an `attach` entry opens a second local terminal, as the native side does. */
-async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?:{workspace?:unknown[];tabStrip?:'on'}) {
-  await installNativeBridge(page);
+async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?:{workspace?:unknown[];tabStrip?:'on';directoryLaunch?:{directoryReceipt:string;directoryMux:{kind:'tmux';tmuxServer:string}}}) {
+  await installNativeBridge(page,undefined,{directoryLaunch:seed?.directoryLaunch});
   await page.addInitScript(({shell,display,targetTools,seed})=>{
     window.localMuxCalls=[];
     if(seed?.workspace)localStorage.setItem('lazysh.workspace.v1',JSON.stringify(seed.workspace));
@@ -23,21 +23,41 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
       if(command==='list_hosts')return [];
       if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',targets:[{id:'default',label:'bash',kind:'posix',tools:targetTools}]};
       if(command==='local_connect'){
-        window.localMuxCalls.push({command,args:{attach:args.attach}});
+        window.localMuxCalls.push({command,args:{attach:args.attach,...(args.launchReceipt?{launchReceipt:args.launchReceipt}:{})}});
         return {sessionId:args.attach?`${display}-${++opened}`:shell};
       }
       if(command==='board_keep_awake_status')return {available:false,active:false,reason:'Synthetic',epoch:'0/11111111-1111-4111-8111-111111111111',ticket:1};
       if(command.startsWith('plugin:')||['local_resize','local_ack','local_write','local_disconnect'].includes(command))return;
       if(command==='account_usage')return {schemaVersion:1,state:'unavailable',source:null,report:null};
       window.localMuxCalls.push({command,args});
-      if(command==='multiplexer_tree')return {tmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'tmux',version:'3.4',support:'full',missing:[]}],
-        sessions:[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]};
+      if(command==='multiplexer_tree')return {tmuxAvailable:targetTools.tmux,herdrAvailable:false,zellijAvailable:false,tools:targetTools.tmux?[{kind:'tmux',version:'3.4',support:'full',missing:[]}]:[],
+        sessions:targetTools.tmux?[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]:[]};
       if(command==='tmux_jump_snapshot')return snapshot;
       if(command==='tmux_jump'){snapshot={...snapshot,generation:'h'.repeat(36),current:{sessionId:String(args.targetSessionId),windowId:String(args.windowId)}};return snapshot;}
       throw new Error(`Unexpected local multiplexer fixture command: ${command}`);
     };
   },{shell,display,targetTools,seed});
 }
+
+test('a directory launch opens the requested local multiplexer picker',async({page})=>{
+  const receipt='12345678-1234-4123-8123-123456789abc';
+  await installFixture(page,tools,{directoryLaunch:{directoryReceipt:receipt,directoryMux:{kind:'tmux',tmuxServer:'work'}}});
+  await page.goto('/');
+  const manager=page.getByRole('region',{name:'Multiplexer workspaces',exact:true});
+  await expect(manager.getByRole('button',{name:'Attach work',exact:true})).toBeVisible();
+  expect(await sent(page,'local_connect')).toEqual([{command:'local_connect',args:{attach:undefined,launchReceipt:receipt}}]);
+  expect(await sent(page,'multiplexer_tree')).toContainEqual(expect.objectContaining({args:{sessionId:shell,tmuxServer:'work'}}));
+});
+
+test('a missing requested multiplexer can return to the local terminal',async({page})=>{
+  const receipt='12345678-1234-4123-8123-123456789abc';
+  await installFixture(page,{...tools,tmux:false},{directoryLaunch:{directoryReceipt:receipt,directoryMux:{kind:'tmux',tmuxServer:'work'}}});
+  await page.goto('/');
+  await expect(page.getByText('tmux is not installed on this device. The local terminal remains available.')).toBeVisible();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Multiplexer workspaces',exact:true})).toHaveCount(0);
+  await expect(page.locator('.xterm').first()).toBeVisible();
+});
 
 test('a local session lists its tmux sessions, attaches one and jumps windows on the attached terminal',async({page})=>{
   await installFixture(page,tools);
