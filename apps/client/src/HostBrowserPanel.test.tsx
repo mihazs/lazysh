@@ -663,3 +663,40 @@ it('turns Control off at the relay when the view is hidden or its browser stops,
   expect(controlSwitch().getAttribute('aria-checked')).toBe('false');
   expect(controlSwitch().hasAttribute('disabled')).toBe(true);
 });
+
+it('drives navigation and displays a blocked download from the owned relay', async () => {
+  const bridge = await live();
+  bridge.push(jsonBytes({type:'tabs',tabs:[{id:'tab-1',title:'Example',url:'https://example.test/'}],activeId:'tab-1',canGoBack:true,canGoForward:false,loading:false}));
+  const address = await screen.findByRole('textbox', {name:'Address'});
+  fireEvent.change(address, {target:{value:'https://example.org/'}});
+  fireEvent.submit(address.closest('form')!);
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId:'s1',browserId:'browser-1',action:{type:'navigate',url:'https://example.org/'}}));
+  fireEvent.click(screen.getByRole('button',{name:'Back'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId:'s1',browserId:'browser-1',action:{type:'back'}}));
+  bridge.push(jsonBytes({type:'notice',kind:'download',count:1}));
+  expect(await screen.findByText(/download/i)).toBeTruthy();
+  bridge.push(jsonBytes({type:'tabs',tabs:[{id:'tab-1',title:'Example',url:'https://example.test/'},{id:'tab-2',title:'Other',url:'https://example.org/'}],activeId:'tab-1',canGoBack:true,canGoForward:false,loading:false}));
+  fireEvent.click(await screen.findByText('Other'));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId:'s1',browserId:'browser-1',action:{type:'activateTab',id:'tab-2'}}));
+  fireEvent.click(screen.getByRole('button',{name:'Reload'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId:'s1',browserId:'browser-1',action:{type:'reload'}}));
+  bridge.push(jsonBytes({type:'dialog',kind:'prompt',message:'Question',defaultPrompt:''}));
+  const dialog = await screen.findByRole('alertdialog',{name:'Page asks for text'});
+  fireEvent.change(within(dialog).getByLabelText('Your answer'),{target:{value:'answer'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'OK'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId:'s1',browserId:'browser-1',action:{type:'answerDialog',accept:true,text:'answer'}}));
+  bridge.push(jsonBytes({type:'dialogClosed'}));
+  await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+});
+
+it('confirms an external address before handing it to the device', async () => {
+  const bridge = relayBridge(), open = vi.fn();
+  render(<HostBrowserPanel sessionId="s1" onOpenOnDevice={open}/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  bridge.push(jsonBytes({type:'tabs',tabs:[{id:'a',title:'Site',url:'https://example.org/a'}],activeId:'a',canGoBack:false,canGoForward:false,loading:false}));
+  fireEvent.click(await screen.findByRole('button',{name:'Open on this device'}));
+  const confirm = screen.getByRole('alertdialog',{name:'Open example.org on this device?'});
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(within(confirm).getByRole('button',{name:'Open'}));
+  expect(open).toHaveBeenCalledWith({kind:'external',host:'example.org',url:'https://example.org/a'});
+});

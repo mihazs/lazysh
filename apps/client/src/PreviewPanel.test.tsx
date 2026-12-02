@@ -101,3 +101,31 @@ it('keeps the catalogued Next.js brand and original listener across locale chang
     expect(vi.mocked(invoke).mock.calls).toEqual(calls);
   }
 });
+
+it('opens the host browser loopback page through a preview while keeping the local origin', async () => {
+  vi.mocked(invoke).mockImplementation(async command => command === 'list_previews' ? [] : command === 'start_preview' ? preview : undefined);
+  const consumed = vi.fn();
+  render(<PreviewPanel sessionId="ssh-one" initialTarget={{kind:'preview',port:5173,address:'127.0.0.1',path:'//example.org/page?q=1#part'}} onConsumeTarget={consumed}/>);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('start_preview', {sessionId:'ssh-one',remotePort:5173,remoteAddress:'127.0.0.1'}, expect.anything()));
+  expect(consumed).toHaveBeenCalledTimes(1);
+  const frame = await screen.findByTitle('Host browser preview on port 5173');
+  expect(frame.getAttribute('src')).toBe('http://127.0.0.1:41234//example.org/page?q=1#part');
+});
+
+it('closes an automatically opened preview if its panel was left before start completed', async () => {
+  let finish!: (value: typeof preview) => void;
+  vi.mocked(invoke).mockImplementation(async command => command === 'list_previews' ? [] : command === 'start_preview' ? await new Promise(resolve => {finish=resolve;}) : undefined);
+  const panel=render(<PreviewPanel sessionId="ssh-one" initialTarget={{kind:'preview',port:5173,address:'127.0.0.1',path:'/'}}/>);
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  panel.unmount();
+  await act(async () => finish(preview));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('stop_preview',{sessionId:'ssh-one',previewId:preview.id},expect.anything()));
+});
+
+it('releases the Preview controls when loading existing forwards fails', async () => {
+  vi.mocked(invoke).mockRejectedValue(new Error('Could not load previews'));
+  render(<PreviewPanel sessionId="ssh-one" initialTarget={{kind:'preview',port:5173,address:'127.0.0.1',path:'/'}}/>);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  await waitFor(() => expect((screen.getByRole('button',{name:'Open preview'}) as HTMLButtonElement).disabled).toBe(false));
+  expect(vi.mocked(invoke).mock.calls.some(([command])=>command==='start_preview')).toBe(false);
+});

@@ -11,6 +11,7 @@ vi.mock('../../package.json',()=>({default:{version:'2.3.4'}}));
 
 const mocks = vi.hoisted(() => ({
   api: {
+    openWebUrl: vi.fn(),
     listHosts: vi.fn(),
     saveHost: vi.fn(),
     deleteHost: vi.fn(),
@@ -123,9 +124,12 @@ vi.mock('../UsagePanel',()=>({default:({onShareAppleUsage}:{onShareAppleUsage?:(
 
 vi.mock('../HostBrowserPanel',async()=>{
   const {useEffect}=await import('react');
-  return {default:(props:{sessionId:string;visible?:boolean})=>{
+  return {default:(props:{sessionId:string;visible?:boolean;onOpenOnDevice?:(target:import('../hostBrowser/address').DeviceOpen)=>void})=>{
     useEffect(()=>{mocks.hostBrowser('mount',props.sessionId);return()=>mocks.hostBrowser('unmount',props.sessionId);},[props.sessionId]);
-    return <div hidden={!props.visible}>Host browser for {props.sessionId}</div>;
+    return <div hidden={!props.visible}>Host browser for {props.sessionId}
+      <button onClick={()=>props.onOpenOnDevice?.({kind:'external',host:'example.org',url:'https://example.org/'})}>Open browser test external</button>
+      <button onClick={()=>props.onOpenOnDevice?.({kind:'preview',port:5173,address:'127.0.0.1',path:'/hello?q=1'})}>Open browser test preview</button>
+    </div>;
   }};
 });
 vi.mock('../VoicePanel',()=>({default:(props:{sessionId:string;onDirectDictation:(request:import('../voiceDelivery').DirectDictation)=>Promise<void>})=>{mocks.voiceProps(props);return <div>Voice for {props.sessionId}</div>;}}));

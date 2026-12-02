@@ -4,6 +4,7 @@ import {captureUiError, LocalUiError, type UiErrorCause} from '../i18n/localErro
 import type {FrameMetadata} from './cdp';
 import type {InputMessage} from './input';
 import {decodeRelayMessage, type BrowserCapabilities, type RelayMessage} from './relayMessage';
+import {type Blocked, type Navigation, type PageDialog, type View} from './model';
 import {isHostBrowserDataSaver,onHostBrowserDataSaver} from '../hostBrowserConfirmation';
 
 export type HostBrowserPhase = 'connecting' | 'running' | 'paused' | 'closed' | 'failed';
@@ -40,6 +41,9 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const [phase, setPhase] = useState<HostBrowserPhase>('connecting');
   const [page, setPage] = useState<HostBrowserPage>();
   const [capabilities, setCapabilities] = useState<BrowserCapabilities>();
+  const [view, setView] = useState<View>();
+  const [dialog, setDialog] = useState<PageDialog | null>(null);
+  const [blocked, setBlocked] = useState<Blocked[]>([]);
   const [drawn, setDrawn] = useState(false);
   const [ended, setEnded] = useState<{reason: string; detail?: string} | {error: UiErrorCause}>();
   const shown = useRef(visible);
@@ -122,6 +126,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
     setPage(undefined);
     setQuality(undefined);
     setCapabilities(undefined);
+    setView(undefined); setDialog(null); setBlocked([]);
     setDrawn(false);
     setEnded(undefined);
     if (run === 0) { setIdleReleased(false); setPhase('closed'); setEnded({reason: 'Stopped'}); return; }
@@ -176,6 +181,10 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
           if (message.kind === 'state') { if (message.capabilities) setCapabilities(message.capabilities); if (!bootstrap) setPhase(message.run); }
           else if (message.kind === 'quality') setQuality(message);
           else if (message.kind === 'page') setPage({title: message.title, url: message.url});
+          else if (message.kind === 'tabs') setView(message.view);
+          else if (message.kind === 'dialog') setDialog(message.dialog);
+          else if (message.kind === 'dialogClosed') setDialog(null);
+          else if (message.kind === 'notice') setBlocked(previous => previous.includes(message.notice) ? previous : [...previous, message.notice]);
           else if (message.kind === 'closed') { setIdleReleased(message.reason === 'IdleReleased'); setPhase('closed'); setEnded({reason: message.reason, ...message.detail === undefined ? {} : {detail: message.detail}}); break; }
           else if (message.kind === 'frame' && !bootstrap && isShown()) {
             const started = performance.now();
@@ -204,6 +213,17 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
     if (visible && ended && 'reason' in ended && ended.reason === 'IdleReleased') setRun(before=>before+1);
   }, [visible, ended]);
 
+  const navigate = async (action: Record<string, unknown>) => {
+    const browser = current.current;
+    if (!browser) throw new Error('Host browser is not connected');
+    await invoke('host_browser_navigate', {sessionId, browserId: browser.id, action});
+  };
+  const navigation: Navigation = {
+    navigate: url => navigate({type:'navigate', url}), back: () => navigate({type:'back'}), forward: () => navigate({type:'forward'}),
+    reload: () => navigate({type:'reload'}), stop: () => navigate({type:'stop'}), activate: id => navigate({type:'activateTab', id}),
+    newTab: () => navigate({type:'newTab'}), closeTab: id => navigate({type:'closeTab', id}),
+    answer: (accept, text) => navigate({type:'answerDialog', accept, ...(text === undefined ? {} : {text})}),
+  };
   // The relay's `running` is a promise of frames: the view is live once the first one is on the canvas.
-  return {quality, idleReleased, capabilities, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
+  return {quality, idleReleased, capabilities, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, view, dialog, blocked, navigation, dismiss: (kind: Blocked) => setBlocked(previous => previous.filter(item => item !== kind)), ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
 }
