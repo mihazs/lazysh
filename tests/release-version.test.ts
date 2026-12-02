@@ -376,10 +376,12 @@ test('lock compatibility rejects unknown schema, corrupt membership and malforme
   await writeFile(join(directory, 'bun.lock'), duplicate);
   await expect(synchronizeWorkspaceVersions(directory)).rejects.toThrow('unsupported workspace version text');
   expect(await Bun.file(join(directory, 'bun.lock')).text()).toBe(duplicate);
-  const crlf = original.replaceAll('\n', '\r\n');
-  await writeFile(join(directory, 'bun.lock'), crlf);
-  await synchronizeWorkspaceVersions(directory);
-  expect(await Bun.file(join(directory, 'bun.lock')).text()).toBe(crlf);
+  for (const version of [1, 2]) {
+    const crlf = original.replace(/"lockfileVersion": \d+/, `"lockfileVersion": ${version}`).replaceAll('\n', '\r\n');
+    await writeFile(join(directory, 'bun.lock'), crlf);
+    await synchronizeWorkspaceVersions(directory);
+    expect(await Bun.file(join(directory, 'bun.lock')).text()).toBe(crlf);
+  }
 }, 60_000);
 
 test('release validation permits only the exact client manifest path and rejects platform overrides before writes', async () => {
