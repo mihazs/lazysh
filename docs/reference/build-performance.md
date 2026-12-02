@@ -95,7 +95,7 @@ the `native-linux` job runs `client-native:check-rust-light` (`cargo check --loc
 `verify-native`, so an unguarded `whisper_rs` use fails the pull request (shown locally: `E0432 unresolved import`, exit 101). The
 job's restored cache already holds every dependency except Whisper and Parakeet, which this build omits, so it adds no apt, bun or
 cache setup. Measured on the 24-CPU host above with an empty target directory: 62 s wall, 447 s CPU (719 % of a CPU). On the
-hosted runner the step compiles only the app crate against the cached dependencies; the first hosted wall time is not measured yet.
+hosted runner, [job 142930225805](https://github.com/mihazs/lazysh/actions/runs/46687367868/job/142930225805) reported 58.798 s for the Moon task after `verify-native`; CPU time was not recorded. The step now reports wall, user and system CPU time for subsequent runs. Cache state and runner load affect comparisons.
 The step runs only when the diff touches the Rust app crate or a crate it depends on (`rust_light` in `native-changes.sh`), never for documentation or frontend-only changes.
 
 ### Parallelism budget

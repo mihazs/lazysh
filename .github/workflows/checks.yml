@@ -1054,7 +1054,9 @@ jobs:
       - run: bunx moon run client:build client-native:verify-native
       # The opt-in --no-default-features build (no Whisper, no Parakeet) must keep compiling; the cache above holds all but those two.
       - if: needs.changes.outputs.rust_light == 'true'
-        run: bunx moon run client-native:check-rust-light
+        run: |
+          TIMEFORMAT='Lightweight check: wall %R s, user %U s, system %S s'
+          time bunx moon run client-native:check-rust-light
       # A skipped or failed producer publishes no ID; fail before the download guesses one.
       - name: Validate producer artifact ID
         env:
