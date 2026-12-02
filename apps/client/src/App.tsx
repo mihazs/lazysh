@@ -1724,9 +1724,9 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const herdrIntent=herdrNavigationIntent.current;
   if(herdrIntent && (view!=='terminal' || !herdrNavigationVisible || (activeId!==herdrIntent.source && activeId!==herdrIntent.destination) || navigation[activeId??'']!==herdrIntent.navigation))herdrNavigationIntent.current=null;
   navigationOwner.current={sessionId:activeId,agents:agentsVisible,activity:agentsVisible&&agentSection==='activity'};
-  // Jump To lists tmux windows or, from the version gate's `tree` capability, the tabs of the attached Zellij session.
-  const jumpKind=active?.attached?.kind==='tmux' || active?.attached?.kind==='zellij' ? active.attached.kind : undefined;
-  const jumpSupported=!!muxTools[active?.id ?? '']?.some(tool=>tool.kind===jumpKind && !tool.missing.includes(jumpKind==='tmux'?'jump':'tree'));
+  // Jump To lists windows for tmux and bound RMUX displays, or tabs for Zellij.
+  const jumpKind=active?.attached?.kind;
+  const jumpSupported=!!muxTools[active?.id ?? '']?.some(tool=>tool.kind===jumpKind && (jumpKind==='zellij' ? !tool.missing.includes('tree') : isTmuxFamily(jumpKind) && !tool.missing.includes('jump')));
   const pickerVisible=sidebarShown && !navigationCovered && hostMultiplexers && navigationEntry.mode==='workspaces' && jumpSupported && view!=='sessions';
   if(pickerOwner.current.source!==(activeId??'') || pickerOwner.current.visible!==pickerVisible)
     pickerOwner.current={source:activeId??'',visible:pickerVisible,revision:pickerOwner.current.revision+1};
@@ -1873,12 +1873,12 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   }
   function tmuxJumped(sessionId: string, snapshot: import('./bridge').TmuxJumpSnapshot) {
     if (!mounted.current || currentView.current.activeId !== sessionId) return;
-    const session = sessionsRef.current.find(item => item.id === sessionId && item.connected && item.attached?.kind === 'tmux');
+    const session = sessionsRef.current.find(item => item.id === sessionId && item.connected && isTmuxFamily(item.attached?.kind));
     const destination = snapshot.sessions.find(item => item.id === snapshot.current.sessionId);
     if (!session?.attached || !destination) return;
     const suffix = ` / ${session.attached.name}`;
     if (session.name.endsWith(suffix)) session.name = `${session.name.slice(0, -suffix.length)} / ${destination.name}`;
-    session.attached = {...session.attached, kind:'tmux', name:destination.name, restoreName:destination.restoreName};
+    session.attached = {...session.attached, name:destination.name, restoreName:destination.restoreName};
     persistWorkspace(sessionsRef.current);
     setSessions([...sessionsRef.current]);
   }
@@ -2671,7 +2671,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               {[...primaryTools,...secondaryTools].filter(tool=>tool.id!=='agents' && !(tool.id==='sessions' && hostMultiplexers)).map(toolButton('subtle-button'))}
             </nav>
           </>}
-          {pickerVisible && active && <Suspense fallback={<p role="status">{t(jumpKind==='zellij'?'appReadingZellijDestinations':'appReadingTmuxDestinations')}</p>}><TmuxJumpPanel key={active.id} sessionId={active.id} paneServer={attachedPaneServer(active.attached)} zellij={active.attached?.kind==='zellij'?active.attached.name:undefined} onClose={()=>{if(!wideSidebar)setSidebar(false);}} onJump={jumpKind==='tmux'?snapshot=>tmuxJumped(active.id,snapshot):undefined} onBusyChange={busy=>{
+          {pickerVisible && active && <Suspense fallback={<p role="status">{t(jumpKind==='zellij'?'appReadingZellijDestinations':jumpKind==='rmux'?'appReadingRmuxDestinations':'appReadingTmuxDestinations')}</p>}><TmuxJumpPanel key={active.id} sessionId={active.id} paneServer={attachedPaneServer(active.attached)} zellij={active.attached?.kind==='zellij'?active.attached.name:undefined} onClose={()=>{if(!wideSidebar)setSidebar(false);}} onJump={isTmuxFamily(jumpKind)?snapshot=>tmuxJumped(active.id,snapshot):undefined} onBusyChange={busy=>{
             if(mounted.current && pickerOwner.current===currentPickerOwner)setPickerState({owner:currentPickerOwner,busy});
           }}/></Suspense>}
         </div>}

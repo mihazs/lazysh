@@ -893,6 +893,10 @@ fn spawn_actor(
                 _permit,
             } = request;
             let chat_request = matches!(&action, Action::Chat(_));
+            if chat_request && control.binary == Binary::Rmux {
+                let _ = reply.send(Err(unavailable()));
+                continue;
+            }
             let operation = async {
                 let mut budget = LIMIT;
                 let target = match action {
@@ -993,6 +997,9 @@ pub(crate) async fn resolve_binding(
     Ok((binding, cancel))
 }
 impl Binding {
+    pub(crate) fn is_live(&self) -> bool {
+        !self.requests.is_closed()
+    }
     /// Resolves once the actor has ended control mode and closed its channel.
     pub(crate) async fn retired(&self) {
         self.requests.closed().await;

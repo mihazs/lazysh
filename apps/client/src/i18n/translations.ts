@@ -981,6 +981,7 @@ const translations = {
   appUnsupportedTmuxRestoreName: ['Este destino do tmux não pode ser restaurado automaticamente porque seu nome exato não é compatível. O terminal ativo e Ir para continuam disponíveis.', 'Este destino de tmux no se puede restaurar automáticamente porque su nombre exacto no es compatible. El terminal activo e Ir a siguen disponibles.'],
   appJumpTo: ['Ir para', 'Ir a'],
   appReadingTmuxDestinations: ['Lendo destinos do tmux…', 'Leyendo destinos de tmux…'],
+  appReadingRmuxDestinations: ['Lendo destinos do RMUX…', 'Leyendo destinos de RMUX…'],
   appReadingZellijDestinations: ['Lendo as abas do Zellij…', 'Leyendo las pestañas de Zellij…'],
   fontRoleCjk: ['alternativa CJK', 'alternativa CJK'],
   fontRoleTerminal: ['terminal', 'terminal'],

@@ -1490,7 +1490,25 @@ pub async fn multiplexer_tree(
                 #[cfg(desktop)]
                 Host::Local(_) => local_discovery(&host, &access, &server).await?,
             };
-            parse_tree(&output)
+            let mut tree = parse_tree(&output)?;
+            if server.binary() == crate::tmux_server::Binary::Rmux {
+                if let Host::Remote(session) = &host {
+                    let owns_control = session.bindings.tmux.lock().is_ok_and(|slot| {
+                        slot.as_ref()
+                            .is_some_and(crate::tmux_jump::Binding::is_live)
+                    });
+                    if owns_control {
+                        if let Some(tool) = tree.tools.iter_mut().find(|tool| {
+                            matches!(tool.kind, MultiplexerKind::Rmux)
+                                && tool.support == Support::Degraded
+                                && tool.version.as_deref() == Some("0.11.0")
+                        }) {
+                            tool.missing = &["confirmedInput", "history"];
+                        }
+                    }
+                }
+            }
+            Ok(tree)
         })
         .await
 }

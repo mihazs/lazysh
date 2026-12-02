@@ -4842,6 +4842,20 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
     assert!(create(Some("other"), None).await.is_err());
     create(None, None).await.unwrap();
     let bound = rmux_tree(&app, &lease, &child.session_id, None).await;
+    let tool = bound["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["kind"] == "rmux")
+        .unwrap();
+    assert_eq!(
+        tool["missing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "jump"),
+        !guarded
+    );
     let windows = bound["sessions"]
         .as_array()
         .unwrap()
@@ -4852,6 +4866,14 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .unwrap()
         .len();
     assert_eq!(windows, 2);
+    assert!(chat_fixture_call(
+        &app,
+        &lease,
+        &child.session_id,
+        serde_json::json!({"kind":"snapshot"}),
+    )
+    .await
+    .is_err());
     let snapshot = Box::pin(crate::tmux_jump::tmux_jump_snapshot(
         lease.clone(),
         app.state(),

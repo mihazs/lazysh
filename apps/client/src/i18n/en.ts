@@ -951,6 +951,7 @@ export const english = {
   appUnsupportedTmuxRestoreName: "This tmux destination cannot be restored automatically because its exact name is unsupported. The live terminal and Jump To remain available.",
   appJumpTo: "Jump To",
   appReadingTmuxDestinations: "Reading tmux destinations…",
+  appReadingRmuxDestinations: "Reading RMUX destinations…",
   appReadingZellijDestinations: "Reading Zellij tabs…",
   fontRoleCjk: "CJK fallback",
   fontRoleTerminal: "terminal",
