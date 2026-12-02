@@ -49,6 +49,18 @@ test('Herdr exclusions preserve upstream bytes and one native-generated schema',
   expect(checked.size).toBeGreaterThan(1000);
 });
 
+test('managed remote build guard rejects changed anchors in the actual pinned source', async () => {
+  const fixture = await mkdtemp(join(tmpdir(), 'lazysh-herdr-remote-build-'));
+  try {
+    const binary = join(fixture, 'remote-build-test');
+    const compiled = await execute(['rustc', '--edition=2021', '--test', join(root, 'packages/herdr-guard/remote_build.rs'), '-o', binary], root);
+    expect(compiled.exit, compiled.stderr).toBe(0);
+    const checked = await execute([binary], root);
+    expect(checked.exit, checked.stderr).toBe(0);
+    expect(checked.stdout).toContain('2 passed');
+  } finally { await rm(fixture, { recursive: true, force: true }); }
+});
+
 // Opted in by herdr-native after its checksum-verified Zig and archive provision.
 // Execute the exact Actions admission step of the ghostty-zig action with real gzip/Zig, without network.
 for (const [name, sourceManifest] of [
