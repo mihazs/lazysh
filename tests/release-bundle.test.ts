@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { digestFile, stagePackages, companionTargets, type CompanionTarget } from '../.changeset/release-artifacts';
 import { desktopCompanions, elfSections, hostDesktop, publishedCompanion, requireBundled, sidecarPath, stageBuiltSidecar, stageSidecar, type DesktopTarget } from '../.changeset/release-bundle';
-import { appImageCompanion, debCompanion, installCompanion, requireDebianRuntime } from '../.changeset/release-platform';
+import { appImageCompanion, debCompanion, installCompanion, requireDebianRuntime, restoreAppImageCompanion } from '../.changeset/release-platform';
 import { spawnText } from './support/gitFixture';
 
 const identity = { sha: 'a'.repeat(40), version: '0.23.0' };
@@ -211,4 +211,31 @@ test('the published companion is installed executable even when its downloaded c
   await installCompanion(source, destination);
   expect((await lstat(destination)).mode & 0o111).not.toBe(0);
   expect(await readFile(destination, 'utf8')).toBe('companion');
+}));
+
+test.skipIf(process.platform !== 'linux')('AppImage repack restores permissions inside the extracted package', () => owned(async root => {
+  const script = Buffer.from('#!/bin/sh\nprintf "lazysh-agent 0.23.0\\n"\n');
+  const published = await publishedCompanion(identity, 'linux-x64', await stagedCompanion(root, 'linux-agent-x64', script));
+  const image = await appImageWith(root, 'restricted', published.file);
+  const extractor = await readFile(image, 'utf8');
+  await writeFile(image, extractor + 'chmod -R go-rwx squashfs-root\n');
+
+  const cache = join(root, 'cache');
+  const packer = join(cache, 'tauri/linuxdeploy-plugin-appimage.AppImage');
+  await mkdir(join(cache, 'tauri'), { recursive: true });
+  await writeFile(packer, `#!/bin/sh
+set -eu
+[ "$(stat -c %a "$2")" = 755 ]
+[ "$(stat -c %a "$2/usr/bin")" = 755 ]
+[ "$(stat -c %a "$2/usr/bin/lazysh")" = 644 ]
+[ "$(stat -c %a "$2/usr/bin/lazysh-agent")" = 755 ]
+cp "${image}" "$OUTPUT"
+`, { mode: 0o755 });
+  const previous = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = cache;
+  try { await restoreAppImageCompanion(image, published, identity.version); }
+  finally {
+    if (previous === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = previous;
+  }
 }));

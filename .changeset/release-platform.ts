@@ -344,6 +344,8 @@ export async function restoreAppImageCompanion(image: string, published: Publish
     await requireBundledImage(installed, published, 'AppImage');
     // linuxdeploy's RUNPATH rewrite can break the static PIE even when its code sections match.
     await installCompanion(published.file, installed);
+    // Extraction can leave the AppDir owner-only, which appimagetool rejects.
+    await native('chmod', ['-R', 'a+rX', appDir]);
     const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
     const packer = join(cache, 'tauri/linuxdeploy-plugin-appimage.AppImage');
     const candidate = join(directory, 'restored.AppImage');
