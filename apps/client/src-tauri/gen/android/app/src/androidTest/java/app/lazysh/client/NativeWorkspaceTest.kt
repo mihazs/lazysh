@@ -4475,25 +4475,40 @@ class NativeWorkspaceTest {
     private fun pasteOwnedText(scenario: ActivityScenario<MainActivity>, selector: String, text: String, label: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val clipboard = instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val pasteDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        fun requireTime() = assertTrue("Owned native paste exceeded its input deadline", System.nanoTime() < pasteDeadline)
+        val started = System.nanoTime()
+        val pasteDeadline = started + TimeUnit.SECONDS.toNanos(5)
+        var phase = "webview-focus"
+        var phaseStarted = started
+        var focusMs = -1L
+        var clickMs = -1L
+        fun mark(next: String) { phase = next; phaseStarted = System.nanoTime() }
+        fun requireTime() {
+            val now = System.nanoTime()
+            assertTrue("Owned native paste exceeded its input deadline: phase=$phase totalMs=${TimeUnit.NANOSECONDS.toMillis(now - started)} phaseMs=${TimeUnit.NANOSECONDS.toMillis(now - phaseStarted)} focusMs=$focusMs clickMs=$clickMs", now < pasteDeadline)
+        }
         scenario.onActivity { activity -> requireNotNull(webView(activity.window.decorView)).requestFocus() }
         requireTime()
+        focusMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
+        mark("dom-click")
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
         requireTime()
+        clickMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
         val inputConstraints = typeTextIntoFocusedView("readiness-only").constraints
         while (true) {
             requireTime()
             var ready = false
+            mark("input-readiness")
             scenario.onActivity { activity -> ready = inputConstraints.matches(requireNotNull(webView(activity.window.decorView))) }
             requireTime()
             if (ready) break
             Thread.sleep(25)
         }
+        mark("dom-focus")
         assertEquals("Key field must own DOM focus before paste", "true", evaluate(scenario,
             "document.activeElement===document.querySelector(${JSONObject.quote(selector)})",
             TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)))
         requireTime()
+        mark("clipboard-write")
         instrumentation.runOnMainSync {
             val clip = ClipData.newPlainText(label, text)
             clip.description.extras = android.os.PersistableBundle().apply {
@@ -4502,14 +4517,17 @@ class NativeWorkspaceTest {
             clipboard.setPrimaryClip(clip)
         }
         requireTime()
+        mark("select-all")
         onView(isAssignableFrom(WebView::class.java)).perform(
             pressKey(EspressoKey.Builder().withKeyCode(KeyEvent.KEYCODE_A).withCtrlPressed(true).build()))
         requireTime()
+        mark("paste-key")
         onView(isAssignableFrom(WebView::class.java)).perform(pressKey(KeyEvent.KEYCODE_PASTE))
         requireTime()
         // Boolean only: never retain a key value, DOM dump or screenshot in diagnostics.
         while (true) {
             requireTime()
+            mark("verify-value")
             val remaining = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)
             val matched = evaluate(scenario, "document.querySelector(${JSONObject.quote(selector)})?.value===${JSONObject.quote(text)}", remaining) == "true"
             requireTime()
