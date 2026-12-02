@@ -10,6 +10,8 @@ import {tmuxClients} from './tmuxPane';
 
 type Browser=NonNullable<NativeGui['browser']>;
 type Fixture=ReturnType<typeof ownedSshGui>;
+type PromptKey={code:number;editor:boolean;trusted:boolean};
+type PromptTraceWindow=Window & {ownedPromptTrace?:{keys:PromptKey[];stop:()=>void}};
 const lines=(path:string)=>readFile(path,'utf8').then(text=>text.split('\n').filter(Boolean),()=>[] as string[]);
 /** The session id the stand-in writes in every record of its transcript. */
 const session='5f0c1d2e-0000-4000-8000-0000000000aa';
@@ -26,6 +28,7 @@ export type PaneObservation={pane:string;clients:string;count:number};
 export abstract class ReportingAgent {
   static readonly switcher='div[role="group"][aria-label="Session view"]';
   protected constructor(readonly gui:NativeGui,readonly ssh:SshFixture,readonly browser:Browser,readonly terminal:Awaited<ReturnType<Browser['$']>>) {}
+  private promptKeys:PromptKey[]=[];
   private path(name:string) {return join(this.ssh.directory,name);}
   /** What the agent logged: READY, SUBMIT <prompt>, HOLD, HOLD_ENDED and the other events of the stand-in. */
   log() {return lines(this.path('agent.log'));}
@@ -40,7 +43,7 @@ export abstract class ReportingAgent {
     const actual=await this.submitted();
     if(JSON.stringify(actual)===JSON.stringify(expected))return;
     const codes=(await this.keys().catch(()=>[] as string[])).filter(key=>/^\d{1,3}$/.test(key));
-    throw new Error(`The pane submitted ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}; expected key codes ${expected.flatMap(text=>Array.from(text,character=>String(character.codePointAt(0)))).join(' ')}, pane received ${codes.slice(-64).join(' ')}`);
+    throw new Error(`The pane submitted ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}; expected key codes ${expected.flatMap(text=>Array.from(text,character=>String(character.codePointAt(0)))).join(' ')}, pane received ${codes.slice(-64).join(' ')}, renderer ${JSON.stringify(this.promptKeys)}`);
   }
   /** Waits for the agent to log `row` and returns when it was seen, to the poll's resolution. */
   async waitFor(row:string) {
@@ -49,7 +52,7 @@ export abstract class ReportingAgent {
       // The stand-in logs key codes from this owned test pane, not the SSH key used to connect.
       try {
         const keys=await this.keys(),submitted=await this.submitted();
-        console.info('Owned reporting agent input state',JSON.stringify({keyCount:keys.length,recentKeyCodes:keys.slice(-64).filter(key=>/^\d{1,3}$/.test(key)),submittedCount:submitted.length}));
+        console.info('Owned reporting agent input state',JSON.stringify({keyCount:keys.length,recentKeyCodes:keys.slice(-64).filter(key=>/^\d{1,3}$/.test(key)),submittedCount:submitted.length,rendererKeys:this.promptKeys}));
       } catch { /* Keep the original wait failure if diagnostics fail. */ }
       throw error;
     }
@@ -60,6 +63,28 @@ export abstract class ReportingAgent {
   abstract pane():Promise<PaneObservation>;
   /** Types into the visible terminal as a user does and presses Enter. */
   async type(text:string) {await this.terminal.click();await typeText(this.browser,`${text}\n`);}
+  /** Capture only the synthetic prompt, never shell setup or connection input. */
+  async typePrompt(text:string) {
+    this.promptKeys=[];
+    await this.browser.execute(()=>{
+      const trace=window as PromptTraceWindow,controller=new AbortController(),keys:PromptKey[]=[];
+      trace.ownedPromptTrace={keys,stop:()=>controller.abort()};
+      window.addEventListener('keydown',event=>{
+        const code=event.key==='Enter'?13:event.key.length===1?event.key.codePointAt(0):undefined;
+        if(code===undefined||keys.length>=64)return;
+        keys.push({code,editor:event.target instanceof Element&&event.target.matches('.terminal-canvas .xterm-helper-textarea'),trusted:event.isTrusted});
+      },{capture:true,signal:controller.signal});
+    });
+    try {await this.type(text);}
+    finally {
+      this.promptKeys=await this.browser.execute(()=>{
+        const windowWithTrace=window as PromptTraceWindow,trace=windowWithTrace.ownedPromptTrace;
+        trace?.stop();
+        delete windowWithTrace.ownedPromptTrace;
+        return trace?.keys??[];
+      }).catch(()=>[]);
+    }
+  }
   /** Copies the stand-in into the owned root; the multiplexer's pane runs it from there. */
   protected static async install(directory:string) {
     const script=join(directory,'agent.sh');

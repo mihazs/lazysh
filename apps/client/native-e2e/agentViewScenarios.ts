@@ -22,7 +22,7 @@ const showTerminal=async(agent:ReportingAgent)=>{
 };
 
 async function openWithFirstPrompt(agent:ReportingAgent) {
-  await agent.type('first question');
+  await agent.typePrompt('first question');
   await agent.browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000,timeoutMsg:'The first prompt did not reach the agent'});
   await agent.expectSubmitted(['first question']);
   return showAgent(agent,'Answered: first question');
@@ -33,7 +33,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
   describe(multiplexer,()=>{
     it('keeps one connection, one PTY and its scrollback, and writes nothing to the pane, when Terminal, Agent and Terminal are switched mid-turn',async()=>{
       const agent=await start(),{browser,terminal}=agent;
-      await agent.type('hold the build');
+      await agent.typePrompt('hold the build');
       await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
       await agent.expectSubmitted(['hold the build']);
       const before={pane:await agent.pane(),keys:await agent.keys(),node:terminal.elementId};
@@ -112,7 +112,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await browser.setWindowSize(1500,900);
       await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Both"]`)).click();
       await agent.terminal.waitForDisplayed({timeout:20_000});await view.waitForDisplayed();
-      await agent.type('Typed here');
+      await agent.typePrompt('Typed here');
       const sent=await agent.waitFor('SUBMIT Typed here');
       await browser.waitUntil(async()=>(await view.getText()).includes('Answered: Typed here'),{timeout:30_000,interval:50,timeoutMsg:'The typed prompt did not become a turn'});
       const latency=Date.now()-sent;
