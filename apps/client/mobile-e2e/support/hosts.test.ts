@@ -95,4 +95,8 @@ test('Herdr joins the default hosts only when all three of its binaries are give
   expect(defaultHostKinds({})).toBe('ssh');
   expect(defaultHostKinds({...tools, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh');
   expect(defaultHostKinds(tools)).toBe('ssh,herdr,herdr-agents');
+  const guarded = {...tools, LAZYSH_TEST_HERDR_GUARDED: '/guarded'};
+  expect(defaultHostKinds(guarded)).toBe('ssh,herdr,herdr-agents,herdr-guarded');
+  expect(defaultHostKinds({...guarded, LAZYSH_TEST_HERDR: ''})).toBe('ssh,herdr-guarded');
+  expect(defaultHostKinds({...guarded, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh');
 });

@@ -2343,6 +2343,20 @@ jobs:
       - *stock-herdr-guard
       - *stock-herdr-download
       - *stock-herdr-verify
+      - name: Validate guarded Herdr artifact ID
+        env:
+          HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.guarded-id }}
+        run: *herdr-artifact-id-guard
+      - uses: actions/download-artifact@v4
+        with: *guarded-herdr-download
+      - name: Verify same-run guarded Herdr for Appium
+        env:
+          GUARDED_HERDR_SHA256: ${{ needs.herdr-native.outputs.guarded-sha256 }}
+        run: |
+          cd "$RUNNER_TEMP/lazysh-guarded-herdr"
+          printf '%s  herdr\n' "$GUARDED_HERDR_SHA256" | sha256sum --check --strict
+          chmod 700 herdr
+          printf '%s\n' "LAZYSH_TEST_HERDR_GUARDED=$PWD/herdr" >> "$GITHUB_ENV"
       - *android-owned-host-dependencies
       - *android-owned-namespace
       - *android-cache-identity

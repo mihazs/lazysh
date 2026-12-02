@@ -456,8 +456,8 @@ export class HerdrFixture {
     this.stopped=true;
   }
 }
-export function herdrTools():HerdrTools {
-  const herdrBinary=process.env.LAZYSH_TEST_HERDR;
+export function herdrTools(binaryVariable: 'LAZYSH_TEST_HERDR' | 'LAZYSH_TEST_HERDR_GUARDED' = 'LAZYSH_TEST_HERDR'):HerdrTools {
+  const herdrBinary=process.env[binaryVariable];
   const agentBinary=process.env.LAZYSH_TEST_AGENT_BIN;
   const receiverBinary=process.env.LAZYSH_TEST_RECEIVER_BIN;
   if(!herdrBinary || !agentBinary || !receiverBinary)throw new Error('Explicit current-source Herdr and companion binaries required');
