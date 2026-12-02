@@ -2752,6 +2752,8 @@ export const english = {
   agentLaunchArgumentsPlain: "Arguments here cannot be empty or hold a backslash.",
   agentLaunchYolo: "YOLO: skip approval prompts ({{flag}})",
   agentLaunchYoloRemember: "Remember for {{agent}}: start with YOLO ticked next time",
+  agentLaunchKimiYolo: "YOLO: automatically run routine actions ({{flag}})",
+  agentLaunchKimiYoloHint: "Kimi YOLO ({{flag}}) runs routine edits and commands without asking; risky actions, questions and plans still ask. Leave it off unless you trust what it will do.",
   agentLaunchYoloHint: "YOLO turns off {{agent}}'s approval prompts and, where the flag says so, its sandbox ({{flag}}): it runs commands and changes files without asking. Leave it off unless you trust what it will do.",
   agentViewUsage: "Last response: {{input}} input, {{output}} output, {{read}} cache read, {{write}} cache write tokens",
   agentModeDefault: "Default",

@@ -5,7 +5,7 @@ import {argumentLimits,rememberedYolo,rememberYolo,yoloFlags,type ArgumentProble
 /** What YOLO does, said wherever it is on: the dialog and its review step. */
 export function YoloNote({agent,name}:{agent:string;name:string}) {
   useUi();
-  return <p role="note">{t('agentLaunchYoloHint',{agent:name,flag:yoloFlags[agent]})}</p>;
+  return <p role="note">{t(agent==='kimi'?'agentLaunchKimiYoloHint':'agentLaunchYoloHint',{agent:name,flag:yoloFlags[agent]})}</p>;
 }
 
 /** The two choices a launch dialog adds after the agent and folder: free-text arguments, and the agent's YOLO flag (off by default,
@@ -20,7 +20,7 @@ export default function AgentLaunchOptions({agent,name,value,problem,onChange}:{
     <label>{t('agentLaunchArguments')}<input value={value.text} spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-describedby="agent-launch-arguments-hint" aria-invalid={!!problem} onChange={event=>onChange({...value,text:event.target.value})}/></label>
     <p id="agent-launch-arguments-hint">{t('agentLaunchArgumentsHint')}</p>
     {problem && <p className="inline-error" role="alert">{problem==='limit' ? t('agentLaunchArgumentsLimit',{count:argumentLimits.count,length:argumentLimits.bytes}) : t(problem==='quote' ? 'agentLaunchArgumentsQuote' : 'agentLaunchArgumentsPlain')}</p>}
-    {flag && <label><input type="checkbox" checked={value.yolo} onChange={event=>{if(!event.target.checked)remember(false);onChange({...value,yolo:event.target.checked});}}/>{t('agentLaunchYolo',{flag})}</label>}
+    {flag && <label><input type="checkbox" checked={value.yolo} onChange={event=>{if(!event.target.checked)remember(false);onChange({...value,yolo:event.target.checked});}}/>{t(agent==='kimi'?'agentLaunchKimiYolo':'agentLaunchYolo',{flag})}</label>}
     {flag && value.yolo && <label><input type="checkbox" checked={rememberedYolo(agent)} onChange={event=>remember(event.target.checked)}/>{t('agentLaunchYoloRemember',{agent:name})}</label>}
     {flag && value.yolo && <YoloNote agent={agent} name={name}/>}
   </>;

@@ -32,7 +32,8 @@ describe('agent command line',()=>{
     expect(agentCommand('codex',true,[])).toBe('codex --dangerously-bypass-approvals-and-sandbox');
     expect(agentCommand('gemini',true,['-m','x'])).toBe('gemini --yolo -m x');
     expect(agentCommand('qwen',true,['-m','x'])).toBe('qwen --yolo -m x');
-    expect(Object.keys(yoloFlags).sort()).toEqual(['claude','codex','gemini','opencode','qwen']);
+    expect(agentCommand('kimi',true,[])).toBe('kimi --yolo');
+    expect(Object.keys(yoloFlags).sort()).toEqual(['claude','codex','gemini','kimi','opencode','qwen']);
     expect(agentArgv('opencode',true,['--continue'])).toEqual(['--auto','--continue']);
     expect(agentArgv('opencode',false,['--continue'])).toEqual(['--continue']);
   });
