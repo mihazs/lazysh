@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { digestFile, stagePackages, companionTargets, type CompanionTarget } from '../.changeset/release-artifacts';
 import { desktopCompanions, elfSections, hostDesktop, publishedCompanion, requireBundled, sidecarPath, stageBuiltSidecar, stageSidecar, type DesktopTarget } from '../.changeset/release-bundle';
-import { appImageCompanion, debCompanion, installCompanion, requireDebianRuntime, restoreAppImageCompanion } from '../.changeset/release-platform';
+import { appImageCompanion, debCompanion, installCompanion, native, requireDebianRuntime, restoreAppImageCompanion } from '../.changeset/release-platform';
 import { spawnText } from './support/gitFixture';
 
 const identity = { sha: 'a'.repeat(40), version: '0.23.0' };
@@ -238,4 +238,12 @@ cp "${image}" "$OUTPUT"
     if (previous === undefined) delete process.env.XDG_CACHE_HOME;
     else process.env.XDG_CACHE_HOME = previous;
   }
+}));
+
+test.skipIf(process.platform !== 'linux')('AppImage repack failures report a fixed classification without subprocess output', () => owned(async root => {
+  const packer = join(root, 'linuxdeploy-plugin-appimage.AppImage');
+  await writeFile(packer, '#!/bin/sh\nprintf "%s\\n" "Failed to download https://example.invalid/private-token" >&2\nexit 2\n', { mode: 0o755 });
+  await expect(native(packer, [])).rejects.toHaveProperty('message', 'Release validation failed: linuxdeploy-plugin-appimage.AppImage (download failed)');
+  await writeFile(packer, '#!/bin/sh\nprintf "%s\\n" "private-token"\nexit 7\n');
+  await expect(native(packer, [])).rejects.toHaveProperty('message', 'Release validation failed: linuxdeploy-plugin-appimage.AppImage (packer exit 7)');
 }));

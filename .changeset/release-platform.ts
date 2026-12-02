@@ -24,9 +24,22 @@ export async function native(command: string, args: string[], env = process.env,
   } catch (error) {
     // Native tools may print signing material or provisioning contents on failure.
     const tool = command.split(/[\\/]/).at(-1);
-    const label = tool === 'pwsh.exe' ? windowsInstallerFailure((error as {stdout?: unknown}).stdout) : undefined;
+    const failure = error as { stdout?: string; stderr?: string; code?: number | string; killed?: boolean };
+    const label = tool === 'pwsh.exe' ? windowsInstallerFailure(failure.stdout)
+      : tool === 'linuxdeploy-plugin-appimage.AppImage' ? appImageRepackFailure(failure) : undefined;
     throw new Error(`Release validation failed: ${tool}${label ? ` (${label})` : ''}`);
   }
+}
+function appImageRepackFailure(failure: { stdout?: string; stderr?: string; code?: number | string; killed?: boolean }) {
+  if (failure.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return 'packer output exceeded its limit';
+  if (failure.killed) return 'packer terminated';
+  const output = `${failure.stdout ?? ''}\n${failure.stderr ?? ''}`;
+  if (/no space left on device/i.test(output)) return 'insufficient disk space';
+  if (/permission denied|operation not permitted/i.test(output)) return 'permission denied';
+  if (/(?:failed|error|unable|could not)[^\n]{0,160}(?:download|https?)|(?:download|https?)[^\n]{0,160}(?:failed|error|403|404|429)/i.test(output)) return 'download failed';
+  if (/mksquashfs|could not create (?:a )?(?:thread|process)/i.test(output)) return 'filesystem creation failed';
+  if (typeof failure.code === 'number') return `packer exit ${failure.code}`;
+  return 'packer could not run';
 }
 function requirePlatform(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Release platform: ${message}`);
