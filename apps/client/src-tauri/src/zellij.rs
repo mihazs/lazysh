@@ -1060,7 +1060,7 @@ mod tests {
     #[cfg(unix)]
     async fn until<T, F: std::future::Future<Output = Option<T>>>(
         what: &str,
-        state: impl Fn() -> String,
+        state: impl FnOnce() -> String,
         mut probe: impl FnMut() -> F,
     ) -> T {
         for _ in 0..250 {
@@ -1096,6 +1096,8 @@ mod tests {
     async fn real_local_session_lists_zellij_sessions_and_switches_tabs() {
         use crate::host::tests::local::{lease, ok, Isolated};
         use crate::multiplexer::MultiplexerKind;
+        use std::io::Read;
+        use std::sync::{Arc, Mutex};
         use tauri::Manager;
         let home = Isolated::new();
         let (app, id) = home.session().await;
@@ -1118,10 +1120,17 @@ mod tests {
         let mut reader = pty.master.try_clone_reader().unwrap();
         let client = pty.slave.spawn_command(builder).unwrap();
         drop(pty.slave);
+        let startup = Arc::new(Mutex::new(Vec::new()));
+        let sample = startup.clone();
         let drain = std::thread::spawn(move || {
-            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+            let mut bytes = [0; 4096];
+            while let Ok(count @ 1..) = reader.read(&mut bytes) {
+                let mut sample = sample.lock().unwrap();
+                let remaining = 4096 - sample.len();
+                sample.extend_from_slice(&bytes[..count.min(remaining)]);
+            }
         });
-        let _attached = Attached {
+        let mut attached = Attached {
             home: home.path().to_path_buf(),
             name: name.clone(),
             client,
@@ -1148,13 +1157,24 @@ mod tests {
         });
         listed.await;
         // Zellij lists a session before its client has attached, and only an attached client has an active tab.
-        until("an attached client", state, || async {
-            let listing = String::from_utf8_lossy(
-                &zellij(&["--session", &name, "action", "list-clients"]).stdout,
-            )
-            .into_owned();
-            (attached_clients(&listing) == 1).then_some(())
-        })
+        until(
+            "an attached client",
+            || {
+                let exit = attached.client.try_wait();
+                let startup = String::from_utf8_lossy(&startup.lock().unwrap()).into_owned();
+                format!(
+                    "display client try_wait: {exit:?}; PTY startup: {startup:?}\n{}",
+                    state()
+                )
+            },
+            || async {
+                let listing = String::from_utf8_lossy(
+                    &zellij(&["--session", &name, "action", "list-clients"]).stdout,
+                )
+                .into_owned();
+                (attached_clients(&listing) == 1).then_some(())
+            },
+        )
         .await;
         // A session that has not reported its tabs yet answers with an unreadable list.
         let tabs = || {
