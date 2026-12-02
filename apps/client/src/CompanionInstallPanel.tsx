@@ -77,7 +77,10 @@ export function parseCompanionCheck(value:unknown):Check {
     || !(checkStates as readonly unknown[]).includes(check.state))throw new LocalUiError('companionInstallInvalid');
   return check as Check;
 }
-export default function CompanionInstallPanel({sessionId,visible=true,ready=false,onInstalled}:{sessionId:string;visible?:boolean;ready?:boolean;onInstalled:()=>void}) {
+export default function CompanionInstallPanel({sessionId,visible=true,ready=false,onInstalled,reveal}:{sessionId:string;visible?:boolean;ready?:boolean;onInstalled:()=>void;reveal?:number}) {
+  const details=useRef<HTMLDetailsElement>(null);
+  const revealed=useRef(0);
+  useEffect(()=>{if(visible && reveal && reveal!==revealed.current){revealed.current=reveal;details.current?.setAttribute("open","");details.current?.querySelector("button")?.focus();}},[visible,reveal]);
   useUi();const api=useProtectedApi(nativeApi);const {access,mounted}=useMountedAccess();
   const [stage,setStage]=useState<Stage>();const [counted,setCounted]=useState<{bytes:number;total:number}>();const [fallback,setFallback]=useState(false);const [checked,setChecked]=useState<Check>();const [checking,setChecking]=useState(false);const [result,setResult]=useState<Result>();const [error,setError]=useState<UiErrorCause>('');
   const [observation,setObservation]=useState<Observation>(initialObservation);
@@ -126,7 +129,7 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
     finally {if(owns())setChecking(false);if(pending.current===current)pending.current=null;}
   }
   const busy=!!stage || checking;
-  return <details data-install-recheck={observation.recheck} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t('companionInstallTitle')}>
+  return <details ref={details} data-install-recheck={observation.recheck} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t('companionInstallTitle')}>
     <summary>{t('companionInstallTitle')}</summary>
     <p className="agent-note">{t('companionInstallExplain')}</p>
     <div className="tool-bar"><button className="subtle-button" disabled={!visible || busy || !access.current()} onClick={()=>void install('host')}>{stage?t('companionInstallBusy'):t(ready?'companionInstallUpdate':'companionInstallButton')}</button></div>
