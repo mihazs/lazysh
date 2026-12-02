@@ -2206,6 +2206,7 @@ it('retries a failed Antigravity start on the same selected host',async()=>{
   await mountTmux();
   await startAntigravity();
   expect(screen.getByRole('alert').textContent).toContain('unavailable');
+  expect(screen.getByText('Check that the Antigravity CLI is installed and signed in on the selected host.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Try again'}));await advance(0);
   expect(screen.getByRole('textbox',{name:'Message'})).toBeTruthy();
   expect(calls('acp_open')).toEqual([{hostSession:'ssh',cwd:'/work',permissions:true},{hostSession:'ssh',cwd:'/work',permissions:true}]);

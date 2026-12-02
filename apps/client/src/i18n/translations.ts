@@ -2627,6 +2627,7 @@ const translations = {
   agentAcpStart: ["Iniciar conversa do Antigravity", "Iniciar conversación de Antigravity"],
   agentAcpStarting: ["Iniciando conversa…", "Iniciando conversación…"],
   agentAcpError: ["A conversa do Antigravity terminou ou está indisponível.", "La conversación de Antigravity terminó o no está disponible."],
+  agentAcpSetupHint: ["Verifique se a CLI do Antigravity está instalada e conectada na máquina selecionada.", "Comprueba que la CLI de Antigravity esté instalada y tenga una sesión iniciada en el servidor seleccionado."],
   agentAcpYou: ["Você", "Tú"],
   agentAcpAgent: ["Antigravity", "Antigravity"],
   agentAcpMessage: ["Mensagem", "Mensaje"],

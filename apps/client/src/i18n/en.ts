@@ -2627,6 +2627,7 @@ export const english = {
   agentAcpStart: "Start Antigravity conversation",
   agentAcpStarting: "Starting conversation…",
   agentAcpError: "The Antigravity conversation ended or is unavailable.",
+  agentAcpSetupHint: "Check that the Antigravity CLI is installed and signed in on the selected host.",
   agentAcpYou: "You",
   agentAcpAgent: "Antigravity",
   agentAcpMessage: "Message",

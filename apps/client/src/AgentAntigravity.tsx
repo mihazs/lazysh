@@ -145,7 +145,7 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
     {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='unavailable'?'agentAcpResumeUnavailable':'agentAcpEnded')}</p>}
     {state==='reconnecting' && <p role="status">{t('agentAcpReconnecting')}</p>}
     {state==='ready' && <p>{t('agentAcpResumeNote')}</p>}
-    {state==='error' && <><p role="alert">{t('agentAcpError')}</p><button type="button" onClick={()=>void start()}>{t('agentAcpRetry')}</button></>}
+    {state==='error' && <><p role="alert">{t('agentAcpError')}</p><p>{t('agentAcpSetupHint')}</p><button type="button" onClick={()=>void start()}>{t('agentAcpRetry')}</button></>}
     {entries.length>0 && <div aria-live="polite">{entries.map((entry,index)=><p key={index}>{entry.role!=='tool' && <strong>{entry.role==='user'?t('agentAcpYou'):t('agentAcpAgent')}: </strong>}{entry.text}</p>)}</div>}
     {permission && <div role="group" aria-label={t('agentAcpPermissionRequest')}><h4>{permission.title}</h4><p>{t('agentAcpToolId',{id:permission.toolCallId})}</p><pre>{JSON.stringify(permission.input,null,2)}</pre><div className="button-row">{permission.options.map(option=><button type="button" key={option.id} onClick={()=>void decide(option.id)}>{t(option.kind==='allow_once'?'agentAcpAllow':'agentAcpReject')}: {option.name}</button>)}<button type="button" onClick={()=>void cancel()}>{t('agentAcpDismiss')}</button></div></div>}
     {form && <AgentAcpForm key={form.token} request={form} busy={formBusy} submitError={formError} onAnswer={(action,content)=>void answerForm(action,content)}/>}
