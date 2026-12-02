@@ -1,6 +1,6 @@
 # Versioning and milestone releases
 
-lazysh uses Changesets 3.0.3 under Bun 1.3.14 to prepare reviewed version PRs.
+lazysh uses Changesets 3.0.3 under Bun 1.4.5 to prepare reviewed version PRs.
 All owned private workspace packages listed in `.changeset/bun-lock.ts` form one fixed release group. Their
 generated package changelogs describe each release. Version preparation itself
 does not publish packages or installers. Merging the reviewed version transition

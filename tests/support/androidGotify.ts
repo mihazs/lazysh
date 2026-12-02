@@ -335,7 +335,7 @@ export async function gotifyJsonRequest(origin:string,path:string,method:string,
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),3000);
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
   try {
-    // Pinned Bun1.3.14 has no verified per-request environment-proxy disable.
+    // The pinned Bun has no verified per-request environment-proxy disable.
     // Admit only the explicitly proxy-free dedicated fixture child.
     const response=await fetch(new URL(path,origin),{method,headers,body:data,redirect:'error',signal:abort.signal,...(ca?{tls:{ca}}:{})});
     if(!response.ok)throw rejection();
