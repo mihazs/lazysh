@@ -166,6 +166,25 @@ test.each([
 });
 
 test.each([
+  ['tests/changelog.test.ts', ''],
+  ['tests/release-tag.test.ts', '.changeset/release-tag.ts'],
+])('%s keeps release verification and uses client routing only for client changes', async (releaseTest, releaseSource) => {
+  const releasePaths = [releaseTest, '.changeset/release-fix.md', 'docs/regression-tests.md'];
+  if (releaseSource) releasePaths.push(releaseSource);
+  const outputs = await classify(releasePaths);
+  expect(outputs).toEqual({ ...nothing, docs_only: 'false' });
+  expect(await runningJobs(outputs)).toEqual(alwaysRun);
+
+  const clientPaths = ['apps/client/src/App.tsx'];
+  expect(await classify([...releasePaths, ...clientPaths])).toEqual(await classify(clientPaths));
+
+  const release = await workflow('version.yml');
+  expect(release.on.pull_request).toBeDefined();
+  expect(release.jobs['release-tools'].steps.some((step: { run?: string }) => step.run === 'bun run test:release')).toBe(true);
+  expect((await Bun.file(join(project, 'package.json')).json()).scripts['test:release']).toContain('./' + releaseTest);
+});
+
+test.each([
   ['a workflow', ['.github/workflows/fdroid.yml']],
   ['a CI script', ['.github/scripts/native-changes.sh']],
   ['a shared composite action', ['.github/actions/setup-bun/action.yml']],
