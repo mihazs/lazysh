@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {bindProtectedInvoke,captureAccess} from './access';
 import {captureUiError,LocalUiError,type UiErrorCause} from './i18n/localError';
 import {withReportedStatus,type ReportedSessionSource} from './HerdrSessionDetails';
+import {parseHerdrObserved,type HerdrDestination} from './ChatTerminalInput';
 import {rememberHerdrAgents,useHerdrEvents} from './herdrEvents';
 
 export type ReportedSessionRef={source:string;agent:'codex'|'claude'|'opencode';kind:'id';value:string};
@@ -22,15 +23,8 @@ export type HerdrTree = {
   agents?:Omit<LiveAgent,'cwd'>[];
 };
 /** Where the guarded Herdr client attached through this terminal shows itself, in the server's public identifiers. */
-type ClientLocation=Readonly<{workspace:string;tab:string;pane:string;terminal:string}>;
-function clientLocation(reply:unknown,server:string):ClientLocation|undefined {
-  const row=reply as {kind?:unknown;server?:unknown;destination?:Record<string,unknown>}|null;
-  const at=row?.destination;
-  if(!at || row.kind!=='observed' || row.server!==server || !(['workspace','tab','pane','terminal'] as const).every(key=>boundedText(at[key],256)))return;
-  return {workspace:at.workspace as string,tab:at.tab as string,pane:at.pane as string,terminal:at.terminal as string};
-}
 /** Herdr's snapshot flags are the server's shared focus; the guarded client's own read replaces them with what this display shows. */
-export function withClientFocus(tree:HerdrTree,at:ClientLocation):HerdrTree {
+export function withClientFocus(tree:HerdrTree,at:HerdrDestination):HerdrTree {
   return {...tree,
     workspaces:tree.workspaces.map(item=>({...item,focused:item.workspace_id===at.workspace})),
     tabs:tree.tabs.map(item=>({...item,focused:item.workspace_id===at.workspace && item.tab_id===at.tab})),
@@ -93,7 +87,7 @@ export function useHerdrNavigation({sessionId,herdrSession,visible,reports,inter
   const [query,setQuery]=useState('');
   useEffect(()=>setQuery(''),[sessionId]);
   const flight=useRef(false);
-  const located=useRef<{host:string;server:string;at:ClientLocation}|null>(null);
+  const located=useRef<{host:string;server:string;at:HerdrDestination}|null>(null);
   const live=useRef(false);
   const refresh=useRef<()=>Promise<void>>(async()=>{});
   useEffect(()=>{
@@ -113,9 +107,9 @@ export function useHerdrNavigation({sessionId,herdrSession,visible,reports,inter
         if(server){
           const snapshot=await invoke<HerdrTree>('herdr_tree',{sessionId,name:server});
           const rows=snapshot.agents===undefined?[]:parseHerdrAgents(snapshot);
-          let at:ClientLocation|undefined;
+          let at:HerdrDestination|undefined;
           if(clientFocus) {
-            try {at=clientLocation(await invoke('herdr_chat',{sessionId,action:{kind:'observe'}}),server);}
+            try {at=parseHerdrObserved(await invoke('herdr_chat',{sessionId,action:{kind:'observe'}}),server);}
             catch(error) {
               // Stock Herdr has no such read and keeps the shared focus. A Chat turn holds the guard only briefly, so keep the last reading instead of flickering back to it.
               if((error as {kind?:string}|undefined)?.kind==='herdr_chat_busy' && located.current?.host===sessionId && located.current.server===server)at=located.current.at;

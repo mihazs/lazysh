@@ -18,7 +18,7 @@ export type DialogAnswerer=(answer:DialogAnswer)=>Promise<boolean>;
 export type TerminalInputLabels=Readonly<{backend:'tmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string}>;
 type Destination=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string}>;
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number}>;
-type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
+export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination}>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
@@ -59,6 +59,13 @@ function herdrDestination(value:unknown):HerdrDestination {
   const viewport=record(row.viewport,['x','y','width','height']);
   if(Object.values(viewport).some(value=>!uint32(value) || value>65535) || viewport.width===0 || viewport.height===0)throw invalid();
   return Object.freeze({workspace:row.workspace as string,tab:row.tab as string,pane:row.pane as string,terminal:row.terminal as string,runtimeGeneration:row.runtimeGeneration,viewport:Object.freeze({x:viewport.x as number,y:viewport.y as number,width:viewport.width as number,height:viewport.height as number})});
+}
+export function parseHerdrObserved(value:unknown,server?:string):HerdrDestination|undefined {
+  try {
+    const row=record(value,['kind','server','destination']);
+    if(row.kind!=='observed' || typeof row.server!=='string' || !row.server || (server!==undefined && row.server!==server))return;
+    return herdrDestination(row.destination);
+  } catch {return undefined;}
 }
 export function parseHerdrPrepared(value:unknown):Prepared {
   const row=record(value,['kind','candidate','destination']);
