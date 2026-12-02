@@ -315,7 +315,7 @@ test('version automation is main-only, version-only, pinned, and retains review 
   expect(JSON.stringify(workflow)).not.toMatch(/changesets\/action(?:\/publish)?@|NODE_AUTH_TOKEN|pull_request_target|skip ci|createGithubReleases/);
 });
 
-test('the real pending-plan workflow gate skips empty-only fragments without consuming them', async () => {
+test('the real pending-plan gate ignores empty fragments and skips a superseded main checkout', async () => {
   const directory = await fixture();
   await successful(directory, ['bun', 'run', 'changeset', '--empty']);
   const files = (await readdir(join(directory, '.changeset'))).filter(path => path.endsWith('.md'));
@@ -323,13 +323,32 @@ test('the real pending-plan workflow gate skips empty-only fragments without con
   const before = await readFile(join(directory, '.changeset', files[0]));
   const workflow = Bun.YAML.parse(await Bun.file(join(source, '.github/workflows/version.yml')).text()) as any;
   const pending = workflow.jobs['version-pr'].steps.find((step: any) => step.id === 'pending');
+  await successful(directory, ['git', 'remote', 'add', 'origin', directory]);
   const output = join(directory, 'workflow-output');
-  await successful(directory, ['bash', '-e', '-c', pending.run], { env: { RUNNER_TEMP: directory, GITHUB_OUTPUT: output } });
+  const args = ['bash', '-e', '-c', pending.run];
+  const options = { env: { RUNNER_TEMP: directory, GITHUB_OUTPUT: output } };
+  await successful(directory, args, options);
   expect(await Bun.file(output).text()).toBe('count=0\n');
   const plan = await json(directory, 'release-plan.json');
   expect(plan.changesets).toHaveLength(1);
   expect(plan.releases).toEqual([]);
   expect(await readFile(join(directory, '.changeset', files[0]))).toEqual(before);
+  await writeFile(join(directory, '.changeset', 'next-patch.md'), fragment('patch'));
+  await writeFile(output, '');
+  await successful(directory, args, options);
+  expect(await Bun.file(output).text()).not.toBe('count=0\n');
+
+  await successful(directory, ['git', '-c', 'user.name=Release fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '--allow-empty', '-m', 'Advance main']);
+  await successful(directory, ['git', 'checkout', '--detach', 'HEAD^']);
+  await rm(join(directory, 'release-plan.json'));
+  await writeFile(output, '');
+  await successful(directory, args, options);
+  expect(await Bun.file(output).text()).toBe('count=0\n');
+  expect(await Bun.file(join(directory, 'release-plan.json')).exists()).toBe(false);
+
+  await successful(directory, ['git', 'remote', 'remove', 'origin']);
+  expect((await command(directory, args, options)).code).not.toBe(0);
   expect(workflow.jobs['version-pr'].steps.find((step: any) => step.id === 'version').if).toBe("steps.pending.outputs.count != '0'");
 }, 60_000);
 
