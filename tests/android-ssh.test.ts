@@ -439,9 +439,13 @@ else if(command==='shell getprop ro.build.version.sdk') {
 } else if(command==='shell getprop ro.product.model')process.stdout.write(options.model??'sdk_gphone64_x86_64');
 else if(command==='shell pm list packages -s com.google.android.inputmethod.latin')process.stdout.write(options.systemGoogle??'package:com.google.android.inputmethod.latin');
 else if(command==='shell settings get secure '+key) {
-  const value=fs.readFileSync(state,'utf8');
-  if(options.failure==='readback' && value==='1' && !fs.existsSync(state+'.gate')){fs.writeFileSync(state+'.gate','');process.stdout.write('private-keyboard-secret');}
-  else process.stdout.write(value);
+  if(options.failure==='preference-timeout')hang();
+  else if(options.failure==='preference-exit')process.exit(31);
+  else {
+    const value=fs.readFileSync(state,'utf8');
+    if(options.failure==='readback' && value==='1' && !fs.existsSync(state+'.gate')){fs.writeFileSync(state+'.gate','');process.stdout.write('private-keyboard-secret');}
+    else process.stdout.write(value);
+  }
 } else {
   const enabling=command==='shell settings put secure '+key+' 1';
   if(enabling && options.failure==='enable-unapplied')process.exit(31);
@@ -507,6 +511,24 @@ test.skipIf(process.platform!=='linux')('unknown keyboard profile is rejected be
   await withKeyboardAdb({previous:'0'},async(adb,state,calls)=>{
     await expect(ownedSoftwareKeyboard(adb,'emulator-5580',5000,'unknown' as never)).rejects.toThrow('profile is unsupported');
     expect(await calls()).toEqual([]);expect(await state()).toBe('0');
+  });
+});
+test.each([
+  ['preference-exit','nonzero-exit',31],
+  ['preference-timeout','deadline',null],
+] as const).skipIf(process.platform!=='linux')('keyboard admission reports the bounded preference probe failure: %s',async(failure,outcome,exitCode)=>{
+  await withKeyboardAdb({previous:'0',failure},async(adb,state,calls,pid)=>{
+    const error=await ownedSoftwareKeyboard(adb,'emulator-5580',failure==='preference-timeout'?1000:5000).catch(error=>error);
+    expect(error).toBeInstanceOf(Error);
+    const prefix='Owned software keyboard unavailable: preference ';
+    expect(error.message.startsWith(prefix)).toBe(true);
+    const evidence=JSON.parse(error.message.slice(prefix.length));
+    expect(evidence).toEqual({state:'unavailable',outcome,elapsed:expect.stringMatching(/^(within|over)-budget$/),exitCode});
+    expect(await state()).toBe('0');
+    expect((await calls()).some(args=>args[4]==='put'||args[4]==='delete')).toBe(false);
+    if(failure==='preference-timeout') {
+      const ownedPid=await pid();expect(()=>process.kill(ownedPid,0)).toThrow();
+    }
   });
 });
 test.each(['enable-applied','enable-unapplied','readback','enable-timeout']).skipIf(process.platform!=='linux')('partial software keyboard setup restores state after %s',async failure=>{

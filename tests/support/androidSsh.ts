@@ -381,7 +381,10 @@ export async function ownedSoftwareKeyboard(adb:string,serial:string,budget=5000
   const deadline=performance.now()+budget;
   const probe=async(args:string[],until:number,stage:string)=>{
     const result=await continuityOutput(adb,serial,['shell',...args],until);
-    if(result.state!=='available')throw new Error(`Owned software keyboard unavailable: ${stage}`);
+    if(result.state!=='available') {
+      const evidence=JSON.stringify({state:result.state,...result.probe});
+      throw new Error(`Owned software keyboard unavailable: ${stage} ${evidence}`);
+    }
     return result.output;
   };
   const latin=(value:string)=>(profile==='aosp-latin'
