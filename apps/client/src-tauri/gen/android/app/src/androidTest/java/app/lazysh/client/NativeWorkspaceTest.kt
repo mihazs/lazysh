@@ -5931,7 +5931,10 @@ class NativeWorkspaceTest {
         var primaryFailure: Throwable? = null
         android.util.Log.i("LazyshOwnedCase", "start:$nonce:pid:${android.os.Process.myPid()}")
         try {
-            if (nativeZellij) setEngine("xterm")
+            if (nativeZellij) {
+                awaitDocument(scenario, "SSH workspace ready before engine selection", present("button[aria-label='Add host']"))
+                setEngine("xterm")
+            }
             addOwnedHost(scenario, name, if (useMosh) "10.0.2.2" else "127.0.0.1", fixture.getString("username"), fixture.getInt("port")) {
                 if (requireHerdrMosh) {
                     selectOwnedOption("[role=dialog] select:has(option[value='herdr'])", "herdr")
