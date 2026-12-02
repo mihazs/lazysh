@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 1.117.1
+
+### Patch Changes
+
+- fix(ci): retry transient dependency downloads when building the F-Droid emulator APK ([#3173](https://github.com/mihazs/lazysh/pull/3173))
+
 ## 1.117.0
 
 ### Minor Changes
