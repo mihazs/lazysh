@@ -4,9 +4,9 @@ import {pinnedZellij,zellijClients,zellijProbe} from './zellijPane';
 
 /** What a native GUI case needs from a multiplexer to enter it, name its pane and count the clients attached to it. */
 export type MuxKit={
-  kind:'tmux'|'zellij';
+  kind:'tmux'|'zellij'|'rmux';
   /** The multiplexer's name as the Sessions panel spells it before its version. */
-  label:'tmux'|'Zellij';
+  label:'tmux'|'Zellij'|'rmux';
   start:()=>Promise<SshFixture>;
   probe:PaneProbe;
   clients:(ssh:SshFixture,name:string)=>Promise<number>;
