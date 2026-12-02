@@ -3594,11 +3594,36 @@ class NativeWorkspaceTest {
         assertTrue("The copied line must not reach the clipboard before Allow", copied() != line)
         // navigator.clipboard.writeText needs the user activation of a real touch, which a scripted click does not give.
         closeSoftKeyboard()
-        tap("Array.from(document.querySelectorAll('button')).filter(x=>x.textContent.trim()==='Allow this copy')")
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (copied() != line) {
-            assertTrue("Allow did not write the copied tmux line to the system clipboard", System.nanoTime() < deadline)
-            Thread.sleep(100)
+        var tapReturned = false
+        var observedClipboard = "unread"
+        try {
+            tap("Array.from(document.querySelectorAll('button')).filter(x=>x.textContent.trim()==='Allow this copy')")
+            tapReturned = true
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (true) {
+                val value = copied()
+                if (value == line) break
+                observedClipboard = when (value) {
+                    null -> "missing"
+                    marker -> "marker-without-newline"
+                    else -> "different"
+                }
+                assertTrue("Allow did not write the copied tmux line to the system clipboard", System.nanoTime() < deadline)
+                Thread.sleep(100)
+            }
+        } catch (failure: Throwable) {
+            val document = runCatching {
+                evaluate(scenario, """
+                    (()=>{const consent=document.querySelector('.terminal-consent[aria-label="Remote clipboard request"]');
+                      const allow=Array.from(consent?.querySelectorAll('button')??[]).find(button=>button.textContent.trim()==='Allow this copy');
+                      const alert=document.querySelector('.global-error[role=alert] span');
+                      return JSON.stringify({focused:document.hasFocus(),consent:!!consent,allow:!!allow,
+                        allowEnabled:!!allow&&!allow.disabled,
+                        copyError:alert?.textContent==='Clipboard access was unavailable. Use your system copy menu.'});})()
+                """.trimIndent(), 1_000)
+            }.getOrDefault("unavailable")
+            failure.addSuppressed(AssertionError("Owned tmux clipboard after failure: tapReturned=$tapReturned clipboard=$observedClipboard document=$document"))
+            throw failure
         }
         // With the IME and consent open, the native viewport can shrink to a blank row.
         awaitCopyMode(false)
