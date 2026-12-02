@@ -221,7 +221,7 @@ impl SdkRunner {
         } else {
             sdk.map(PathBuf::from)
                 .map(|root| root.join(directory).join(&filename))
-                .unwrap_or_else(|| filename.into())
+                .unwrap_or_else(|| android_tool_on_path(&filename))
         };
         let mut command = Command::new(program);
         if tool == Tool::Simctl {
@@ -230,6 +230,29 @@ impl SdkRunner {
         command.args(args);
         command
     }
+}
+
+fn android_tool_on_path(filename: &str) -> PathBuf {
+    #[cfg(windows)]
+    if let (Ok(cwd), Some(path)) = (std::env::current_dir(), std::env::var_os("PATH")) {
+        // Rust's Windows executable search drops empty PATH entries.
+        if let Some(program) = std::env::split_paths(&path)
+            .filter(|directory| {
+                directory.is_absolute()
+                    || !directory.components().any(|part| {
+                        matches!(
+                            part,
+                            std::path::Component::Prefix(_) | std::path::Component::RootDir
+                        )
+                    })
+            })
+            .map(|directory| cwd.join(directory).join(filename))
+            .find(|program| program.is_file())
+        {
+            return program;
+        }
+    }
+    filename.into()
 }
 
 struct OwnedChild(Option<Child>);

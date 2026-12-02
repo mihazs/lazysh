@@ -1490,7 +1490,7 @@ mod sdk {
                 OsString::from("sdk/platform-tools"),
             ),
             (None, OsString::from("sdk/platform-tools")),
-            (None, OsString::new()),
+            (None, std::env::join_paths(["", ""]).unwrap()),
         ] {
             let sdk = sdk_variable.map(|_| OsString::from("sdk"));
             assert!(adb_resolves(sdk.clone(), &path, &home));
@@ -1519,7 +1519,7 @@ mod sdk {
                     .unwrap()
                     .iter()
                     .any(|device| device["id"] == "owned-device"),
-                "{json}"
+                "SDK variable {sdk_variable:?}, PATH {path:?}: {json}"
             );
         }
     }
