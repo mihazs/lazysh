@@ -369,6 +369,10 @@ async function freePort() {
   await new Promise<void>((yes,no)=>server.close(error=>error?no(error):yes()));return address.port;
 }
 
+export async function gotifyDownload(name:'android'|'server',url:string,path:string,run:(label:GotifyFixturePhase,program:string,args:string[],milliseconds:number)=>Promise<unknown>) {
+  await run(name==='android'?'official Gotify APK download':'official Gotify server ZIP download','curl',['--fail','--silent','--show-error','--location','--proto','=https','--tlsv1.2','--max-time','90','--max-filesize','33554432',url,'--output',path],95000);
+}
+
 /** Explicit hosted-owned target only. This function never boots or finds a device. */
 async function runGotifyAndroid(root:string) {
   gotifyProxyAdmission();
@@ -435,7 +439,7 @@ async function runGotifyAndroid(root:string) {
     const pins=JSON.parse(await readFile(join(root,'apps/client/src-tauri/fixtures/gotify-provenance.json'),'utf8'));
     for(const [name,pin] of Object.entries(pins).filter(([name])=>['android','server'].includes(name)) as [string,any][]) {
       const path=join(directory,name==='android'?'Gotify.apk':'gotify.zip');
-      await run(name==='android'?'official Gotify APK download':'official Gotify server ZIP download','curl',['--fail','--silent','--show-error','--location','--proto','=https','--tlsv1.2','--max-time','90','--max-filesize','33554432',pin.url,'--output',path],95000);
+      await gotifyDownload(name as 'android'|'server',pin.url,path,run);
       await chmod(path,0o600);const bytes=await privateFile(path,33554432);
       gotifyOfficialArtifact(bytes,pin);
     }

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {OwnedProcess} from './support/ownedProcess';
 import {resolve} from 'node:path';
-import {gotifyStage,gotifyMessage,gotifyNativeReport,gotifyPrivateCommand,gotifyUid,gotifyCase,gotifyOfficialArtifact,gotifyPrivateStage,gotifyProxyAdmission,gotifyDeviceAction,GotifyReverse,gotifyInstalledApk,OwnedGotifyPackages,ownedGotifyAndroid,gotifyServerEnvironment,gotifyFailurePhase,gotifyNativeFailure,gotifyNativeTimeline,gotifyHostDiagnostic,gotifyContinuityOperation,gotifyStageWaitOperation,gotifyNativePhase,observeGotifyNativePhase} from './support/androidGotify';
+import {gotifyStage,gotifyMessage,gotifyNativeReport,gotifyPrivateCommand,gotifyUid,gotifyCase,gotifyOfficialArtifact,gotifyPrivateStage,gotifyProxyAdmission,gotifyDeviceAction,GotifyReverse,gotifyInstalledApk,OwnedGotifyPackages,ownedGotifyAndroid,gotifyServerEnvironment,gotifyDownload,gotifyFailurePhase,gotifyNativeFailure,gotifyNativeTimeline,gotifyHostDiagnostic,gotifyContinuityOperation,gotifyStageWaitOperation,gotifyNativePhase,observeGotifyNativePhase} from './support/androidGotify';
 
 const nonce='0123456789abcdef0123456789abcdef';
 const unobservedAdbd={sampleState:'not-observed',outcome:'unavailable',elapsed:'unavailable',exitCode:null};
@@ -283,6 +283,18 @@ test.each(['official Gotify APK download','official Gotify server ZIP download']
   expect(gotifyFailurePhase(new Error(`Owned Gotify acceptance failed: ${phase}`))).toBe(phase);
   expect(gotifyFailurePhase(new Error(`Owned Gotify acceptance failed: ${phase} private-value`))).toBe('fixture');
 });
+
+test.each([['android','official Gotify APK download'],['server','official Gotify server ZIP download']] as const)(
+  'Gotify %s download failure records its own stage',async(name,phase)=>{
+    let observed='';
+    await expect(gotifyDownload(name,'https://example.invalid/artifact','/owned/artifact',async(label,program,args,timeout)=>{
+      observed=label;
+      expect(program).toBe('curl');expect(args.slice(-2)).toEqual(['--output','/owned/artifact']);expect(timeout).toBe(95000);
+      const child=new OwnedProcess(process.execPath,['-e','process.exit(1)']);
+      return child.finish(label,2000);
+    })).rejects.toThrow(`Owned fixture failed: ${phase}; exit=1`);
+    expect(observed).toBe(phase);
+  });
 
 test('proxy admission failure retains only a finite failure artifact without target access',async()=>{
   const root=await mkdtemp(join(tmpdir(),'.lazysh-gotify-finite-'));
