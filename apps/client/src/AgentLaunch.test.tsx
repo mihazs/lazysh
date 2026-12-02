@@ -270,27 +270,27 @@ describe('resuming an earlier session',()=>{
       expect(calls('multiplexer_launch_plan')[0]).toMatchObject({request:{agent:{kind:'qwen',args:['--yolo']}}});
     });
 
-    it('explains Kimi YOLO still asks for risky actions and reviews the chosen flag',async()=>{
+    it('warns Kimi YOLO can approve all actions and reviews the chosen flag',async()=>{
       const dialog=await open();
       choose(dialog,'kimi');folder(dialog,'/srv/api');
-      const toggle=within(dialog).getByRole('checkbox',{name:'YOLO: automatically run routine actions (--yolo)'}) as HTMLInputElement;
+      const toggle=within(dialog).getByRole('checkbox',{name:'YOLO: enable automatic approvals (--yolo)'}) as HTMLInputElement;
       expect(toggle.checked).toBe(false);
       fireEvent.click(toggle);
-      expect(within(dialog).getByRole('note').textContent).toContain('risky actions, questions and plans still ask');
+      expect(within(dialog).getByRole('note').textContent).toContain('some versions approve all actions without asking');
       await review(dialog);
-      expect(within(dialog).getByRole('note').textContent).toContain('risky actions, questions and plans still ask');
+      expect(within(dialog).getByRole('note').textContent).toContain('some versions approve all actions without asking');
       expect(calls('multiplexer_launch_plan')[0]).toMatchObject({request:{agent:{kind:'kimi',args:['--yolo']}}});
     });
 
-    it('explains Cursor YOLO preserves explicit denies and reviews the chosen flag',async()=>{
+    it('explains Cursor YOLO may retain explicit denies and reviews the chosen flag',async()=>{
       const dialog=await open();
       choose(dialog,'cursor');folder(dialog,'/srv/api');
-      const toggle=within(dialog).getByRole('checkbox',{name:'YOLO: allow commands unless explicitly denied (--yolo)'}) as HTMLInputElement;
+      const toggle=within(dialog).getByRole('checkbox',{name:'YOLO: allow commands automatically (--yolo)'}) as HTMLInputElement;
       expect(toggle.checked).toBe(false);
       fireEvent.click(toggle);
-      expect(within(dialog).getByRole('note').textContent).toContain('explicit deny rules still apply');
+      expect(within(dialog).getByRole('note').textContent).toContain('explicit deny rules may still apply');
       await review(dialog);
-      expect(within(dialog).getByRole('note').textContent).toContain('explicit deny rules still apply');
+      expect(within(dialog).getByRole('note').textContent).toContain('explicit deny rules may still apply');
       expect(calls('multiplexer_launch_plan')[0]).toMatchObject({request:{agent:{kind:'cursor',args:['--yolo']}}});
     });
 
