@@ -8750,10 +8750,15 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "one native D-pad tap delivered once", "JSON.stringify($countExpression)==='[1,0,0,0]'")
             raw.original()
             val epoch = android.os.SystemClock.uptimeMillis()
-            val deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(5)
+            val holdStarted = System.nanoTime()
+            val deadline = holdStarted+TimeUnit.SECONDS.toNanos(5)
+            val phaseTimes = mutableListOf<String>()
+            fun elapsedMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-holdStarted)
+            fun timeLeftMs() = TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())
+            fun markPhase(name: String) { phaseTimes.add("$name=${elapsedMs()}ms") }
             val pointer = android.view.MotionEvent.PointerProperties().apply { id=0;toolType=android.view.MotionEvent.TOOL_TYPE_FINGER }
             fun remaining(): Long {
-                val value=TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())
+                val value=timeLeftMs()
                 assertTrue("Owned D-pad gesture exceeded original five-second budget", value>0)
                 return value.coerceAtMost(1000)
             }
@@ -8859,7 +8864,14 @@ class NativeWorkspaceTest {
                     Thread.sleep(10)
                 }
             }
-            fun pause() { assertTrue("Owned D-pad pause requires original budget",remaining()>=240);Thread.sleep(240);remaining() }
+            fun pause(name: String) {
+                val available = timeLeftMs()
+                val elapsed = elapsedMs()
+                assertTrue("Owned D-pad pause requires original budget: phase=$name elapsedMs=$elapsed remainingMs=$available completed=$phaseTimes", available>=240)
+                Thread.sleep(240)
+                remaining()
+                markPhase(name)
+            }
             var stopped = IntArray(0)
             try {
                 bindingAttempted=true
@@ -8873,22 +8885,25 @@ class NativeWorkspaceTest {
                     viewportObserver=OwnedDpadViewportObservation(target,web,epoch)
                     viewportObserver?.install()
                 }
-                held=true;dispatch(android.view.MotionEvent.ACTION_DOWN);phase(0)
+                markPhase("setup")
+                held=true;dispatch(android.view.MotionEvent.ACTION_DOWN);phase(0);markPhase(currentPhase)
                 for ((index,offset) in listOf(-24 to 0,0 to 24,24 to 0).withIndex()) {
                     currentPhase=listOf("left","down","right")[index]
-                    dispatch(android.view.MotionEvent.ACTION_MOVE,offset.first,offset.second);phase(index+1)
+                    dispatch(android.view.MotionEvent.ACTION_MOVE,offset.first,offset.second);phase(index+1);markPhase(currentPhase)
                 }
                 currentPhase="neutral"
                 dispatch(android.view.MotionEvent.ACTION_MOVE)
                 while(heldRead("(()=>{const buttons=document.querySelectorAll('.terminal-dpad button[data-dpad-direction]');return buttons.length===4&&Array.from(buttons).every(x=>!x.style.outline);})()")!="true")Thread.sleep(10)
-                pause();stopped=counts();pause();assertArrayEquals("Dead-zone output must stop",stopped,counts())
+                markPhase(currentPhase)
+                pause("neutral-settle");stopped=counts();pause("neutral-stability")
+                assertArrayEquals("Dead-zone output must stop",stopped,counts())
                 val before=JSONObject(checkNotNull(observer).snapshot()).getJSONArray("events")
                 assertEquals("Held D-pad has exactly DOWN plus four MOVE events",5,before.length())
                 assertTrue("No UP before all ordered receiver phases",(0 until before.length()).none {before.getJSONObject(it).getString("action")=="up"})
                 currentPhase="release"
-                dispatch(android.view.MotionEvent.ACTION_UP);held=false
+                dispatch(android.view.MotionEvent.ACTION_UP);held=false;markPhase(currentPhase)
                 currentPhase="post-release"
-                pause();assertArrayEquals("Final UP must not repeat or click the original arrow",stopped,counts())
+                pause("post-release");assertArrayEquals("Final UP must not repeat or click the original arrow",stopped,counts())
                 currentPhase="trace"
                 val trace=JSONObject(checkNotNull(observer).snapshot())
                 assertFalse("Native pointer trace remains bounded",trace.getBoolean("overflow"))
