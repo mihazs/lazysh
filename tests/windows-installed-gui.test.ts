@@ -117,6 +117,15 @@ test('the WebDriver client sends the Tauri application capability and reports dr
   } finally { close(); }
 });
 
+test('the installed WebView waits for the app origin after the native window opens', async () => {
+  const startup = ['about:blank', 'http://tauri.localhost.example/', 'http://tauri.localhost/'];
+  const { calls, driver, close } = await recordingDriver((_request, reply) => reply(200, startup.shift()));
+  try {
+    await driver.waitForAppOrigin();
+    expect(calls).toHaveLength(3);
+  } finally { close(); }
+});
+
 test('the WebDriver client searches below an element, types into controls and sends real key presses', async () => {
   const { calls, driver, close } = await recordingDriver(({ url }, reply) =>
     reply(200, url.endsWith('/element') ? { 'element-6066-11e4-a52e-4f735466cecf': 'e2' } : url.endsWith('/displayed') ? true : 'secret'));
@@ -278,7 +287,7 @@ async function withInstalledGui(name: string, scenario: (gui: InstalledGui) => P
     app = images[0];
     expect(rows.filter(row => sameImage(row.path, binary))).toEqual([]);
     const hwnd = await until('native window handle', async () => { const handle = await mainWindow(app!.pid); return handle > 0 ? handle : undefined; });
-    expect(new URL(await browser.url()).hostname).toBe('tauri.localhost');
+    await browser.waitForAppOrigin();
 
     const tree = owner;
     await scenario({ browser, app, installed, version, revision, image, hwnd,

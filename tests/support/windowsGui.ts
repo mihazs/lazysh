@@ -221,6 +221,10 @@ export class WebDriver {
     this.session = (await this.request('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application } } } }, 90_000)).sessionId;
   }
   url = () => this.call('GET', '/url') as Promise<string>;
+  async waitForAppOrigin() {
+    await until('WebView URL hostname tauri.localhost', async () =>
+      new URL(await this.call('GET', '/url', undefined, 5_000)).hostname === 'tauri.localhost' ? true : undefined);
+  }
   /** The first match below `within` (the whole page by default), or undefined while there is none. */
   async find(selector: string, within?: string, using: 'css selector' | 'xpath' = 'css selector') {
     try { return (await this.call('POST', within ? `/element/${within}/element` : '/element', { using, value: selector }))[ELEMENT] as string; }
