@@ -231,18 +231,45 @@ mod real {
     ) {
         let lease = access_lease();
         let (channel, rx) = events();
+        let entry = entry(value).unwrap();
+        let zellij = matches!(entry.kind, MultiplexerKind::Zellij);
         let connected = desktop::connect(
             state,
             lease.clone(),
             None,
-            Some(entry(value).unwrap()),
+            Some(entry),
             None,
             80,
             24,
             channel,
         )
-        .await
-        .unwrap();
+        .await;
+        if cfg!(windows) && zellij && connected.is_err() {
+            // Keep the original attach failure while exposing the owned command's outcome.
+            let (_open, cancel) = tokio::sync::watch::channel(false);
+            let host = Host::device(state, cancel);
+            let probe = Cmd::new(&[], &["zellij", "--version"]);
+            match host.run_status(&lease, &probe).await {
+                Ok(output) => {
+                    let stderr: String = String::from_utf8_lossy(&output.stderr)
+                        .chars()
+                        .take(240)
+                        .collect();
+                    eprintln!(
+                        "Zellij preflight after attach failure: exit={:?}, stderr={stderr:?}",
+                        output.status
+                    );
+                }
+                Err(error) => {
+                    let message: String = error.message().chars().take(240).collect();
+                    eprintln!(
+                        "Zellij preflight after attach failure: {} {message:?}",
+                        error.kind()
+                    );
+                }
+            }
+        }
+        let connected = connected.unwrap();
         desktop::adopt(state, &connected.session_id, &lease).unwrap();
         (connected.session_id, rx, lease)
     }
