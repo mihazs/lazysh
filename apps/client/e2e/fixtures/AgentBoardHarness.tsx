@@ -8,6 +8,8 @@ import {agentApproval,agentBoardRecord,agentBoardSession,companionSettings,notif
 /** Real board with synthetic host records and deliberately held native decisions. */
 export function mountAgentBoard(host?:{key:string;label:string}){
   const calls:{command:string;args:unknown}[]=[];
+  let hostSettings:typeof companionSettings & {autoUpdate?:{revision:number;policy:'install'|'notify'|'off'}}={...companionSettings};
+  let conflict=false;
   let hostBrowser={schemaVersion:1,revision:0,hostBrowserEnabled:false};
   let keptProfile=true;
   let reports=[agentBoardRecord];
@@ -22,9 +24,14 @@ export function mountAgentBoard(host?:{key:string;label:string}){
     if(command==='companion_version')return {schemaVersion:1,version:companion??null,unix:true};
     if(command==='install_companion'){companion=undefined;return {};}
     if(command==='agent_approvals')return {schemaVersion:1,requests:decided?[]:[approval]};
-    if(command==='get_companion_settings')return companionSettings;
+    if(command==='get_companion_settings')return hostSettings;
     if(command==='get_notification_policy')return notificationPolicy;
-    if(command==='update_companion_settings'){const {expectedRevision:_,...settings}=(args as {settings:typeof companionSettings & {expectedRevision:number}}).settings;return {...companionSettings,...settings,revision:8};}
+    if(command==='update_companion_settings'){
+      if(conflict){conflict=false;throw {message:'SettingsConflict'};}
+      const {expectedRevision:_,autoUpdate,...settings}=(args as {settings:Omit<typeof hostSettings,'autoUpdate'> & {expectedRevision:number;autoUpdate?:{expectedRevision:number;policy:'install'|'notify'|'off'}}}).settings;
+      hostSettings={...hostSettings,...settings,revision:hostSettings.revision+1,...(autoUpdate?{autoUpdate:{revision:autoUpdate.expectedRevision+1,policy:autoUpdate.policy}}:{})};
+      return hostSettings;
+    }
     if(command==='get_host_browser_settings')return hostBrowser;
     if(command==='update_host_browser_settings'){const {hostBrowserEnabled}=(args as {settings:{hostBrowserEnabled:boolean}}).settings;hostBrowser={...hostBrowser,revision:hostBrowser.revision+1,hostBrowserEnabled};return hostBrowser;}
     if(command==='host_browser_clear_data'){const answer={schemaVersion:1,cleared:keptProfile};keptProfile=false;return answer;}
@@ -39,5 +46,5 @@ export function mountAgentBoard(host?:{key:string;label:string}){
     return <><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
   }
   root.render(<Fixture/>);
-  return {calls,setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
+  return {calls,setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
 }
