@@ -3,6 +3,7 @@
 use crate::{
     app_lock::AccessLease,
     ssh::{self, AccessResult, AppState, Result, SshError, SshHandle},
+    tmux_server::Binary,
 };
 use futures_util::future::BoxFuture;
 use russh::{client, ChannelMsg};
@@ -350,6 +351,7 @@ pub(crate) struct Control {
     wire: Box<dyn Wire>,
     bytes: Vec<u8>,
     identity: Identity,
+    binary: Binary,
     generation: String,
     chat: Option<chat::Receipt>,
     focus_changed: Option<Box<dyn Fn() + Send>>,
@@ -359,11 +361,12 @@ pub(crate) struct Control {
     chat_before_dispatch: Option<chat::Gate>,
 }
 impl Control {
-    fn new(wire: Box<dyn Wire>, identity: Identity) -> Self {
+    fn new(wire: Box<dyn Wire>, identity: Identity, binary: Binary) -> Self {
         Self {
             wire,
             bytes: Vec::new(),
             identity,
+            binary,
             generation: uuid::Uuid::new_v4().to_string(),
             chat: None,
             focus_changed: None,
@@ -481,9 +484,24 @@ impl Control {
         self.block(budget).await
     }
     async fn current(&mut self, budget: &mut usize) -> Result<Option<Current>> {
-        let rows=self.command("list-clients -F '#{client_pid}|#{client_tty}|#{session_id}|#{window_id}|#{client_control_mode}|#{pane_id}'",budget).await?;
+        let (command, separator) = match self.binary {
+            Binary::Tmux => ("list-clients -F '#{client_pid}|#{client_tty}|#{session_id}|#{window_id}|#{client_control_mode}|#{pane_id}'", '\n'),
+            // RMUX list-clients omits window and pane. The client loop supplies both for the exact display.
+            Binary::Rmux => ("display-message -p '#{L:#{client_pid}|#{client_tty}|#{session_id}|#{window_id}|#{client_control_mode}|#{pane_id};}'", ';'),
+        };
+        let rows = self.command(command, budget).await?;
+        if rows.iter().any(String::is_empty) || (self.binary == Binary::Rmux && rows.len() > 1) {
+            return Err(protocol());
+        }
         let mut found = None;
-        for row in rows {
+        for (index, row) in rows
+            .iter()
+            .flat_map(|row| row.split_terminator(separator))
+            .enumerate()
+        {
+            if index >= ROWS {
+                return Err(protocol());
+            }
             let f = row.split('|').collect::<Vec<_>>();
             if f.len() != 6 {
                 return Err(protocol());
@@ -777,6 +795,7 @@ pub(crate) async fn prepare(
             crate::multiplexer::tmux_arg(&format!("={name}"))
         ),
         lease,
+        server.binary(),
     )
     .await
 }
@@ -785,6 +804,7 @@ pub(crate) async fn prepare_command(
     identity: Identity,
     command: String,
     lease: &AccessLease,
+    binary: Binary,
 ) -> Option<Control> {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     let channel = ssh::open_owned_channel(handle, lease, deadline)
@@ -794,7 +814,12 @@ pub(crate) async fn prepare_command(
         channel,
         command: Some(command),
     };
-    establish(Control::new(Box::new(wire), identity), lease, deadline).await
+    establish(
+        Control::new(Box::new(wire), identity, binary),
+        lease,
+        deadline,
+    )
+    .await
 }
 /// A control client that is up and has proven the displayed client is the one it manages.
 async fn establish(
@@ -1141,7 +1166,12 @@ pub(crate) async fn prepare_local(
         child,
         _tree: tree,
     };
-    establish(Control::new(Box::new(wire), identity), lease, deadline).await
+    establish(
+        Control::new(Box::new(wire), identity, Binary::Tmux),
+        lease,
+        deadline,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -1150,7 +1180,7 @@ pub(crate) fn fixture_control(channel: russh::Channel<client::Msg>, identity: Id
         channel: channel.into(),
         command: None,
     };
-    Control::new(Box::new(wire), identity)
+    Control::new(Box::new(wire), identity, Binary::Tmux)
 }
 #[tauri::command]
 pub async fn tmux_jump_snapshot(

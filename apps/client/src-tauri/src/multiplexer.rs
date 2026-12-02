@@ -653,9 +653,8 @@ pub(crate) async fn local_rmux_available() -> bool {
         .flatten()
         .is_some_and(|text| rmux_tool(&text, "ok").support != Support::Unsupported)
 }
-/// Admission uses the binary contract and control mode; a stale daemon needs a restart.
-fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
-    let parsed = serde_json::from_str::<RmuxCapabilities>(capabilities)
+fn rmux_capabilities(capabilities: &str) -> Option<RmuxCapabilities> {
+    serde_json::from_str::<RmuxCapabilities>(capabilities)
         .ok()
         .filter(|rmux| {
             rmux.binary_contract_version == 1
@@ -665,7 +664,17 @@ fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
                     .any(|contract| contract == "control-mode")
                 && rmux.control_mode.entrypoint == "rmux -C"
                 && matches!(rmux.wire_version, 8 | 9)
-        });
+        })
+}
+
+// shortcut: qualify the SSH display format on each new RMUX version before admitting it.
+pub(crate) fn rmux_has_verified_control(capabilities: &str) -> bool {
+    rmux_capabilities(capabilities)
+        .is_some_and(|rmux| rmux.version == "0.11.0" && rmux.wire_version == 9)
+}
+
+/// The daemon is stale when it refuses the client's wire protocol. Restarting it loads the new protocol.
+fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
     let unsupported = |version: Option<String>, reason| Tool {
         kind: MultiplexerKind::Rmux,
         version,
@@ -674,7 +683,7 @@ fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
         missing: &[],
         reason: Some(reason),
     };
-    let Some(rmux) = parsed else {
+    let Some(rmux) = rmux_capabilities(capabilities) else {
         return unsupported(None, "capabilities");
     };
     let version = Some(rmux.version)
