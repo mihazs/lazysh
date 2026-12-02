@@ -1,5 +1,28 @@
 # @lazysh/agent
 
+## 1.117.0
+
+### Minor Changes
+
+- feat(agents): inspect Antigravity ACP initialization capabilities ([#3243](https://github.com/mihazs/lazysh/pull/3243))
+
+  <details><summary>Details</summary>
+
+  Run lazysh-agent antigravity-acp-probe on the host to check whether its installed agy command accepts ACP v1 and see the advertised session and prompt capabilities.
+
+  </details>
+- feat(agents): report Antigravity execution state through opt-in hooks ([#3191](https://github.com/mihazs/lazysh/pull/3191))
+
+  <details><summary>Details</summary>
+
+  Print a named Antigravity hook block that reports working, interrupted and idle states to the companion. Background work remains working and stopped errors need attention. Merge it into the existing hooks.json to enable reporting.
+
+  </details>
+
+### Patch Changes
+
+- fix(browser): show the selected Chrome tab instead of a stale frame after switching ([#3254](https://github.com/mihazs/lazysh/pull/3254))
+
 ## 1.116.1
 
 No changes in this release.

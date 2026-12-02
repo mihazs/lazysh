@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.117.0
+
+### Minor Changes
+
+- feat(agents): stage an Antigravity CLI command in a chosen host folder ([#3208](https://github.com/mihazs/lazysh/pull/3208))
+
+  <details><summary>Details</summary>
+
+  The Start in a folder fallback offers Antigravity and stages the reviewed agy command with its arguments in the terminal.
+
+  </details>
+
 ## 1.116.1
 
 ### Patch Changes

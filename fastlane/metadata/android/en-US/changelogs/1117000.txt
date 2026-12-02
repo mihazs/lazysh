@@ -1,0 +1,5 @@
+- stage an Antigravity CLI command in a chosen host folder
+- inspect Antigravity ACP initialization capabilities
+- report Antigravity execution state through opt-in hooks
+- show the selected Chrome tab instead of a stale frame after switching
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.117.0
