@@ -28,10 +28,11 @@ async function openPreferences(gui:NativeGui) {
           const intended=preferences.getBoundingClientRect(),actual=button.getBoundingClientRect();
           const center=document.elementFromPoint(intended.left+intended.width/2,intended.top+intended.height/2);
           const menu=group?.closest('[role="dialog"]');
+          const content=group?.closest('.workspace-tools-content');
           const track=group?.closest('.workspace-tools-track');
           events.push(`Preferences geometry ${type} ${JSON.stringify({
             intended,actual,centerHitsPreferences:preferences.contains(center),
-            menuTop:menu?.getBoundingClientRect().top,scrollTop:menu?.scrollTop,
+            menuTop:menu?.getBoundingClientRect().top,scrollTop:content?.scrollTop,
             trackHeight:track?.clientHeight,trackLeft:track?.scrollLeft,
           })}`);
         }
