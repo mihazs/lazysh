@@ -114,13 +114,18 @@ test('concurrent native callbacks keep the latest pending state and unload reaps
   expect(spawn).toHaveBeenCalledOnce();
 });
 
-test('pending state cannot overtake an active write and then drains in native session order', async () => {
+async function heldPublisher() {
   let finish!: (code: number) => void;
   const exited = new Promise<number>(resolve => { finish = resolve; });
   const spawn = spyOn(Bun, 'spawn')
     .mockImplementationOnce(() => ({ exited, kill() {} }) as ReturnType<typeof Bun.spawn>)
     .mockImplementation(() => ({ exited: Promise.resolve(0), kill() {} }) as ReturnType<typeof Bun.spawn>);
   const plugin = await LazyshPlugin({ directory: '/owned/project' });
+  return {finish,spawn,plugin};
+}
+
+test('pending state cannot overtake an active write and then drains in native session order', async () => {
+  const {finish,spawn,plugin} = await heldPublisher();
   const send = (type: string) => plugin.event({ event: { type: 'session.status', properties: { sessionID: 'ses_owned', status: { type } } } });
   const active = send('busy');
   const pending = send('idle');
@@ -129,6 +134,42 @@ test('pending state cannot overtake an active write and then drains in native se
   await Promise.all([active, pending]);
   const states = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text()).properties.status.type));
   expect(states).toEqual(['busy', 'idle']);
+  await plugin.dispose();
+});
+
+test('a queued question and completion survive later state updates for the same session', async () => {
+  const {finish,spawn,plugin} = await heldPublisher();
+  const send = (type: string, status = 'busy') => plugin.event({ event: { type, properties: { sessionID: 'ses_owned', status: { type: status } } } });
+  const writes = [send('session.status'), send('question.asked'), send('permission.asked'), send('session.status', 'idle'), send('session.status')];
+  finish(0);await Promise.all(writes);
+  const events = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text())));
+  expect(events.map(event => event.type === 'session.status' ? event.properties.status.type : event.type)).toEqual(['busy', 'question.asked', 'permission.asked', 'idle', 'busy']);
+  await plugin.dispose();
+});
+
+test('an interleaved session remains ahead of a later update, and overload evicts routine state before a question', async () => {
+  const {finish,spawn,plugin} = await heldPublisher();
+  const send = (sessionID: string, type: string) => plugin.event({ event: { type, properties: { sessionID, status: { type: 'busy' } } } });
+  const writes = [send('active', 'session.status'), send('first', 'session.status'), send('question', 'question.asked'), send('first', 'session.status')];
+  for (let index = 0; index < 62; index++) writes.push(send(`other_${index}`, 'session.status'));
+  finish(0);await Promise.all(writes);
+  const events = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text())));
+  expect(events).toHaveLength(65);
+  expect(events.slice(0, 3).map(event => [event.type, event.properties.sessionID])).toEqual([
+    ['session.status', 'active'], ['question.asked', 'question'], ['session.status', 'first'],
+  ]);
+  await plugin.dispose();
+});
+
+test('an all-actionable overflow evicts and resolves the oldest queued event', async () => {
+  const {finish,spawn,plugin} = await heldPublisher();
+  const writes = Array.from({ length: 66 }, (_, index) => plugin.event({ event: { type: 'question.asked', properties: { sessionID: `ses_${index}` } } }));
+  await writes[1];
+  expect(spawn).toHaveBeenCalledOnce();
+  finish(0);await Promise.all(writes);
+  const ids = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text()).properties.sessionID));
+  expect(ids).toHaveLength(65);
+  expect(ids.slice(0, 3)).toEqual(['ses_0', 'ses_2', 'ses_3']);
   await plugin.dispose();
 });
 

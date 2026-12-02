@@ -2,16 +2,17 @@
 const lifecycle = ['session.created', 'session.updated', 'session.status', 'permission.asked', 'question.asked', 'session.deleted', 'session.error'];
 
 function publisher(directory) {
-  const pending = new Map();
+  const pending = [];
   const titles = new Map();
+  const title = item => item.payload.type === 'session.updated';
+  const routine = item => item.payload.type === 'session.status' && item.payload.properties.status?.type !== 'idle';
   let disposed = false;
   let draining;
   let child;
   const kill = () => { try { child?.kill('SIGKILL'); } catch { /* Already exited. */ } };
   async function drain() {
-    while (!disposed && pending.size) {
-      const [id, item] = pending.entries().next().value;
-      pending.delete(id);
+    while (!disposed && pending.length) {
+      const item = pending.shift();
       let timeout;
       try {
         child = Bun.spawn(['lazysh-agent', 'ingest', '--agent', 'opencode'], {
@@ -26,7 +27,7 @@ function publisher(directory) {
   function start() {
     if (!draining) draining = drain().finally(() => {
       draining = undefined;
-      if (!disposed && pending.size) start();
+      if (!disposed && pending.length) start();
     });
   }
   return {
@@ -45,22 +46,28 @@ function publisher(directory) {
       if (event.type === 'session.deleted') titles.delete(sessionID);
       if (event.type === 'session.status') payload.properties.status = { type: event.properties.status?.type };
       const completed = new Promise(resolve => {
-        // Keep only the latest pending state per session and bound distinct sessions.
-        const key = `${sessionID}:${payload.type === 'session.updated' ? 'title' : 'state'}`;
-        pending.get(key)?.resolve();
-        if (!pending.has(key) && pending.size >= 64) {
-          const [oldest, item] = pending.entries().next().value;
-          pending.delete(oldest); item.resolve();
+        // The latest title per session wins. Only adjacent routine states coalesce (titles are skipped); an idle or actionable event is an ordering barrier.
+        const same = item => item.payload.properties.sessionID === sessionID;
+        if (title({ payload })) {
+          const old = pending.findIndex(item => title(item) && same(item));
+          if (old >= 0) pending.splice(old, 1)[0].resolve();
+        } else {
+          const last = pending.findLastIndex(item => !title(item));
+          if (last >= 0 && routine(pending[last]) && payload.type === 'session.status' && same(pending[last])) pending.splice(last, 1)[0].resolve();
         }
-        pending.set(key, { payload, resolve });
+        if (pending.length >= 64) {
+          const routineIndex = pending.findIndex(routine);
+          pending.splice(routineIndex < 0 ? 0 : routineIndex, 1)[0].resolve();
+        }
+        pending.push({ payload, resolve });
       });
       start();
       return completed;
     },
     async dispose() {
       disposed = true;
-      for (const item of pending.values()) item.resolve();
-      pending.clear(); kill();
+      for (const item of pending) item.resolve();
+      pending.length = 0; kill();
       await draining;
     },
   };
