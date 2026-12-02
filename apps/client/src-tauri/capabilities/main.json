@@ -52,6 +52,7 @@
     "allow-host-browser-start",
     "allow-host-browser-next",
     "allow-host-browser-ack",
+    "allow-host-browser-quality",
     "allow-host-browser-pause",
     "allow-host-browser-resume",
     "allow-host-browser-stop",

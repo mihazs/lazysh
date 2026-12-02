@@ -441,6 +441,30 @@ pub async fn host_browser_ack(
         .await
 }
 
+/// Pin the minimal rung for Data saver, or return control to the relay's ladder.
+#[tauri::command]
+pub async fn host_browser_quality(
+    access: AccessLease,
+    browsers: State<'_, HostBrowsers>,
+    session_id: String,
+    browser_id: String,
+    data_saver: bool,
+) -> Protected<()> {
+    access
+        .run(async {
+            let rung = if data_saver { "minimal" } else { "auto" };
+            browsers
+                .tell(
+                    &session_id,
+                    &browser_id,
+                    json!({"type": "quality", "rung": rung}),
+                )
+                .await
+                .map(drop)
+        })
+        .await
+}
+
 /// The view is hidden: the relay stops the screencast at the browser and holds nothing.
 #[tauri::command]
 pub async fn host_browser_pause(

@@ -46,7 +46,7 @@ function relayBridge(state: string, url: string) {
   let pending = Buffer.alloc(0);
   const queue: Buffer[] = [];
   const wake: (() => void)[] = [];
-  const tally = {frames: 0, exitCode: undefined as number | null | undefined};
+  const tally = {frames: 0, commands: [] as string[], exitCode: undefined as number | null | undefined};
   const push = (answer: Buffer) => { queue.push(answer); wake.splice(0).forEach(resume => resume()); };
   const send = (value: object) => new Promise<void>((resolve, reject) => {
     const input = relay?.stdin;
@@ -88,8 +88,9 @@ function relayBridge(state: string, url: string) {
       }
       if (command === 'host_browser_ack') await send({type: 'ack', sequence: (args as {sequence: number}).sequence, decodeMs: (args as {decodeMs?: number}).decodeMs});
       // A frame queued before a pause is dropped, as the bridge does.
-      if (command === 'host_browser_pause') { await send({type: 'pause'}); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
-      if (command === 'host_browser_resume') await send({type: 'resume'});
+      if (command === 'host_browser_pause') { tally.commands.push('pause'); await send({type: 'pause'}); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
+      if (command === 'host_browser_quality') { const dataSaver = (args as {dataSaver: boolean}).dataSaver; tally.commands.push(dataSaver ? 'minimal' : 'auto'); await send({type: 'quality', rung: dataSaver ? 'minimal' : 'auto'}); }
+      if (command === 'host_browser_resume') { tally.commands.push('resume'); await send({type: 'resume'}); }
       if (command === 'host_browser_stop') await this.stop();
       return undefined;
     },
@@ -106,7 +107,7 @@ function relayBridge(state: string, url: string) {
 }
 
 type Run = {page: Page; state: string; bridge: ReturnType<typeof relayBridge>; fixtureUrl: string};
-async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>) {
+async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false) {
   const state = mkdtempSync(join(tmpdir(), 'lazysh-host-browser-viewer-'));
   let server: Server | undefined;
   let bridge: ReturnType<typeof relayBridge> | undefined;
@@ -118,6 +119,7 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>) {
     bridge = relayBridge(state, fixtureUrl);
     await page.exposeFunction('hostBrowserRelay', (command: string, args: never) => bridge!.handle(command, args));
     await page.goto('/');
+    if(dataSaver) await page.evaluate(()=>localStorage.setItem('lazysh.hostBrowserDataSaver.v1','true'));
     await page.evaluate(async () => {
       const {mountHostBrowser: mount} = await import('/e2e/fixtures/HostBrowserHarness.tsx');
       window.hostBrowser = mount();
@@ -218,4 +220,29 @@ test('stops the real relay\'s frames within a second of the page being hidden an
   expect(bridge.tally.exitCode).toBe(0);
   await expect(bridge.handle('host_browser_ack', {})).rejects.toThrow('The host browser ended');
   expect(existsSync(state)).toBe(false);
+});
+
+
+test('starts a real relay in Data saver before drawing the first frame', async ({page}) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const draw=CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage=function(...args: Parameters<typeof draw>) {
+      const state=window as unknown as {firstHostBrowserDraw?: boolean};
+      state.firstHostBrowserDraw ??= document.querySelector('.host-browser')?.textContent?.includes('Quality: Minimal (fixed)') === true;
+      return draw.apply(this,args);
+    };
+  });
+  await withHostBrowser(page, async ({page, bridge}) => {
+    await expect(page.getByText('Quality: Minimal (fixed)')).toBeVisible({timeout:30_000});
+    await expect(viewState(page)).toHaveText('Live', {timeout:30_000});
+    expect(bridge.tally.commands.slice(0,3)).toEqual(['pause','minimal','resume']);
+    expect(await page.evaluate(()=>(window as unknown as {firstHostBrowserDraw?:boolean}).firstHostBrowserDraw)).toBe(true);
+    expect(await page.locator('canvas').isVisible()).toBe(true);
+    await page.evaluate(async()=>{ const settings=await import('/src/hostBrowserConfirmation.ts');settings.setHostBrowserDataSaver(false); });
+    await expect.poll(()=>bridge.tally.commands.includes('auto')).toBe(true);
+    await expect(page.getByText('Quality: High', {exact:true})).toBeVisible();
+    await page.getByRole('button', {name:'Stop browser'}).click();
+    await expect.poll(()=>bridge.tally.exitCode, {timeout:15_000}).toBe(0);
+  }, true);
 });

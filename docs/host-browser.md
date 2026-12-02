@@ -505,18 +505,19 @@ Both live in the **Host browser** part of the host settings panel ([#1885](https
 
 ### App bridge
 
-The app runs the relay over the verified SSH session with six Tauri commands in `apps/client/src-tauri/src/host_browser.rs`
+The app runs the relay over the verified SSH session with Tauri commands in `apps/client/src-tauri/src/host_browser.rs`
 ([#1704](https://github.com/mihazs/lazysh/issues/1704), slice 2 of [#1254](https://github.com/mihazs/lazysh/issues/1254)),
 shaped like the Devices tool's `device_stream_*`. They are in the permission manifest (`build.rs`) and the main capability.
 The [viewer](#viewer) is their only caller
 ([#1705](https://github.com/mihazs/lazysh/issues/1705), slice 3 of [#1254](https://github.com/mihazs/lazysh/issues/1254)).
-`host_browser_clear_data` is the seventh command and the one the host settings panel calls today.
+`host_browser_clear_data` is the command the host settings panel uses for profile removal.
 
 | Command | Does |
 | --- | --- |
 | `host_browser_start(sessionId, viewport {width, height, scale?}, url?, keepProfile?)` | Opens one SSH exec channel that runs `lazysh-agent host-browser serve` (with `--keep-profile` when `keepProfile` is true, see "Keep profile and Clear browser data in the app"), sends `open` and returns a token at once. How the start went arrives as messages. The size and the address are checked first, with the relay's limits (100 to 2048 CSS pixels, scale 1 to 3, at most 8 million pixels scaled; `http`, `https` or `about:blank`). |
 | `host_browser_next(sessionId, browserId)` | One message as bytes, one pull at a time (a second is refused as `busy`). Waits up to 15 s and then answers one `0` byte. After the closing message was read, a pull fails. |
 | `host_browser_ack(sessionId, browserId, sequence, decodeMs?)` | Sends `ack` after the device decoded a frame, which lets the relay send another. |
+| `host_browser_quality(sessionId, browserId, dataSaver)` | Selects `minimal` when Data saver is on and `auto` when off, scoped to the owning session. |
 | `host_browser_pause`, `host_browser_resume` | Send `pause` and `resume`. A frame queued before a pause is dropped. |
 | `host_browser_stop(sessionId, browserId)` | Ends the channel's input, so the relay ends its browser and removes its profile (a kept one stays), closes the channel and waits (up to 8 s) for that to finish. It works while the app is locked. |
 | `host_browser_clear_data(sessionId)` | **Clear browser data**: runs `lazysh-agent host-browser --clear-data` over the session and answers `{schemaVersion, cleared}`, where `cleared` is whether a kept profile existed and was removed. It works with the host browser switch off and needs an unlocked app; the companion refuses it with `BrowserProfileInUse` while a browser uses the profile, and a companion that predates the command (a usage error) answers `host_browser_companion_required` without writing anything. |
@@ -524,7 +525,7 @@ The [viewer](#viewer) is their only caller
 **What a pull answers.** Bytes, never base64 and never a JSON string of an image: the relay's tag and then its message
 without the length. A first byte of `1` is a JSON object, `2` is a frame (`sequence:u32be width:u16be height:u16be
 scrollY:f32be timestampMs:u64be`, then the JPEG as the relay sent it), `0` alone means nothing came. The JSON objects are
-the relay's `state`, `page` and `refused` and a final `closed {reason, detail?}`, re-serialized from what the app
+the relay's `state`, `page`, `quality` and `refused` and a final `closed {reason, detail?}`, re-serialized from what the app
 validated, so a field the relay did not promise never reaches the web view. The relay's first `state` carries the browser, the page size and the capabilities; its answers to `pause` and `resume` name only `state`, and the app passes that on as it is. Page strings are untrusted text. The app
 also ends a session with a `closed` of its own, whose `reason` is one of `Stopped`, `Disconnected`, `ConnectFailed`,
 `ChannelFailed`, `StartTimeout` (nothing came for 120 s after the channel started), `HostCommandFailed`, `ChannelEnded`,
@@ -561,6 +562,7 @@ on a canvas, view-only: no tap, key or text is sent, and the relay would refuse 
 | Offered | Beside Preview, only for a connected SSH session whose host's switch reads on **and** whose host this device confirmed. The device-local confirmation is checked first, so a device that never turned the browser on makes no host call; the switch is then read once per session and again after each save in host settings. A failed read leaves the answer as it was. |
 | Start and stop | Opening the tool starts one browser (`host_browser_start`) the size of the tool's stage in CSS pixels, within the relay's bounds, at scale 1. It keeps running, paused, while another tool shows and ends on **Stop browser**, when the session changes or ends, when the switch is read as off, and on lock or a dropped connection (the app's bridge closes the channel). **Start again** opens a new one. |
 | Frames | One pull at a time. A frame is decoded off the page's own flow with `createImageBitmap`, drawn, and then acknowledged with its decode time, so a slow device receives fewer frames. A frame that is not drawn is not acknowledged (resuming forgets it, see "Relay wire format"). |
+| Data saver | The device-local setting is off by default. When enabled at startup the viewer pauses, requests the minimal rung and waits for the pinned quality report before resuming and drawing; a companion that does not confirm it within 150 seconds fails visibly. Changing the setting sends `minimal` or `auto`. The current rung and pin are announced in the tool. |
 | Pause when hidden | The viewer sends `pause` as soon as the tool is not the one shown, the page is hidden (the app is in the background or the screen is off) and `resume` when it is shown again. A frame already on its way is neither decoded nor drawn, or, when it was being decoded, dropped before drawing. |
 | Page text | The page's title and address are untrusted: they are React text in a definition list, never HTML, an attribute or a link, and they are bounded by the app before they arrive. |
 
@@ -571,13 +573,12 @@ States, each in the tool's live region (`role="status"`): **Starting** (until th
 timeouts, and the app's own `Disconnected`, `ConnectFailed`, `ChannelFailed`, `ChannelEnded`, `HostCommandFailed`,
 `CompanionRequired` and `Stopped`. A reason that is not in that list is shown as its code, which the app already limited to
 64 letters and digits. A failed command or a message the viewer cannot read is **Failed**. A reason is announced as an alert,
-except the user's own stop. The button is one control that is **Stop browser** while it runs and **Start again** afterwards,
+except the user's own stop and `IdleReleased`. A browser released while hidden restarts when shown, with a short explanation until its first new frame. The button is one control that is **Stop browser** while it runs and **Start again** afterwards,
 so keyboard focus stays on it. On a phone (390 by 844) and on a desktop (1280 by 800) the picture keeps its shape inside the
 tool; there is no sideways scroll.
 
 Not in this slice: the browser opens `about:blank` (an address bar is [#1256](https://github.com/mihazs/lazysh/issues/1256)),
-the size is fixed when the browser starts, `refused` counts and the relay's capabilities are read but not shown, and a quality
-ladder is [#1259](https://github.com/mihazs/lazysh/issues/1259).
+the size is fixed when the browser starts, and `refused` counts and the relay's capabilities are read but not shown.
 
 ## Input mapping for a phone
 
