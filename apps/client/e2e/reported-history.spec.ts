@@ -31,12 +31,20 @@ test('reported Claude history prefills its exact SSH terminal and waits for expl
   await page.getByRole('button',{name:'Reported agent activity',exact:true}).click();
   if(testInfo.project.name==='phone') {
     const details=page.getByRole('region',{name:'Selected report',exact:true});
-    await page.getByRole('button',{name:'View Codex report for /workspace',exact:true}).click();
+    await page.getByRole('button',{name:'View Codex report for /workspace',exact:true}).press('Enter');
     await expect(details).toContainText('Codex fixture without history');
     await expect(details.getByRole('button',{name:'Use reported history',exact:true})).toHaveCount(0);
     await details.getByRole('button',{name:'Back',exact:true}).click();
     const row=page.getByRole('button',{name:'View Claude Code report for /workspace',exact:true});
-    await row.click();
+    const search=page.getByRole('searchbox',{name:'Search reported agents'});
+    await search.fill('/workspace');
+    await search.evaluate(input=>input.addEventListener('blur',()=>{
+      // The Android WebView can move the row during focus transfer, before dispatching mouseup.
+      const trigger=document.querySelector<HTMLElement>('.agent-report-row[aria-label^="View Claude Code"]');
+      if(trigger)trigger.style.transform='translateY(180px)';
+    },{once:true}));
+    await row.tap();
+    await expect(details).toBeFocused();
     await expect(row).toBeHidden();
     await details.getByRole('button',{name:'Use reported history',exact:true}).click();
   } else await page.getByRole('button',{name:'Use reported history',exact:true}).click();
