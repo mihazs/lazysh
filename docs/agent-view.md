@@ -351,8 +351,8 @@ Not covered: names for the notification inbox rows (they come from their own jou
   The dialog also takes **Arguments** (optional) and offers **YOLO** for Claude Code and Codex. Spaces separate arguments, quotes
   group one that holds spaces and a backslash escapes the next character; at most 32 arguments of 512
   bytes, without line breaks or control characters. Every argument is quoted again in the staged
-  command, so `;`, `&&`, `$(…)` and `*` reach the agent as text and never run. **YOLO** is off every time
-  and is not remembered; ticking it adds the agent's own flag that turns its approval prompts off, in
+  command, so `;`, `&&`, `$(…)` and `*` reach the agent as text and never run. **YOLO** starts off, unless you
+  ticked **Remember for this agent** next to it (see below); ticking it adds the agent's own flag that turns its approval prompts off, in
   front of your arguments, and the review step shows it in the command and says what it does. It is
   offered only for an agent whose flag was read from that agent's `--help`:
 
@@ -361,6 +361,12 @@ Not covered: names for the notification inbox rows (they come from their own jou
     (codex-cli 0.172.0, which has no `--yolo` alias).
   - OpenCode: `--auto`, "Auto-approve permissions that are not explicitly denied" (OpenCode 2.3.2; the
     1.x releases do not list it). Offered in [New agent](#new-agent) only.
+
+  **Remember for this agent** appears while YOLO is ticked and is off by default, so nothing is stored
+  until you tick it. Once ticked, the next dialog for that agent starts with YOLO ticked (the review
+  step still shows the flag and what it does); another agent is unaffected. Unticking **Remember for
+  this agent**, or unticking YOLO, clears it. It is kept in this app's settings on this device only,
+  for **Start in a folder** and [New agent](#new-agent) alike.
 
 ### New agent
 
@@ -392,8 +398,8 @@ The agent step also takes **Arguments** (optional) and offers **YOLO**, the same
 The words reach the host as separate argv entries after the agent's name and before the prompt,
 never through a shell, and a word that is empty or holds a backslash is refused before anything
 is planned (the launcher counts the YOLO flag among the 32 words). OpenCode 2.x also has a YOLO
-flag here, `--auto`. **YOLO** is off every time, is not remembered and resets when you pick another
-agent; the review step shows the exact words and says what it turns off. An older client sends no
+flag here, `--auto`. **YOLO** starts off, resets when you pick another
+agent and follows the same **Remember for this agent** choice; the review step shows the exact words and says what it turns off. An older client sends no
 arguments, so its launches are unchanged.
 
 **Review commands** then shows the exact commands, in order, as the host will run them, and nothing

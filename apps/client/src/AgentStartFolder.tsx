@@ -4,7 +4,7 @@ import type {bindProtectedInvoke} from './access';
 import {shellPath} from './attachment';
 import DirectoryPicker from './DirectoryPicker';
 import AgentLaunchOptions,{YoloNote} from './AgentLaunchOptionsFields';
-import {agentCommand,noOptions,splitArguments,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
+import {agentCommand,initialOptions,noOptions,splitArguments,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
 import {validAbsolutePath} from './herdrCreate';
 import {Modal} from './HerdrWorkspaceCreateDialog';
 import {t,useUi} from './i18n/core';
@@ -36,12 +36,12 @@ export default function AgentStartFolder({sessionId,invoke,recent,disabled,onSta
     if(valid && 'args' in split)setCommand(startCommand(agent,directory,options.yolo,split.args));
   }
   return <>
-    <button type="button" className="subtle-button" disabled={disabled} onClick={()=>setOpen(true)}><FolderOpen size={16} aria-hidden="true"/>{t('agentViewStartFolder')}</button>
+    <button type="button" className="subtle-button" disabled={disabled} onClick={()=>{setOptions(initialOptions(agent));setOpen(true);}}><FolderOpen size={16} aria-hidden="true"/>{t('agentViewStartFolder')}</button>
     {open && <Modal title={t('agentViewStartFolder')} close={close} step={command===undefined?'form':'review'}>
       {command===undefined ? <form className="form-stack herdr-create-form" onSubmit={review} noValidate>
         <fieldset className="herdr-create-agent">
           <legend>{t('herdrCreateAgent')}</legend>
-          {(Object.keys(startAgents) as StartAgent[]).map(kind=><label key={kind}><input type="radio" name="agent-start-agent" checked={agent===kind} onChange={()=>{setAgent(kind);setOptions(value=>({...value,yolo:false}));}}/>{startAgents[kind]}</label>)}
+          {(Object.keys(startAgents) as StartAgent[]).map(kind=><label key={kind}><input type="radio" name="agent-start-agent" checked={agent===kind} onChange={()=>{setAgent(kind);setOptions(value=>({...value,yolo:initialOptions(kind).yolo}));}}/>{startAgents[kind]}</label>)}
         </fieldset>
         <DirectoryPicker sessionId={sessionId} invoke={invoke} owns={()=>alive.current} value={directory} onChange={setDirectory} recent={recent}/>
         {invalid && <p className="inline-error" role="alert">{t('herdrCreateInvalidDirectory')}</p>}

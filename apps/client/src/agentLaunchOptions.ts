@@ -10,6 +10,23 @@ export const yoloFlags:Readonly<Record<string,string>>={
   codex:'--dangerously-bypass-approvals-and-sandbox',
   opencode:'--auto',
 };
+
+const yoloKey='lazysh.agentYolo';
+/** The agents whose YOLO choice the person asked to keep ("Remember for this agent"), kept per viewer in the app's own settings. */
+function rememberedAgents():string[] {
+  try {const value:unknown=JSON.parse(localStorage.getItem(yoloKey) ?? '[]');return Array.isArray(value) ? value.filter(agent=>typeof agent==='string' && agent in yoloFlags) : [];} catch {return [];}
+}
+export const rememberedYolo=(agent:string)=>rememberedAgents().includes(agent);
+/** Keeps or clears one agent's remembered YOLO; the other agents are untouched. */
+export function rememberYolo(agent:string,keep:boolean) {
+  const rest=rememberedAgents().filter(item=>item!==agent);
+  try {
+    if(keep || rest.length)localStorage.setItem(yoloKey,JSON.stringify(keep ? [...rest,agent] : rest));
+    else localStorage.removeItem(yoloKey);
+  } catch { /* Not remembered: the toggle starts off next time. */ }
+}
+/** What a launch dialog starts with for an agent: YOLO ticked only when the person asked to remember it for that agent. */
+export const initialOptions=(agent:string):LaunchOptions=>({...noOptions,yolo:rememberedYolo(agent)});
 export const argumentLimits={count:32,bytes:512} as const;
 
 export type ArgumentProblem='quote'|'limit'|'plain';
