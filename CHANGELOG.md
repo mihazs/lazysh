@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.117.1] - 2026-12-02
+
+### Fixed
+
+- **ci:** retry transient dependency downloads when building the F-Droid emulator APK ([#3173](https://github.com/mihazs/lazysh/pull/3173))
+
 ## [1.117.0] - 2026-12-02
 
 ### New

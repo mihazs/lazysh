@@ -1,0 +1,2 @@
+- retry transient dependency downloads when building the F-Droid emulator APK
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.117.1
