@@ -2,6 +2,6 @@
 "@lazysh/agent": patch
 ---
 
-test(agent): verify the Windows companion update timer on a hosted runner
+fix(agent): detect Windows update tasks that point to a different executable
 
-The release candidate is checked against the real Windows task scheduler on an isolated runner.
+The timer reports a changed command even when its path begins with the original executable path. The release candidate is checked against the real Windows task scheduler on an isolated runner.

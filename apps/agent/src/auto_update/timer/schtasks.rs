@@ -17,20 +17,25 @@ fn definition() -> Option<String> {
         .map(|output| output.stdout)
 }
 
+fn command(xml: &str) -> Option<&str> {
+    Some(xml.split_once("<Command>")?.1.split_once("</Command>")?.0)
+}
+
+fn matches_command(xml: &str, exe: &str) -> bool {
+    let wanted = render::task_xml(exe);
+    // The scheduler escapes the command the way the template does.
+    command(&wanted).is_some_and(|wanted| command(xml) == Some(wanted))
+}
+
 pub fn state(exe: Option<&str>) -> State {
     let supported = schtasks(&["/?"]).is_some_and(|output| output.success);
     let found = definition().filter(|xml| xml.contains(render::MARKER));
     let installed = found.is_some();
-    // The scheduler escapes the command the way the template does, so containment is the check.
-    let exact = installed
-        && exe.is_some_and(|exe| {
-            let wanted = render::task_xml(exe);
-            let command = wanted
-                .split("<Command>")
-                .nth(1)
-                .and_then(|rest| rest.split("</Command>").next());
-            command.is_some_and(|command| found.as_deref().is_some_and(|xml| xml.contains(command)))
-        });
+    let exact = exe.is_some_and(|exe| {
+        found
+            .as_deref()
+            .is_some_and(|xml| matches_command(xml, exe))
+    });
     State {
         supported,
         installed,
@@ -68,4 +73,17 @@ pub fn disable() -> Result<()> {
         schtasks(&["/Delete", "/TN", render::TASK_NAME, "/F"]);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_with_the_original_path_as_its_prefix_is_drift() {
+        let exe = r"C:\Users\A&B\lazysh-agent.exe";
+        assert!(matches_command(&render::task_xml(exe), exe));
+        let changed = render::task_xml(&format!("{exe}-drift"));
+        assert!(!matches_command(&changed, exe));
+    }
 }
