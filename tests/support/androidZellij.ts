@@ -16,17 +16,23 @@ export function zellijActiveTab(text:string):ActiveTab {
   return active.length?active[0].position:null;
 }
 /** A busy session can answer one readback with nothing readable, or with a failed command; only an answer or failure that stays across several samples counts. */
-export async function zellijActiveTabSettled(read:()=>Promise<string>,attempts=10):Promise<ActiveTab> {
+async function readSettled<T>(read:()=>Promise<string>,parse:(text:string)=>T,attempts=10):Promise<T> {
   for(let attempt=1;;attempt++) {
-    try{return zellijActiveTab(await read());}
+    try{return parse(await read());}
     catch(error){if(attempt>=attempts)throw error;await Bun.sleep(25);}
   }
+}
+export function zellijActiveTabSettled(read:()=>Promise<string>,attempts?:number) {
+  return readSettled(read,zellijActiveTab,attempts);
 }
 /** The attached clients of one `list-clients` readback: a header row, then one row per client. */
 export function zellijClientCount(text:string) {
   const rows=text.trim().split('\n');
   if(text.length>16384 || !/^CLIENT_ID\s+ZELLIJ_PANE_ID/.test(rows[0]))throw new Error(`Owned Zellij client list unreadable (${text.length} bytes)`);
   return rows.length-1;
+}
+export function zellijClientCountSettled(read:()=>Promise<string>) {
+  return readSettled(read,zellijClientCount);
 }
 /** Attach, numbered Tab 2, tab-close detach, reattach on the remembered tab, numbered Tab 1, Jump To tab 2 and the final detach. */
 export function zellijTabHistoryVerified(history:readonly ActiveTab[]) {
@@ -105,7 +111,7 @@ export class ZellijFixture {
   async observeRestore() {
     await this.read();
     await this.checkOriginal();
-    return {clients:zellijClientCount(await this.ssh.zellij(['--session',this.name,'action','list-clients']))};
+    return {clients:await zellijClientCountSettled(()=>this.ssh.zellij(['--session',this.name,'action','list-clients']))};
   }
   /** Whether the second tab's pane (`terminal_1`, the one the restore cases type into) still shows `text`. */
   async paneHolds(text:string) {return (await this.ssh.zellij(['--session',this.name,'action','dump-screen','--pane-id','terminal_1'])).includes(text);}

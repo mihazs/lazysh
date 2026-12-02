@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {readdir,readlink,stat} from 'node:fs/promises';
-import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijTabHistoryVerified} from './support/androidZellij';
+import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijTabHistoryVerified} from './support/androidZellij';
 import {listening} from './support/androidSsh';
 
 test('Zellij host readback admits only the two owned tabs and reports the single active one',()=>{
@@ -49,6 +49,17 @@ test('Zellij client count is the rows under the header and refuses anything else
   expect(zellijClientCount(`${header}1 terminal_1 sleep 3600\n`)).toBe(1);
   expect(()=>zellijClientCount('')).toThrow('unreadable');
   expect(()=>zellijClientCount('No such session\n')).toThrow('unreadable');
+});
+
+test('Zellij restore retries an unreadable client count without treating it as zero',async()=>{
+  const header='CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n';
+  let reads=0;
+  expect(await zellijClientCountSettled(async()=>++reads===1?'':header)).toBe(0);
+  expect(reads).toBe(2);
+  expect(await zellijClientCountSettled(async()=>`${header}1 terminal_1 sleep 3600\n`)).toBe(1);
+  reads=0;
+  await expect(zellijClientCountSettled(async()=>{reads++;return '';})).rejects.toThrow('Owned Zellij client list unreadable (0 bytes)');
+  expect(reads).toBe(10);
 });
 
 // Real pinned tools are explicit; ordinary host checks never download or guess a binary.
