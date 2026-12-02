@@ -38,7 +38,11 @@ it("shows the update policy only for a companion that has one, and saves a chang
 it("does not show actionable switches for an unsupported host companion",async()=>{
   answer({get_companion_settings:[()=>Promise.reject({message:"unknown subcommand settings"})],get_host_browser_settings:[()=>Promise.reject({kind:"host_browser_companion_required",message:"Update the host companion"})]});render(<CompanionSettingsPanel sessionId="old"/>);
   await screen.findByRole("alert");await screen.findByText(/cannot change the host browser setting/);
-  for(const checkbox of screen.queryAllByRole("checkbox"))expect(checkbox.matches(":disabled")).toBe(true);
+  expect(screen.getByRole("checkbox",{name:"Host browser"}).matches(":disabled")).toBe(true);
+  for(const label of ["Transcript discovery","Recorded usage inspection","Device tools"])expect(screen.queryByLabelText(label)).toBeNull();
+  const saver=screen.getByRole("checkbox",{name:"Data saver"}) as HTMLInputElement,previous=saver.checked;
+  expect(saver.disabled).toBe(false);fireEvent.click(saver);expect(saver.checked).toBe(!previous);
+  expect(calls("update_host_browser_settings")).toEqual([]);expect(calls("update_companion_settings")).toEqual([]);fireEvent.click(saver);
   expect(screen.queryByRole("button",{name:/^Save host/})).toBeNull();
 });
 it("reports update conflicts and keeps settings unacknowledged until refreshed",async()=>{
