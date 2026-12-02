@@ -48,12 +48,22 @@ function relayBridge(state: string, url: string) {
   const wake: (() => void)[] = [];
   const tally = {frames: 0, exitCode: undefined as number | null | undefined};
   const push = (answer: Buffer) => { queue.push(answer); wake.splice(0).forEach(resume => resume()); };
+  const send = (value: object) => new Promise<void>((resolve, reject) => {
+    const input = relay?.stdin;
+    if (!input?.writable) {
+      reject(new Error('The host browser ended'));
+      return;
+    }
+    input.write(message(value), error => error ? reject(error) : resolve());
+  });
   return {
     tally,
     get running() { return relay !== undefined && tally.exitCode === undefined; },
     async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}}) {
       if (command === 'host_browser_start') {
         relay = spawn(agent, ['host-browser', 'serve', '--no-sandbox', ...chrome ? ['--binary', chrome] : []], {env: {...process.env, LAZYSH_STATE_DIR: state}});
+        // The write callback rejects the bridge command. The same stream error must not crash the worker.
+        relay.stdin.on('error', () => {});
         relay.stdout.on('data', (chunk: Buffer) => {
           pending = Buffer.concat([pending, chunk]);
           for (;;) {
@@ -66,7 +76,7 @@ function relayBridge(state: string, url: string) {
           }
         });
         relay.on('exit', code => { tally.exitCode = code; wake.splice(0).forEach(resume => resume()); });
-        relay.stdin.write(message({type: 'open', browser: 'chrome', viewport: args.viewport, url}));
+        await send({type: 'open', browser: 'chrome', viewport: args.viewport, url});
         return 'browser-1';
       }
       if (command === 'host_browser_next') {
@@ -76,10 +86,10 @@ function relayBridge(state: string, url: string) {
         if (tally.exitCode !== undefined) throw new Error('The host browser ended');
         return {base64: Buffer.from([0]).toString('base64')};
       }
-      if (command === 'host_browser_ack') relay!.stdin.write(message({type: 'ack', sequence: (args as {sequence: number}).sequence, decodeMs: (args as {decodeMs?: number}).decodeMs}));
+      if (command === 'host_browser_ack') await send({type: 'ack', sequence: (args as {sequence: number}).sequence, decodeMs: (args as {decodeMs?: number}).decodeMs});
       // A frame queued before a pause is dropped, as the bridge does.
-      if (command === 'host_browser_pause') { relay!.stdin.write(message({type: 'pause'})); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
-      if (command === 'host_browser_resume') relay!.stdin.write(message({type: 'resume'}));
+      if (command === 'host_browser_pause') { await send({type: 'pause'}); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
+      if (command === 'host_browser_resume') await send({type: 'resume'});
       if (command === 'host_browser_stop') await this.stop();
       return undefined;
     },
@@ -206,5 +216,6 @@ test('stops the real relay\'s frames within a second of the page being hidden an
     await expect.poll(async () => isTopHalf(await colorAt(page, 0.5, 0.2)), {timeout: 10_000}).toBe(true);
   });
   expect(bridge.tally.exitCode).toBe(0);
+  await expect(bridge.handle('host_browser_ack', {})).rejects.toThrow('The host browser ended');
   expect(existsSync(state)).toBe(false);
 });
