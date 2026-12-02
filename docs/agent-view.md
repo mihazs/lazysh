@@ -604,6 +604,54 @@ transcript, so it works for dialogs no hook or transcript record describes.
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
   the card says **The agent is waiting for you in the terminal**. Dialogs that read text (login codes, the "Tell Claude what to change" field) stay in the terminal.
 
+## Schedule the dialog drift check on a development host
+
+Use a systemd user timer on a Linux development host with a dedicated checkout and the
+Claude Code and Codex profiles you intend to exercise. Verify the manual check with those
+profiles first. It opens slash command dialogs without sending a model prompt.
+
+Save this service as `~/.config/systemd/user/lazysh-agent-dialog-drift.service`. Set
+`WorkingDirectory` to the dedicated checkout. Set `PATH` to the directories containing
+Bun, tmux, Claude Code and Codex. Add an `EnvironmentFile=` if those profiles need
+environment settings that are absent from the systemd user manager.
+
+```ini
+[Unit]
+Description=Check lazysh agent dialogs for drift
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/dev/lazysh-dialog-check
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin
+ExecStartPre=/bin/sh -ec 'command -v bun >/dev/null; command -v tmux >/dev/null; claude --version >/dev/null; codex --version >/dev/null'
+ExecStart=/usr/bin/env bun run --cwd apps/client agent-dialogs:check
+```
+
+Save this timer as `~/.config/systemd/user/lazysh-agent-dialog-drift.timer`.
+
+```ini
+[Unit]
+Description=Check lazysh agent dialogs daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Run the service once and read its version and dialog summary in the user journal.
+Keep the service in check-only mode to avoid writing screen captures. A nonzero
+exit is recorded as a failed service and has no effect on PR checks.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start lazysh-agent-dialog-drift.service
+journalctl --user -u lazysh-agent-dialog-drift.service -n 30
+systemctl --user enable --now lazysh-agent-dialog-drift.timer
+```
+
 ## Security and privacy
 
 - Terminal output never grants authority. A screen lift is display-only until its
