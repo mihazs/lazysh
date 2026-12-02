@@ -321,6 +321,15 @@ test('a manual dispatch runs only the named areas, by default the macOS and iOS 
   expect(await classify([], { event: 'workflow_dispatch', areas: '' })).toEqual(everything);
 });
 
+test('a desktop-only manual dispatch selects the desktop matrix without other native areas', async () => {
+  const outputs = await classify([], { event: 'workflow_dispatch', areas: 'desktop' });
+  expect(outputs).toEqual({ ...nothing, desktop: 'true', native: 'true', docs_only: 'false' });
+  expect(checks.jobs['native-desktop'].needs).toBe('changes');
+  // The optional Windows/Linux-host job shares the desktop selector but cannot run without its skipped producer.
+  expect(checks.jobs['native-windows-linux-host'].needs).toEqual(['changes', 'herdr-native']);
+  expect(outputs.herdr).toBe('false');
+});
+
 test.each(['ios', 'macos'])('a manual terminal_%s dispatch selects only that Apple host', async platform => {
   const area = `terminal_${platform}`;
   const outputs = await classify([], { event: 'workflow_dispatch', areas: area });
