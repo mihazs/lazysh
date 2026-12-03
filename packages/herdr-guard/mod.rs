@@ -3,3 +3,35 @@ pub(crate) mod deadline;
 pub(crate) mod protocol;
 pub(crate) mod startup;
 pub(crate) mod state;
+
+pub(crate) fn preparation_stale(stage: PreparationStage) -> &'static str {
+    if std::env::var_os("LAZYSH_GUARD_FIXTURE_DIAGNOSTICS").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+    {
+        eprintln!("LAZYSH_GUARD_PREP_STAGE={}", stage.name());
+    }
+    "guard_stale"
+}
+
+pub(crate) enum PreparationStage {
+    ApiDeadline,
+    Owner,
+    Sequence,
+    Client,
+    Preparation,
+    Cancelled,
+    Target,
+}
+impl PreparationStage {
+    fn name(self) -> &'static str {
+        match self {
+            Self::ApiDeadline => "api-deadline",
+            Self::Owner => "owner",
+            Self::Sequence => "sequence",
+            Self::Client => "client",
+            Self::Preparation => "preparation",
+            Self::Cancelled => "authority-or-cancelled",
+            Self::Target => "target",
+        }
+    }
+}
