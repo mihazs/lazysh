@@ -74,7 +74,7 @@ async function download(url:string,maximum:number,transport:typeof fetch,stage?:
 }
 async function json(stage:MetadataStage,url:string,transport:typeof fetch){
   const bytes=await download(url,apiLimit,transport,stage);
-  try{return JSON.parse(bytes.toString('utf8'));}
+  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
   catch{throw new PublishedAssetError(`${stage}: invalid JSON`);}
 }
 function asset(release:Record<string,unknown>,name:string,tag:string,maximum:number):Asset{
