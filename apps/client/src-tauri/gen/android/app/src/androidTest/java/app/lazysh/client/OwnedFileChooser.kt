@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Xml
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -29,6 +30,14 @@ import org.xmlpull.v1.XmlPullParser
  * in the first view the helper opens the roots drawer and the newest-first "Recent" root, where a just-published image is
  * listed whatever its folder. Nothing here injects a result into the page.
  */
+internal fun retryStaleClick(click: () -> Unit) {
+    try {
+        click()
+    } catch (_: StaleObjectException) {
+        click()
+    }
+}
+
 internal object OwnedFileChooser {
     private val shell = setOf("android", "com.android.systemui")
     private const val OUTLINE_NODES = 160
@@ -148,9 +157,11 @@ internal object OwnedFileChooser {
             if (found.isEmpty()) {
                 // Not in the folder the picker reopened in. The drawer button is absent when the roots are already on screen.
                 device.findObject(By.pkg(picker).desc("Show roots"))?.click()
-                val recent = device.wait(Until.findObject(By.pkg(picker).res("android", "title").text("Recent")), 5_000)
-                    ?: throw AssertionError("The picker has no Recent root to list the new fixture")
-                recent.click()
+                retryStaleClick {
+                    val recent = device.wait(Until.findObject(By.pkg(picker).res("android", "title").text("Recent")), 5_000)
+                        ?: throw AssertionError("The picker has no Recent root to list the new fixture")
+                    recent.click()
+                }
                 found = entries(deadline)
             }
             assertEquals("The picker must list exactly one entry named like the fixture", 1, found.size)
