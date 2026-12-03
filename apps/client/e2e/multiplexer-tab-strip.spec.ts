@@ -168,13 +168,14 @@ test('Herdr: the workspace chip lists every workspace with agent state, switches
   expect(await keyboardRequests(page)).toEqual([]);
 });
 
-test('without the top bar (the side menu replaces it) the strip is the first row of the terminal chrome and still switches tabs',async({page},testInfo)=>{
+test('without the top bar the tab strip sits below the visible session actions and still switches tabs',async({page},testInfo)=>{
   test.skip(testInfo.project.name!=='phone','The top bar only goes away on phones.');
   await open(page,'herdr',{topBar:false});
   await expect(page.locator('.workspace-header')).toBeHidden();
   await expect(chips(page,'herdr')).toHaveCount(3);
   const row=await box(strip(page,'herdr')),terminal=await box(page.locator('.terminal-canvas:visible'));
-  expect(row.y,'directly under the status bar, where the top bar was').toBeLessThanOrEqual(2);
+  const actions=await box(page.locator('.gesture-action-chrome'));
+  expect(Math.abs(row.y-actions.y-actions.height)).toBeLessThanOrEqual(2);
   expect(row.y+row.height).toBeLessThanOrEqual(terminal.y+0.5);
   await forgetKeyboardRequests(page);
   await chips(page,'herdr').nth(2).tap();

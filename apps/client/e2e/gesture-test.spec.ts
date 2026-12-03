@@ -31,7 +31,7 @@ test.describe('on a phone',()=>{
     await expect(page.locator('dd',{hasText:'Android gesture navigation'})).toBeVisible();
     await expect(page.getByTestId('gesture-test-insets')).toHaveText('left 32 dp, right 32 dp, bottom 20 dp, Home 24 dp');
     await expect(page.getByRole('img').locator('i[data-kind="system"]')).toHaveCount(3);
-    await expect(page.getByRole('img').locator('i[data-kind="handle"]')).toHaveCount(3);
+    await expect(page.getByRole('img').locator('i[data-kind="edge"]')).toHaveCount(3);
     await page.screenshot({path:testInfo.outputPath('gesture-test-415x900.png')});
 
     await finger(page,{x:3,y:600},{x:90,y:600},'touchEnd');

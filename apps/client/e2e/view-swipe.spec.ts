@@ -22,6 +22,7 @@ const showAgent=async(page:Page)=>{const button=await action(page,'Agent').count
 
 test.describe('phone',()=>{
   test.skip(({isMobile})=>!isMobile,'The swipes belong to phones.');
+  test.beforeEach(async({page})=>page.addInitScript(()=>localStorage.setItem('lazysh.show-top-bar.v1','false')));
 
   test('the right edge at the top still switches views when actions are visible',async({page})=>{
     await openSwipeWorkspace(page);
