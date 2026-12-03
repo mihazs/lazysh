@@ -17,7 +17,7 @@ process.stdin.setRawMode(true); process.stdin.resume();
 draw(['fake agent ready']);
 let line = '';
 process.stdin.on('data', chunk => {for (const key of chunk.toString()) {
-  if (key === '\\x1b') draw(['fake agent ready']);
+  if (key === '\\x1b') {if (!process.env.FAKE_STUCK) draw(['fake agent ready']);}
   else if (key === '\\r') {if (screens[line]) draw(screens[line].map(row => row.replace('{cwd}', process.cwd()).replace('{home}', process.env.HOME))); line = '';}
   else line += key;
 }});
@@ -49,6 +49,29 @@ describe.skipIf(!hasTmux)('the dialog drift check, against a program in a real t
   it('never accepts a dialog the card does not see at all', async () => {
     const report = await checkAgent(spec([{command: '/quiet', expect: 'visible'}]), options({'/quiet': ['  Some text', '', '  and no way to leave it']}));
     expect(formatReport(report)).toBe(['Fake 9.9.9', '  FAIL /quiet none (expected visible)'].join('\n'));
+  }, timeout);
+
+  it('does not send another command after an unrecognized screen', async () => {
+    const report = await checkAgent(spec([{command: '/quiet', expect: 'visible'}, {command: '/model', expect: 'dialog'}]),
+      options({'/quiet': ['  Some text', '', '  and no way to leave it'], '/model': model}));
+    expect(report.results.map(result => result.command)).toEqual(['/quiet']);
+    expect(failed([report])).toBe(true);
+  }, timeout);
+
+  it('does not send another command when a recognized screen has no Escape footer', async () => {
+    const noEscape = model.map(row => row.replace('Esc to cancel', ''));
+    const report = await checkAgent({...spec([{command: '/model', expect: 'visible'}, {command: '/tabs', expect: 'unliftable'}]), lift: () => ({kind: 'unliftable'})},
+      options({'/model': noEscape, '/tabs': tabs}));
+    expect(report.results.map(result => result.command)).toEqual(['/model']);
+    expect(failed([report])).toBe(true);
+  }, timeout);
+
+  it('does not send another command when Escape leaves the dialog open', async () => {
+    const settings = options({'/model': model, '/tabs': tabs});
+    const report = await checkAgent(spec([{command: '/model', expect: 'dialog'}, {command: '/tabs', expect: 'unliftable'}]), {...settings, env: {...settings.env, FAKE_STUCK: '1'}});
+    expect(report.results.map(result => result.command)).toEqual(['/model']);
+    expect(failed([report])).toBe(true);
+    expect(formatReport(report)).toContain('FAIL /model dialog (dialog still open)');
   }, timeout);
 
   it('exits 0 or 1, prints the report, and records sanitized screens when asked', async () => {
