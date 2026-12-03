@@ -178,7 +178,7 @@ implemented without full evidence, *part* means partial.
 
 Restore after a host reboot is not offered for rmux (in-memory daemon) or Zellij.
 For rmux, lazysh offers to recreate the session instead. A Zellij session that is still
-alive is reattached on reconnect and restore, and one that is gone is reported, never created (#1145).
+alive is reattached on reconnect and restore, and one that is gone is reported, never created (#1145). The Windows unit suite also passed tab and pane tree parsing and tab-jump command construction. [Windows tree-parser job 142902753809](https://github.com/mihazs/lazysh/actions/runs/46705973712/job/142902753809).
 
 ## Capability table: client platforms and local sessions
 
