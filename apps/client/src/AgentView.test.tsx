@@ -353,7 +353,7 @@ it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose reco
   expect(calls('agent_transcript')).toEqual([]);expect(calls('agent_reported_history')).toEqual([]);expect(calls('agent_transcripts')).toEqual([]);
 });
 
-describe.each([copilotRecords,kimiRecords,droidRecords])('$agent pane (records-only)',records=>{
+describe.each([copilotRecords,kimiRecords,{...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}},droidRecords])('$agent pane (records-only)',records=>{
   const reported=(id=records.session)=>({...row(records.agent,'%3','needs_attention'),sessionId:id});
   const mount=async(rows:unknown[],discovered:unknown=records.discovery,pages:unknown[]=[records.page])=>{discoveryHost(rows,discovered,pages);await mountTmux();};
   const texts=(page:{messages:{blocks:{type:string;text?:string}[]}[]})=>page.messages.flatMap(message=>message.blocks).filter(block=>block.type==='text').map(block=>block.text!);
@@ -398,6 +398,15 @@ describe.each([copilotRecords,kimiRecords,droidRecords])('$agent pane (records-o
   it('shows none of two records that claim the same session',async()=>{
     const discovery=records.discovery as {sessions:{path:string}[]};
     await mount([reported()],{...discovery,sessions:[...discovery.sessions,{...discovery.sessions[0],path:`${discovery.sessions[0].path}.copy`}]});
+    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
+    expect(calls('agent_transcript')).toEqual([]);
+  });
+
+  it('keeps the reported state when an older companion rejects the adapter',async()=>{
+    discoveryHost([reported()],records.discovery,[records.page]);
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command,args,options)=>command==='agent_transcripts'?Promise.reject(new Error('unsupported adapter')):fallback(command,args,options));
+    await mountTmux();
     expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
     expect(calls('agent_transcript')).toEqual([]);
   });
