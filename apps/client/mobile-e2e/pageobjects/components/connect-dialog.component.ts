@@ -1,5 +1,6 @@
 import {$, browser} from '@wdio/globals';
 import Page from '../page';
+import {boundedHostKeyStage} from '../../support/hostKeyStage';
 
 /** The Connect to <host> dialog and the first-use host key review that follows it. */
 class ConnectDialogComponent extends Page {
@@ -26,7 +27,21 @@ class ConnectDialogComponent extends Page {
   /** Signs in with the identity; a host whose key is already trusted connects here without the host key review. */
   async signIn(privateKey: string) { await this.pasteIdentity(privateKey); await this.connectWithKey(); }
   // The review appears after the SSH handshake, which a loaded guest can take a while to finish.
-  async shownFingerprint() { return this.in(async () => { await this.fingerprint.waitForDisplayed({timeout: 30_000, timeoutMsg: 'The host key review did not appear'}); return this.fingerprint.getText(); }); }
+  async shownFingerprint() { return this.in(async () => {
+    try { await this.fingerprint.waitForDisplayed({timeout: 30_000, timeoutMsg: 'The host key review did not appear'}); }
+    catch (error) {
+      const stage = await boundedHostKeyStage(() => browser.execute(() => {
+        const shown = (node: Element | null) => !!node && node.getClientRects().length > 0;
+        const form = document.querySelector('form .destination')?.closest('form') ?? null;
+        return {review: shown(document.querySelector('[data-testid="host-key-fingerprint"]')),
+          form: shown(form), error: shown(form?.querySelector('[role="alert"]') ?? null),
+          disabled: !!form?.querySelector('button[type="submit"]:disabled'), terminal: shown(document.querySelector('.terminal-canvas'))};
+      }));
+      console.error(`Owned host-key review stage: ${stage}`);
+      throw error;
+    }
+    return this.fingerprint.getText();
+  }); }
   async trustHostKey() { await this.tap(() => this.trust); }
 }
 export default new ConnectDialogComponent();
