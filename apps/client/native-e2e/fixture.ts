@@ -12,6 +12,7 @@ import {acceptedConnectionOwner,socketInventory} from './socketOwner';
 import {ClientTargetObserver} from './clientObserver';
 import {executable,until} from './tools';
 import {acceptedEndpointRoles,assertDistinctPorts,driverPorts,type OwnedPorts} from './ports';
+import {observeRelaunch,staleSessionOutcome} from './relaunchObservation';
 
 const ROOT=fileURLToPath(new URL('../../../',import.meta.url));
 const BUS_NAME='app.lazysh.client.SingleInstance';
@@ -206,15 +207,15 @@ export class NativeGui {
   async killAndRelaunch():Promise<AppOwner> {
     const killed=await this.appOwner();
     process.kill(killed.pid,'SIGKILL');
-    await until('killed application retirement',async()=>{
+    await observeRelaunch('retirement',()=>until('killed application retirement',async()=>{
       const current=await identity(killed.pid);
       return !current||current.start!==killed.start||['Z','X'].includes(current.state)?true:undefined;
-    },5000);
+    },5000));
     const stale=this.browser;this.browser=undefined;
     // The driver session lost its application; ending it must not wait on that process.
-    let timer:ReturnType<typeof setTimeout>|undefined;
-    await Promise.race([stale?.deleteSession().catch(()=>{}),new Promise<void>(done=>{timer=setTimeout(done,5000);})]).finally(()=>clearTimeout(timer));
-    const relaunched=await this.openBrowser();
+    const deletion=await observeRelaunch('stale-session',()=>staleSessionOutcome(stale));
+    try { console.info(`Owned GUI relaunch: phase=stale-session; outcome=${deletion}`); } catch { /* Preserve the relaunch result. */ }
+    const relaunched=await observeRelaunch('new-session-and-owner',()=>this.openBrowser());
     if(relaunched.pid===killed.pid&&relaunched.start===killed.start)throw new Error('Owned application was not relaunched');
     return relaunched;
   }
