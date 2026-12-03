@@ -231,12 +231,13 @@ internal class NativeSessionDriver {
         (EdgeGestureExclusion.webView(activity.window.decorView)?.parent as? ViewGroup)?.let { frame -> (0 until frame.childCount).map(frame::getChildAt).filterIsInstance<TerminalInputView>().firstOrNull() }
     }) { "the session's keyboard editor" }
 
-    fun typeIntoTheSurface(command: String, enter: Boolean = true) {
+    fun typeIntoTheSurface(command: String, enter: Boolean = true): Pair<Boolean, Boolean?> {
         val input = terminalEditor()
-        ui {
+        return ui {
             val connection = checkNotNull(input.onCreateInputConnection(EditorInfo()))
-            connection.commitText(command, 1)
-            if (enter) connection.commitText("\n", 1)
+            val commandAccepted = connection.commitText(command, 1)
+            val enterAccepted = if (enter) connection.commitText("\n", 1) else null
+            commandAccepted to enterAccepted
         }
     }
 

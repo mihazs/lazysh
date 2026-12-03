@@ -1659,10 +1659,22 @@ class NativeTerminalSessionTest {
         run {
             evidence.put("systemFonts", shell("ls /system/fonts").decodeToString().lines().filter { it.isNotBlank() }.take(200).joinToString(" "))
             // The SSH fixture runs POSIX sh, including dash, whose printf only supports octal byte escapes.
-            typeIntoTheSurface(
+            val (commandAccepted, enterAccepted) = typeIntoTheSurface(
                 "printf '\\ncjk:\\346\\227\\245\\346\\234\\254\\350\\252\\236|\\nemo:\\360\\237\\230\\200\\360\\237\\232\\200|\\ncmb:e\\314\\201a\\314\\210|\\nzwj:\\360\\237\\221\\250\\342\\200\\215\\360\\237\\221\\251|\\nend:|\\n'"
             )
-            val output = awaitRow(id, "the last printed line", { it == "end:|" }).lines().map(String::trim)
+            val input = JSONObject().put("commandAccepted", commandAccepted).put("enterAccepted", enterAccepted)
+            evidence.put("unicodeInput", input)
+            val output = try {
+                awaitRow(id, "the last printed line", { it == "end:|" }).lines().map(String::trim)
+            } catch (failure: AssertionError) {
+                runCatching {
+                    val rows = coreText(id).lineSequence().map(String::trim).toList()
+                    for (marker in listOf("cjk", "emo", "cmb", "zwj", "end")) {
+                        input.put(marker, rows.any { it.startsWith("$marker:") })
+                    }
+                }
+                throw failure
+            }
             for (expected in listOf("cjk:日本語|", "emo:😀🚀|", "cmb:e\u0301a\u0308|", "zwj:👨\u200d👩|")) {
                 assertTrue("the SSH fixture printed $expected as UTF-8 before the pixel check", expected in output)
             }
