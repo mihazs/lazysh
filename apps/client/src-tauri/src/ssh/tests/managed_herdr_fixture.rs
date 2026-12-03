@@ -2,7 +2,13 @@
 //! script. The publisher fixture is cfg(test), never a production URL. The executable is a tiny static ELF, so only
 //! Linux runs it; the host script's macOS branch is simulated by `tests/herdr-managed-install.test.ts`.
 use super::*;
-use std::{os::unix::fs::PermissionsExt, path::Path};
+use sha2::{Digest, Sha256};
+use std::{
+    io::Read,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 use tauri::Manager;
 
 /// A static executable for the given CPU that exits with `code` whatever it is given, so `--version` is a real self
@@ -51,9 +57,184 @@ fn elf(code: u8, arm: bool) -> Vec<u8> {
     file
 }
 /// What a host that already runs Herdr keeps and no managed action may change.
+struct LiveServer {
+    client: PathBuf,
+    home: PathBuf,
+    config_dir: PathBuf,
+    socket: PathBuf,
+    process: Option<owned_sshd::Process>,
+    socket_id: (u64, u64),
+    pane: String,
+    config: Vec<u8>,
+    saved: Vec<u8>,
+}
+impl LiveServer {
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.client);
+        command
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("SHELL", "/bin/sh")
+            .env("HERDR_SOCKET_PATH", &self.socket)
+            .current_dir(&self.home);
+        command
+    }
+    fn run(&self, args: &[&str]) -> Vec<u8> {
+        let output = self.command().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "owned Herdr {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    }
+    fn spawn(executable: &Path, home: &Path, socket: &Path) -> owned_sshd::Process {
+        owned_sshd::Process(
+            Command::new(executable)
+                .env_clear()
+                .env("HOME", home)
+                .env("PATH", "/usr/bin:/bin")
+                .env("SHELL", "/bin/sh")
+                .env("HERDR_SOCKET_PATH", socket)
+                .current_dir(home)
+                .arg("server")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+    fn wait_ready(&self) {
+        for _ in 0..200 {
+            if self.socket.exists()
+                && self
+                    .command()
+                    .args(["api", "snapshot"])
+                    .output()
+                    .is_ok_and(|out| out.status.success())
+            {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("owned Herdr server did not become ready");
+    }
+    fn start(executable: &Path, home: PathBuf, socket: PathBuf, namespace: &str) -> Self {
+        let config_dir = home.join(".config").join(namespace);
+        fs::create_dir_all(&config_dir).unwrap();
+        let config = b"[update]\nversion_check = false\nmanifest_check = false\n".to_vec();
+        fs::write(config_dir.join("config.toml"), &config).unwrap();
+        let client = home.join(format!("{namespace}-client-herdr"));
+        fs::copy(executable, &client).unwrap();
+        let process = Self::spawn(executable, &home, &socket);
+        let mut owned = Self {
+            client,
+            home,
+            config_dir,
+            socket,
+            process: Some(process),
+            socket_id: (0, 0),
+            pane: String::new(),
+            config,
+            saved: Vec::new(),
+        };
+        owned.wait_ready();
+        owned.run(&[
+            "workspace",
+            "create",
+            "--label",
+            "owned",
+            "--cwd",
+            owned.home.to_str().unwrap(),
+        ]);
+        owned.run(&["server", "stop"]);
+        owned.process.as_mut().unwrap().0.wait().unwrap();
+        drop(owned.process.take());
+        let path = owned.config_dir.join("session.json");
+        owned.saved = fs::read(&path).unwrap();
+        assert!(!owned.saved.is_empty(), "owned Herdr session must be saved");
+        owned.process = Some(Self::spawn(executable, &owned.home, &owned.socket));
+        owned.wait_ready();
+        let metadata = fs::symlink_metadata(&owned.socket).expect("owned Herdr socket must appear");
+        owned.socket_id = (metadata.dev(), metadata.ino());
+        let snapshot: serde_json::Value =
+            serde_json::from_slice(&owned.run(&["api", "snapshot"])).unwrap();
+        owned.pane = snapshot["result"]["snapshot"]["panes"][0]["pane_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        owned
+    }
+    fn assert_untouched(&mut self) {
+        assert!(
+            self.process
+                .as_mut()
+                .unwrap()
+                .0
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "owned server exited"
+        );
+        let metadata = fs::symlink_metadata(&self.socket).unwrap();
+        assert_eq!((metadata.dev(), metadata.ino()), self.socket_id);
+        assert_eq!(
+            fs::read(self.config_dir.join("config.toml")).unwrap(),
+            self.config
+        );
+        assert_eq!(
+            fs::read(self.config_dir.join("session.json")).unwrap(),
+            self.saved
+        );
+        let snapshot: serde_json::Value =
+            serde_json::from_slice(&self.run(&["api", "snapshot"])).unwrap();
+        assert!(snapshot["result"]["snapshot"]["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|pane| pane["pane_id"] == self.pane));
+    }
+}
+impl Drop for LiveServer {
+    fn drop(&mut self) {
+        if let Ok(mut stop) = self
+            .command()
+            .args(["server", "stop"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            for _ in 0..80 {
+                if stop.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            let _ = stop.kill();
+            let _ = stop.wait();
+        }
+    }
+}
+
 struct Stock {
     files: Vec<(std::path::PathBuf, Vec<u8>)>,
     server: owned_sshd::Process,
+    live: Vec<LiveServer>,
+    stock_binary: Option<(PathBuf, [u8; 32])>,
+}
+fn file_hash(path: &Path) -> [u8; 32] {
+    let mut file = fs::File::open(path).unwrap();
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let n = file.read(&mut buffer).unwrap();
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    hash.finalize().into()
 }
 impl Stock {
     fn seed(directory: &Path) -> Self {
@@ -85,7 +266,12 @@ impl Stock {
                 .spawn()
                 .unwrap(),
         );
-        Self { files, server }
+        Self {
+            files,
+            server,
+            live: Vec::new(),
+            stock_binary: None,
+        }
     }
     /// Every kept file is byte for byte what it was and the stock server is the same running process.
     fn assert_untouched(&mut self) {
@@ -93,6 +279,12 @@ impl Stock {
             assert_eq!(&fs::read(path).unwrap(), bytes, "{}", path.display());
         }
         assert!(self.server.0.try_wait().unwrap().is_none());
+        if let Some((path, expected)) = &self.stock_binary {
+            assert_eq!(&file_hash(path), expected);
+        }
+        for server in &mut self.live {
+            server.assert_untouched();
+        }
     }
 }
 /// Staging directories an install left in the host's home.
@@ -124,7 +316,12 @@ async fn refusal(
         .kind()
         .to_owned()
 }
-pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str, directory: &Path) {
+pub(super) async fn verify(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    id: &str,
+    directory: &Path,
+    live: bool,
+) {
     use crate::companion::{install, Owned};
     let session = app.state::<AppState>().session(id).await.unwrap();
     let lease = access_lease();
@@ -134,7 +331,29 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     let binary = managed.join("herdr");
     let mut stock = Stock::seed(directory);
     let candidate = directory.join("candidate");
-    fs::write(&candidate, elf(0, arm)).unwrap();
+    let managed_binary = if live {
+        let stock_binary = PathBuf::from(
+            std::env::var_os("LAZYSH_TEST_HERDR_STOCK").expect("owned stock Herdr binary required"),
+        );
+        let managed_binary = PathBuf::from(
+            std::env::var_os("LAZYSH_TEST_HERDR").expect("owned managed Herdr binary required"),
+        );
+        assert!(stock_binary.is_absolute() && managed_binary.is_absolute());
+        let copy = directory.join("owned-stock-herdr");
+        fs::copy(&stock_binary, &copy).unwrap();
+        stock.stock_binary = Some((copy.clone(), file_hash(&copy)));
+        stock.live.push(LiveServer::start(
+            &copy,
+            directory.to_path_buf(),
+            directory.join("stock.sock"),
+            "herdr-dev",
+        ));
+        fs::copy(&managed_binary, &candidate).unwrap();
+        Some(managed_binary)
+    } else {
+        fs::write(&candidate, elf(0, arm)).unwrap();
+        None
+    };
     let owned = Owned::new(&candidate, version);
 
     // A host with nothing installed: the verified file is uploaded, checked on the host and published by one rename.
@@ -189,6 +408,14 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
         1,
         "this device downloads and uploads; the host never does"
     );
+    if live {
+        stock.live.push(LiveServer::start(
+            &binary,
+            directory.to_path_buf(),
+            directory.join("managed.sock"),
+            "lazysh-herdr",
+        ));
+    }
     stock.assert_untouched();
 
     // The same file again changes nothing.
@@ -226,6 +453,7 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
         "companion_install_busy"
     );
     drop(busy);
+    stock.assert_untouched();
 
     // An executable for another CPU is refused on the host and nothing is published or left behind.
     super::companion_fixture::settled(&session).await;
@@ -234,6 +462,7 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     assert_eq!(kind, "herdr_architecture_mismatch");
     assert!(!binary.exists());
     assert!(leftovers(directory).is_empty());
+    stock.assert_untouched();
     // An executable that does not run on this host is never published either.
     assert_eq!(
         refusal(&session, &lease, directory, elf(1, arm)).await,
@@ -245,7 +474,12 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
 
     // A destination that is a link to the stock executable is refused, and the stock executable is never written.
     super::companion_fixture::settled(&session).await;
-    std::os::unix::fs::symlink(directory.join("bin/herdr"), &binary).unwrap();
+    let stock_binary = directory.join(if live {
+        "owned-stock-herdr"
+    } else {
+        "bin/herdr"
+    });
+    std::os::unix::fs::symlink(stock_binary, &binary).unwrap();
     let unsafe_lookup = crate::ssh::exec_bounded(
         &session,
         lookup(),
@@ -257,6 +491,7 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     .await
     .unwrap_err();
     assert_eq!(unsafe_lookup.kind(), "remote_command_failed");
+    stock.assert_untouched();
     assert_eq!(
         refusal(&session, &lease, directory, elf(0, arm)).await,
         "herdr_unsafe_location"
@@ -278,7 +513,11 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
 
     // Removal deletes only the managed binary, then finds nothing to delete.
     super::companion_fixture::settled(&session).await;
-    fs::write(&candidate, elf(0, arm)).unwrap();
+    if let Some(source) = managed_binary {
+        fs::copy(source, &candidate).unwrap();
+    } else {
+        fs::write(&candidate, elf(0, arm)).unwrap();
+    }
     Owned::new(&candidate, version)
         .install(session.clone(), &lease, install::Route::Herdr)
         .await

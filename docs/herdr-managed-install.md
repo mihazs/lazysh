@@ -74,13 +74,17 @@ binary keeps running after the file is removed (the host keeps the open file unt
 
 ## What was exercised
 
-- The reviewed host script, run exactly as sshd's shell receives it, against a private home that holds a stock Herdr (binary,
-  configuration, state, a running server) that no case may change: `tests/herdr-managed-install.test.ts` covers inspect,
+- The reviewed host script, run exactly as sshd's shell receives it, against a private home with seeded stock files and a
+  sentinel process that no case may change: `tests/herdr-managed-install.test.ts` covers inspect,
   install, reuse, upgrade, removal, wrong digest, size, mode and CPU, a target that is not the host, a stale plan, every
   unsafe-destination shape, an executable that does not run, an interrupted copy or rename, cancellation by signal, the lock,
   a missing digest tool and malformed arguments. It runs under `dash` (Ubuntu) and `bash` as `sh`.
 - The whole path over a real `sshd`, SFTP and the app's own install code with an owned publisher fixture:
   `ssh::tests::openssh_managed_herdr_installs_and_removes_only_its_own_binary` (Linux).
+- `openssh_managed_herdr_keeps_owned_live_servers` repeats the install, architecture and self-test refusals, unsafe
+  symlink and removal with private live stock and managed servers. It checks their process and socket identities, saved
+  sessions and configuration. A local run used verified stock-debug and managed-release artifacts from the same build;
+  the other per-case live-server checks remain tracked in [#1939](https://github.com/mihazs/lazysh/issues/1939).
 - The macOS branch of the script (BSD `stat -f`, Mach-O headers) was simulated on Linux with shimmed `stat` and `uname`
   for `inspect` only.
 
