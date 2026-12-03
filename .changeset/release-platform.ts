@@ -24,9 +24,22 @@ export async function native(command: string, args: string[], env = process.env,
   } catch (error) {
     // Native tools may print signing material or provisioning contents on failure.
     const tool = command.split(/[\\/]/).at(-1);
-    const label = tool === 'pwsh.exe' ? windowsInstallerFailure((error as {stdout?: unknown}).stdout) : undefined;
+    const failure = error as { stdout?: string; stderr?: string; code?: number | string; killed?: boolean };
+    const label = tool === 'pwsh.exe' ? windowsInstallerFailure(failure.stdout)
+      : tool === 'linuxdeploy-plugin-appimage.AppImage' ? appImageRepackFailure(failure) : undefined;
     throw new Error(`Release validation failed: ${tool}${label ? ` (${label})` : ''}`);
   }
+}
+function appImageRepackFailure(failure: { stdout?: string; stderr?: string; code?: number | string; killed?: boolean }) {
+  if (failure.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return 'packer output exceeded its limit';
+  if (failure.killed) return 'packer terminated';
+  const output = `${failure.stdout ?? ''}\n${failure.stderr ?? ''}`;
+  if (/no space left on device/i.test(output)) return 'insufficient disk space';
+  if (/permission denied|operation not permitted/i.test(output)) return 'permission denied';
+  if (/(?:failed|error|unable|could not)[^\n]{0,160}(?:download|https?)|(?:download|https?)[^\n]{0,160}(?:failed|error|403|404|429)/i.test(output)) return 'download failed';
+  if (/mksquashfs|could not create (?:a )?(?:thread|process)/i.test(output)) return 'filesystem creation failed';
+  if (typeof failure.code === 'number') return `packer exit ${failure.code}`;
+  return 'packer could not run';
 }
 function requirePlatform(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Release platform: ${message}`);
@@ -344,11 +357,23 @@ export async function restoreAppImageCompanion(image: string, published: Publish
     await requireBundledImage(installed, published, 'AppImage');
     // linuxdeploy's RUNPATH rewrite can break the static PIE even when its code sections match.
     await installCompanion(published.file, installed);
+    // Extraction can leave the AppDir owner-only, which appimagetool rejects.
+    await native('chmod', ['-R', 'a+rX', appDir]);
+    // The packer otherwise downloads a fresh runtime even when the input already contains one.
+    const offsetText = await native(resolve(image), ['--appimage-offset']);
+    const offset = Number(offsetText);
+    const inputImage = Bun.file(image);
+    requirePlatform(/^\d+$/.test(offsetText) && offset >= 64 && offset <= 32 * 1024 * 1024 && offset < inputImage.size,
+      'invalid AppImage runtime offset');
+    const runtime = join(directory, 'appimage-runtime');
+    const runtimeBytes = await inputImage.slice(0, offset).arrayBuffer();
+    requirePlatform(runtimeBytes.byteLength === offset, 'incomplete AppImage runtime');
+    await Bun.write(runtime, runtimeBytes);
     const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
     const packer = join(cache, 'tauri/linuxdeploy-plugin-appimage.AppImage');
     const candidate = join(directory, 'restored.AppImage');
     await native(packer, ['--appdir', appDir], {
-      ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ARCH: 'x86_64', OUTPUT: candidate,
+      ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ARCH: 'x86_64', LDAI_RUNTIME_FILE: runtime, OUTPUT: candidate,
     }, 240_000, undefined, directory);
     await appImageCompanion(candidate, published, version);
     await rename(candidate, resolve(image));
