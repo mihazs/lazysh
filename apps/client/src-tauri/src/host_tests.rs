@@ -1162,6 +1162,34 @@ exec "$@"
                 ("WSL_DRIVE".into(), path(&dir.join("c"))),
             ]
         }
+        fn companion_env(dir: &Path, data: &Path, bin: &str) -> Vec<(String, String)> {
+            let mut env = environment(dir);
+            env.extend([
+                ("HOME".into(), path(dir)),
+                ("XDG_DATA_HOME".into(), path(data)),
+                ("PATH".into(), bin.into()),
+            ]);
+            env
+        }
+        fn system_tools(dir: &Path) -> PathBuf {
+            let bin = dir.join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            for name in ["sh", "uname", "id", "stat"] {
+                std::os::unix::fs::symlink(format!("/usr/bin/{name}"), bin.join(name)).unwrap();
+            }
+            bin
+        }
+        fn isolated_wsl(dir: &Path, data: &Path, path_value: &str) -> PathBuf {
+            script(
+                &dir.join("isolated-wsl.exe"),
+                &format!(
+                    "#!/bin/sh\nexport HOME={} XDG_DATA_HOME={} PATH={}\nshift 5\nexec \"$@\"\n",
+                    crate::ssh::quote(&path(dir)),
+                    crate::ssh::quote(&path(data)),
+                    crate::ssh::quote(path_value),
+                ),
+            )
+        }
         async fn session(root: &str) -> (tempfile::TempDir, App<MockRuntime>, String) {
             let temp = tempfile::tempdir().unwrap();
             let wsl = Wsl::with_root(fake_wsl(), "Ubuntu", PathBuf::from(root));
@@ -1170,6 +1198,15 @@ exec "$@"
             app.state::<LocalState>()
                 .set_test_env(environment(temp.path()));
             (temp, app, id)
+        }
+        fn managed_agent(app: &App<MockRuntime>, temp: &Path, text: &str) {
+            let data = temp.join("data");
+            let dir = data.join("lazysh/companion");
+            fs::create_dir_all(&dir).unwrap();
+            let agent = script(&dir.join("lazysh-agent"), text);
+            fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
+            app.state::<LocalState>()
+                .set_test_env(companion_env(temp, &data, "/usr/bin:/bin"));
         }
         async fn host(app: &App<MockRuntime>, id: &str) -> Host {
             Host::resolve(&app.state(), &app.state(), id, &lease())
@@ -1180,7 +1217,7 @@ exec "$@"
         #[tokio::test]
         async fn every_command_runs_through_wsl_exe_from_the_home_directory_with_its_environment() {
             let (temp, app, id) = session("/").await;
-            let host = host(&app, &id).await;
+            let mut host = host(&app, &id).await;
             static ENVIRONMENT: [(&str, &str); 1] = [("LAZYSH_FROM_COMMAND", "a b; $(x)")];
             let printed = Box::pin(host.run(
                 &lease(),
@@ -1211,7 +1248,15 @@ exec "$@"
                 fs::canonicalize(home).unwrap(),
                 fs::canonicalize(crate::local::home_dir().unwrap()).unwrap()
             );
-            // The Windows companion cannot serve a distribution.
+            // With no companion in this distribution, the Windows companion cannot serve it.
+            let bin = system_tools(temp.path());
+            if let Host::Local(local) = &mut host {
+                local.env.extend([
+                    ("HOME".into(), path(temp.path())),
+                    ("XDG_DATA_HOME".into(), path(&temp.path().join("data"))),
+                    ("PATH".into(), path(&bin)),
+                ]);
+            }
             let companion = Box::pin(host.companion(&lease(), "lazysh-agent snapshot".into()))
                 .await
                 .unwrap_err();
@@ -1222,6 +1267,106 @@ exec "$@"
                 assert_eq!(refused.kind(), "remote_command_failed");
                 assert!(refused.message().contains(what), "{}", refused.message());
             }
+        }
+
+        #[tokio::test]
+        async fn a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments() {
+            let (temp, app, id) = session("/").await;
+            managed_agent(
+                &app,
+                temp.path(),
+                "#!/bin/sh\nprintf 'managed:%s:%s\\n' \"$1\" \"$2\"\n",
+            );
+            let host = host(&app, &id).await;
+            let output =
+                Box::pin(host.companion(&lease(), "lazysh-agent snapshot 'a b;$(x)'".into()))
+                    .await
+                    .unwrap();
+            assert_eq!(output, "managed:snapshot:a b;$(x)\n");
+            let mut stream = Box::pin(
+                host.companion_stream(&lease(), "lazysh-agent watch 'stream value'".into()),
+            )
+            .await
+            .unwrap();
+            let mut output = Vec::new();
+            loop {
+                match stream.next().await.unwrap() {
+                    Chunk::Data(bytes) => output.extend(bytes),
+                    Chunk::Closed => break,
+                    Chunk::Failed => panic!("the managed stream failed"),
+                    Chunk::Other => {}
+                }
+            }
+            assert_eq!(output, b"managed:watch:stream value\n");
+            stream.close().await;
+        }
+
+        #[tokio::test]
+        async fn wsl_companion_output_is_bounded_and_a_closed_stream_is_reaped() {
+            let (temp, app, id) = session("/").await;
+            managed_agent(&app, temp.path(), "#!/bin/sh\nif [ \"$1\" = flood ]; then head -c 2097152 /dev/zero; else echo $$; exec sleep 60; fi\n");
+            let host = host(&app, &id).await;
+            assert!(
+                Box::pin(host.companion(&lease(), "lazysh-agent flood".into()))
+                    .await
+                    .is_err()
+            );
+            let mut stream = Box::pin(host.companion_stream(&lease(), "lazysh-agent watch".into()))
+                .await
+                .unwrap();
+            let Chunk::Data(bytes) = stream.next().await.unwrap() else {
+                panic!("missing process id")
+            };
+            let pid: u32 = std::str::from_utf8(&bytes).unwrap().trim().parse().unwrap();
+            stream.close().await;
+            assert!(
+                process_gone(pid).await,
+                "closed WSL launcher {pid} was not reaped"
+            );
+        }
+
+        #[tokio::test]
+        async fn wsl_missing_or_unsafe_companions_never_fall_through_to_the_device() {
+            let (temp, app, id) = session("/").await;
+            let data = temp.path().join("data");
+            let bin = system_tools(temp.path());
+            let mut env = companion_env(temp.path(), &data, &path(&bin));
+            env.push(("WSL_MARKER".into(), path(&temp.path().join("ran"))));
+            app.state::<LocalState>().set_test_env(env);
+            let host = host(&app, &id).await;
+            let marker = "companion-required";
+            let missing =
+                Box::pin(host.companion_required(&lease(), "lazysh-agent snapshot".into(), marker))
+                    .await
+                    .unwrap();
+            assert_eq!(missing.trim(), marker);
+            let fallback = script(
+                &bin.join("lazysh-agent"),
+                "#!/bin/sh\nprintf path > \"$WSL_MARKER\"\nprintf 'path:%s\\n' \"$1\"\n",
+            );
+            assert_eq!(
+                Box::pin(host.companion(&lease(), "lazysh-agent snapshot".into()))
+                    .await
+                    .unwrap(),
+                "path:snapshot\n"
+            );
+            fs::remove_file(temp.path().join("ran")).unwrap();
+            let dir = data.join("lazysh/companion");
+            fs::create_dir_all(&dir).unwrap();
+            let managed = script(&dir.join("lazysh-agent"), "#!/bin/sh\nexit 0\n");
+            fs::set_permissions(&managed, fs::Permissions::from_mode(0o777)).unwrap();
+            assert!(Box::pin(host.companion_required(
+                &lease(),
+                "lazysh-agent snapshot".into(),
+                marker
+            ))
+            .await
+            .is_err());
+            assert!(
+                !temp.path().join("ran").exists(),
+                "an unsafe managed copy must not run the PATH fallback"
+            );
+            assert!(fallback.exists());
         }
 
         #[tokio::test]
@@ -1379,9 +1524,42 @@ exec "$@"
         }
 
         #[tokio::test]
+        async fn wsl_capability_reports_only_a_checked_distribution_companion() {
+            let temp = tempfile::tempdir().unwrap();
+            let data = temp.path().join("data");
+            let dir = data.join("lazysh/companion");
+            let bin = temp.path().join("bin");
+            fs::create_dir_all(&dir).unwrap();
+            fs::create_dir_all(&bin).unwrap();
+            let managed = script(&dir.join("lazysh-agent"), "#!/bin/sh\nexit 0\n");
+            fs::set_permissions(&managed, fs::Permissions::from_mode(0o700)).unwrap();
+            let fallback = script(&bin.join("lazysh-agent"), "#!/bin/sh\nexit 0\n");
+            let path_value = format!("{}:/usr/bin:/bin", path(&bin));
+            let wsl = Wsl::with_root(
+                isolated_wsl(temp.path(), &data, &path_value),
+                "Ubuntu",
+                PathBuf::from("/"),
+            );
+            let source = |tools: crate::local::Tools| {
+                serde_json::to_value(tools).unwrap()["companionSource"].clone()
+            };
+            assert_eq!(source(wsl.tools().await), "managed");
+            fs::set_permissions(&managed, fs::Permissions::from_mode(0o777)).unwrap();
+            assert_eq!(source(wsl.tools().await), serde_json::Value::Null);
+            fs::remove_file(managed).unwrap();
+            assert_eq!(source(wsl.tools().await), "path");
+            fs::remove_file(fallback).unwrap();
+            assert_eq!(source(wsl.tools().await), serde_json::Value::Null);
+        }
+
+        #[tokio::test]
         async fn a_distribution_reports_files_and_repository_only_when_git_starts_inside_it() {
             let temp = tempfile::tempdir().unwrap();
-            let working = Wsl::with_root(fake_wsl(), "Ubuntu", PathBuf::from("/"));
+            let working = Wsl::with_root(
+                isolated_wsl(temp.path(), &temp.path().join("data"), "/usr/bin:/bin"),
+                "Ubuntu",
+                PathBuf::from("/"),
+            );
             let reported = serde_json::to_value(working.tools().await).unwrap();
             assert_eq!(
                 reported,
