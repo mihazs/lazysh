@@ -45,6 +45,15 @@ describe('AgentToolCard', () => {
     expect(within(card).getByText(/Deleted old\.rs/)).toBeTruthy();
     expect(within(card).getByText(/Renamed a\.rs → b\.rs/)).toBeTruthy();
   });
+  it('renders completed text-editor create and insert records as file cards', () => {
+    const editor = (input: object) => ({name: 'str_replace_based_edit_tool', text: JSON.stringify(input)});
+    const {rerender} = render(<AgentToolCard use={editor({command: 'create', path: 'new.py', file_text: 'hello'})} result={{text: 'done'}} live={false} />);
+    expect(screen.getByText(/Created new\.py/)).toBeTruthy();
+    expect(document.querySelector('.agent-diff-lines')?.textContent).toBe('+hello\n');
+    rerender(<AgentToolCard use={editor({command: 'insert', path: 'old.py', insert_line: 1, insert_text: 'world'})} result={{text: 'done'}} live={false} />);
+    expect(screen.getByLabelText('1 lines added, 0 removed')).toBeTruthy();
+    expect(document.querySelector('.agent-diff-lines')?.textContent).toBe('+world\n');
+  });
   it('draws an edit as a diff card with counts, wraps and copies the diff', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
