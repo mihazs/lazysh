@@ -18,6 +18,30 @@ use tauri::{
 const JPEG: [u8; 6] = [0xff, 0xd8, 0xff, 0, 1, 0xd9];
 const ADDRESS: &str = "http://example.test/";
 
+#[tokio::test]
+async fn queued_state_keeps_initial_capabilities_when_pause_arrives_before_the_first_pull() {
+    let outbox = outbox::Outbox::default();
+    for value in [
+        json!({"type":"state","state":"running","capabilities":{"pinch":false,"composition":false,"unavailable":{"pinch":"NoPagePinch","composition":"NoTextInsertion"}}}),
+        json!({"type":"state","state":"paused"}),
+    ] {
+        let mut decoder = wire::Decoder::default();
+        decoder.push(&json_message(value));
+        let wire::Message::Control(control) = decoder.next().unwrap().unwrap() else {
+            panic!("not control")
+        };
+        outbox.control(control);
+    }
+    let bytes = outbox.pull(Duration::from_secs(1)).await.unwrap();
+    let json: Value = serde_json::from_slice(&bytes[1..]).unwrap();
+    assert_eq!(json["state"], "paused");
+    assert_eq!(json["capabilities"]["pinch"], false);
+    assert_eq!(
+        json["capabilities"]["unavailable"]["composition"],
+        "NoTextInsertion"
+    );
+}
+
 struct Fake {
     from_relay: mpsc::UnboundedReceiver<Incoming>,
     to_relay: mpsc::UnboundedSender<Vec<u8>>,
@@ -271,6 +295,78 @@ async fn a_browser_runs_from_open_to_stop_with_its_frames_as_bytes() {
     assert!(h.pull("s", &id).await.is_err());
     assert!(h.tell("pause", "s", &id).await.is_err());
     assert_eq!(h.connects.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn control_and_input_reach_the_relay_as_the_closed_messages_and_nothing_else_does() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (id, mut relay) = h.running(&gone).await;
+    relay.heard().await;
+    let send = |input: Value| {
+        host_browser_input(
+            h.access.clone(),
+            h.app.state(),
+            "s".into(),
+            id.clone(),
+            input,
+        )
+    };
+
+    host_browser_control(
+        h.access.clone(),
+        h.app.state(),
+        "s".into(),
+        id.clone(),
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(relay.heard().await, json!({"type":"control","on":true}));
+    for message in [
+        json!({"type":"pointer","kind":"press","x":12.5,"y":34.0,"button":"left","clickCount":2}),
+        json!({"type":"wheel","x":5.0,"y":6.0,"deltaX":0.0,"deltaY":-120.5}),
+        json!({"type":"pinch","scale":3.0}),
+        json!({"type":"key","key":"Enter","modifiers":0}),
+        json!({"type":"text","text":"héllo 😀"}),
+    ] {
+        send(message.clone()).await.unwrap();
+        assert_eq!(relay.heard().await, message);
+    }
+
+    // A message the relay does not know, a field it does not take and a value out of its bounds never leave the app.
+    for refused in [
+        json!({"type":"evaluate","expression":"1"}),
+        json!({"type":"text","text":"a","extra":1}),
+        json!({"type":"pointer","kind":"drag","x":1,"y":1,"button":"left","clickCount":1}),
+        json!({"type":"key","key":"Enter"}),
+        json!("text"),
+        json!({"type":"pointer","kind":"move","x":-1.0,"y":0.0,"button":"none","clickCount":0}),
+        json!({"type":"pointer","kind":"press","x":1.0,"y":1.0,"button":"left","clickCount":4}),
+        json!({"type":"wheel","x":1.0,"y":1.0,"deltaX":0.0,"deltaY":10000.5}),
+        json!({"type":"pinch","scale":0.5}),
+        json!({"type":"key","key":"","modifiers":0}),
+        json!({"type":"text","text":"x".repeat(4097)}),
+    ] {
+        let error = send(refused).await.unwrap_err();
+        assert_eq!(error.into_inner().unwrap().kind(), "invalid_input");
+    }
+    assert!(
+        relay.nothing_more_heard(),
+        "a refused message sends nothing"
+    );
+
+    // Another session's token reaches nothing.
+    assert!(host_browser_control(
+        h.access.clone(),
+        h.app.state(),
+        "other".into(),
+        id.clone(),
+        false
+    )
+    .await
+    .is_err());
+    assert!(relay.nothing_more_heard());
 }
 
 #[tokio::test(start_paused = true)]

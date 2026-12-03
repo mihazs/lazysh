@@ -38,6 +38,30 @@ async function live(bridge = relayBridge()) {
   return bridge;
 }
 
+it('keeps Firefox capability limits through pause and explains them without offering page zoom', async () => {
+  const bridge = relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  bridge.push(jsonBytes({type:'state',state:'running',capabilities:{pinch:false,composition:false,unavailable:{pinch:'NoPagePinch',composition:'NoTextInsertion'}}}));
+  expect(await screen.findByText('This browser cannot apply zoom to the page. You can still zoom the view on this device.')).toBeTruthy();
+  expect(screen.getByText('This browser cannot send text composition; finish composing on this device before sending text.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Zoom page'})).toBeNull();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  bridge.push(jsonBytes({type:'state',state:'paused'}));
+  await vi.waitFor(() => expect(state()).toBe('Paused'));
+  expect(screen.queryByRole('button',{name:'Zoom page'})).toBeNull();
+  expect(screen.getByText('This browser cannot send text composition; finish composing on this device before sending text.')).toBeTruthy();
+  await act(async () => { await uiI18n.changeLanguage('pt-BR'); });
+  expect(screen.getByText('Este navegador não pode ampliar a página. Você ainda pode ampliar a visualização neste dispositivo.')).toBeTruthy();
+  await act(async () => { await uiI18n.changeLanguage('es'); });
+  expect(screen.getByText('Este navegador no puede enviar la composición de texto; termina de componer en este dispositivo antes de enviarlo.')).toBeTruthy();
+  await act(async () => { await uiI18n.changeLanguage('en'); });
+  fireEvent.click(screen.getByRole('button',{name:'Stop browser'}));
+  fireEvent.click(screen.getByRole('button',{name:'Start again'}));
+  await vi.waitFor(() => expect(screen.queryByText('This browser cannot apply zoom to the page. You can still zoom the view on this device.')).toBeNull());
+  expect(screen.getByRole('button',{name:'Zoom page'})).toBeTruthy();
+});
+
 it('starts one browser the size of its stage, is starting until a frame is on the canvas, then live', async () => {
   const bridge = relayBridge();
   render(<HostBrowserPanel sessionId="s1"/>);
@@ -220,4 +244,51 @@ it('fails on a command error or a message it cannot read, and starts again from 
   expect((await screen.findByRole('alert')).textContent).toBe(t('hostBrowserInvalidMessage'));
   expect(state()).toBe('Failed');
   expect(within(screen.getByRole('alert')).queryByRole('button')).toBeNull();
+});
+
+const controlSwitch = () => screen.getByRole('switch', {name: t('hostBrowserControl')});
+/** A touch of the picture at a point of the view: down, then up. */
+const tapPage = (x: number, y: number) => {
+  const picture = screen.getByRole('img', {hidden: true});
+  for (const fire of [fireEvent.pointerDown, fireEvent.pointerUp]) fire(picture, {pointerId: 1, pointerType: 'touch', clientX: x, clientY: y, button: 0});
+};
+
+it('sends no input and no control message while Control is off, and a tap reaches the relay as the page point once it is on', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({left: 0, top: 0, right: 195, bottom: 350, width: 195, height: 350, x: 0, y: 0, toJSON: () => ({})});
+  const bridge = await live();
+  expect(controlSwitch().getAttribute('aria-checked')).toBe('false');
+  tapPage(150, 300);
+  fireEvent.input(screen.getByLabelText(t('hostBrowserKeyboardInput')), {target: {value: 'héllo'}});
+  expect([bridge.calls('host_browser_input'), bridge.calls('host_browser_control')]).toEqual([[], []]);
+
+  fireEvent.click(controlSwitch());
+  expect(bridge.calls('host_browser_control')).toEqual([{sessionId: 's1', browserId: 'browser-1', on: true}]);
+  tapPage(50, 100);
+  // The view is drawn at half the page's size (390 by 700 CSS pixels), so a point of it is twice that on the page.
+  const sent = bridge.calls('host_browser_input').map(call => call.input as {type: string; kind: string; x: number; y: number});
+  expect(sent.map(({type, kind, x, y}) => `${type} ${kind} ${x},${y}`)).toEqual(['pointer move 100,200', 'pointer press 100,200', 'pointer release 100,200']);
+
+  fireEvent.click(controlSwitch());
+  expect(bridge.calls('host_browser_control').map(call => call.on)).toEqual([true, false]);
+  tapPage(50, 100);
+  expect(bridge.calls('host_browser_input')).toHaveLength(3);
+});
+
+it('turns Control off at the relay when the view is hidden or its browser stops, and starts every browser with it off', async () => {
+  const bridge = await live();
+  fireEvent.click(controlSwitch());
+  visibility('hidden');
+  await vi.waitFor(() => expect(bridge.calls('host_browser_control').map(call => call.on)).toEqual([true, false]));
+  expect(bridge.calls('host_browser_pause')).toHaveLength(1);
+  visibility('visible');
+  await vi.waitFor(() => expect(bridge.calls('host_browser_resume')).toHaveLength(1));
+  bridge.push(jsonBytes({type: 'state', state: 'running'}));
+  await vi.waitFor(() => expect(controlSwitch().hasAttribute('disabled')).toBe(false));
+  expect(controlSwitch().getAttribute('aria-checked')).toBe('false');
+
+  fireEvent.click(controlSwitch());
+  fireEvent.click(screen.getByRole('button', {name: 'Stop browser'}));
+  await vi.waitFor(() => expect(state()).toBe('Closed'));
+  expect(controlSwitch().getAttribute('aria-checked')).toBe('false');
+  expect(controlSwitch().hasAttribute('disabled')).toBe(true);
 });
