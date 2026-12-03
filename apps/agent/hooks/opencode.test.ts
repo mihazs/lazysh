@@ -104,7 +104,7 @@ test('concurrent native callbacks keep the latest pending state and unload reaps
   const send = (id: string, type: string) => plugin.event({ event: { type: 'session.status', properties: { sessionID: id, status: { type } } } });
   const active = send('ses_active', 'busy');
   const replaced = send('ses_pending', 'busy');
-  const pending = send('ses_pending', 'idle');
+  const pending = send('ses_pending', 'retry');
   await replaced;
   expect(spawn).toHaveBeenCalledOnce();
   await plugin.dispose();
@@ -134,6 +134,16 @@ test('pending state cannot overtake an active write and then drains in native se
   await Promise.all([active, pending]);
   const states = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text()).properties.status.type));
   expect(states).toEqual(['busy', 'idle']);
+  await plugin.dispose();
+});
+
+test('a queued idle completion does not replace the routine state immediately before it', async () => {
+  const {finish,spawn,plugin} = await heldPublisher();
+  const send = (sessionID: string, type: string) => plugin.event({ event: { type: 'session.status', properties: { sessionID, status: { type } } } });
+  const writes = [send('other', 'busy'), send('owned', 'busy'), send('owned', 'idle')];
+  finish(0); await Promise.all(writes);
+  const states = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text()).properties.status.type));
+  expect(states).toEqual(['busy', 'busy', 'idle']);
   await plugin.dispose();
 });
 

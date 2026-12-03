@@ -47,19 +47,20 @@ function publisher(directory) {
       if (event.type === 'session.status') payload.properties.status = { type: event.properties.status?.type };
       const completed = new Promise(resolve => {
         // The latest title per session wins. Only adjacent routine states coalesce (titles are skipped); an idle or actionable event is an ordering barrier.
-        const same = item => item.payload.properties.sessionID === sessionID;
-        if (title({ payload })) {
-          const old = pending.findIndex(item => title(item) && same(item));
+        const item = { payload, resolve };
+        const same = other => other.payload.properties.sessionID === sessionID;
+        if (title(item)) {
+          const old = pending.findIndex(other => title(other) && same(other));
           if (old >= 0) pending.splice(old, 1)[0].resolve();
         } else {
-          const last = pending.findLastIndex(item => !title(item));
-          if (last >= 0 && routine(pending[last]) && payload.type === 'session.status' && same(pending[last])) pending.splice(last, 1)[0].resolve();
+          const last = pending.findLastIndex(other => !title(other));
+          if (last >= 0 && routine(pending[last]) && routine(item) && same(pending[last])) pending.splice(last, 1)[0].resolve();
         }
         if (pending.length >= 64) {
           const routineIndex = pending.findIndex(routine);
           pending.splice(routineIndex < 0 ? 0 : routineIndex, 1)[0].resolve();
         }
-        pending.push({ payload, resolve });
+        pending.push(item);
       });
       start();
       return completed;
