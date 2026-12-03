@@ -18,6 +18,9 @@ fn reported_pane(environment: &[(&str, &str)]) -> Value {
         "TMUX_PANE",
         "ZELLIJ_SESSION_NAME",
         "ZELLIJ_PANE_ID",
+        "HERDR_ENV",
+        "HERDR_PANE_ID",
+        "HERDR_SOCKET_PATH",
         "LAZYSH_TERMINAL",
     ] {
         if !environment.iter().any(|(set, _)| *set == name) {
