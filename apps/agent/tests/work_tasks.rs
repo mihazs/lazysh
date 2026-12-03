@@ -471,6 +471,89 @@ fn a_workflow_launched_by_a_bound_subagent_appears_in_the_parent_session() {
 }
 
 #[test]
+fn a_workflow_from_a_nested_bound_subagent_is_visible() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Review"));
+    log.call(1, "root-call", "Agent", json!({"description":"Review"}));
+    log.save(&parent);
+    let folder = directory.path().join("sess/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    for (id, call, records) in [
+        (
+            "child",
+            "root-call",
+            vec![
+                side(0, "user", json!("Review")),
+                side(
+                    1,
+                    "assistant",
+                    json!([{"type":"tool_use","id":"nested-call","name":"Agent","input":{"description":"Nested"}}]),
+                ),
+            ],
+        ),
+        (
+            "grandchild",
+            "nested-call",
+            vec![
+                side(0, "user", json!("Run")),
+                side(
+                    1,
+                    "assistant",
+                    json!([{"type":"tool_use","id":"deep-workflow","name":"Workflow","input":{"name":"deep review"}}]),
+                ),
+            ],
+        ),
+    ] {
+        fs::write(
+            folder.join(format!("agent-{id}.meta.json")),
+            json!({"toolUseId":call}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            folder.join(format!("agent-{id}.jsonl")),
+            records.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )
+        .unwrap();
+    }
+    let work = read_work(&parent);
+    assert!(work
+        .iter()
+        .any(|item| item["kind"] == "workflow" && item["title"] == "deep review"));
+    fs::copy(
+        folder.join("agent-grandchild.jsonl"),
+        folder.join("agent-duplicate.jsonl"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-duplicate.meta.json"),
+        json!({"toolUseId":"nested-call"}).to_string(),
+    )
+    .unwrap();
+    assert!(!read_work(&parent)
+        .iter()
+        .any(|item| item["title"] == "deep review"));
+    fs::remove_file(folder.join("agent-duplicate.meta.json")).unwrap();
+    fs::remove_file(folder.join("agent-duplicate.jsonl")).unwrap();
+    log.call(2, "other-root", "Agent", json!({"description":"Other"}));
+    log.save(&parent);
+    fs::copy(
+        folder.join("agent-child.jsonl"),
+        folder.join("agent-other.jsonl"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-other.meta.json"),
+        json!({"toolUseId":"other-root"}).to_string(),
+    )
+    .unwrap();
+    assert!(!read_work(&parent)
+        .iter()
+        .any(|item| item["title"] == "deep review"));
+}
+
+#[test]
 fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file() {
     let directory = tempfile::tempdir().unwrap();
     let parent = directory.path().join("sess.jsonl");

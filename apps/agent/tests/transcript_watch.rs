@@ -177,6 +177,24 @@ fn a_child_workflow_reaches_the_real_stream_without_a_parent_write() {
             .unwrap()["state"],
         "done"
     );
+    let nested_agent = json!({"type":"assistant","uuid":"c3","parentUuid":"c2","message":{"content":[{"type":"tool_use","id":"nested-agent","name":"Agent","input":{"description":"Nested"}}]}});
+    writeln!(file, "{nested_agent}").unwrap();
+    std::fs::write(
+        folder.join("agent-grandchild.meta.json"),
+        json!({"toolUseId":"nested-agent"}).to_string(),
+    )
+    .unwrap();
+    let deep = json!({"type":"assistant","uuid":"g1","parentUuid":"g0","message":{"content":[{"type":"tool_use","id":"deep","name":"Workflow","input":{"name":"deep review"}}]}});
+    jsonl::write(
+        &folder.join("agent-grandchild.jsonl"),
+        &[record("g0", None, "user", "review"), deep],
+    );
+    let delta = watch.next_of("delta");
+    assert!(delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["title"] == "deep review"));
     drop(watch.stdin.take());
     assert!(watch.child.wait().unwrap().success());
 }
