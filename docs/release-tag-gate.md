@@ -20,7 +20,8 @@ The initial #353 local recipe checkpoint is qualified in `fdroid/README.md`.
 
 Ordinary admission accepts only an exact main event SHA checked out by the
 workflow, with a stable version/code increase from its first parent and no pending
-Changesets. A version PR must consume those fragments before ordinary release.
+release-bearing Changesets. A version PR must consume those fragments before ordinary
+release. Canonical empty test-only fragments can remain for the next version PR.
 Existing consistency checks cover all owned manifests, locks and native Android
 authority. Non-main candidates, prereleases and regressions fail closed.
 
