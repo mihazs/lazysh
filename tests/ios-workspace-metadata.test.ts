@@ -233,7 +233,7 @@ test('iOS handback observation forwards both transports and probes only the capt
   const start=source.indexOf('      const originalFetch = window.fetch;');
   const end=source.indexOf('      const handbackState = () => {',start);
   expect(start).toBeGreaterThan(-1);expect(end).toBeGreaterThan(start);
-  const build=new Function('window','ipc','access',`${source.slice(start,end)}\nreturn {observeRelease,observePost,coreProbe,callbackState};`);
+  const build=new Function('window','ipc','access',`${source.slice(start,end)}\nreturn {observeRelease,observePost,coreProbe,callbackState,xtermWrites,enableWrites:()=>{observeXtermWrites=true;}};`);
   const forwarded:string[]=[];
   const postMessage=(data:string)=>{forwarded.push(data);return 'sent';};
   const response=new Response('{}',{headers:{'Tauri-Response':'ok'}});
@@ -256,6 +256,20 @@ test('iOS handback observation forwards both transports and probes only the capt
   expect(await fetch).toBe(response);
   expect(await observe.coreProbe()).toBe('available');
   expect((calls.at(-1) as unknown[])[1]).toEqual({sessionId:'new-session'});
+  observe.enableWrites();
+  expect(await observe.observeRelease('ipc:write_stdin',{body:JSON.stringify({sessionId:'new-session',data:'LAZYSH_IOS_XTERM'}),headers:new Headers()})).toBe(response);
+  callbacks.set(43,()=>{});
+  observe.observePost(JSON.stringify({cmd:'write_stdin',callback:43,error:44,payload:{sessionId:'new-session',data:String.fromCharCode(13)}}));
+  expect(observe.callbackState('xtermWrite1')).toBe('pending');
+  callbacks.delete(43);
+  expect(observe.callbackState('xtermWrite1')).toBe('settled');
+  expect(observe.xtermWrites).toEqual([
+    {transport:'fetch',sameSession:true,fixtureText:true,enter:false,response:'ok'},
+    {transport:'post',sameSession:true,fixtureText:false,enter:true,response:'requested'},
+  ]);
+  for(let attempt=0;attempt<8;attempt++)observe.observePost(JSON.stringify({cmd:'write_stdin',payload:{sessionId:'private-id',data:'private input'}}));
+  expect(observe.xtermWrites).toHaveLength(8);
+  expect(JSON.stringify(observe.xtermWrites)).not.toContain('private');
   ipc.invoke=async()=>{throw new Error('private host detail');};
   expect(await observe.coreProbe()).toBe('refused-or-unavailable');
 });
