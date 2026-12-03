@@ -259,8 +259,10 @@ the same exact target, and searching opens every matching space in any layout.
 named pane of an unchanged stock Herdr (Linux hosts with kernel 6.5 or newer; on
 other hosts it reports `HerdrInputPlatformUnsupported` and nothing is sent). It
 speaks JSON lines on stdin and stdout and ends when stdin closes. The app drives
-it through its `herdr_pane_input` command (below); no Chat or Agent view shows it
-yet, because the explicit destination picker is still to come (#655).
+it through its `herdr_pane_input` command (below), and Chat offers it as an
+explicit, user-confirmed pane choice on a stock Herdr terminal (see
+[Chat terminal input](chat-terminal-input.md#stock-herdr-named-pane-input)); the
+Agent view does not use it (#655).
 
 Stock Herdr has no private guard to prove which server owns a socket, and its
 JSON connections last one request. The actor therefore pins the server process
@@ -323,8 +325,9 @@ server and a restarted server are retired before any request byte, and a lost
 acknowledgement is `uncertain`. What is not: a server that hands its listener to a
 new process (`server.live_handoff`) is retired, because the pinned process exits;
 PID reuse, inherited listeners and PID namespaces were not induced; macOS and
-Windows hosts are unsupported; and the Android and desktop confirmation screens are
-not built yet. The CI `native-linux` job also drives the app command through actual
+Windows hosts are unsupported; and the Chat confirmation screen is verified in
+browser and component tests with synthetic native replies, not yet on a packaged
+Android or desktop app. The CI `native-linux` job also drives the app command through actual
 OpenSSH, the real companion and the same stock Herdr (`herdr_pane_input` fixture):
 the selected pane gets the bytes once while a focused other pane and a bystander get
 nothing and no client moves, a repeated operation, a stale source (A, B, A) and an ended

@@ -11,6 +11,8 @@ import {t} from './i18n/core';
 import {accessSnapshot,applyAccessStatus} from './access';
 import {tmuxChatReply,tmuxChatReceipt,tmuxChatSource,tmuxChatReaderSource,tmuxChatReaderPage,tmuxChatTarget} from './test/tmuxChat';
 import {confirmChatTerminal as confirmed} from './test/confirmChatTerminal';
+import {paneInputReply,paneReceipt} from './test/herdrPaneInput';
+import {herdrChatReply} from './test/herdrChat';
 vi.mock('@tauri-apps/api/core',async original=>(await import('./test/nativeCoreMock')).mockNativeCore(original));
 const page={schemaVersion:1,agent:'claude',messages:[],nextOffset:10,hasMore:false};
 const capability={backend:'tmux' as const,hostLabel:'Actual connected host label',terminalLabel:'Attached tmux terminal'};
@@ -151,4 +153,28 @@ it('retains the appended attachment when an older confirmed Send acknowledgement
   await screen.findByText(t('chatTerminalSent'));
   expect(draft).toHaveProperty('value',attached);
   expect(actions().filter(action=>action.kind==='input')).toHaveLength(1);
+});
+const stockLabels={backend:'herdr' as const,hostLabel:'Actual connected host label',terminalLabel:'Attached Herdr terminal',herdrSession:'work'};
+const paneCommands=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='herdr_pane_input').map(([,args])=>(args as {action:Record<string,unknown>}).action);
+function stockHost(guard:boolean) {
+  vi.mocked(invoke).mockImplementation((command,args)=>command==='herdr_chat'?(guard?herdrChatReply(command,args):Promise.resolve({kind:'status',available:false})):['herdr_pane_input','multiplexer_sessions','herdr_tree'].includes(command)?paneInputReply(command,args):Promise.resolve(page));
+  render(<ChatPanel sessionId="ssh-display" terminalInput={stockLabels}/>);
+  fireEvent.change(screen.getByLabelText('Transcript path'),{target:{value:tmuxChatSource.path}});fireEvent.click(screen.getByRole('button',{name:'Open transcript'}));
+}
+it('offers a named pane on a stock Herdr only after the guard proves unavailable, and a send clears the draft it carried',async()=>{
+  stockHost(false);const draft=screen.getByLabelText('Draft for this terminal');fireEvent.change(draft,{target:{value:'literal 界 draft'}});
+  fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalChoose')}));
+  expect(vi.mocked(invoke).mock.calls.map(([command])=>command)).not.toContain('herdr_pane_input');expect(screen.queryByRole('radio')).toBeNull();
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent',t('chatHerdrUnavailable'));
+  fireEvent.click(screen.getByRole('button',{name:t('chatPaneChoose')}));
+  fireEvent.click(await screen.findByRole('radio',{name:/w2E:pF/}));fireEvent.click(screen.getByRole('button',{name:t('chatPaneReview')}));
+  fireEvent.click(await screen.findByRole('button',{name:t('chatPaneConfirm')}));fireEvent.click(await screen.findByRole('button',{name:t('chatPaneSend')}));
+  await screen.findByText(t('chatPaneSent'));
+  expect(paneCommands().at(-1)).toEqual({kind:'input',receipt:paneReceipt,source:tmuxChatSource,operation:1,input:{kind:'send',text:'literal 界 draft'}});
+  expect(draft).toHaveProperty('value','');expect(screen.getByRole('button',{name:'Stage in terminal'})).toBeTruthy();
+});
+it('keeps the guarded Herdr flow, with no named pane offer, where the guard is available',async()=>{
+  stockHost(true);fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalChoose')}));
+  expect(await screen.findByRole('button',{name:t('chatTerminalConfirm')})).toBeTruthy();expect(screen.queryByRole('button',{name:t('chatPaneChoose')})).toBeNull();
+  expect(paneCommands()).toEqual([]);
 });

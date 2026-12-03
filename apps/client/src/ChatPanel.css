@@ -52,3 +52,9 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .chat-panel .chat-draft-header { background: var(--theme-panel, var(--surface)); backdrop-filter: none; }
 }
+
+/* The named-pane list of a stock Herdr: whole rows are the touch targets, and long labels wrap instead of widening the page. */
+.chat-pane-choice { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.chat-pane-choice legend { padding-inline: 4px; font-weight: 600; }
+.chat-pane-choice label { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding-block: 6px; overflow-wrap: anywhere; }
+.chat-pane-choice small { display: block; color: var(--muted); }
