@@ -1,8 +1,8 @@
 //! Read-only receiver for the relay's Apprise delivery to the user's own ntfy topic.
 //!
-//! Apprise posts the title `lazysh · <alias>` and, for a needs-attention event, the fixed
-//! message `An agent needs your attention.`. Reading the topic back with a token that may
-//! only read it, only a fresh, closed-schema message of that kind counts, and it carries
+//! Apprise posts the title `lazysh · <alias>` and a fixed message for attention or host failure.
+//! Reading the topic back with a token that may only read it, only a fresh, closed-schema message
+//! of those kinds counts, and it carries
 //! nothing of the message: no alias, text or server date reaches a notification. The relay's
 //! encrypted bound-event envelope is not read: it is addressed to the enrolled device's own key.
 use crate::remote::{
@@ -120,7 +120,10 @@ impl Poller for Reader {
 fn attention(line: &Line, topic: &str, reference: DateTime<Utc>) -> bool {
     line.event == "message"
         && line.topic == topic
-        && line.message == NEEDS_ATTENTION
+        && matches!(
+            line.message.as_str(),
+            NEEDS_ATTENTION | "A host restarted." | "A terminal multiplexer stopped unexpectedly."
+        )
         && line.title.strip_prefix(TITLE).is_some_and(public_alias)
         && DateTime::from_timestamp(line.time, 0)
             .is_some_and(|time| fresh((reference - time).num_seconds()))
@@ -154,6 +157,34 @@ mod tests {
             "tk_token",
         )
         .unwrap()
+    }
+
+    #[test]
+    fn fresh_host_failures_are_admitted_once_without_accepting_other_text() {
+        let mut reader = reader();
+        assert!(reader.admit(vec![], now()).is_empty());
+        let events = reader.admit(
+            vec![
+                line("restart", "lazysh · build", "A host restarted.", 0),
+                line(
+                    "failure",
+                    "lazysh · build",
+                    "A terminal multiplexer stopped unexpectedly.",
+                    0,
+                ),
+                line("extra", "lazysh · build", "A host restarted. private", 0),
+                line("stale", "lazysh · build", "A host restarted.", 301),
+                line("alias", "lazysh · ", "A host restarted.", 0),
+            ],
+            now(),
+        );
+        assert_eq!(events, ["restart", "failure"]);
+        assert!(reader
+            .admit(
+                vec![line("restart", "lazysh · build", "A host restarted.", 0)],
+                now()
+            )
+            .is_empty());
     }
 
     #[test]
