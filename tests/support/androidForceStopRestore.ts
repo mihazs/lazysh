@@ -34,13 +34,18 @@ export function validateInstrumentationRun(output:string,name:string) {
 }
 
 /** The instrumentation's only host channel: `observe` replies the closed facts (display clients, and for Herdr whether the receiver holds the typed bytes) after checking the original processes. */
-export const restoreControl=(host:{observe():Promise<{clients:number}&Record<string,unknown>>},nonce:string):Control=>nonceControl(nonce,{
+export const restoreControl=(host:{observe():Promise<{clients:number}&Record<string,unknown>>;initialDiagnostic?():Promise<Record<string,unknown>>},nonce:string):Control=>nonceControl(nonce,{
   // The control only replies `failed`; the job log keeps which closed check refused (fixed messages, no pane text).
   observe:()=>host.observe().catch(error=>{console.error(`Owned restore observation refused: ${error instanceof Error?error.message:'unknown'}`);throw error;}),
+  ...(host.initialDiagnostic?{'initial-diagnostic':async()=>{
+    const sample=await host.initialDiagnostic!();
+    console.log(`Owned Zellij initial display: active=${sample.active} alphaPresent=${sample.alphaPresent}`);
+    return sample;
+  }}:{}),
 });
 
 /** What the case needs from the fixture of one multiplexer: its SSH host, the closed fixture metadata, one host sample, and whether the typed bytes survived. */
-type RestoreHost={ssh:SshFixture;token:string;fixture:Record<string,unknown>;observe():Promise<{clients:number}&Record<string,unknown>>;survives():Promise<boolean>;stop():Promise<void>};
+type RestoreHost={ssh:SshFixture;token:string;fixture:Record<string,unknown>;observe():Promise<{clients:number}&Record<string,unknown>>;initialDiagnostic?():Promise<Record<string,unknown>>;survives():Promise<boolean>;stop():Promise<void>};
 const restoreToken=(ssh:SshFixture)=>`RESTORE_${ssh.nonce}`;
 const restoreHosts:Record<RestoreKind,()=>Promise<RestoreHost>>={
   // The pane runs a plain `sleep`, so its tty echoes what the app types and tmux keeps it on screen.
@@ -56,7 +61,7 @@ const restoreHosts:Record<RestoreKind,()=>Promise<RestoreHost>>={
   // The saved host names its default session before the fixture exists, so the session has a fixed name. The case jumps to the second tab and types there.
   async zellij() {
     const owned=await ZellijFixture.start(undefined,'owned-zellij'),token=restoreToken(owned.ssh);
-    return {ssh:owned.ssh,token,fixture:{zellij:owned.metadata()},observe:()=>owned.observeRestore(),survives:()=>owned.paneHolds(token),stop:()=>owned.stop()};
+    return {ssh:owned.ssh,token,fixture:{zellij:owned.metadata()},observe:()=>owned.observeRestore(),initialDiagnostic:()=>owned.initialRestoreDiagnostic(),survives:()=>owned.paneHolds(token),stop:()=>owned.stop()};
   },
 };
 
@@ -91,6 +96,11 @@ export async function androidForceStopRestoreAcceptance(kind:RestoreKind='tmux',
       validateInstrumentationRun(output,name);
     };
     await instrument(cases.before,'before-force-stop');
+    if(kind==='zellij') {
+      // Compare the same host-side probe on both sides of detach without exposing the pane contents.
+      const before=await owned.survives().then(present=>present?'present':'missing',()=>'unavailable');
+      console.log(`Owned Zellij restore marker before force-stop: ${before}`);
+    }
 
     await device(['shell','am','force-stop',appPackage]);
     if((await device(['shell',`pidof ${appPackage} || true`])).trim())throw new Error('Owned Android app survived the force-stop');
