@@ -905,14 +905,26 @@ fn a_done_push_that_was_never_held_is_not_cancelled_by_the_next_report() {
 fn boot_change_survives_reopen_and_retries_once_under_its_original_binding() {
     let (directory, mut store) = enabled();
     let now = Utc::now().timestamp();
-    store::observe_boot(&mut store.connection, "initial-boot", now).unwrap();
-    store::observe_boot(&mut store.connection, "initial-boot", now).unwrap();
+    store::observe_boot(
+        &mut store.connection,
+        "same-installation",
+        "initial-boot",
+        now,
+    )
+    .unwrap();
+    store::observe_boot(
+        &mut store.connection,
+        "same-installation",
+        "initial-boot",
+        now,
+    )
+    .unwrap();
     assert_eq!(store.relay_status().unwrap().pending, 0);
     drop(store);
 
     let mut store = Store::open(directory.path()).unwrap();
-    store::observe_boot(&mut store.connection, "next-boot", now).unwrap();
-    store::observe_boot(&mut store.connection, "next-boot", now).unwrap();
+    store::observe_boot(&mut store.connection, "same-installation", "next-boot", now).unwrap();
+    store::observe_boot(&mut store.connection, "same-installation", "next-boot", now).unwrap();
     assert_eq!(store.relay_status().unwrap().pending, 1);
     let first = store::claim(&mut store.connection, 1, now)
         .unwrap()
@@ -933,7 +945,13 @@ fn boot_change_survives_reopen_and_retries_once_under_its_original_binding() {
         true,
     )
     .unwrap();
-    store::observe_boot(&mut store.connection, "another-boot", now + 2).unwrap();
+    store::observe_boot(
+        &mut store.connection,
+        "same-installation",
+        "another-boot",
+        now + 2,
+    )
+    .unwrap();
     assert_eq!(store.relay_status().unwrap().pending, 0);
     assert!(!store::finish(
         &mut store.connection,
@@ -962,8 +980,20 @@ fn upgrading_the_outbox_preserves_a_pending_agent_event_before_the_first_restart
     drop(store);
 
     let mut store = Store::open(directory.path()).unwrap();
-    store::observe_boot(&mut store.connection, "installed-boot", now).unwrap();
-    store::observe_boot(&mut store.connection, "restarted-boot", now).unwrap();
+    store::observe_boot(
+        &mut store.connection,
+        "same-installation",
+        "installed-boot",
+        now,
+    )
+    .unwrap();
+    store::observe_boot(
+        &mut store.connection,
+        "same-installation",
+        "restarted-boot",
+        now,
+    )
+    .unwrap();
     let agent = store::claim(&mut store.connection, 1, now)
         .unwrap()
         .unwrap();

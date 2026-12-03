@@ -15,6 +15,41 @@ pub fn current() -> Option<String> {
     }
 }
 
+/// An opaque installation identity used locally to distinguish a replaced host from a reboot.
+pub fn installation() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        read_machine_id(Path::new("/etc/machine-id"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_machine_id(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+
+    let mut value = String::new();
+    File::open(path)
+        .ok()?
+        .take(34)
+        .read_to_string(&mut value)
+        .ok()?;
+    let identity = value.strip_suffix('\n').unwrap_or(&value);
+    if identity.len() != 32
+        || !identity.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || identity.bytes().all(|byte| byte == b'0')
+    {
+        return None;
+    }
+    Some(format!(
+        "{:x}",
+        Sha256::digest(identity.to_ascii_lowercase())
+    ))
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn read_linux(procfs: &Path) -> Option<String> {
     let mut value = String::new();
@@ -41,7 +76,7 @@ pub(crate) fn read_linux(procfs: &Path) -> Option<String> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{current, read_linux};
+    use super::{current, read_linux, read_machine_id};
     use std::fs;
 
     #[test]
@@ -58,6 +93,23 @@ mod tests {
         assert_eq!(read_linux(root.path()), None);
         fs::write(&path, "01234567-89ab-cdef-0123-456789abcdeg").unwrap();
         assert_eq!(read_linux(root.path()), None);
+    }
+
+    #[test]
+    fn machine_evidence_requires_a_nonzero_bounded_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("machine-id");
+        assert_eq!(read_machine_id(&path), None);
+        fs::write(&path, "0".repeat(32)).unwrap();
+        assert_eq!(read_machine_id(&path), None);
+        let id = "abcdef1234567890abcdef1234567890";
+        fs::write(&path, format!("{id}\n")).unwrap();
+        let digest = read_machine_id(&path).unwrap();
+        assert_eq!(digest.len(), 64);
+        fs::write(&path, id.to_ascii_uppercase()).unwrap();
+        assert_eq!(read_machine_id(&path), Some(digest));
+        fs::write(&path, format!("{id}\n\n")).unwrap();
+        assert_eq!(read_machine_id(&path), None);
     }
 
     #[test]

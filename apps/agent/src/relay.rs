@@ -164,8 +164,11 @@ struct Job {
 impl Store {
     pub fn observe_relay_boot(&mut self, now: i64) -> Result<()> {
         if self.relay_enabled()? {
-            if let Some(identity) = lazysh_common::boot_identity::current() {
-                store::observe_boot(&mut self.connection, &identity, now)?;
+            if let (Some(installation), Some(identity)) = (
+                lazysh_common::boot_identity::installation(),
+                lazysh_common::boot_identity::current(),
+            ) {
+                store::observe_boot(&mut self.connection, &installation, &identity, now)?;
             }
         }
         Ok(())

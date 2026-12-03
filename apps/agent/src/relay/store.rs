@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS relay_event_owner (
  pane_id TEXT, pane_server TEXT);
 CREATE TABLE IF NOT EXISTS relay_boot (
  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
- revision INTEGER NOT NULL, identity TEXT NOT NULL);
+ revision INTEGER NOT NULL, installation TEXT NOT NULL, identity TEXT NOT NULL);
 
 ";
 pub(crate) fn initialize(connection: &Connection) -> Result<()> {
@@ -203,10 +203,15 @@ fn enqueue(
     Ok(Some(event_id))
 }
 
-pub(super) fn observe_boot(connection: &mut Connection, identity: &str, now: i64) -> Result<()> {
+pub(super) fn observe_boot(
+    connection: &mut Connection,
+    installation: &str,
+    identity: &str,
+    now: i64,
+) -> Result<()> {
     let needs_observation: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM relay_policy p WHERE p.enabled=1 AND NOT EXISTS(SELECT 1 FROM relay_boot b WHERE b.revision=p.revision AND b.identity=?1))",
-        [identity],
+        "SELECT EXISTS(SELECT 1 FROM relay_policy p WHERE p.enabled=1 AND NOT EXISTS(SELECT 1 FROM relay_boot b WHERE b.revision=p.revision AND b.installation=?1 AND b.identity=?2))",
+        params![installation, identity],
         |r| r.get(0),
     )?;
     if !needs_observation {
@@ -217,8 +222,8 @@ pub(super) fn observe_boot(connection: &mut Connection, identity: &str, now: i64
     if policy.enabled {
         let previous: Option<String> = transaction
             .query_row(
-                "SELECT identity FROM relay_boot WHERE singleton=1 AND revision=?1",
-                [policy.revision],
+                "SELECT identity FROM relay_boot WHERE singleton=1 AND revision=?1 AND installation=?2",
+                params![policy.revision, installation],
                 |r| r.get(0),
             )
             .optional()?;
@@ -239,8 +244,8 @@ pub(super) fn observe_boot(connection: &mut Connection, identity: &str, now: i64
             return Ok(());
         }
         transaction.execute(
-            "INSERT INTO relay_boot VALUES(1,?1,?2) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,identity=excluded.identity",
-            params![policy.revision, identity],
+            "INSERT INTO relay_boot VALUES(1,?1,?2,?3) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,installation=excluded.installation,identity=excluded.identity",
+            params![policy.revision, installation, identity],
         )?;
     }
     transaction.commit()?;

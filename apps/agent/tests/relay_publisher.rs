@@ -1210,6 +1210,19 @@ async fn reconnect_after_a_host_boot_change_delivers_one_private_restart_over_tl
     fixture.run(&["snapshot"], None).await;
     assert_eq!(fixture.status().await["pending"], 0);
 
+    let db = rusqlite::Connection::open(fixture.state.join("events.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE relay_boot SET installation=?1,identity=?1",
+            ["copied-from-another-installation"],
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    fixture.run(&["snapshot"], None).await;
+    assert_eq!(fixture.status().await["pending"], 0);
+
     let previous = previous_boot(&fixture);
     fixture.run(&["snapshot"], None).await;
     fixture.run(&["snapshot"], None).await;
