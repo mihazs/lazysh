@@ -158,7 +158,7 @@ describe('Encrypted sync against an owned WebDAV server', () => {
       await expect(SyncPanel.reviewedHosts).toBeElementsArrayOfSize(1);
       const [host] = await SyncPanel.reviewedHosts;
       await expect(host).toHaveText(expect.stringContaining(name));
-      await expect(host).toHaveText(expect.stringContaining('Import credentials'));
+      await expect(host).toHaveText(expect.stringContaining('Import saved credentials.'));
     });
     expect(server().requests.filter(({method}) => method === 'PUT')).toHaveLength(1);
   });
