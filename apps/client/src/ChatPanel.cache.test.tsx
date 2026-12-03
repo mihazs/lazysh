@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {act,cleanup,render,screen} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import {chatFollowAccess} from './test/chatFollowAccess';
+import {accessSnapshot,acknowledgeAccessReady} from './access';
 import {forgetConversations} from './agentConversationCache';
 import {readFileSync} from 'node:fs';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn(),Channel:class{onmessage:((event:unknown)=>void)|undefined;}}));
@@ -68,6 +69,22 @@ describe('coming back to a conversation',()=>{
     private_();open();await settle();cleanup();
     chatFollowAccess(true);chatFollowAccess();
     expect(await showsPrivate('/host/a.jsonl','first')).toBe(false);
+  });
+
+  it('keeps the cache when readiness is acknowledged in the same access epoch',async()=>{
+    host([pageOf(bubble('a','assistant','Remembered answer'))]);open();await settle();cleanup();
+    acknowledgeAccessReady(accessSnapshot().epoch);
+    host([pageOf()],true);open();await settle();
+    expect(screen.getByText('Remembered answer')).toBeTruthy();
+    release!();await settle();
+  });
+
+  it('does not restore messages from an earlier unlocked access epoch',async()=>{
+    host([pageOf(bubble('a','assistant','Private answer'))]);open();await settle();cleanup();
+    chatFollowAccess();
+    host([pageOf()],true);open();await settle();
+    expect(screen.queryByText('Private answer')).toBeNull();
+    release!();await settle();
   });
 
   it('removes the cached status when the bound conversation changes before refresh',async()=>{
