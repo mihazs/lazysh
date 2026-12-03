@@ -9,6 +9,7 @@ import {isAndroidApp} from './isAndroidApp';
 import {useOptionAsMetaSupport} from './useOptionAsMetaSupport';
 import {applyPreferenceIntent, nativeLocale, PreferenceStorageError, useNativeLocale} from './i18n/nativeLocale';
 import ThemeImportPanel from "./ThemeImportPanel";
+import Modal from "./Modal";
 import ChordBuilder from "./ChordBuilder";
 import {shiftedChordHint} from "./keyboard";
 import {navigationKeyAvailable, navigationShortcutDefaults, navigationShortcutKeys, navigationShortcutOff, navigationShortcutSlots, navigationShortcutViews, parseNavigationShortcuts, type NavigationShortcut} from "./navigationShortcuts";
@@ -55,6 +56,8 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
   const fonts = useDeviceFonts();
   const fontOperation=useRef(false);
   const [fontBusy, setFontBusy] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const themeOpener=useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<UiErrorCause>("");
   const [languageError, setLanguageError] = useState<'language'|'settings'|undefined>();
   useEffect(()=>{if(locale.phase==='ready')setLanguageError(undefined);},[locale.phase]);
@@ -95,7 +98,14 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
     <p>{t("preferencesShowTopBarHint")}</p>
     <label><input type="checkbox" checked={agentAutoScroll} onChange={e => setAgentAutoScroll(e.target.checked)} />{t("preferencesAgentAutoScroll")}</label>
     <p>{t("preferencesAgentAutoScrollHint")}</p>
-    <label>{t("preferencesAppTheme")}<select value={preferences.appTheme} onChange={e => update({appTheme: e.target.value as Preferences["appTheme"]})}>{Object.keys(themes).map(theme => <option key={theme} value={theme}>{theme === "forest" ? "lazysh" : t(themeLabels[theme as keyof typeof themes])}</option>)}{preferences.customThemeInfo && <option value="custom">{preferences.customThemeInfo.name}</option>}</select></label>
+    <button ref={themeOpener} type="button" onClick={()=>setThemeOpen(true)}>{t("preferencesAppTheme")}: {appThemeName}</button>
+    {themeOpen && <Modal title={t("preferencesAppTheme")} close={()=>setThemeOpen(false)} step="theme" presentation="sheet" returnFocus={()=>themeOpener.current}>
+      {error && <p role="alert">{uiErrorText(error)}</p>}
+      <fieldset className="theme-choices"><legend className="sr-only">{t("preferencesAppTheme")}</legend>
+        {Object.keys(themes).map(theme => <label key={theme}><input type="radio" name="app-theme" checked={preferences.appTheme===theme} onChange={()=>update({appTheme:theme as Preferences["appTheme"]})}/>{theme === "forest" ? "lazysh" : t(themeLabels[theme as keyof typeof themes])}</label>)}
+        {preferences.customThemeInfo && <label><input type="radio" name="app-theme" checked={preferences.appTheme==="custom"} onChange={()=>update({appTheme:"custom"})}/>{preferences.customThemeInfo.name}</label>}
+      </fieldset>
+    </Modal>}
     <h3 className="settings-group-title">{t("settingsGroupTerminalColors")}</h3>
     <label>{t("preferencesTerminalTheme")}<select value={preferences.theme} onChange={e => update({theme: e.target.value as Preferences["theme"], ...(!preferences.customThemeInfo && e.target.value !== "custom" ? {customTheme: undefined} : {})})}>
       {Object.keys(themes).map(theme => <option key={theme} value={theme}>{t(themeLabels[theme as keyof typeof themes])}</option>)}

@@ -82,7 +82,7 @@ rendering tests together.
 Flat legacy palettes remain supported. Existing saved palettes retain their
 terminal colors and existing app theme. To use one throughout the app, choose a
 name/mode, select Review saved palette and explicitly apply it. New reviewed
-imports remain available in the App theme and Terminal theme selectors, so either
+imports remain available in the App theme sheet and Terminal theme selector, so either
 surface can return to a bundled choice independently. Reset preferences clears
 the stored palette/metadata and removes custom app CSS overrides. Settings sync
 validates metadata and palette fields; older binaries may reject newer settings
