@@ -43,6 +43,7 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
   const loadedFor=useRef<number|undefined>(undefined);
   const confirmation=useRef<HTMLDivElement>(null);
   const checkbox=useRef<HTMLInputElement>(null);
+  const restoreFocus=useRef(false);
   const headingId=useId();
   const owns=(current:number)=>current===request.current;
   function fail(failure:unknown,wrap:boolean) {
@@ -70,6 +71,7 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
   },[sessionId,hostKey,visible,reload]);
   useEffect(()=>{if(confirming)confirmation.current?.focus();},[confirming]);
   useEffect(()=>{if(saved)checkbox.current?.focus();},[saved]);
+  useEffect(()=>{if(!busy && !confirming && restoreFocus.current){restoreFocus.current=false;checkbox.current?.focus();}},[busy,confirming]);
   async function save() {
     if(!settings || busy)return;
     const current=++request.current;setBusy(true);setError('');setSaved(false);setConfirming(false);
@@ -87,9 +89,18 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
     if(draft && !isHostBrowserConfirmed(hostKey))setConfirming(true);
     else void save();
   }
-  function allow() {
-    if(settings?.hostBrowserEnabled && draft){confirmHostBrowser(hostKey);announceHostBrowserSwitch();setConfirming(false);checkbox.current?.focus();}
-    else void save();
+  async function allow() {
+    if(!settings?.hostBrowserEnabled || !draft){await save();return;}
+    const current=++request.current;setBusy(true);setError('');
+    try {
+      const value=parseHostBrowserSettings(await invoke('get_host_browser_settings',{sessionId}));
+      if(owns(current)){
+        setSettings(value);setDraft(value.hostBrowserEnabled);setConfirming(false);
+        if(value.hostBrowserEnabled){confirmHostBrowser(hostKey);announceHostBrowserSwitch();}
+        restoreFocus.current=true;
+      }
+    } catch(failure) {if(owns(current))fail(failure,false);}
+    finally {if(owns(current))setBusy(false);}
   }
   return <><form className="form-stack host-browser-switch" onSubmit={event=>{event.preventDefault();submit();}}><fieldset disabled={busy || !visible || !settings}>
     <legend>{t('hostBrowserLegend')}</legend>
@@ -103,7 +114,7 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
         <p>{t('hostBrowserConfirmIntro')}</p>
         <ul><li>{t('hostBrowserReachNetwork')}</li><li>{t('hostBrowserReachFiles')}</li><li>{t('hostBrowserReachSites')}</li></ul>
         <p>{t('hostBrowserConfirmScope')}</p>
-        <div><button type="button" onClick={allow}>{t(settings?.hostBrowserEnabled?'hostBrowserConfirmDevice':'hostBrowserConfirmAllow')}</button><button type="button" onClick={()=>{setConfirming(false);setDraft(settings?.hostBrowserEnabled ?? false);checkbox.current?.focus();}}>{t(settings?.hostBrowserEnabled?'appCancel':'hostBrowserConfirmCancel')}</button></div>
+        <div><button type="button" onClick={()=>void allow()}>{t(settings?.hostBrowserEnabled?'hostBrowserConfirmDevice':'hostBrowserConfirmAllow')}</button><button type="button" onClick={()=>{setConfirming(false);setDraft(settings?.hostBrowserEnabled ?? false);checkbox.current?.focus();}}>{t(settings?.hostBrowserEnabled?'appCancel':'hostBrowserConfirmCancel')}</button></div>
       </div>
       : settings&&<button type="submit" disabled={draft===settings.hostBrowserEnabled}>{t('hostBrowserSave')}</button>}
     {settings?.hostBrowserEnabled && draft && !confirming && !isHostBrowserConfirmed(hostKey) && <button type="button" onClick={()=>setConfirming(true)}>{t('hostBrowserReviewAccess')}</button>}
