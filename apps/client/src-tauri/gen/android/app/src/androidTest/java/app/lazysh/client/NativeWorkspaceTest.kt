@@ -5008,19 +5008,21 @@ class NativeWorkspaceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val process = android.os.Process.myPid()
+        fun awaitState(expected: androidx.lifecycle.Lifecycle.State, timeoutSeconds: Long, message: String) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+            assertTrue(message, awaitActivityState(expected, deadline) { remaining ->
+                NativeActivityFixture.onActivity(scenario, remaining) { it.lifecycle.currentState }
+            })
+        }
         fun foreground() {
             val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
             context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (scenario.state != androidx.lifecycle.Lifecycle.State.RESUMED && System.nanoTime() < deadline) Thread.sleep(50)
-            assertEquals("Owned Mosh Activity must resume", androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+            awaitState(androidx.lifecycle.Lifecycle.State.RESUMED, 5, "Owned Mosh Activity must resume")
         }
         fun home() {
             closeSoftKeyboard()
             assertTrue("Owned background action must reach Home", UiDevice.getInstance(instrumentation).pressHome())
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (scenario.state != androidx.lifecycle.Lifecycle.State.CREATED && System.nanoTime() < deadline) Thread.sleep(50)
-            assertEquals("Owned Mosh Activity must actually stop", androidx.lifecycle.Lifecycle.State.CREATED, scenario.state)
+            awaitState(androidx.lifecycle.Lifecycle.State.CREATED, 5, "Owned Mosh Activity must actually stop")
         }
         fun openFromNotification() {
             // The real shade row, as a user taps it; SystemUI sends the notification's own PendingIntent.
@@ -5029,9 +5031,7 @@ class NativeWorkspaceTest {
             val row = device.wait(Until.findObject(By.text(context.getString(R.string.session_notification_title))), 5000)
             assertTrue("Owned ongoing notification must be visible in the shade", row != null)
             row!!.click()
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-            while (scenario.state != androidx.lifecycle.Lifecycle.State.RESUMED && System.nanoTime() < deadline) Thread.sleep(50)
-            assertEquals("Notification tap must resume the workspace Activity", androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+            awaitState(androidx.lifecycle.Lifecycle.State.RESUMED, 10, "Notification tap must resume the workspace Activity")
         }
         fun send(command: String) = sendOwnedCommand(scenario, command, label)
         fun proof(text: String) = "Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen')).some(x=>x.textContent.includes(${JSONObject.quote(text)}))"
@@ -5075,7 +5075,8 @@ class NativeWorkspaceTest {
             home()
             val backgroundUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(36)
             while (System.nanoTime() < backgroundUntil) {
-                assertEquals("Owned Mosh must stay stopped during busy output", androidx.lifecycle.Lifecycle.State.CREATED, scenario.state)
+                assertEquals("Owned Mosh must stay stopped during busy output", androidx.lifecycle.Lifecycle.State.CREATED,
+                    NativeActivityFixture.onActivity(scenario, 1_000) { it.lifecycle.currentState })
                 execution(true)
                 Thread.sleep(1000)
             }
