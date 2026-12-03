@@ -251,6 +251,7 @@ final class MoshAppIntegrationTests: XCTestCase {
           screenReaderCallback: callbackState('screenReaderReceipt'),
           releaseCallback: callbackState('releaseReceipt'),
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
+          handbackPhases: ['import', 'imported', 'create', 'created', 'release', 'released'].filter(phase => performance.getEntriesByName('lazysh-handback-' + phase, 'mark').length > 0),
           xtermWrites: xtermWrites.map((receipt, index) => ({...receipt, callback: callbackState('xtermWrite' + index)})),
           globalError: !!error && !!visible(error),
           screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),

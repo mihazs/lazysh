@@ -247,7 +247,9 @@ async function prepareSession(
     session.leaveNative = failure => leaving ??= (async () => {
       // The device remembers a failure whether or not this session could move.
       const recorded = failure === undefined ? undefined : recordNativeFailure(failure);
+      performance.mark("lazysh-handback-import");
       const { handBackToXterm } = await import("./nativeHandback");
+      performance.mark("lazysh-handback-imported");
       return handBackToXterm(session, {onEvent, createXterm: async () => (await createTerminalAdapter({override: "xterm"})).adapter, failure: recorded});
     })().catch(error => { leaving = undefined; throw error; });
   }
