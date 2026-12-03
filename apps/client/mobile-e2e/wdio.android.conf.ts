@@ -58,15 +58,20 @@ export const config: WebdriverIO.Config = {
         () => acquireDevice(serial, {recover: process.env.LAZYSH_E2E_RECOVER === '1', lockTimeoutMs: waitSeconds * 1000}), undefined, selected);
       emulator = prepared.emulator;
       device = prepared.device;
+      // LAZYSH_E2E_HOSTS=ssh,herdr,tmux (default ssh; empty for none). Workers inherit these variables.
+      const kinds = hostKinds();
+      if (kinds.length) {
+        hosts = await startHosts({adb: adbFor(serial), kinds});
+        process.env[ENDPOINTS_ENV] = hosts.endpointFile;
+        process.env.LAZYSH_E2E_NONCE = hosts.nonce;
+      }
     } catch (error) {
-      throw new SevereServiceError((error as Error).message);
-    }
-    // LAZYSH_E2E_HOSTS=ssh,herdr,tmux (default ssh; empty for none). Workers inherit the variables set here.
-    const kinds = hostKinds();
-    if (kinds.length) {
-      hosts = await startHosts({adb: adbFor(serial), kinds});
-      process.env[ENDPOINTS_ENV] = hosts.endpointFile;
-      process.env.LAZYSH_E2E_NONCE = hosts.nonce;
+      let lost = false;
+      try { await emulator?.check(); } catch { lost = true; }
+      let cleanup = '';
+      try { await device?.release({restore: !lost}); } catch (failure) { cleanup = `; device cleanup: ${(failure as Error).message}`; }
+      device = undefined;
+      throw new SevereServiceError(`${(error as Error).message}${cleanup}`);
     }
   },
   // Before the session starts the app, so it never sees the tablet-shaped window a Waydroid guest has or a gestural overlay left behind.

@@ -2,4 +2,4 @@
 "@lazysh/client": patch
 ---
 
-fix(android): stop Appium tests when worker setup fails
+fix(android): stop Appium tests when device or host setup fails
