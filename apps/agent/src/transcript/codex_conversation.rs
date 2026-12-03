@@ -220,6 +220,20 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
                 vec![json!({"type":"text","text":value,"card":{"kind":"proposed_plan"}})]
             }
         }),
+        "WebSearch" => {
+            let query: String = item["query"]
+                .as_str()
+                .ok_or(Error::InvalidEvent)?
+                .chars()
+                .take(2000)
+                .collect();
+            (
+                "assistant",
+                vec![
+                    json!({"type":"tool_use","id":id,"name":"WebSearch","text":json!({"query":query}).to_string()}),
+                ],
+            )
+        }
         "CommandExecution" => {
             let command = item["command"]
                 .as_array()
@@ -353,6 +367,11 @@ fn legacy(event: &Value, key: &str, timestamp: &Value, images: bool) -> Result<O
         }
         "mcp_tool_call_end" => {
             let item = json!({"type":"McpToolCall","id":required(event,"call_id")?,"tool":event["invocation"]["tool"],"arguments":event["invocation"]["arguments"],"result":event["result"]["Ok"],"error":event["result"]["Err"]});
+            return canonical(&item, timestamp, images);
+        }
+        "web_search_end" => {
+            let item =
+                json!({"type":"WebSearch","id":required(event,"call_id")?,"query":event["query"]});
             return canonical(&item, timestamp, images);
         }
         "item_completed" => return canonical(&event["item"], timestamp, images),
