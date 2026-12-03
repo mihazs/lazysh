@@ -89,11 +89,13 @@ export async function stopOwnedTree(daemon:OwnedProcess,label:'SSH'|'Herdr'|'tmu
     // The explicit mount supervisor exits cleanly when its owned child is
     // retired. A root missing before retirement still fails the check above.
     if((await daemon.liveIdentity())?.start!==root.start) {
-      // Procfs can lose the identity before the child close event reaches Bun.
-      const exit=cleanSupervisorExit && daemon.child.exitCode===null && daemon.child.signalCode===null
+      // Only a vanished or terminal original can be a supervisor awaiting its exit receipt.
+      const current=await identity(root.pid);
+      const retiring=cleanSupervisorExit && (!current || (current.start===root.start && current.parent===root.parent && ['Z','X'].includes(current.state)));
+      const exit=retiring && daemon.child.exitCode===null && daemon.child.signalCode===null
         ? await Promise.race([daemon.done,delay(1000,null,{ref:false})])
         : daemon.child.exitCode;
-      if(!cleanSupervisorExit || exit!==0)throw new Error(`Owned ${label} root identity lost`);
+      if(!retiring || exit!==0)throw new Error(`Owned ${label} root identity lost`);
     }
   } catch(error){
     primary=error;

@@ -52,18 +52,39 @@ test.skipIf(process.platform!=='linux')('owned tree identity failure reports onl
   } finally {probe.mockRestore();warning.mockRestore();await owned.stop();}
 });
 
-test.skipIf(process.platform!=='linux')('owned supervisor can report a clean exit after its live identity disappears',async()=>{
-  const owned=new OwnedProcess('sh',['-c','read line; exit 0']);
-  const live=owned.liveIdentity.bind(owned);let reads=0;
+test.skipIf(process.platform!=='linux').each([
+  {code:0,delay:25,accepted:true}, {code:31,delay:25,accepted:false}, {code:0,delay:1200,accepted:false},
+])('owned supervisor can report its exit after live identity disappears: %j',async({code,delay,accepted})=>{
+  const owned=new OwnedProcess(process.execPath,['-e',`process.stdin.resume(); process.stdin.on("end", () => process.exit(${code}));`]);
+  const live=owned.liveIdentity.bind(owned), completed=owned.done;let reads=0, receipt:Promise<number>|undefined;
   const probe=spyOn(owned,'liveIdentity').mockImplementation(async()=>{
     if(++reads!==2)return live();
-    setTimeout(()=>owned.child.stdin!.end(),25);
+    owned.child.stdin!.end();
+    expect(await completed).toBe(code);
+    Object.defineProperty(owned.child,'exitCode',{value:null,writable:true,configurable:true});
+    receipt=Bun.sleep(delay).then(()=>{owned.child.exitCode=code;return code;});
+    Object.defineProperty(owned,'done',{value:receipt,configurable:true});
     return undefined;
   });
   try {
-    await expect(stopOwnedTree(owned,'Herdr',true)).resolves.toBeUndefined();
-    expect(owned.child.exitCode).toBe(0);
-  } finally {probe.mockRestore();await owned.stop();}
+    const stopped=stopOwnedTree(owned,'Herdr',true);
+    if(accepted)await expect(stopped).resolves.toBeUndefined();
+    else await expect(stopped).rejects.toThrow('Owned Herdr root identity lost');
+  } finally {probe.mockRestore();await receipt;await owned.stop();}
+});
+
+test.skipIf(process.platform!=='linux')('a live supervisor cannot be accepted as a clean exit receipt',async()=>{
+  const owned=new OwnedProcess('sleep',['60']);
+  const live=owned.liveIdentity.bind(owned);let reads=0;
+  const probe=spyOn(owned,'liveIdentity').mockImplementation(async()=>{
+    if(++reads!==2)return live();
+    Object.defineProperty(owned.child,'exitCode',{value:0,writable:true,configurable:true});
+    return undefined;
+  });
+  const warning=spyOn(console,'error').mockImplementation(()=>{});
+  const stop=spyOn(owned,'stop').mockResolvedValue(undefined);
+  try { await expect(stopOwnedTree(owned,'Herdr',true)).rejects.toThrow('Owned Herdr root identity lost'); }
+  finally { owned.child.exitCode=null;probe.mockRestore();warning.mockRestore();stop.mockRestore();await owned.stop(); }
 });
 
 test.skipIf(process.platform!=='linux').each(['clean','nonzero','signaled'] as const)('owned exited root reports %s without process data',async exit=>{
