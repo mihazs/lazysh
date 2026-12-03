@@ -12,7 +12,7 @@ class ToolbarComponent extends Page {
   readonly context = 'WEBVIEW' as const;
   get root() { return $('aria/Terminal keys'); }
   /** A key of the keys page by its accessible name (`c`, `enter`, `Arrow left`). */
-  key(name: string) { return $(`aria/${name}`); }
+  key(name: string) { return $(`.terminal-pane:not([style*="display: none"]) .terminal-keys`).$(`aria/${name}`); }
   get find() { return $('aria/Find'); }
   dot(page: ToolbarPageId) { return $(`[data-testid="toolbar-page-dot-${page}"]`); }
 

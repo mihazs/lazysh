@@ -34,6 +34,7 @@ class SideMenuComponent extends Page {
       return this.in(() => this.root.waitForDisplayed({withinViewport: true, timeout: 1500}).then(() => true, () => false));
     }, {timeout: 20_000, timeoutMsg: 'The side menu did not open from the left-edge swipe'});
   }
+  async showWorkspaces() { await this.tap(() => this.workspacesSection); }
   async showConnections() { await this.tap(() => this.connectionsSection); }
   async showWorkspaces() { await this.tap(() => this.workspacesSection); }
   async openSessionManager() { await this.tap(() => this.sessionManager); }
