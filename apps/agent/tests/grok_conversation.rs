@@ -91,6 +91,8 @@ fn grok_goal_updates_follow_the_active_branch_and_clear() {
     assert_eq!(active["session"]["goal"]["timeUsedSeconds"], 3);
     for (status, expected) in [
         ("user_paused", "paused"),
+        ("paused", "paused"),
+        ("doom_loop_paused", "paused"),
         ("back_off_paused", "paused"),
         ("no_progress_paused", "paused"),
         ("infra_paused", "paused"),
