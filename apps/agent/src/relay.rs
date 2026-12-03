@@ -2,7 +2,7 @@
 mod run;
 mod store;
 use crate::{Error, Result, Store};
-use lazysh_notification_client::{client::PublisherBinding, Kind};
+use lazysh_notification_client::{client::PublisherBinding, HostKind, Kind};
 pub use run::{run, RelayCommand};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -149,14 +149,28 @@ struct Policy {
     config: Option<String>,
     capacity_failures: i64,
 }
+#[derive(Clone, Copy)]
+enum JobKind {
+    Agent(Kind),
+    Host(HostKind),
+}
 struct Job {
     id: String,
     revision: i64,
     config: Configuration,
-    kind: Kind,
+    kind: JobKind,
     attempts: i64,
 }
 impl Store {
+    pub fn observe_relay_boot(&mut self, now: i64) -> Result<()> {
+        if self.relay_enabled()? {
+            if let Some(identity) = lazysh_common::boot_identity::current() {
+                store::observe_boot(&mut self.connection, &identity, now)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn relay_event_owner(
         &self,
         event_id: &str,

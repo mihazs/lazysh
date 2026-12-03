@@ -813,7 +813,7 @@ fn a_done_push_waits_while_its_session_runs_background_work_and_goes_once_it_end
     // Looked at again: still open, still held; ended, sent.
     assert!(claim_at(&mut store, now + 20, true).is_none());
     let job = claim_at(&mut store, now + 40, false).unwrap();
-    assert!(matches!(job.kind, Kind::Done));
+    assert!(matches!(job.kind, JobKind::Agent(Kind::Done)));
     assert_eq!(job.attempts, 1);
 }
 
@@ -851,7 +851,7 @@ fn only_a_done_push_is_held_and_the_evidence_names_the_session_it_holds_for() {
     let job = store::claim_with(&mut store.connection, 1, now, &open)
         .unwrap()
         .unwrap();
-    assert!(matches!(job.kind, Kind::Working));
+    assert!(matches!(job.kind, JobKind::Agent(Kind::Working)));
     recorded(&mut store, &job, now);
     assert!(seen.borrow().is_empty(), "a working push asks nothing");
     store.ingest(&claude(SessionState::Done), created).unwrap();
@@ -879,13 +879,13 @@ fn a_session_that_moved_on_cancels_the_done_push_held_for_it() {
         .unwrap();
     assert_eq!(outbox_state(&store, "done"), ["cancelled"]);
     let job = claim_at(&mut store, now + 20, true).unwrap();
-    assert!(matches!(job.kind, Kind::Working));
+    assert!(matches!(job.kind, JobKind::Agent(Kind::Working)));
     recorded(&mut store, &job, now + 20);
     // The turn ends for good: a fresh `done`, with nothing open, is sent.
     store.ingest(&claude(SessionState::Done), created).unwrap();
     assert!(matches!(
         claim_at(&mut store, now + 40, false).unwrap().kind,
-        Kind::Done
+        JobKind::Agent(Kind::Done)
     ));
     assert_eq!(outbox_state(&store, "done"), ["cancelled", "sending"]);
 }
@@ -899,4 +899,85 @@ fn a_done_push_that_was_never_held_is_not_cancelled_by_the_next_report() {
         .ingest(&claude(SessionState::Working), created)
         .unwrap();
     assert_eq!(outbox_state(&store, "done"), ["queued"]);
+}
+
+#[test]
+fn boot_change_survives_reopen_and_retries_once_under_its_original_binding() {
+    let (directory, mut store) = enabled();
+    let now = Utc::now().timestamp();
+    store::observe_boot(&mut store.connection, "initial-boot", now).unwrap();
+    store::observe_boot(&mut store.connection, "initial-boot", now).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 0);
+    drop(store);
+
+    let mut store = Store::open(directory.path()).unwrap();
+    store::observe_boot(&mut store.connection, "next-boot", now).unwrap();
+    store::observe_boot(&mut store.connection, "next-boot", now).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 1);
+    let first = store::claim(&mut store.connection, 1, now)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(first.kind, JobKind::Host(HostKind::HostRestarted)));
+    let original = first.config.encode().unwrap();
+    store::finish(&mut store.connection, &first, store::Completion::Retry, now).unwrap();
+    let second = store::claim(&mut store.connection, 1, now + 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.id, first.id);
+    assert_eq!(second.config.encode().unwrap(), original);
+
+    store::change(
+        &mut store.connection,
+        1,
+        Some(config(directory.path())),
+        true,
+    )
+    .unwrap();
+    store::observe_boot(&mut store.connection, "another-boot", now + 2).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 0);
+    assert!(!store::finish(
+        &mut store.connection,
+        &second,
+        store::Completion::Recorded("late"),
+        now + 2
+    )
+    .unwrap());
+}
+
+#[test]
+fn upgrading_the_outbox_preserves_a_pending_agent_event_before_the_first_restart() {
+    let (directory, mut store, now) = working();
+    store.connection.execute_batch(
+        "DROP INDEX relay_due;
+         ALTER TABLE relay_outbox RENAME TO relay_outbox_fixture;
+         CREATE TABLE relay_outbox (
+             id TEXT PRIMARY KEY, revision INTEGER NOT NULL, config TEXT NOT NULL,
+             kind TEXT NOT NULL CHECK(kind IN ('working','needs_attention','done')),
+             created INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL,
+             attempts INTEGER NOT NULL, next_attempt INTEGER NOT NULL, may_sent INTEGER NOT NULL, receipt TEXT
+         );
+         INSERT INTO relay_outbox SELECT * FROM relay_outbox_fixture;
+         DROP TABLE relay_outbox_fixture;"
+    ).unwrap();
+    drop(store);
+
+    let mut store = Store::open(directory.path()).unwrap();
+    store::observe_boot(&mut store.connection, "installed-boot", now).unwrap();
+    store::observe_boot(&mut store.connection, "restarted-boot", now).unwrap();
+    let agent = store::claim(&mut store.connection, 1, now)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(agent.kind, JobKind::Agent(Kind::Working)));
+    store::finish(
+        &mut store.connection,
+        &agent,
+        store::Completion::Recorded("agent-receipt"),
+        now,
+    )
+    .unwrap();
+    let host = store::claim(&mut store.connection, 1, now)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(host.kind, JobKind::Host(HostKind::HostRestarted)));
+    assert_eq!(store.relay_status().unwrap().pending, 1);
 }

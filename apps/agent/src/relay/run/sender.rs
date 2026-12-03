@@ -44,12 +44,23 @@ pub(super) async fn dispatch(
 ) -> Result<DispatchResult> {
     let binding: PublisherBinding =
         serde_json::from_str(&job.config.binding).map_err(|_| invalid())?;
-    let event = Event {
-        event_id: uuid::Uuid::parse_str(&job.id).map_err(|_| invalid())?,
-        kind: job.kind,
-    };
+    let event_id = uuid::Uuid::parse_str(&job.id).map_err(|_| invalid())?;
+    let generation = job.config.remote_generation;
     let outcome = {
-        let request = publisher.publish_bound(event, &binding, job.config.remote_generation);
+        let request = async {
+            match job.kind {
+                JobKind::Agent(kind) => {
+                    publisher
+                        .publish_bound(Event { event_id, kind }, &binding, generation)
+                        .await
+                }
+                JobKind::Host(kind) => {
+                    publisher
+                        .publish_host(event_id, kind, &binding, generation)
+                        .await
+                }
+            }
+        };
         tokio::pin!(request);
         let deadline = async {
             if let Some(deadline) = deadline {
@@ -94,6 +105,14 @@ pub(super) async fn dispatch(
             )?;
             result.recorded = changed;
             changed
+        }
+        Outcome::Response(Err(BoundError::Unsupported)) if matches!(job.kind, JobKind::Host(_)) => {
+            store::finish(
+                &mut store.connection,
+                job,
+                store::Completion::Unsupported,
+                now,
+            )?
         }
         Outcome::Response(Err(error)) => {
             result.failure = Some(error);
