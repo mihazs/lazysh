@@ -15,7 +15,7 @@ The public full result getter allocates raw result/token buffers before later th
 
 ## Declared dependency pins
 
-These identities come from the pinned upstream CMake files. FetchContent checks their archive hashes. Do not substitute unversioned host ONNX Runtime libraries.
+These identities come from the pinned upstream CMake files. FetchContent checks their archive hashes. Do not substitute unversioned host ONNX Runtime libraries. The Kaldi archive uses the direct GitHub codeload endpoint with the same upstream archive hash.
 
 | Dependency | Pinned revision/version | SHA-256 |
 | --- | --- | --- |
