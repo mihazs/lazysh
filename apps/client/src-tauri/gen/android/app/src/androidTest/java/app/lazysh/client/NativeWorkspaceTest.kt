@@ -5852,6 +5852,32 @@ class NativeWorkspaceTest {
                     awaitPage("exact synthetic recorded source $index", "messages", messages)
                     owner()
                 }
+                val imagePath = recorded.getString("imagePath")
+                require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-conversations/recorded-image[.]jsonl").matches(imagePath))
+                selectOwnedOption(".chat-panel select:has(option[value='codex'])", "codex")
+                selectOwnedOption(".chat-panel select:has(option[value='records'])", "records")
+                replaceNativeText(scenario, path, imagePath);closeSoftKeyboard()
+                val imageControl = "Array.from(document.querySelectorAll('.chat-panel label')).find(x=>x.textContent.trim()==='Include recorded images')?.querySelector('input')"
+                awaitDocument(scenario, "recorded images default off", "$imageControl?.checked===false")
+                clickButton("Open transcript")
+                awaitDocument(scenario, "recorded image omitted by default", "document.querySelectorAll('.chat-panel .chat-message details').length===1 && !Array.from(document.querySelectorAll('.chat-panel button')).some(x=>x.textContent.trim()==='View recorded image')")
+                onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'chat-panel')]//label[normalize-space(.)='Include recorded images']/input")).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "recorded images opted in", "$imageControl?.checked===true")
+                clickButton("Open transcript")
+                awaitDocument(scenario, "recorded image available after explicit inclusion", "Array.from(document.querySelectorAll('.chat-panel .chat-message details button')).some(x=>x.textContent.trim()==='View recorded image') && !document.querySelector('[aria-label=\"Recorded image preview\"]')")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".chat-panel .chat-message details:has(button) > summary")).perform(webScrollIntoView()).perform(webClick())
+                clickButton("View recorded image")
+                awaitDocument(scenario, "recorded image decoded with its original pixels", """
+                    (()=>{const c=document.querySelector('canvas[aria-label="Recorded image preview"]');
+                      if(!c || c.hidden || c.width!==32 || c.height!==16)return false;
+                      const ctx=c.getContext('2d'),red=ctx.getImageData(4,8,1,1).data,blue=ctx.getImageData(28,8,1,1).data;
+                      return red[0]>240 && red[2]<15 && blue[2]>240 && blue[0]<15;})()
+                """)
+                clickButton("Close image preview")
+                awaitDocument(scenario, "recorded image preview closed", "!document.querySelector('[aria-label=\"Recorded image preview\"]')")
+                onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'chat-panel')]//label[normalize-space(.)='Include recorded images']/input")).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "recorded images disabled again", "$imageControl?.checked===false")
+                owner()
                 val follow = recorded.getJSONObject("follow")
                 val followPath = follow.getString("path")
                 require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-follow/follow[.]jsonl").matches(followPath))
