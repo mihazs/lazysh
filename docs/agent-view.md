@@ -163,7 +163,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - The session header shows a two-segment **Terminal | Agent** switch. The terminal
   toolbar and gestures belong to the terminal view only.
 - The Agent view is full screen: a header strip (agent, model, mode, state dot and
-  word, elapsed time, **Terminal** shortcut), the timeline, a dock for the pending
+  word, elapsed time, and its buttons: New agent, Search, Options and **Terminal**, which touch each other
+  as one group of 44 px targets with 22 px icons), the timeline, a dock for the pending
   interaction, a pinned plan chip, and the composer.
 - A turn that ended is not a finished session. When the companion's report says the session still runs
   background work (`background` on its snapshot row: sub-agents, workflows, shell commands and monitors), the
