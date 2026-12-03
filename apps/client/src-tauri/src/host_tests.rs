@@ -722,6 +722,570 @@ pub(crate) mod local {
             }
         }
     }
+    async fn acp_command(
+        host: &Host,
+        access: AccessLease,
+        command: &Cmd,
+    ) -> crate::acp_transport::AcpTransport {
+        let process = local_arm(host)
+            .spawn_stream(&access, command)
+            .await
+            .unwrap();
+        crate::acp_transport::AcpTransport::own(
+            crate::host::CommandStream::Local(Box::new(process)),
+            access,
+            host.closed(),
+        )
+    }
+    async fn expect_acp(
+        app: &App<MockRuntime>,
+        access: &AccessLease,
+        host: &str,
+        expected: &[&str],
+    ) {
+        for item in expected {
+            let frame = ok(crate::acp_sessions::acp_next(
+                access.clone(),
+                app.state(),
+                host.into(),
+                "fixture".into(),
+            ))
+            .await;
+            assert_eq!(frame["type"], *item);
+        }
+    }
+    async fn acp_cat(host: &Host, access: AccessLease) -> crate::acp_transport::AcpTransport {
+        let process = local_arm(host)
+            .spawn_stream(&access, &Cmd::new(&[], &["cat"]))
+            .await
+            .unwrap();
+        crate::acp_transport::AcpTransport::own(
+            crate::host::CommandStream::Local(Box::new(process)),
+            access,
+            host.closed(),
+        )
+    }
+
+    #[tokio::test]
+    async fn acp_duplex_sends_receives_and_stops_on_access_revocation() {
+        let (_temp, _app, _id, host) = resolved().await;
+        let authority = AccessState::disabled();
+        let access = authority.lease(None).unwrap();
+        let stream = acp_cat(&host, access).await;
+        let request = b"{\"type\":\"start\",\"cwd\":\"/owned\"}\n".to_vec();
+        stream.send(request.clone()).await.unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), stream.next())
+                .await
+                .unwrap()
+                .unwrap(),
+            Some(request)
+        );
+        authority.replace_renderer().unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(3), stream.next())
+            .await
+            .unwrap()
+            .is_err());
+        assert!(stream.send(b"{}\n".to_vec()).await.is_err());
+    }
+
+    #[cfg(unix)]
+    async fn real_acp_fixture(
+        host: &mut Host,
+        script: &str,
+        forms: bool,
+    ) -> (
+        tempfile::TempDir,
+        AccessLease,
+        crate::acp_transport::AcpTransport,
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = tempfile::tempdir().unwrap();
+        let agy = fixture.path().join("agy");
+        fs::write(&agy, script).unwrap();
+        fs::set_permissions(&agy, fs::Permissions::from_mode(0o755)).unwrap();
+        let Host::Local(local) = host else {
+            panic!("local host required")
+        };
+        local.env.push(("PATH".into(), path(fixture.path())));
+        local.env.push(("HOME".into(), path(fixture.path())));
+        let binary = std::env::var("LAZYSH_ACP_TEST_AGENT_BIN").unwrap();
+        let access = lease();
+        let mut command = Cmd::new(&[], &[&binary, "antigravity-acp-stream"]);
+        if forms {
+            command = command.arg("--test-forms");
+        }
+        let transport = acp_command(host, access.clone(), &command).await;
+        transport
+            .send(b"{\"type\":\"start\",\"cwd\":\"/owned\"}\n".to_vec())
+            .await
+            .unwrap();
+        let mut ready = Vec::new();
+        while !ready.contains(&b'\n') {
+            ready.extend(
+                tokio::time::timeout(Duration::from_secs(3), transport.next())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&ready).unwrap()["sessionId"],
+            "owned-session"
+        );
+        (fixture, access, transport)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "requires LAZYSH_ACP_TEST_AGENT_BIN pointing to the built companion"]
+    async fn acp_duplex_runs_real_companion_with_synthetic_provider() {
+        let (_temp, app, id, mut host) = resolved().await;
+        let (_fixture, access, transport) = real_acp_fixture(&mut host, r##"#!/bin/sh
+IFS= read -r init
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+IFS= read -r new
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"owned-session"}}'
+IFS= read -r prompt
+printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned-session","update":{}}}'
+IFS= read -r cancel
+case "$cancel" in *'"method":"session/cancel"'*) ;; *) exit 4 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}'
+IFS= read -r end
+"##, false).await;
+        app.manage(crate::acp_sessions::AcpSessions::default());
+        app.state::<crate::acp_sessions::AcpSessions>()
+            .insert_test(&access, &id, transport)
+            .await;
+        ok(crate::acp_sessions::acp_prompt(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+            "hello".into(),
+        ))
+        .await;
+        let accepted = ok(crate::acp_sessions::acp_next(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+        ))
+        .await;
+        assert_eq!(accepted["type"], "accepted");
+        let update = ok(crate::acp_sessions::acp_next(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+        ))
+        .await;
+        assert_eq!(update["type"], "update");
+        let handle = app.handle().clone();
+        let waiter_access = access.clone();
+        let waiter_host = id.clone();
+        let waiter = tokio::spawn(async move {
+            ok(crate::acp_sessions::acp_next(
+                waiter_access,
+                handle.state(),
+                waiter_host,
+                "fixture".into(),
+            ))
+            .await
+        });
+        tokio::task::yield_now().await;
+        ok(crate::acp_sessions::acp_cancel(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+        ))
+        .await;
+        let accepted_cancel = tokio::time::timeout(Duration::from_secs(3), waiter)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(accepted_cancel["action"], "cancel");
+        let finished = ok(crate::acp_sessions::acp_next(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+        ))
+        .await;
+        assert_eq!(finished["result"]["stopReason"], "cancelled");
+        ok(crate::acp_sessions::acp_close(
+            access,
+            app.state(),
+            id,
+            "fixture".into(),
+        ))
+        .await;
+    }
+
+    // Build `lazysh-agent --features acp-form-test-fixtures`, then point
+    // LAZYSH_ACP_TEST_AGENT_BIN at that binary and run this ignored test.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "requires LAZYSH_ACP_TEST_AGENT_BIN built with acp-form-test-fixtures"]
+    async fn acp_form_real_companion_negotiates_validates_and_expires() {
+        tokio::time::timeout(Duration::from_secs(20), async {
+        let (_temp, app, id, mut host) = resolved().await;
+        let (_fixture, access, transport) = real_acp_fixture(&mut host, r##"#!/bin/sh
+IFS= read -r init
+case "$init" in *'"elicitation":{"form":{}}'*) ;; *) exit 2 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+IFS= read -r new
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"owned-session"}}'
+IFS= read -r prompt
+printf '%s\n' '{"jsonrpc":"2.0","id":"q1","method":"elicitation/create","params":{"sessionId":"owned-session","mode":"form","message":"Choose","requestedSchema":{"type":"object","properties":{"choice":{"type":"string","enum":["a","b"]}},"required":["choice"]}}}'
+IFS= read -r answer
+case "$answer" in *'"id":"q1"'*'"action":"accept"'*'"choice":"b"'*) ;; *) exit 3 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":"q2","method":"elicitation/create","params":{"sessionId":"owned-session","mode":"form","message":"Expire","requestedSchema":{"type":"object","properties":{}}}}'
+IFS= read -r expired
+case "$expired" in *'"id":"q2"'*'"action":"cancel"'*) ;; *) exit 4 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+IFS= read -r end
+"##, true).await;
+        app.manage(crate::acp_sessions::AcpSessions::default());
+        app.state::<crate::acp_sessions::AcpSessions>()
+            .insert_test_mode(&access, &id, transport, true)
+            .await;
+        ok(crate::acp_sessions::acp_prompt(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+            "hello".into(),
+        ))
+        .await;
+        expect_acp(&app, &access, &id, &["accepted"]).await;
+        let form = ok(crate::acp_sessions::acp_next(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+        ))
+        .await;
+        assert_eq!(form["type"], "form");
+        let token = form["request"]["token"].as_str().unwrap().to_owned();
+        let answer = |choice: &str| {
+            crate::acp_sessions::acp_answer_form(
+                access.clone(),
+                app.state(),
+                id.clone(),
+                "fixture".into(),
+                token.clone(),
+                "accept".into(),
+                Some(serde_json::json!({"choice":choice})),
+            )
+        };
+        assert_eq!(kind(answer("invalid")).await, "invalid_form_answer");
+        ok(answer("b")).await;
+        expect_acp(&app, &access, &id, &["formClosed", "form"]).await;
+        let closed = tokio::time::timeout(
+            Duration::from_secs(4),
+            crate::acp_sessions::acp_next(
+                access.clone(),
+                app.state(),
+                id.clone(),
+                "fixture".into(),
+            ),
+        )
+        .await
+        .unwrap();
+        let closed = ok(async { closed }).await;
+        assert_eq!(closed["type"], "formClosed");
+        assert_eq!(closed["request"]["reason"], "expired");
+        expect_acp(&app, &access, &id, &["finished"]).await;
+        ok(crate::acp_sessions::acp_close(
+            access,
+            app.state(),
+            id,
+            "fixture".into(),
+        ))
+        .await;
+        }).await.expect("owned ACP form fixture timed out");
+    }
+
+    async fn register_acp(app: &App<MockRuntime>, host: &Host, id: &str, access: &AccessLease) {
+        app.manage(crate::acp_sessions::AcpSessions::default());
+        let stream = acp_cat(host, access.clone()).await;
+        app.state::<crate::acp_sessions::AcpSessions>()
+            .insert_test(access, id, stream)
+            .await;
+    }
+
+    async fn register_receipt(
+        app: &App<MockRuntime>,
+        host: &Host,
+        host_id: &str,
+        access: &AccessLease,
+        script: &str,
+    ) {
+        let transport =
+            acp_command(host, access.clone(), &Cmd::new(&[], &["sh", "-c", script])).await;
+        app.manage(crate::acp_sessions::AcpSessions::default());
+        app.state::<crate::acp_sessions::AcpSessions>()
+            .insert_test_mode(access, host_id, transport, true)
+            .await;
+    }
+    async fn prompt_receipt(
+        app: &App<MockRuntime>,
+        access: &AccessLease,
+        host_id: &str,
+        expected: &str,
+    ) {
+        ok(crate::acp_sessions::acp_prompt(
+            access.clone(),
+            app.state(),
+            host_id.into(),
+            "fixture".into(),
+            "hello".into(),
+        ))
+        .await;
+        expect_acp(app, access, host_id, &["accepted", expected]).await;
+    }
+    async fn close_receipt(
+        app: &App<MockRuntime>,
+        access: AccessLease,
+        host_id: String,
+        kind: &str,
+    ) {
+        expect_acp(app, &access, &host_id, &[kind, "finished"]).await;
+        ok(crate::acp_sessions::acp_close(
+            access,
+            app.state(),
+            host_id,
+            "fixture".into(),
+        ))
+        .await;
+    }
+
+    #[tokio::test]
+    async fn acp_decision_requires_owned_live_receipt() {
+        let (_temp, app, host_id, host) = resolved().await;
+        let access = lease();
+        let script = r##"IFS= read -r prompt
+printf '%s\n' '{"type":"accepted","sessionId":"owned-session","action":"prompt"}'
+printf '%s\n' '{"type":"permission","sessionId":"owned-session","request":{"token":"a4aa62a2-7370-4910-8417-a6bb3bf41929","title":"Read","toolCallId":"t","input":{"path":"/owned"},"options":[{"id":"yes","name":"Allow once","kind":"allow_once"}],"expiresInSeconds":60}}'
+IFS= read -r decision
+case "$decision" in *'"option":"yes"'*'"type":"decide"'*) ;; *) exit 2 ;; esac
+printf '%s\n' '{"type":"permissionClosed","sessionId":"owned-session","request":{"token":"a4aa62a2-7370-4910-8417-a6bb3bf41929","reason":"selected"}}'
+printf '%s\n' '{"type":"finished","sessionId":"owned-session","result":{"stopReason":"end_turn"}}'
+IFS= read -r end
+"##;
+        register_receipt(&app, &host, &host_id, &access, script).await;
+        let token = "a4aa62a2-7370-4910-8417-a6bb3bf41929";
+        let decide = |host: &str, option: &str| {
+            crate::acp_sessions::acp_decide(
+                access.clone(),
+                app.state(),
+                host.into(),
+                "fixture".into(),
+                token.into(),
+                option.into(),
+            )
+        };
+        assert_eq!(kind(decide(&host_id, "yes")).await, "invalid_input");
+        prompt_receipt(&app, &access, &host_id, "permission").await;
+        assert_eq!(kind(decide("wrong-host", "yes")).await, "invalid_input");
+        assert_eq!(kind(decide(&host_id, "unknown")).await, "invalid_input");
+        ok(decide(&host_id, "yes")).await;
+        assert_eq!(kind(decide(&host_id, "yes")).await, "invalid_input");
+        close_receipt(&app, access, host_id, "permissionClosed").await;
+    }
+
+    #[tokio::test]
+    async fn acp_form_answer_requires_owned_live_receipt() {
+        let (_temp, app, host_id, host) = resolved().await;
+        let access = lease();
+        let script = r##"IFS= read -r prompt
+printf '%s\n' '{"type":"accepted","sessionId":"owned-session","action":"prompt"}'
+printf '%s\n' '{"type":"form","sessionId":"owned-session","request":{"token":"a4aa62a2-7370-4910-8417-a6bb3bf41929","message":"Choose","toolCallId":null,"schema":{"type":"object","properties":{}},"expiresInSeconds":60}}'
+IFS= read -r decision
+case "$decision" in *'"action":"decline"'*'"type":"formAnswer"'*) ;; *) exit 2 ;; esac
+printf '%s\n' '{"type":"formClosed","sessionId":"owned-session","request":{"token":"a4aa62a2-7370-4910-8417-a6bb3bf41929","reason":"decline"}}'
+printf '%s\n' '{"type":"finished","sessionId":"owned-session","result":{"stopReason":"end_turn"}}'
+IFS= read -r end
+"##;
+        register_receipt(&app, &host, &host_id, &access, script).await;
+        let token = "a4aa62a2-7370-4910-8417-a6bb3bf41929";
+        let answer = |host: &str| {
+            crate::acp_sessions::acp_answer_form(
+                access.clone(),
+                app.state(),
+                host.into(),
+                "fixture".into(),
+                token.into(),
+                "decline".into(),
+                None,
+            )
+        };
+        assert_eq!(kind(answer(&host_id)).await, "invalid_input");
+        prompt_receipt(&app, &access, &host_id, "form").await;
+        assert_eq!(kind(answer("wrong-host")).await, "invalid_input");
+        assert_eq!(
+            kind(crate::acp_sessions::acp_answer_form(
+                access.clone(),
+                app.state(),
+                host_id.clone(),
+                "fixture".into(),
+                token.into(),
+                "accept".into(),
+                Some(serde_json::json!({"unexpected":true}))
+            ))
+            .await,
+            "invalid_form_answer"
+        );
+        ok(answer(&host_id)).await;
+        assert_eq!(kind(answer(&host_id)).await, "invalid_input");
+        close_receipt(&app, access, host_id, "formClosed").await;
+    }
+
+    #[tokio::test]
+    async fn acp_form_answer_rejects_revoked_access() {
+        let (_temp, app, host_id, host) = resolved().await;
+        let authority = AccessState::disabled();
+        let access = authority.lease(None).unwrap();
+        let script = r##"IFS= read -r prompt
+printf '%s\n' '{"type":"accepted","sessionId":"owned-session","action":"prompt"}' '{"type":"form","sessionId":"owned-session","request":{"token":"a4aa62a2-7370-4910-8417-a6bb3bf41929","message":"Choose","toolCallId":null,"schema":{"type":"object","properties":{}},"expiresInSeconds":60}}'
+IFS= read -r end
+"##;
+        register_receipt(&app, &host, &host_id, &access, script).await;
+        prompt_receipt(&app, &access, &host_id, "form").await;
+        authority.replace_renderer().unwrap();
+        assert!(crate::acp_sessions::acp_answer_form(
+            access,
+            app.state(),
+            host_id,
+            "fixture".into(),
+            "a4aa62a2-7370-4910-8417-a6bb3bf41929".into(),
+            "decline".into(),
+            None
+        )
+        .await
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn acp_commands_bind_host_and_retire_invalid_receipts() {
+        let (_temp, app, id, host) = resolved().await;
+        let access = lease();
+        register_acp(&app, &host, &id, &access).await;
+        for host_id in ["other-host", id.as_str()] {
+            assert_eq!(
+                kind(crate::acp_sessions::acp_decide(
+                    access.clone(),
+                    app.state(),
+                    host_id.into(),
+                    "fixture".into(),
+                    "a4aa62a2-7370-4910-8417-a6bb3bf41929".into(),
+                    "yes".into()
+                ))
+                .await,
+                "invalid_input"
+            );
+        }
+        assert_eq!(
+            kind(crate::acp_sessions::acp_answer_form(
+                access.clone(),
+                app.state(),
+                id.clone(),
+                "fixture".into(),
+                "a4aa62a2-7370-4910-8417-a6bb3bf41929".into(),
+                "decline".into(),
+                None
+            ))
+            .await,
+            "invalid_input"
+        );
+        let wrong = crate::acp_sessions::acp_prompt(
+            access.clone(),
+            app.state(),
+            "other-host".into(),
+            "fixture".into(),
+            "hello".into(),
+        );
+        assert_eq!(kind(wrong).await, "invalid_input");
+        ok(crate::acp_sessions::acp_prompt(
+            access.clone(),
+            app.state(),
+            id.clone(),
+            "fixture".into(),
+            "hello".into(),
+        ))
+        .await;
+        // The echo fixture sends a request instead of an allowed receipt: retire it.
+        assert_eq!(
+            kind(crate::acp_sessions::acp_next(
+                access.clone(),
+                app.state(),
+                id.clone(),
+                "fixture".into()
+            ))
+            .await,
+            "invalid_input"
+        );
+        assert_eq!(
+            kind(crate::acp_sessions::acp_cancel(
+                access,
+                app.state(),
+                id,
+                "fixture".into()
+            ))
+            .await,
+            "invalid_input"
+        );
+    }
+
+    #[tokio::test]
+    async fn acp_close_interrupts_pending_reader() {
+        let (_temp, app, id, host) = resolved().await;
+        let access = lease();
+        register_acp(&app, &host, &id, &access).await;
+        let handle = app.handle().clone();
+        let waiter_access = access.clone();
+        let waiter_id = id.clone();
+        let waiter = tokio::spawn(async move {
+            kind(crate::acp_sessions::acp_next(
+                waiter_access,
+                handle.state(),
+                waiter_id,
+                "fixture".into(),
+            ))
+            .await
+        });
+        tokio::task::yield_now().await;
+        ok(crate::acp_sessions::acp_close(
+            access,
+            app.state(),
+            id,
+            "fixture".into(),
+        ))
+        .await;
+        let outcome = tokio::time::timeout(Duration::from_secs(3), waiter)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(outcome, "invalid_input" | "disconnected"));
+    }
+
+    #[tokio::test]
+    async fn acp_duplex_stops_when_the_host_disconnects() {
+        let (_temp, app, id, host) = resolved().await;
+        let access = lease();
+        let stream = acp_cat(&host, access).await;
+        local_disconnect(app.state(), id).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(3), stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .is_none());
+        assert!(stream.send(b"{}\n".to_vec()).await.is_err());
+    }
+
     #[tokio::test]
     async fn a_local_stream_hands_out_output_and_says_how_the_command_ended() {
         let (_temp, _app, _id, host) = resolved().await;

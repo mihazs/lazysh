@@ -1,3 +1,5 @@
+#[cfg(feature = "acp-form")]
+pub mod acp_form;
 pub mod audio;
 pub mod fs;
 pub mod host_browser;

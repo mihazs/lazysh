@@ -13,6 +13,7 @@ import {agentSwitchShortcut,useCapturedShortcut} from './keyboard';
 import {focusedPane,type LinkedAgent} from './herdrPaneLink';
 import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
+import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishTaskGuard, useComposerControl} from './agentDialogAnswer';
@@ -409,6 +410,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && <p role="status">{t('agentViewFinding')}</p>}
     {!reader && !herdrSession && binding.kind !== 'finding' && <div className="agent-view-fallback">
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
+      {shown && access.current() && binding.kind==='partial' && binding.row.agent==='Antigravity' && validAbsolutePath(binding.row.project) && <AgentAntigravity key={JSON.stringify([sessionId,binding.row.sessionId,binding.row.paneId,binding.row.project])} hostSession={sessionId} cwd={binding.row.project} access={access} invoke={invoke}/>}
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
         {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{multiplexer ? newAgent(false) : startFolder}</>}

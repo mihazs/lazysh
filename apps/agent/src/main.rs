@@ -254,6 +254,14 @@ enum Command {
     },
     /// Probe the installed Antigravity ACP server without starting a session.
     AntigravityAcpProbe,
+    /// Run one explicit ACP session over newline-delimited stdin and stdout.
+    AntigravityAcpStream {
+        #[arg(long)]
+        permissions: bool,
+        #[cfg(feature = "acp-form-test-fixtures")]
+        #[arg(long, hide = true)]
+        test_forms: bool,
+    },
     /// Print a Grok Build hooks fragment for `~/.grok/hooks/`; never changes settings.
     GrokConfig {
         #[arg(long)]
@@ -816,6 +824,19 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             lazysh_agent::hooks::gemini_config()
         }),
         Command::AntigravityAcpProbe => Some(lazysh_agent::antigravity_acp::probe()?),
+        Command::AntigravityAcpStream {
+            permissions,
+            #[cfg(feature = "acp-form-test-fixtures")]
+            test_forms,
+        } => {
+            #[cfg(feature = "acp-form-test-fixtures")]
+            if test_forms {
+                lazysh_agent::antigravity_acp_stream::run_test_forms_stdio(permissions)?;
+                return Ok(());
+            }
+            lazysh_agent::antigravity_acp_stream::run_stdio(permissions)?;
+            None
+        }
         Command::GrokConfig { reported_history } => Some(if reported_history {
             lazysh_agent::reported_history::grok_config()
         } else {

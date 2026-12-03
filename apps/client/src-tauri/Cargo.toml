@@ -25,6 +25,8 @@ parakeet-android = ["dep:lazysh-parakeet-runtime", "lazysh-parakeet-runtime/nati
 native-terminal = ["dep:lazysh-terminal-runtime", "dep:lazysh-terminal-renderer-wgpu", "dep:unicode-segmentation", "dep:unicode-width", "dep:gtk", "dep:gdk", "dep:wayland-client", "dep:wayland-backend", "dep:raw-window-handle", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-quartz-core", "dep:objc2-ui-kit", "dep:block2"]
 # Owned emulator builds only: trusts one extra root for the loopback WebDAV fixture (see `sync.rs`). Never a product feature.
 sync-tls-acceptance = []
+# Debug-only owned ACP form integration fixture; never enable in product builds.
+acp-form-test-fixtures = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -36,7 +38,7 @@ path = "../../../packages/deep-link-vendor/tests/manifest.rs"
 [dependencies]
 lazysh-account-usage = { path = "../../../packages/account-usage" }
 tauri-plugin-lazysh-display-idle = { path = "../../../packages/display-idle" }
-lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review"] }
+lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review", "acp-form"] }
 lazysh-companion-release = { path = "../../../packages/companion-release" }
 lazysh-parakeet-runtime = { path = "../../../packages/parakeet-runtime", default-features = false, optional = true }
 lazysh-et-transport = { path = "../../../packages/et-transport" }
