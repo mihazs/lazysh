@@ -4282,7 +4282,10 @@ class NativeWorkspaceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val clipboard = instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val pasteDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        fun requireTime() = assertTrue("Owned native paste exceeded its input deadline", System.nanoTime() < pasteDeadline)
+        var readbackMs: Long? = null
+        var mismatches = 0
+        fun readbackReceipt() = "readbackStartedWithMs=$readbackMs mismatches=$mismatches"
+        fun requireTime() = assertTrue("Owned native paste exceeded its input deadline (${readbackReceipt()})", System.nanoTime() < pasteDeadline)
         scenario.onActivity { activity -> requireNotNull(webView(activity.window.decorView)).requestFocus() }
         requireTime()
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
@@ -4312,14 +4315,19 @@ class NativeWorkspaceTest {
             pressKey(EspressoKey.Builder().withKeyCode(KeyEvent.KEYCODE_A).withCtrlPressed(true).build()))
         requireTime()
         onView(isAssignableFrom(WebView::class.java)).perform(pressKey(KeyEvent.KEYCODE_PASTE))
-        requireTime()
+        readbackMs = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceIn(0, 5_000)
         // Boolean only: never retain a key value, DOM dump or screenshot in diagnostics.
         while (true) {
             requireTime()
             val remaining = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)
-            val matched = evaluate(scenario, "document.querySelector(${JSONObject.quote(selector)})?.value===${JSONObject.quote(text)}", remaining) == "true"
+            val matched = try {
+                evaluate(scenario, "document.querySelector(${JSONObject.quote(selector)})?.value===${JSONObject.quote(text)}", remaining) == "true"
+            } catch (_: AssertionError) {
+                throw AssertionError("Owned native paste readback evaluation failed (${readbackReceipt()} evaluationBudgetMs=$remaining)")
+            }
             requireTime()
             if (matched) break
+            mismatches++
             Thread.sleep(50)
         }
     }

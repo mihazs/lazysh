@@ -1488,6 +1488,8 @@ test('whole-value native clipboard paste selects existing text before paste with
   expect(body.slice(select,paste)).toContain('requireTime()');
   expect(body).toContain('TimeUnit.SECONDS.toNanos(5)');
   expect(body).toContain('?.value===${JSONObject.quote(text)}');
+  expect(body).toContain('readbackStartedWithMs=$readbackMs mismatches=$mismatches');
+  expect(body).toContain('evaluationBudgetMs=$remaining');
 });
 
 async function herdrVisualFixture() {
