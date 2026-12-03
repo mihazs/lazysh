@@ -111,7 +111,10 @@ pub(crate) mod local {
             let path = std::env::var("PATH").unwrap();
             self.session_with(&[("PATH", &path)]).await
         }
-        async fn session_with(&self, extra: &[(&str, &str)]) -> (App<MockRuntime>, String) {
+        pub(crate) async fn session_with(
+            &self,
+            extra: &[(&str, &str)],
+        ) -> (App<MockRuntime>, String) {
             let (app, id) = app(self.path()).await;
             let mut variables = self.variables();
             variables.extend(
@@ -128,6 +131,7 @@ pub(crate) mod local {
             command.envs(self.variables());
             for name in [
                 "TMUX",
+                "RMUX",
                 "ZELLIJ",
                 "ZELLIJ_SESSION_NAME",
                 "HERDR_SOCKET_PATH",

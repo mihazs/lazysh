@@ -64,6 +64,35 @@ fn an_attach_entry_becomes_argv_with_every_name_literal() {
 }
 
 #[test]
+fn a_local_rmux_attach_uses_its_own_server_and_literal_session_name() {
+    assert_eq!(
+        argv(json!({"kind":"rmux","name":"work;","tmuxServer":"isolated","createIfMissing":true})),
+        [
+            "rmux",
+            "-u",
+            "-L",
+            "isolated",
+            "new-session",
+            "-A",
+            "-s",
+            "work\\;"
+        ]
+    );
+    assert_eq!(
+        argv(json!({"kind":"rmux","name":"work","tmuxServer":"isolated"})),
+        [
+            "rmux",
+            "-u",
+            "-L",
+            "isolated",
+            "attach-session",
+            "-t",
+            "=work"
+        ]
+    );
+}
+
+#[test]
 fn an_attach_entry_refuses_unknown_fields_and_invalid_targets() {
     // The renderer names a session; it never supplies a program, argument or shell text.
     for extra in ["command", "argv", "program", "cwd"] {
@@ -84,8 +113,7 @@ fn an_attach_entry_refuses_unknown_fields_and_invalid_targets() {
         json!({"kind":"tmux","name":"a".repeat(201)}),
         json!({"kind":"tmux","name":"a","tmuxServer":"a/b"}),
         json!({"kind":"zellij","name":"a","tmuxServer":"other"}),
-        // rmux is attached over SSH only.
-        json!({"kind":"rmux","name":"a"}),
+        json!({"kind":"rmux","name":"a","tmuxServer":"a/b"}),
     ] {
         let rejected = entry(invalid.clone()).map_or(true, |entry| entry.argv().is_err());
         assert!(rejected, "{invalid}");
@@ -518,6 +546,7 @@ mod runtime {
                 ("XDG_STATE_HOME".into(), home),
                 ("XDG_RUNTIME_DIR".into(), at("runtime")),
                 ("TMUX_TMPDIR".into(), at("tmux")),
+                ("RMUX_TMPDIR".into(), at("tmux")),
                 ("ZELLIJ_SOCKET_DIR".into(), at("zellij-sockets")),
                 ("HERDR_CONFIG_PATH".into(), at("config.toml")),
                 ("SHELL".into(), "/bin/sh".into()),
@@ -752,6 +781,46 @@ mod runtime {
         assert_eq!(sessions(), name, "the missing session was created");
         desktop::disconnect(&state, &id);
         home.stop_tmux(&server);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires pinned rmux on PATH; runs an isolated rmux daemon and local PTY"]
+    async fn real_local_rmux_creates_and_reattaches_a_literal_session() {
+        let home = Isolated::new();
+        let state = home.state();
+        let server = unique("lazysh-");
+        struct Stop<'a>(&'a Isolated, &'a str);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.quiet("rmux", &["-L", self.1, "kill-server"]);
+            }
+        }
+        let _stop = Stop(&home, &server);
+        let name = "owned name;";
+        let (id, mut rx, _) = attach(
+            &state,
+            json!({"kind":"rmux","name":name,"tmuxServer":server,"createIfMissing":true}),
+        )
+        .await;
+        until(&mut rx, "\u{1b}[?1049h").await;
+        assert_eq!(
+            text(home.command("rmux").args([
+                "-L",
+                &server,
+                "list-sessions",
+                "-F",
+                "#{session_name}"
+            ])),
+            name
+        );
+        desktop::disconnect(&state, &id);
+        let (id, mut rx, _) = attach(
+            &state,
+            json!({"kind":"rmux","name":name,"tmuxServer":server}),
+        )
+        .await;
+        until(&mut rx, "\u{1b}[?1049h").await;
+        desktop::disconnect(&state, &id);
     }
 
     #[tokio::test]
@@ -1216,6 +1285,41 @@ esac"#;
         )
         .await;
         (connected.map(|connected| connected.session_id), rx)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_local_rmux_attach_refuses_an_unsupported_contract_and_missing_session() {
+        let script = r#"T="$(dirname "$0")/.."
+case "$*" in
+  "capabilities --json") if [ -e "$T/broken" ]; then echo '{}'; else echo '{"version":"0.10.0","binary_contract_version":1,"wire_version":8,"public_contract":["control-mode"],"control_mode":{"entrypoint":"rmux -C"}}'; fi;;
+  *has-session*) exit 1;;
+  *) printf 'STAND_IN %s\n' "$*"; exec sleep 30;;
+esac"#;
+        let tools = Tools::new(&[("rmux", script)]);
+        let state = tools.state(true);
+        tools.flag("broken", true);
+        let (bad, _) = connect(
+            &state,
+            json!({"kind":"rmux","name":"work","createIfMissing":true}),
+        )
+        .await;
+        assert!(bad.unwrap_err().starts_with(REFUSED));
+        assert_eq!(tools.calls("rmux"), "capabilities --json\n");
+        tools.flag("broken", false);
+        let (missing, _) = connect(&state, json!({"kind":"rmux","name":"work"})).await;
+        assert!(missing.unwrap_err().contains("not running"));
+        assert!(tools
+            .calls("rmux")
+            .contains("-u -N -L default has-session -t =work"));
+        let (created, mut rx) = connect(
+            &state,
+            json!({"kind":"rmux","name":"work","createIfMissing":true}),
+        )
+        .await;
+        let id = created.unwrap();
+        until(&mut rx, "STAND_IN -u -L default new-session -A -s work").await;
+        desktop::disconnect(&state, &id);
     }
 
     #[tokio::test]

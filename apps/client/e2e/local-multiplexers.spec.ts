@@ -30,8 +30,12 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
       if(command.startsWith('plugin:')||['local_resize','local_ack','local_write','local_disconnect'].includes(command))return;
       if(command==='account_usage')return {schemaVersion:1,state:'unavailable',source:null,report:null};
       window.localMuxCalls.push({command,args});
-      if(command==='multiplexer_tree')return {tmuxAvailable:targetTools.tmux,herdrAvailable:false,zellijAvailable:false,tools:targetTools.tmux?[{kind:'tmux',version:'3.4',support:'full',missing:[]}]:[],
-        sessions:targetTools.tmux?[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]:[]};
+      if(command==='multiplexer_tree'){
+        if(targetTools.rmux)return {tmuxAvailable:false,rmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'rmux',version:'0.10.0',support:'degraded',missing:['jump','confirmedInput']}],
+          sessions:args.kind==='rmux'?[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]:[]};
+        return {tmuxAvailable:targetTools.tmux,herdrAvailable:false,zellijAvailable:false,tools:targetTools.tmux?[{kind:'tmux',version:'3.4',support:'full',missing:[]}]:[],
+          sessions:targetTools.tmux?[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]:[]};
+      }
       if(command==='tmux_jump_snapshot')return snapshot;
       if(command==='tmux_jump'){snapshot={...snapshot,generation:'h'.repeat(36),current:{sessionId:String(args.targetSessionId),windowId:String(args.windowId)}};return snapshot;}
       throw new Error(`Unexpected local multiplexer fixture command: ${command}`);
@@ -100,4 +104,15 @@ test('a restored local tmux terminal shows its tab strip and a local Herdr termi
   await expect(page.getByRole('tab',{name:/Local terminal \/ dev/})).toHaveAttribute('aria-selected','true');
   await expect(page.getByRole('group',{name:'herdr tabs',exact:true})).toHaveCount(0);
   await expect.poll(()=>sent(page,'herdr_tree','herdr_action')).toEqual([]);
+});
+
+test('a Linux local target with only rmux offers its sessions and attaches the chosen server',async({page})=>{
+  await installFixture(page,{...tools,tmux:false,rmux:true});
+  await page.goto('/');await openLocalFromConnections(page,test.info());
+  await (await workspaceControl(page,'Sessions')).click();
+  const manager=page.getByRole('region',{name:'Multiplexer workspaces',exact:true});
+  await manager.getByRole('button',{name:'Browse rmux sessions',exact:true}).click();
+  await manager.getByRole('button',{name:'Attach work',exact:true}).click();
+  await expect(page.getByRole('tab',{name:/Local terminal \/ work/})).toHaveAttribute('aria-selected','true');
+  expect(await page.evaluate(()=>window.localMuxCalls.filter(call=>call.command==='local_connect').map(call=>call.args))).toEqual([{attach:undefined},{attach:{kind:'rmux',name:'work'}}]);
 });

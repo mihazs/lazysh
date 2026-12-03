@@ -184,9 +184,9 @@ impl Entry {
         let (name, target) = (tmux_word(&self.name), tmux_word(&format!("={}", self.name)));
         let words = match (self.kind, self.create_if_missing) {
             // `-A` attaches the session when it exists and creates it otherwise.
-            (MultiplexerKind::Tmux, true) => {
+            (MultiplexerKind::Tmux | MultiplexerKind::Rmux, true) => {
                 vec![
-                    "tmux",
+                    server.binary().name(),
                     "-u",
                     "-L",
                     server.label(),
@@ -196,9 +196,9 @@ impl Entry {
                     &name,
                 ]
             }
-            (MultiplexerKind::Tmux, false) => {
+            (MultiplexerKind::Tmux | MultiplexerKind::Rmux, false) => {
                 vec![
-                    "tmux",
+                    server.binary().name(),
                     "-u",
                     "-L",
                     server.label(),
@@ -206,13 +206,6 @@ impl Entry {
                     "-t",
                     &target,
                 ]
-            }
-            // shortcut: rmux is attached over SSH only; a local PTY needs its own verified `new-session -A` and Windows story.
-            (MultiplexerKind::Rmux, _) => {
-                return Err(SshError::new(
-                    "invalid_target",
-                    "rmux sessions in local terminals are not available yet",
-                ))
             }
             (MultiplexerKind::Herdr, _) => vec!["herdr", "--session", &self.name],
             (MultiplexerKind::Zellij, true) => vec!["zellij", "attach", "--create", &self.name],
@@ -349,34 +342,41 @@ impl Entry {
             MultiplexerKind::Tmux => ("tmux", &["-V"]),
             MultiplexerKind::Herdr => ("herdr", &["--version"]),
             MultiplexerKind::Zellij => ("zellij", &["--version"]),
-            MultiplexerKind::Rmux => {
-                return Err(SshError::new(
-                    "invalid_target",
-                    "rmux sessions in local terminals are not available yet",
-                ))
-            }
+            MultiplexerKind::Rmux if !cfg!(target_os = "linux") => return Err(unavailable()),
+            MultiplexerKind::Rmux => ("rmux", &["capabilities", "--json"]),
         };
         let argv = [&[tool], version].concat();
         let probe = Cmd::new(&[], &argv);
         let herdr = matches!(self.kind, MultiplexerKind::Herdr);
-        host.run(lease, &if herdr { probe.herdr() } else { probe })
+        let version = host
+            .run(lease, &if herdr { probe.herdr() } else { probe })
             .await
             .map_err(unavailable_if_failed)?;
+        if matches!(self.kind, MultiplexerKind::Rmux)
+            && rmux_tool(&version, "ok").support == Support::Unsupported
+        {
+            return Err(unavailable());
+        }
         if self.create_if_missing {
             return Ok(());
         }
         let live = match self.kind {
-            MultiplexerKind::Tmux => {
-                let exists = self.server()?.cmd(&[
-                    "has-session",
-                    "-t",
-                    &tmux_word(&format!("={}", self.name)),
-                ]);
-                return host
-                    .run(lease, &exists)
-                    .await
-                    .map(drop)
-                    .map_err(unavailable_if_failed);
+            MultiplexerKind::Tmux | MultiplexerKind::Rmux => {
+                let server = self.server()?;
+                let target = tmux_word(&format!("={}", self.name));
+                let exists = server.probe_cmd(&["has-session", "-t", &target]);
+                return host.run(lease, &exists).await.map(drop).map_err(|error| {
+                    if matches!(self.kind, MultiplexerKind::Rmux)
+                        && error.kind() == "remote_command_failed"
+                    {
+                        SshError::new(
+                            "multiplexer_session_missing",
+                            format!("The session \"{}\" is not running on this host.", self.name),
+                        )
+                    } else {
+                        unavailable_if_failed(error)
+                    }
+                });
             }
             MultiplexerKind::Herdr => herdr_live(
                 &host
@@ -618,8 +618,42 @@ struct RmuxControlMode {
 const RMUX_MISSING: &[&str] = &["jump", "confirmedInput"];
 // `capture-pane -p -J -S -N` is verified only on the tested 0.10.0.
 const RMUX_MISSING_HISTORY: &[&str] = &["jump", "confirmedInput", "history"];
-/// Admission from the binary contract and control mode, not from `rmux -V`; `daemon` is `stale` when the running
-/// daemon refused this client's protocol, which only a daemon restart fixes.
+/// Report an attachable local rmux only after its bounded capability record is admitted.
+#[cfg(desktop)]
+pub(crate) async fn local_rmux_available() -> bool {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    if !cfg!(target_os = "linux") || !crate::host::local_program("rmux").await {
+        return false;
+    }
+    let mut command = crate::host::local_command("rmux").await;
+    command
+        .args(["capabilities", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let Ok((mut child, _tree)) = lazysh_account_usage::spawn_owned(&mut command) else {
+        return false;
+    };
+    let Some(stdout) = child.stdout.take() else {
+        return false;
+    };
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let mut bytes = Vec::new();
+        stdout.take(65537).read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() > 65536 || !child.wait().await.ok()?.success() {
+            return None;
+        }
+        String::from_utf8(bytes).ok()
+    })
+    .await;
+    result
+        .ok()
+        .flatten()
+        .is_some_and(|text| rmux_tool(&text, "ok").support != Support::Unsupported)
+}
+/// Admission uses the binary contract and control mode; a stale daemon needs a restart.
 fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
     let parsed = serde_json::from_str::<RmuxCapabilities>(capabilities)
         .ok()
@@ -1296,26 +1330,62 @@ async fn local_discovery(
             version.lines().next().unwrap_or_default()
         ));
     }
-    // rmux is reached over SSH only; the line keeps the discovery output the shape `parse_tree` reads.
-    output.push_str("rmux\t0\n");
-    if tmux
-        && ran(host, access, &server.cmd(&["has-session"]))
-            .await?
-            .is_some()
-    {
-        host.run(
+    let rmux = cfg!(target_os = "linux") && crate::host::local_program("rmux").await;
+    if rmux {
+        let capabilities = ran(
+            host,
             access,
-            &server.cmd(&[
-                "set-option",
-                "-s",
-                "-o",
-                "-q",
-                SERVER_TOKEN,
-                &fresh_server_token(),
-            ]),
+            &Cmd::new(&[], &["rmux", "capabilities", "--json"]),
         )
-        .await?;
-        let panes = server.cmd(&["list-panes", "-a", "-F", PANE_FORMAT]);
+        .await?
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+        let check = host
+            .run_status(
+                access,
+                &Cmd::new(
+                    &[],
+                    &["rmux", "-u", "-N", "-L", server.label(), "list-sessions"],
+                ),
+            )
+            .await?;
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&check.stdout),
+            String::from_utf8_lossy(&check.stderr)
+        );
+        let status = if diagnostic.contains("incompatible protocol")
+            || diagnostic.contains("unsupported RMUX wire version")
+        {
+            "stale"
+        } else {
+            "ok"
+        };
+        output.push_str(&format!("rmux\t1\t{capabilities}\t{status}\n"));
+    } else {
+        output.push_str("rmux\t0\n");
+    }
+    let available = match server.binary() {
+        crate::tmux_server::Binary::Tmux => tmux,
+        crate::tmux_server::Binary::Rmux => rmux,
+    };
+    let has_session = server.probe_cmd(&["has-session"]);
+    if available && ran(host, access, &has_session).await?.is_some() {
+        let set_token = server.probe_cmd(&[
+            "set-option",
+            "-s",
+            "-o",
+            "-q",
+            SERVER_TOKEN,
+            &fresh_server_token(),
+        ]);
+        if matches!(server.binary(), crate::tmux_server::Binary::Rmux) {
+            ran(host, access, &set_token).await?;
+        } else {
+            host.run(access, &set_token).await?;
+        }
+        let panes = server.probe_cmd(&["list-panes", "-a", "-F", PANE_FORMAT]);
         output.push_str(&host.run(access, &panes).await?);
     }
     Ok(output)
@@ -1348,12 +1418,8 @@ pub(crate) async fn tmux_target(
         Host::Remote(session) => TmuxServer::for_session(&session.bindings, requested, binary)?,
         #[cfg(desktop)]
         Host::Local(_) => {
-            // shortcut: rmux is reached over SSH only; a local rmux needs its own verified discovery and Windows story (#1148).
-            if binary == Some(crate::tmux_server::Binary::Rmux) {
-                return Err(SshError::new(
-                    "invalid_target",
-                    "rmux sessions in local terminals are not available yet",
-                ));
+            if !cfg!(target_os = "linux") && binary == Some(crate::tmux_server::Binary::Rmux) {
+                return Err(unavailable());
             }
             TmuxServer::attached_or(
                 crate::local::tmux_server(local, session_id, access)
@@ -2147,6 +2213,68 @@ esac
                 .args(["-L", &self.1, "kill-server"])
                 .output();
         }
+    }
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "requires pinned rmux on PATH; runs an isolated temporary daemon"]
+    async fn real_local_session_discovers_rmux_without_starting_a_daemon() {
+        use crate::host::tests::local::{lease, ok, Isolated};
+        use tauri::Manager;
+        let home = Isolated::new();
+        let (app, id) = home
+            .session_with(&[("RMUX_TMPDIR", home.path().to_str().unwrap())])
+            .await;
+        let server = format!("ls-{}", uuid::Uuid::new_v4().simple());
+        struct Stop<'a>(&'a Isolated, &'a str);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                let _ = self
+                    .0
+                    .command("rmux")
+                    .env("RMUX_TMPDIR", self.0.path())
+                    .args(["-L", self.1, "kill-server"])
+                    .output();
+            }
+        }
+        let _stop = Stop(&home, &server);
+        let tree = || {
+            ok(multiplexer_tree(
+                app.state(),
+                app.state(),
+                id.clone(),
+                Some(server.clone()),
+                Some(MultiplexerKind::Rmux),
+                lease(),
+            ))
+        };
+        assert!(
+            local_rmux_available().await,
+            "the pinned capability record must be admitted"
+        );
+        let empty = tree().await;
+        assert!(empty.rmux_available && empty.sessions.is_empty());
+        assert!(empty
+            .tools
+            .iter()
+            .any(|tool| matches!(tool.kind, MultiplexerKind::Rmux)
+                && tool.support == Support::Degraded));
+        assert!(
+            !std::fs::read_dir(home.path()).unwrap().any(|entry| entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("rmux-")),
+            "discovery started a daemon"
+        );
+        let status = home
+            .command("rmux")
+            .env("RMUX_TMPDIR", home.path())
+            .args(["-L", &server, "new-session", "-d", "-s", "owned"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(tree().await.sessions[0].name, "owned");
+        assert_eq!(tree().await.sessions[0].name, "owned");
     }
     #[cfg(unix)]
     #[tokio::test]
