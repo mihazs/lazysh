@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {refreshAgents} from './agentsRefresh';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {AgentPanel, parseSnapshot} from './AgentPanel';
@@ -78,7 +79,7 @@ it('tells two sessions of one folder apart by name, and a rename survives a new 
 
   // The companion keeps reporting its own title: the user's name stays.
   board = [report('a', {title: 'Another reported title', eventCount: 3}), report('b'), report('c')];
-  fireEvent.click(screen.getByRole('button', {name: 'Refresh'}));
+  act(() => refreshAgents());
   await waitFor(() => expect(screen.getAllByRole('button', {name: /^View /})[1].querySelector('.agent-row-summary')?.textContent).toBe('Bash'));
   expect(screen.getAllByRole('button', {name: /^View /})[0].querySelector('.agent-row-summary')?.textContent).toBe('Billing, mine');
 
