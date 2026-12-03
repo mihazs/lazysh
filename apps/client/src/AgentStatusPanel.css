@@ -33,3 +33,8 @@
 .agent-task-stop p { margin: 0; flex-basis: 100%; }
 .agent-task-stop-receipt { color: var(--muted); }
 .agent-task-stop-receipt[data-state="unconfirmed"] { color: inherit; }
+
+.agent-status-bar > .agent-model-chip { min-width: 44px; max-width: 45%; }
+.agent-model-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-model-chip > small { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-model-chip-note { flex-basis: 100%; color: var(--muted); }

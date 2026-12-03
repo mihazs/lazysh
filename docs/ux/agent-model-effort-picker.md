@@ -27,9 +27,10 @@ toast that disappears.
 
 ## The composer chip
 
-- Placement: in the composer's control row, right after attach and the mode switch, before Stop and Send
-  ([composer slice](../reference/agent-view-design.md#composer-slice-3)). When the draft is tall and the controls drop
-  under the field, the chip drops with them. The header model pill opens the same picker; there is one picker.
+- Placement: in the wrapping chip row directly above the composer, alongside the background-work counters
+  ([#3148](https://github.com/mihazs/lazysh/issues/3148)). Show the row when a bound conversation reports session metadata,
+  even with no background work. Until the full picker is available, the desktop header remains informational and the chip
+  opens the guarded Claude Code model list on supported tmux sessions. Other conversations explain read-only access.
 - Content: `<model> · <effort>`. With no effort (the agent has none, or does not report it) it is `<model>` only.
 - Size: 32 px tonal pill, 13 px medium text, a chevron; its tap area is 44 px.
 - Truncation: the chip is at most 45% of the composer row (162 px on a 360 px phone). A longer name is cut at the end

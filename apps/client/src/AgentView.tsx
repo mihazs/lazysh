@@ -214,7 +214,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const composerControl = useComposerControl(sessionId);
   const [modelAsked, setModelAsked] = useState(false);
   useEffect(() => {if (!modelAsked) return; const timer = setTimeout(() => setModelAsked(false), 8000); return () => clearTimeout(timer);}, [modelAsked]);
-  const askModel = () => {setMenu(false); setModelAsked(false); void composerControl?.answer({kind: 'send', text: '/model'}).then(setModelAsked);};
+  const askingModel = useRef(false);
+  const askModel = () => {
+    if (askingModel.current || modelAsked || row?.state === 'needs_attention' || !composerControl?.ready || composerControl.busy) return;
+    askingModel.current = true;
+    setMenu(false);
+    void composerControl.answer({kind: 'send', text: '/model'}).then(setModelAsked).finally(() => { askingModel.current = false; });
+  };
   const answerable = tmux && !selected && row?.state === 'needs_attention';
   const taskable = tmux && !selected && !!row && row.state !== 'needs_attention';
   useEffect(() => {publishTaskGuard(sessionId, taskable ? taskGuard : undefined); return () => publishTaskGuard(sessionId, undefined);}, [sessionId, taskable, taskGuard]);
@@ -384,7 +390,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
       {reader && info?.info && <button type="button" aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</button>}
-      {tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && <button type="button" disabled={composerControl.busy} onClick={askModel}>{t('agentModelSwitch')}</button>}
+      {tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && <button type="button" disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</button>}
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
@@ -432,7 +438,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && row.state !== 'working'} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && reader && fresh}
-      bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} liveState={liveState} reading={reading} onReading={changeReading} />}
+      bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo}
+      modelAction={shown && fresh && tmux && !selected && kept.agent === 'claude' && composerControl?.ready ? askModel : undefined}
+      modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}

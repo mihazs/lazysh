@@ -13,6 +13,7 @@ import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession,opencode
 import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorded';
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
+import {attachmentFile} from './test/attachmentData';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 // The companion's opaque references: the host path of a conversation never reaches the app.
@@ -194,6 +195,62 @@ describe('Switch model in the options',()=>{
     expect(inputs()).toEqual([{kind:'send',text:'/model'}]);
     expect(screen.queryByRole('group',{name:'Agent view options'})).toBeNull();
     expect(screen.getByText(/Asked the agent for its models/)).toBeTruthy();
+  });
+
+  it('opens the reported model from the chip once and keeps the draft and attachment',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='upload_reserve')return {uploadId:'4d1c9ace-94cf-4588-8775-3888061a05bd'};
+      if(command==='upload_file')return {path:'/tmp/lazysh/notes.txt'};
+      const reply=await base(command,args);
+      return command==='agent_reported_conversation'?{...(reply as object),session:{model:'claude-opus-4-7',effort:'high'}}:reply;
+    });
+    mount();await advance(0);
+    const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    fireEvent.change(draft,{target:{value:'Keep the draft'}});
+    fireEvent.paste(draft,{clipboardData:{files:[attachmentFile(undefined,'notes.txt','text/plain')]}});
+    await advance(0);
+    const before=draft.value;
+    expect(before).toContain('[File #1]');
+    const chip=screen.getByRole('button',{name:'Model Opus 4.7, effort high. Change'});
+    fireEvent.click(chip);fireEvent.click(chip);await advance(0);
+    expect(inputs()).toEqual([{kind:'send',text:'/model'}]);
+    expect(draft).toHaveProperty('value',before);
+    expect(screen.getByText('[File #1] notes.txt')).toBeTruthy();
+  });
+
+  it('updates the model chip as the bound conversation reports new session metadata',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    let session: unknown={model:'claude-opus-4-7',effort:'high'};
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      const reply=await base(command,args);
+      return command==='agent_reported_conversation'?{...(reply as object),session}:reply;
+    });
+    mount();await advance(0);
+    const chip=(name:string)=>screen.queryByRole('button',{name});
+    expect(chip('Model Opus 4.7, effort high. Change')).toBeTruthy();
+
+    session={model:'claude-sonnet-4-6',effort:'medium'};
+    await advance(3000);
+    expect(chip('Model Sonnet 4.6, effort medium. Change')).toBeTruthy();
+    expect(chip('Model Opus 4.7, effort high. Change')).toBeNull();
+
+    session={model:'claude-sonnet-4-6'};
+    await advance(3000);
+    expect(chip('Model Sonnet 4.6. Change')).toBeTruthy();
+
+    session={mode:'default'};
+    await advance(3000);
+    const unknown=chip('Model Unknown model. Change');
+    expect(unknown?.textContent).toBe('Model · —');
+    expect(document.getElementById(unknown!.getAttribute('aria-describedby')!)?.textContent).toBe('Model not reported yet. Pick one to set it.');
+
+    session=undefined;
+    await advance(3000);
+    expect(chip('Model Unknown model. Change')).toBeNull();
+    expect(inputs()).toEqual([]);
   });
 
   it('offers it for no other agent',async()=>{
