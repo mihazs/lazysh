@@ -646,7 +646,7 @@ test.skipIf(process.platform!=='linux')('host ADB continuity verifies only its o
       expect(before.hash).toBe(createHash('sha256').update(`${original!.pid}:${original!.start}`).digest('hex'));
       expect(compareHostAdbServer(before,await hostAdbServerIdentity(process.execPath))).toBe('same');
       expect(await hostAdbServerIdentity('/bin/sh')).toEqual({state:'inconclusive',hash:null,reason:'ownership-unverified'});
-      expect(JSON.stringify(before)).not.toContain(String(first.owned.child.pid));
+      expect(Object.keys(before).sort()).toEqual(['hash','state']);
       await first.owned.stop();
       second=await start(first.port);
       const after=await hostAdbServerIdentity(process.execPath);
