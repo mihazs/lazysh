@@ -2514,7 +2514,9 @@ test('paired D-pad native observation preserves shared dispatch and original bud
   const base=join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client');
   const source=await readFile(join(base,'NativeWorkspaceTest.kt'),'utf8'),helper=await readFile(join(base,'OwnedDpadViewportObservation.kt'),'utf8');
   const body=source.split('private fun verifySshDpadPan(')[1].split('private inner class OwnedRawSshInput(')[0];
-  expect(body).toContain('val deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(5)');
+  expect(body).toContain('val holdStarted = System.nanoTime()');
+  expect(body).toContain('val deadline = holdStarted+TimeUnit.SECONDS.toNanos(5)');
+  expect(body).toContain('fun timeLeftMs() = TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())');
   expect(body).toContain('OwnedDpadViewportObservation(target,web,epoch)');
   expect(body.indexOf('viewportObserver?.close()')).toBeLessThan(body.indexOf('observer?.restore(activity.window)'));
   expect(body).toContain('failure.addSuppressed(AssertionError("D-pad native viewport[${viewportObserver?.failureSummary() ?: "unavailable"}]"))');
