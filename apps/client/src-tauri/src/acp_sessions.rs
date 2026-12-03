@@ -785,6 +785,101 @@ pub async fn acp_close(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_lock::AccessState;
+
+    async fn retained(sessions: &AcpSessions, access: &AccessLease, expires: tokio::time::Instant) {
+        sessions.1.lock().await.insert(
+            "receipt".into(),
+            ClosedSession {
+                host: "host-a".into(),
+                cwd: "/owned/project".into(),
+                generation: access.generation(),
+                provider_session: "provider-session".into(),
+                permission_enabled: true,
+                expires,
+            },
+        );
+    }
+
+    async fn restore_fixture() -> (AcpSessions, AccessState, AccessLease) {
+        let sessions = AcpSessions::default();
+        let authority = AccessState::disabled();
+        let access = authority.lease(None).unwrap();
+        retained(
+            &sessions,
+            &access,
+            tokio::time::Instant::now() + Duration::from_secs(60),
+        )
+        .await;
+        (sessions, authority, access)
+    }
+
+    #[tokio::test]
+    async fn restore_receipt_binds_host_and_project_and_is_one_use() {
+        let (sessions, _authority, access) = restore_fixture().await;
+        assert!(sessions
+            .take_closed(&access, "host-b", "/owned/project", "receipt")
+            .await
+            .is_err());
+        assert!(sessions
+            .take_closed(&access, "host-a", "/owned/other", "receipt")
+            .await
+            .is_err());
+        assert!(sessions
+            .take_closed(&access, "host-a", "/owned/project", "missing")
+            .await
+            .is_err());
+        let receipt = sessions
+            .take_closed(&access, "host-a", "/owned/project", "receipt")
+            .await
+            .unwrap();
+        assert_eq!(receipt.provider_session, "provider-session");
+        assert!(receipt.permission_enabled);
+        assert!(sessions
+            .take_closed(&access, "host-a", "/owned/project", "receipt")
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn restore_receipt_rejects_expiry_revocation_and_clear() {
+        let (sessions, authority, access) = restore_fixture().await;
+        retained(&sessions, &access, tokio::time::Instant::now()).await;
+        assert!(sessions
+            .take_closed(&access, "host-a", "/owned/project", "receipt")
+            .await
+            .is_err());
+        retained(
+            &sessions,
+            &access,
+            tokio::time::Instant::now() + Duration::from_secs(60),
+        )
+        .await;
+        authority.replace_renderer().unwrap();
+        assert!(sessions
+            .take_closed(&access, "host-a", "/owned/project", "receipt")
+            .await
+            .is_err());
+        authority.finish_renderer_replacement().unwrap();
+        let nonce = authority.status().unwrap().nonce.unwrap();
+        let replacement = authority.lease(Some(&nonce)).unwrap();
+        assert!(sessions
+            .take_closed(&replacement, "host-a", "/owned/project", "receipt")
+            .await
+            .is_err());
+        retained(
+            &sessions,
+            &replacement,
+            tokio::time::Instant::now() + Duration::from_secs(60),
+        )
+        .await;
+        sessions.cancel_for_lock().await;
+        assert!(sessions
+            .take_closed(&replacement, "host-a", "/owned/project", "receipt")
+            .await
+            .is_err());
+    }
+
     fn permission_frame() -> Value {
         json!({"type":"permission","sessionId":"s","request":{"token":"a4aa62a2-7370-4910-8417-a6bb3bf41929","title":"Read","toolCallId":"t","input":{"path":"/owned"},"options":[{"id":"yes","name":"Allow once","kind":"allow_once"},{"id":"no","name":"Reject once","kind":"reject_once"}],"expiresInSeconds":60}})
     }
