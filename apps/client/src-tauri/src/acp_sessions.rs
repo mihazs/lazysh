@@ -390,6 +390,24 @@ fn valid_frame(value: &Value, session: &str) -> bool {
                     .is_some_and(Value::is_object)
         }
         Some("resumed" | "resumeUnavailable") => exact_keys(value, &["type", "sessionId"]),
+        Some("replayed") => {
+            exact_keys(value, &["type", "sessionId", "entries"])
+                && value
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .is_some_and(|entries| {
+                        entries.len() <= 256
+                            && entries.iter().all(|entry| {
+                                exact_keys(entry, &["role", "text"])
+                                    && matches!(
+                                        entry.get("role").and_then(Value::as_str),
+                                        Some("user" | "agent")
+                                    )
+                                    && entry.get("text").is_some_and(Value::is_string)
+                            })
+                    })
+        }
+
         Some("permission" | "permissionClosed" | "form" | "formClosed") => true,
         Some("finished") => {
             exact_keys(value, &["type", "sessionId", "result"])
@@ -524,13 +542,19 @@ pub async fn acp_cancel(
         .await
 }
 
-async fn resume(sessions: &AcpSessions, access: &AccessLease, host: &str, id: &str) -> Result<()> {
+async fn resume(
+    sessions: &AcpSessions,
+    access: &AccessLease,
+    host: &str,
+    id: &str,
+    history: bool,
+) -> Result<()> {
     let entry = sessions.owned(access, host, id).await?;
-    send(
-        &entry.stream,
-        json!({"type":"resume","sessionId":entry.provider_session}),
-    )
-    .await
+    let mut request = json!({"type":"resume","sessionId":entry.provider_session});
+    if history {
+        request["history"] = json!(true);
+    }
+    send(&entry.stream, request).await
 }
 
 #[tauri::command]
@@ -539,9 +563,16 @@ pub async fn acp_resume(
     sessions: State<'_, AcpSessions>,
     host_session: String,
     id: String,
+    history: Option<bool>,
 ) -> Protected<()> {
     access
-        .run(resume(&sessions, &access, &host_session, &id))
+        .run(resume(
+            &sessions,
+            &access,
+            &host_session,
+            &id,
+            history.unwrap_or(false),
+        ))
         .await
 }
 

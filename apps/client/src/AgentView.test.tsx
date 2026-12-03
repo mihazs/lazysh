@@ -2031,6 +2031,14 @@ it('starts a separate Antigravity conversation for the selected host and closes 
   await act(async()=>frames.shift()!({type:'resumed',sessionId:'provider-session'}));
   expect(screen.getByText('Conversation reconnected. Earlier messages remain here.')).toBeTruthy();
   expect(screen.getByText('answer again Choose in chat?')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Reload conversation history'}));await advance(0);
+  expect(calls('acp_resume').at(-1)).toEqual({hostSession:'ssh',id:'owned-handle',history:true});
+  expect(screen.getByText('answer again Choose in chat?')).toBeTruthy();
+  await act(async()=>frames.shift()!({type:'replayed',sessionId:'provider-session',entries:[{role:'user',text:'previous question'},{role:'agent',text:'previous answer'}]}));
+  expect(screen.getByText('Conversation history reloaded.')).toBeTruthy();
+  expect(screen.queryByText('answer again Choose in chat?')).toBeNull();
+  const replayed=screen.getByText('previous question').parentElement!;
+  expect(replayed.textContent).toContain('previous answer');
   view.rerender(<AgentView sessionId="ssh" shown={false} tmux onShowTerminal={()=>{}}/>);
   await advance(0);
   expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);

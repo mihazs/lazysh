@@ -15,13 +15,13 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
   useUi();
   const [state,setState]=useState<'idle'|'starting'|'ready'|'busy'|'cancelling'|'reconnecting'|'error'>('idle');
   const [draft,setDraft]=useState('');
-  const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'unavailable'>();
+  const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'replayed'|'unavailable'>();
   const [entries,setEntries]=useState<Entry[]>([]);
   const [permission,setPermission]=useState<Permission>();
   const [form,setForm]=useState<FormRequest>();
   const [formBusy,setFormBusy]=useState(false),[formError,setFormError]=useState(false);
   const pending=useRef<string|undefined>(undefined),deciding=useRef(false);
-  const alive=useRef(false), handle=useRef<Handle|undefined>(undefined), opening=useRef(false), flight=useRef(false), cancelling=useRef(false), reconnecting=useRef(false);
+  const alive=useRef(false), handle=useRef<Handle|undefined>(undefined), opening=useRef(false), flight=useRef(false), cancelling=useRef(false), reconnecting=useRef<"resume"|"history"|undefined>(undefined);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;const current=handle.current;handle.current=undefined;pending.current=undefined;if(current)void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});};},[hostSession,invoke]);
   const owns=(id:string)=>alive.current && access.current() && handle.current?.id===id;
   function append(role:Entry['role'],text:string) {
@@ -40,7 +40,7 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
   async function follow(current:Handle) {
     try {
       while(owns(current.id)) {
-        const frame=await invoke<{type?:string;sessionId?:string;event?:{params?:{update?:{sessionUpdate?:string;title?:string;status?:string;content?:{type?:string;text?:string}}}};result?:{stopReason?:string};request?:Permission & FormRequest & {reason?:string}}>('acp_next',{hostSession,id:current.id});
+        const frame=await invoke<{type?:string;sessionId?:string;event?:{params?:{update?:{sessionUpdate?:string;title?:string;status?:string;content?:{type?:string;text?:string}}}};result?:{stopReason?:string};request?:Permission & FormRequest & {reason?:string};entries?:Entry[]}>('acp_next',{hostSession,id:current.id});
         if(!owns(current.id))return;
         if(frame.sessionId!==current.sessionId)throw new Error('session mismatch');
         if(frame.type==='update') {
@@ -62,9 +62,13 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
           if(frame.request?.token===pending.current){pending.current=undefined;setForm(undefined);}
         } else if(frame.type==='finished') {
           pending.current=undefined;setPermission(undefined);setForm(undefined);flight.current=false;cancelling.current=false;setNotice(frame.result?.stopReason==='cancelled'?'cancelled':frame.result?.stopReason==='end_turn'?'done':'ended');setState('ready');
+        } else if(frame.type==='replayed') {
+          if(reconnecting.current!=='history' || !Array.isArray(frame.entries) || frame.entries.length>256 ||
+            !frame.entries.every(entry=>entry && (entry.role==='user'||entry.role==='agent') && typeof entry.text==='string'))throw new Error('invalid replay');
+          setEntries(frame.entries);reconnecting.current=undefined;setNotice('replayed');setState('ready');
         } else if(frame.type==='resumed' || frame.type==='resumeUnavailable') {
-          if(!reconnecting.current)throw new Error('unexpected resume');
-          reconnecting.current=false;setNotice(frame.type==='resumed'?'resumed':'unavailable');setState('ready');
+          if(!reconnecting.current || (frame.type==='resumed' && reconnecting.current!=='resume'))throw new Error('unexpected resume');
+          reconnecting.current=undefined;setNotice(frame.type==='resumed'?'resumed':'unavailable');setState('ready');
         } else if(frame.type!=='accepted')throw new Error('invalid frame');
       }
     } catch {
@@ -73,7 +77,7 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
   }
   async function start() {
     if(!alive.current || !access.current() || opening.current || (state!=='idle' && state!=='error'))return;
-    opening.current=true;pending.current=undefined;setPermission(undefined);setForm(undefined);setEntries([]);setDraft('');setNotice(undefined);flight.current=false;cancelling.current=false;reconnecting.current=false;setState('starting');
+    opening.current=true;pending.current=undefined;setPermission(undefined);setForm(undefined);setEntries([]);setDraft('');setNotice(undefined);flight.current=false;cancelling.current=false;reconnecting.current=undefined;setState('starting');
     try {
       const result=await invoke<Handle>('acp_open',{hostSession,cwd,permissions:true});
       if(!result || typeof result.id!=='string' || typeof result.sessionId!=='string' || !result.id || !result.sessionId) {
@@ -92,12 +96,12 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
     try {await invoke('acp_prompt',{hostSession,id:current.id,text});}
     catch {if(owns(current.id)){handle.current=undefined;flight.current=false;setState('error');void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}}
   }
-  async function reconnect() {
+  async function reconnect(history=false) {
     const current=handle.current;
     if(!current || !owns(current.id) || flight.current || opening.current || state!=='ready')return;
-    opening.current=true;reconnecting.current=true;setNotice(undefined);setState('reconnecting');
-    try {await invoke('acp_resume',{hostSession,id:current.id});}
-    catch {if(owns(current.id)){handle.current=undefined;reconnecting.current=false;setState('error');void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}}
+    opening.current=true;reconnecting.current=history?'history':'resume';setNotice(undefined);setState('reconnecting');
+    try {await invoke('acp_resume',{hostSession,id:current.id,...(history?{history:true}:{})});}
+    catch {if(owns(current.id)){handle.current=undefined;reconnecting.current=undefined;setState('error');void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}}
     finally {opening.current=false;}
   }
   async function cancel() {
@@ -142,7 +146,7 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
     <h3>{t('agentAcpTitle')}</h3><p>{t('agentAcpSeparate',{path:cwd})}</p><p>{t('agentAcpPermission')}</p><p>{t('agentAcpQuestions')}</p>
     {state==='idle' && <button type="button" onClick={()=>void start()}>{t('agentAcpStart')}</button>}
     {state==='starting' && <p role="status">{t('agentAcpStarting')}</p>}
-    {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='unavailable'?'agentAcpResumeUnavailable':'agentAcpEnded')}</p>}
+    {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':'agentAcpEnded')}</p>}
     {state==='reconnecting' && <p role="status">{t('agentAcpReconnecting')}</p>}
     {state==='ready' && <p>{t('agentAcpResumeNote')}</p>}
     {state==='error' && <><p role="alert">{t('agentAcpError')}</p><p>{t('agentAcpSetupHint')}</p><button type="button" onClick={()=>void start()}>{t('agentAcpRetry')}</button></>}
@@ -152,7 +156,10 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
     {(state==='ready'||state==='busy'||state==='cancelling') && <div className="button-row">
       <label>{t('agentAcpMessage')}<textarea value={draft} maxLength={32768} onChange={event=>setDraft(event.target.value)} disabled={state!=='ready'}/></label>
       <button type="button" disabled={state!=='ready'||!draft.trim()} onClick={()=>void submit()}>{t('agentAcpSend')}</button>
-      {state==='ready' && <button type="button" onClick={()=>void reconnect()}>{t('agentAcpReconnect')}</button>}
+      {state==='ready' && <>
+        <button type="button" onClick={()=>void reconnect()}>{t('agentAcpReconnect')}</button>
+        <button type="button" onClick={()=>void reconnect(true)}>{t('agentAcpReloadHistory')}</button>
+      </>}
       {(state==='busy'||state==='cancelling') && <button type="button" disabled={state==='cancelling'} onClick={()=>void cancel()}>{t('agentAcpCancel')}</button>}
     </div>}
   </section>;

@@ -40,6 +40,8 @@ enum Request {
     Resume {
         #[serde(rename = "sessionId")]
         session_id: String,
+        #[serde(default)]
+        history: bool,
     },
     Cancel {
         #[serde(rename = "sessionId")]
@@ -134,12 +136,12 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
                 Some(Request::FormAnswer { session_id, token, action, content }) if forms && session_id == session => {
                     driver.as_ref().ok_or_else(invalid)?.answer_form(token, action, content)?;
                 }
-                Some(Request::Resume { session_id }) if session_id == session && !forms => {
+                Some(Request::Resume { session_id, history }) if session_id == session && !forms => {
                     if driver.as_ref().is_some_and(|current| !current.idle()) {
                         emit(&mut output, json!({"type":"resumeUnavailable","sessionId":session})).await?;
                         continue;
                     }
-                    let candidate = match ResumeCandidate::prepare(Command::new(program)).await {
+                    let candidate = match ResumeCandidate::prepare(Command::new(program), history).await {
                         Ok(Some(candidate)) => candidate,
                         _ => {
                             emit(&mut output, json!({"type":"resumeUnavailable","sessionId":session})).await?;
@@ -148,8 +150,14 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
                     };
                     if let Some(current) = driver.take() { current.close().await?; }
                     else { owner.close().await; }
-                    binding = candidate.attach(&mut owner, &binding, &cwd).await?;
-                    emit(&mut output, json!({"type":"resumed","sessionId":session})).await?;
+                    let (next_binding, entries) = candidate.attach(&mut owner, &binding, &cwd).await?;
+                    binding = next_binding;
+                    let frame = if history {
+                        json!({"type":"replayed","sessionId":session,"entries":entries})
+                    } else {
+                        json!({"type":"resumed","sessionId":session})
+                    };
+                    emit(&mut output, frame).await?;
                 }
                 Some(Request::Cancel { session_id }) if session_id == session => {
                     driver.as_ref().ok_or_else(invalid)?.cancel()?;

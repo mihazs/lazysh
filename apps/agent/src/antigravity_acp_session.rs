@@ -64,14 +64,16 @@ pub(crate) struct ResumeCandidate {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
+    load_history: bool,
 }
 
 impl ResumeCandidate {
-    pub(crate) async fn prepare(mut command: Command) -> Result<Option<Self>> {
+    pub(crate) async fn prepare(mut command: Command, load_history: bool) -> Result<Option<Self>> {
         let mut child = super::antigravity_acp::spawn(&mut command)?;
         let result = timeout(BUDGET, async {
             let (input, output, capabilities) = initialize(&mut child, false).await?;
-            Ok((input, output, capabilities["sessions"]["resume"] == true))
+            let capability = if load_history { "load" } else { "resume" };
+            Ok((input, output, capabilities["sessions"][capability] == true))
         })
         .await
         .map_err(|_| unavailable())
@@ -81,6 +83,7 @@ impl ResumeCandidate {
                 child,
                 input,
                 output,
+                load_history,
             })),
             Ok((_, _, false)) => {
                 let _ = child.kill().await;
@@ -101,18 +104,20 @@ impl ResumeCandidate {
         owner: &mut SessionOwner,
         previous: &Binding,
         cwd: &str,
-    ) -> Result<Binding> {
+    ) -> Result<(Binding, Vec<Value>)> {
         let result = timeout(BUDGET, async {
-            write_request(&mut self.input, json!({"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":previous.session_id,"cwd":cwd,"mcpServers":[]}})).await?;
-            let message = read_frame(&mut self.output).await?;
-            if message.get("id") != Some(&json!(2)) || message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") || message.get("method").is_some() || message.get("error").is_some() || !message.get("result").is_some_and(Value::is_object) { return Err(unavailable()); }
-            Ok(())
+            let method = if self.load_history { "session/load" } else { "session/resume" };
+            write_request(&mut self.input, json!({"jsonrpc":"2.0","id":2,"method":method,"params":{"sessionId":previous.session_id,"cwd":cwd,"mcpServers":[]}})).await?;
+            reconnect_response(&mut self.output, &previous.session_id, self.load_history).await
         }).await.map_err(|_| unavailable()).and_then(|result| result);
-        if let Err(error) = result {
-            let _ = self.child.kill().await;
-            let _ = self.child.wait().await;
-            return Err(error);
-        }
+        let history = match result {
+            Ok(history) => history,
+            Err(error) => {
+                let _ = self.child.kill().await;
+                let _ = self.child.wait().await;
+                return Err(error);
+            }
+        };
         let binding = Binding {
             generation: next_generation()?,
             ..previous.clone()
@@ -124,8 +129,65 @@ impl ResumeCandidate {
             pending: Vec::new(),
             binding: binding.clone(),
         });
-        Ok(binding)
+        Ok((binding, history))
     }
+}
+
+async fn reconnect_response(
+    output: &mut BufReader<ChildStdout>,
+    session: &str,
+    load_history: bool,
+) -> Result<Vec<Value>> {
+    let mut history = Vec::new();
+    let mut bytes = 0;
+    // Leave room for the opaque session ID and the companion frame envelope.
+    for _ in 0..=256 {
+        let message = read_frame(output).await?;
+        if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
+            || message.get("error").is_some()
+        {
+            return Err(unavailable());
+        }
+        if message.get("id") == Some(&json!(2))
+            && message.get("method").is_none()
+            && message.get("result").is_some_and(Value::is_object)
+            && message
+                .pointer("/result/sessionId")
+                .is_none_or(|id| id.as_str() == Some(session))
+        {
+            return Ok(history);
+        }
+        if !load_history
+            || message.get("id").is_some()
+            || message.get("result").is_some()
+            || message.get("method").and_then(Value::as_str) != Some("session/update")
+            || message.pointer("/params/sessionId").and_then(Value::as_str) != Some(session)
+        {
+            return Err(unavailable());
+        }
+        let update = message.pointer("/params/update").ok_or_else(unavailable)?;
+        let role = match update.get("sessionUpdate").and_then(Value::as_str) {
+            Some("user_message_chunk") => "user",
+            Some("agent_message_chunk") => "agent",
+            Some(_) => continue,
+            None => return Err(unavailable()),
+        };
+        let content = update.get("content").ok_or_else(unavailable)?;
+        if content.get("type").and_then(Value::as_str) != Some("text") {
+            continue;
+        }
+        let text = content
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(unavailable)?;
+        let entry = json!({"role":role,"text":text});
+        bytes += serde_json::to_vec(&entry).map_err(|_| unavailable())?.len() + 1;
+        if bytes > 48 * 1024 {
+            return Err(unavailable());
+        }
+        history.push(entry);
+    }
+    Err(unavailable())
 }
 
 /// Owns at most one connection; replacement retires all previous bindings.
@@ -1230,7 +1292,10 @@ mod tests {
             IFS= read -r resume
             printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned","update":{}}}' '{"jsonrpc":"2.0","id":2,"result":{}}'
         "#);
-        let candidate = ResumeCandidate::prepare(command).await.unwrap().unwrap();
+        let candidate = ResumeCandidate::prepare(command, false)
+            .await
+            .unwrap()
+            .unwrap();
         let previous = Binding {
             host: "host-a".into(),
             generation: 1,
@@ -1242,6 +1307,32 @@ mod tests {
             .await
             .is_err());
         assert!(owner.connection.is_none());
+    }
+
+    #[tokio::test]
+    async fn load_rejects_foreign_frames_oversized_history_and_partial_replay() {
+        let update = r#"'{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"previous"}}}}'"#;
+        let done = r#"'{"jsonrpc":"2.0","id":2,"result":{}}'"#;
+        for body in [
+            format!("printf '%s\\n' {} {done}", update.replace("previous", &"x".repeat(49 * 1024))),
+            format!("printf '%s\\n' {} {done}", update.replace("owned", "other")),
+            format!("n=0; while [ \"$n\" -lt 257 ]; do printf '%s\\n' {update}; n=$((n+1)); done; printf '%s\\n' {done}"),
+            format!("printf '%s\\n' {update}"),
+        ] {
+            let script = format!(r#"
+IFS= read -r init
+printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{"loadSession":true}}}}}}'
+IFS= read -r load
+{body}
+"#);
+            let mut command = Command::new("/bin/sh");
+            command.arg("-c").arg(script);
+            let candidate = ResumeCandidate::prepare(command, true).await.unwrap().unwrap();
+            let mut owner = SessionOwner::default();
+            let previous = Binding { host: "host-a".into(), generation: 1, session_id: "owned".into() };
+            assert!(candidate.attach(&mut owner, &previous, "/owned").await.is_err());
+            assert!(owner.connection.is_none());
+        }
     }
 
     #[tokio::test]

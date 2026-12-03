@@ -2594,6 +2594,8 @@ const translations = {
   agentAcpCancelled: ["Rodada cancelada.", "Turno cancelado."],
   agentAcpEnded: ["Rodada encerrada.", "Turno finalizado."],
   agentAcpReconnect: ["Reconectar conversa", "Reconectar conversación"],
+  agentAcpReloadHistory: ["Recarregar histórico da conversa", "Volver a cargar el historial de la conversación"],
+  agentAcpReplayed: ["Histórico da conversa recarregado.", "Se volvió a cargar el historial de la conversación."],
   agentAcpReconnecting: ["Reconectando…", "Reconectando…"],
   agentAcpResumed: ["Conversa reconectada. As mensagens anteriores permanecem aqui.", "Conversación reconectada. Los mensajes anteriores permanecen aquí."],
   agentAcpResumeUnavailable: ["Reconexão indisponível. A conversa atual continua aberta.", "Reconexión no disponible. La conversación actual sigue abierta."],

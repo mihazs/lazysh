@@ -162,7 +162,7 @@ async fn managed_channel_rejects_a_different_session() {
 
 #[tokio::test]
 async fn resume_requires_capability_and_preserves_owned_session() {
-    for supported in [false, true] {
+    for (history, supported) in [(false, false), (false, true), (true, false), (true, true)] {
         let (dir, child, mut input, mut output) = start(
             r##"printf '%s\n' "$$" > "$HOME/oldpid"
 IFS= read -r prompt
@@ -185,10 +185,20 @@ IFS= read -r end
             "end_turn"
         );
         let replacement = dir.path().join("candidate");
-        let caps = if supported {
-            r#"{"sessionCapabilities":{"resume":{}}}"#
+        let caps = match (history, supported) {
+            (true, true) => r#"{"loadSession":true}"#,
+            (false, true) => r#"{"sessionCapabilities":{"resume":{}}}"#,
+            _ => "{}",
+        };
+        let method = if history {
+            "session/load"
         } else {
-            "{}"
+            "session/resume"
+        };
+        let replay = if history {
+            r#"printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned-session","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"previous question"}}}}' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"previous answer"}}}}'"#
+        } else {
+            ""
         };
         let script = format!(
             r##"#!/bin/sh
@@ -197,8 +207,9 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCap
 IFS= read -r resume
 IFS= read -r old < "$HOME/oldpid"
 if kill -0 "$old" 2>/dev/null; then exit 6; fi
-case "$resume" in *'"method":"session/resume"'*'"sessionId":"owned-session"'*) ;; *) exit 4 ;; esac
+case "$resume" in *'"method":"{method}"'*'"sessionId":"owned-session"'*) ;; *) exit 4 ;; esac
 case "$resume" in *'"cwd":"/owned"'*) ;; *) exit 5 ;; esac
+{replay}
 printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{}}}}'
 IFS= read -r prompt
 printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
@@ -208,18 +219,29 @@ IFS= read -r end
         fs::write(&replacement, script).unwrap();
         fs::set_permissions(&replacement, fs::Permissions::from_mode(0o755)).unwrap();
         fs::rename(replacement, dir.path().join("agy")).unwrap();
+        let request = json!({"type":"resume","sessionId":"owned-session","history":history});
         input
-            .write_all(b"{\"type\":\"resume\",\"sessionId\":\"owned-session\"}\n")
+            .write_all(format!("{request}\n").as_bytes())
             .await
             .unwrap();
-        assert_eq!(
-            receive(&mut output).await["type"],
-            if supported {
-                "resumed"
-            } else {
-                "resumeUnavailable"
-            }
-        );
+        let response = receive(&mut output).await;
+        if history && supported {
+            assert_eq!(
+                response,
+                json!({"type":"replayed","sessionId":"owned-session","entries":[
+                    {"role":"user","text":"previous question"},{"role":"agent","text":"previous answer"}
+                ]})
+            );
+        } else {
+            assert_eq!(
+                response["type"],
+                if supported {
+                    "resumed"
+                } else {
+                    "resumeUnavailable"
+                }
+            );
+        }
         input
             .write_all(
                 b"{\"type\":\"prompt\",\"sessionId\":\"owned-session\",\"text\":\"after\"}\n",

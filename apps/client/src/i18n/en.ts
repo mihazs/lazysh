@@ -2594,6 +2594,8 @@ export const english = {
   agentAcpCancelled: "Turn cancelled.",
   agentAcpEnded: "Turn ended.",
   agentAcpReconnect: "Reconnect conversation",
+  agentAcpReloadHistory: "Reload conversation history",
+  agentAcpReplayed: "Conversation history reloaded.",
   agentAcpReconnecting: "Reconnecting…",
   agentAcpResumed: "Conversation reconnected. Earlier messages remain here.",
   agentAcpResumeUnavailable: "Reconnect unavailable. The current conversation is still open.",
