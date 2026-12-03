@@ -3,7 +3,7 @@
 use serde_json::Value;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::TcpStream,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -379,6 +379,37 @@ while :; do sleep 0.1; done
     assert_eq!(fixture.recorded("flushed").as_deref(), Some("flushed"));
 }
 
+/// Classify a stalled owned read without logging DevTools paths or page contents.
+fn devtools_read_error(error: &io::Error, received: usize, launcher: &mut Child) -> String {
+    let launcher = match launcher.try_wait() {
+        Ok(None) => "running",
+        Ok(Some(_)) => "exited",
+        Err(_) => "unavailable",
+    };
+    format!(
+        "DevTools did not answer: kind={:?}, bytes={received}, launcher={launcher}",
+        error.kind()
+    )
+}
+
+#[test]
+fn devtools_read_failure_reports_bounded_progress_and_launcher_state() {
+    let mut launcher = Command::new("sleep").arg("60").spawn().unwrap();
+    let error = io::Error::new(io::ErrorKind::WouldBlock, "private endpoint");
+    let running = devtools_read_error(&error, 17, &mut launcher);
+    launcher.kill().unwrap();
+    launcher.wait().unwrap();
+    let exited = devtools_read_error(&error, 0, &mut launcher);
+    assert_eq!(
+        running,
+        "DevTools did not answer: kind=WouldBlock, bytes=17, launcher=running"
+    );
+    assert_eq!(
+        exited,
+        "DevTools did not answer: kind=WouldBlock, bytes=0, launcher=exited"
+    );
+}
+
 /// The real browser: skipped, with a message, on a host that has none of the supported binaries.
 #[test]
 fn real_browser_serves_loopback_devtools_and_leaves_nothing_behind() {
@@ -410,10 +441,14 @@ fn real_browser_serves_loopback_devtools_and_leaves_nothing_behind() {
         .set_read_timeout(Some(Duration::from_secs(30)))
         .unwrap();
     let mut response = String::new();
+    let mut received = 0;
     let mut chunk = [0u8; 2048];
     while !response.contains(report["path"].as_str().unwrap()) {
-        let read = stream.read(&mut chunk).expect("DevTools did not answer");
+        let read = stream.read(&mut chunk).unwrap_or_else(|error| {
+            panic!("{}", devtools_read_error(&error, received, &mut child))
+        });
         assert!(read > 0, "closed early: {response}");
+        received += read;
         response.push_str(&String::from_utf8_lossy(&chunk[..read]));
     }
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
