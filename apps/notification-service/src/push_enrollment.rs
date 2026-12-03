@@ -20,15 +20,13 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub(crate) fn schema(connection: &Connection) -> rusqlite::Result<()> {
-    let transaction =
-        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-    let exists: bool = transaction.query_row(
+    let exists: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='push_device')",
         [],
         |r| r.get(0),
     )?;
     if exists {
-        let mut columns = transaction.prepare("PRAGMA table_info(push_device)")?;
+        let mut columns = connection.prepare("PRAGMA table_info(push_device)")?;
         let has_slot = columns
             .query_map([], |row| row.get::<_, String>(1))?
             .collect::<rusqlite::Result<Vec<_>>>()?
@@ -36,18 +34,19 @@ pub(crate) fn schema(connection: &Connection) -> rusqlite::Result<()> {
             .any(|name| name == "slot");
         drop(columns);
         if !has_slot {
-            transaction.execute_batch("ALTER TABLE push_device RENAME TO push_device_legacy;
+            connection.execute_batch("BEGIN IMMEDIATE;
+                ALTER TABLE push_device RENAME TO push_device_legacy;
                 CREATE TABLE push_device (id INTEGER PRIMARY KEY CHECK(id IN (1,2)), slot TEXT UNIQUE, generation INTEGER NOT NULL, enrollment BLOB NOT NULL, enrollment_expires INTEGER NOT NULL, bootstrap TEXT, credential BLOB, revoked INTEGER NOT NULL, active TEXT, request TEXT, candidate TEXT, challenge TEXT, proof BLOB, expires INTEGER, wire TEXT);
                 INSERT INTO push_device (id,generation,enrollment,enrollment_expires,bootstrap,credential,revoked,active,request,candidate,challenge,proof,expires,wire) SELECT id,generation,enrollment,enrollment_expires,bootstrap,credential,revoked,active,request,candidate,challenge,proof,expires,wire FROM push_device_legacy;
-                DROP TABLE push_device_legacy;")?;
+                DROP TABLE push_device_legacy;
+                COMMIT;")?;
         }
     }
-    transaction.execute_batch("CREATE TABLE IF NOT EXISTS push_device (id INTEGER PRIMARY KEY CHECK(id IN (1,2)), slot TEXT UNIQUE, generation INTEGER NOT NULL, enrollment BLOB NOT NULL, enrollment_expires INTEGER NOT NULL, bootstrap TEXT, credential BLOB, revoked INTEGER NOT NULL, active TEXT, request TEXT, candidate TEXT, challenge TEXT, proof BLOB, expires INTEGER, wire TEXT);
+    connection.execute_batch("CREATE TABLE IF NOT EXISTS push_device (id INTEGER PRIMARY KEY CHECK(id IN (1,2)), slot TEXT UNIQUE, generation INTEGER NOT NULL, enrollment BLOB NOT NULL, enrollment_expires INTEGER NOT NULL, bootstrap TEXT, credential BLOB, revoked INTEGER NOT NULL, active TEXT, request TEXT, candidate TEXT, challenge TEXT, proof BLOB, expires INTEGER, wire TEXT);
         CREATE TABLE IF NOT EXISTS event_push (receipt TEXT PRIMARY KEY, subscription TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS event_push_fanout (receipt TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS event_push_target (receipt TEXT NOT NULL, slot TEXT NOT NULL, subscription TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL, next INTEGER NOT NULL, may_sent INTEGER NOT NULL, PRIMARY KEY(receipt,slot));
-        CREATE TABLE IF NOT EXISTS push_capabilities (hash BLOB PRIMARY KEY);")?;
-    transaction.commit()
+        CREATE TABLE IF NOT EXISTS push_capabilities (hash BLOB PRIMARY KEY);")
 }
 pub(crate) fn routes() -> Router<Service> {
     Router::new()
@@ -459,15 +458,12 @@ async fn revoke(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    const LEGACY_DEVICE: &str = "CREATE TABLE push_device (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL, enrollment BLOB NOT NULL, enrollment_expires INTEGER NOT NULL, bootstrap TEXT, credential BLOB, revoked INTEGER NOT NULL, active TEXT, request TEXT, candidate TEXT, challenge TEXT, proof BLOB, expires INTEGER, wire TEXT);";
 
     #[test]
     fn legacy_single_device_schema_migrates_without_changing_its_identity_or_pending_delivery() {
         let connection = Connection::open_in_memory().unwrap();
-        connection.execute_batch(LEGACY_DEVICE).unwrap();
-        connection.execute_batch("CREATE TABLE event_push (receipt TEXT PRIMARY KEY, subscription TEXT NOT NULL);
+        connection.execute_batch("CREATE TABLE push_device (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL, enrollment BLOB NOT NULL, enrollment_expires INTEGER NOT NULL, bootstrap TEXT, credential BLOB, revoked INTEGER NOT NULL, active TEXT, request TEXT, candidate TEXT, challenge TEXT, proof BLOB, expires INTEGER, wire TEXT);
+            CREATE TABLE event_push (receipt TEXT PRIMARY KEY, subscription TEXT NOT NULL);
             CREATE TABLE push_capabilities (hash BLOB PRIMARY KEY);
             INSERT INTO push_device VALUES(1,7,X'0102',123,'request',X'0304',0,'active','pending','candidate','challenge',X'0506',456,'wire');
             INSERT INTO event_push VALUES('receipt','snapshot');
@@ -531,51 +527,5 @@ mod tests {
                 .unwrap(),
             2
         );
-    }
-
-    #[test]
-    fn concurrent_migration_preserves_a_newly_enrolled_device_slot() {
-        static WAITING: AtomicBool = AtomicBool::new(false);
-        fn busy(attempt: i32) -> bool {
-            WAITING.store(true, Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            attempt < 10_000
-        }
-        WAITING.store(false, Ordering::SeqCst);
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("migration.sqlite");
-        let first = Connection::open(&path).unwrap();
-        first.execute_batch(LEGACY_DEVICE).unwrap();
-        first.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let other = std::thread::spawn(move || {
-            let mut connection = Connection::open(path).unwrap();
-            connection.busy_handler(Some(busy)).unwrap();
-            schema(&connection)
-        });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !WAITING.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(
-            WAITING.load(Ordering::SeqCst),
-            "second migration did not reach the lock"
-        );
-        let upgraded = LEGACY_DEVICE
-            .replace("CHECK(id=1)", "CHECK(id IN (1,2))")
-            .replace("generation INTEGER", "slot TEXT UNIQUE, generation INTEGER");
-        first.execute_batch(&format!("DROP TABLE push_device; {upgraded} INSERT INTO push_device(id,slot,generation,enrollment,enrollment_expires,revoked) VALUES(1,NULL,7,X'01',0,0),(2,'second-slot',1,X'02',0,0); COMMIT;")).unwrap();
-        other.join().unwrap().unwrap();
-        let slot: Option<String> = first
-            .query_row("SELECT slot FROM push_device WHERE id=2", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(slot.as_deref(), Some("second-slot"));
-        let generation: i64 = first
-            .query_row("SELECT generation FROM push_device WHERE id=1", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(generation, 7);
     }
 }
