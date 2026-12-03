@@ -135,7 +135,9 @@ while true; do
     next=
     IFS= read -rsn1 -d '' -t 1 next
     if [[ $next != '[' ]]; then
-      note INTERRUPT; asking=0; text 'Interrupted by the user.'; pending=$next; continue
+      note INTERRUPT; asking=0; text 'Interrupted by the user.'
+      if ((held)); then held=0; hint '? for shortcuts'; printf '\r\nInterrupted by the user.\r\n'; hook Stop ''; fi
+      pending=$next; continue
     fi
     csi=
     while IFS= read -rsn1 -d '' -t 1 c; do csi+=$c; [[ $c == [@-~] ]] && break; done

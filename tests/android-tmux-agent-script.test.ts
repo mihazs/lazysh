@@ -15,7 +15,7 @@ test('the stand-in agent script path resolves when the module is loaded by Node'
 });
 
 // Exercise actual terminal bytes; neither the user's multiplexer nor a provider is involved.
-test.skipIf(process.platform!=='linux')('the stand-in preserves a key after Escape and still handles terminal sequences',async()=>{
+test.skipIf(process.platform!=='linux')('the stand-in handles Escape, stops a held turn, and preserves terminal sequences',async()=>{
   const driver=`import json,os,pty,subprocess,sys,tempfile,time
 with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
     log=os.path.join(root,'agent.log')
@@ -45,8 +45,15 @@ with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
         os.write(master,b'\\x1b[Z')
         wait(lambda x:any(s.startswith('MODE ') for s in x))
         os.write(master,b'\\x1b')
-        result=wait(lambda x:sum(s=='INTERRUPT' for s in x)>=2)
-        print(json.dumps([s for s in result if s=='INTERRUPT' or s.startswith(('SUBMIT ','MODE '))]))
+        wait(lambda x:sum(s=='INTERRUPT' for s in x)>=2)
+        os.write(master,b'hold task\\r')
+        wait(lambda x:'HOLD' in x)
+        os.write(master,b'\\x1b')
+        wait(lambda x:sum(s=='INTERRUPT' for s in x)>=3)
+        open(log+'.release','w').close()
+        os.write(master,b'next prompt\\r')
+        result=wait(lambda x:'SUBMIT next prompt' in x)
+        print(json.dumps([s for s in result if s in ('INTERRUPT','HOLD','HOLD_ENDED') or s.startswith(('SUBMIT ','MODE '))]))
     finally:
         child.terminate()
         try: child.wait(timeout=3)
@@ -55,5 +62,5 @@ with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
   const run=Bun.spawn(['python3','-I','-c',driver,resolve(import.meta.dir,'../apps/client/src-tauri/src/tmux_agent_session_agent.sh')],{stdout:'pipe',stderr:'pipe'});
   const [out,err,code]=await Promise.all([new Response(run.stdout).text(),new Response(run.stderr).text(),run.exited]);
   expect({code,err}).toEqual({code:0,err:''});
-  expect(JSON.parse(out)).toEqual(['INTERRUPT','SUBMIT add a test','SUBMIT paste text','MODE accept edits on','INTERRUPT']);
+  expect(JSON.parse(out)).toEqual(['INTERRUPT','SUBMIT add a test','SUBMIT paste text','MODE accept edits on','INTERRUPT','SUBMIT hold task','HOLD','INTERRUPT','SUBMIT next prompt']);
 },15_000);
