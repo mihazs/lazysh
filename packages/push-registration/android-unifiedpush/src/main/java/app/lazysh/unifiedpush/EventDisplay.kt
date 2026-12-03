@@ -3,14 +3,22 @@ package app.lazysh.unifiedpush
 import java.util.UUID
 
 internal class DisplayEvent(val deviceId:String, val generation:Long, val receiptId:String,
-    val eventId:String, val kind:String, val issuedAt:Long, val expiresAt:Long) {
+    val eventId:String, val kind:String, val issuedAt:Long, val expiresAt:Long,
+    val accountId:String?=null, val sourceId:String?=null) {
     override fun toString() = "BoundDisplayEvent"
 }
 
 internal fun parseDisplayEvent(content:ByteArray, decrypted:Boolean):DisplayEvent? = try {
     if (!decrypted) null else {
-        val fields=EnrollmentFields.parse(content,2048,setOf("schemaVersion","deviceId","generation",
-            "receiptId","eventId","kind","alias","issuedAt","expiresAt"))
+        val base=setOf("schemaVersion","deviceId","generation","receiptId","eventId","kind","alias","issuedAt","expiresAt")
+        val pair=setOf("accountId","sourceId")
+        val identified=try { EnrollmentFields.parse(content,2048,base+pair) } catch (_:Exception) { null }
+        val fields=identified ?: EnrollmentFields.parse(content,2048,base)
+        val version=fields.number("schemaVersion")
+        require((identified==null && version==2L) || (identified!=null && version==3L))
+        val account=identified?.string("accountId")
+        val source=identified?.string("sourceId")
+        if (identified!=null) require(canonicalUuid(checkNotNull(account)) && canonicalUuid(checkNotNull(source)))
         val device=fields.string("deviceId")
         val receipt=fields.string("receiptId")
         val event=fields.string("eventId")
@@ -18,23 +26,24 @@ internal fun parseDisplayEvent(content:ByteArray, decrypted:Boolean):DisplayEven
         val alias=fields.string("alias")
         val issued=fields.number("issuedAt")
         val expires=fields.number("expiresAt")
-        require(fields.number("schemaVersion")==2L && canonicalUuid(device) && canonicalUuid(receipt) &&
-            UUID.fromString(event).toString()==event && kind in setOf("working","needs_attention","done") &&
+        require(canonicalUuid(device) && canonicalUuid(receipt) &&
+            (if(identified==null) UUID.fromString(event).toString()==event else canonicalUuid(event)) && kind in setOf("working","needs_attention","done") &&
             alias.length in 1..64 && alias.all { it in ' '..'~' } && expires>issued && expires-issued<=300)
-        DisplayEvent(device,fields.number("generation"),receipt,event,kind,issued,expires)
+        DisplayEvent(device,fields.number("generation"),receipt,event,kind,issued,expires,account,source)
     }
 } catch (_:Exception) { null }
 
-/** No credentials, endpoint or event contents enter this separate private state. */
+/** No credentials, endpoint or prompt contents enter this separate private state. */
 internal data class DisplayBinding(val localId:String, val epoch:Long, val instance:String,
     val deviceId:String, val generation:Long, val subscriptionId:String)
-internal data class DisplayReceipt(val receiptId:String, val expiresAt:Long)
+internal data class DisplayTarget(val eventId:String,val accountId:String,val sourceId:String,val kind:String)
+internal data class DisplayReceipt(val receiptId:String, val expiresAt:Long,val target:DisplayTarget?=null)
 internal data class DisplayState(val binding:DisplayBinding, val enabled:Boolean,
     val highWater:Long, val receipts:List<DisplayReceipt>)
 internal interface DisplayStore { var value:DisplayState? }
 internal interface DisplayNotifications {
     fun permitted():Boolean
-    fun post()
+    fun post(kind:String,receiptId:String)
     fun cancel()
 }
 
@@ -92,7 +101,27 @@ internal class EventDisplayController(private val store:DisplayStore,
         if (retained.any { it.receiptId==event.receiptId }) return
         // Never evict a live receipt to make room for a replay.
         if (retained.size>=128) return
-        storage { store.value=previous.copy(highWater=at,receipts=retained+DisplayReceipt(event.receiptId,event.expiresAt)) }
-        notifications.post()
+        val target=if(event.accountId!=null && event.sourceId!=null && event.kind in setOf("needs_attention","done")) DisplayTarget(event.eventId,event.accountId,event.sourceId,event.kind) else null
+        storage { store.value=previous.copy(highWater=at,receipts=retained+DisplayReceipt(event.receiptId,event.expiresAt,target)) }
+        notifications.post(event.kind,event.receiptId)
     }
+    /** Read an admitted receipt without consuming it, so an access change cannot lose a tap. */
+    @Synchronized fun admittedReceipt(binding:DisplayBinding,receiptId:String):DisplayReceipt? {
+        if(!canonicalUuid(receiptId))return null
+        val previous=storage { store.value } ?: return null
+        val at=time(previous)
+        if(!previous.enabled || previous.binding!=binding)return null
+        return previous.receipts.find { it.receiptId==receiptId && it.expiresAt>at }
+    }
+    /** Clear only the selected target while retaining the receipt's replay protection. */
+    @Synchronized fun ack(binding:DisplayBinding,receiptId:String) {
+        if(!canonicalUuid(receiptId))return
+        val previous=storage { store.value } ?: return
+        val at=time(previous)
+        if(previous.binding!=binding)return
+        storage { store.value=previous.copy(highWater=at,receipts=previous.receipts.map {
+            if(it.receiptId==receiptId)it.copy(target=null) else it
+        }) }
+    }
+
 }

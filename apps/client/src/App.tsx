@@ -116,6 +116,7 @@ import { readWorkspace, saveWorkspace, sessionIntent, type SessionIntent } from 
 import { ConnectionRecovery, useNetworkOnline, type RecoveryOutcome } from "./connectionRecovery";
 import { ConnectionRecoveryBanner, NetworkOfflineNotice } from "./ConnectionBanner";
 import NotificationPanel, { NotificationMonitor } from "./NotificationPanel";
+import RemoteTapMonitor from "./RemoteTapMonitor";
 import { focusInboxPane } from "./notificationStore";
 import { attachedPaneServer } from "./agentPaneIdentity";
 import {agentViewShortcut, appShortcut, navigationShortcut, shiftedChordHint, useCapturedShortcut} from './keyboard';
@@ -1992,6 +1993,38 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     persistWorkspace([...sessionsRef.current, ...remaining]);
   }
 
+  async function openNotificationTarget(detail: unknown): Promise<boolean> {
+    if (
+      !detail ||
+      typeof detail !== "object" ||
+      !("sessionId" in detail) ||
+      typeof detail.sessionId !== "string"
+    )
+      return false;
+    const reachable = (id: string) => inboxSessionsRef.current.find((session) => session.id === id && session.connected);
+    const source = reachable(detail.sessionId);
+    if (!source) return false;
+    // The pane comes first so the Agent view that opens next follows the agent that raised the event.
+    const strict = 'openTerminal' in detail && detail.openTerminal === true;
+    const paneFocused = "paneId" in detail && typeof detail.paneId === "string"
+      ? await focusInboxPane(invoke, source, detail.paneId, 'paneServer' in detail && typeof detail.paneServer === 'string' ? detail.paneServer : undefined, strict)
+      : false;
+    if ((strict && 'paneId' in detail && typeof detail.paneId === 'string' && !paneFocused) || !mounted.current || (native && !lease.current()) || !reachable(detail.sessionId)) return false;
+    const target=detail.sessionId;
+    setActiveId(target);
+    setView('terminal');setInbox(false);setPreferences(false);
+    // A needs-you notification leads to the pending card in the Agent view; other events open the agents list.
+    const opened=sessionsRef.current.find(session=>session.id===target);
+    if('openTerminal' in detail && detail.openTerminal===true)setSidebar(false);
+    if('waiting' in detail && detail.waiting===true && (!strict || paneFocused) && opened && !opened.local) {setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'agent'));return true;}
+    // The merged Agents board opens a host on its reported activity, where the row it opened is.
+    if('section' in detail && detail.section==='activity')setAgentSections(previous=>({...previous,[target]:'activity'}));
+    if('openTerminal' in detail && detail.openTerminal===true) {if(opened)setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'terminal'));setSidebar(false);return true;}
+    setNavigation(previous=>({...previous,[target]:{mode:'agents',agents:true}}));
+    setSidebar(true);
+    return true;
+  }
+
   useEffect(() => {
     const stage = (event: Event) => {
       const detail = (event as CustomEvent<unknown>).detail;
@@ -2019,32 +2052,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       setView("terminal");
     };
     window.addEventListener("lazysh-prompt-draft", stage);
-    const openInbox = async (event: Event) => {
-      const detail = (event as CustomEvent<unknown>).detail;
-      if (
-        !detail ||
-        typeof detail !== "object" ||
-        !("sessionId" in detail) ||
-        typeof detail.sessionId !== "string"
-      )
-        return;
-      const reachable = (id: string) => inboxSessionsRef.current.find((session) => session.id === id && session.connected);
-      const source = reachable(detail.sessionId);
-      if (!source) return;
-      // The pane comes first so the Agent view that opens next follows the agent that raised the event.
-      if ("paneId" in detail && typeof detail.paneId === "string") await focusInboxPane(invoke, source, detail.paneId, "paneServer" in detail && typeof detail.paneServer === "string" ? detail.paneServer : undefined);
-      if (!mounted.current || !reachable(detail.sessionId)) return;
-      const target=detail.sessionId;
-      setActiveId(target);
-      setView('terminal');setInbox(false);setPreferences(false);
-      // A needs-you notification leads to the pending card in the Agent view; other events open the agents list.
-      const opened=sessionsRef.current.find(session=>session.id===target);
-      if('waiting' in detail && detail.waiting===true && opened && !opened.local) {setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'agent'));return;}
-      // The merged Agents board opens a host on its reported activity, where the row it opened is.
-      if('section' in detail && detail.section==='activity')setAgentSections(previous=>({...previous,[target]:'activity'}));
-      setNavigation(previous=>({...previous,[target]:{mode:'agents',agents:true}}));
-      setSidebar(true);
-    };
+    const openInbox = (event: Event) => { void openNotificationTarget((event as CustomEvent<unknown>).detail); };
     window.addEventListener("lazysh-inbox-open", openInbox);
     return () => {
       window.removeEventListener("lazysh-prompt-draft", stage);
@@ -2946,7 +2954,14 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           {!sessions.length && <p>{t("appNoTerminalSessionsAreOpen")}</p>}
         </div>
       </Dialog>}
-      {native && <NotificationMonitor sessions={inboxSessions} />}
+      {native && <>
+        <NotificationMonitor sessions={inboxSessions} />
+        <RemoteTapMonitor sessions={inboxSessions} ready={!restoring} onOpen={openNotificationTarget} onFallback={async () => {
+          if (!mounted.current || !lease.current()) return false;
+          setInbox(true);
+          return true;
+        }} />
+      </>}
       {inbox && (
         <Dialog mobilePresentation="page" title={t("appNotificationInbox")} close={() => setInbox(false)}>
           <NotificationPanel sessions={inboxSessions} />
