@@ -162,6 +162,21 @@ final class MoshAppIntegrationTests: XCTestCase {
         [ipc.convertFileSrc('terminal_core_release', 'ipc'), 'releaseReceipt'],
       ]);
       const inputCommand = ipc.convertFileSrc('terminal_core_input', 'ipc');
+      const writeCommand = ipc.convertFileSrc('write_stdin', 'ipc');
+      const xtermWrites = [];
+      let observeXtermWrites = false;
+      const noteXtermWrite = (payload, transport) => {
+        if (!observeXtermWrites || typeof payload?.data !== 'string' || xtermWrites.length >= 8) return;
+        const receipt = {
+          transport,
+          sameSession: !!coreSession && payload.sessionId === coreSession,
+          fixtureText: payload.data.includes('LAZYSH_IOS_XTERM'),
+          enter: payload.data.includes(String.fromCharCode(13)) || payload.data.includes(String.fromCharCode(10)),
+          response: 'requested',
+        };
+        xtermWrites.push(receipt);
+        return receipt;
+      };
       const rememberSession = payload => {
         if (typeof payload?.sessionId === 'string') coreSession = payload.sessionId;
       };
@@ -173,6 +188,10 @@ final class MoshAppIntegrationTests: XCTestCase {
         try {
           const message = JSON.parse(data);
           if (message.cmd === 'terminal_core_input' || message.cmd === 'terminal_core_release') rememberSession(message.payload);
+          if (message.cmd === 'write_stdin' && noteXtermWrite(message.payload, 'post')
+              && Number.isSafeInteger(message.callback) && Number.isSafeInteger(message.error)) {
+            callbackIds.set('xtermWrite' + (xtermWrites.length - 1), [message.callback, message.error]);
+          }
           if (message.cmd === 'terminal_core_release') {
             postRelease = 'requested';
             if (Number.isSafeInteger(message.callback) && Number.isSafeInteger(message.error)) {
@@ -194,6 +213,14 @@ final class MoshAppIntegrationTests: XCTestCase {
         const pending = originalFetch.call(window, resource, options);
         if ((resource === inputCommand || resource === ipc.convertFileSrc('terminal_core_release', 'ipc')) && typeof options?.body === 'string') {
           try { rememberSession(JSON.parse(options.body)); } catch { /* The transport may use a different encoding. */ }
+        }
+        if (resource === writeCommand && typeof options?.body === 'string') {
+          try {
+            const receipt = noteXtermWrite(JSON.parse(options.body), 'fetch');
+            if (receipt) pending.then(response => {
+              receipt.response = response.headers.get('Tauri-Response') === 'ok' ? 'ok' : 'refused';
+            }, () => { receipt.response = 'fetch-failed'; });
+          } catch { /* Observation must not change IPC. */ }
         }
         const key = observedCommands.get(resource);
         if (key) {
@@ -224,6 +251,7 @@ final class MoshAppIntegrationTests: XCTestCase {
           screenReaderCallback: callbackState('screenReaderReceipt'),
           releaseCallback: callbackState('releaseReceipt'),
           xtermEditor: !!document.querySelector('.terminal-canvas .xterm-helper-textarea'),
+          xtermWrites: xtermWrites.map((receipt, index) => ({...receipt, callback: callbackState('xtermWrite' + index)})),
           globalError: !!error && !!visible(error),
           screenCarryError: !!error?.textContent?.includes('The screen could not be carried over'),
         };
@@ -276,6 +304,7 @@ final class MoshAppIntegrationTests: XCTestCase {
         await waitFor('one replayed native input acknowledgement', () =>
           rows().filter(row => row.includes('LAZYSH_IOS_ACK_NATIVE')).length === 1);
         stage = 'type through the xterm.js editor';
+        observeXtermWrites = true;
         await sendInput('.xterm-helper-textarea', 'LAZYSH_IOS_XTERM');
         await waitFor('second acknowledgement over the same session', () =>
           rows().filter(row => row.includes('LAZYSH_IOS_ACK_XTERM')).length === 1);
