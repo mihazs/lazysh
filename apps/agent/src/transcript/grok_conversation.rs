@@ -44,6 +44,7 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
     // Work records with the number of actions before them, so a rewind drops the ones it abandons.
     let mut work = Vec::new();
     let mut modes = Vec::new();
+    let mut goals = Vec::new();
     while offset < size {
         let line = read_record_line(&mut reader)?;
         if line.last() != Some(&b'\n') {
@@ -160,6 +161,7 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                     actions.truncate(cut);
                     work.retain(|(at, _)| *at < cut);
                     modes.retain(|(at, _)| *at < cut);
+                    goals.retain(|(at, _)| *at < cut);
                     boundaries.retain(|(index, _)| *index < target);
                     branch_id = Some(format!("grok-rewind-{position}"));
                     Action::Barrier
@@ -173,6 +175,16 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                         super::grok_work::record(tag, update, &timestamp)
                             .map(|record| (actions.len(), record)),
                     );
+                    Action::Barrier
+                }
+                "goal_updated" => {
+                    let goal = grok_goal(update, &timestamp);
+                    if let Some(value) = &goal {
+                        charged += serde_json::to_vec(value)
+                            .map_err(|_| Error::InvalidEvent)?
+                            .len();
+                    }
+                    goals.push((actions.len(), goal));
                     Action::Barrier
                 }
                 "background_tasks" | "monitor_event" => Action::Barrier,
@@ -220,11 +232,44 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
         activity: None,
         queued: Vec::new(),
         work: super::grok_work::tasks(work.into_iter().map(|(_, record)| record)),
-        session: modes
-            .last()
-            .and_then(|(_, mode)| *mode)
-            .map(|mode| json!({"mode": mode})),
+        session: {
+            let mut session = serde_json::Map::new();
+            if let Some(mode) = modes.last().and_then(|(_, mode)| *mode) {
+                session.insert("mode".into(), json!(mode));
+            }
+            if let Some(goal) = goals.last().and_then(|(_, goal)| goal.as_ref()) {
+                session.insert("goal".into(), goal.clone());
+            }
+            (!session.is_empty()).then_some(Value::Object(session))
+        },
     })
+}
+
+fn grok_goal(update: &Value, timestamp: &str) -> Option<Value> {
+    let status = match update["status"].as_str()? {
+        "active" => "active",
+        "user_paused" | "back_off_paused" | "no_progress_paused" | "infra_paused" => "paused",
+        "blocked" => "blocked",
+        "budget_limited" => "budget_limited",
+        "complete" => "complete",
+        _ => return None,
+    };
+    let objective = update["objective"]
+        .as_str()
+        .filter(|text| !text.trim().is_empty() && text.len() <= 16_384)?;
+    let mut goal = json!({"objective": objective, "status": status, "updatedAt": timestamp});
+    for (source, target) in [
+        ("tokens_used", "tokensUsed"),
+        ("token_budget", "tokenBudget"),
+    ] {
+        if let Some(value) = update[source].as_u64() {
+            goal[target] = json!(value);
+        }
+    }
+    if let Some(value) = update["elapsed_ms"].as_u64() {
+        goal["timeUsedSeconds"] = json!(value / 1000);
+    }
+    Some(goal)
 }
 
 fn tool_patch(update: &Value) -> Result<Value> {
