@@ -1396,6 +1396,10 @@ test('shared Herdr result rejects stale, duplicate, oversized and symlink report
     expect(await sharedHerdrReportIdentity(directory)).toBeUndefined();
     await writeFile(path,report);
     expect((await verifySharedHerdrResult(directory)).passed).toBe(1);
+    await expect(verifySharedHerdrResult(directory,undefined,true)).rejects.toThrow('did not pass exactly once');
+    await writeFile(path,report.replace('ownedSharedHerdrNavigationThroughRealUi','ownedStockHerdrChatThroughRealUi'));
+    expect((await verifySharedHerdrResult(directory,undefined,true)).nativeCase).toBe('ownedStockHerdrChatThroughRealUi');
+    await writeFile(path,report);
     await expect(verifySharedHerdrResult(directory,await sharedHerdrReportIdentity(directory))).rejects.toThrow('not refreshed');
     await writeFile(join(directory,'TEST-extra.xml'),report);
     await expect(verifySharedHerdrResult(directory)).rejects.toThrow('Expected one');

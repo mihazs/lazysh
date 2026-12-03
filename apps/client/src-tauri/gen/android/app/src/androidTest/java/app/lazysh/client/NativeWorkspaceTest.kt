@@ -4406,6 +4406,44 @@ class NativeWorkspaceTest {
     }
 
     // Dedicated, serialized Gradle invocation. The fixture contains only ephemeral owned data.
+    private fun verifyStockHerdrChat(scenario: ActivityScenario<MainActivity>, herdr: JSONObject, nonce: String, label: String) {
+        val server = herdr.getString("name")
+        require(server == "owned-guard")
+        val pane = herdr.getJSONObject("navigation").getJSONObject("source").getString("paneId")
+        require(Regex("w[0-9]+:p[0-9]+").matches(pane))
+        fun click(text: String) = clickOwnedButton(text)
+        sessionView(scenario, "Sessions")
+        awaitDocument(scenario, "stock Herdr list ready", "Array.from(document.querySelectorAll('.multiplexer-panel button')).some(x=>x.textContent.trim()==='List herdr sessions' && !x.disabled)")
+        click("List herdr sessions")
+        awaitDocument(scenario, "stock Herdr discovered", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Attach herdr $server' && !x.disabled)")
+        click("Attach herdr $server")
+        awaitDocument(scenario, "stock Herdr attached", "document.querySelectorAll('.session-tabs [role=tab]').length===2")
+        sessionView(scenario, "Transcript")
+        val path = "input[placeholder='Absolute host path to session.jsonl']"
+        awaitDocument(scenario, "stock transcript path ready", "Boolean(document.querySelector(${JSONObject.quote(path)}))")
+        typeInto(scenario, path, herdr.getString("transcript")); closeSoftKeyboard()
+        click("Open transcript")
+        awaitDocument(scenario, "owned transcript opened", "document.querySelector('.chat-messages')?.textContent.includes(${JSONObject.quote(herdr.getString("record"))})")
+        val draft = "OWNED_STOCK_CHAT_$nonce"
+        pasteOwnedText(scenario, "form.chat-composer textarea", draft, label); closeSoftKeyboard()
+        click("Choose terminal destination")
+        awaitDocument(scenario, "stock pane option offered", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Choose a named Herdr pane instead')")
+        click("Choose a named Herdr pane instead")
+        val option = "//fieldset[contains(@class,'chat-pane-choice')]//label[contains(.,'$pane')]//input"
+        awaitDocument(scenario, "stock pane listed", "Array.from(document.querySelectorAll('.chat-pane-choice label')).some(x=>x.textContent.includes(${JSONObject.quote(pane)}))")
+        onWebView().withElement(findElement(Locator.XPATH, option)).perform(webScrollIntoView()).perform(webClick())
+        awaitDocument(scenario, "stock pane review enabled", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Review this pane' && !x.disabled)")
+        click("Review this pane")
+        awaitDocument(scenario, "stock pane confirmation", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Confirm this pane' && !x.disabled)")
+        assertEquals("The reviewed pane is the owned source", "true", evaluate(scenario, "document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes(${JSONObject.quote(pane)})===true"))
+        click("Confirm this pane")
+        awaitDocument(scenario, "stock pane input enabled", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Send to pane' && !x.disabled)")
+        click("Send to pane")
+        awaitDocument(scenario, "stock pane send completed", "document.querySelector('form.chat-composer textarea')?.value==='' && document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes('Text and Enter queued')")
+        click("Send Escape to pane")
+        awaitDocument(scenario, "stock pane Escape completed", "document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes('Escape queued')")
+    }
+
     @Test fun ownedRecordedConversationsThroughRealUi() = ownedSshUi(false, requireRecorded = true)
     @Test fun ownedOpenSshConnectsThroughRealUi() = ownedSshUi(false)
     @Test fun ownedSshSurvivesDeniedNotificationPermission() {
@@ -4416,6 +4454,7 @@ class NativeWorkspaceTest {
     @Test fun ownedSshImeTransactionsThroughRealUi() = ownedSshUi(false, requireIme = true)
     @Test fun ownedGuardedHerdrChatThroughRealUi() = ownedSshUi(true)
     @Test fun ownedSharedHerdrNavigationThroughRealUi() = ownedSshUi(true, requireSharedHerdr = true)
+    @Test fun ownedStockHerdrChatThroughRealUi() = ownedSshUi(true, requireSharedHerdr = true, requireStockChat = true)
     @Test fun ownedMoshDefaultHerdrChatThroughRealUi() = ownedSshUi(true, requireHerdrMosh = true)
     @Test fun ownedCompanionInstallsThroughRealUi() = ownedSshUi(false, true)
     @Test fun ownedMoshSurvivesBusyBackgroundThroughRealUi() = ownedSshUi(false, false, true)
@@ -5538,7 +5577,8 @@ class NativeWorkspaceTest {
         closeSoftKeyboard()
     }
 
-    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false) {
+    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, requireStockChat: Boolean = false) {
+        require(!requireStockChat || requireSharedHerdr) { "Stock Chat requires shared Herdr fixture" }
         require(!requireTmuxAgent || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
         require(!requireZellij || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded && !requireTmux)) { "Owned Zellij mode must be isolated" }
         require(!requireTmux || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded)) { "Owned tmux mode must be isolated" }
@@ -6251,7 +6291,8 @@ class NativeWorkspaceTest {
                 if (!requireHerdr) verifyOwnedClipboardImages(scenario, label)
                 if (!requireHerdr) verifyNavigationToolbarKeys(scenario)
                 if (!requireSharedHerdr) verifyBoardKeepAwake(scenario, if (requireHerdr) fixture.getJSONObject("herdr") else null)
-                if (requireSharedHerdr) verifySharedHerdrNavigation(scenario, fixture.getJSONObject("herdr"), name, label)
+                if (requireStockChat) verifyStockHerdrChat(scenario, fixture.getJSONObject("herdr"), nonce, label)
+                else if (requireSharedHerdr) verifySharedHerdrNavigation(scenario, fixture.getJSONObject("herdr"), name, label)
                 else if (requireHerdr) verifyGuardedHerdrChat(scenario, fixture.getJSONObject("herdr"), name, label)
             }
             endOwnedConnection(scenario, connectedName, requireHerdrMosh)
