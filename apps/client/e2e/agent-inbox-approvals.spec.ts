@@ -18,7 +18,7 @@ async function expectReachable(page:Page,control:Locator){
 }
 
 /** Opens the notification inbox of a local-only app that holds `rows`. */
-async function openInbox(page:Page,rows:ReturnType<typeof inboxRows>){
+async function openInbox(page:Page,rows:ReturnType<typeof inboxRows>,header=false){
   await installNativeBridge(page);
   await page.clock.install({time:new Date(now)});
   await page.addInitScript(rows=>{
@@ -31,12 +31,44 @@ async function openInbox(page:Page,rows:ReturnType<typeof inboxRows>){
     };
   },rows);
   await page.goto('/');
-  await page.getByRole('button',{name:'Workspace tools',exact:true}).click();
-  const tools=page.getByRole('dialog');
-  for(const summary of await tools.locator('details:not([open]) > summary').all())await summary.click();
-  await tools.getByRole('button',{name:'Open notification inbox',exact:true}).click();
+  if(header)await page.getByRole('button',{name:'Notification inbox',exact:true}).click();
+  else {
+    await page.getByRole('button',{name:'Workspace tools',exact:true}).click();
+    const tools=page.getByRole('dialog');
+    for(const summary of await tools.locator('details:not([open]) > summary').all())await summary.click();
+    await tools.getByRole('button',{name:'Open notification inbox',exact:true}).click();
+  }
   return page.getByRole('region',{name:'Agent inbox',exact:true});
 }
+
+test('header inbox shows unread attention and clears it when archived',async({page},testInfo)=>{
+  if(testInfo.project.name==='phone')await page.setViewportSize({width:320,height:844});
+  const inbox=await openInbox(page,inboxRows(),true);
+  const button=page.getByRole('button',{name:'Notification inbox',exact:true});
+  await expectReachable(page,button);
+  await expect(button).toHaveAccessibleDescription('Needs you');
+  await inbox.getByRole('article',{name:'Claude Code'}).first().getByRole('button',{name:'Archive'}).click();
+  await expect(button).not.toHaveAttribute('aria-describedby');
+  await page.evaluate(async row=>{
+    const {getInbox,updateInbox}=await import('/src/notificationStore.ts');
+    updateInbox({rows:[...getInbox().rows,{...row,readEventId:row.eventId}]});
+  },inboxRows()[0]);
+  await expect(button).not.toHaveAttribute('aria-describedby');
+  await page.evaluate(async row=>{
+    const {getInbox,updateInbox}=await import('/src/notificationStore.ts');
+    updateInbox({rows:getInbox().rows.map(item=>item.id===row.id?{...item,eventId:'f'.repeat(64)}:item)});
+  },inboxRows()[0]);
+  await expect(button).toHaveAccessibleDescription('Needs you');
+  await page.getByRole('button',{name:'Close Notification inbox'}).click();
+  await expect(button).toBeFocused();
+});
+
+test('header inbox is disabled with a reason in a browser preview',async({page})=>{
+  await page.goto('/');
+  const button=page.getByRole('button',{name:'Notification inbox',exact:true});
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAccessibleDescription('Desktop and mobile apps only');
+});
 
 test('agent inbox groups events by state with reachable row actions and folded settings',async({page},testInfo)=>{
   const inbox=await openInbox(page,inboxRows());

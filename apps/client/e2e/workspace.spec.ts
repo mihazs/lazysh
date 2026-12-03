@@ -658,6 +658,21 @@ test('mobile terminal keeps one compact header and reaches every session control
   }
   const canvas=await page.locator('.terminal-canvas:visible').elementHandle();
   const header=page.locator('.workspace-header');
+  if(phone){
+    await page.setViewportSize({width:320,height:844});
+    const inbox=header.getByRole('button',{name:'Notification inbox',exact:true});
+    const box=(await inbox.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);
+    expect(await header.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+    const switcher=header.getByRole('group',{name:'Session view'});
+    await expect(switcher.getByRole('button',{name:'Terminal'})).toBeHidden();
+    await switcher.getByRole('button',{name:'Agent'}).click();
+    await expect(switcher.getByRole('button',{name:'Terminal'})).toBeFocused();
+    await switcher.getByRole('button',{name:'Terminal'}).click();
+    await expect(switcher.getByRole('button',{name:'Agent'})).toBeFocused();
+    await page.setViewportSize({width:393,height:844});
+  }
   const strip=page.locator('.session-toolbar');
   const tabs=page.locator('.session-tabs');
   const restore=page.locator('.workspace > .workspace-restore');

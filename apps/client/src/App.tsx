@@ -116,7 +116,7 @@ import { readWorkspace, saveWorkspace, sessionIntent, type SessionIntent } from 
 import { ConnectionRecovery, useNetworkOnline, type RecoveryOutcome } from "./connectionRecovery";
 import { ConnectionRecoveryBanner, NetworkOfflineNotice } from "./ConnectionBanner";
 import NotificationPanel, { NotificationMonitor } from "./NotificationPanel";
-import { focusInboxPane } from "./notificationStore";
+import { focusInboxPane, isUnread, useInbox } from "./notificationStore";
 import { attachedPaneServer } from "./agentPaneIdentity";
 import {agentViewShortcut, appShortcut, navigationShortcut, shiftedChordHint, useCapturedShortcut} from './keyboard';
 import {navigationShortcutKeys, type NavigationShortcut} from './navigationShortcuts';
@@ -1231,6 +1231,18 @@ export function ConnectDialog({
   );
 }
 
+function InboxHeaderButton({open}:{open:()=>void}) {
+  useUi();
+  const description=useId();
+  const inbox=useInbox();
+  const attention=native && inbox.rows.some(row=>row.state==='needs_attention' && isUnread(row));
+  return <button className="icon-button inbox-header" aria-label={t('appNotificationInbox')} aria-describedby={attention||!native?description:undefined}
+    title={!native?t('settingsNativeOnly'):undefined} disabled={!native} onClick={open}>
+    <Bell size={16}/>{attention && <span className="inbox-header-dot" aria-hidden="true"/>}
+    {(attention || !native) && <span className="sr-only" id={description}>{t(attention?'inboxNeedsYou':'settingsNativeOnly')}</span>}
+  </button>;
+}
+
 export default function App() {
   useUi();
   const locale=useClientLocale();
@@ -2286,7 +2298,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     {(wideSession?['terminal','agent','both'] as const:['terminal','agent'] as const).map(mode=>{
       const [label,Icon]=mode==='terminal'?[t('sessionViewTerminal'),TerminalSquare]:mode==='agent'?[t('sessionViewAgent'),Bot]:[t('sessionViewBoth'),Columns2];
       // Narrow headers show only the icon, so the session title keeps its room.
-      return <button key={mode} type="button" data-testid={`session-view-${mode}`} aria-pressed={activeSessionView===mode} aria-label={label} aria-keyshortcuts={mode==='agent' ? shiftedChordHint('Y').keys : undefined} title={mode==='agent' ? `${label} (${shiftedChordHint('Y').label})` : label} onClick={()=>chooseSessionView(active,mode)}><Icon size={18} aria-hidden="true"/><span>{label}</span></button>;
+      return <button key={mode} type="button" data-testid={`session-view-${mode}`} aria-pressed={activeSessionView===mode} aria-label={label} aria-keyshortcuts={mode==='agent' ? shiftedChordHint('Y').keys : undefined} title={mode==='agent' ? `${label} (${shiftedChordHint('Y').label})` : label} onClick={event=>{chooseSessionView(active,mode);const button=event.currentTarget,group=button.parentElement;
+        if(group?.closest('.header-right') && window.matchMedia?.('(max-width: 360px)').matches)requestAnimationFrame(()=>{if(document.activeElement===button || document.activeElement===document.body)group.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')?.focus();});}}><Icon size={18} aria-hidden="true"/><span>{label}</span></button>;
     })}
   </div>;
   const connectionLabel = active?.connected
@@ -2595,14 +2608,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             >
               <Share2 size={16} />
             </button>
-            <button
-              className="icon-button"
-              aria-label={t("appNotificationInbox")}
-              disabled={!native}
-              onClick={() => setInbox(true)}
-            >
-              <Bell size={16} />
-            </button>
+            <InboxHeaderButton open={()=>setInbox(true)} />
             <button
               className="icon-button"
               aria-label={t("appEncryptedSync")}
