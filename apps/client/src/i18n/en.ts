@@ -1050,6 +1050,7 @@ export const english = {
   "appK": "⌘ K",
   "appOpeningLocalTerminal": "Opening local terminal…",
   "appOpenLocalTerminal": "Open local terminal",
+  homeSavedConnections: "Saved connections",
   "appHOSTS": "HOSTS",
   "appAddHost": "Add host",
   "appLoadingHosts": "Loading hosts…",

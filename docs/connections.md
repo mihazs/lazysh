@@ -2,6 +2,8 @@
 
 lazysh connects directly using SSH, with password or private-key authentication. The first connection stops before authentication and displays the server's SHA256 host-key fingerprint. Verify it independently before trusting it. A changed key blocks the connection.
 
+On a phone, the home screen lists saved connections when no terminal is active. Select a host to open its usual connection dialog, or choose **Add host** to create one. An empty host list keeps the first-run welcome.
+
 For a jump host, follow [connect through a bastion](how-to/connect-through-bastion.md). For a guided direct connection, complete [your first SSH session](tutorials/first-ssh-session.md).
 
 ## Enter a saved default multiplexer

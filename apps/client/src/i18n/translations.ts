@@ -1079,6 +1079,7 @@ const translations = {
   appK: ['⌘ K', '⌘ K'],
   appOpeningLocalTerminal: ['Abrindo terminal local…', 'Abriendo terminal local…'],
   appOpenLocalTerminal: ['Abrir terminal local', 'Abrir terminal local'],
+  homeSavedConnections: ['Conexões salvas', 'Conexiones guardadas'],
   appHOSTS: ['SERVIDORES', 'SERVIDORES'],
   appAddHost: ['Adicionar servidor', 'Añadir servidor'],
   appLoadingHosts: ['Carregando servidores…', 'Cargando servidores…'],

@@ -1912,3 +1912,14 @@ button svg {
   .session-view-switch > button { padding: 0; }
   .session-view-switch > button > span { display: none; }
 }
+
+.phone-home { flex: 1; min-height: 0; overflow: auto; padding: 24px 16px; }
+.phone-home-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.phone-home-heading h1 { margin: 0; font-size: 20px; }
+.phone-home-heading button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.phone-home-hosts { list-style: none; padding: 0; margin: 16px 0 0; border-radius: 12px; background: var(--theme-panel); overflow: hidden; }
+.phone-home-hosts li + li { border-top: 1px solid var(--theme-border); }
+.phone-home-hosts button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px; text-align: left; background: transparent; }
+.phone-home-host-text { min-width: 0; flex: 1; }
+.phone-home-host-text strong, .phone-home-host-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-home-host-text small { margin-top: 3px; color: var(--theme-muted); }
