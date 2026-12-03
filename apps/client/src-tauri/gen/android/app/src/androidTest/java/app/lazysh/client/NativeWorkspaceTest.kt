@@ -3842,7 +3842,8 @@ class NativeWorkspaceTest {
         val alpha = windows.getJSONObject(0)
         val beta = windows.getJSONObject(1)
         require(alpha.getInt("index") == 0 && alpha.getString("name") == "alpha" && beta.getInt("index") == 1 && beta.getString("name") == "beta")
-        for (window in listOf(alpha, beta)) require(Regex("${binary.uppercase()}_(ALPHA|BETA)_[a-f0-9]{32}").matches(window.getString("marker")))
+        val markerNonceLength = if (rmux) 24 else 32
+        for (window in listOf(alpha, beta)) require(Regex("${binary.uppercase()}_(ALPHA|BETA)_[a-f0-9]{$markerNonceLength}").matches(window.getString("marker")))
         for (window in listOf(alpha, beta)) require(Regex("%[0-9]{1,9}").matches(window.getString("paneId")))
         val child = "$parent / $server"
         val labels = JSONArray(listOf(parent, child))
