@@ -2,7 +2,7 @@ import {OwnedProcess, OUTPUT_LIMIT, identity} from './ownedProcess';
 import {SshFixture, listening, sshCommand} from './sshFixture';
 export {SshFixture, listening, stopOwnedTree, type HerdrTools} from './sshFixture';
 export {OwnedProcess, identity, type OwnedPid} from './ownedProcess';
-import {chmod, copyFile, lstat, mkdir, open, readdir, readFile, readlink, realpath, stat, writeFile} from 'node:fs/promises';
+import {chmod, copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, stat, writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -260,6 +260,16 @@ export async function reportInstrumentationFailures(directory:string) {
     }
     if(failures.length)console.error('Owned instrumentation failure '+JSON.stringify(failures.slice(0,4)));
   } catch {/* The report never replaces the primary failure, and absent results are not an error. */}
+}
+
+/** Move the preceding invocation aside before Gradle can replace its results. */
+export async function retainInstrumentationReport(directory:string,archive:string) {
+  const existing=await lstat(directory).catch(error=>{if(error.code==='ENOENT')return undefined;throw error;});
+  if(!existing)return;
+  if(!existing.isDirectory())throw new Error('Invalid instrumentation results directory');
+  await mkdir(archive,{recursive:true});
+  const retained=await mkdtemp(join(archive,'run-'));
+  await rename(directory,join(retained,'results'));
 }
 
 type AndroidCleanupStage='reverse'|'control'|'relay'|'fixture-file'|'Herdr'|'tmux'|'Zellij'|'SSH'|'ET'|'app-package'|'test-package'|'software-keyboard';
@@ -553,6 +563,7 @@ export function verifyDpadReceiverBytes(bytes:Uint8Array,nonce:string,counts:num
 // Test data only: these records are independently authored, not official CLI captures.
 export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..'),herdr?:HerdrFixture,companion=false,moshBackground=false,herdrMosh=false,sharedHerdr=false,attachments=false,ime=false,dpad=false,recorded=false,tmux?:TmuxFixture,deniedNotification=false,zellij?:ZellijFixture) {
   const nativeTmux=!!tmux && process.env.LAZYSH_ANDROID_UI_NATIVE_TMUX==='1';
+  const resultDirectory=join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',recorded?'recorded-conversation-ui':tmux?'tmux-ui':zellij?'zellij-ui':herdr?(herdrMosh?'herdr-mosh-ui':'herdr-ui'):dpad?'ssh-dpad-ui':ime?'ssh-ime-ui':companion?'companion-ui':attachments?'attachment-ui':moshBackground?'mosh-background-ui':deniedNotification?'denied-notification-ui':'ssh-ui');
   if(process.platform!=='linux')throw new Error('Owned Android SSH UI acceptance requires Linux');
   if(tmux && (herdr || companion || moshBackground || herdrMosh || sharedHerdr || attachments || ime || dpad || recorded))throw new Error('Owned tmux mode must be isolated');
   if(zellij && (tmux || herdr || companion || moshBackground || herdrMosh || sharedHerdr || attachments || ime || dpad || recorded))throw new Error('Owned Zellij mode must be isolated');
@@ -658,6 +669,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     try {[before,hostServerBefore]=await Promise.all([emulatorContinuity(adb,serial,reverse,fixture.port),hostAdbServerIdentity(adb)]);} catch {/* Best-effort observation never admits or blocks the acceptance. */}
     try {crashes=captureOwnedCaseCrashes(adb,serial,fixture.nonce);} catch {/* Never change test admission for unavailable diagnostics. */}
     const android=join(root,'apps/client/src-tauri/gen/android');
+    try {await retainInstrumentationReport(resultDirectory,join(android,'app/build/outputs/androidTest-results/retained'));}
+    catch {console.error('Owned instrumentation report retention unavailable');}
     const sharedReportDirectory=join(android,'app/build/outputs/androidTest-results/herdr-ui');
     const previousSharedReport=sharedHerdr?await sharedHerdrReportIdentity(sharedReportDirectory):undefined;
     const recordedReportDirectory=join(android,'app/build/outputs/androidTest-results/recorded-conversation-ui');
@@ -796,7 +809,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     } catch {moshBackgroundObservation={state:'unavailable'};}
     if(sharedHerdr)try{await navigationScreenshots();}catch{console.error('Owned navigation screenshots unavailable');}
     try {
-      const directory=join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',recorded?'recorded-conversation-ui':tmux?'tmux-ui':zellij?'zellij-ui':herdr?(herdrMosh?'herdr-mosh-ui':'herdr-ui'):dpad?'ssh-dpad-ui':ime?'ssh-ime-ui':companion?'companion-ui':attachments?'attachment-ui':moshBackground?'mosh-background-ui':deniedNotification?'denied-notification-ui':'ssh-ui');
+      const directory=resultDirectory;
       await reportInstrumentationFailures(directory);
       // A tmux server that exited uncleanly (exit 139) leaves its own -v log in the fixture directory; keep a bounded copy for the artifact.
       if(tmux)try {
