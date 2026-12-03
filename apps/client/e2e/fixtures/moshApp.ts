@@ -35,13 +35,13 @@ export async function openMoshApp(page:Page,host:string,first:number[],answer?:(
           const {stdioPageCore}=await import(module) as typeof import('./stdioPageCore');
           core=stdioPageCore(()=>{});
           await core.resize!({columns:Number(args.cols),rows:Number(args.rows)});
-          await core.setScrollback!(Number(args.scrollbackLines));
         } else {
           const module='/src/xterm/nativeCoreHeadless.ts';
           const {createHeadlessCore}=await import(module) as typeof import('../../src/xterm/nativeCoreHeadless');
           core=createHeadlessCore({columns:Number(args.cols),rows:Number(args.rows),scrollbackLines:Number(args.scrollbackLines)});
         }
         await core.canonicalFrames!();
+        if(realCore)await core.setScrollback!(Number(args.scrollbackLines));
         return;
       }
       if(native&&command==='terminal_core_snapshot'){await output;return core!.snapshot();}
