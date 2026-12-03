@@ -145,7 +145,7 @@ while true; do
     hook UserPromptSubmit ",\"prompt\":\"$(escape "$buf")\""
     case $buf in
       hold*) note HOLD; held=1; hint 'esc to interrupt' ;;
-      ask*) asking=1; note ASKING; ask ;;
+      ask*) asking=1; note ASKING; ask; hook Notification ",\"notification_type\":\"elicitation_dialog\"" ;;
       permission*) note PERMISSION_ASKED
         case $(permission) in
           *'"behavior":"allow"'*) note 'PERMISSION allow'; text 'Ran the command.' ;;
@@ -161,7 +161,7 @@ while true; do
   fi
   if ((asking)) && [[ $key == [12] ]]; then
     note "ANSWER $key"; asking=0
-    labels=(Flat Nested); answered "${labels[key - 1]}"; text "Chose ${labels[key - 1]}."
+    labels=(Flat Nested); answered "${labels[key - 1]}"; text "Chose ${labels[key - 1]}."; hook Stop ''
     continue
   fi
   buf+=$key
