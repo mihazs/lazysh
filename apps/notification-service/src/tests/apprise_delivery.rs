@@ -429,3 +429,40 @@ async fn bound_publisher_replay_returns_partial_and_rejected_apprise_receipts() 
         assert_eq!(stub.attempts(&original.receipt), 1);
     }
 }
+
+#[tokio::test]
+async fn host_events_reach_apprise_as_distinct_private_messages() {
+    let stub = Stub::new().await;
+    let (directory, service, id) = stub_relay_for(&stub, None, &[], "public").await;
+    let (_tls, _file, _ca, publisher) =
+        served_publisher(&service, directory.path(), service.router(), id).await;
+    let status = publisher.host_status().await.unwrap();
+    assert!(status.supported && status.enabled);
+    let (stop, receiver) = watch::channel(false);
+    let worker_service = service.clone();
+    let worker = tokio::spawn(async move { worker_service.worker(receiver).await });
+    for (kind, text) in [
+        (
+            lazysh_notification_client::HostKind::HostRestarted,
+            "A host restarted.",
+        ),
+        (
+            lazysh_notification_client::HostKind::MultiplexerFailed,
+            "A terminal multiplexer stopped unexpectedly.",
+        ),
+    ] {
+        let receipt = publisher
+            .publish_host(Uuid::new_v4(), kind, publisher.binding(), status.generation)
+            .await
+            .unwrap()
+            .receipt;
+        settle(&service, id, &[(&receipt, "accepted")]).await;
+        let seen = stub.seen.lock().unwrap();
+        let body = &seen.last().unwrap().body;
+        assert_eq!(body["body"], text);
+        assert_eq!(body["type"], "warning");
+        assert!(!body.to_string().contains(&receipt.event_id));
+    }
+    stop.send(true).unwrap();
+    worker.await.unwrap().unwrap();
+}

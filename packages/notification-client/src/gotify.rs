@@ -107,14 +107,18 @@ impl Poller for Reader {
 
 /// The relay's closed Gotify event: public alias, finite kind and a bounded age.
 fn attention(message: &Message, reference: DateTime<Utc>) -> bool {
+    let alias = [
+        ": needs_attention",
+        ": host_restarted",
+        ": multiplexer_failed",
+    ]
+    .iter()
+    .find_map(|suffix| message.message.strip_suffix(suffix));
     let age = DateTime::parse_from_rfc3339(&message.date)
         .map(|date| (reference - date.with_timezone(&Utc)).num_seconds());
     message.title == "lazysh"
         && message.priority == 5
-        && message
-            .message
-            .strip_suffix(": needs_attention")
-            .is_some_and(public_alias)
+        && alias.is_some_and(public_alias)
         && age.is_ok_and(fresh)
 }
 
@@ -140,6 +144,21 @@ mod tests {
             "client-token",
         )
         .unwrap()
+    }
+
+    #[test]
+    fn host_failures_reach_the_same_bounded_notification_reader() {
+        let mut reader = reader();
+        reader.admit(vec![message(1, "host: needs_attention", 0)], now());
+        let events = reader.admit(
+            vec![
+                message(2, "host: host_restarted", 0),
+                message(3, "host: multiplexer_failed", 0),
+                message(4, "host: multiplexer_failed private", 0),
+            ],
+            now(),
+        );
+        assert_eq!(events, vec![Attention { id: 2 }, Attention { id: 3 }]);
     }
 
     #[test]

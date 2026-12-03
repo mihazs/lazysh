@@ -1,6 +1,7 @@
 pub use lazysh_notification_client::{
     client, client_with_root, digest, http_client, https, secret, valid_token, BoundEvent,
-    BoundReceipt, BoundStatus, Event, Kind, Receipt, Source, Status,
+    BoundHostEvent, BoundHostStatus, BoundReceipt, BoundStatus, Event, Kind, Receipt, Source,
+    Status,
 };
 mod apprise;
 pub mod push;
@@ -353,6 +354,10 @@ impl Service {
             .route("/v1/source/status", get(source_status))
             .route("/v1/events", post(ingest))
             .route("/v1/bound-events", get(bound_status).post(bound_ingest))
+            .route(
+                "/v1/bound-host-events",
+                get(bound_host_status).post(bound_host_ingest),
+            )
             .route("/v1/receipts/{id}", get(receipt))
             .merge(push_enrollment::routes())
             .layer(DefaultBodyLimit::max(4096))
@@ -390,7 +395,7 @@ impl Service {
                             .json(&serde_json::json!({
                                 "title":"lazysh",
                                 "message":format!("{}: {}",job.receipt.alias,job.receipt.kind),
-                                "priority":if job.receipt.kind=="needs_attention" {5} else {2},
+                                "priority":if matches!(job.receipt.kind.as_str(), "needs_attention" | "host_restarted" | "multiplexer_failed") {5} else {2},
                             })),
                         DestinationFormat::Apprise => {
                             let request = request.json(&apprise::body(
@@ -516,6 +521,23 @@ async fn bound_ingest(
 ) -> Result<Json<BoundReceipt>, ApiError> {
     let token = Zeroizing::new(token(&h)?.to_owned());
     let receipt = s.db(move |s| s.ingest_bound(&token, event)).await?;
+    s.0.wake.notify_one();
+    Ok(Json(receipt))
+}
+async fn bound_host_status(
+    State(s): State<Service>,
+    h: HeaderMap,
+) -> Result<Json<BoundHostStatus>, ApiError> {
+    let token = Zeroizing::new(token(&h)?.to_owned());
+    s.db(move |s| s.bound_host_status(&token)).await.map(Json)
+}
+async fn bound_host_ingest(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Json(event): Json<BoundHostEvent>,
+) -> Result<Json<BoundReceipt>, ApiError> {
+    let token = Zeroizing::new(token(&h)?.to_owned());
+    let receipt = s.db(move |s| s.ingest_bound_host(&token, event)).await?;
     s.0.wake.notify_one();
     Ok(Json(receipt))
 }
