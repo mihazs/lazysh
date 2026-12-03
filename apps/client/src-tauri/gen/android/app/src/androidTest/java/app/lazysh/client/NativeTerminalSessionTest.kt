@@ -242,7 +242,11 @@ class NativeTerminalSessionTest {
         }
     }
 
-    private fun NativeSessionDriver.screenPoint(selector: String, label: String? = null): Pair<Int, Int> {
+    private fun NativeSessionDriver.screenPoint(
+        selector: String,
+        label: String? = null,
+        geometry: JSONObject? = null,
+    ): Pair<Int, Int> {
         val point = PageDriver.poll("visible touch target $selector", 15) {
             val result = js("""
                 (() => {
@@ -258,8 +262,12 @@ class NativeTerminalSessionTest {
             val web = checkNotNull(EdgeGestureExclusion.webView(activity.window.decorView))
             val origin = IntArray(2).also(web::getLocationOnScreen)
             val scale = web.width / point.getDouble(2)
-            (origin[0] + point.getDouble(0) * scale).roundToInt() to
-                (origin[1] + point.getDouble(1) * scale).roundToInt()
+            val screenX = (origin[0] + point.getDouble(0) * scale).roundToInt()
+            val screenY = (origin[1] + point.getDouble(1) * scale).roundToInt()
+            geometry?.put("cssTarget", point)
+                ?.put("webView", JSONArray(listOf(origin[0], origin[1], web.width, web.height)))
+                ?.put("screenTap", JSONArray(listOf(screenX, screenY)))
+            screenX to screenY
         }
     }
 
@@ -269,8 +277,8 @@ class NativeTerminalSessionTest {
         val marker = "lazysh${fixture.getString("nonce").take(8)}"
         val line = "$marker next"
         val device = UiDevice.getInstance(instrumentation)
-        fun tap(selector: String, label: String) {
-            val (x, y) = screenPoint(selector, label)
+        fun tap(selector: String, label: String, geometry: JSONObject? = null) {
+            val (x, y) = screenPoint(selector, label, geometry)
             assertEquals("the screen received the $label tap", true, device.click(x, y))
         }
         fun clipboardText() = ui { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
@@ -278,22 +286,29 @@ class NativeTerminalSessionTest {
             clipboardText()?.takeIf { it == expected }
         }
         fun copySelection(expected: String) {
+            val geometry = JSONObject()
             js("""
                 (() => {
                     const events = [], observer = new AbortController();
                     window.__lz.copyTouch = {events, observer};
                     for (const type of ['pointerdown', 'click']) document.addEventListener(type, event => {
-                        if (events.length < 8) events.push({
+                        if (events.length >= 8) return;
+                        const button = window.__lz.find('.terminal-selection-tools button', 'Copy');
+                        const bounds = button?.getBoundingClientRect();
+                        events.push({
                             type,
                             selectionButton: Boolean(event.target.closest?.('.terminal-selection-tools button')),
                             trusted: event.isTrusted,
+                            cssPoint: [event.clientX, event.clientY],
+                            copyBounds: bounds ? [bounds.left, bounds.top, bounds.width, bounds.height] : null,
+                            viewport: [innerWidth, innerHeight],
                         });
                     }, {capture: true, signal: observer.signal});
                     return true;
                 })()
             """.trimIndent())
             try {
-                tap(".terminal-selection-tools button", "Copy")
+                tap(".terminal-selection-tools button", "Copy", geometry)
                 expectCopy(expected)
             } catch (failure: AssertionError) {
                 runCatching {
@@ -310,6 +325,7 @@ class NativeTerminalSessionTest {
                         expected -> "expected"
                         else -> "different"
                     })
+                    touch.put("geometryBeforeTap", geometry)
                     evidence.put("nativeSelectionCopyFailure", touch)
                 }
                 throw failure
