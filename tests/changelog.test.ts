@@ -120,8 +120,9 @@ test('a fragment naming a package outside the workspace fails with the package, 
 
 test('every fragment on main names a workspace package, so `changeset status` passes after the merge', async () => {
   const directory = join(source, '.changeset');
-  const fragments = (await readdir(directory)).filter(name => name.endsWith('.md')).map(name => join(directory, name));
-  expect(fragments.length).toBeGreaterThan(0);
+  const entries = await readdir(directory);
+  expect(entries).toContain('config.json');
+  const fragments = entries.filter(name => name.endsWith('.md')).map(name => join(directory, name));
   expect(await lintFragments(fragments, await workspacePackageNames(), { format: false })).toEqual([]);
 });
 
