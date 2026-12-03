@@ -26,6 +26,7 @@ fn event() -> Event {
         summary: "Synthetic".into(),
         pane_id: None,
         pane_server: None,
+        pane_server_instance: None,
         title: None,
         waiting: None,
     }

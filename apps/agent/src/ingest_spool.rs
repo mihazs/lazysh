@@ -167,6 +167,7 @@ mod tests {
             summary: "Synthetic".into(),
             pane_id: None,
             pane_server: None,
+            pane_server_instance: None,
             waiting: None,
             title: None,
         }
@@ -201,6 +202,33 @@ mod tests {
     }
     fn pending(state: &Path) -> usize {
         names(&directory(state).unwrap()).unwrap().len()
+    }
+
+    #[test]
+    fn a_deferred_server_instance_is_replayed_with_its_original_report() {
+        let state = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let mut saved = event(SessionState::Working);
+        saved.pane_id = Some("%1".into());
+        saved.pane_server = Some("tmux:default".into());
+        saved.pane_server_instance = Some("a".repeat(64));
+        defer(state.path(), &saved, now).unwrap();
+        let mut later = event(SessionState::Done);
+        later.session_id = "another-session".into();
+        ingest(state.path(), Agent::Generic, &later, now).unwrap();
+        let snapshot = Store::open(state.path())
+            .unwrap()
+            .snapshot(10, now)
+            .unwrap();
+        let restored = snapshot
+            .sessions
+            .iter()
+            .find(|row| row.event.session_id == saved.session_id)
+            .unwrap();
+        assert_eq!(
+            restored.event.pane_server_instance,
+            saved.pane_server_instance
+        );
     }
 
     #[test]

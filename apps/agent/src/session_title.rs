@@ -197,6 +197,7 @@ mod tests {
             summary: "Synthetic".into(),
             pane_id: None,
             pane_server: None,
+            pane_server_instance: None,
             waiting: None,
             title: None,
         };

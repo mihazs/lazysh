@@ -33,7 +33,7 @@ pub mod nested_agent;
 pub mod notification_policy;
 pub mod opencode_service;
 mod pane_server;
-pub use pane_server::pane_server;
+pub use pane_server::{instance as pane_server_instance, pane_server};
 mod private_json;
 pub mod rejected_dialog;
 pub mod relay;
@@ -255,12 +255,37 @@ pub struct Event {
     /// Absent from a companion that predates it, and for a pane no `-L` label names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_server: Option<String>,
+    /// Opaque tmux process and socket generation; absent where it cannot be verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_server_instance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<Waiting>,
     /// What the session is about, from its first prompt or the agent's own title; absent from a companion that predates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
 }
+fn lifecycle_event(
+    session_id: String,
+    agent: &str,
+    project: String,
+    pane: Option<&str>,
+    state: (SessionState, &str, Option<Waiting>),
+    title: Option<Title>,
+) -> Event {
+    Event {
+        session_id,
+        agent: agent.into(),
+        project,
+        state: state.0,
+        summary: state.1.into(),
+        pane_id: pane.map(str::to_owned),
+        pane_server: None,
+        pane_server_instance: None,
+        waiting: state.2,
+        title,
+    }
+}
+
 impl Event {
     fn validate(&self) -> Result<()> {
         text(&self.session_id, 256)?;
@@ -277,6 +302,23 @@ impl Event {
             .pane_server
             .as_deref()
             .is_some_and(|server| !pane_server::valid(server))
+        {
+            return Err(Error::InvalidEvent);
+        }
+        if self
+            .pane_server_instance
+            .as_deref()
+            .is_some_and(|instance| {
+                !lazysh_common::valid_sha256(instance)
+                    || !self
+                        .pane_server
+                        .as_deref()
+                        .is_some_and(|server| server.starts_with("tmux:"))
+                    || self
+                        .pane_id
+                        .as_deref()
+                        .is_none_or(|pane| !pane_server::valid_pane(pane))
+            })
         {
             return Err(Error::InvalidEvent);
         }
@@ -353,8 +395,14 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
             if payload.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
                 return Err(Error::InvalidEvent);
             }
-            let mut event = serde_json::from_value::<Event>(payload.clone())
-                .map_err(|_| Error::InvalidEvent)?;
+            let mut input = payload.clone();
+            // Only this process's verified tmux environment can supply a server instance.
+            input
+                .as_object_mut()
+                .ok_or(Error::InvalidEvent)?
+                .remove("paneServerInstance");
+            let mut event =
+                serde_json::from_value::<Event>(input).map_err(|_| Error::InvalidEvent)?;
             // A title the agent reports is cleaned and bounded, never a reason to drop the report.
             event.title = event.title.and_then(|title| Title::vendor(title.as_str()));
             event
@@ -499,8 +547,8 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                     _ => Waiting::Unknown,
                 }
             });
-            Event {
-                session_id: field(
+            lifecycle_event(
+                field(
                     payload,
                     if matches!(agent, Agent::Copilot) && kind == "Notification" {
                         "sessionId"
@@ -509,7 +557,7 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                     },
                     256,
                 )?,
-                agent: match agent {
+                match agent {
                     Agent::Claude => "Claude Code",
                     Agent::Codex => "Codex",
                     Agent::Gemini => "Gemini CLI",
@@ -517,18 +565,14 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                     Agent::Kimi => "Kimi CLI",
                     Agent::Copilot => "GitHub Copilot CLI",
                     _ => unreachable!(),
-                }
-                .into(),
-                project: field(payload, "cwd", 4096)?,
-                state,
-                summary: summary.into(),
-                pane_id: pane.map(str::to_owned),
-                pane_server: None,
-                waiting,
-                title: matches!(kind, "UserPromptSubmit" | "BeforeAgent")
+                },
+                field(payload, "cwd", 4096)?,
+                pane,
+                (state, summary, waiting),
+                matches!(kind, "UserPromptSubmit" | "BeforeAgent")
                     .then(|| session_title::from_payload(payload))
                     .flatten(),
-            }
+            )
         }
     };
     event.validate()?;
@@ -717,6 +761,21 @@ const PANE_SERVER_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS session_pane_server
     agent TEXT NOT NULL, session_id TEXT NOT NULL, server TEXT NOT NULL,
     PRIMARY KEY (agent,session_id));";
 
+// Invalidation triggers also run when an older companion writes the shared sessions table.
+const PANE_SERVER_INSTANCE_SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS session_pane_server_instance (
+    agent TEXT NOT NULL, session_id TEXT NOT NULL, instance TEXT NOT NULL,
+    PRIMARY KEY (agent,session_id));
+CREATE TRIGGER IF NOT EXISTS clear_pane_server_instance_insert AFTER INSERT ON sessions BEGIN
+    DELETE FROM session_pane_server_instance WHERE agent=NEW.agent AND session_id=NEW.session_id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_pane_server_instance_update AFTER UPDATE ON sessions BEGIN
+    DELETE FROM session_pane_server_instance WHERE agent=OLD.agent AND session_id=OLD.session_id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_pane_server_instance_delete AFTER DELETE ON sessions BEGIN
+    DELETE FROM session_pane_server_instance WHERE agent=OLD.agent AND session_id=OLD.session_id;
+END;";
+
 fn apply_schema(
     transaction: &rusqlite::Transaction<'_>,
 ) -> std::result::Result<(), (StoragePhase, Error)> {
@@ -728,6 +787,7 @@ fn apply_schema(
         EVICTED_WORKING_SCHEMA,
         kimi_code::SCHEMA,
         PANE_SERVER_SCHEMA,
+        PANE_SERVER_INSTANCE_SCHEMA,
         session_title::SCHEMA,
     ] {
         transaction
@@ -871,6 +931,15 @@ fn write_event(
         ON CONFLICT(agent,session_id) DO UPDATE SET project=excluded.project,state=excluded.state,
         summary=excluded.summary,pane_id=excluded.pane_id,updated_at=excluded.updated_at,event_count=sessions.event_count+1",
         params![event.agent,event.session_id,event.project,event.state.as_str(),event.summary,event.pane_id,now]).map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    if let Some(instance) = &event.pane_server_instance {
+        transaction
+            .execute(
+                "INSERT INTO session_pane_server_instance VALUES (?1,?2,?3)
+            ON CONFLICT(agent,session_id) DO UPDATE SET instance=excluded.instance",
+                params![event.agent, event.session_id, instance],
+            )
+            .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    }
     // These provider-owned lifecycle reports distinguish an interruption from a completed turn locally.
     let interrupted = event.state == SessionState::Done
         && event.summary == "Turn interrupted"
@@ -919,7 +988,12 @@ fn apply_retention(transaction: &rusqlite::Transaction<'_>, now: f64) -> Result<
     transaction.execute("INSERT INTO evicted_working SELECT 1,MAX(CASE WHEN typeof(state) != 'text' OR state NOT IN ('working','done','needs_attention') OR typeof(updated_at) NOT IN ('real','integer') OR updated_at NOT BETWEEN -62135596800 AND 253402300799 THEN ?2 ELSE updated_at END) FROM sessions WHERE (typeof(state) != 'text' OR state NOT IN ('working','done','needs_attention') OR typeof(updated_at) NOT IN ('real','integer') OR updated_at NOT BETWEEN -62135596800 AND 253402300799 OR (state NOT IN ('done','needs_attention') AND updated_at > ?1)) AND rowid NOT IN (SELECT rowid FROM sessions ORDER BY updated_at DESC,rowid DESC LIMIT 100) HAVING COUNT(*) > 0 ON CONFLICT(id) DO UPDATE SET updated_at=MAX(updated_at,excluded.updated_at)",[now - ACTIVE_TURN_SECONDS as f64,now]).map_err(|e| storage_failure(StoragePhase::RetentionCount, e.into()))?;
     // Keep the board’s newest-100 ordering; the sentinel keeps evicted active evidence separately.
     transaction.execute("DELETE FROM sessions WHERE rowid NOT IN (SELECT rowid FROM sessions ORDER BY updated_at DESC,rowid DESC LIMIT 100)",[]).map_err(|e| storage_failure(StoragePhase::RetentionCount, e.into()))?;
-    for table in ["session_waiting", "session_pane_server", "session_title"] {
+    for table in [
+        "session_waiting",
+        "session_pane_server",
+        "session_pane_server_instance",
+        "session_title",
+    ] {
         transaction
             .execute(&format!("DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.agent={table}.agent AND sessions.session_id={table}.session_id)"), [])
             .map_err(|e| storage_failure(StoragePhase::RetentionCount, e.into()))?;
@@ -1136,7 +1210,7 @@ impl Store {
             "DELETE FROM sessions WHERE typeof(state) = 'text' AND state IN ('working','done','needs_attention') AND typeof(updated_at) IN ('real','integer') AND updated_at BETWEEN -62135596800 AND 253402300799 AND updated_at < ?1",
             [now.timestamp_micros() as f64 / 1_000_000.0 - RETENTION_SECONDS],
         )?;
-        let mut statement=self.connection.prepare("SELECT session_id,agent,project,state,summary,pane_id,updated_at,event_count,kind,since,server,title FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_title USING (agent,session_id) ORDER BY updated_at DESC,sessions.rowid DESC LIMIT ?1")?;
+        let mut statement=self.connection.prepare("SELECT session_id,agent,project,state,summary,pane_id,updated_at,event_count,kind,since,server,title,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_title USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) ORDER BY updated_at DESC,sessions.rowid DESC LIMIT ?1")?;
         let mut rows = statement.query([limit])?;
         let mut sessions = Vec::new();
         while let Some(row) = rows.next()? {
@@ -1162,6 +1236,16 @@ impl Store {
                 (Some(_), Some(since)) => Some(rfc3339(since)?),
                 _ => None,
             };
+            let pane_id: Option<String> = row.get(5)?;
+            let pane_server: Option<String> = row.get(10)?;
+            let pane_server_instance: Option<String> =
+                row.get::<_, Option<String>>(12)?.filter(|instance| {
+                    lazysh_common::valid_sha256(instance)
+                        && pane_server
+                            .as_deref()
+                            .is_some_and(|server| server.starts_with("tmux:"))
+                        && pane_id.as_deref().is_some_and(pane_server::valid_pane)
+                });
             sessions.push(SessionSummary {
                 event: Event {
                     session_id: row.get(0)?,
@@ -1169,8 +1253,9 @@ impl Store {
                     project: row.get(2)?,
                     state,
                     summary: row.get(4)?,
-                    pane_id: row.get(5)?,
-                    pane_server: row.get(10)?,
+                    pane_id,
+                    pane_server,
+                    pane_server_instance,
                     waiting,
                     title: row.get::<_, Option<String>>(11)?.map(Title::from),
                 },
@@ -1362,6 +1447,69 @@ mod tests {
         .unwrap()
         .unwrap()
     }
+    #[test]
+    fn server_instance_fails_closed_after_legacy_writes_and_session_replacement() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let now = Utc::now();
+        let mut event = fixture_event("same-session");
+        event.pane_id = Some("%1".into());
+        event.pane_server = Some("tmux:default".into());
+        event.pane_server_instance = Some("a".repeat(64));
+        store.ingest(&event, now).unwrap();
+        assert_eq!(
+            store.snapshot(10, now).unwrap().sessions[0]
+                .event
+                .pane_server_instance,
+            event.pane_server_instance
+        );
+        // Old companions and damaged metadata must never leave a usable proof behind.
+        for statement in [
+            "UPDATE session_pane_server_instance SET instance='PRIVATE_FIXTURE_SENTINEL' WHERE session_id=?1",
+            "UPDATE sessions SET summary=summary WHERE session_id=?1",
+            "INSERT OR REPLACE INTO sessions SELECT * FROM sessions WHERE session_id=?1",
+            "DELETE FROM sessions WHERE session_id=?1",
+        ] {
+            store.ingest(&event, now).unwrap();
+            store.connection.execute(statement, [&event.session_id]).unwrap();
+            if statement.starts_with("DELETE") {
+                let mut legacy = event.clone();
+                legacy.pane_server_instance = None;
+                store.ingest(&legacy, now).unwrap();
+            }
+            assert_eq!(store.snapshot(10, now).unwrap().sessions[0].event.pane_server_instance, None);
+        }
+    }
+
+    #[test]
+    fn server_instance_requires_a_bounded_tmux_report() {
+        let mut event = fixture_event("identity");
+        event.pane_id = Some("%1".into());
+        event.pane_server = Some("tmux:default".into());
+        event.pane_server_instance = Some("a".repeat(64));
+        assert!(event.validate().is_ok());
+        let mut legacy = serde_json::to_value(&event).unwrap();
+        legacy.as_object_mut().unwrap().remove("paneServerInstance");
+        assert_eq!(
+            serde_json::from_value::<Event>(legacy)
+                .unwrap()
+                .pane_server_instance,
+            None
+        );
+        event.pane_server = None;
+        assert!(event.validate().is_err());
+        event.pane_server = Some("rmux:default".into());
+        assert!(event.validate().is_err());
+        event.pane_server = Some("tmux:default".into());
+        event.pane_server_instance = Some("PRIVATE_FIXTURE_SENTINEL".into());
+        assert!(event.validate().is_err());
+        event.pane_server_instance = Some("a".repeat(64));
+        event.pane_id = Some("zellij:elsewhere:1".into());
+        assert!(event.validate().is_err());
+        event.pane_id = None;
+        assert!(event.validate().is_err());
+    }
+
     #[test]
     fn stalled_bootstrap_admission_does_not_queue_simultaneous_openers() {
         // Model Windows, where a stat or read of the WAL stalls behind another
@@ -1898,6 +2046,7 @@ mod tests {
                         summary: "Done".into(),
                         pane_id: None,
                         pane_server: None,
+                        pane_server_instance: None,
                         waiting: None,
                         title: None,
                     },

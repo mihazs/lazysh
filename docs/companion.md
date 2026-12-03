@@ -30,6 +30,8 @@ does not install the lifecycle hooks described below.
 
 Run `lazysh-agent claude-config` and merge the printed `hooks` entries into your Claude settings, preserving existing entries. This command only prints JSON. Run Claude in tmux to include its `TMUX_PANE` identity, and the tmux or rmux server it belongs to (`paneServer`, for example `tmux:work` for `tmux -L work`). The [official hook reference](https://code.claude.com/docs/en/hooks) defines the inputs this adapter handles. Lifecycle summaries include tool names but omit prompts, tool arguments, transcripts, and credentials. An informational notification does not imply a pending approval.
 
+On Linux, a tmux hook can also record `paneServerInstance`, an opaque digest of the live server process generation and socket identity. It contains no socket path or PID, and is omitted when the evidence is unavailable or on other platforms. An older companion writing the same session clears this value, so it is never inherited from an earlier report. It records what the hook observed; a consumer must compare it with the currently bound server before acting. It does not authenticate a hook or identify the agent process. Existing clients may ignore the field.
+
 ### Optional Claude reported-history shortcut
 
 Run `lazysh-agent claude-config --reported-history` to print an explicitly opted-in

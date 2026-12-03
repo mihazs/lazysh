@@ -136,6 +136,12 @@ fn a_generic_payload_keeps_its_own_pane_and_may_not_name_an_invalid_server() {
     assert!(session(dir.path(), "generic").get("paneServer").is_none());
     assert!(run(&event(json!("rmux:own"))).status.success());
     assert_eq!(session(dir.path(), "generic")["paneServer"], "rmux:own");
+    let mut forged = event(json!("tmux:own"));
+    forged["paneServerInstance"] = json!("a".repeat(64));
+    assert!(run(&forged).status.success());
+    assert!(session(dir.path(), "generic")
+        .get("paneServerInstance")
+        .is_none());
     for invalid in ["zellij:work", "tmux:../x", "tmux:"] {
         assert!(!run(&event(json!(invalid))).status.success(), "{invalid}");
     }
@@ -249,6 +255,70 @@ fn a_hook_inside_a_real_named_tmux_server_reports_that_server_and_pane() {
     let row = session(dir.path(), "real");
     assert_eq!(row["paneId"], pane.as_str());
     assert_eq!(row["paneServer"], format!("tmux:{label}"));
+    #[cfg(target_os = "linux")]
+    {
+        let server = tmux(&["display-message", "-p", "#{pid} #{socket_path}"]);
+        assert!(server.status.success());
+        let text = String::from_utf8(server.stdout).unwrap();
+        let (pid, socket) = text.trim().split_once(' ').unwrap();
+        let expected =
+            lazysh_common::tmux_server_instance::identify(pid.parse().unwrap(), Path::new(socket))
+                .unwrap();
+        assert_eq!(row["paneServerInstance"], expected);
+        assert!(!row.to_string().contains(socket));
+
+        // A second server can use the same -L label and pane number in another socket root.
+        let other_root = dir.path().join("other-root");
+        std::fs::create_dir(&other_root).unwrap();
+        let other_tmux = |args: &[&str]| {
+            let mut command = Command::new("tmux");
+            for name in SERVER_VARIABLES {
+                command.env_remove(name);
+            }
+            command
+                .env("TMUX_TMPDIR", &other_root)
+                .args(["-L", &label])
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let _other_kill = Kill(&other_tmux);
+        let other_payload = dir.path().join("other-payload.json");
+        std::fs::write(&other_payload, serde_json::to_vec(&hook("other")).unwrap()).unwrap();
+        let other_done = dir.path().join("other-done");
+        let other_script = format!(
+            "LAZYSH_STATE_DIR='{}' '{}' ingest --agent claude < '{}'; touch '{}'; sleep 60",
+            dir.path().display(),
+            env!("CARGO_BIN_EXE_lazysh-agent"),
+            other_payload.display(),
+            other_done.display()
+        );
+        assert!(other_tmux(&[
+            "-f",
+            "/dev/null",
+            "new-session",
+            "-d",
+            "-x",
+            "80",
+            "-y",
+            "24",
+            &other_script
+        ])
+        .status
+        .success());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !other_done.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the second hook never ran"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let other = session(dir.path(), "other");
+        assert_eq!(other["paneServer"], row["paneServer"]);
+        assert_eq!(other["paneId"], row["paneId"]);
+        assert_ne!(other["paneServerInstance"], row["paneServerInstance"]);
+    }
 }
 
 /// A `herdr` that lists one running session, as `herdr session list --json` does; returns the `PATH` that finds it.
