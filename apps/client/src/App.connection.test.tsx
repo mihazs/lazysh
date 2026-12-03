@@ -183,7 +183,84 @@ describe("connection flow", () => {
     expect(window.sessionStorage.setItem).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{kind:'ssh_error',connectReason:'lookup',message:'lookup detail'}, 'Could not resolve host address'],
+    [{kind:'ssh_error',connectReason:'refused',message:'refused detail'}, 'Connection refused'],
+    [{kind:'timeout',message:'timeout detail'}, 'Connection timed out'],
+    [{kind:'authentication_failed',message:'authentication detail'}, 'Authentication rejected'],
+  ])('explains %s and retries only on request',async(failure,title)=>{
+    mocks.api.connect.mockRejectedValueOnce(failure).mockResolvedValueOnce({sessionId:'retried'});
+    const user=await openConnection();
+    await user.click(screen.getByRole('button',{name:'Connect'}));
+    expect((await screen.findByRole('alert')).textContent).toContain(title);
+    const details=screen.getByText('Technical details').closest('details')!;
+    expect(details.open).toBe(false);
+    await user.click(screen.getByText('Technical details'));
+    expect(details.textContent).toContain(failure.message);
+    expect(mocks.api.connect).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button',{name:'Retry'}));
+    expect(await screen.findByText('Live SSH terminal')).toBeTruthy();
+    expect(mocks.api.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('omits technical details that contain a supplied credential',async()=>{
+    mocks.api.connect.mockRejectedValue({kind:'timeout',message:'failed with temporary-secret'});
+    const user=await openConnection();
+    await user.click(screen.getByRole('button',{name:'Connect'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('Connection timed out');
+    expect(screen.queryByText('Technical details')).toBeNull();
+    expect(screen.queryByText(/failed with temporary-secret/)).toBeNull();
+    await user.clear(screen.getByLabelText('Password'));
+    await user.type(screen.getByLabelText('Password'),'replacement-secret');
+    expect(screen.queryByText('Technical details')).toBeNull();
+  });
+
+  it('does not reveal technical details when credentials came from the vault',async()=>{
+    mocks.invoke.mockImplementation(async command=>command==='has_credentials');
+    mocks.api.connect.mockRejectedValue({kind:'timeout',message:'untrusted detail'});
+    const user=userEvent.setup();render(<App/>);
+    await user.click(await screen.findByRole('button',{name:'Connect to Home'}));
+    await screen.findByLabelText('Use saved credentials');
+    await user.click(screen.getByRole('button',{name:'Connect'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('Connection timed out');
+    expect(screen.queryByText('Technical details')).toBeNull();
+  });
+
+  it.each([{kind:'ssh_error',message:'failed with temporary-secret'}, 'failed with temporary-secret'])('does not display an unclassified error containing a credential',async failure=>{
+    mocks.api.connect.mockRejectedValue(failure);
+    const user=await openConnection();
+    await user.click(screen.getByRole('button',{name:'Connect'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('Connection failed');
+    expect(screen.queryByText('Technical details')).toBeNull();
+    expect(screen.queryByText(/failed with temporary-secret/)).toBeNull();
+  });
+
+  it('opens the affected saved host for editing after a failed connection',async()=>{
+    const jump={...host,id:'jump',name:'Gateway',hostname:'gateway.local'};
+    mocks.api.listHosts.mockResolvedValue([{...host,jumpHostId:'jump'},jump]);
+    mocks.api.connect.mockRejectedValue({kind:'ssh_error',connectReason:'refused',hostId:'jump',message:'refused'});
+    const user=await openConnection();
+    await user.click(screen.getByRole('button',{name:'Connect'}));
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button',{name:'Edit host'}));
+    expect(await screen.findByRole('dialog',{name:'Edit host'})).toBeTruthy();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Gateway');
+    expect(screen.queryByLabelText('Password')).toBeNull();
+  });
+
+  it('keeps an unclassified failure as text instead of guessing its cause',async()=>{
+    mocks.api.connect.mockRejectedValue({kind:'ssh_error',message:'Connection refused by an untrusted string'});
+    const user=await openConnection();
+    await user.click(screen.getByRole('button',{name:'Connect'}));
+    expect((await screen.findByRole('alert')).textContent).toContain('Connection failed');
+    const details=screen.getByText('Technical details').closest('details')!;
+    expect(details.open).toBe(false);
+    await user.click(screen.getByText('Technical details'));
+    expect(details.textContent).toContain('Connection refused by an untrusted string');
+  });
+
   it("blocks a changed key without offering a trust shortcut", async () => {
+    mocks.api.listHosts.mockResolvedValue([{...host,fingerprint:"SHA256:saved"}]);
     mocks.api.connect.mockRejectedValue({
       kind: "host_key_changed",
       message: "Changed",
@@ -197,6 +274,9 @@ describe("connection flow", () => {
     expect(
       screen.queryByRole("button", { name: "Trust key and connect" }),
     ).toBeNull();
+    await user.click(screen.getByText('Review offered host key'));
+    expect(screen.getByText('SHA256:attacker')).toBeTruthy();
+    expect(screen.getByText('SHA256:saved')).toBeTruthy();
     expect(mocks.api.trustHostKey).not.toHaveBeenCalled();
   });
 
