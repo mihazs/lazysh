@@ -452,6 +452,19 @@ it('clears the handshake deadline when a stalled browser is closed',async()=>{
 });
 
 const controlSwitch = () => screen.getByRole('switch', {name: t('hostBrowserControl')});
+async function sendOwnedText() {
+  fireEvent.click(controlSwitch());
+  await settle();
+  fireEvent.input(screen.getByLabelText(t('hostBrowserKeyboardInput')), {target: {value: 'owned'}});
+}
+function rejectInput(restart = false) {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (restart && command === 'host_browser_start') return Promise.resolve('browser-2') as never;
+    if (command === 'host_browser_input') return Promise.reject(new Error('fixture busy'));
+    return original(command, args);
+  });
+}
 /** A touch of the picture at a point of the view: down, then up. */
 const tapPage = (x: number, y: number) => {
   const picture = screen.getByRole('img', {hidden: true});
@@ -467,9 +480,10 @@ it('sends no input and no control message while Control is off, and a tap reache
   expect([bridge.calls('host_browser_input'), bridge.calls('host_browser_control')]).toEqual([[], []]);
 
   fireEvent.click(controlSwitch());
-  expect(bridge.calls('host_browser_control')).toEqual([{sessionId: 's1', browserId: 'browser-1', on: true}]);
+  expect(bridge.calls('host_browser_control')).toEqual([{sessionId: 's1', browserId: 'browser-1', on: true, generation: 1}]);
   tapPage(50, 100);
   // The view is drawn at half the page's size (390 by 700 CSS pixels), so a point of it is twice that on the page.
+  await vi.waitFor(() => expect(bridge.calls('host_browser_input')).toHaveLength(3));
   const sent = bridge.calls('host_browser_input').map(call => call.input as {type: string; kind: string; x: number; y: number});
   expect(sent.map(({type, kind, x, y}) => `${type} ${kind} ${x},${y}`)).toEqual(['pointer move 100,200', 'pointer press 100,200', 'pointer release 100,200']);
 
@@ -477,6 +491,158 @@ it('sends no input and no control message while Control is off, and a tap reache
   expect(bridge.calls('host_browser_control').map(call => call.on)).toEqual([true, false]);
   tapPage(50, 100);
   expect(bridge.calls('host_browser_input')).toHaveLength(3);
+});
+
+it('tags control changes and discards queued input while enabling is unresolved', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let release!: () => void;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_control' && (args as {on?: boolean}).on) return new Promise<void>(resolve => { release = resolve; }) as never;
+    return original(command, args);
+  });
+  fireEvent.click(controlSwitch());
+  tapPage(50, 100);
+  fireEvent.click(controlSwitch());
+  expect(bridge.calls('host_browser_control').map(call => [call.on, call.generation])).toEqual([[true, 1], [false, 2]]);
+  expect(bridge.calls('host_browser_input')).toEqual([]);
+  await act(async () => release());
+  await vi.waitFor(() => expect(bridge.calls('host_browser_control').map(call => call.on)).toEqual([true, false]));
+  expect(bridge.calls('host_browser_input')).toEqual([]);
+});
+
+it('stops the browser if the current control command fails', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_control') return Promise.reject(new Error('busy'));
+    return original(command, args);
+  });
+  fireEvent.click(controlSwitch());
+  tapPage(50, 100);
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop').length).toBeGreaterThan(0));
+  expect(bridge.calls('host_browser_input')).toEqual([]);
+});
+
+it('reports rejected input and stops without retrying it', async () => {
+  const bridge = await live();
+  rejectInput();
+  await sendOwnedText();
+  await vi.waitFor(() => expect(state()).toBe('Failed'));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop').length).toBeGreaterThan(0));
+  expect(bridge.calls('host_browser_input')).toHaveLength(1);
+});
+
+it('ends the session when hiding cannot pause the relay', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_pause') return Promise.reject(new Error('fixture busy'));
+    return original(command, args);
+  });
+  visibility('hidden');
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop').length).toBeGreaterThan(0));
+  visibility('visible');
+  await vi.waitFor(() => expect(state()).toBe('Failed'));
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+it('orders rapid hide and show commands while an earlier pause is unresolved', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let release!: () => void;
+  let first = true;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_pause' && first) {
+      first = false;
+      return new Promise<void>(resolve => { release = resolve; }) as never;
+    }
+    return original(command, args);
+  });
+  act(() => visibility('hidden'));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_pause')).toHaveLength(1));
+  act(() => visibility('visible'));
+  act(() => visibility('hidden'));
+  expect(bridge.calls('host_browser_resume')).toHaveLength(0);
+  expect(bridge.calls('host_browser_pause')).toHaveLength(1);
+  await act(async () => release());
+  await settle();
+  expect(bridge.calls('host_browser_pause')).toHaveLength(1);
+  expect(bridge.calls('host_browser_resume')).toHaveLength(0);
+});
+
+it('ends the session if hiding interrupts an unresolved resume', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_resume') return new Promise<void>(() => {}) as never;
+    return original(command, args);
+  });
+  act(() => visibility('hidden'));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_pause')).toHaveLength(1));
+  await settle();
+  act(() => visibility('visible'));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_resume')).toHaveLength(1));
+  act(() => visibility('hidden'));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop').length).toBeGreaterThan(0));
+  expect(state()).toBe('Failed');
+});
+
+it('ends a session if a visibility change never completes', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_pause') return new Promise<void>(() => {}) as never;
+    return original(command, args);
+  });
+  vi.useFakeTimers();
+  act(() => visibility('hidden'));
+  await act(async () => { await Promise.resolve(); await vi.advanceTimersByTimeAsync(3001); });
+  expect(state()).toBe('Failed');
+  expect(bridge.calls('host_browser_stop').length).toBeGreaterThan(0);
+});
+
+it('uses the same ordered pause when the browser starts hidden', async () => {
+  visibility('hidden');
+  const bridge = relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.calls('host_browser_pause')).toHaveLength(1));
+  visibility('visible');
+  await vi.waitFor(() => expect(bridge.calls('host_browser_resume')).toHaveLength(1));
+});
+
+it('ignores an input rejection from an older control generation', async () => {
+  const bridge = await live();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let reject!: (error: Error) => void;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'host_browser_input') return new Promise<void>((_, fail) => { reject = fail; }) as never;
+    return original(command, args);
+  });
+  await sendOwnedText();
+  fireEvent.click(controlSwitch());
+  fireEvent.click(controlSwitch());
+  await act(async () => reject(new Error('old input rejected')));
+  expect(state()).toBe('Live');
+  expect(bridge.calls('host_browser_stop')).toEqual([]);
+});
+
+it('does not let an old pull clear the restarted browser', async () => {
+  const bridge = await live();
+  rejectInput(true);
+  await sendOwnedText();
+  await vi.waitFor(() => expect(state()).toBe('Failed'));
+  fireEvent.click(screen.getByRole('button', {name: 'Start again'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(4));
+  bridge.push(jsonBytes({type: 'state', state: 'running'}));
+  bridge.push(jsonBytes({type: 'state', state: 'running'}));
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(5));
+  bridge.push(frameBytes({sequence: 2}));
+  await vi.waitFor(() => expect(state()).toBe('Live'));
+  fireEvent.click(controlSwitch());
+  expect(bridge.calls('host_browser_control').at(-1)?.browserId).toBe('browser-2');
 });
 
 it('turns Control off at the relay when the view is hidden or its browser stops, and starts every browser with it off', async () => {

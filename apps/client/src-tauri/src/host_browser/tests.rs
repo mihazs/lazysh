@@ -61,11 +61,51 @@ impl Exec for Fake {
     }
 }
 
+struct Stalled {
+    sent: mpsc::UnboundedSender<Vec<u8>>,
+    started: Arc<tokio::sync::Notify>,
+    finished: Arc<AtomicBool>,
+    kind: &'static str,
+}
+impl Exec for Stalled {
+    async fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        if client_message(bytes)["type"] == self.kind {
+            self.started.notify_one();
+            std::future::pending::<()>().await;
+        }
+        self.sent.send(bytes.to_vec()).unwrap();
+        Ok(())
+    }
+    async fn next(&mut self) -> Incoming {
+        std::future::pending().await
+    }
+    async fn finish(&mut self) {
+        self.finished.store(true, Ordering::SeqCst);
+    }
+}
+
 /// The relay's side of one channel.
 struct Relay {
     say: mpsc::UnboundedSender<Incoming>,
     heard: mpsc::UnboundedReceiver<Vec<u8>>,
     finished: Arc<AtomicBool>,
+}
+fn fake_relay() -> (Fake, Relay) {
+    let (say, from_relay) = mpsc::unbounded_channel();
+    let (to_relay, heard) = mpsc::unbounded_channel();
+    let finished = Arc::new(AtomicBool::new(false));
+    (
+        Fake {
+            from_relay,
+            to_relay,
+            finished: finished.clone(),
+        },
+        Relay {
+            say,
+            heard,
+            finished,
+        },
+    )
 }
 impl Relay {
     fn write(&self, bytes: Vec<u8>) {
@@ -132,6 +172,52 @@ impl Harness {
     fn browsers(&self) -> State<'_, HostBrowsers> {
         self.app.state()
     }
+    async fn spawn_fixture<E: Exec + 'static>(
+        &self,
+        gone: &watch::Sender<bool>,
+        open: Vec<u8>,
+        connect: impl Future<Output = Result<E>> + Send + 'static,
+    ) -> String {
+        self.browsers()
+            .spawn(
+                self.access.clone(),
+                "s".into(),
+                open,
+                gone.subscribe(),
+                connect,
+            )
+            .await
+            .unwrap()
+    }
+    async fn stalled(
+        &self,
+        gone: &watch::Sender<bool>,
+        kind: &'static str,
+    ) -> (
+        String,
+        mpsc::UnboundedReceiver<Vec<u8>>,
+        Arc<tokio::sync::Notify>,
+        Arc<AtomicBool>,
+    ) {
+        let (sent, mut heard) = mpsc::unbounded_channel();
+        let started = Arc::new(tokio::sync::Notify::new());
+        let finished = Arc::new(AtomicBool::new(false));
+        let fake = Stalled {
+            sent,
+            started: started.clone(),
+            finished: finished.clone(),
+            kind,
+        };
+        let id = self
+            .spawn_fixture(
+                gone,
+                open_message(viewport(), Some(ADDRESS)).unwrap(),
+                async move { Ok(fake) },
+            )
+            .await;
+        assert_eq!(client_message(&heard.recv().await.unwrap())["type"], "open");
+        (id, heard, started, finished)
+    }
     async fn start(&self, session: &str, gone: &watch::Sender<bool>) -> Result<(String, Relay)> {
         self.start_with(self.access.clone(), session, gone).await
     }
@@ -147,14 +233,7 @@ impl Harness {
         session: &str,
         gone: &watch::Sender<bool>,
     ) -> Result<(String, Relay)> {
-        let (say, from_relay) = mpsc::unbounded_channel();
-        let (to_relay, heard) = mpsc::unbounded_channel();
-        let finished = Arc::new(AtomicBool::new(false));
-        let fake = Fake {
-            from_relay,
-            to_relay,
-            finished: finished.clone(),
-        };
+        let (fake, relay) = fake_relay();
         let connects = self.connects.clone();
         let open = open_message(viewport(), Some(ADDRESS))?;
         let id = self
@@ -164,14 +243,7 @@ impl Harness {
                 Ok(fake)
             })
             .await?;
-        Ok((
-            id,
-            Relay {
-                say,
-                heard,
-                finished,
-            },
-        ))
+        Ok((id, relay))
     }
     /// A pull, as the webview receives it.
     async fn pull(&self, session: &str, id: &str) -> Result<Vec<u8>> {
@@ -326,6 +398,157 @@ async fn a_browser_runs_from_open_to_stop_with_its_frames_as_bytes() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn turning_control_off_is_not_rejected_by_a_full_command_queue() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let id = h
+        .spawn_fixture(
+            &gone,
+            open_message(viewport(), Some(ADDRESS)).unwrap(),
+            std::future::pending::<Result<Fake>>(),
+        )
+        .await;
+    for sequence in 0..COMMANDS {
+        h.browsers()
+            .tell("s", &id, json!({"type":"ack","sequence":sequence}))
+            .await
+            .unwrap();
+    }
+    assert!(
+        host_browser_control(h.access.clone(), h.app.state(), "s".into(), id, false, 1)
+            .await
+            .is_ok(),
+        "revoking control must not be rejected by a full queue"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn revocation_discards_old_input_and_late_enable_without_closing_the_view() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (fake, mut relay) = fake_relay();
+    let (connect, wait) = tokio::sync::oneshot::channel();
+    let id = h
+        .spawn_fixture(
+            &gone,
+            open_message(viewport(), Some(ADDRESS)).unwrap(),
+            async move { Ok(wait.await.unwrap()) },
+        )
+        .await;
+    let control = |on, generation| {
+        host_browser_control(
+            h.access.clone(),
+            h.app.state(),
+            "s".into(),
+            id.clone(),
+            on,
+            generation,
+        )
+    };
+    let input = |generation| {
+        host_browser_input(
+            h.access.clone(),
+            h.app.state(),
+            "s".into(),
+            id.clone(),
+            json!({"type":"text","text":"old"}),
+            generation,
+        )
+    };
+    control(true, 1).await.unwrap();
+    input(1).await.unwrap();
+    control(false, 2).await.unwrap();
+    control(true, 1).await.unwrap();
+    assert!(input(1).await.is_err());
+    connect.send(fake).ok().unwrap();
+    assert_eq!(relay.heard().await["type"], "open");
+    assert_eq!(relay.heard().await, json!({"type":"control","on":false}));
+    sleep(Duration::from_millis(10)).await;
+    assert!(
+        relay.nothing_more_heard(),
+        "old input and enable must not reach the relay"
+    );
+    assert!(!relay.finished.load(Ordering::SeqCst));
+    control(true, 3).await.unwrap();
+    assert_eq!(relay.heard().await, json!({"type":"control","on":true}));
+    input(3).await.unwrap();
+    assert_eq!(relay.heard().await, json!({"type":"text","text":"old"}));
+    control(true, 5).await.unwrap();
+    control(false, 4).await.unwrap();
+    assert!(input(3).await.is_err());
+    assert_eq!(relay.heard().await, json!({"type":"control","on":false}));
+    assert_eq!(relay.heard().await, json!({"type":"control","on":true}));
+    input(5).await.unwrap();
+    assert_eq!(relay.heard().await, json!({"type":"text","text":"old"}));
+    h.stop("s", &id).await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn revocation_closes_a_channel_with_an_input_send_in_flight() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (id, mut heard, started, finished) = h.stalled(&gone, "text").await;
+    host_browser_control(
+        h.access.clone(),
+        h.app.state(),
+        "s".into(),
+        id.clone(),
+        true,
+        1,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        client_message(&heard.recv().await.unwrap())["type"],
+        "control"
+    );
+    host_browser_input(
+        h.access.clone(),
+        h.app.state(),
+        "s".into(),
+        id.clone(),
+        json!({"type":"text","text":"old"}),
+        1,
+    )
+    .await
+    .unwrap();
+    started.notified().await;
+    host_browser_control(h.access.clone(), h.app.state(), "s".into(), id, false, 2)
+        .await
+        .unwrap();
+    for _ in 0..50 {
+        if finished.load(Ordering::SeqCst) {
+            break;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        finished.load(Ordering::SeqCst),
+        "the channel must close if an input send is interrupted"
+    );
+    assert!(
+        heard.try_recv().is_err(),
+        "the interrupted input must not be sent later"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_revocation_closes_the_channel() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (id, _heard, started, finished) = h.stalled(&gone, "control").await;
+    host_browser_control(h.access.clone(), h.app.state(), "s".into(), id, false, 1)
+        .await
+        .unwrap();
+    started.notified().await;
+    sleep(Duration::from_secs(4)).await;
+    assert!(
+        finished.load(Ordering::SeqCst),
+        "a stalled revocation must close the channel"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn control_and_input_reach_the_relay_as_the_closed_messages_and_nothing_else_does() {
     let h = Harness::new();
     let (gone, _) = watch::channel(false);
@@ -338,6 +561,7 @@ async fn control_and_input_reach_the_relay_as_the_closed_messages_and_nothing_el
             "s".into(),
             id.clone(),
             input,
+            1,
         )
     };
 
@@ -347,6 +571,7 @@ async fn control_and_input_reach_the_relay_as_the_closed_messages_and_nothing_el
         "s".into(),
         id.clone(),
         true,
+        1,
     )
     .await
     .unwrap();
@@ -390,7 +615,8 @@ async fn control_and_input_reach_the_relay_as_the_closed_messages_and_nothing_el
         h.app.state(),
         "other".into(),
         id.clone(),
-        false
+        false,
+        2,
     )
     .await
     .is_err());
@@ -611,16 +837,10 @@ async fn a_browser_that_cannot_connect_says_so_once() {
     let h = Harness::new();
     let (gone, _) = watch::channel(false);
     let id = h
-        .browsers()
-        .spawn(
-            h.access.clone(),
-            "s".into(),
-            vec![],
-            gone.subscribe(),
-            async { Err::<Fake, _>(SshError::new("timeout", "private detail")) },
-        )
-        .await
-        .unwrap();
+        .spawn_fixture(&gone, vec![], async {
+            Err::<Fake, _>(SshError::new("timeout", "private detail"))
+        })
+        .await;
     let closed = h.json("s", &id).await;
     assert_eq!(closed, json!({"type":"closed","reason":"ConnectFailed"}));
     assert!(h.pull("s", &id).await.is_err());

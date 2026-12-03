@@ -11,7 +11,9 @@ export type HostBrowserPage = {title: string; url: string};
 /** What a decoded frame needs: pixels to draw and a way to release them. */
 export type Decoded = CanvasImageSource & {width: number; height: number; close?: () => void};
 export type Decode = (jpeg: Uint8Array) => Promise<Decoded>;
-type BrowserState = {id: string; paused: boolean; booting: boolean; pending: number; writes: Promise<unknown>; fail: (failure: unknown) => void};
+/** `paused` is what the view wants; `applied` is whether the relay last confirmed running (true) or paused (false). */
+type BrowserState = {id: string; paused: boolean; applied: boolean; booting: boolean; pending: number; inflight?: string; resuming: boolean; writes: Promise<unknown>; fail: (failure: unknown) => void};
+const VISIBILITY_LIMIT_MS = 3000;
 
 const decodeJpeg: Decode = jpeg => createImageBitmap(new Blob([jpeg as BlobPart], {type: 'image/jpeg'}));
 const clamp = (value: number) => Math.min(2048, Math.max(100, Math.round(value) || 0));
@@ -42,6 +44,8 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const [ended, setEnded] = useState<{reason: string; detail?: string} | {error: UiErrorCause}>();
   const shown = useRef(visible);
   const current = useRef<BrowserState | undefined>(undefined);
+  const controlGeneration = useRef(0);
+  const enabling = useRef<Promise<void> | undefined>(undefined);
   // What the relay said about the frame on screen: the page's size in CSS pixels and where it is scrolled.
   const frame = useRef<FrameMetadata>({deviceWidth: 1, deviceHeight: 1, offsetTop: 0, timestamp: 0});
   const decoder = useRef(decode);
@@ -51,21 +55,61 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const isShown = () => shown.current && document.visibilityState !== 'hidden';
   const tell = (command: string, id: string, extra?: Record<string, unknown>) =>
     invoke(command, {sessionId, browserId: id, ...extra}).catch(() => {});
-  const queue = (browser: BrowserState, command: string, extra?: Record<string, unknown>) => {
+  /**
+   * Writes to one browser in order. A pause or resume that the view no longer wants, or that the relay already has, is
+   * dropped. A `strict` one is bounded, and a failure ends the browser instead of leaving it in an unknown state.
+   */
+  const queue = (browser: BrowserState, command: string, extra?: Record<string, unknown>, strict = false) => {
+    const visibility = command === 'host_browser_pause' || command === 'host_browser_resume';
+    const visible = command === 'host_browser_resume';
     browser.pending++;
-    browser.writes=browser.writes.then(()=>current.current===browser ? invoke(command,{sessionId,browserId:browser.id,...extra}) : undefined).catch(browser.fail).finally(()=>{browser.pending--;});
+    browser.writes=browser.writes.then(async()=>{
+      if (current.current!==browser || (visibility && (browser.paused===visible || browser.applied===visible))) return;
+      let timer:ReturnType<typeof setTimeout> | undefined;
+      browser.inflight=command;browser.resuming=strict && visible;
+      try {
+        const sent=invoke(command,{sessionId,browserId:browser.id,...extra});
+        await (strict ? Promise.race([sent,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Host browser visibility change timed out')),VISIBILITY_LIMIT_MS);})]) : sent);
+        if (visibility) browser.applied=visible;
+      } finally { clearTimeout(timer);browser.inflight=undefined;browser.resuming=false; }
+    }).catch(browser.fail).finally(()=>{browser.pending--;});
     return browser.writes;
   };
+  const failBrowser = (id: string, failure: unknown) => { const browser = current.current; if (browser?.id === id) browser.fail(failure); };
   /** Control and input go to the browser that is running; the relay itself refuses input while Control is off. */
-  const control = (on: boolean) => { if (current.current) void tell('host_browser_control', current.current.id, {on}); };
-  const send = (input: InputMessage) => { if (current.current) void tell('host_browser_input', current.current.id, {input}); };
+  const control = (on: boolean) => {
+    const id = current.current?.id;
+    if (!id) return;
+    const generation = ++controlGeneration.current;
+    const pending = invoke('host_browser_control', {sessionId, browserId: id, on, generation}).then(() => {}, failure => {
+      if (controlGeneration.current === generation) failBrowser(id, failure);
+    });
+    enabling.current = on ? pending : undefined;
+    void pending.then(() => { if (enabling.current === pending) enabling.current = undefined; });
+  };
+  const send = (input: InputMessage) => {
+    const id = current.current?.id;
+    if (!id) return;
+    const generation = controlGeneration.current;
+    const deliver = () => {
+      if (current.current?.id === id && controlGeneration.current === generation) {
+        void invoke('host_browser_input', {sessionId, browserId: id, input, generation}).catch(failure => {
+          if (controlGeneration.current === generation) failBrowser(id, failure);
+        });
+      }
+    };
+    if (enabling.current) void enabling.current.then(deliver); else deliver();
+  };
   useEffect(() => {
     shown.current = visible;
     const browser = current.current;
     if (!browser || browser.booting || browser.paused === !visible) return;
     browser.paused = !visible;
-    if (!visible && browser.pending) void tell('host_browser_pause',browser.id);
-    void queue(browser,visible ? 'host_browser_resume' : 'host_browser_pause');
+    // A resume that is still unanswered cannot be undone safely: end the browser rather than guess where the relay is.
+    if (!visible && browser.resuming) { browser.fail(new Error('Host browser resume was interrupted')); return; }
+    // Hiding does not wait behind a stalled write, unless that write is already a pause.
+    if (!visible && browser.pending && browser.inflight !== 'host_browser_pause') void tell('host_browser_pause',browser.id);
+    void queue(browser,visible ? 'host_browser_resume' : 'host_browser_pause',undefined,true);
   }, [visible]);
 
   useEffect(() => {
@@ -92,8 +136,8 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
         const id = await invoke<string>('host_browser_start', {sessionId, viewport: viewportOf(stage.current)});
         token = id;
         if (cancelled) return;
-        const browser={id, paused: !isShown(), booting: saver.current, pending: 0, writes: Promise.resolve() as Promise<unknown>, fail:(failure:unknown)=>{
-          if(!cancelled && current.current===browser){cancelled=true;stop();setPhase('failed');setEnded({error:captureUiError(failure)});}
+        const browser={id, paused: !isShown(), applied: true, booting: saver.current, pending: 0, resuming: false, writes: Promise.resolve() as Promise<unknown>, fail:(failure:unknown)=>{
+          if(!cancelled && current.current===browser){cancelled=true;controlGeneration.current++;enabling.current=undefined;stop();setPhase('failed');setEnded({error:captureUiError(failure)});}
         }};
         owned=browser;current.current = browser;
         let bootstrap: 'pause' | 'quality' | undefined = browser.booting ? 'pause' : undefined;
@@ -107,8 +151,8 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
             timer=setTimeout(()=>reject(new LocalUiError('hostBrowserQualityUnavailable')),Math.max(1,deadline-performance.now()));
           })]).finally(()=>{clearTimeout(timer);abort.signal.removeEventListener('abort',onAbort);});
         };
-        if (bootstrap) { browser.paused=true; await withinDeadline(invoke('host_browser_pause', {sessionId,browserId:id})); }
-        else if (!isShown()) void queue(browser,'host_browser_pause');
+        if (bootstrap) { browser.paused=true; await withinDeadline(invoke('host_browser_pause', {sessionId,browserId:id})); browser.applied=false; }
+        else if (!isShown()) void queue(browser,'host_browser_pause',undefined,true);
         while (!cancelled) {
           const pull=invoke<ArrayBuffer>('host_browser_next', {sessionId, browserId: id});
           const answer=bootstrap ? await withinDeadline(pull) : await pull;
@@ -148,7 +192,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
           }
         }
       } catch (failure) {
-        if (!cancelled) { setPhase('failed'); setEnded({error: captureUiError(failure)}); }
+        if (!cancelled && current.current?.id === token) { setPhase('failed'); setEnded({error: captureUiError(failure)}); }
       } finally {
         stop();
       }
