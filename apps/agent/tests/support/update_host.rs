@@ -1,9 +1,12 @@
 //! The real `lazysh-agent` as an old companion on a host with an isolated home, beside a fake HTTPS
-//! release server: what the app-driven and the scheduled update tests run against. Linux only: the
-//! old companion is this build stripped to a publishable size, which macOS cannot run again once its
-//! signature is gone. Built with the `update-test-endpoint` seam.
-pub use self::fixture::{companion, release_of, NAME};
-use self::fixture::{mode, Fixture};
+//! release server: what the app-driven and the scheduled update tests run against. Linux strips the
+//! old binary; Windows uses a stripped release test build. Built with the `update-test-endpoint` seam.
+#[cfg(unix)]
+pub use self::fixture::companion;
+#[cfg(unix)]
+use self::fixture::mode;
+use self::fixture::Fixture;
+pub use self::fixture::{release_of, NAME};
 use lazysh_companion_release::fake::Release;
 #[path = "update_fixture.rs"]
 #[allow(dead_code)]
@@ -24,6 +27,12 @@ use std::{
 
 pub const NEW: &str = "99.0.0";
 
+#[cfg(windows)]
+pub fn companion(version: &str) -> Vec<u8> {
+    let scratch = tempfile::tempdir().unwrap();
+    stub::build(scratch.path(), version, false)
+}
+
 /// The real agent stripped under the 64 MiB publication cap: what `update` agrees to install over.
 fn old_companion() -> &'static [u8] {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
@@ -31,9 +40,13 @@ fn old_companion() -> &'static [u8] {
         let scratch = tempfile::tempdir().unwrap();
         let copy = scratch.path().join("lazysh-agent");
         fs::copy(env!("CARGO_BIN_EXE_lazysh-agent"), &copy).unwrap();
+        #[cfg(unix)]
         assert!(Command::new("strip").arg(&copy).status().unwrap().success());
         let bytes = fs::read(copy).unwrap();
-        assert!(bytes.len() <= 64 << 20, "a stripped build is under the cap");
+        assert!(
+            bytes.len() <= 64 << 20,
+            "the test companion must fit the publication cap"
+        );
         bytes
     })
 }
@@ -127,6 +140,13 @@ impl Host {
             ),
             ("LAZYSH_UPDATE_TEST_CA", path(root.join("ca.pem"))),
         ];
+        #[cfg(windows)]
+        {
+            environment.push(("LAZYSH_UPDATE_TEST_DATA_DIR", path(root.join("data"))));
+            if let Ok(system_root) = std::env::var("SystemRoot") {
+                environment.push(("SystemRoot", system_root));
+            }
+        }
         if let Some(app) = app {
             environment.push(("LAZYSH_APP_VERSION", app.to_owned()));
         }
@@ -182,9 +202,11 @@ impl Host {
     }
     pub fn write_state(&self, name: &str, value: &Value) {
         fs::create_dir_all(self.state()).unwrap();
+        #[cfg(unix)]
         mode(&self.state(), 0o700);
         let path = self.state().join(name);
         fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+        #[cfg(unix)]
         mode(&path, 0o600);
     }
     pub fn installed_version(&self) -> String {

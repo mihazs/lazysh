@@ -1,9 +1,9 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(windows, feature = "update-test-endpoint")))]
 //! A lazysh app newer than the companion updates it: the real `lazysh-agent` is the old companion on
 //! a host with an isolated home, the new release is published on a local fake HTTPS release server,
 //! and the app is whatever `LAZYSH_APP_VERSION` says. Built with the `update-test-endpoint` seam.
-//! Linux only: the old companion is this build stripped to a publishable size, which macOS cannot
-//! run again once its signature is gone.
+//! Linux uses a stripped old companion; Windows uses a stripped release test build. macOS cannot run the
+//! stripped binary after its signature is gone.
 use lazysh_companion_release::fake::Fault;
 use serde_json::{json, Value};
 use std::{
@@ -16,6 +16,7 @@ use std::{
 #[allow(dead_code)]
 mod host;
 use host::{companion, fixture::listing, fixture::THIS, release_of, stub, Host, NAME, NEW};
+#[cfg(target_os = "linux")]
 #[path = "support/openssh.rs"]
 mod openssh;
 
@@ -365,6 +366,7 @@ fn no_hook_and_no_policy_command_starts_an_update() {
 /// this user. An exec channel only closes when every process holding it has exited, so a runner that
 /// did not let go of it would keep each of these calls waiting until the update ended.
 #[test]
+#[cfg(target_os = "linux")]
 fn a_newer_app_over_ssh_gets_its_reply_at_once_and_the_host_updates_once() {
     let Some(sshd) = openssh::Sshd::start() else {
         eprintln!("skipped: needs OpenSSH sshd, ssh and ssh-keygen");
