@@ -1306,6 +1306,8 @@ available to the author.
 
 ## Windows OpenSSH hosts
 
+Companion commands carry the app's compiled version on Windows as on Unix. An older companion that does not recognize this environment variable ignores it. The app still cannot install the companion on a Windows host.
+
 The app can run a `lazysh-agent.exe` that is on the `PATH` of a Windows host reached over OpenSSH (#1725, part of #490). The host's default shell is `cmd.exe`, Windows PowerShell or something else, and each unquotes differently, so the app never relies on it.
 
 **Identification.** The POSIX probe runs first, as before. Only when it exits non-zero (a Windows host has no `sh`; the shell's message is localized and is not matched) does the app run one more probe, `powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand <base64 of the UTF-16LE script>`. A line made only of fixed words and base64 reaches the script unchanged through `cmd.exe`, PowerShell and POSIX quoting alike. The script prints a fixed marker, the architecture (`AMD64` or `ARM64`, read from `PROCESSOR_ARCHITEW6432` first so an emulated shell does not hide it), the user's SID and `%LOCALAPPDATA%` as base64 of UTF-8, so a profile path with non-ASCII characters survives the console code page. Any other answer (no marker, `x86`, a malformed SID, a relative or UNC path, a banner or extra lines) leaves the host unidentified. A positive or negative answer is remembered for the SSH connection, like the Unix one; a probe that failed or timed out is asked again. A host that answers the POSIX probe never sees the second one. Changed default: a host that exits non-zero for the POSIX probe and for this one (a restricted exec-only shell) now costs one more failing exec each time it is asked.

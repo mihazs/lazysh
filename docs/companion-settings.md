@@ -122,6 +122,8 @@ A stream refused by the host fails with `SimulatorStreamingDisabled` before any 
 
 A companion that is older than the lazysh app talking to it updates itself to the app's version, in the background, unless you turn that off. This is on by default (`install`) and the only network traffic it causes is one HTTPS download of the release from GitHub when an update happens. Show the policy and the last update with `lazysh-agent auto-update status`, and change it with the revision it returned:
 
+The app also passes its version to companion commands on Windows OpenSSH hosts, so the default `install` policy can update a supported older Windows companion automatically. Set `off` or `notify` to prevent automatic installation. Installing a companion from the app on Windows remains unsupported.
+
 ```sh
 lazysh-agent auto-update set --expected-revision 0 --policy off
 ```

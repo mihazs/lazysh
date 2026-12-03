@@ -256,13 +256,17 @@ impl Windows {
     /// the first one on the `PATH`. Between the decision and the run another account cannot change the namespace, but
     /// the user and the administrators can, and PowerShell cannot evaluate the rules again here.
     fn find(&self) -> String {
-        match &self.managed {
+        let find = match &self.managed {
             None => format!("{UTF8}\n$e={SEARCH}"),
             Some(path) => format!(
                 "{UTF8}\n$e=@{{Source={}}}\nif(-not(Test-Path -LiteralPath $e.Source -PathType Leaf)){{$e={SEARCH}}}",
                 literal(path)
             ),
-        }
+        };
+        format!(
+            "{find}\n$env:LAZYSH_APP_VERSION={}",
+            literal(env!("CARGO_PKG_VERSION"))
+        )
     }
     pub(super) fn command(&self, original: &str) -> Result<String> {
         let (arguments, find) = (arguments(original)?, self.find());
@@ -322,6 +326,24 @@ mod tests {
     }
     fn host() -> Windows {
         Windows::parse(&answer("AMD64", SID, "C:\\Users\\o\\AppData\\Local")).unwrap()
+    }
+
+    #[test]
+    fn each_windows_companion_command_carries_the_compiled_app_version() {
+        let assignment = format!(
+            "$env:LAZYSH_APP_VERSION={}",
+            literal(env!("CARGO_PKG_VERSION"))
+        );
+        for host in [host(), admitted()] {
+            for command in [
+                host.command("lazysh-agent snapshot").unwrap(),
+                host.required("lazysh-agent snapshot", "missing", false)
+                    .unwrap(),
+            ] {
+                let script = script(&command);
+                assert!(script.lines().any(|line| line == assignment), "{script}");
+            }
+        }
     }
 
     #[test]
@@ -764,6 +786,50 @@ mod native_tests {
         assert!(out.status.success(), "{shell:?}: {stdout} {stderr}");
         Windows::parse(&stdout)
             .unwrap_or_else(|| panic!("{shell:?} answered {stdout:?} {stderr:?}"))
+    }
+
+    #[test]
+    #[ignore = "run as the controlled companion by the version-handshake test"]
+    fn owned_version_probe_child() {
+        assert_eq!(
+            std::env::var("LAZYSH_APP_VERSION").as_deref(),
+            Ok(env!("CARGO_PKG_VERSION"))
+        );
+        println!("lazysh-owned-version-verified");
+    }
+
+    #[test]
+    #[ignore = "requires Windows with cmd.exe and Windows PowerShell"]
+    fn real_windows_shells_pass_app_version_to_each_companion_command() {
+        let state = tempfile::tempdir().unwrap();
+        let executable = std::env::current_exe().unwrap();
+        let bin = state.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        fs::copy(&executable, bin.join("lazysh-agent.exe")).unwrap();
+        let line = "lazysh-agent --ignored --exact --nocapture companion::powershell::native_tests::owned_version_probe_child";
+        for shell in SHELLS {
+            let host = identified(shell, state.path());
+            let mut managed = host.clone();
+            managed.managed = Some(executable.to_string_lossy().into_owned());
+            for (host, path) in [(&host, search(Some(&bin))), (&managed, search(None))] {
+                for command in [
+                    host.command(line).unwrap(),
+                    host.required(line, "missing", false).unwrap(),
+                ] {
+                    let output = run(shell, &command, &path, state.path());
+                    assert!(
+                        output.status.success(),
+                        "{shell:?}: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    assert!(
+                        text(&output.stdout).contains("lazysh-owned-version-verified"),
+                        "{shell:?}: {}",
+                        String::from_utf8_lossy(&output.stdout)
+                    );
+                }
+            }
+        }
     }
 
     #[test]
