@@ -580,7 +580,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       ? {
           agent,
           path: selectedPath,
-          ...(prepare ? {checkpointed:true} : {}),
+          ...(prepare || agent === 'kimi-code' ? {checkpointed:true} : {}),
           ...(inlineImages && canIncludeImages ? {inlineImages:true} : {}),
           ...(["hermes", "opencode"].includes(agent)
             ? { transcriptSessionId }
@@ -632,7 +632,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       }
       if (!source.inlineImages && page.messages.some(message=>message.blocks.some(block=>block.imagePreview!==undefined)))
         throw new LocalUiError('chatImageInvalid');
-      if (source.checkpointed) validateRecordedPage(page,cursor,replace ? undefined : checkpoint);
+      if (source.checkpointed) validateRecordedPage(page,cursor,replace ? undefined : checkpoint,source.agent === 'kimi-code' ? 'kimi-code' : 'grok-acp');
       if (source.view === "conversation" && page.view !== "active_branch")
         throw new LocalUiError('chatUpdateCompanion');
       if (source.agent === 'opencode' && source.view === 'conversation' && page.branchId !== source.transcriptSessionId)
@@ -931,6 +931,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {agent === "opencode" && view === "conversation" && <p className="muted">{t("chatOpencodeConversation")}</p>}
       {agent === "grok-acp" && view === "conversation" && <p className="muted">{t("chatGrokConversation")}</p>}
       </>}
+      {agent === 'kimi-code' && <p className="muted">{t('chatKimiCodeRecords')}</p>}
       {error && (
         <p className="inline-error" role="alert">
           {uiErrorText(error)}

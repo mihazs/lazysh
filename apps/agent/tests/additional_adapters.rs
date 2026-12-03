@@ -1,4 +1,4 @@
-use lazysh_agent::transcript::{discover, read_page, TranscriptAgent};
+use lazysh_agent::transcript::{discover, read_checkpointed_kimi_code, read_page, TranscriptAgent};
 use serde_json::json;
 use std::{
     fs,
@@ -89,6 +89,106 @@ fn kimi_cli_context_filters_metadata_and_normalizes_plaintext_thinking_and_tools
         .messages
         .iter()
         .all(|message| message.get("usage").is_none()));
+}
+
+#[cfg(unix)]
+#[test]
+fn kimi_code_records_select_only_the_matching_main_journal_and_hide_injected_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let id = "session_6bc111a2-dccf-4142-9f0d-60edb9bce532";
+    let session = root.join("work").join(id);
+    let path = session.join("agents/main/wire.jsonl");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        session.join("state.json"),
+        json!({"id":id,"version":2}).to_string(),
+    )
+    .unwrap();
+    records(
+        &path,
+        &[
+            json!({"type":"metadata","protocol_version":"1.5"}),
+            json!({"type":"turn.prompt","agentId":"main","origin":{"kind":"user"},"input":[{"type":"text","text":"hello"}]}),
+            json!({"type":"context.append_message","agentId":"main","message":{"role":"user","origin":{"kind":"injection"},"content":"PRIVATE_INJECTION"}}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"answer"}}}),
+            json!({"type":"context.append_loop_event","agentId":"agent-1","event":{"type":"content.part","part":{"type":"text","text":"PRIVATE_CHILD"}}}),
+        ],
+    );
+    let child = session.join("agents/agent-1/wire.jsonl");
+    fs::create_dir_all(child.parent().unwrap()).unwrap();
+    fs::write(child, b"{}\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        &session,
+        root.join("work/session_00000000-0000-0000-0000-000000000000"),
+    )
+    .unwrap();
+    let found =
+        serde_json::to_value(discover(TranscriptAgent::KimiCode, Some(root), 50).unwrap()).unwrap();
+    assert_eq!(found["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(found["sessions"][0]["sessionId"], id);
+    let first = read_checkpointed_kimi_code(&path, 0, 1, None).unwrap();
+    let page =
+        read_checkpointed_kimi_code(&path, first.next_offset, 50, first.checkpoint.as_deref())
+            .unwrap();
+    assert_eq!(first.messages.len(), 1);
+    assert_eq!(page.messages.len(), 1);
+    let output = format!(
+        "{}{}",
+        serde_json::to_string(&first).unwrap(),
+        serde_json::to_string(&page).unwrap()
+    );
+    assert!(output.contains("hello") && output.contains("answer"));
+    assert!(!output.contains("PRIVATE_INJECTION") && !output.contains("PRIVATE_CHILD"));
+    let cli = std::process::Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
+        .env_remove("HERDR_ENV")
+        .env_remove("HERDR_SOCKET_PATH")
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .args(["transcript", "--agent", "kimi-code", "--path"])
+        .arg(&path)
+        .arg("--checkpointed")
+        .output()
+        .unwrap();
+    assert!(cli.status.success());
+    let cli_page: serde_json::Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli_page["agent"], "kimi-code");
+    assert!(cli_page["checkpoint"].as_str().is_some());
+    let mut rewritten = fs::read(&path).unwrap();
+    let position = rewritten.iter().position(|byte| *byte == b'h').unwrap();
+    rewritten[position] = b'H';
+    fs::write(&path, rewritten).unwrap();
+    assert!(
+        read_checkpointed_kimi_code(&path, first.next_offset, 50, first.checkpoint.as_deref())
+            .is_err()
+    );
+    fs::write(
+        session.join("state.json"),
+        json!({"id":"session_other","version":2}).to_string(),
+    )
+    .unwrap();
+    assert!(
+        serde_json::to_value(discover(TranscriptAgent::KimiCode, Some(root), 50).unwrap()).unwrap()
+            ["sessions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(read_checkpointed_kimi_code(&path, 0, 50, None).is_err());
+    fs::write(
+        session.join("state.json"),
+        json!({"id":id,"version":2}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        &path,
+        b"{\"type\":\"metadata\",\"protocol_version\":\"9\"}\n",
+    )
+    .unwrap();
+    assert!(read_checkpointed_kimi_code(&path, 0, 50, None).is_err());
+    fs::write(session.join("state.json"), b"not json").unwrap();
+    assert!(read_checkpointed_kimi_code(&path, 0, 50, None).is_err());
 }
 
 /// Writes `relative` (and any `others`) under a root of its own and returns that root with what discovery lists in it.

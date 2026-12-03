@@ -3447,6 +3447,7 @@ fn validate_transcript_source(agent: &str, path: &str, offset: u64) -> Result<()
             | "copilot"
             | "qoder-ide"
             | "kimi"
+            | "kimi-code"
             | "jcode"
             | "droid"
             | "gemini"
@@ -3600,11 +3601,12 @@ fn transcript_request_command(
         return transcript_view_command(agent, path, offset, checkpoint, view);
     }
     let grok_records = agent == "grok-acp" && matches!(view, None | Some("records"));
+    let kimi_records = agent == "kimi-code" && matches!(view, None | Some("records"));
     let codex_images = agent == "codex" && matches!(view, None | Some("records" | "conversation"));
     let claude_images =
         agent == "claude" && matches!(view, None | Some("records" | "conversation"));
     if transcript_session_id.is_some()
-        || (flags.checkpointed && !grok_records)
+        || (flags.checkpointed && !grok_records && !kimi_records)
         || (flags.inline_images && !grok_records && !claude_images && !codex_images)
     {
         return Err(SshError::new(
@@ -4014,6 +4016,7 @@ pub async fn agent_transcripts(
                     | "copilot"
                     | "qoder-ide"
                     | "kimi"
+                    | "kimi-code"
                     | "jcode"
                     | "droid"
                     | "gemini"
@@ -5010,6 +5013,26 @@ mod tests {
         let hash = "a".repeat(64);
         let token = format!("g1:{hash}:10:20:{hash}");
         for (agent, offset, checkpoint, view, session, enabled, accepted) in [
+            ("kimi-code", 0, None, None, None, true, true),
+            (
+                "kimi-code",
+                10,
+                Some(token.as_str()),
+                Some("records"),
+                None,
+                true,
+                true,
+            ),
+            ("kimi-code", 1, None, None, None, true, false),
+            (
+                "kimi-code",
+                0,
+                None,
+                Some("conversation"),
+                None,
+                true,
+                false,
+            ),
             ("grok-acp", 0, None, None, None, true, true),
             (
                 "grok-acp",

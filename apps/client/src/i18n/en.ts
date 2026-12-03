@@ -1586,6 +1586,7 @@ export const english = {
   chatRecordedFollow: "Follow recorded file",
   chatRecordedExplanation: "Read appended records two seconds after each read completes. This does not reconstruct a conversation or identify the live terminal. Hidden pages pause; errors stop reads without restarting the file.",
   chatRecordedFollowing: "Following recorded file.",
+  chatKimiCodeRecords: "Partial recorded text, not a reconstructed conversation. Tool activity and rewinds may be missing.",
   chatRecordedPaused: "Recorded-file reads are paused. Resume with the same file, or explicitly start following a new view.",
   chatRecordedRegion: "Recorded file messages",
   chatRecordedUnsupported: "The companion did not return a supported recorded-file response. Update it or use manual Records.",

@@ -164,9 +164,7 @@ pub(super) fn read_page(
             return Err(Error::Device("TranscriptChanged"));
         }
     }
-    if offset > bytes.len() as u64 || (offset > 0 && bytes[offset as usize - 1] != b'\n') {
-        return Err(Error::InvalidArgument);
-    }
+    super::record_boundary(&bytes, offset)?;
     let mut next_offset = offset;
     let mut messages = Vec::new();
     let mut output_bytes = 0;

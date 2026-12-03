@@ -353,6 +353,16 @@ it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose reco
   expect(calls('agent_transcript')).toEqual([]);expect(calls('agent_reported_history')).toEqual([]);expect(calls('agent_transcripts')).toEqual([]);
 });
 
+it('shows Kimi Code records as partial and requests source-bound paging',async()=>{
+  const id='session_6bc111a2-dccf-4142-9f0d-60edb9bce532',path='/owned/work/'+id+'/agents/main/wire.jsonl';
+  const receipt=`g1:${'a'.repeat(64)}:100:100:${'b'.repeat(64)}`;
+  discoveryHost([{...row('Kimi Code','%3','needs_attention'),sessionId:id}],{schemaVersion:1,sessions:[{path,name:id,sessionId:id}]},[{schemaVersion:1,agent:'kimi-code',view:'record_stream',messages:[{id:'kimi-record-10',role:'user',blocks:[{type:'text',text:'hello'}]}],nextOffset:100,hasMore:false,checkpoint:receipt}]);
+  await mountTmux();await openFolds();
+  expect(screen.getByText('hello')).toBeTruthy();
+  expect(screen.getByText(/Partial recorded text, not a reconstructed conversation/)).toBeTruthy();
+  expect(calls('agent_transcript')[0]).toEqual({sessionId:'ssh',agent:'kimi-code',path,offset:0,checkpointed:true});
+});
+
 describe.each([copilotRecords,kimiRecords,droidRecords])('$agent pane (records-only)',records=>{
   const reported=(id=records.session)=>({...row(records.agent,'%3','needs_attention'),sessionId:id});
   const mount=async(rows:unknown[],discovered:unknown=records.discovery,pages:unknown[]=[records.page])=>{discoveryHost(rows,discovered,pages);await mountTmux();};

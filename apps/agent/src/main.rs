@@ -342,7 +342,7 @@ enum Command {
         reference: Option<String>,
         #[arg(long)]
         checkpoint: Option<String>,
-        /// Require a source-bound consistency receipt (Grok Records only).
+        /// Require a source-bound consistency receipt (Grok or Kimi Code Records).
         #[arg(long)]
         checkpointed: bool,
         /// Admit bounded static PNG/JPEG previews (Grok/Codex Records or Claude user images).
@@ -931,8 +931,11 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 _ => return Err(Error::InvalidArgument),
             };
             if checkpointed
-                && (!matches!(agent, lazysh_agent::transcript::TranscriptAgent::GrokAcp)
-                    || !matches!(view, lazysh_agent::transcript::TranscriptView::Records)
+                && (!matches!(
+                    agent,
+                    lazysh_agent::transcript::TranscriptAgent::GrokAcp
+                        | lazysh_agent::transcript::TranscriptAgent::KimiCode
+                ) || !matches!(view, lazysh_agent::transcript::TranscriptView::Records)
                     || session_id.is_some())
             {
                 return Err(Error::InvalidArgument);
@@ -975,12 +978,21 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                         )?
                     }
                     lazysh_agent::transcript::TranscriptView::Records if checkpointed => {
-                        lazysh_agent::transcript::read_checkpointed_grok(
-                            &path,
-                            offset,
-                            limit,
-                            checkpoint.as_deref(),
-                        )?
+                        if matches!(agent, lazysh_agent::transcript::TranscriptAgent::KimiCode) {
+                            lazysh_agent::transcript::read_checkpointed_kimi_code(
+                                &path,
+                                offset,
+                                limit,
+                                checkpoint.as_deref(),
+                            )?
+                        } else {
+                            lazysh_agent::transcript::read_checkpointed_grok(
+                                &path,
+                                offset,
+                                limit,
+                                checkpoint.as_deref(),
+                            )?
+                        }
                     }
                     lazysh_agent::transcript::TranscriptView::Records => match agent {
                         lazysh_agent::transcript::TranscriptAgent::Hermes

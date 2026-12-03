@@ -34,6 +34,17 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
     if matches!(agent, TranscriptAgent::AntigravityJsonl) {
         return Err(Error::InvalidArgument);
     }
+    #[cfg(not(unix))]
+    if matches!(agent, TranscriptAgent::KimiCode) {
+        return Err(Error::Device("TranscriptIdentityUnsupported"));
+    }
+    if root.is_none()
+        && matches!(agent, TranscriptAgent::KimiCode)
+        && std::env::var_os("KIMI_CODE_HOME")
+            .is_some_and(|value| !value.is_empty() && !Path::new(&value).is_absolute())
+    {
+        return Err(Error::InvalidArgument);
+    }
     if matches!(agent, TranscriptAgent::Hermes | TranscriptAgent::Opencode) {
         return super::database::discover_database(agent, root, limit);
     }
@@ -58,6 +69,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                 TranscriptAgent::Copilot => (None, ".copilot", "session-state"),
                 TranscriptAgent::QoderIde => (None, ".qoder", "projects"),
                 TranscriptAgent::Kimi => (Some("KIMI_SHARE_DIR"), ".kimi", "sessions"),
+                TranscriptAgent::KimiCode => (Some("KIMI_CODE_HOME"), ".kimi-code", "sessions"),
                 TranscriptAgent::Jcode => (Some("JCODE_HOME"), ".jcode", "sessions"),
                 TranscriptAgent::Droid => (None, ".factory", "sessions"),
                 TranscriptAgent::Cursor => (None, ".cursor", "projects"),
@@ -80,6 +92,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             variable
                 .and_then(std::env::var_os)
                 .filter(|value| !matches!(agent, TranscriptAgent::Senpi) || !value.is_empty())
+                .filter(|value| !matches!(agent, TranscriptAgent::KimiCode) || !value.is_empty())
                 .map(|value| {
                     if matches!(agent, TranscriptAgent::Omo) {
                         PathBuf::from(value.to_string_lossy().trim())
@@ -116,6 +129,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
         TranscriptAgent::Copilot | TranscriptAgent::Droid => 1,
         TranscriptAgent::QoderIde | TranscriptAgent::Kimi | TranscriptAgent::GrokAcp => 2,
         TranscriptAgent::Cursor => 3,
+        TranscriptAgent::KimiCode => 4,
         // tmp/<project>/chats/session-*.jsonl; a sub-agent's file sits one level deeper and is not listed.
         TranscriptAgent::Gemini => 2,
         TranscriptAgent::Jcode | TranscriptAgent::DevinAtif | TranscriptAgent::AmpJson => 0,
@@ -170,6 +184,9 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                 TranscriptAgent::Kimi => {
                     path.file_name().is_some_and(|name| name == "context.jsonl")
                 }
+                TranscriptAgent::KimiCode => {
+                    depth == 4 && path.file_name().is_some_and(|name| name == "wire.jsonl")
+                }
                 TranscriptAgent::Droid => super::droid::session_filename(&path),
                 TranscriptAgent::Cursor => super::cursor::session_path(&path),
                 TranscriptAgent::Gemini => super::gemini_conversation::session_path(&path),
@@ -194,7 +211,17 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             }
             let modified = metadata.modified()?;
             let modified_at = chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339();
-            let name = if matches!(
+            let kimi_code_id = if matches!(agent, TranscriptAgent::KimiCode) {
+                let Ok((_, _, id)) = super::kimi_code::identity(&entry.path()) else {
+                    continue;
+                };
+                Some(id)
+            } else {
+                None
+            };
+            let name = if let Some(id) = &kimi_code_id {
+                id.clone()
+            } else if matches!(
                 agent,
                 TranscriptAgent::Copilot | TranscriptAgent::Kimi | TranscriptAgent::GrokAcp
             ) {
@@ -212,6 +239,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             // which is what ties a hook-reported session to its records; every other adapter leaves it unnamed.
             let session_id = match agent {
                 TranscriptAgent::Copilot | TranscriptAgent::Kimi => Some(name.clone()),
+                TranscriptAgent::KimiCode => kimi_code_id,
                 TranscriptAgent::Droid => path_stem(&entry.path()),
                 _ => None,
             };

@@ -124,3 +124,32 @@ pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
     }
     Some(json!({"id":format!("record-{offset}"),"role":role,"blocks":blocks}))
 }
+
+/// Raw main-agent records, deliberately not a reconstruction of the active context.
+pub(super) fn kimi_code(record: &Value, offset: u64) -> Option<Value> {
+    if record["agentId"].as_str() != Some("main") {
+        return None;
+    }
+    let (role, blocks) = match record["type"].as_str()? {
+        "turn.prompt" if record["origin"]["kind"].as_str() == Some("user") => {
+            ("user", content(&record["input"]))
+        }
+        "context.append_loop_event" if record["event"]["type"].as_str() == Some("content.part") => {
+            let part = &record["event"]["part"];
+            let kind = match part["type"].as_str()? {
+                "text" => "text",
+                "think" => "thinking",
+                _ => return None,
+            };
+            (
+                "assistant",
+                vec![block(kind, string(part, "text")?, None, None)],
+            )
+        }
+        _ => return None,
+    };
+    if blocks.is_empty() {
+        return None;
+    }
+    Some(json!({"id":format!("kimi-record-{offset}"),"role":role,"blocks":blocks}))
+}

@@ -28,18 +28,7 @@ fn read_page_options(
     checkpoint: Option<&str>,
     inline_images: bool,
 ) -> Result<TranscriptPage> {
-    if !(1..=100).contains(&limit) {
-        return Err(Error::InvalidArgument);
-    }
-    let receipt = checkpoint
-        .map(|token| RecordCheckpoint::parse(token).ok_or(Error::InvalidArgument))
-        .transpose()?;
-    if receipt
-        .as_ref()
-        .map_or(offset != 0, |receipt| receipt.next_offset != offset)
-    {
-        return Err(Error::InvalidArgument);
-    }
+    let receipt = super::checkpoint_records::receipt(offset, limit, checkpoint)?;
     #[cfg(unix)]
     return capture(path, offset, limit, receipt.as_ref(), inline_images, |_| {});
     #[cfg(not(unix))]
@@ -50,7 +39,7 @@ fn read_page_options(
 }
 
 #[cfg(unix)]
-fn identity(path: &Path, metadata: &std::fs::Metadata) -> String {
+pub(super) fn identity(path: &Path, metadata: &std::fs::Metadata) -> String {
     use sha2::{Digest, Sha256};
     use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
     let path = path.as_os_str().as_bytes();
@@ -79,7 +68,6 @@ fn capture(
     inline_images: bool,
     mut observe: impl FnMut(CapturePoint),
 ) -> Result<TranscriptPage> {
-    use sha2::{Digest, Sha256};
     let changed = || Error::Device("TranscriptChanged");
     let busy = || Error::Device("TranscriptBusy");
     let mut file = super::open_transcript(path)?;
@@ -123,36 +111,15 @@ fn capture(
     {
         return Err(busy());
     }
-    if let Some(old) = receipt {
-        if format!(
-            "{:x}",
-            Sha256::digest(&bytes[..old.observed_length as usize])
-        ) != old.prefix
-        {
-            return Err(changed());
-        }
-    }
-    if offset > bytes.len() as u64 || (offset > 0 && bytes[offset as usize - 1] != b'\n') {
-        return Err(Error::InvalidArgument);
-    }
-    let mut page = super::read_records(
-        &mut std::io::Cursor::new(&bytes[offset as usize..]),
-        super::TranscriptAgent::GrokAcp,
+    super::checkpoint_records::page(
+        &bytes,
+        source,
         offset,
-        bytes.len() as u64,
         limit,
+        receipt,
+        super::TranscriptAgent::GrokAcp,
         inline_images,
-    )?;
-    page.checkpoint = Some(
-        RecordCheckpoint {
-            source,
-            next_offset: page.next_offset,
-            observed_length: bytes.len() as u64,
-            prefix: format!("{:x}", Sha256::digest(&bytes)),
-        }
-        .to_string(),
-    );
-    Ok(page)
+    )
 }
 
 #[cfg(all(test, unix))]

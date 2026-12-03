@@ -34,3 +34,10 @@ it('requires canonical unique increasing physical IDs inside the current consume
     ['row-10'],['grok-record-1e1'],['grok-record-100000000'],
   ]) expect(()=>validateRecordedPage({...page,messages:ids.map(row)},10,grokReceipt(10))).toThrow();
 });
+
+it('validates Kimi Code record cursors with the same source receipt',()=>{
+  const page=grokFollowPage(30,30,'records','c');
+  const kimi={...page,agent:'kimi-code',messages:[{...page.messages[0],id:'kimi-record-10'}]};
+  expect(()=>validateRecordedPage(kimi,10,grokReceipt(10),'kimi-code')).not.toThrow();
+  expect(()=>validateRecordedPage({...kimi,messages:page.messages},10,grokReceipt(10),'kimi-code')).toThrow();
+});

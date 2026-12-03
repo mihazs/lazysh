@@ -15,9 +15,10 @@ export function validateRecordedPage(
   page: {agent: string; view?: string; checkpoint?: string; nextOffset: number; messages: unknown[]; hasMore: boolean},
   offset: number,
   previous?: string,
+  agent: 'grok-acp' | 'kimi-code' = 'grok-acp',
 ) {
   const next = recordedReceipt(page.checkpoint);
-  if (page.agent !== 'grok-acp' || page.view !== 'record_stream' || next.offset !== page.nextOffset)
+  if (page.agent !== agent || page.view !== 'record_stream' || next.offset !== page.nextOffset)
     throw new LocalUiError('chatRecordedUnsupported');
   if (page.nextOffset < offset || ((page.messages.length > 0 || page.hasMore) && page.nextOffset === offset))
     throw new LocalUiError('chatRecordedChanged');
@@ -32,7 +33,7 @@ export function validateRecordedPage(
   let last = offset - 1;
   for (const message of page.messages) {
     const id = message && typeof message === 'object' && 'id' in message ? message.id : undefined;
-    const match = typeof id === 'string' ? /^grok-record-(0|[1-9][0-9]{0,7})$/.exec(id) : null;
+    const match = typeof id === 'string' ? (agent === 'grok-acp' ? /^grok-record-(0|[1-9][0-9]{0,7})$/ : /^kimi-record-(0|[1-9][0-9]{0,7})$/).exec(id) : null;
     const physical = match ? Number(match[1]) : NaN;
     if (!match || match[0] !== id || physical < offset || physical >= page.nextOffset || physical <= last)
       throw new LocalUiError('chatRecordedChanged');
