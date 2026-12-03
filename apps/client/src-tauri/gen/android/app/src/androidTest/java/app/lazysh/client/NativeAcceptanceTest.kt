@@ -380,44 +380,72 @@ class NativeAcceptanceTest {
             }
             case("attachment-path-paste", "An uploaded file path reaches the native shell as one bracketed paste", "P1") {
                 clearScreen()
-                val name = "owned-native-paste.txt"
-                val content = "native file verified"
-                val capture = "owned-native-paste.bin"
-                run("saved=\$(stty -g); stty raw -echo; printf '\\033[?2004hPASTE-READY\\r\\n'; timeout 25 cat > $capture; stty \"\$saved\"; printf '\\033[?2004lFILE='; cat $name; printf '\\nPASTE='; sha256sum $capture") { it == "PASTE-READY" }
-                driver.click("button[aria-label='Attach']")
-                val panel = ".attachment-panel"
-                val choose = "$panel input[type=file]:not([capture])"
-                PageDriver.poll("the attachment file control", 10) {
-                    driver.js("Boolean(document.querySelector(${JSONObject.quote(choose)}))").takeIf { it == "true" }
+                driver.connectSavedHost()
+                val second = driver.session(replaced = id)
+                var otherStarted = false
+                fun switchSession(index: Int, expected: String) {
+                    driver.act("""(() => { const tab = document.querySelectorAll('.session-tabs [role=tab]')[$index]; if (!tab) return false; tab.click(); return true; })()""")
+                    PageDriver.poll("the selected native session", 30) { driver.session().takeIf { it == expected } }
                 }
-                val staged = driver.js("""(() => {
-                    const input = document.querySelector(${JSONObject.quote(choose)});
-                    const files = new DataTransfer();
-                    files.items.add(new File(['$content'], '$name', {type: 'text/plain'}));
-                    input.files = files.files;
-                    input.dispatchEvent(new Event('change', {bubbles: true}));
-                    return true;
-                })()""")
-                check("the owned file was supplied to the attachment control", staged == "true")
-                val destination = "$panel .attachment-selected input:not([type])"
-                driver.set(destination, "./$name")
-                driver.click("$panel button", "Upload attachment")
-                val quoted = PageDriver.poll("the uploaded host path", 15) {
-                    val value = JSONTokener(driver.js("document.querySelector('$panel input[readonly]')?.value ?? null")).nextValue()
-                    (value as? String)?.takeIf { it.startsWith("'/") && it.endsWith("/$name'") }
+                try {
+                    val prompt = driver.fixture.getString("prompt").trim()
+                    PageDriver.poll("the second shell prompt", 90) {
+                        driver.coreText(second).lineSequence().joinToString("") { it.trimEnd() }.endsWith(prompt).takeIf { it }
+                    }
+                    switchSession(0, id)
+                    driver.typeIntoTheSurface("saved=\$(stty -g); stty raw -echo; printf '\\033[?2004hOTHER-READY\\r\\n'; timeout 90 cat > owned-native-other.bin; stty \"\$saved\"; printf '\\033[?2004lOTHER='; sha256sum owned-native-other.bin")
+                    driver.awaitRow(id, "the inactive shell ready to observe input", { it == "OTHER-READY" })
+                    otherStarted = true
+                    switchSession(1, second)
+                    val name = "owned-native-paste.txt"
+                    val content = "native file verified"
+                    val capture = "owned-native-paste.bin"
+                    driver.typeIntoTheSurface("saved=\$(stty -g); stty raw -echo; printf '\\033[?2004hPASTE-READY\\r\\n'; timeout 25 cat > $capture; stty \"\$saved\"; printf '\\033[?2004lFILE='; cat $name; printf '\\nPASTE='; sha256sum $capture")
+                    driver.awaitRow(second, "the active shell ready to observe the paste", { it == "PASTE-READY" })
+                    driver.click("button[aria-label='Attach']")
+                    val panel = ".attachment-panel"
+                    val choose = "$panel input[type=file]:not([capture])"
+                    PageDriver.poll("the attachment file control", 10) {
+                        driver.js("Boolean(document.querySelector(${JSONObject.quote(choose)}))").takeIf { it == "true" }
+                    }
+                    val staged = driver.js("""(() => {
+                        const input = document.querySelector(${JSONObject.quote(choose)});
+                        const files = new DataTransfer();
+                        files.items.add(new File(['$content'], '$name', {type: 'text/plain'}));
+                        input.files = files.files;
+                        input.dispatchEvent(new Event('change', {bubbles: true}));
+                        return true;
+                    })()""")
+                    check("the owned file was supplied to the attachment control", staged == "true")
+                    val destination = "$panel .attachment-selected input:not([type])"
+                    driver.set(destination, "./$name")
+                    driver.click("$panel button", "Upload attachment")
+                    val quoted = PageDriver.poll("the uploaded host path", 15) {
+                        val value = JSONTokener(driver.js("document.querySelector('$panel input[readonly]')?.value ?? null")).nextValue()
+                        (value as? String)?.takeIf { it.startsWith("'/") && it.endsWith("/$name'") }
+                    }
+                    driver.click("$panel button", "Paste uploaded path")
+                    val payload = "\u001b[200~$quoted\u001b[201~".toByteArray()
+                    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it.toInt() and 255) }
+                    PageDriver.poll("the owned file contents and exact pasted bytes", 35) {
+                        driver.coreText(second).replace("\n", "").takeIf { it.contains("FILE=$content") && it.contains("PASTE=$digest") }
+                    }
+                    val emptyDigest = java.security.MessageDigest.getInstance("SHA-256").digest(byteArrayOf()).joinToString("") { "%02x".format(it.toInt() and 255) }
+                    PageDriver.poll("the inactive shell received no input", 100) {
+                        driver.coreText(id).replace("\n", "").takeIf { it.contains("OTHER=$emptyDigest") }
+                    }
+                    put("fileContentsMatch", true).put("bracketedPasteBytesMatch", true).put("inactiveSessionReceivedNoInput", true)
+                    driver.click("button[aria-label='Return to terminal']")
+                    PageDriver.poll("the same native session after closing Attachments", 20) {
+                        driver.session().takeIf { it == second && driver.js("!document.querySelector('$panel')") == "true" }
+                    }
+                } finally {
+                    driver.js("window.__lz.click(\"button[aria-label='Return to terminal']\")")
+                    driver.act("""(() => { const button = document.querySelectorAll('.session-tabs .session-tab button[aria-label^=Disconnect]')[1]; if (!button || button.disabled) return false; button.click(); return true; })()""")
+                    PageDriver.poll("the original native session after closing the second", 30) { driver.session().takeIf { it == id } }
+                    if (otherStarted) driver.awaitRow(id, "the inactive shell to restore its terminal mode", { it.startsWith("OTHER=") })
+                    PageDriver.poll<TerminalInputView>("the native session editor after returning", 20) { driver.terminalEditor() }
                 }
-                driver.click("$panel button", "Paste uploaded path")
-                val payload = "\u001b[200~$quoted\u001b[201~".toByteArray()
-                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it.toInt() and 255) }
-                PageDriver.poll("the owned file contents and exact pasted bytes", 35) {
-                    core().replace("\n", "").takeIf { it.contains("FILE=$content") && it.contains("PASTE=$digest") }
-                }
-                put("fileContentsMatch", true).put("bracketedPasteBytesMatch", true)
-                driver.click("button[aria-label='Return to terminal']")
-                PageDriver.poll("the same native session after closing Attachments", 20) {
-                    driver.session().takeIf { it == id && driver.js("!document.querySelector('$panel')") == "true" }
-                }
-                PageDriver.poll<TerminalInputView>("the native session editor after returning", 20) { driver.terminalEditor() }
             }
             case("osc52-clipboard-consent", "A remote clipboard write needs consent", "P0") {
                 val copied = "OSC52_" + java.util.UUID.randomUUID().toString().take(8)
