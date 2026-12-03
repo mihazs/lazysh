@@ -642,17 +642,22 @@ async fn a_second_device_cannot_reuse_the_first_devices_encryption_keys() {
             .0,
         StatusCode::OK
     );
-    assert_eq!(
-        fixture
-            .post(
-                "/v1/push/subscription",
-                SECOND_DEVICE,
-                fixture.subscription("duplicate-key", Uuid::new_v4())
-            )
-            .await
-            .0,
-        StatusCode::CONFLICT
+    let mut same_public = fixture.subscription("same-public", Uuid::new_v4());
+    same_public["auth"] = serde_json::json!(URL_SAFE_NO_PAD.encode([10; 16]));
+    let mut same_auth = fixture.subscription("same-auth", Uuid::new_v4());
+    let other_key = p256::SecretKey::from_slice(&[8; 32]).unwrap();
+    same_auth["p256dh"] = serde_json::json!(
+        URL_SAFE_NO_PAD.encode(other_key.public_key().to_encoded_point(false).as_bytes())
     );
+    for subscription in [same_public, same_auth] {
+        assert_eq!(
+            fixture
+                .post("/v1/push/subscription", SECOND_DEVICE, subscription)
+                .await
+                .0,
+            StatusCode::CONFLICT
+        );
+    }
     let (first, second): (bool, bool) = fixture.service.db(|store| Ok(store.connection.query_row(
         "SELECT (SELECT active IS NOT NULL FROM push_device WHERE id=1),(SELECT candidate IS NULL FROM push_device WHERE id=2)",
         [], |r| Ok((r.get(0)?,r.get(1)?)))?)).await.unwrap();
