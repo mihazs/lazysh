@@ -4740,14 +4740,20 @@ class NativeWorkspaceTest {
         val context = instrumentation.targetContext
         val nonce = fixture.getString("nonce")
         val expectedName = JSONObject.quote(fixture.getString("name"))
-        awaitDocument(scenario, "one selected owned Mosh attachment terminal", """
+        val attachmentReadiness = """
             (()=>{const selected=document.querySelectorAll('.session-tabs [role=tab][aria-selected=true]');
-              return selected.length===1 && selected[0].textContent.trim()===$expectedName &&
-                ${workspaceElementVisible("button.session-switcher-trigger", true)} &&
-                document.querySelector('.session-switcher-trigger')?.textContent===$expectedName &&
-                document.querySelector('.workspace-footer')?.textContent.includes('Mosh') &&
-                Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen')).filter(x=>x.getClientRects().length>0).length===1;})()
-        """)
+              return {
+                oneSelectedTab: selected.length===1,
+                selectedTabMatches: selected[0]?.textContent.trim()===$expectedName,
+                switcherVisible: ${workspaceElementVisible("button.session-switcher-trigger", true)},
+                switcherMatches: document.querySelector('.session-switcher-trigger')?.textContent===$expectedName,
+                moshFooter: !!document.querySelector('.workspace-footer')?.textContent.includes('Mosh'),
+                oneVisibleTerminal: Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen')).filter(x=>x.getClientRects().length>0).length===1
+              };})()
+        """
+        awaitDocument(scenario, "one selected owned Mosh attachment terminal",
+            "Object.values($attachmentReadiness).every(Boolean)",
+            observe = { remaining -> evaluate(scenario, "JSON.stringify($attachmentReadiness)", remaining) })
         selectOwnedConnection(scenario, fixture.getString("name"), true)
         val owned = fixture.getJSONObject("attachments")
         require(owned.getString("newName") == "owned-upload-$nonce.png" && owned.getString("collisionName") == "owned-collision-$nonce.png")
