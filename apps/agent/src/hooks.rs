@@ -112,20 +112,16 @@ pub(crate) fn grok_event(payload: &Value, pane: Option<&str>) -> Result<Option<E
         }
         _ => return Ok(None),
     };
-    Ok(Some(Event {
-        session_id: field(payload, "session_id", 256)
-            .or_else(|_| field(payload, "sessionId", 256))?,
-        agent: "Grok Build".into(),
-        project: field(payload, "cwd", 4096)?,
-        state,
-        summary: summary.into(),
-        pane_id: pane.map(str::to_owned),
-        pane_server: None,
-        waiting,
-        title: (kind == "UserPromptSubmit")
+    Ok(Some(crate::lifecycle_event(
+        field(payload, "session_id", 256).or_else(|_| field(payload, "sessionId", 256))?,
+        "Grok Build",
+        field(payload, "cwd", 4096)?,
+        pane,
+        (state, summary, waiting),
+        (kind == "UserPromptSubmit")
             .then(|| crate::session_title::from_payload(payload))
             .flatten(),
-    }))
+    )))
 }
 
 /// Observation hooks never block Antigravity or change its decisions, even when the companion fails.
@@ -162,6 +158,7 @@ pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<O
         summary: summary.into(),
         pane_id: pane.map(str::to_owned),
         pane_server: None,
+        pane_server_instance: None,
         waiting: None,
         title: None,
     }))
@@ -318,6 +315,7 @@ fn report(
         summary: summary.into(),
         pane_id: pane.map(str::to_owned),
         pane_server: None,
+        pane_server_instance: None,
         waiting,
         title: None,
     }

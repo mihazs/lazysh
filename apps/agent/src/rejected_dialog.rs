@@ -117,7 +117,7 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let waits = transaction
-            .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) WHERE agent=?1 AND (state='working' OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
+            .prepare("SELECT session_id,project,pane_id,COALESCE(since,updated_at),server,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) WHERE agent=?1 AND (state='working' OR (state='needs_attention' AND kind IN ('approval','question','plan')))")?
             .query_map([AGENT], |row| {
                 Ok((
                     Event {
@@ -129,6 +129,7 @@ impl Store {
                         pane_id: row.get(2)?,
                         // Kept: writing None would delete the row's stored pane server binding.
                         pane_server: row.get(4)?,
+                        pane_server_instance: row.get(5)?,
                         waiting: None,
                         title: None,
                     },

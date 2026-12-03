@@ -1065,6 +1065,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             let named = |event: &mut lazysh_agent::Event| {
                 if let Some(server) = lazysh_agent::pane_server().filter(|_| event.pane_id == pane)
                 {
+                    event.pane_server_instance = lazysh_agent::pane_server_instance();
                     event.pane_server = Some(server);
                 }
             };

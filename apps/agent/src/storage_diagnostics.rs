@@ -36,6 +36,7 @@ fn probe(commit_hold: Duration) {
         summary: "Synthetic fixture".into(),
         pane_id: None,
         pane_server: None,
+        pane_server_instance: None,
         title: None,
         waiting: None,
     };

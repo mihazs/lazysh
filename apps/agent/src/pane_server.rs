@@ -12,6 +12,29 @@ pub fn pane_server() -> Option<String> {
     )
 }
 
+/// Opaque identity of this tmux process and socket; absent on unsupported or inaccessible hosts.
+pub fn instance() -> Option<String> {
+    let pane = std::env::var("TMUX_PANE").ok()?;
+    if !valid_pane(&pane) {
+        return None;
+    }
+    if !pane_server()?.starts_with("tmux:") {
+        return None;
+    }
+    let environment = std::env::var("TMUX").ok()?;
+    let mut parts = environment.rsplitn(3, ',');
+    let _session = parts.next()?;
+    let pid = parts.next()?.parse::<u32>().ok()?;
+    let socket = std::path::Path::new(parts.next()?);
+    lazysh_common::tmux_server_instance::identify(pid, socket)
+}
+
+pub(crate) fn valid_pane(value: &str) -> bool {
+    value.strip_prefix('%').is_some_and(|number| {
+        !number.is_empty() && number.len() <= 10 && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
 /// Whether `value` is a server this module can name: `tmux:` or `rmux:` and a label as `tmux -L` accepts it.
 pub(crate) fn valid(value: &str) -> bool {
     value
