@@ -23,6 +23,17 @@ export async function zellijClients(ssh:SshFixture,name:string) {
   return (await ssh.zellij(['--session',name,'action','list-clients'])).split('\n').filter(Boolean).length-1;
 }
 
+/** Observe the original pane without printing its contents or replacing the failed GUI assertion. */
+export async function observeZellijRedraw(ssh:SshFixture,name:string,before:string,stage:'reconnect'|'restore') {
+  const [pane]=before.split(':',1);
+  const [hostMarker,clientCount]=await Promise.all([
+    ssh.zellij(['--session',name,'action','dump-screen','--pane-id',`terminal_${pane}`])
+      .then(text=>zellijProbe.identity(text,'BEFORE')===before?'present':'missing',()=>'unavailable'),
+    zellijClients(ssh,name).catch(()=>'unavailable'),
+  ]);
+  console.error(`Owned Zellij ${stage} observation `+JSON.stringify({hostMarker,clientCount}));
+}
+
 /** The fixture's live Zellij sessions; Zellij exits 1, not with an empty list, when none is left. */
 export async function zellijSessions(ssh:SshFixture) {
   const listing=await ssh.zellij(['list-sessions','--short','--no-formatting']).catch(error=>{
