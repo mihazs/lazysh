@@ -355,7 +355,7 @@ Ordinary `ingest` writes to the local database and starts the configured sender 
 
 Two opt-in host switches can keep an event out of this queue: one for agents that another agent started and one for an unlocked host desktop. The event is still stored locally. Both are off by default; see [notification policy](reference/companion-settings.md#notification-policy-nested-agents-and-an-unlocked-desktop).
 
-**Flush is explicit.** Enabling a binding starts the sender in a detached process. Later agent reports and snapshots restart it if it has exited. The sender is revision-pinned and shares the same single-owner lock as a manual flush. Set `LAZYSH_RELAY_AUTOSTART=0` when an operator-owned supervisor manages the sender. A host reboot still requires a subsequent companion invocation or an operator-owned startup service. Flush owns one persistent private `relay-publisher.lock`, takes at most eight jobs, and stops admitting requests at the selected 1–30 second dispatch deadline. Existing SQLite admission retains its separate three-second shared budget; filesystem/OS work is not a hard real-time promise. A concurrent flush fails busy. The drain guard spans each admitted POST and its synchronous local finalization, including interruption; no detached local writer can complete after releasing that ownership.
+**Flush is explicit.** Enabling a binding starts the sender in a detached process. Later agent reports and snapshots restart it if it has exited. The sender is revision-pinned and shares the same single-owner lock as a manual flush. Set `LAZYSH_RELAY_AUTOSTART=0` when an operator-owned supervisor manages the sender. On Linux, opt in to the systemd user service below to start the pinned sender when its user manager starts. Flush owns one persistent private `relay-publisher.lock`, takes at most eight jobs, and stops admitting requests at the selected 1–30 second dispatch deadline. Existing SQLite admission retains its separate three-second shared budget; filesystem/OS work is not a hard real-time promise. A concurrent flush fails busy. The drain guard spans each admitted POST and its synchronous local finalization, including interruption; no detached local writer can complete after releasing that ownership.
 
 The dedicated `/v1/bound-events` protocol requires the original account/source/target generation both for new admission and matching-receipt reconciliation. An older relay that lacks this route fails closed; the companion never falls back to the manual `/v1/events` endpoint. A lost response may retry only the same UUID and original binding. `relayRecorded` means the relay recorded a matching receipt, **not** that the destination accepted it. The companion retains receipt IDs in its private local database; its CLI exposes aggregate local status rather than a receipt list or a remote delivery-status probe. JSON flush reports include retry/blocked counts, a finite `lastFailure` class and a stop reason; `limit` reports exhausted dispatch slots; `drained` means no job was due at the last claim, so future retries can still remain. Successful process completion alone does not mean delivery. Status counts are local and make no remote probe.
 
@@ -378,7 +378,7 @@ If an external supervisor owns the sender, configure and invoke the companion wi
 lazysh-agent relay run --expected-revision 1
 ```
 
-Pass the current local revision from `relay status`. This command does **not** enable admission, install itself, change hooks, configure a scheduler, fork into the background or enroll a provider/device. Keep the process running yourself or explicitly manage it with your own supervisor. OS service installation, reboot/login activation and host sleep/wake behavior are not implemented or verified here. Native mobile APNs/FCM delivery remains separate #14 work.
+Pass the current local revision from `relay status`. This command does **not** enable admission, install itself, change hooks, configure a scheduler, fork into the background or enroll a provider/device. Keep the process running yourself or explicitly manage it with your own supervisor. This foreground command can also be used by the opt-in Linux startup service below. Native mobile APNs/FCM delivery remains separate #14 work.
 
 Run owns the existing private drain lock, one runtime and one cancellation handler throughout its lifetime, including idle periods. Other Run/flush invocations fail busy. Hooks continue their existing synchronous local transactions and never wait on this drain lock. Idle operation polls policy and due-work metadata once per second with short read-only queries, without reading capability/CA files, constructing TLS clients or probing the network. Expired and interrupted local rows are maintained without requiring credential files.
 
@@ -391,6 +391,17 @@ Disable or any reconfiguration stops the running sender; its pinned command cann
 Ctrl-C/SIGTERM and policy changes cancel the request and synchronously attempt original-claim finalization before releasing drain ownership. Already-admitted remote effects remain uncertain; unexpected storage errors may leave a durable interrupted claim for recovery. Cancellation does not interrupt synchronous OS/filesystem operations or shorten the existing SQLite budgets. Networking keeps its existing three-second connect/ten-second request limits.
 
 The command emits a bounded final JSON report only after owned networking/runtime/lock cleanup; it produces no periodic stdout stream that could block the dispatcher on an unread pipe. A normal cancelled/disabled/configuration-changed stop exits successfully with its explicit reason; invalid revision, permanent rejection and unexpected storage/runtime failures exit nonzero with a fixed safe error class. Use `relay status` separately for aggregate local pending/blocked/unknown counts while it runs. Neither process liveness nor `relayRecorded` establishes destination/device/human delivery.
+
+### Linux systemd user startup
+
+With an enabled relay binding, install its current revision into the current user's systemd manager:
+
+```sh
+lazysh-agent relay startup enable --expected-revision 1
+lazysh-agent relay startup disable
+```
+
+Use the exact revision reported by `relay status`. The service starts the next time the user manager starts. It also starts before login on hosts where the operator already enabled user lingering. Installation leaves lingering and any current sender alone. Re-run enable with the new revision after replacing the binding. A stale or disabled binding cannot send through the installed service. Disable stops and removes the managed unit and leaves the relay binding and its queue intact.
 
 ## Delivery and revocation boundary
 
