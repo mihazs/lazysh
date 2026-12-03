@@ -18,9 +18,22 @@ const MAX_SESSIONS: usize = 4;
 type Protected<T> = std::result::Result<Guarded<T>, GuardedError<SshError>>;
 
 #[derive(Default)]
-pub struct AcpSessions(Mutex<HashMap<String, Arc<Session>>>);
+pub struct AcpSessions(
+    Mutex<HashMap<String, Arc<Session>>>,
+    Mutex<HashMap<String, ClosedSession>>,
+);
+struct ClosedSession {
+    host: String,
+    cwd: String,
+    generation: u64,
+    provider_session: String,
+    permission_enabled: bool,
+    expires: tokio::time::Instant,
+}
+
 struct Session {
     host: String,
+    cwd: String,
     generation: u64,
     provider_session: String,
     stream: AcpTransport,
@@ -34,6 +47,8 @@ struct Session {
 pub struct Opened {
     id: String,
     session_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entries: Option<Value>,
 }
 
 #[derive(Default)]
@@ -292,6 +307,7 @@ impl AcpSessions {
             entry.stream.close();
         }
         entries.clear();
+        self.1.lock().await.clear();
     }
     #[cfg(test)]
     pub(crate) async fn insert_test(&self, access: &AccessLease, host: &str, stream: AcpTransport) {
@@ -309,6 +325,7 @@ impl AcpSessions {
             "fixture".into(),
             Arc::new(Session {
                 host: host.into(),
+                cwd: "/owned".into(),
                 generation: access.generation(),
                 provider_session: "owned-session".into(),
                 stream,
@@ -319,16 +336,66 @@ impl AcpSessions {
             }),
         );
     }
-    async fn close(&self, access: &AccessLease, host: &str, id: &str) -> Result<()> {
+    async fn close(
+        &self,
+        access: &AccessLease,
+        host: &str,
+        id: &str,
+        remember: bool,
+    ) -> Result<()> {
         let entry = self.owned(access, host, id).await?;
         let mut permissions = entry.permissions.lock().await;
+        let idle = !permissions.active;
         permissions.active = false;
         permissions.pending = None;
         permissions.form = None;
+        let mut entries = self.0.lock().await;
+        let mut closed = self.1.lock().await;
+        let removed = access.with_current(|| {
+            if entries.remove(id).is_some() && remember && idle && !entry.form_enabled {
+                let now = tokio::time::Instant::now();
+                closed.retain(|_, receipt| receipt.expires > now);
+                if closed.len() < MAX_SESSIONS {
+                    closed.insert(
+                        id.to_owned(),
+                        ClosedSession {
+                            host: entry.host.clone(),
+                            cwd: entry.cwd.clone(),
+                            generation: entry.generation,
+                            provider_session: entry.provider_session.clone(),
+                            permission_enabled: entry.permission_enabled,
+                            expires: now + Duration::from_secs(300),
+                        },
+                    );
+                }
+            }
+        });
         entry.stream.close();
-        self.0.lock().await.remove(id);
+        removed?;
         Ok(())
     }
+
+    async fn take_closed(
+        &self,
+        access: &AccessLease,
+        host: &str,
+        cwd: &str,
+        id: &str,
+    ) -> Result<ClosedSession> {
+        let mut closed = self.1.lock().await;
+        access.with_current(|| {
+            let receipt = closed.get(id).ok_or_else(invalid)?;
+            if receipt.host != host
+                || receipt.cwd != cwd
+                || receipt.generation != access.generation()
+                || receipt.expires <= tokio::time::Instant::now()
+            {
+                return Err(invalid());
+            }
+            closed.remove(id).ok_or_else(invalid)
+        })?
+    }
+
     async fn owned(&self, access: &AccessLease, host: &str, id: &str) -> Result<Arc<Session>> {
         access.check()?;
         let entry = self.0.lock().await.get(id).cloned().ok_or_else(invalid)?;
@@ -435,14 +502,31 @@ pub async fn acp_open(
     host_session: String,
     cwd: String,
     permissions: Option<bool>,
+    previous: Option<String>,
 ) -> Protected<Opened> {
     access
         .run(async {
             ssh::check_path(&cwd)?;
             let host = Host::resolve(&state, &local, &host_session, &access).await?;
-            let permissions = permissions.unwrap_or(false);
+            let restored = if let Some(previous) = previous {
+                Some(
+                    sessions
+                        .take_closed(&access, &host_session, &cwd, &previous)
+                        .await?,
+                )
+            } else {
+                None
+            };
+            let permissions = restored.as_ref().map_or_else(
+                || permissions.unwrap_or(false),
+                |receipt| receipt.permission_enabled,
+            );
             let stream = AcpTransport::open(&host, &access, permissions).await?;
-            send(&stream, json!({"type":"start","cwd":cwd})).await?;
+            let mut start = json!({"type":"start","cwd":cwd});
+            if let Some(receipt) = &restored {
+                start["sessionId"] = json!(receipt.provider_session);
+            }
+            send(&stream, start).await?;
             let mut pending = Vec::new();
             let ready = tokio::time::timeout(Duration::from_secs(12), frame(&stream, &mut pending))
                 .await
@@ -459,9 +543,25 @@ pub async fn acp_open(
                 .filter(|s| !s.is_empty() && s.len() <= 4096)
                 .ok_or_else(invalid)?
                 .to_owned();
+            let replayed = if let Some(receipt) = restored {
+                if receipt.provider_session != provider_session {
+                    return Err(invalid());
+                }
+                let replay =
+                    tokio::time::timeout(Duration::from_secs(5), frame(&stream, &mut pending))
+                        .await
+                        .map_err(|_| SshError::new("timeout", "ACP history did not load"))??;
+                if replay["type"] != "replayed" || !valid_frame(&replay, &provider_session) {
+                    return Err(invalid());
+                }
+                Some(replay["entries"].clone())
+            } else {
+                None
+            };
             let id = uuid::Uuid::new_v4().to_string();
             let entry = Arc::new(Session {
                 host: host_session,
+                cwd,
                 generation: access.generation(),
                 provider_session: provider_session.clone(),
                 stream,
@@ -479,6 +579,7 @@ pub async fn acp_open(
                 Ok(Opened {
                     id,
                     session_id: provider_session,
+                    entries: replayed,
                 })
             })?
         })
@@ -672,9 +773,10 @@ pub async fn acp_close(
     sessions: State<'_, AcpSessions>,
     host_session: String,
     id: String,
+    remember: Option<bool>,
 ) -> Protected<()> {
     access
-        .run(sessions.close(&access, &host_session, &id))
+        .run(sessions.close(&access, &host_session, &id, remember.unwrap_or(false)))
         .await
 }
 

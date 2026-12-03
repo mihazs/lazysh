@@ -203,6 +203,32 @@ impl SessionOwner {
         self.start_with_forms(command, host, cwd, false).await
     }
 
+    pub(crate) async fn restore(
+        &mut self,
+        command: Command,
+        host: &str,
+        cwd: &str,
+        session: String,
+    ) -> Result<(Binding, Vec<Value>)> {
+        if self.connection.is_some()
+            || host.is_empty()
+            || cwd.is_empty()
+            || session.is_empty()
+            || session.len() > 4096
+        {
+            return Err(unavailable());
+        }
+        let candidate = ResumeCandidate::prepare(command, true)
+            .await?
+            .ok_or_else(unavailable)?;
+        let previous = Binding {
+            host: host.to_owned(),
+            generation: 0,
+            session_id: session,
+        };
+        candidate.attach(self, &previous, cwd).await
+    }
+
     pub(crate) async fn start_with_forms(
         &mut self,
         mut command: Command,
@@ -1307,6 +1333,33 @@ mod tests {
             .await
             .is_err());
         assert!(owner.connection.is_none());
+    }
+
+    #[tokio::test]
+    async fn restores_an_existing_session_on_a_fresh_owner() {
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg(r#"
+IFS= read -r init
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+IFS= read -r load
+case "$load" in *'"method":"session/load"'*'"sessionId":"owned"'*) ;; *) exit 2 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"earlier"}}}}' '{"jsonrpc":"2.0","id":2,"result":{}}'
+IFS= read -r prompt
+case "$prompt" in *'"method":"session/prompt"'*'"sessionId":"owned"'*) ;; *) exit 3 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+IFS= read -r end
+"#);
+        let mut owner = SessionOwner::default();
+        let (binding, history) = owner
+            .restore(command, "host-a", "/owned", "owned".into())
+            .await
+            .unwrap();
+        assert_eq!(history, vec![json!({"role":"user","text":"earlier"})]);
+        let mut driver = owner.prompt(&binding, "continue").unwrap();
+        assert!(matches!(
+            event(&mut driver, 2).await,
+            PromptEvent::Finished(_)
+        ));
     }
 
     #[tokio::test]

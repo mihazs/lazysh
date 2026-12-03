@@ -1,17 +1,18 @@
 import {useEffect,useRef,useState} from 'react';
-import type {bindProtectedInvoke,AccessLease} from './access';
+import {accessSnapshot,type bindProtectedInvoke,type AccessLease} from './access';
 import {t,useUi} from './i18n/core';
 import AgentAcpForm from './AgentAcpForm';
 import type {FormRequest} from './AgentAcpForm';
 
 type Invoke = ReturnType<typeof bindProtectedInvoke>;
-type Handle = {id:string;sessionId:string};
+type Handle = {id:string;sessionId:string;entries?:Entry[]};
 type Entry = {role:'user'|'agent'|'tool';text:string};
 type Permission = {token:string;title:string;toolCallId:string;input:unknown;options:{id:string;name:string;kind:'allow_once'|'reject_once'}[];expiresInSeconds:number};
 const LIMIT = 200_000;
+const remembered = new Map<string,Promise<string|undefined>>();
 
 /** A new ACP conversation belongs to this selected host and project, not the terminal's reported session. */
-export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSession:string;cwd:string;access:AccessLease;invoke:Invoke}) {
+export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{hostSession:string;cwd:string;owner:string;access:AccessLease;invoke:Invoke}) {
   useUi();
   const [state,setState]=useState<'idle'|'starting'|'ready'|'busy'|'cancelling'|'reconnecting'|'error'>('idle');
   const [draft,setDraft]=useState('');
@@ -22,7 +23,23 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
   const [formBusy,setFormBusy]=useState(false),[formError,setFormError]=useState(false);
   const pending=useRef<string|undefined>(undefined),deciding=useRef(false);
   const alive=useRef(false), handle=useRef<Handle|undefined>(undefined), opening=useRef(false), flight=useRef(false), cancelling=useRef(false), reconnecting=useRef<"resume"|"history"|undefined>(undefined);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;const current=handle.current;handle.current=undefined;pending.current=undefined;if(current)void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});};},[hostSession,invoke]);
+  const historyKey=JSON.stringify([accessSnapshot().epoch,hostSession,owner,cwd]);
+  useEffect(()=>{
+    alive.current=true;
+    return ()=>{
+      alive.current=false;
+      const current=handle.current;
+      handle.current=undefined;pending.current=undefined;
+      if(!current)return;
+      const remember=access.current()&&!flight.current&&!reconnecting.current;
+      const closed=invoke('acp_close',{hostSession,id:current.id,...(remember?{remember:true}:{})});
+      if(remember) {
+        remembered.delete(historyKey);
+        remembered.set(historyKey,closed.then(()=>current.id,()=>undefined));
+        if(remembered.size>4)remembered.delete(remembered.keys().next().value!);
+      } else void closed.catch(()=>{});
+    };
+  },[hostSession,historyKey,access,invoke]);
   const owns=(id:string)=>alive.current && access.current() && handle.current?.id===id;
   function append(role:Entry['role'],text:string) {
     if(!text)return;
@@ -75,16 +92,28 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
       if(owns(current.id)){handle.current=undefined;pending.current=undefined;setPermission(undefined);setForm(undefined);flight.current=false;setState('error');void invoke('acp_close',{hostSession,id:current.id}).catch(()=>{});}
     }
   }
-  async function start() {
+  async function start(restore=false) {
     if(!alive.current || !access.current() || opening.current || (state!=='idle' && state!=='error'))return;
     opening.current=true;pending.current=undefined;setPermission(undefined);setForm(undefined);setEntries([]);setDraft('');setNotice(undefined);flight.current=false;cancelling.current=false;reconnecting.current=undefined;setState('starting');
     try {
-      const result=await invoke<Handle>('acp_open',{hostSession,cwd,permissions:true});
+      const receipt=remembered.get(historyKey);
+      remembered.delete(historyKey);
+      const previous=restore?await receipt:undefined;
+      if(!alive.current || !access.current())return;
+      if(restore&&!previous)throw new Error('history unavailable');
+      const result=await invoke<Handle>('acp_open',{hostSession,cwd,permissions:true,...(previous?{previous}:{})});
       if(!result || typeof result.id!=='string' || typeof result.sessionId!=='string' || !result.id || !result.sessionId) {
         if(result && typeof result.id==='string' && result.id)void invoke('acp_close',{hostSession,id:result.id}).catch(()=>{});
         throw new Error('invalid session');
       }
       if(!alive.current || !access.current()){void invoke('acp_close',{hostSession,id:result.id}).catch(()=>{});return;}
+      if(previous) {
+        if(!Array.isArray(result.entries) || !result.entries.every(entry=>entry && (entry.role==='agent'||entry.role==='user') && typeof entry.text==='string')){
+          void invoke('acp_close',{hostSession,id:result.id}).catch(()=>{});
+          throw new Error('invalid restored history');
+        }
+        setEntries(result.entries);setNotice('replayed');
+      }
       handle.current=result;setState('ready');void follow(result);
     } catch {if(alive.current && access.current())setState('error');}
     finally {opening.current=false;}
@@ -144,7 +173,10 @@ export default function AgentAntigravity({hostSession,cwd,access,invoke}:{hostSe
   },[permission]);
   return <section aria-label={t('agentAcpTitle')} className="agent-view-fallback">
     <h3>{t('agentAcpTitle')}</h3><p>{t('agentAcpSeparate',{path:cwd})}</p><p>{t('agentAcpPermission')}</p><p>{t('agentAcpQuestions')}</p>
-    {state==='idle' && <button type="button" onClick={()=>void start()}>{t('agentAcpStart')}</button>}
+    {state==='idle' && <>
+      <button type="button" onClick={()=>void start()}>{t('agentAcpStart')}</button>
+      {remembered.has(historyKey) && <button type="button" onClick={()=>void start(true)}>{t('agentAcpRestore')}</button>}
+    </>}
     {state==='starting' && <p role="status">{t('agentAcpStarting')}</p>}
     {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':'agentAcpEnded')}</p>}
     {state==='reconnecting' && <p role="status">{t('agentAcpReconnecting')}</p>}

@@ -2594,6 +2594,7 @@ export const english = {
   agentAcpCancelled: "Turn cancelled.",
   agentAcpEnded: "Turn ended.",
   agentAcpReconnect: "Reconnect conversation",
+  agentAcpRestore: "Restore previous Antigravity conversation",
   agentAcpReloadHistory: "Reload conversation history",
   agentAcpReplayed: "Conversation history reloaded.",
   agentAcpReconnecting: "Reconnecting…",

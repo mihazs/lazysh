@@ -2594,6 +2594,7 @@ const translations = {
   agentAcpCancelled: ["Rodada cancelada.", "Turno cancelado."],
   agentAcpEnded: ["Rodada encerrada.", "Turno finalizado."],
   agentAcpReconnect: ["Reconectar conversa", "Reconectar conversación"],
+  agentAcpRestore: ["Restaurar conversa anterior do Antigravity", "Restaurar la conversación anterior de Antigravity"],
   agentAcpReloadHistory: ["Recarregar histórico da conversa", "Volver a cargar el historial de la conversación"],
   agentAcpReplayed: ["Histórico da conversa recarregado.", "Se volvió a cargar el historial de la conversación."],
   agentAcpReconnecting: ["Reconectando…", "Reconectando…"],

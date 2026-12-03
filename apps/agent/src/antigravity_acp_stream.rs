@@ -18,6 +18,8 @@ const MAX_FRAME: usize = 64 * 1024;
 enum Request {
     Start {
         cwd: String,
+        #[serde(rename = "sessionId")]
+        session_id: Option<String>,
     },
     Prompt {
         #[serde(rename = "sessionId")]
@@ -102,7 +104,8 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
     program: &str,
 ) -> Result<()> {
     let mut pending = Vec::new();
-    let Some(Request::Start { cwd }) = read_request(&mut input, &mut pending).await? else {
+    let Some(Request::Start { cwd, session_id }) = read_request(&mut input, &mut pending).await?
+    else {
         return Err(invalid());
     };
     if !Path::new(&cwd).is_absolute() {
@@ -111,15 +114,34 @@ async fn run<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpi
     // This process is launched on the selected managed host; the stream itself
     // is the host authority, not an identity supplied in a request.
     let mut owner = SessionOwner::default();
-    let mut binding = owner
-        .start_with_forms(Command::new(program), "managed-channel", &cwd, forms)
-        .await?;
+    let (mut binding, history) = match session_id {
+        Some(session) if !forms => {
+            let (binding, history) = owner
+                .restore(Command::new(program), "managed-channel", &cwd, session)
+                .await?;
+            (binding, Some(history))
+        }
+        Some(_) => return Err(invalid()),
+        None => (
+            owner
+                .start_with_forms(Command::new(program), "managed-channel", &cwd, forms)
+                .await?,
+            None,
+        ),
+    };
     let session = binding.session_id().to_owned();
     emit(
         &mut output,
         json!({"type":"ready","schemaVersion":1,"sessionId":session}),
     )
     .await?;
+    if let Some(entries) = history {
+        emit(
+            &mut output,
+            json!({"type":"replayed","sessionId":session,"entries":entries}),
+        )
+        .await?;
+    }
     let mut driver: Option<PromptDriver> = None;
     loop {
         tokio::select! {

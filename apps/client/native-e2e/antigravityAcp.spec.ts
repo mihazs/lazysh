@@ -91,15 +91,21 @@ esac
 `;
 
 it.skipIf(process.env.LAZYSH_TEST_ACP_NATIVE_REPLAY !== '1')('reloads bound Antigravity history through the native app and SSH companion',async()=>{
-  const {browser,chat,draft,gui}=await openFixture(replayProvider);
-  gui.stage='bound ACP history reload';
-  await (await chat.$('button=Reload conversation history')).click();
+  const {browser,gui}=await openFixture(replayProvider);
+  gui.stage='restore closed ACP conversation';
+  const switcher=await browser.$('[role="group"][aria-label="Session view"]');
+  await (await switcher.$('button[aria-label="Terminal"]')).click();
+  await (await switcher.$('button[aria-label="Agent"]')).click();
+  const chat=await browser.$('section[aria-label="Antigravity conversation"]');
+  const restore=await chat.$('button=Restore previous Antigravity conversation');
+  await restore.waitForDisplayed({timeout:20_000});
+  await restore.click();
   await browser.waitUntil(async()=> (await chat.getText()).includes('Conversation history reloaded.'),{timeout:20_000});
   const history=await chat.getText();
   expect(history).toMatch(/Owned replay question[\s\S]*Owned replay answer/);
   expect(history.match(/Owned replay answer/g)).toHaveLength(1);
   gui.stage='prompt after bound ACP history reload';
-  await draft.setValue('Continue after reload');
+  await (await chat.$('textarea')).setValue('Continue after reload');
   await (await chat.$('button=Send')).click();
   await browser.waitUntil(async()=> (await chat.getText()).includes('Owned follow-up accepted'),{timeout:20_000});
 },180_000);

@@ -2000,7 +2000,10 @@ async function startAntigravity() {
 
 it('starts a separate Antigravity conversation for the selected host and closes it when hidden',async()=>{
   const frames:Array<(frame:unknown)=>void>=[];
-  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,frames);
+  let reopened=false;
+  antigravityHost(()=>reopened
+    ? {id:'restored-handle',sessionId:'provider-session',entries:[{role:'agent',text:'restored from the closed session'}]}
+    : {id:'owned-handle',sessionId:'provider-session'},undefined,frames);
   const view=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
   await advance(0);
   expect(calls('acp_open')).toEqual([]);
@@ -2041,7 +2044,15 @@ it('starts a separate Antigravity conversation for the selected host and closes 
   expect(replayed.textContent).toContain('previous answer');
   view.rerender(<AgentView sessionId="ssh" shown={false} tmux onShowTerminal={()=>{}}/>);
   await advance(0);
-  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle',remember:true}]);
+  reopened=true;
+  view.rerender(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button',{name:'Restore previous Antigravity conversation'}));
+  await advance(0);
+  expect(calls('acp_open').at(-1)).toEqual({hostSession:'ssh',cwd:'/work',permissions:true,previous:'owned-handle'});
+  expect(screen.getByText('restored from the closed session')).toBeTruthy();
+
 });
 
 async function beginPermissionTest(frames:Array<(frame:unknown)=>void>) {
@@ -2225,7 +2236,8 @@ it('retires Antigravity controls on host and access changes',async()=>{
   const view=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);await advance(0);
   await startAntigravity();
   view.rerender(<AgentView sessionId="new-host" shown tmux onShowTerminal={()=>{}}/>);await advance(0);
-  expect(calls('acp_close')).toContainEqual({hostSession:'ssh',id:'bound-handle'});
+  expect(calls('acp_close')).toContainEqual({hostSession:'ssh',id:'bound-handle',remember:true});
+  expect(screen.queryByRole('button',{name:'Restore previous Antigravity conversation'})).toBeNull();
   await startAntigravity();
   await act(async()=>access(true));
   expect(screen.queryByRole('textbox',{name:'Message'})).toBeNull();
@@ -2237,7 +2249,8 @@ it('closes Antigravity when the selected project changes',async()=>{
   await mountTmux();
   await startAntigravity();
   project='/other';await advance(5000);
-  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'project-handle'}]);
+  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'project-handle',remember:true}]);
+  expect(screen.queryByRole('button',{name:'Restore previous Antigravity conversation'})).toBeNull();
   expect(screen.getByText('Start a separate conversation in /other.')).toBeTruthy();
 });
 

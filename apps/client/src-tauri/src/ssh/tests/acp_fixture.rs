@@ -66,6 +66,7 @@ pub(super) async fn verify(
             host.into(),
             directory.display().to_string(),
             Some(true),
+            None,
         ),
     )
     .await
@@ -78,7 +79,7 @@ pub(super) async fn verify(
     let id = opened["id"].as_str().unwrap().to_owned();
     for turn in 0..2 {
         if turn == 1 {
-            acp_resume(access.clone(), app.state(), host.into(), id.clone())
+            acp_resume(access.clone(), app.state(), host.into(), id.clone(), None)
                 .await
                 .unwrap()
                 .into_inner()
@@ -118,7 +119,7 @@ pub(super) async fn verify(
             assert_eq!(next(app, &access, host, &id).await["type"], expected);
         }
     }
-    acp_close(access, app.state(), host.into(), id)
+    acp_close(access, app.state(), host.into(), id, None)
         .await
         .unwrap()
         .into_inner()
