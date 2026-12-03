@@ -12,6 +12,11 @@ test('Zellij host readback admits only the two owned tabs and reports the single
   for(const invalid of [[],[tab(0,'alpha',true)],[tab(0,'alpha',true),tab(1,'gamma',false)],[tab(1,'beta',true),tab(0,'alpha',false)],
     [tab(0,'alpha',true),tab(1,'beta',true)],[tab(0,'alpha',true),tab(1,'beta',false),tab(2,'alpha',false)],[tab(0,'alpha',1 as unknown as boolean),tab(1,'beta',false)],[null,null]])
     expect(()=>read(invalid)).toThrow('Owned Zellij topology changed');
+  expect(()=>read([])).toThrow('expected two tabs');
+  expect(()=>read([tab(1,'alpha',true),tab(0,'beta',false)])).toThrow('unexpected tab positions');
+  expect(()=>read([tab(0,'private-tab-name',true),tab(1,'beta',false)])).toThrow(/^Owned Zellij topology changed \(unexpected tab names\)$/);
+  expect(()=>read([{...tab(0,'alpha',true),active:1},tab(1,'beta',false)])).toThrow('invalid active flags');
+  expect(()=>read([tab(0,'alpha',true),tab(1,'beta',true)])).toThrow('multiple active tabs');
   for(const text of ['','not json','{"position":0}',JSON.stringify([tab(0,'alpha',true),tab(1,'beta',false)]).padEnd(16385,' ')])
     expect(()=>zellijActiveTab(text)).toThrow('Owned Zellij topology changed');
 });
