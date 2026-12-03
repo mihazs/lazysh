@@ -38,24 +38,20 @@ for (const kind of ['herdr-guarded', 'herdr-agents'] as const) {
       await connectOwnedHost({kind, label: kind});
       await SideMenu.openByEdgeSwipe();
       if (kind === 'herdr-guarded') {
-        await SideMenu.chooseTool('Sessions');
-        await HerdrSessions.list();
-        await HerdrSessions.attach();
+        await SideMenu.showWorkspaces();
+        await HerdrSessions.openHistory();
       } else {
         await SideMenu.openHerdrAgentIn(agentsFixture.codexTab);
+        await SideMenu.openByEdgeSwipe();
+        await SideMenu.close();
+        await HerdrSessions.focusHistory();
       }
-      await SideMenu.openByEdgeSwipe();
-      await SideMenu.chooseTool('Sessions');
-      await HerdrSessions.list();
-      await HerdrSessions.browse();
-      await HerdrSessions.focusHistory();
-      await SideMenu.openByEdgeSwipe();
-      await SideMenu.chooseTool('Terminal');
     });
     after(resetApp);
 
     it('reads older rows again after a pause and after a toolbar key', async () => {
-      await Terminal.in(async () => expect(Terminal.display).toHaveText(expect.stringContaining('NEW512')));
+      await browser.waitUntil(async () => (await Terminal.displayedRows()).includes('NEW512'),
+        {timeout: 30_000, timeoutMsg: 'The owned history tail did not appear'});
       const older = await scrollOlder(await earliestVisibleRow());
       await scrollOlder(older);
       await Toolbar.tapKey('Arrow left');
