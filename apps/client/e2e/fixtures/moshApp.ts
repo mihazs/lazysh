@@ -4,6 +4,7 @@ import type {TerminalBackendId} from '../../src/terminalAdapter';
 import type {CoreKeyInput} from '../../src/terminalPlatformKeys';
 import type {HeadlessCore} from '../../src/xterm/nativeCoreHeadless';
 import {installNativeBridge} from './nativeBridge';
+import {installStdioBrowserTerminal} from './stdioBrowserTerminal';
 
 export type MoshAppState={resizes:{cols:number;rows:number}[];writes:string[];acknowledged:number;nativeBytes:number;nativeMouse:CoreMouseInput[];nativeKeys:CoreKeyInput[];emit:(bytes:number[])=>void;closed:()=>void};
 declare global {interface Window {nativeMoshApp:MoshAppState;nativeMoshAnswer?:(cols:number,rows:number)=>Promise<number[]>}}
@@ -11,11 +12,13 @@ declare global {interface Window {nativeMoshApp:MoshAppState;nativeMoshAnswer?:(
 /** Opens the actual workspace on a synthetic Mosh host whose session starts with `first`; `answer` is the remote's frame for each resize. */
 export async function openMoshApp(page:Page,host:string,first:number[],answer?:(cols:number,rows:number)=>number[],engine:TerminalBackendId='xterm') {
   if(answer)await page.exposeFunction('nativeMoshAnswer',answer);
+  const binary=engine==='native'?process.env.LAZYSH_CONTROL_STDIO:undefined;
+  if(binary)await installStdioBrowserTerminal(page,binary);
   await installNativeBridge(page,Object.assign({reason:'Synthetic Mosh rendering fixture',generation:'1'},{supported:true,enabled:true,nonce:'b'.repeat(64)}));
-  await page.addInitScript(({first,host,engine})=>{
+  await page.addInitScript(({first,host,engine,realCore})=>{
     const state:MoshAppState={resizes:[],writes:[],acknowledged:0,nativeBytes:0,nativeMouse:[],nativeKeys:[],emit:()=>{},closed:()=>{}};
     Object.assign(window,{nativeMoshApp:state});
-    let core:HeadlessCore|undefined;
+    let core:HeadlessCore|import('../../src/nativeCoreBridge').NativeCoreBridge|undefined;
     let output=Promise.resolve();
     const native=engine==='native';
     window.nativeFixtureInvoke=async(command,args)=>{
@@ -26,10 +29,18 @@ export async function openMoshApp(page:Page,host:string,first:number[],answer?:(
       if(command==='connect')return {sessionId:'ssh-control'};
       if(native&&(command==='terminal_core_available'||command==='native_terminal_probe'))return {available:true};
       if(native&&command==='terminal_core_open'){
-        const module='/src/xterm/nativeCoreHeadless.ts';
-        const {createHeadlessCore}=await import(module) as typeof import('../../src/xterm/nativeCoreHeadless');
         if(!(args.config as {canonicalFrames?:boolean}|undefined)?.canonicalFrames)throw new Error('The app did not open a canonical Mosh core.');
-        core=createHeadlessCore({columns:Number(args.cols),rows:Number(args.rows),scrollbackLines:Number(args.scrollbackLines)});
+        if(realCore){
+          const module='/e2e/fixtures/stdioPageCore.ts';
+          const {stdioPageCore}=await import(module) as typeof import('./stdioPageCore');
+          core=stdioPageCore(()=>{});
+          await core.resize!({columns:Number(args.cols),rows:Number(args.rows)});
+          await core.setScrollback!(Number(args.scrollbackLines));
+        } else {
+          const module='/src/xterm/nativeCoreHeadless.ts';
+          const {createHeadlessCore}=await import(module) as typeof import('../../src/xterm/nativeCoreHeadless');
+          core=createHeadlessCore({columns:Number(args.cols),rows:Number(args.rows),scrollbackLines:Number(args.scrollbackLines)});
+        }
         await core.canonicalFrames!();
         return;
       }
@@ -50,7 +61,7 @@ export async function openMoshApp(page:Page,host:string,first:number[],answer?:(
         if(core){
           const runtime=core;
           runtime.subscribe(event=>channel.onmessage(event));
-          state.emit=bytes=>{output=output.then(async()=>{await runtime.output(Uint8Array.from(bytes));state.nativeBytes+=bytes.length;});};
+          state.emit=bytes=>{output=output.then(async()=>{if('output' in runtime)await runtime.output(Uint8Array.from(bytes));else {await runtime.feed!(Uint8Array.from(bytes));channel.onmessage({type:'changed'});}state.nativeBytes+=bytes.length;});};
           state.closed=()=>{void output.then(()=>channel.onmessage({type:'closed'}));};
         } else {
           state.emit=bytes=>channel.onmessage({type:'data',data:bytes});
@@ -65,7 +76,7 @@ export async function openMoshApp(page:Page,host:string,first:number[],answer?:(
       if(command.startsWith('plugin:event|'))return 1;
       throw new Error('Unexpected synthetic Mosh fixture command');
     };
-  },{first,host,engine});
+  },{first,host,engine,realCore:!!binary});
   await page.goto('/');if((page.viewportSize()?.width??1280)<=600)await page.getByRole('button',{name:'Open hosts',exact:true}).click();await page.getByRole('button',{name:`Connect to ${host}`,exact:true}).click();
   await page.getByLabel('Password',{exact:true}).fill('synthetic-only');await page.getByRole('button',{name:'Connect',exact:true}).click();
 }
