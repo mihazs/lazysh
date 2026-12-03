@@ -627,6 +627,18 @@ test.each([
   },address,socket);
 });
 
+function assertPrivateAdbReceipt(receipt:object) {
+  expect(Object.keys(receipt).sort()).toEqual(['hash','state']);
+}
+
+test('ADB receipt privacy checks fields even when the hash contains PID digits',()=>{
+  const hash=createHash('sha256').update('12345:100001391').digest('hex');
+  expect(hash).toContain('12345');
+  const receipt={state:'available',hash};
+  assertPrivateAdbReceipt(receipt);
+  expect(()=>assertPrivateAdbReceipt({...receipt,pid:12345})).toThrow();
+});
+
 test.skipIf(process.platform!=='linux')('host ADB continuity verifies only its owned listener and detects a replacement server',async()=>{
   const start=async(port=0)=>{
     const owned=new OwnedProcess(process.execPath,['-e',`require('node:net').createServer().listen(${port},'127.0.0.1',function(){process.stdout.write(String(this.address().port))})`]);
@@ -646,7 +658,7 @@ test.skipIf(process.platform!=='linux')('host ADB continuity verifies only its o
       expect(before.hash).toBe(createHash('sha256').update(`${original!.pid}:${original!.start}`).digest('hex'));
       expect(compareHostAdbServer(before,await hostAdbServerIdentity(process.execPath))).toBe('same');
       expect(await hostAdbServerIdentity('/bin/sh')).toEqual({state:'inconclusive',hash:null,reason:'ownership-unverified'});
-      expect(Object.keys(before).sort()).toEqual(['hash','state']);
+      assertPrivateAdbReceipt(before);
       await first.owned.stop();
       second=await start(first.port);
       const after=await hostAdbServerIdentity(process.execPath);
