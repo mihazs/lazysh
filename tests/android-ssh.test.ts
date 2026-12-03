@@ -52,6 +52,31 @@ test.skipIf(process.platform!=='linux')('owned tree identity failure reports onl
   } finally {probe.mockRestore();warning.mockRestore();await owned.stop();}
 });
 
+test.skipIf(process.platform!=='linux').each([
+  {code:0,delay:20,accepted:true},
+  {code:31,delay:20,accepted:false},
+  {code:0,delay:500,accepted:false},
+])('owned namespace supervisor checks delayed exit receipt %j',async({code,delay,accepted})=>{
+  const owned=new OwnedProcess(process.execPath,['-e',`process.stdin.resume(); process.stdin.on("end", () => process.exit(${code}));`]);
+  const live=owned.liveIdentity.bind(owned), completion=owned.done;
+  let reads=0, receipt:Promise<number>|undefined;
+  const probe=spyOn(owned,'liveIdentity').mockImplementation(async()=>{
+    if(++reads!==2)return live();
+    owned.child.stdin!.end();
+    expect(await completion).toBe(code);
+    // Recreate the ordering where /proc no longer has the supervisor but Bun has not delivered exit.
+    Object.defineProperty(owned.child,'exitCode',{value:null,writable:true,configurable:true});
+    receipt=Bun.sleep(delay).then(()=>{Object.defineProperty(owned.child,'exitCode',{value:code,writable:true,configurable:true});return code;});
+    Object.defineProperty(owned,'done',{value:receipt,configurable:true});
+    return undefined;
+  });
+  try {
+    const stopped=stopOwnedTree(owned,'SSH',true);
+    if(accepted)await expect(stopped).resolves.toBeUndefined();
+    else await expect(stopped).rejects.toThrow('Owned SSH root identity lost');
+  } finally {probe.mockRestore();await receipt;await owned.stop();}
+});
+
 test.skipIf(process.platform!=='linux').each(['clean','nonzero','signaled'] as const)('owned exited root reports %s without process data',async exit=>{
   const owned=exit==='signaled'?new OwnedProcess('sleep',['60']):
     new OwnedProcess(process.execPath,['-e',`process.exit(${exit==='clean'?0:31})`,'private-fixture-secret']);

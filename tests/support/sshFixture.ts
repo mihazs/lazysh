@@ -86,9 +86,14 @@ export async function stopOwnedTree(daemon:OwnedProcess,label:'SSH'|'Herdr'|'tmu
     const root=await daemon.liveIdentity();
     if(!root)throw new Error(`Owned ${label} root identity unavailable`);
     await retireDescendants(root);
-    // The explicit mount supervisor exits cleanly when its owned child is
-    // retired. A root missing before retirement still fails the check above.
-    if((await daemon.liveIdentity())?.start!==root.start && !(cleanSupervisorExit && daemon.child.exitCode===0))throw new Error(`Owned ${label} root identity lost`);
+    if((await daemon.liveIdentity())?.start!==root.start) {
+      const current=await identity(root.pid);
+      // The mount supervisor can disappear before its child-process exit is delivered.
+      const retiring=cleanSupervisorExit && (!current || (current.start===root.start && current.parent===root.parent && ['Z','X'].includes(current.state)));
+      const exitDeadline=performance.now()+250;
+      while(retiring && daemon.child.exitCode===null && daemon.child.signalCode===null && performance.now()<exitDeadline)await delay(10);
+      if(!retiring || daemon.child.exitCode!==0)throw new Error(`Owned ${label} root identity lost`);
+    }
   } catch(error){
     primary=error;
     const {exitCode,signalCode}=daemon.child;
