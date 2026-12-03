@@ -17,7 +17,7 @@ process.stdin.setRawMode(true); process.stdin.resume();
 draw(['fake agent ready']);
 let line = '';
 process.stdin.on('data', chunk => {for (const key of chunk.toString()) {
-  if (key === '\\x1b') {if (!process.env.FAKE_STUCK) draw(['fake agent ready']);}
+  if (key === '\\x1b') {if (!process.env.FAKE_STUCK) draw(process.env.FAKE_IDLE ? JSON.parse(process.env.FAKE_IDLE) : ['fake agent ready']);}
   else if (key === '\\r') {if (screens[line]) draw(screens[line].map(row => row.replace('{cwd}', process.cwd()).replace('{home}', process.env.HOME))); line = '';}
   else line += key;
 }});
@@ -72,6 +72,14 @@ describe.skipIf(!hasTmux)('the dialog drift check, against a program in a real t
     expect(report.results.map(result => result.command)).toEqual(['/model']);
     expect(failed([report])).toBe(true);
     expect(formatReport(report)).toContain('FAIL /model dialog (dialog still open)');
+  }, timeout);
+
+  it('does not mistake the Codex idle Escape hint for an open dialog', async () => {
+    const settings = options({'/model': model, '/tabs': tabs});
+    const report = await checkAgent(spec([{command: '/model', expect: 'dialog'}, {command: '/tabs', expect: 'unliftable'}]),
+      {...settings, env: {...settings.env, FAKE_IDLE: JSON.stringify(dialogScreen('codex-idle'))}});
+    expect(report.results.map(result => result.command)).toEqual(['/model', '/tabs']);
+    expect(failed([report])).toBe(false);
   }, timeout);
 
   it('exits 0 or 1, prints the report, and records sanitized screens when asked', async () => {
