@@ -233,7 +233,7 @@ test('iOS handback observation forwards both transports and probes only the capt
   const start=source.indexOf('      const originalFetch = window.fetch;');
   const end=source.indexOf('      const handbackState = () => {',start);
   expect(start).toBeGreaterThan(-1);expect(end).toBeGreaterThan(start);
-  const build=new Function('window','ipc','access',`${source.slice(start,end)}\nreturn {observeRelease,observePost,coreProbe,callbackState,xtermWrites,enableWrites:()=>{observeXtermWrites=true;}};`);
+  const build=new Function('window','ipc','access',`${source.slice(start,end)}\nreturn {observeRelease,observePost,coreProbe,ipcProbe,callbackState,xtermWrites,enableWrites:()=>{observeXtermWrites=true;}};`);
   const forwarded:string[]=[];
   const postMessage=(data:string)=>{forwarded.push(data);return 'sent';};
   const response=new Response('{}',{headers:{'Tauri-Response':'ok'}});
@@ -243,6 +243,8 @@ test('iOS handback observation forwards both transports and probes only the capt
   const ipc={callbacks,convertFileSrc:(command:string)=>`ipc:${command}`,invoke:async(...args:unknown[])=>{calls.push(args);return 'private terminal text';}};
   const observe=build(browser,ipc,{nonce:'owned'});
   expect(await observe.coreProbe()).toBe('no-session');
+  expect(await observe.ipcProbe()).toBe('available');
+  expect(calls.splice(0)).toEqual([['clipboard_is_android']]);
   const message=JSON.stringify({cmd:'terminal_core_release',callback:41,error:42,payload:{sessionId:'owned-session',private:'never logged'}});
   expect(observe.observePost(message)).toBe('sent');
   expect(forwarded).toEqual([message]);
@@ -272,4 +274,7 @@ test('iOS handback observation forwards both transports and probes only the capt
   expect(JSON.stringify(observe.xtermWrites)).not.toContain('private');
   ipc.invoke=async()=>{throw new Error('private host detail');};
   expect(await observe.coreProbe()).toBe('refused-or-unavailable');
+  expect(await observe.ipcProbe()).toBe('refused-or-unavailable');
+  ipc.invoke=()=>new Promise(()=>{});
+  expect(await observe.ipcProbe()).toBe('timeout');
 });

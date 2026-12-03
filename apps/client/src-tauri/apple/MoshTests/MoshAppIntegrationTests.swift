@@ -201,14 +201,14 @@ final class MoshAppIntegrationTests: XCTestCase {
         } catch { /* Observation must not change IPC. */ }
         return originalPost.call(postHandler, data);
       };
-      const coreProbe = async () => {
-        if (!coreSession) return 'no-session';
-        return Promise.race([
-          Promise.resolve().then(() => ipc.invoke('terminal_core_text', {sessionId: coreSession}, {headers: {'X-Lazysh-Access': access.nonce ?? ''}}))
-            .then(() => 'available', () => 'refused-or-unavailable'),
-          new Promise(resolve => setTimeout(() => resolve('timeout'), 750)),
-        ]);
-      };
+      const probe = invoke => Promise.race([
+        Promise.resolve().then(invoke).then(() => 'available', () => 'refused-or-unavailable'),
+        new Promise(resolve => setTimeout(() => resolve('timeout'), 750)),
+      ]);
+      const coreProbe = () => coreSession
+        ? probe(() => ipc.invoke('terminal_core_text', {sessionId: coreSession}, {headers: {'X-Lazysh-Access': access.nonce ?? ''}}))
+        : 'no-session';
+      const ipcProbe = () => probe(() => ipc.invoke('clipboard_is_android'));
       const observeRelease = (resource, options) => {
         const pending = originalFetch.call(window, resource, options);
         if ((resource === inputCommand || resource === ipc.convertFileSrc('terminal_core_release', 'ipc')) && typeof options?.body === 'string') {
@@ -322,7 +322,12 @@ final class MoshAppIntegrationTests: XCTestCase {
         const type = error instanceof TypeError ? 'TypeError' : error instanceof Error ? 'Error' : typeof error;
         const condition = error instanceof Error && error.message.startsWith('Timed out waiting for ')
           ? error.message.split(host).join('[fixture host]') : type;
-        const detail = handbackBefore ? JSON.stringify({before: handbackBefore, failure: handbackState(), coreProbe: await coreProbe()}) : '';
+        let detail = '';
+        if (handbackBefore) {
+          const failure = handbackState();
+          const [core, bridge] = await Promise.all([coreProbe(), ipcProbe()]);
+          detail = JSON.stringify({before: handbackBefore, failure, coreProbe: core, ipcProbe: bridge});
+        }
         return {passed: false, stage, condition: detail ? condition + '; handback ' + detail : condition};
       } finally {
         if (window.fetch === observeRelease) window.fetch = originalFetch;
