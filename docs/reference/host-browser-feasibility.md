@@ -149,6 +149,37 @@ Same process tree of 11 processes, animated page unless stated:
 Cold start of a fresh profile to a usable debug endpoint: 130 to 136 ms. A browser per session is cheap enough
 to start on demand and stop when the session ends.
 
+### Chromium viewer hide and resume CPU
+
+On 2026-12-03, the real viewer and debug relay were run on the Linux host above with Chromium
+157.0.8103.79 and a 412 × 915 phone viewport. The loopback page changed a colored region every 120 ms;
+the viewer acknowledged decoded frames without a shaped link. The initial run used automatic quality;
+subsequent runs confirmed the viewer displayed High before sampling.
+`LAZYSH_MEASURE_BROWSER_CPU=1 LAZYSH_TEST_CHROME=/usr/bin/chromium bunx playwright test
+e2e/host-browser-viewer.spec.ts --project=phone -g 'measures host CPU' --workers=1` runs the opt-in
+measurement after building `lazysh-agent` at `target/debug/lazysh-agent`. The host was shared; sampled
+one-minute load averages were 4.07–6.69 on 24 logical CPUs.
+
+The test samples user and system CPU from `/proc` for the **owned relay and its descendants together**,
+matching PID and process start time at 250 ms intervals. Active and resumed windows last 3 seconds. After
+hiding, it records four consecutive 0.5-second windows and another 2-second window, and checks that no
+further frames arrive in the latter window. Percentages are shares of one core:
+
+| Run | Active | First four hidden half-seconds | Later hidden | Resumed |
+| --- | ---: | --- | ---: | ---: |
+| Initial | 7% | 2% averaged over two seconds | 1% | 6% |
+| 1 | 7% | 2%, 0%, 4%, 0% | 2% | 5% |
+| 2 | 7% | 0%, 0%, 4%, 4% | 1% | 8% |
+| 3 | 8% | 4%, 0%, 2%, 2% | 1% | 6% |
+| 4 | 6% | 2%, 0%, 0%, 6% | 2% | 5% |
+| 5 | 5% | 2%, 2%, 0%, 2% | 1% | 5% |
+
+The measured active High rung stayed below the one-core budget for this light page. Hidden samples were
+low, but the test does not define a universal idle threshold or establish an exact transition time. `/proc`
+uses 100 ticks per second here, so short windows are coarse; a child that starts and exits between snapshots
+can be missed. These figures include relay overhead and do not measure a physical phone, a real network,
+energy, another browser build, or a more demanding page.
+
 ## Chrome security observations
 
 | Property | Observed on Chromium 156 |
