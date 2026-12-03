@@ -3831,14 +3831,18 @@ class NativeWorkspaceTest {
     // and the zoom returned, that the gestures changed the zoom flag and active window in order,
     // and that the original server and panes survived.
     private fun verifyOwnedTmux(scenario: ActivityScenario<MainActivity>, tmux: JSONObject, parent: String, nonce: String, label: String, native: Boolean) {
+        val binary = tmux.getString("binary")
+        val rmux = binary == "rmux"
+        require(rmux || binary == "tmux")
         val server = tmux.getString("name")
-        require(server == "owned-tmux") { "Owned tmux fixture required" }
+        val sessionTitle = if (rmux) "rmux: $server" else server
+        require(server == "owned-$binary") { "Owned tmux fixture required" }
         val windows = tmux.getJSONArray("windows")
         require(windows.length() == 2) { "Owned tmux topology required" }
         val alpha = windows.getJSONObject(0)
         val beta = windows.getJSONObject(1)
         require(alpha.getInt("index") == 0 && alpha.getString("name") == "alpha" && beta.getInt("index") == 1 && beta.getString("name") == "beta")
-        for (window in listOf(alpha, beta)) require(Regex("TMUX_(ALPHA|BETA)_[a-f0-9]{32}").matches(window.getString("marker")))
+        for (window in listOf(alpha, beta)) require(Regex("${binary.uppercase()}_(ALPHA|BETA)_[a-f0-9]{32}").matches(window.getString("marker")))
         for (window in listOf(alpha, beta)) require(Regex("%[0-9]{1,9}").matches(window.getString("paneId")))
         val child = "$parent / $server"
         val labels = JSONArray(listOf(parent, child))
@@ -3870,13 +3874,20 @@ class NativeWorkspaceTest {
               const panel=panels[0],sessions=Array.from(panel.querySelectorAll('.mux-list > details'));
               if(panel.querySelector('.loading,[role=alert]') || sessions.length!==1)return false;
               const expected=${JSONArray(expected)},windows=Array.from(sessions[0].querySelectorAll(':scope > details > summary')).map(x=>x.textContent.trim());
-              return sessions[0].querySelector(':scope > summary')?.textContent.trim()===${JSONObject.quote("$server · ${expected.size} windows")} &&
+              return sessions[0].querySelector(':scope > summary')?.textContent.trim()===${JSONObject.quote("$sessionTitle · ${expected.size} windows")} &&
                 windows.length===expected.length && windows.every((x,i)=>x===expected[i]) && ($also);})()
         """
         fun attach(active: JSONObject, stage: String) {
             sessionView(scenario, "Sessions")
+            if (rmux) {
+                val browse = "Array.from(document.querySelectorAll('.multiplexer-panel button')).find(x=>x.textContent.trim()==='Browse rmux sessions')"
+                awaitDocument(scenario, "rmux discovery", "Boolean($browse) || document.querySelector('.multiplexer-panel .mux-list summary')?.textContent.includes('rmux: ')")
+                if (evaluate(scenario, "Boolean($browse)") == "true") click("//section[contains(@class,'multiplexer-panel')]//button[normalize-space(.)='Browse rmux sessions']")
+            }
+            val status = if (rmux) "(panel.querySelector('p.muted')?.textContent??'').includes('rmux 0.10.0 (Limited)')"
+                         else """/^tmux \S+ \((?:Supported|Limited)\)/.test(panel.querySelector('p.muted')?.textContent??'')"""
             awaitDocument(scenario, "live tmux sessions discovered $stage", panelWindows(listOf(alpha, beta).map { title(it) + if (it === active) " · active" else "" }, """
-                /^tmux \S+ \((?:Supported|Limited)\)/.test(panel.querySelector('p.muted')?.textContent??'') &&
+                $status &&
                   (attach=>attach.length===1 && !attach[0].disabled)(Array.from(panel.querySelectorAll('button')).filter(x=>x.textContent.trim()===${JSONObject.quote("Attach $server")}))
             """))
             click("//section[contains(@class,'multiplexer-panel')]//button[normalize-space(.)='Attach $server']")
@@ -3906,10 +3917,10 @@ class NativeWorkspaceTest {
         fun numbered(target: JSONObject) {
             sessionView(scenario, "Sessions")
             val button = "Window ${target.getInt("index")}"
-            val region = "section[aria-label='tmux prefix shortcuts']"
+            val region = "section[aria-label='$binary prefix shortcuts']"
             val ready = "Array.from(document.querySelectorAll(${JSONObject.quote("$region button")})).filter(x=>x.textContent.trim()===${JSONObject.quote(button)} && !x.disabled).length===1"
             awaitDocument(scenario, "tmux numbered window control ready", ready)
-            click("//section[@aria-label='tmux prefix shortcuts']//button[normalize-space(.)='$button']")
+            click("//section[@aria-label='$binary prefix shortcuts']//button[normalize-space(.)='$button']")
             awaitDocument(scenario, "tmux numbered window control sent", "$ready && !document.querySelector(${JSONObject.quote("$region [role=alert]")})")
         }
         fun detach(stage: String) {
@@ -4096,6 +4107,19 @@ class NativeWorkspaceTest {
         try {
             attach(alpha, "before detach")
             visible(alpha, beta, "attached tmux shows its current window")
+            if (rmux) {
+                numbered(beta)
+                visible(beta, alpha, "rmux numbered Window 1 shows beta")
+                numbered(alpha)
+                visible(alpha, beta, "rmux numbered Window 0 shows alpha")
+                numbered(beta)
+                visible(beta, alpha, "rmux returns to beta before detach")
+                detach("by closing its tab")
+                attach(beta, "after detach")
+                visible(beta, alpha, "reattached rmux shows the original beta pane")
+                detach("after reattach")
+                return
+            }
             if (!native) {
                 agentViewBack()
                 visible(alpha, beta, "Android back from the Agent view keeps the tmux window")
@@ -5595,6 +5619,8 @@ class NativeWorkspaceTest {
         require(listOf(requireHerdr, requireCompanion, requireMoshBackground).count { it } <= 1) { "Owned SSH fixture mode is ambiguous" }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val fixture = ownedSshFixture()
+        val nativeRmux = fixture.optJSONObject("tmux")?.optString("binary") == "rmux"
+        if (nativeRmux) android.system.Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
         if (requireHerdr) require(fixture.getJSONObject("herdr").getString("name") == "owned-guard") { "Owned Herdr fixture required" }
         require(requireHerdrMosh == fixture.optBoolean("herdrMosh", false)) { "Owned Herdr transport fixture mismatch" }
         require(requireRecorded == fixture.has("recorded")) { "Recorded fixture mode mismatch" }
@@ -6059,7 +6085,7 @@ class NativeWorkspaceTest {
         var primaryFailure: Throwable? = null
         android.util.Log.i("LazyshOwnedCase", "start:$nonce:pid:${android.os.Process.myPid()}")
         try {
-            if (nativeZellij) {
+            if (nativeZellij || nativeRmux) {
                 awaitDocument(scenario, "SSH workspace ready before engine selection", present("button[aria-label='Add host']"))
                 setEngine("xterm")
             }
@@ -6117,9 +6143,9 @@ class NativeWorkspaceTest {
                 println("lazysh Mosh default Herdr: one saved-name display and original guarded input verified")
             } else if (requireTmux) {
                 val key = "lazysh.preferences.v1"
-                val previous = if (nativeTmux) evaluate(scenario, "localStorage.getItem('$key')") else null
+                val previous = if (nativeTmux || nativeRmux) evaluate(scenario, "localStorage.getItem('$key')") else null
                 try {
-                    if (nativeTmux) evaluate(scenario, """(() => {
+                    if (nativeTmux || nativeRmux) evaluate(scenario, """(() => {
                         const prefs = JSON.parse(localStorage.getItem('$key') || '{}');
                         localStorage.setItem('$key', JSON.stringify({...prefs, terminalEngine: 'native'}));
                         window.dispatchEvent(new StorageEvent('storage', {key: '$key'}));
@@ -6128,11 +6154,11 @@ class NativeWorkspaceTest {
                     val tmux = fixture.getJSONObject("tmux")
                     require(requireTmuxAgent == tmux.has("agent")) { "Owned tmux agent fixture mode mismatch" }
                     if (requireTmuxAgent) verifyOwnedTmuxAgentView(scenario, tmux, name, label) else {
-                        verifyOwnedTmux(scenario, tmux, name, nonce, label, nativeTmux)
-                        if (!nativeTmux) verifyOwnedTmuxDefault(scenario, fixture, name, label)
+                        verifyOwnedTmux(scenario, tmux, name, nonce, label, nativeTmux || nativeRmux)
+                        if (!nativeTmux && !nativeRmux) verifyOwnedTmuxDefault(scenario, fixture, name, label)
                     }
                 } finally {
-                    if (nativeTmux) evaluate(scenario, PageDriver.restoreStorageScript(key, previous))
+                    if (nativeTmux || nativeRmux) evaluate(scenario, PageDriver.restoreStorageScript(key, previous))
                 }
             } else if (requireZellij) {
                 try {
