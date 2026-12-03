@@ -275,6 +275,28 @@ fn assert_missing_provider_is_unsupported(fixture: &ProfileFixture, reason: &'st
 }
 
 #[cfg(unix)]
+fn copy_fixture_companion(
+    companion: &std::path::Path,
+) -> (std::time::Duration, std::time::Duration) {
+    use std::{fs, os::unix::fs::PermissionsExt, time::Instant};
+    let start = Instant::now();
+    fs::copy(binary::path(), companion).unwrap();
+    let copy = start.elapsed();
+    let start = Instant::now();
+    if fs::metadata(companion).unwrap().len() > 64 * 1024 * 1024 {
+        assert!(std::process::Command::new("strip")
+            .arg(companion)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let strip = start.elapsed();
+    assert!(fs::metadata(companion).unwrap().len() <= 64 * 1024 * 1024);
+    fs::set_permissions(companion, fs::Permissions::from_mode(0o700)).unwrap();
+    (copy, strip)
+}
+
+#[cfg(unix)]
 #[test]
 fn generated_shell_handlers_execute_the_quoted_absolute_companion_with_an_empty_path() {
     use std::fs;
@@ -540,6 +562,24 @@ struct ProfileFixture {
     target: files::Target,
     companion: std::path::PathBuf,
 }
+
+#[cfg(unix)]
+#[test]
+#[ignore = "manual fixture timing on the target host"]
+fn measure_hook_fixture_copy_strip_and_admission() {
+    use std::{fs, time::Instant};
+    for sample in 0..3 {
+        let root = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        let companion = root.path().join("private companion's $ path");
+        let (copy, strip) = copy_fixture_companion(&companion);
+        let start = Instant::now();
+        files::binary(&companion).unwrap();
+        let admission = start.elapsed();
+        eprintln!(
+            "hook fixture {sample}: copy={copy:?} strip={strip:?} admission_hash={admission:?}"
+        );
+    }
+}
 #[cfg(unix)]
 impl ProfileFixture {
     fn new(agent: record::Agent) -> Self {
@@ -566,16 +606,7 @@ impl ProfileFixture {
             .unwrap();
         }
         let companion = root.path().join("private companion's $ path");
-        fs::copy(binary::path(), &companion).unwrap();
-        if fs::metadata(&companion).unwrap().len() > 64 * 1024 * 1024 {
-            assert!(std::process::Command::new("strip")
-                .arg(&companion)
-                .status()
-                .unwrap()
-                .success());
-        }
-        assert!(fs::metadata(&companion).unwrap().len() <= 64 * 1024 * 1024);
-        fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
+        copy_fixture_companion(&companion);
         Self {
             _root: root,
             target: files::Target { agent, profile },
