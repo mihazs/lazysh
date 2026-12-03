@@ -15,7 +15,8 @@ export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:
 export const permissionModes=['default','acceptEdits','plan','auto','bypassPermissions','unconfirmed'] as const;
 export type PermissionMode=typeof permissionModes[number];
 export type DialogAnswerer=(answer:DialogAnswer)=>Promise<boolean>;
-export type TerminalInputLabels=Readonly<{backend:'tmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string}>;
+/** `herdrSession` names the attached Herdr server, so a stock host can offer a named pane of it (Chat only). */
+export type TerminalInputLabels=Readonly<{backend:'tmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
 type Destination=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string}>;
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
@@ -38,9 +39,9 @@ const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh
 const invalid=()=>new InputFailure('chatTerminalInvalidReply');
 const wellFormed=(value:string)=>!/[\uD800-\uDFFF]/u.test(value);
 const utf8=(value:string)=>new TextEncoder().encode(value).length;
-const uuid=(value:unknown):value is string=>typeof value==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
+export const uuid=(value:unknown):value is string=>typeof value==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 const uint32=(value:unknown):value is number=>typeof value==='number' && Number.isInteger(value) && value>=0 && value<=0xffffffff;
-function record(value:unknown,keys:readonly string[]):Record<string,unknown> {
+export function record(value:unknown,keys:readonly string[]):Record<string,unknown> {
   if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==keys.length || keys.some(key=>!Object.hasOwn(value,key)))throw invalid();
   return value as Record<string,unknown>;
 }
@@ -150,7 +151,7 @@ export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';ra
  * returns true (evidence the caller already holds, such as the pane a hook report names). A destination it rejects is
  * never confirmed, and Send and Stop move to the caller through `onControl`. Without `proves` the explicit Choose and
  * Confirm steps stay. */
-export default function ChatTerminalInput({sessionId,source,labels,access,invoke,draft,draftRevision,composing,endComposition,onSent,notes=true,long=false,proves,onControl,onFailed,stock,zellij}:{
+export default function ChatTerminalInput({sessionId,source,labels,access,invoke,draft,draftRevision,composing,endComposition,onSent,notes=true,long=false,proves,onControl,onFailed,stock,zellij,onStockPane}:{
   sessionId:string;source:TerminalSource;labels:TerminalInputLabels;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;
   draft:string;draftRevision:number;composing:RefObject<boolean>;endComposition?:()=>boolean;onSent:(text:string,revision:number)=>void;notes?:boolean;
   /** Let a tmux terminal take a prompt of up to 64 KiB, sent as one bounded paste past the 4 KiB `send` takes. */
@@ -162,6 +163,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   stock?:StockTarget;
   /** Zellij has no guard and no destination to confirm: input goes to this pane through the host's own Zellij commands. */
   zellij?:ZellijTarget;
+  /** Offered beside the guard-unavailable notice of a stock Herdr terminal: the user may choose a named pane of the server instead. */
+  onStockPane?:()=>void;
 }) {
   useUi();
   const accessState=useAccessSnapshot();
@@ -340,7 +343,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     {busy && (!auto || binding) && <p role="status">{t('chatTerminalPending')}</p>}
     {status && !(auto && (status==='chatTerminalSent' || status==='chatHerdrSent')) && <p role="status">{t(status)}</p>}
     {!auto && mismatch && !error && <p role="alert">{t('agentComposerWrongPane')}</p>}
-    {!auto && error && <div><p role="alert">{'key' in error?t(error.key):error.raw}</p><p>{t(uncertain==='paste'?'chatTerminalPasteUncertain':uncertain?'chatTerminalUncertain':'chatTerminalFallback')}</p></div>}
+    {!auto && error && <div><p role="alert">{'key' in error?t(error.key):error.raw}</p><p>{t(uncertain==='paste'?'chatTerminalPasteUncertain':uncertain?'chatTerminalUncertain':'chatTerminalFallback')}</p>
+      {onStockPane && 'key' in error && error.key==='chatHerdrUnavailable' && <button type="button" onClick={onStockPane}>{t('chatPaneChoose')}</button>}</div>}
     <p hidden={!notes}>{t('chatTerminalCloseHint')}</p>
   </section>;
 }

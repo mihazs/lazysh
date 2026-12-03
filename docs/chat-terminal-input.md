@@ -229,8 +229,8 @@ An attached original guarded Herdr terminal can expose the same explicit Choose,
 Confirm, Send and Request stop controls. Stage remains the default. Choosing checks
 native availability and prepares the exact opened transcript source under the
 original attached child SSH session and access lease. Stock or unsupported Herdr
-keeps Stage and ordinary terminal use; the UI does not upgrade, attach or reconnect
-automatically.
+keeps Stage and ordinary terminal use, and offers the named-pane choice below; the
+UI does not upgrade, attach or reconnect automatically.
 
 The confirmation displays public workspace, tab, pane and terminal identifiers
 and viewport geometry. These labels do not establish agent or provider identity.
@@ -252,6 +252,48 @@ Frontend tests use synthetic native replies. They establish UI routing and lifec
 behavior, separately from the native adapter's owned SSH/guarded-server acceptance.
 They do not prove provider identity, physical-device behavior or atomic agent-message
 processing.
+
+## Stock Herdr named pane input
+
+Guarded input needs the optional private guard. On an unchanged stock Herdr, Choosing
+reports that guarded input is unavailable and, beside that notice, offers **Choose a
+named Herdr pane instead**. Nothing is sent, focused, resized or attached before the
+user takes each step, and Stage stays the default throughout (#655, #1768).
+
+1. **Choose.** The panes of the attached Herdr server are listed from its tree (a plain
+   shell or an agent, with its workspace, tab and directory) as one radio group. The
+   list is read-only navigation data; a reported agent may appear in it but cannot
+   select a pane or grant input.
+2. **Review.** Reviewing a pane asks the host companion (`herdr-pane-input`, see
+   [Pane input on a stock Herdr](multiplexers.md#pane-input-on-a-stock-herdr-pinned-to-one-server-process))
+   for the pane's **current occupant**: terminal id, agent, working directory, label and
+   title. A terminal that differs from the one the list showed retires the review. The
+   confirmation says that the destination is that occupant and that stock Herdr cannot
+   promise it is the original process, because its public API has no terminal-id or
+   revision compare-and-swap: a program that replaces the occupant between the check and
+   the write receives the input.
+3. **Confirm.** Confirming reads the pane again; another terminal there retires the
+   confirmation. Only this confirmation grants authority.
+4. **Send and Escape.** **Send to pane** queues the draft's text plus Enter (the same
+   4,096-byte UTF-8, line feed and tab boundary as guarded input) and **Send Escape to
+   pane** queues Escape. They reuse the draft retention, monotonic operation numbers and
+   no-replay handling of guarded input; an acknowledgement means queue admission, not
+   that an agent processed it.
+
+A refusal (Herdr said no before anything was written) keeps the confirmation and the
+operation number. A changed occupant or missing pane, a replaced or restarted Herdr
+server (a retired epoch), a lost acknowledgement, a stale source or access lease, and a
+host without the updated companion, Linux 6.5 or newer (one unsupported state) retire
+the confirmation with a plain message, keep the draft, and are never retried or resent.
+Cancel, Clear, a changed transcript source, the end of the access lease or session
+and unmount release the confirmation. The strings exist in English, Brazilian
+Portuguese and Spanish; the pane list is a native radio group, each step moves focus to
+its heading, and status and problems are announced as live regions.
+
+Browser (desktop and phone widths, three languages) and component tests drive this
+screen against synthetic native replies; the native bridge is covered by its own
+unit and owned OpenSSH plus stock Herdr tests. They do not prove packaged Android or
+desktop behaviour or the original-process identity that stock Herdr cannot offer.
 
 ## Packaged Android guarded Herdr acceptance
 

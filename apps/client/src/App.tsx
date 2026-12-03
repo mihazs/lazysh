@@ -391,7 +391,7 @@ const views = () => [
 /** Confirmed input is offered for native tmux and Herdr terminals, and for Zellij only to the Agent view, which names the pane. */
 function terminalInputFor(session:LiveSession, tools?:MultiplexerTool[], zellij=false) {
   const kind=session.attached?.kind;
-  return native && (kind==='tmux' || kind==='herdr' || (zellij && kind==='zellij')) && tools?.some(tool=>tool.kind===kind && !tool.missing.includes('confirmedInput')) ? {backend:kind,hostLabel:session.destination,terminalLabel:session.name} : undefined;
+  return native && (kind==='tmux' || kind==='herdr' || (zellij && kind==='zellij')) && tools?.some(tool=>tool.kind===kind && !tool.missing.includes('confirmedInput')) ? {backend:kind,hostLabel:session.destination,terminalLabel:session.name,...(kind==='herdr'?{herdrSession:session.attached!.name}:{})} : undefined;
 }
 function Dialog({
   title,

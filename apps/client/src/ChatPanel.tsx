@@ -8,6 +8,7 @@ import {shellPath} from './attachment';
 import {endComposition} from './endComposition';
 import {zellijPane} from './agentPaneIdentity';
 import ChatTerminalInput,{parseTerminalSnapshot,validTerminalSource,type TerminalSource,type TerminalInputLabels} from './ChatTerminalInput';
+import ChatHerdrPaneInput from './ChatHerdrPaneInput';
 import {parseSnapshot,type ReportedHistorySource} from './AgentPanel';
 import {conversationSource,isRecordsAgent,type ConversationAgent,type RecordsAgent} from './agentConversationSource';
 import {formatDate, formatNumber, t, useUi} from './i18n/core';
@@ -293,6 +294,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   >([]);
   const [transcriptSessionId, setTranscriptSessionId] = useState(bound?.transcriptSessionId ?? "");
   const [inputOpen,setInputOpen]=useState({generation:0,pending:false});
+  /** The terminal input (by key) whose user chose a named stock Herdr pane after the guard proved unavailable. */
+  const [stockPane,setStockPane]=useState('');
   const [opened, setOpened] = useState<{
     agent: string;
     path: string;
@@ -386,7 +389,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const [draftStatus, setDraftStatus] = useState<"" | "chatDraftTooLong" | "chatDraftStaged" | "chatAttachmentTooLong">("");
   const composing = useRef(false);
   const draftField = useRef<HTMLTextAreaElement>(null);
-  const [,setCompositionActive]=useState(false);
+  const [compositionActive,setCompositionActive]=useState(false);
   const request = useRef(0);
   // Grok Build's conversation is a recorded display with no Follow of its own; the Agent view still follows it for the pane.
   const conversation = (['claude','opencode','codex','gemini'].includes(opened?.agent??'') || (!!bound && opened?.agent==='grok-acp')) && opened?.view === 'conversation';
@@ -1009,14 +1012,16 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         <form className="form-stack chat-composer" aria-label={t("chatDraft")} onSubmit={event => { event.preventDefault(); stageDraft(); }}>
           <textarea ref={draftField} id={draftId} rows={bound ? Math.min(6, draft.split('\n').length) : 4} maxLength={65536} value={draft} onChange={event => { draftRevision.current++;setDraft(event.target.value); setDraftStatus(""); }} onCompositionStart={() => { composing.current = true;setCompositionActive(true); }} onCompositionEnd={() => { composing.current = false;setCompositionActive(false); }} onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.nativeEvent.isComposing && !composing.current) { event.preventDefault(); stageDraft(); } }} />
           <div className="chat-draft-commands">{bound && draftTools}{onOpenTerminal && !bound && <button type="button" className="icon-button" aria-label={t("chatOpenTerminal")} title={t("chatOpenTerminal")} onClick={onOpenTerminal}><Terminal size={18} aria-hidden="true"/></button>}{(!bound || draft) && <button type="button" className="icon-button" aria-label={t("chatClearDraft")} title={t("chatClearDraft")} disabled={!draft} onClick={() => { draftRevision.current++;setDraft(""); setDraftStatus(""); }}><Trash2 size={18} aria-hidden="true"/></button>}{allowStage && <button type="submit" className="primary-button chat-stage" disabled={!draft.trim() || draft.length > 65536}>{t("chatStage")}</button>}</div>
-          {shown && terminalInput && terminalSource && sourceMatches && !inputOpen.pending && access.current() && <ChatTerminalInput
-            key={`${terminalInputKey}:${inputOpen.generation}`} sessionId={sessionId} source={terminalSource} labels={terminalInput} notes={!bound || draftHelpOpen}
-            access={access} invoke={invoke} draft={draft} draftRevision={draftRevision.current} composing={composing}
-            endComposition={()=>endComposition(draftField.current,composing,draft,value=>{draftRevision.current++;setDraft(value);setCompositionActive(false);})}
-            onSent={(text,revision)=>{
-              if(draftRevision.current===revision){draftRevision.current++;setDraft(current=>current===text?'':current);setDraftStatus('');}
-            }}
-          />}
+          {shown && terminalInput && terminalSource && sourceMatches && !inputOpen.pending && access.current() && (()=>{
+            const inputKey=`${terminalInputKey}:${inputOpen.generation}`;
+            const common={sessionId,source:terminalSource,access,invoke,draft,draftRevision:draftRevision.current,composing,notes:!bound || draftHelpOpen,
+              onSent:(text:string,revision:number)=>{
+                if(draftRevision.current===revision){draftRevision.current++;setDraft(current=>current===text?'':current);setDraftStatus('');}
+              }};
+            return terminalInput.herdrSession && stockPane===inputKey
+              ? <ChatHerdrPaneInput key={inputKey} {...common} compositionActive={compositionActive} herdrSession={terminalInput.herdrSession} hostLabel={terminalInput.hostLabel}/>
+              : <ChatTerminalInput key={inputKey} {...common} labels={terminalInput} endComposition={()=>endComposition(draftField.current,composing,draft,value=>{draftRevision.current++;setDraft(value);setCompositionActive(false);})} onStockPane={terminalInput.herdrSession?()=>setStockPane(inputKey):undefined}/>;
+          })()}
           {draftStatus && <p role="status">{t(draftStatus)}</p>}
         </form>
       </div>}
