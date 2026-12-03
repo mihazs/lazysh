@@ -1336,6 +1336,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const restoringSessions = useRef(new PendingSessions());
   const [sidebar, setSidebar] = useState(false);
   const [wideSidebar,setWideSidebar]=useState(()=>typeof window.matchMedia==='function'?!window.matchMedia('(max-width: 600px)').matches:true);
+  const [wideBoard,setWideBoard]=useState(()=>typeof window.matchMedia==='function' && window.matchMedia('(min-width: 1100px)').matches);
   const [navigation,setNavigation]=useState<Record<string,{mode:NavigationMode;agents:boolean}>>({});
   const [filesTarget,setFilesTarget]=useState<{sessionId:string;path:string}>();
   const navigationOwner=useRef({sessionId:null as string|null,agents:false,activity:false});
@@ -1357,6 +1358,12 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     if(typeof window.matchMedia!=='function')return;
     const media=window.matchMedia('(max-width: 600px)');
     const changed=()=>setWideSidebar(!media.matches);changed();media.addEventListener('change',changed);
+    return()=>media.removeEventListener('change',changed);
+  },[]);
+  useEffect(()=>{
+    if(typeof window.matchMedia!=='function')return;
+    const media=window.matchMedia('(min-width: 1100px)');
+    const changed=()=>setWideBoard(media.matches);changed();media.addEventListener('change',changed);
     return()=>media.removeEventListener('change',changed);
   },[]);
   useEffect(()=>{
@@ -1626,6 +1633,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useSideMenuGestures({shell,menu:navigationRef,enabled:sideMenuMode && !navigationCovered,open:sidebar,onOpen:openNavigation,onClose:()=>setSidebar(false)});
   const agentSection=agentSections[activeId??'']??'live';
   const agentsVisible=sidebarShown && !navigationCovered && companionActive && navigationEntry.mode==='agents';
+  useEffect(()=>{
+    if(wideBoard && agentsVisible && view==='terminal' && shell.current?.querySelector('main')?.contains(document.activeElement))
+      navigationRef.current?.querySelector<HTMLButtonElement>('[data-workspace-mode=agents]')?.focus();
+  },[wideBoard,agentsVisible,view]);
   const herdrNavigationVisible=sidebarShown && !navigationCovered && remoteActive && navigationEntry.mode!=='connections' && !pendingMuxRequest;
   const savedAgentOffset=agentDrawerOffset.current;
   if(savedAgentOffset && (!lease.current() || savedAgentOffset.source!==active || savedAgentOffset.mode!==navigationEntry.mode || (!savedAgentOffset.returning && savedAgentOffset.entry!==navigationEntry)
@@ -2430,6 +2441,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       <aside
         ref={navigationRef}
         data-navigation={navigationEntry.mode}
+        data-desktop-board={agentsVisible && view==='terminal' || undefined}
         className={`sidebar ${sidebar ? "sidebar-open" : ""}`}
         data-side-menu={sideMenuMode || undefined}
         aria-label={t("appHostsAndConnections")}
@@ -2566,7 +2578,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           <button type="button" className="subtle-button" aria-label={t('herdrAgentsTitle')} aria-controls={`${agentContentId}-live`} aria-pressed={agentSection==='live'} onClick={()=>jumpAgentContent('live')}>{t('agentsJumpLive')}</button>
           <button type="button" className="subtle-button" aria-label={t('agentsReportedActivity')} aria-controls={`${agentContentId}-activity`} aria-pressed={agentSection==='activity'} onClick={()=>jumpAgentContent('activity')}>{t('agentsJumpActivity')}</button>
         </nav>
-        <div ref={agentScroll} className="workspace-navigation-scroll" hidden={navigationEntry.mode==='connections'}>
+        <div ref={agentScroll} className="workspace-navigation-scroll" role={wideBoard && agentsVisible && view==='terminal'?'main':undefined} aria-label={wideBoard && agentsVisible && view==='terminal'?t('appAgents'):undefined} hidden={navigationEntry.mode==='connections'}>
         <WorkspaceSessions sessions={sessions} activeId={activeId} compact={!wideSidebar} visible={navigationEntry.mode==='workspaces'} busy={pendingMuxRequest} onChoose={chooseLiveSession}/>{hostMultiplexers && active?.attached && !muxTools[active.id] && <p role="status">{t('muxVersionUnknown')}</p>}
         {companionActive && active && <AgentPanel key={active.id} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel():hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:reports=><div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
         {navigationEntry.mode==='workspaces' && <div className="workspace-navigation-content">
@@ -2606,7 +2618,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           onClick={() => setSidebar(false)}
         />
       )}
-      <main className={`workspace${fullAgent?" workspace-agent-full":""}${active && !wideSidebar ? " workspace-terminal-focus" : ""}${sideMenuMode ? " workspace-side-menu" : ""}`} data-single-session={sessions.length===1} inert={!wideSidebar && sidebar}>
+      <main className={`workspace${fullAgent?" workspace-agent-full":""}${active && !wideSidebar ? " workspace-terminal-focus" : ""}${sideMenuMode ? " workspace-side-menu" : ""}`} data-single-session={sessions.length===1} inert={(!wideSidebar && sidebar) || (wideBoard && agentsVisible && view==='terminal')}>
         {native && <ThemeLinkPanel target={themeLinkTarget} />}
         {!sideMenuMode && <header className="workspace-header">
           <button
