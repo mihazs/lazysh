@@ -288,7 +288,8 @@ for(const [mbps,roundTripMs,expected] of [[50,10,'high'],[20,40,'high'],[1.5,150
 
 // Optional host measurement; process-tree snapshots can miss short-lived children.
 test('measures host CPU while the viewer hides and resumes',async({page})=>{
-  test.skip(process.platform!=='linux' || process.env.LAZYSH_MEASURE_BROWSER_CPU!=='1','manual Linux CPU measurement');
+  const workload=process.env.LAZYSH_MEASURE_BROWSER_CPU;
+  test.skip(process.platform!=='linux' || !['1','busy'].includes(workload??''),'manual Linux CPU measurement');
   test.setTimeout(120_000);
   const ticks=Number(execFileSync('getconf',['CLK_TCK'],{encoding:'utf8'}).trim());
   const snapshot=(root:number)=>{
@@ -320,6 +321,7 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
     await expect.poll(()=>bridge.tally.frames).toBeGreaterThan(3);
     const pid=bridge.pid!;expect(pid).toBeGreaterThan(0);
     const active=await sample(pid,3000);
+    await expect(page.getByText('Quality: High',{exact:true})).toBeVisible();
     await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
     await expect(viewState(page)).toHaveText('Paused',{timeout:1000});
     const before=bridge.tally.frames,hiddenFirst:number[]=[];
@@ -330,5 +332,5 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
     await expect(viewState(page)).toHaveText('Live',{timeout:10_000});
     const resumed=await sample(pid,3000);
     console.info('Owned relay and browser CPU, percent of one core',JSON.stringify({active,hiddenFirst,hiddenNext,resumed}));
-  });
+  },false,workload==='busy'?{mbps:50,roundTripMs:10}:undefined);
 });

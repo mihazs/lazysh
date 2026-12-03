@@ -157,8 +157,8 @@ the viewer acknowledged decoded frames without a shaped link. The initial run us
 subsequent runs confirmed the viewer displayed High before sampling.
 `LAZYSH_MEASURE_BROWSER_CPU=1 LAZYSH_TEST_CHROME=/usr/bin/chromium bunx playwright test
 e2e/host-browser-viewer.spec.ts --project=phone -g 'measures host CPU' --workers=1` runs the opt-in
-measurement after building `lazysh-agent` at `target/debug/lazysh-agent`. The host was shared; sampled
-one-minute load averages were 4.07–6.69 on 24 logical CPUs.
+measurement from `apps/client` after building `lazysh-agent` at the repository’s `target/debug/lazysh-agent`. The host was shared; sampled
+one-minute load averages were 1.95–6.69 on 24 logical CPUs.
 
 The test samples user and system CPU from `/proc` for the **owned relay and its descendants together**,
 matching PID and process start time at 250 ms intervals. Active and resumed windows last 3 seconds. After
@@ -173,12 +173,27 @@ further frames arrive in the latter window. Percentages are shares of one core:
 | 3 | 8% | 4%, 0%, 2%, 2% | 1% | 6% |
 | 4 | 6% | 2%, 0%, 0%, 6% | 2% | 5% |
 | 5 | 5% | 2%, 2%, 0%, 2% | 1% | 5% |
+| 6 | 6% | 0%, 2%, 4%, 0% | 2% | 5% |
 
-The measured active High rung stayed below the one-core budget for this light page. Hidden samples were
+A busier canvas requesting animation frames and drawing 400 random colored rectangles per frame can be measured by setting
+`LAZYSH_MEASURE_BROWSER_CPU=busy`. It uses the viewer's 50 Mbit/s, 10 ms userspace shaper and confirms High
+both before and after the active sample. Three runs on the same host yielded:
+
+| Run | Active | First four hidden half-seconds | Later hidden | Resumed |
+| --- | ---: | --- | ---: | ---: |
+| 1 | 46% | 11%, 9%, 13%, 9% | 9% | 45% |
+| 2 | 53% | 9%, 8%, 11%, 11% | 10% | 45% |
+| 3 | 47% | 11%, 13%, 9%, 9% | 10% | 43% |
+
+The page kept animating while hidden, which may account for its remaining CPU use; no independent
+no-screencast baseline was measured for this particular page. The capture stops sending frames, but the
+measurement does not establish zero browser CPU or a universal definition of idle.
+
+The measured active High rung stayed below the one-core budget for these pages. Hidden samples were
 low, but the test does not define a universal idle threshold or establish an exact transition time. `/proc`
 uses 100 ticks per second here, so short windows are coarse; a child that starts and exits between snapshots
 can be missed. These figures include relay overhead and do not measure a physical phone, a real network,
-energy, another browser build, or a more demanding page.
+energy, another browser build, or other pages.
 
 ## Chrome security observations
 
