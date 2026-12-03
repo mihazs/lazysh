@@ -187,8 +187,9 @@ test('Transcript returns to the same xterm history position without input or rec
   expect(returned.inputs.filter(input=>input.kind==='input')).toEqual([]);
 });
 
-for(const short of [false,true])test(`the companion update notice keeps the ${short?'short':'regular'} header stable and opens installation by keyboard`,async({page})=>{
-  if(short)await page.setViewportSize({width:page.viewportSize()!.width,height:560});
+for(const narrow of [false,true])for(const short of [false,true])test(`the companion update notice keeps the ${narrow?'narrow ':''}${short?'short':'regular'} header stable and opens installation by keyboard`,async({page},testInfo)=>{
+  test.skip(narrow && testInfo.project.name!=='phone','Narrow phone layout');
+  if(short || narrow)await page.setViewportSize({width:narrow?320:page.viewportSize()!.width,height:short?560:844});
   await open(page);
   await page.evaluate(()=>{
     const base=window.agentViewBase;
@@ -204,7 +205,19 @@ for(const short of [false,true])test(`the companion update notice keeps the ${sh
   const bounds=await badge.evaluate(node=>{const button=node.getBoundingClientRect(),line=node.parentElement!.parentElement!.getBoundingClientRect();return {left:button.left,right:button.right,from:line.left,to:line.right};});
   expect(bounds.left).toBeGreaterThanOrEqual(bounds.from);expect(bounds.right).toBeLessThanOrEqual(bounds.to);
   expect((await agent.locator('header').boundingBox())?.height).toBe(before?.height);
-  await expect(agent.getByText('Companion 1.2.3')).toBeVisible();
+  const version=agent.locator('header').locator('.companion-version-full');
+  if(narrow)await expect(version).toBeAttached();
+  else await expect(version).toBeVisible();
+  if(narrow){
+    expect((await agent.locator('.agent-view-heading').boundingBox())!.width).toBeGreaterThanOrEqual(60);
+    const optionsButton=agent.getByRole('button',{name:'Agent view options',exact:true});
+    await optionsButton.focus();await page.keyboard.press('Enter');
+    const options=agent.getByRole('group',{name:'Agent view options'});
+    await expect(options.getByText('Companion 1.2.3')).toBeVisible();
+    const search=options.getByRole('button',{name:'Search conversation',exact:true});
+    await search.focus();await page.keyboard.press('Enter');
+    await expect(agent.getByRole('searchbox')).toBeVisible();
+  }
   await badge.focus();await expect(badge).toBeFocused();await page.keyboard.press('Enter');
   const install=page.getByRole('group',{name:'Host companion installation'});
   await expect(install).toHaveAttribute('open','');

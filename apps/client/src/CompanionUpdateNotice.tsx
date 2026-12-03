@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {Download} from 'lucide-react';
 import {useProtectedInvoke} from './access';
 import {t,useUi} from './i18n/core';
 import {companionUpdatedEvent} from './companionUpdate';
@@ -12,8 +13,8 @@ function parse(value:unknown):Notice|undefined {
   return {version:row.version as string|null,available:row.available as string|null};
 }
 
-export default function CompanionUpdateNotice({sessionId,visible,onOpen,refresh}:{sessionId:string;visible:boolean;onOpen?:()=>void;refresh?:unknown}) {
-  useUi();const invoke=useProtectedInvoke();
+export function useCompanionUpdateNotice({sessionId,visible,refresh}:{sessionId:string;visible:boolean;refresh?:unknown}) {
+  const invoke=useProtectedInvoke();
   const [notice,setNotice]=useState<{sessionId:string;value:Notice}>();
   useEffect(()=>{
     let active=true;let request=0;setNotice(undefined);
@@ -22,9 +23,18 @@ export default function CompanionUpdateNotice({sessionId,visible,onOpen,refresh}
     read();window.addEventListener(companionUpdatedEvent,read);
     return()=>{active=false;window.removeEventListener(companionUpdatedEvent,read);};
   },[sessionId,visible,refresh]);
-  const value=visible && notice?.sessionId===sessionId?notice.value:undefined;
+  return visible && notice?.sessionId===sessionId?notice.value:undefined;
+}
+
+export function CompanionUpdateNoticeView({value,onOpen}:{value:Notice|undefined;onOpen?:()=>void}) {
+  useUi();
   return value && (value.version || (value.available && onOpen)) && <span className="companion-update-notice">
-    {value.available && onOpen && <button type="button" className="subtle-button" onClick={onOpen}>{t('companionNoticeAvailable',{version:value.available})}</button>}
-    {value.version && <span>{t('companionNoticeVersion',{version:value.version})}</span>}
+    {value.available && onOpen && <button type="button" className="subtle-button" aria-label={t('companionNoticeAvailable',{version:value.available})} onClick={onOpen}><span>{t('companionNoticeAvailable',{version:value.available})}</span><Download className="companion-update-icon" size={18} aria-hidden="true"/></button>}
+    {value.version && <span aria-label={t('companionNoticeVersion',{version:value.version})}><span className="companion-version-full">{t('companionNoticeVersion',{version:value.version})}</span><span className="companion-version-short" aria-hidden="true">{value.version}</span></span>}
   </span>;
+}
+
+export default function CompanionUpdateNotice({sessionId,visible,onOpen,refresh}:{sessionId:string;visible:boolean;onOpen?:()=>void;refresh?:unknown}) {
+  const value=useCompanionUpdateNotice({sessionId,visible,refresh});
+  return <CompanionUpdateNoticeView value={value} onOpen={onOpen}/>;
 }

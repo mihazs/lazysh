@@ -41,7 +41,7 @@ import type {HerdrNavigationTarget} from './bridge';
 import {formatNumber, t, useUi} from './i18n/core';
 import './AgentTokens.css';
 import './AgentView.css';
-import CompanionUpdateNotice from './CompanionUpdateNotice';
+import {CompanionUpdateNoticeView,useCompanionUpdateNotice} from './CompanionUpdateNotice';
 import './AgentChrome.css';
 
 const goalStatuses = {active:'agentGoalActive', paused:'agentGoalPaused', complete:'agentGoalComplete', completed:'agentGoalComplete', blocked:'agentGoalBlocked', budget_limited:'agentGoalBudgetLimited', usage_limited:'agentGoalUsageLimited'} as const;
@@ -82,6 +82,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [choosing,setChoosing] = useState(false);
   const [unavailable,setUnavailable] = useState(false);
   const [menu,setMenu] = useState(false);
+  const companionNotice=useCompanionUpdateNotice({sessionId,visible:shown});
   const [resuming,setResuming] = useState<ReturnType<typeof resumeRequest>>();
   const [starting,setStarting] = useState<Starting>();
   const [initialImages] = useState(storedImages);
@@ -400,13 +401,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {reader && <AgentHeaderPills session={info}/>}
         </AgentHeaderRegion>
       </div>
-      <CompanionUpdateNotice sessionId={sessionId} visible={shown} onOpen={onOpenCompanionUpdate}/>
+      <CompanionUpdateNoticeView value={companionNotice} onOpen={onOpenCompanionUpdate}/>
       {newAgent(true)}
-      {reader && <button type="button" className="icon-button" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
+      {reader && <button type="button" className="icon-button agent-header-search" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
       <button type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
       <button type="button" className="icon-button" aria-label={t('agentViewTerminal')} title={t('agentViewTerminal')} onClick={onShowTerminal}><TerminalSquare size={18} aria-hidden="true"/></button>
     </header>
     {menu && <div id={menuId} className="agent-view-menu" role="group" aria-label={t('agentViewOptions')}>
+      {companionNotice?.version && <p className="agent-menu-companion-version">{t('companionNoticeVersion',{version:companionNotice.version})}</p>}
       {!selected && !herdrSession && (reader || binding.kind==='partial') && <button type="button" aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</button>}
       {herdrSession && (selected?.linked || pending) && <button type="button" onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</button>}
       {herdrSession && !selected && linked && <button type="button" onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</button>}
