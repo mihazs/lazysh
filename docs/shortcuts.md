@@ -226,6 +226,16 @@ Playwright phone and desktop profiles execute these gestures with Chromium touch
 input against a synthetic terminal and assert the exact input steps or Zellij
 actions. Real multiplexers and physical touch are separate acceptance gates.
 
+## Floating shortcut palette
+
+The ellipsis at the start of the terminal key strip opens a palette over the
+terminal without resizing it. Favorites use the saved snippets and chords;
+**Add shortcut** opens snippet settings. Terminal keys use the same controls as
+the strip. Choose an agent to stage one of its common slash commands in the
+composer; review and send it yourself. Attach opens the existing file and image
+upload flow and adds the result to the draft. Unavailable actions remain disabled.
+Escape or the close button returns focus to the palette opener.
+
 ## Open Agents and Workspaces
 
 Press **Ctrl+Shift+A** (Cmd+Shift+A on macOS) to open Agents and **Ctrl+Shift+W**

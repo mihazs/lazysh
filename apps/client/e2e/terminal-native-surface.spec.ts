@@ -103,6 +103,20 @@ test.describe('transparency',()=>{
 });
 
 test.describe('overlays and input',()=>{
+  test('the shortcut palette paints and accepts input over the native surface without resizing it',async({page})=>{
+    await mount(page,'native');
+    const before=await rectOf(page);
+    await page.getByRole('button',{name:'Shortcut palette',exact:true}).click();
+    const palette=page.getByRole('dialog',{name:'Shortcut palette',exact:true});
+    await expect(palette).toBeVisible();
+    expect(await rectOf(page)).toEqual(before);
+    const point=centre((await palette.boundingBox())!);
+    expect(await page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest('.terminal-shortcut-palette'),point)).toBe(true);
+    expect((await alphaAt(page,[point]))[0]).toBe(255);
+    await palette.getByRole('button',{name:'Close shortcut palette'}).click();
+    expect(await rectOf(page)).toEqual(before);
+  });
+
   test('DOM overlays are painted and hit above the pane',async({page})=>{
     await mount(page,'native');
     const box=await rectOf(page),middle=centre(box);
