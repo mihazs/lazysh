@@ -86,7 +86,9 @@ binary keeps running after the file is removed (the host keeps the open file unt
   sessions and configuration. Over SSH with both servers running, the real host script also refuses a wrong digest,
   a stale plan and the stock binary destination, preserves the installed file after a failed publication, and cleans up
   after cancellation during its self-test. A local run used verified stock-debug and managed-release artifacts from the same build;
-  the other per-case live-server checks remain tracked in [#1939](https://github.com/mihazs/lazysh/issues/1939).
+  hosted acceptance and release remain tracked in [#1939](https://github.com/mihazs/lazysh/issues/1939).
+  When a subordinate UID mapping is available, the fixture also checks refusal of a foreign-owned managed binary while both
+  servers run. The CI step reports explicitly when that ownership check cannot run.
 - The macOS branch of the script (BSD `stat -f`, Mach-O headers) was simulated on Linux with shimmed `stat` and `uname`
   for `inspect` only.
 

@@ -1279,9 +1279,17 @@ jobs:
           LAZYSH_TEST_HERDR: ${{ runner.temp }}/lazysh-managed-release/herdr
           LAZYSH_TEST_HERDR_STOCK: ${{ runner.temp }}/lazysh-stock-herdr/herdr
         run: |
+          owner_probe=$(mktemp "$RUNNER_TEMP/lazysh-owner.XXXXXXXX")
+          if unshare --user --map-auto --map-root-user chown 1:1 "$owner_probe" && [ "$(stat -c %u "$owner_probe")" != "$(id -u)" ]; then
+            export LAZYSH_TEST_HERDR_FOREIGN_OWNER=1
+            echo 'Foreign-owner live-server acceptance enabled'
+          else
+            echo 'Foreign-owner live-server acceptance unavailable: subordinate UID mapping is required'
+          fi
+          rm -- "$owner_probe"
           case_name=ssh::tests::openssh_managed_herdr_keeps_owned_live_servers
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact --nocapture
       - name: Exercise the pinned pane input actor against the unchanged stock Herdr
         shell: bash
         env:

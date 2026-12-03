@@ -494,6 +494,47 @@ pub(super) async fn verify(
         assert_eq!(file_hash(&binary), managed_hash);
         stock.assert_untouched();
 
+        if std::env::var_os("LAZYSH_TEST_HERDR_FOREIGN_OWNER").is_some() {
+            let original = fs::metadata(&binary).unwrap();
+            let change_owner = |owner: &str| {
+                assert!(Command::new("/usr/bin/unshare")
+                    .args([
+                        "--user",
+                        "--map-auto",
+                        "--map-root-user",
+                        "/usr/bin/chown",
+                        owner
+                    ])
+                    .arg(&binary)
+                    .status()
+                    .unwrap()
+                    .success());
+            };
+            change_owner("1:1");
+            assert_ne!(fs::metadata(&binary).unwrap().uid(), original.uid());
+            let (status, reply) = host_script(
+                &session,
+                &lease,
+                &["inspect", dest, target, &hash, &size, staged],
+                None,
+                false,
+            )
+            .await;
+            change_owner("0:0");
+            let restored = fs::metadata(&binary).unwrap();
+            assert_eq!(
+                (restored.uid(), restored.gid()),
+                (original.uid(), original.gid())
+            );
+            assert_eq!(
+                (status, reply["error"]["kind"].as_str()),
+                (4, Some("unsafeLocation"))
+            );
+            assert_eq!(file_hash(&binary), managed_hash);
+            stock.assert_untouched();
+            println!("Owned live servers survived foreign-owner refusal");
+        }
+
         let (status, reply) = host_script(
             &session,
             &lease,
