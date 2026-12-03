@@ -5852,6 +5852,46 @@ class NativeWorkspaceTest {
                     awaitPage("exact synthetic recorded source $index", "messages", messages)
                     owner()
                 }
+                val follow = recorded.getJSONObject("follow")
+                val followPath = follow.getString("path")
+                require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-follow/follow[.]jsonl").matches(followPath))
+                val allFollowMessages = follow.getJSONArray("messages")
+                require(allFollowMessages.length() == 4)
+                fun followMessages(count: Int) = JSONArray().also { result ->
+                    for (index in 0 until count) result.put(allFollowMessages.getJSONObject(index))
+                }
+                fun appendFollow(step: Int) {
+                    val port = follow.getInt("port")
+                    require(port in 1..65535 && step in 1..2)
+                    java.net.Socket().use { socket ->
+                        socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 5000)
+                        socket.soTimeout = 5000
+                        socket.getOutputStream().write("$nonce:$step\n".toByteArray(Charsets.UTF_8))
+                        assertEquals("Owned follow append acknowledged", "ok", socket.getInputStream().bufferedReader().readLine())
+                    }
+                }
+                selectOwnedOption(".chat-panel select:has(option[value='codex'])", "codex")
+                selectOwnedOption(".chat-panel select:has(option[value='conversation'])", "conversation")
+                replaceNativeText(scenario, path, followPath);closeSoftKeyboard();clickButton("Open transcript")
+                messages = followMessages(2)
+                awaitPage("initial owned follow source", "messages", messages)
+                val followBox = ".chat-panel .chat-follow-controls input[type=checkbox]"
+                awaitDocument(scenario, "follow control available", "document.querySelector('$followBox:not(:disabled)')?.checked===false")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, followBox)).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "follow enabled", "document.visibilityState==='visible' && document.querySelector('$followBox')?.checked===true && Boolean(document.querySelector('.chat-follow-controls [role=status]'))")
+                appendFollow(1)
+                messages = followMessages(3)
+                awaitPage("Follow displays appended message without Refresh", "messages", messages)
+                owner()
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, followBox)).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "follow disabled", "document.querySelector('$followBox')?.checked===false && !document.querySelector('.chat-follow-controls [role=status]')")
+                appendFollow(2)
+                Thread.sleep(7000)
+                assertEquals("Disabled Follow does not display the new message", "true", evaluate(scenario, exactMessages()))
+                clickButton("Refresh new messages")
+                messages = followMessages(4)
+                awaitPage("Refresh displays message appended while Follow was disabled", "messages", messages)
+                owner()
                 val draft = "Owned unsent Android recorded Conversation draft"
                 pasteOwnedText(scenario, "form.chat-composer textarea", draft, label);closeSoftKeyboard()
                 val region = ".chat-conversation-messages"

@@ -14,6 +14,13 @@ export async function recordedCompanionBytes(path:string|undefined) {
   return bytes;
 }
 type RecordedMessage={id:string;role:string;text:string};
+export const followThread='22222222-2222-4222-8222-222222222222';
+export const followTurns=[
+  {id:'follow-1',role:'user',text:'Synthetic followed question.'},
+  {id:'follow-2',role:'assistant',text:'Synthetic followed answer.'},
+  {id:'follow-3',role:'assistant',text:'Synthetic answer appended while Follow is on.'},
+  {id:'follow-4',role:'assistant',text:'Synthetic answer appended while Follow is off.'},
+];
 /** The Codex records of a paginated session: its header, then one completed item per message. */
 export const codexRecords=(threadId:string,messages:RecordedMessage[],header=true):Record<string,unknown>[]=>[
   ...(header?[{type:'session_meta',payload:{id:threadId,history_mode:'paginated'}},{type:'event_msg',payload:{type:'task_started',turn_id:'owned'}}]:[]),
