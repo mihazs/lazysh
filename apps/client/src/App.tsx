@@ -555,6 +555,12 @@ function HostEditor({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [transportOpen, setTransportOpen] = useState(false);
+  const [transportError, setTransportError] = useState("");
+  const transportButton = useRef<HTMLButtonElement>(null);
+  const transportSelect = useRef<HTMLSelectElement>(null);
+  function showTransport() { setTransportOpen(true); requestAnimationFrame(()=>transportSelect.current?.focus()); }
+  function backFromTransport() { setTransportOpen(false); requestAnimationFrame(()=>transportButton.current?.focus()); }
   const [protection, setProtection] = useState({
     available: false,
     reason: t("appCheckingDeviceSupport"),
@@ -606,12 +612,13 @@ function HostEditor({
   return (
     <Dialog
       mobilePresentation="page"
-      title={initial ? t("appEditHost") : t("appAddAHost")}
+      title={transportOpen ? t("appTransport") : initial ? t("appEditHost") : t("appAddAHost")}
       close={() => {
-        if (!busy) close();
+        if (!busy) { if (transportOpen) backFromTransport(); else close(); }
       }}
     >
-      <form onSubmit={(event) => void submit(event)} className="form-stack">
+      <form onSubmit={(event) => { if (transportOpen) event.preventDefault(); else void submit(event); }} className="form-stack">
+        <div className="form-stack host-editor-page" hidden={transportOpen}>
         <p className="muted">{t("appConnectDirectlyToAMachineYouControlNoRelay")}</p>
         {initial && <><label>{t('desktopLaunchHostId')}<input readOnly value={initial.id}/></label>
           <button type="button" className="subtle-button" onClick={()=>{void copyHostId();}}>{t('desktopLaunchCopyHostId')}</button>
@@ -668,14 +675,7 @@ function HostEditor({
           <label>{t('defaultMuxName')}<input required maxLength={200} value={host.defaultMultiplexer.name} disabled={busy} onChange={event=>setHost({...host,defaultMultiplexer:{...host.defaultMultiplexer!,name:event.target.value}})} autoCapitalize="none" autoCorrect="off" spellCheck={false}/></label>
           <p className="security-note">{t('defaultMuxSsh')}</p><p className="muted">{t('defaultMuxCreate')}</p>
         </>}
-        <label>{t("appPreferredTransport")}<select data-testid="host-transport" value={host.transport ?? 'ssh'} disabled={busy} onChange={event=>setHost({...host, transport:event.target.value as TransportMode})}>
-            <option value="auto">{t("appAutoMoshThenETThenSSH")}</option>
-            <option value="ssh">SSH</option><option value="mosh">{t("appMoshForced")}</option><option value="et">{t("appEternalTerminalForced")}</option>
-          </select>
-        </label>
-        <TransportOptions mode={host.transport ?? 'ssh'} busy={busy}
-          options={{mosh:host.mosh ?? defaultMosh, et:host.et ?? defaultEt}}
-          change={options=>setHost({...host,...options})} />
+        <button ref={transportButton} type="button" data-testid="host-transport-open" className="subtle-button" onClick={showTransport}>{t('appTransport')}: {host.transport === 'auto' ? t('appAutoMoshThenETThenSSH') : host.transport === 'mosh' ? t('appMoshForced') : host.transport === 'et' ? t('appEternalTerminalForced') : 'SSH'}</button>
         {initial?.fingerprint && (
           <p className="security-note">
             <ShieldCheck size={15} />{" "}{t("appHostKeyIsPinnedChangingTheDestinationRequiresVerification")}</p>
@@ -744,6 +744,25 @@ function HostEditor({
           <button className="primary-button" disabled={busy}>
             {busy ? t("appSaving") : t("appSaveHost")}
           </button>
+        </div>
+        </div>
+        <div className="form-stack host-editor-page" hidden={!transportOpen} onInvalidCapture={event=>{
+          event.preventDefault();
+          const invalid=event.target as HTMLInputElement;
+          setTransportOpen(true);
+          setTransportError(invalid.validationMessage);
+          requestAnimationFrame(()=>invalid.focus());
+        }}>
+          <button type="button" data-testid="host-transport-back" className="subtle-button" onClick={backFromTransport}>{t('navigationBack')}</button>
+          {transportError && <p className="inline-error" role="alert">{transportError}</p>}
+        <label>{t("appPreferredTransport")}<select ref={transportSelect} data-testid="host-transport" value={host.transport ?? 'ssh'} disabled={busy} onChange={event=>{setTransportError("");setHost({...host, transport:event.target.value as TransportMode});}}>
+            <option value="auto">{t("appAutoMoshThenETThenSSH")}</option>
+            <option value="ssh">SSH</option><option value="mosh">{t("appMoshForced")}</option><option value="et">{t("appEternalTerminalForced")}</option>
+          </select>
+        </label>
+        <TransportOptions mode={host.transport ?? 'ssh'} busy={busy}
+          options={{mosh:host.mosh ?? defaultMosh, et:host.et ?? defaultEt}}
+          change={options=>{setTransportError("");setHost({...host,...options});}} />
         </div>
       </form>
     </Dialog>

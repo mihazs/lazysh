@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
         if (command === 'list_hosts') return hosts;
         if (command === 'local_capability') return {available:false, reason:'Test fixture'};
         if (command === 'delete_host') { hosts=[]; return; }
+        if (command === 'save_host') { const next=args.host as typeof hosts[number]; hosts=hosts.map(host=>host.id===next.id?next:host); return next; }
         if (command.startsWith('plugin:event|')) return 1;
         throw new Error(`Unexpected native command: ${command}`);
     };
@@ -110,13 +111,60 @@ test('host actions remain reachable by touch and keyboard without connecting', a
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('host transport detail preserves edits and reveals invalid hidden fields', async ({page}) => {
+  await page.goto('/');
+  if (test.info().project.name === 'phone') await page.getByRole('button', {name:'Open hosts', exact:true}).click();
+  else await page.getByRole('button', {name:'Connect to Touch workstation', exact:true}).focus();
+  await page.getByRole('button', {name:'Edit Touch workstation', exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Edit host',exact:true});
+  const reopen=async()=>{
+    if (test.info().project.name !== 'phone') await page.getByRole('button',{name:'Connect to Touch workstation',exact:true}).focus();
+    await page.getByRole('button',{name:'Edit Touch workstation',exact:true}).click();
+    await page.getByTestId('host-transport-open').click();
+    await expect(page.getByTestId('host-transport')).toHaveValue('mosh');
+  };
+  await expect(editor.getByLabel('Preferred transport',{exact:true})).not.toBeVisible();
+  await editor.getByTestId('host-transport-open').click();
+  const detail=page.getByRole('dialog',{name:'Transport',exact:true});
+  await detail.getByTestId('host-transport').selectOption('mosh');
+  const server=detail.getByLabel('Mosh server path',{exact:true});
+  await server.press('Enter');
+  await expect(detail).toBeVisible();
+  await server.fill('');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button',{name:'Save host',exact:true}).click();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByRole('alert')).toBeVisible();
+  await expect(server).toBeFocused();
+  await server.fill('/opt/mosh-server');
+  await detail.getByTestId('host-transport-back').click();
+  await editor.getByTestId('host-transport-open').click();
+  await expect(page.getByLabel('Mosh server path',{exact:true})).toHaveValue('/opt/mosh-server');
+  await page.getByTestId('host-transport-back').click();
+  await editor.getByRole('button',{name:'Save host',exact:true}).click();
+  await reopen();
+  await expect(page.getByLabel('Mosh server path',{exact:true})).toHaveValue('/opt/mosh-server');
+  await page.getByTestId('host-transport').selectOption('ssh');
+  await page.getByTestId('host-transport-back').click();
+  await editor.getByRole('button',{name:'Cancel',exact:true}).click();
+  await reopen();
+  await page.getByTestId('host-transport-back').click();
+  await editor.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Add host',exact:true}).click();
+  await page.getByTestId('host-transport-open').click();
+  await expect(page.getByTestId('host-transport')).toHaveValue('auto');
+});
+
 test('phone host form stays legible and fits the viewport while focusing fields', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'Phone form layout');
   await page.goto('/');
   await page.getByRole('button', {name:'Open hosts', exact:true}).tap();
   await page.getByRole('button', {name:'Edit Touch workstation', exact:true}).tap();
   const dialog = page.getByRole('dialog', {name:'Edit host', exact:true});
-  await dialog.getByRole('combobox', {name:'Preferred transport', exact:true}).selectOption('auto');
+  await dialog.getByTestId('host-transport-open').click();
+  await page.getByRole('combobox', {name:'Preferred transport', exact:true}).selectOption('auto');
+  await page.getByTestId('host-transport-back').click();
   for (const width of [360, 384, 393, 412]) {
     await page.setViewportSize({width, height: 844});
     for (const placeholder of ['Home workstation', 'workstation.local', 'Your SSH username']) {
