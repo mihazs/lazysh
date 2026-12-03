@@ -1074,6 +1074,15 @@ fn broken_framing_closes_the_session_and_the_browser() {
     }
 }
 
+#[derive(Debug, Default)]
+struct LinkTiming {
+    frames: usize,
+    acknowledgements: usize,
+    max_frame_gap: Duration,
+    max_ack_delay: Duration,
+    max_in_flight: usize,
+}
+
 /// The client's side of a shaped link, for `wait`: each frame takes its size at `mbps` to arrive behind the ones
 /// before it and is acknowledged one `round_trip` after that, as a device that decodes at once would. Returns
 /// the relay's other messages with when each came, since the call.
@@ -1082,28 +1091,37 @@ fn over_link(
     mbps: f64,
     round_trip: Duration,
     wait: Duration,
-) -> Vec<(Duration, Value)> {
+) -> (Vec<(Duration, Value)>, LinkTiming) {
     let start = Instant::now();
     let (mut free, mut due, mut controls) = (start, VecDeque::new(), Vec::new());
+    let mut timing = LinkTiming::default();
+    let mut last_frame = start;
     while start.elapsed() < wait {
         let next = due.front().map_or(wait, |(at, _): &(Instant, u32)| {
             at.saturating_duration_since(Instant::now())
         });
         match relay.within(next.min(wait.saturating_sub(start.elapsed()))) {
             Some(Message::Frame { sequence, jpeg, .. }) => {
-                free = free.max(Instant::now())
-                    + Duration::from_secs_f64(jpeg.len() as f64 * 8.0 / (mbps * 1e6));
+                let now = Instant::now();
+                timing.frames += 1;
+                timing.max_frame_gap = timing.max_frame_gap.max(now - last_frame);
+                last_frame = now;
+                free =
+                    free.max(now) + Duration::from_secs_f64(jpeg.len() as f64 * 8.0 / (mbps * 1e6));
                 due.push_back((free + round_trip, sequence));
+                timing.max_in_flight = timing.max_in_flight.max(due.len());
             }
             Some(Message::Json(message)) => controls.push((start.elapsed(), message)),
             None => {}
         }
         while due.front().is_some_and(|(at, _)| *at <= Instant::now()) {
-            let (_, sequence) = due.pop_front().unwrap();
+            let (at, sequence) = due.pop_front().unwrap();
             relay.send(json!({"type": "ack", "sequence": sequence, "decodeMs": 2}));
+            timing.acknowledgements += 1;
+            timing.max_ack_delay = timing.max_ack_delay.max(at.elapsed());
         }
     }
-    controls
+    (controls, timing)
 }
 
 fn rungs(controls: &[(Duration, Value)]) -> Vec<(Duration, String)> {
@@ -1122,14 +1140,17 @@ fn assert_settles_on(
     wait: Duration,
     (rung, first_step): (&str, bool),
 ) {
-    let controls = over_link(relay, mbps, round_trip, wait);
+    let (controls, timing) = over_link(relay, mbps, round_trip, wait);
     let rungs = rungs(&controls);
     let (settled, last) = rungs.last().unwrap();
-    assert_eq!(last, rung, "{rungs:?}");
-    assert!(*settled <= Duration::from_secs(5), "{rungs:?}");
+    assert_eq!(last, rung, "{rungs:?}; {timing:?}");
+    assert!(*settled <= Duration::from_secs(5), "{rungs:?}; {timing:?}");
     if first_step {
         // A problem is answered within a second.
-        assert!(rungs[1].0 <= Duration::from_millis(1500), "{rungs:?}");
+        assert!(
+            rungs[1].0 <= Duration::from_millis(1500),
+            "{rungs:?}; {timing:?}"
+        );
     }
 }
 
@@ -1264,7 +1285,7 @@ fn a_view_hidden_for_the_idle_time_releases_the_browser_and_a_shown_one_never_do
     let mut relay = fixture.serve_with("", "Chrome/120.0.0.0", &["--idle-release", "2"]);
     relay.open("about:blank");
     // Shown for longer than the idle time, and acknowledging: nothing ends the session.
-    let controls = over_link(
+    let (controls, _) = over_link(
         &mut relay,
         1000.0,
         Duration::ZERO,
