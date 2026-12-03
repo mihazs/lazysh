@@ -10,7 +10,10 @@ async function showAgent(agent:ReportingAgent,expected:string) {
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
   const view=await browser.$('section.agent-view:not([hidden])');await view.waitForDisplayed({timeout:20_000});
   try {await browser.waitUntil(async()=>(await view.getText()).includes(expected),{timeout:30_000});}
-  catch {throw new Error(`The Agent view did not follow the reporting pane (${expected}): ${await view.getText()}`);}
+  catch(error) {
+    const steps=(await agent.log()).filter(row=>/^OPENCODE_(DATABASE|MESSAGE|REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop) )?\d{1,3}$/.test(row)).slice(-8);
+    throw new Error(`The Agent view did not follow the reporting pane (${expected}): ${await view.getText()}${steps.length ? `; owned OpenCode steps ${JSON.stringify(steps)}` : ''}`,{cause:error});
+  }
   return view;
 }
 const showTerminal=async(agent:ReportingAgent)=>{

@@ -29,6 +29,7 @@ record() {
 opencode_message() {
   count=$((count + 1))
   sqlite3 "$transcript" "INSERT INTO session_message VALUES('msg_$count','$opencode_session','$1',$count,'${2//\'/\'\'}',$(now_ms)); UPDATE session_v2 SET time_updated=$(now_ms);"
+  note "OPENCODE_MESSAGE_EXIT $?"
 }
 user() {
   if [[ $report == opencode ]]; then opencode_message user "{\"text\":\"$(escape "$1")\"}"; return; fi
@@ -84,6 +85,7 @@ hook() {
     [[ $1 == SessionStart || $1 == UserPromptSubmit || $1 == Stop ]] || return 0
     printf '{"type":"session.status","directory":"/work/fixture","properties":{"sessionID":"%s","status":{"type":"%s"}}}' "$opencode_session" "$status" |
       LAZYSH_STATE_DIR=$state "$companion" ingest --agent opencode
+    note "OPENCODE_REPORT_EXIT $1 $?"
     return
   fi
   [[ $report == report ]] || return 0
@@ -100,6 +102,7 @@ hint() { printf '\x1b7\033[3;1H\033[2K  ⏸ %s · %s\x1b8' "${modes[$mode]}" "$1
 if [[ $report == opencode ]]; then
   mkdir -p "${transcript%/*}"
   sqlite3 "$transcript" "PRAGMA journal_mode=WAL; CREATE TABLE session_v2(id TEXT PRIMARY KEY,title TEXT,revert TEXT,directory TEXT,time_updated INTEGER); CREATE TABLE session_message(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,seq INTEGER,data TEXT,time_created INTEGER); CREATE TABLE session_inbox(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,delivery TEXT); INSERT INTO session_v2 VALUES('$opencode_session','Fixture work',NULL,'/work/fixture',$(now_ms));" > /dev/null
+  note "OPENCODE_DATABASE_EXIT $?"
 fi
 stty raw -echo
 printf '\033[?2004h'
