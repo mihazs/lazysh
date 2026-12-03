@@ -31,7 +31,12 @@ export async function withMoonLock<T>(task: () => Promise<T>, cwd = root, lockDi
 export function moonJson(args: string[], cwd = root): Promise<any> {
   const key = `${cwd}\0${args.join('\0')}`;
   if (!memo.has(key)) {
+    let stage = 'waiting for the workspace lock';
+    const reportSlow = setTimeout(() => {
+      console.warn(`Slow Moon test command: moon ${args.join(' ')} is ${stage} after 5 seconds`);
+    }, 5_000);
     memo.set(key, withMoonLock(async () => {
+      stage = 'running';
       const { MOON_BASE, MOON_HEAD, ...environment } = process.env; // checks.yml pins both for its shallow jobs
       const child = Bun.spawn([process.execPath, moonScript, ...args], {
         cwd, stdout: 'pipe', stderr: 'pipe', env: { ...environment, MOON_TELEMETRY: 'false', NO_COLOR: '1' },
@@ -39,7 +44,7 @@ export function moonJson(args: string[], cwd = root): Promise<any> {
       const [status, output, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       if (status !== 0) throw new Error(`moon ${args.join(' ')} exited ${status}: ${error}`);
       return JSON.parse(output);
-    }, cwd));
+    }, cwd).finally(() => clearTimeout(reportSlow)));
   }
   return memo.get(key)!;
 }
