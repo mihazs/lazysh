@@ -3860,8 +3860,24 @@ class NativeWorkspaceTest {
             sessionView(scenario, "Terminal")
             if (native) {
                 awaitNativeMultiplexerSurface(scenario, "the owned attached display uses the native terminal")
-                PageDriver.poll(stage, 45) {
-                    nativeTmuxText()?.takeIf { it.contains(target.getString("marker")) && !it.contains(other.getString("marker")) }
+                val expected = target.getString("marker")
+                val forbidden = other.getString("marker")
+                var observed = "no native text read"
+                try {
+                    PageDriver.poll(stage, 45) {
+                        val text = nativeTmuxText()
+                        val visibleText = if (rmux) text?.replace("\n", "") else text
+                        if (rmux && visibleText != null) {
+                            val prefix = expected.take(16)
+                            val marker = visibleText.indexOf(prefix)
+                            val matching = if (marker < 0) 0 else expected.commonPrefixWith(visibleText.substring(marker)).length
+                            observed = "length=${text?.length} longestLine=${text?.lineSequence()?.maxOf { it.length }} matchingMarkerCharacters=$matching forbidden=${visibleText.contains(forbidden)}"
+                        }
+                        visibleText?.takeIf { it.contains(expected) && !it.contains(forbidden) }
+                    }
+                } catch (error: AssertionError) {
+                    if (!rmux) throw error
+                    throw AssertionError("$stage: $observed", error)
                 }
             } else {
                 val forbidden = JSONArray(listOf(other.getString("marker")))
