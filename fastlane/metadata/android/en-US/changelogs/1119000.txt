@@ -1,0 +1,9 @@
+- show the reported model and effort above the composer
+- choose a named pane for stock Herdr Chat input
+- remember YOLO per agent in the launchers when you opt in
+- send the app version to Windows hosts
+- restore AppImage permissions before repacking
+- verify Herdr pane identity before guarded history scrolling
+- resolve the executable published by the managed installer
+- keep reported activity taps on the selected row on phones
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.119.0

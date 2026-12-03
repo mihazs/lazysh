@@ -1,5 +1,11 @@
 # @lazysh/notification-client
 
+## 1.119.0
+
+### Minor Changes
+
+- feat(notifications): support host lifecycle events in the notification relay ([#3168](https://github.com/mihazs/lazysh/pull/3168))
+
 ## 1.118.0
 
 No changes in this release.

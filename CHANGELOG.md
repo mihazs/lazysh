@@ -10,6 +10,54 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.119.0] - 2026-12-03
+
+### New
+
+- **agents:** show the reported model and effort above the composer ([#3203](https://github.com/mihazs/lazysh/pull/3203))
+- **herdr:** choose a named pane for stock Herdr Chat input ([#3419](https://github.com/mihazs/lazysh/pull/3419))
+- **agents:** remember YOLO per agent in the launchers when you opt in ([#3084](https://github.com/mihazs/lazysh/pull/3084))
+- **companion:** send the app version to Windows hosts ([#3331](https://github.com/mihazs/lazysh/pull/3331))
+- **agent:** report the current model and effort of a Claude Code session ([#3161](https://github.com/mihazs/lazysh/pull/3161))
+- **agent:** distinguish tmux server instances in reports ([#3509](https://github.com/mihazs/lazysh/pull/3509))
+- **notifications:** support host lifecycle events in the notification relay ([#3168](https://github.com/mihazs/lazysh/pull/3168))
+
+### Fixed
+
+- **release:** restore AppImage permissions before repacking ([#3300](https://github.com/mihazs/lazysh/pull/3300))
+- **terminal:** verify Herdr pane identity before guarded history scrolling ([#3280](https://github.com/mihazs/lazysh/pull/3280))
+- **herdr:** resolve the executable published by the managed installer ([#3211](https://github.com/mihazs/lazysh/pull/3211))
+- **agents:** keep reported activity taps on the selected row on phones ([#3124](https://github.com/mihazs/lazysh/pull/3124))
+- **release:** skip version proposals from superseded main commits ([#3276](https://github.com/mihazs/lazysh/pull/3276))
+- **terminal:** keep the xterm.js switch responsive when accessibility status is unavailable ([#3286](https://github.com/mihazs/lazysh/pull/3286))
+- **zellij:** distinguish no reported client from multiple clients in Jump To ([#3214](https://github.com/mihazs/lazysh/pull/3214))
+
+### Documentation
+
+- **agents:** record verified Agent view switching ([#3364](https://github.com/mihazs/lazysh/pull/3364))
+- **android:** record verified connection recovery ([#3469](https://github.com/mihazs/lazysh/pull/3469))
+- **voice:** record verified Android local voice inference ([#3392](https://github.com/mihazs/lazysh/pull/3392))
+- **chat:** record Linux Follow and Refresh evidence ([#3467](https://github.com/mihazs/lazysh/pull/3467))
+- **test:** record native Chat IME acceptance ([#3463](https://github.com/mihazs/lazysh/pull/3463))
+- **test:** record main-run gesture acceptance ([#3464](https://github.com/mihazs/lazysh/pull/3464))
+- **test:** record multiplexer lifecycle acceptance ([#3466](https://github.com/mihazs/lazysh/pull/3466))
+- **desktop:** record verified Linux multiplexer launch behavior ([#3360](https://github.com/mihazs/lazysh/pull/3360))
+- **desktop:** record verified palette and file viewer behavior ([#3362](https://github.com/mihazs/lazysh/pull/3362))
+- **test:** record Android SSH parity acceptance ([#3465](https://github.com/mihazs/lazysh/pull/3465))
+- **ssh:** record verified Windows installed GUI authentication ([#3393](https://github.com/mihazs/lazysh/pull/3393))
+
+### Under the hood
+
+- **android:** record Preferences navigation state after an owned SSH failure ([#3350](https://github.com/mihazs/lazysh/pull/3350))
+- **android:** report which D-pad hold phase exhausts the gesture budget ([#3349](https://github.com/mihazs/lazysh/pull/3349))
+- **ios:** report terminal handback transport and core state on timeout ([#3327](https://github.com/mihazs/lazysh/pull/3327))
+- **android:** tolerate lifecycle transitions in Mosh notification acceptance ([#3339](https://github.com/mihazs/lazysh/pull/3339))
+- **native-gui:** diagnose driver session relaunch timeouts ([#3341](https://github.com/mihazs/lazysh/pull/3341))
+- **release:** identify slow Moon graph checks ([#3437](https://github.com/mihazs/lazysh/pull/3437))
+- **rmux:** check that a copy in a real rmux reaches the device clipboard through OSC 52 consent ([#3160](https://github.com/mihazs/lazysh/pull/3160))
+- **agent:** isolate terminal identity tests from inherited Herdr state ([#3239](https://github.com/mihazs/lazysh/pull/3239))
+- **agent:** exercise app-driven companion updates on Windows ([#3334](https://github.com/mihazs/lazysh/pull/3334))
+
 ## [1.118.0] - 2026-12-02
 
 ### New

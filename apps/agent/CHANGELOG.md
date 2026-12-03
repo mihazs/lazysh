@@ -1,5 +1,34 @@
 # @lazysh/agent
 
+## 1.119.0
+
+### Minor Changes
+
+- feat(agent): report the current model and effort of a Claude Code session ([#3161](https://github.com/mihazs/lazysh/pull/3161))
+
+  <details><summary>Details</summary>
+
+  The companion now sends `session.effort` for Claude Code, read from each reply's recorded effort, and keeps `session.model` and `session.effort` current right after `/model` or `/effort` in the terminal, before the next reply. The fields stay absent when the session records none. Older clients ignore them.
+
+  </details>
+- feat(agent): distinguish tmux server instances in reports ([#3509](https://github.com/mihazs/lazysh/pull/3509))
+
+  <details><summary>Details</summary>
+
+  Linux lifecycle reports can include an opaque server-instance identity when the tmux process and socket can be verified. The field is omitted when that evidence is unavailable and contains no socket path or process ID.
+
+  </details>
+
+### Patch Changes
+
+- test(agent): exercise app-driven companion updates on Windows ([#3334](https://github.com/mihazs/lazysh/pull/3334))
+
+  <details><summary>Details</summary>
+
+  The Windows companion candidate runs the existing concurrency, policy, corrupted-download and rollback checks against an owned release fixture.
+
+  </details>
+
 ## 1.118.0
 
 No changes in this release.
