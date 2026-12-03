@@ -1298,6 +1298,62 @@ exec "$@"
         }
 
         #[tokio::test]
+        async fn wsl_companion_cannot_spawn_after_access_or_session_is_closed() {
+            let (temp, app, id) = session("/").await;
+            managed_agent(&app, temp.path(), "#!/bin/sh\nexit 0\n");
+            let host = host(&app, &id).await;
+            let before = log(temp.path());
+            let authority = AccessState::disabled();
+            let stale = authority.lease(None).unwrap();
+            authority.replace_renderer().unwrap();
+            assert_eq!(
+                Box::pin(host.companion(&stale, "lazysh-agent snapshot".into()))
+                    .await
+                    .unwrap_err()
+                    .kind(),
+                "app_locked"
+            );
+            local_disconnect(app.state(), id).unwrap();
+            assert_eq!(
+                Box::pin(host.companion_stream(&lease(), "lazysh-agent watch".into()))
+                    .await
+                    .err()
+                    .unwrap()
+                    .kind(),
+                "disconnected"
+            );
+            assert_eq!(log(temp.path()), before, "the launcher was invoked");
+        }
+
+        #[tokio::test]
+        async fn wsl_required_command_reports_old_managed_companion_without_replay() {
+            let (temp, app, id) = session("/").await;
+            let data = temp.path().join("data");
+            let bin = system_tools(temp.path());
+            let invoked = temp.path().join("invoked");
+            script(
+                &bin.join("lazysh-agent"),
+                "#!/bin/sh\nprintf path >> \"$WSL_MARKER\"\n",
+            );
+            managed_agent(
+                &app,
+                temp.path(),
+                "#!/bin/sh\nprintf managed >> \"$WSL_MARKER\"\nexit 2\n",
+            );
+            let mut env = companion_env(temp.path(), &data, &path(&bin));
+            env.push(("WSL_MARKER".into(), path(&invoked)));
+            app.state::<LocalState>().set_test_env(env);
+            let host = host(&app, &id).await;
+            let marker = "companion-required";
+            let output =
+                Box::pin(host.companion_required(&lease(), "lazysh-agent snapshot".into(), marker))
+                    .await
+                    .unwrap();
+            assert_eq!(output.trim(), marker);
+            assert_eq!(fs::read_to_string(invoked).unwrap(), "managed");
+        }
+
+        #[tokio::test]
         async fn wsl_companion_output_is_bounded_and_a_closed_stream_is_reaped() {
             let (temp, app, id) = session("/").await;
             managed_agent(&app, temp.path(), "#!/bin/sh\nif [ \"$1\" = flood ]; then head -c 2097152 /dev/zero; else echo $$; exec sleep 60; fi\n");
