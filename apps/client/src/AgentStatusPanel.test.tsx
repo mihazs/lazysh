@@ -138,6 +138,14 @@ describe('AgentStatusPanel from the companion work list', () => {
     expect(text.match(/details are not available/g)).toHaveLength(1);
     expect(screen.getByText('launch-only').closest('li')!.textContent).toContain('Started; details are not available yet');
   });
+  it('renders a workflow reported from a bound sub-agent', () => {
+    const work = parseWork([{id: 'subagent:child1:child-workflow', kind: 'workflow', title: 'child review', state: 'running', events: [],
+      workflow: {phases: [], agents: [{agentId: 'worker1', label: 'reviewer', state: 'running'}], totals: {agents: 1, tokens: 0, toolCalls: 0}}}]);
+    render(<AgentStatusPanel messages={[]} work={work} />);
+    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
+    expect(screen.getByText('child review')).toBeTruthy();
+    expect(screen.getByText('reviewer')).toBeTruthy();
+  });
   it('titles a workflow launched from a script file by the file name', () => {
     const items = deriveStatus([use('wf', 'Workflow', {scriptPath: '/repo/.claude/workflows/ship-release.js'}, 0)]);
     expect(items.map(item => [item.kind, item.label])).toEqual([['workflow', 'ship-release']]);

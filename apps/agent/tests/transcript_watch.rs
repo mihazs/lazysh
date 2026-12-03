@@ -116,6 +116,72 @@ fn an_append_reaches_the_stream_within_one_interval_and_closing_stdin_ends_it() 
 }
 
 #[test]
+fn a_child_workflow_reaches_the_real_stream_without_a_parent_write() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("session.jsonl");
+    let parent = json!({"type":"assistant","uuid":"m1","parentUuid":"m0","message":{"content":[{"type":"tool_use","id":"parent","name":"Agent","input":{"description":"Review"}}]}});
+    jsonl::write(&path, &[record("m0", None, "user", "go"), parent]);
+    let folder = path.with_extension("").join("subagents");
+    std::fs::create_dir_all(&folder).unwrap();
+    let child = folder.join("agent-child1.jsonl");
+    jsonl::write(&child, &[record("c0", None, "user", "review")]);
+    std::fs::write(
+        folder.join("agent-child1.meta.json"),
+        json!({"toolUseId":"parent"}).to_string(),
+    )
+    .unwrap();
+    let mut watch = Watch::start(
+        &["--agent", "claude", "--path", path.to_str().unwrap()],
+        &[],
+    );
+    watch.next_of("hello");
+    watch.next_of("snapshot");
+    let call = json!({"type":"assistant","uuid":"c1","parentUuid":"c0","message":{"content":[{"type":"tool_use","id":"nested","name":"Workflow","input":{"name":"child review"}}]}});
+    let result = json!({"type":"user","uuid":"c2","parentUuid":"c1","message":{"content":[{"type":"tool_result","tool_use_id":"nested","content":"Transcript dir: /x/workflows/wf_child"}]}});
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&child)
+        .unwrap();
+    write!(file, "{call}\n{result}\n").unwrap();
+    let delta = watch.next_of("delta");
+    assert!(delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["title"] == "child review"));
+    let journal = folder.join("workflows/wf_child/journal.jsonl");
+    std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    std::fs::write(
+        journal,
+        "{\"type\":\"started\",\"agentId\":\"worker1\",\"label\":\"reviewer\"}\n",
+    )
+    .unwrap();
+    let delta = watch.next_of("delta");
+    let workflow = delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "workflow")
+        .unwrap();
+    assert_eq!(workflow["workflow"]["agents"][0]["label"], "reviewer");
+    let summary = path.with_extension("").join("workflows/wf_child.json");
+    std::fs::create_dir_all(summary.parent().unwrap()).unwrap();
+    std::fs::write(summary, "{\"status\":\"completed\"}").unwrap();
+    let delta = watch.next_of("delta");
+    assert_eq!(
+        delta["work"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "workflow")
+            .unwrap()["state"],
+        "done"
+    );
+    drop(watch.stdin.take());
+    assert!(watch.child.wait().unwrap().success());
+}
+
+#[test]
 fn codex_watch_crosses_the_size_limit_without_admitting_a_partial_record() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollout.jsonl");

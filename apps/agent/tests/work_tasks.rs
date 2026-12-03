@@ -37,6 +37,13 @@ impl Log {
         self.0.push(json!({"uuid":format!("r{n}"),"parentUuid":format!("r{}", n - 1),"type":"system","subtype":"turn_duration",
             "isSidechain":false,"timestamp":format!("2026-11-11T10:{minute:02}:00Z"),"durationMs":1000,"pendingBackgroundAgentCount":pending}));
     }
+    fn save(&self, path: &std::path::Path) {
+        fs::write(
+            path,
+            self.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )
+        .unwrap();
+    }
     fn page(&self) -> Value {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("c.jsonl");
@@ -53,6 +60,12 @@ impl Log {
     fn work(&self) -> Vec<Value> {
         self.page()["work"].as_array().cloned().unwrap_or_default()
     }
+}
+fn read_work(path: &std::path::Path) -> Vec<Value> {
+    serde_json::to_value(conversation(path, TranscriptAgent::Claude, 100).unwrap()).unwrap()["work"]
+        .as_array()
+        .unwrap()
+        .clone()
 }
 fn row<'a>(work: &'a [Value], id: &str) -> &'a Value {
     work.iter().find(|task| task["id"] == id).unwrap()
@@ -294,11 +307,7 @@ fn a_sub_agent_with_its_own_files_gets_its_conversation_and_a_finished_state() {
     log.call(1, "a1", "Agent", json!({"description":"Review the diff"}));
     log.call(1, "a2", "Agent", json!({"description":"Still going"}));
     log.call(1, "a3", "Agent", json!({"description":"No files"}));
-    fs::write(
-        &parent,
-        log.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
+    log.save(&parent);
     let folder = directory.path().join("sess/subagents");
     fs::create_dir_all(&folder).unwrap();
     let child: Vec<Value> = vec![
@@ -365,6 +374,103 @@ fn a_sub_agent_with_its_own_files_gets_its_conversation_and_a_finished_state() {
 }
 
 #[test]
+fn a_workflow_launched_by_a_bound_subagent_appears_in_the_parent_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Review"));
+    log.call(1, "parent-call", "Agent", json!({"description":"Review"}));
+    log.save(&parent);
+    let folder = directory.path().join("sess/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    let mut orphan = side(
+        1,
+        "assistant",
+        json!([{"type":"tool_use","id":"abandoned","name":"Workflow","input":{"name":"old branch"}}]),
+    );
+    orphan["uuid"] = json!("orphan");
+    orphan["message"]["id"] = json!("orphan-message");
+    let child = [
+        side(0, "user", json!("Run a workflow")),
+        orphan,
+        side(
+            1,
+            "assistant",
+            json!([{"type":"tool_use","id":"child-workflow","name":"Workflow","input":{"name":"child review"}}]),
+        ),
+        side(
+            2,
+            "user",
+            json!([{"type":"tool_result","tool_use_id":"child-workflow","content":"Workflow launched in background. Task ID: child-task\nTranscript dir: /x/sess/subagents/workflows/wf_child"}]),
+        ),
+    ];
+    fs::write(
+        folder.join("agent-child1.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-child1.meta.json"),
+        json!({"toolUseId":"parent-call","finished":false}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-unbound.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-unbound.meta.json"),
+        json!({"toolUseId":"other-call"}).to_string(),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            folder.join("agent-child1.jsonl"),
+            folder.join("agent-link.jsonl"),
+        )
+        .unwrap();
+        fs::write(
+            folder.join("agent-link.meta.json"),
+            json!({"toolUseId":"parent-call"}).to_string(),
+        )
+        .unwrap();
+    }
+    let run = folder.join("workflows/wf_child");
+    fs::create_dir_all(&run).unwrap();
+    fs::write(
+        run.join("journal.jsonl"),
+        "{\"type\":\"started\",\"agentId\":\"worker1\",\"label\":\"reviewer\"}\n",
+    )
+    .unwrap();
+
+    let work = read_work(&parent);
+    let workflows: Vec<_> = work
+        .iter()
+        .filter(|item| item["kind"] == "workflow")
+        .collect();
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0]["title"], "child review");
+    assert_eq!(workflows[0]["runId"], "wf_child");
+    assert_eq!(workflows[0]["workflow"]["agents"][0]["label"], "reviewer");
+
+    fs::write(
+        folder.join("agent-ambiguous.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-ambiguous.meta.json"),
+        json!({"toolUseId":"parent-call"}).to_string(),
+    )
+    .unwrap();
+    assert!(!read_work(&parent)
+        .iter()
+        .any(|item| item["kind"] == "workflow"));
+}
+
+#[test]
 fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file() {
     let directory = tempfile::tempdir().unwrap();
     let parent = directory.path().join("sess.jsonl");
@@ -384,11 +490,7 @@ fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file(
         json!({"script":"export const meta = { name: \"second\" }"}),
     );
     log.result(2, "w2", "Workflow launched in background. Task ID: wtask2\nTranscript dir: /x/sess/subagents/workflows/wf_run2-def", false);
-    fs::write(
-        &parent,
-        log.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
+    log.save(&parent);
     let session = directory.path().join("sess");
     let journal_dir = session.join("subagents/workflows/wf_run1-abc");
     fs::create_dir_all(&journal_dir).unwrap();
@@ -529,11 +631,7 @@ fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run()
         "Workflow launched in background. Task ID: wtask2",
         false,
     );
-    fs::write(
-        &parent,
-        log.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
+    log.save(&parent);
     let run = directory.path().join("sess/subagents/workflows/wf_old-run");
     fs::create_dir_all(&run).unwrap();
     fs::write(
@@ -544,10 +642,8 @@ fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run()
         ),
     )
     .unwrap();
-    let page =
-        serde_json::to_value(conversation(&parent, TranscriptAgent::Claude, 100).unwrap()).unwrap();
-    let work = page["work"].as_array().unwrap();
-    let (first, second) = (row(work, "w1"), row(work, "w2"));
+    let work = read_work(&parent);
+    let (first, second) = (row(&work, "w1"), row(&work, "w2"));
     assert_eq!(first["title"], "backlog-burner");
     assert_eq!(first["runId"], "wf_old-run");
     assert_eq!(first["workflow"]["agents"][0]["state"], "running");

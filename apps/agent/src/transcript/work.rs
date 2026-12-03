@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 use std::{
     collections::HashMap,
     fs,
+    hash::{Hash, Hasher},
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
@@ -373,6 +374,71 @@ fn render(task: Task) -> Value {
 const MAX_CHILDREN: usize = 200;
 const MAX_META: u64 = 16 * 1024;
 const TAIL: u64 = 64 * 1024;
+const MAX_CHILD_WORK_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Change detection for bound child records and known workflow files, without reading their contents.
+pub(super) fn sidecar_fingerprint(transcript: &Path, work: Option<&[Value]>) -> u64 {
+    if !work.is_some_and(|items| {
+        items
+            .iter()
+            .any(|item| matches!(item["kind"].as_str(), Some("agent" | "workflow")))
+    }) {
+        return 0;
+    }
+    fn stamp(hash: &mut impl Hasher, path: &Path) {
+        path.hash(hash);
+        if let Ok(meta) = fs::symlink_metadata(path) {
+            meta.len().hash(hash);
+            meta.modified().ok().hash(hash);
+            meta.file_type().is_symlink().hash(hash);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                (meta.dev(), meta.ino()).hash(hash);
+            }
+        }
+    }
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    let session = transcript.with_extension("");
+    let directory = session.join("subagents");
+    stamp(&mut hash, &directory);
+    let mut entries = fs::read_dir(&directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_CHILDREN * 2)
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    entries.sort();
+    for entry in entries {
+        if entry
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.starts_with("agent-")
+                    && (name.ends_with(".jsonl") || name.ends_with(".meta.json"))
+            })
+        {
+            stamp(&mut hash, &entry);
+        }
+    }
+    let workflows = session.join("workflows");
+    let journals = directory.join("workflows");
+    stamp(&mut hash, &workflows);
+    stamp(&mut hash, &journals);
+    for run in work
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["runId"].as_str())
+        .filter(|id| valid_id(id) && id.starts_with("wf_"))
+    {
+        stamp(&mut hash, &workflows.join(format!("{run}.json")));
+        let folder = journals.join(run);
+        stamp(&mut hash, &folder);
+        stamp(&mut hash, &folder.join("journal.jsonl"));
+    }
+    hash.finish()
+}
 
 pub(super) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
@@ -412,23 +478,16 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         return;
     };
     let session = transcript.with_extension("");
-    for item in work.iter_mut().filter(|item| item["kind"] == "workflow") {
-        let tree = item["runId"]
-            .as_str()
-            .and_then(|run| super::workflow::tree(&session, run));
-        if let Some((tree, finished)) = tree {
-            item["workflow"] = tree;
-            if let (Some(state), "running") = (finished, item["state"].as_str().unwrap_or_default())
-            {
-                item["state"] = json!(state);
-            }
-        }
-    }
     let directory = session.join("subagents");
-    let Ok(entries) = fs::read_dir(&directory) else {
-        return;
-    };
-    for entry in entries.flatten().take(MAX_CHILDREN * 2) {
+    let mut child_work = Vec::new();
+    let mut claims = HashMap::<String, usize>::new();
+    let mut remaining = MAX_CHILD_WORK_BYTES;
+    for entry in fs::read_dir(&directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_CHILDREN * 2)
+    {
         let name = entry.file_name();
         let Some(id) = name
             .to_str()
@@ -448,10 +507,11 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         let Ok(meta) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        let Some(item) = meta["toolUseId"]
-            .as_str()
-            .and_then(|call| work.iter_mut().find(|item| item["id"] == call))
-        else {
+        let Some(parent_call) = meta["toolUseId"].as_str() else {
+            continue;
+        };
+        let unique_parent = work.iter().filter(|item| item["id"] == parent_call).count() == 1;
+        let Some(item) = work.iter_mut().find(|item| item["id"] == parent_call) else {
             continue;
         };
         let child = directory.join(format!("agent-{id}.jsonl"));
@@ -465,6 +525,58 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         }
         if meta["finished"] == true && item["state"] == "running" {
             item["state"] = json!("done");
+        }
+        if item["kind"] != "agent" || !unique_parent {
+            continue;
+        }
+        *claims.entry(parent_call.to_owned()).or_default() += 1;
+        if remaining == 0 {
+            continue;
+        }
+        let Ok(bytes) =
+            super::conversation::capture_with_limit(|| super::open_transcript(&child), remaining)
+        else {
+            continue;
+        };
+        remaining -= bytes.len() as u64;
+        let Ok(child_page) =
+            super::conversation::project_claude(bytes, 1, false, &super::window::Window::Tail)
+        else {
+            continue;
+        };
+        for mut nested in child_page
+            .work
+            .into_iter()
+            .flatten()
+            .filter(|item| item["kind"] == "workflow")
+        {
+            let Some(call) = nested["id"].as_str().filter(|call| valid_id(call)) else {
+                continue;
+            };
+            nested["id"] = json!(format!("subagent:{id}:{call}"));
+            child_work.push((parent_call.to_owned(), nested));
+        }
+    }
+    let child_work = child_work
+        .into_iter()
+        .filter_map(|(call, item)| (claims[&call] == 1).then_some(item))
+        .collect::<Vec<_>>();
+    if !child_work.is_empty() {
+        work.extend(child_work);
+        work.sort_by(|a, b| a["startedAt"].as_str().cmp(&b["startedAt"].as_str()));
+        let excess = work.len().saturating_sub(MAX_TASKS);
+        work.drain(..excess);
+    }
+    for item in work.iter_mut().filter(|item| item["kind"] == "workflow") {
+        let tree = item["runId"]
+            .as_str()
+            .and_then(|run| super::workflow::tree(&session, run));
+        if let Some((tree, finished)) = tree {
+            item["workflow"] = tree;
+            if let (Some(state), "running") = (finished, item["state"].as_str().unwrap_or_default())
+            {
+                item["state"] = json!(state);
+            }
         }
     }
 }
