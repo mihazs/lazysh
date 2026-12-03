@@ -87,7 +87,12 @@ export function HostBrowserInput({ active, frame, send, onControl, viewRef, chil
       {/* The phone keyboard types into this field; it holds nothing, because every character goes on to the page. */}
       <textarea ref={sink} className="host-browser-keyboard" aria-label={t('hostBrowserKeyboardInput')} rows={1}
         autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false}
-        onInput={event => { if (!(event.nativeEvent as InputEvent).isComposing) flushText(event.currentTarget); }}
+        onPaste={event => event.preventDefault()}
+        onInput={event => {
+          const input = event.nativeEvent as InputEvent;
+          if (input.inputType?.startsWith('insertFromPaste')) event.currentTarget.value = '';
+          else if (!input.isComposing) flushText(event.currentTarget);
+        }}
         onCompositionEnd={event => flushText(event.currentTarget)}
         onKeyDown={event => {
           // An IME's keys (a candidate chosen with Enter, for one) belong to the composition, not to the page.
