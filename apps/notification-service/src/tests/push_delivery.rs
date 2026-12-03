@@ -519,6 +519,59 @@ async fn an_interrupted_fanout_retries_the_same_recipient_and_keeps_the_other() 
 }
 
 #[tokio::test]
+async fn second_enrollment_rejects_untrusted_admin_and_reused_device_credentials() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    let capability = serde_json::json!({"capability": SECOND_ENROLLMENT});
+    assert_eq!(
+        fixture
+            .post("/v1/admin/push/add-device", DEVICE, capability.clone())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        fixture
+            .post("/v1/admin/push/add-device", ADMIN, capability)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/push/bootstrap",
+                SECOND_ENROLLMENT,
+                serde_json::json!({"requestId":Uuid::new_v4(),"credential":DEVICE})
+            )
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, _) = fixture
+        .post(
+            "/v1/push/bootstrap",
+            SECOND_ENROLLMENT,
+            serde_json::json!({"requestId":Uuid::new_v4(),"credential":SECOND_DEVICE}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/push/confirm",
+                SECOND_DEVICE,
+                serde_json::json!({"challengeId":Uuid::new_v4(),"nonce":SECOND_ENROLLMENT})
+            )
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let state = fixture.status().await;
+    assert!(state.enabled);
+}
+
+#[tokio::test]
 async fn second_device_enrollment_is_bounded_and_rejects_reused_capabilities() {
     let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
     fixture.activate().await;
@@ -644,6 +697,35 @@ async fn adding_a_second_device_does_not_retarget_an_admitted_retry() {
     assert_eq!(new_job.receipt.receipt_id, next.receipt_id);
     assert!([first["deviceId"].as_str(), second["deviceId"].as_str()]
         .contains(&new_job.push_slot.as_deref()));
+}
+
+#[tokio::test]
+async fn revoking_a_source_stops_both_fanout_targets_after_restart() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    activate_second(&mut fixture).await;
+    let source_id = source(&fixture.service, SOURCE, "revoked-source").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    fixture
+        .service
+        .db(move |store| store.revoke(source_id))
+        .await
+        .unwrap();
+    let id = receipt.receipt_id;
+    let slot = job.push_slot.clone();
+    assert!(!fixture
+        .service
+        .db(move |store| store.job_active(&id, slot.as_deref()))
+        .await
+        .unwrap());
+    fixture
+        .service
+        .db(move |store| store.finish(&job, false))
+        .await
+        .unwrap();
+    let (_directory, service) = fixture.reopen();
+    assert!(service.db(|store| store.claim()).await.unwrap().is_none());
 }
 
 #[tokio::test]
