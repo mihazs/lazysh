@@ -376,6 +376,33 @@ async fn a_saturated_connection_still_reports_unexpected_response_bytes() {
     assert_eq!(reply, b"unexpected");
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_saturated_connection_accepts_a_real_tcp_reset() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut byte = [0];
+            assert_eq!(stream.peek(&mut byte).await.unwrap(), 1);
+            // Closing with unread input makes Linux send a TCP reset.
+        }
+    });
+    let mut client = TcpStream::connect(address).await.unwrap();
+    client.write_all(b"request").await.unwrap();
+    let mut response = Vec::new();
+    assert_eq!(
+        client.read_to_end(&mut response).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionReset
+    );
+    assert!(saturation_reply(TcpStream::connect(address), b"request")
+        .await
+        .unwrap()
+        .is_empty());
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn at_most_eight_connections_are_served_at_once() {
     let host = CallbackServer::start(Behaviour::Hold).await;
