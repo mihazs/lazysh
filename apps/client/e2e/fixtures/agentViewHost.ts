@@ -8,6 +8,8 @@ export type AgentViewOptions={
   state?:'working'|'needs_attention'|'done';
   /** The `session` object of the page: model, mode, context and where the agent works. */
   session?:Record<string,unknown>;
+  /** The title the agent reported for the session; the header names the session by it. */
+  title?:string;
   /** The app theme preference: `forest` (default, dark), `midnight` (dark) or `paper` (light). */
   theme?:'forest'|'midnight'|'paper';
   /** What the recorded turn says the agent is doing; `working` makes the last call of the turn a running one. */
@@ -51,7 +53,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           if(action.kind==='release')return {kind:'released'};
           return {kind:'delivered',nextOperation:action.operation!+1};
         }
-        case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:'design-thread',agent:claude?'Claude Code':'Codex',project:'/work/lazysh',state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
+        case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:'design-thread',agent:claude?'Claude Code':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
         case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'design-thread',status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'};
         case 'agent_reported_conversation':return {schemaVersion:1,agent:claude?'claude':'codex',view:'active_branch',nextOffset:0,hasMore:false,session:options.session,...(options.activity?{activity:options.activity}:{}),...(options.work?{work:options.work}:{}),...(options.queued?.length?{queued:options.queued}:{}),messages:options.messages};
         case 'list_directory':return [{name:'src',isDir:true,size:0},{name:'README.md',isDir:false,size:12},{name:'package.json',isDir:false,size:80}];
