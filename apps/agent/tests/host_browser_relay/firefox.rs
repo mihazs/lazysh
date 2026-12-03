@@ -1086,6 +1086,18 @@ fn a_real_firefox_navigates_goes_back_and_forward_reloads_and_switches_tabs() {
     client.until("one tab", |known| known.ids() == [first.as_str()]);
     assert!(client.known.closed.is_none());
     assert_eq!(client.known.refusals, [("AddressRefused".to_string(), 1)]);
+
+    // The Start link needs a real user gesture to open a popup in Firefox.
+    client.send(json!({"type": "navigate", "url": start}));
+    client.until("the start page again", |known| {
+        known.at("Start", &start) && known.shows(YELLOW)
+    });
+    client.send(json!({"type": "control", "on": true}));
+    client.tap(200, 100);
+    client.until("the popup opened by the link", |known| {
+        known.tabs().len() == 2 && known.at("Popup", &popup) && known.shows(GREEN)
+    });
+    assert_ne!(client.known.tabs["activeId"], first.as_str());
     client.relay.stop();
     assert_real_browser_is_gone(&profile);
 }
