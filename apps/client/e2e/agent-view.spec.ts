@@ -187,7 +187,8 @@ test('Transcript returns to the same xterm history position without input or rec
   expect(returned.inputs.filter(input=>input.kind==='input')).toEqual([]);
 });
 
-test('the companion update notice keeps the header stable and opens installation by keyboard',async({page})=>{
+for(const short of [false,true])test(`the companion update notice keeps the ${short?'short':'regular'} header stable and opens installation by keyboard`,async({page})=>{
+  if(short)await page.setViewportSize({width:page.viewportSize()!.width,height:560});
   await open(page);
   await page.evaluate(()=>{
     const base=window.agentViewBase;
@@ -196,6 +197,7 @@ test('the companion update notice keeps the header stable and opens installation
   });
   const agent=await showAgent(page);
   const before=await agent.locator('header').boundingBox();
+  expect(before?.height).toBeLessThanOrEqual(short?40:44);
   await page.evaluate(()=>(window as Window & {finishNotice:()=>void}).finishNotice());
   const badge=agent.getByRole('button',{name:'Update available: 1.3.0'});
   await expect(badge).toBeVisible();

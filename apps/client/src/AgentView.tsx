@@ -398,9 +398,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {state && <span className="agent-view-state" data-tone={state.tone} title={row && !selected?.status ? t('agentViewLastReportedState', {state: state.name}) : undefined}>{state.name}{waiting && waited && <> · <time dateTime={waited.waitingSince ?? waited.updatedAt}>{formatRelativeTime(waited.waitingSince ?? waited.updatedAt, now)}</time></>}</span>}
           {unlinked && <span className="agent-view-other">{t('agentViewOtherPane')}</span>}
           {reader && <AgentHeaderPills session={info}/>}
-          <CompanionUpdateNotice sessionId={sessionId} visible={shown} onOpen={onOpenCompanionUpdate}/>
         </AgentHeaderRegion>
       </div>
+      <CompanionUpdateNotice sessionId={sessionId} visible={shown} onOpen={onOpenCompanionUpdate}/>
       {newAgent(true)}
       {reader && <button type="button" className="icon-button" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
       <button type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>

@@ -23,7 +23,7 @@ export default function CompanionUpdateNotice({sessionId,visible,onOpen,refresh}
     return()=>{active=false;window.removeEventListener(companionUpdatedEvent,read);};
   },[sessionId,visible,refresh]);
   const value=visible && notice?.sessionId===sessionId?notice.value:undefined;
-  return value && <span className="companion-update-notice">
+  return value && (value.version || (value.available && onOpen)) && <span className="companion-update-notice">
     {value.available && onOpen && <button type="button" className="subtle-button" onClick={onOpen}>{t('companionNoticeAvailable',{version:value.available})}</button>}
     {value.version && <span>{t('companionNoticeVersion',{version:value.version})}</span>}
   </span>;
