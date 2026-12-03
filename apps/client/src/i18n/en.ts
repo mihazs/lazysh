@@ -1910,6 +1910,8 @@ export const english = {
   hostBrowserKeyboard: "Keyboard",
   hostBrowserKeyboardInput: "Keyboard input",
   hostBrowserZoomPage: "Zoom page",
+  hostBrowserNoPageZoom: "This browser cannot apply zoom to the page. You can still zoom the view on this device.",
+  hostBrowserNoComposition: "This browser cannot send text composition; finish composing on this device before sending text.",
   previewPickerCancel: "Cancel element selection",
   previewPickerSelect: "Select page element",
   previewFrameTitle: "Host browser preview on port {{port}}",

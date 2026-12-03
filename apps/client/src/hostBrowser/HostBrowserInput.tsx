@@ -15,9 +15,9 @@ import './HostBrowserInput.css';
  * `onControl` hears every change of the switch, so whoever owns the browser can tell it; `viewRef` is the element the frame is
  * laid out in, for a caller that sizes the page to it.
  */
-export function HostBrowserInput({ active, frame, send, onControl, viewRef, children }: {
+export function HostBrowserInput({ active, frame, send, onControl, viewRef, children, pageZoom }: {
   active: boolean; frame: () => FrameMetadata; send: (message: InputMessage) => void; onControl?: (on: boolean) => void;
-  viewRef?: RefObject<HTMLElement | null>; children: ReactNode;
+  viewRef?: RefObject<HTMLElement | null>; children: ReactNode; pageZoom?: boolean;
 }) {
   useUi();
   const [control, setControl] = useState(false);
@@ -72,7 +72,7 @@ export function HostBrowserInput({ active, frame, send, onControl, viewRef, chil
       <button type="button" aria-pressed={selecting} className="subtle-button" disabled={!control}
         onClick={() => { touch.selecting = !selecting; setSelecting(!selecting); }}>{t('hostBrowserSelect')}</button>
       <button type="button" className="subtle-button" disabled={!control} onClick={() => sink.current?.focus()}>{t('hostBrowserKeyboard')}</button>
-      <button type="button" className="subtle-button" disabled={!control || zoom.scale === 1} onClick={() => touch.commit()}>{t('hostBrowserZoomPage')}</button>
+      {pageZoom !== false && <button type="button" className="subtle-button" disabled={!control || zoom.scale === 1} onClick={() => touch.commit()}>{t('hostBrowserZoomPage')}</button>}
     </div>
     <div ref={element => { view.current = element; if (viewRef) viewRef.current = element; }} className="host-browser-viewport" onContextMenu={event => event.preventDefault()}
       onPointerDown={event => {

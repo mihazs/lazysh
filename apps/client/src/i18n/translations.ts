@@ -1906,6 +1906,8 @@ const translations = {
   hostBrowserKeyboard: ["Teclado", "Teclado"],
   hostBrowserKeyboardInput: ["Entrada do teclado", "Entrada de teclado"],
   hostBrowserZoomPage: ["Ampliar página", "Ampliar página"],
+  hostBrowserNoPageZoom: ["Este navegador não pode ampliar a página. Você ainda pode ampliar a visualização neste dispositivo.", "Este navegador no puede ampliar la página. Aún puedes ampliar la vista en este dispositivo."],
+  hostBrowserNoComposition: ["Este navegador não pode enviar a composição de texto; conclua a composição neste dispositivo antes de enviar.", "Este navegador no puede enviar la composición de texto; termina de componer en este dispositivo antes de enviarlo."],
   previewPickerCancel: ["Cancelar seleção de elemento", "Cancelar selección de elemento"],
   previewPickerSelect: ["Selecionar elemento da página", "Seleccionar elemento de la página"],
   previewFrameTitle: ["Prévia do servidor no navegador na porta {{port}}", "Vista previa del servidor en el navegador en el puerto {{port}}"],

@@ -18,6 +18,30 @@ use tauri::{
 const JPEG: [u8; 6] = [0xff, 0xd8, 0xff, 0, 1, 0xd9];
 const ADDRESS: &str = "http://example.test/";
 
+#[tokio::test]
+async fn queued_state_keeps_initial_capabilities_when_pause_arrives_before_the_first_pull() {
+    let outbox = outbox::Outbox::default();
+    for value in [
+        json!({"type":"state","state":"running","capabilities":{"pinch":false,"composition":false,"unavailable":{"pinch":"NoPagePinch","composition":"NoTextInsertion"}}}),
+        json!({"type":"state","state":"paused"}),
+    ] {
+        let mut decoder = wire::Decoder::default();
+        decoder.push(&json_message(value));
+        let wire::Message::Control(control) = decoder.next().unwrap().unwrap() else {
+            panic!("not control")
+        };
+        outbox.control(control);
+    }
+    let bytes = outbox.pull(Duration::from_secs(1)).await.unwrap();
+    let json: Value = serde_json::from_slice(&bytes[1..]).unwrap();
+    assert_eq!(json["state"], "paused");
+    assert_eq!(json["capabilities"]["pinch"], false);
+    assert_eq!(
+        json["capabilities"]["unavailable"]["composition"],
+        "NoTextInsertion"
+    );
+}
+
 struct Fake {
     from_relay: mpsc::UnboundedReceiver<Incoming>,
     to_relay: mpsc::UnboundedSender<Vec<u8>>,

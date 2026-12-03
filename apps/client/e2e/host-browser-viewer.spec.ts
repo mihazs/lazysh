@@ -69,7 +69,7 @@ const message = (value: object) => {
 type Link = {mbps:number; roundTripMs:number};
 
 /** What the Rust bridge does for the tool, on top of a real relay process. */
-function relayBridge(state: string, url: string, link?: Link) {
+function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' | 'firefox' = 'chrome', binary = chrome) {
   let relay: ChildProcessWithoutNullStreams | undefined;
   let pending = Buffer.alloc(0);
   const queue: Buffer[] = [];
@@ -94,7 +94,7 @@ function relayBridge(state: string, url: string, link?: Link) {
     get pid() { return relay?.pid; },
     async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object}) {
       if (command === 'host_browser_start') {
-        relay = spawn(agent, ['host-browser', 'serve', '--no-sandbox', ...chrome ? ['--binary', chrome] : []], {env: {...process.env, LAZYSH_STATE_DIR: state}});
+        relay = spawn(agent, ['host-browser', 'serve', '--no-sandbox', ...binary ? ['--binary', binary] : []], {env: {...process.env, LAZYSH_STATE_DIR: state}});
         // The write callback rejects the bridge command. The same stream error must not crash the worker.
         relay.stdin.on('error', () => {});
         relay.stdout.on('data', (chunk: Buffer) => {
@@ -115,7 +115,7 @@ function relayBridge(state: string, url: string, link?: Link) {
           }
         });
         relay.on('exit', code => { tally.exitCode = code; wake.splice(0).forEach(resume => resume()); });
-        await send({type: 'open', browser: 'chrome', viewport: args.viewport, url});
+        await send({type: 'open', browser, viewport: args.viewport, url});
         return 'browser-1';
       }
       if (command === 'host_browser_next') {
@@ -149,7 +149,7 @@ function relayBridge(state: string, url: string, link?: Link) {
 }
 
 type Run = {page: Page; state: string; bridge: ReturnType<typeof relayBridge>; fixtureUrl: string};
-async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link, html = fixture) {
+async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link, html = fixture, browser: 'chrome' | 'firefox' = 'chrome', binary = chrome) {
   const state = mkdtempSync(join(tmpdir(), 'lazysh-host-browser-viewer-'));
   let server: Server | undefined;
   let bridge: ReturnType<typeof relayBridge> | undefined;
@@ -158,7 +158,7 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, da
     await new Promise<void>(done => server!.listen(0, '127.0.0.1', done));
     const fixtureUrl = `http://127.0.0.1:${(server.address() as {port: number}).port}/`;
     execFileSync(agent, ['settings', 'host-browser', 'update', '--expected-revision', '0', '--host-browser-enabled', 'true'], {env: {...process.env, LAZYSH_STATE_DIR: state}});
-    bridge = relayBridge(state, fixtureUrl, link);
+    bridge = relayBridge(state, fixtureUrl, link, browser, binary);
     await page.exposeFunction('hostBrowserRelay', (command: string, args: never) => bridge!.handle(command, args));
     await page.goto('/');
     if(dataSaver) await page.evaluate(()=>localStorage.setItem('lazysh.hostBrowserDataSaver.v1','true'));
@@ -221,6 +221,17 @@ test('shows the fixture page through the real relay and leaves no browser or pro
     expect(existsSync(profile)).toBe(false);
     expect(profiles(state)).toEqual([]);
   });
+});
+
+test('the real Firefox relay explains input limits without offering page zoom', async ({page}) => {
+  const firefox = process.env.LAZYSH_TEST_FIREFOX;
+  test.skip(!firefox || !existsSync(firefox), 'set LAZYSH_TEST_FIREFOX to a supported Firefox binary');
+  await withHostBrowser(page, async () => {
+    await expect(page.getByText('This browser cannot apply zoom to the page. You can still zoom the view on this device.')).toBeVisible();
+    await expect(page.getByText('This browser cannot send text composition; finish composing on this device before sending text.')).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Zoom page'})).toHaveCount(0);
+    await expect(page.getByRole('switch', {name: 'Control'})).toBeVisible();
+  }, false, undefined, fixture, 'firefox', firefox);
 });
 
 test('leaving the tool closes the channel, which ends the real browser and removes its profile', async ({page}) => {

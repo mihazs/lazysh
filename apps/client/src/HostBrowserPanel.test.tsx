@@ -40,6 +40,30 @@ async function live(bridge = relayBridge()) {
   return bridge;
 }
 
+it('keeps Firefox capability limits through pause and explains them without offering page zoom', async () => {
+  const bridge = relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  bridge.push(jsonBytes({type:'state',state:'running',capabilities:{pinch:false,composition:false,unavailable:{pinch:'NoPagePinch',composition:'NoTextInsertion'}}}));
+  expect(await screen.findByText('This browser cannot apply zoom to the page. You can still zoom the view on this device.')).toBeTruthy();
+  expect(screen.getByText('This browser cannot send text composition; finish composing on this device before sending text.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Zoom page'})).toBeNull();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  bridge.push(jsonBytes({type:'state',state:'paused'}));
+  await vi.waitFor(() => expect(state()).toBe('Paused'));
+  expect(screen.queryByRole('button',{name:'Zoom page'})).toBeNull();
+  expect(screen.getByText('This browser cannot send text composition; finish composing on this device before sending text.')).toBeTruthy();
+  await act(async () => { await uiI18n.changeLanguage('pt-BR'); });
+  expect(screen.getByText('Este navegador não pode ampliar a página. Você ainda pode ampliar a visualização neste dispositivo.')).toBeTruthy();
+  await act(async () => { await uiI18n.changeLanguage('es'); });
+  expect(screen.getByText('Este navegador no puede enviar la composición de texto; termina de componer en este dispositivo antes de enviarlo.')).toBeTruthy();
+  await act(async () => { await uiI18n.changeLanguage('en'); });
+  fireEvent.click(screen.getByRole('button',{name:'Stop browser'}));
+  fireEvent.click(screen.getByRole('button',{name:'Start again'}));
+  await vi.waitFor(() => expect(screen.queryByText('This browser cannot apply zoom to the page. You can still zoom the view on this device.')).toBeNull());
+  expect(screen.getByRole('button',{name:'Zoom page'})).toBeTruthy();
+});
+
 it('starts one browser the size of its stage, is starting until a frame is on the canvas, then live', async () => {
   const bridge = relayBridge();
   render(<HostBrowserPanel sessionId="s1"/>);

@@ -3,7 +3,7 @@ import {useProtectedInvoke} from '../access';
 import {captureUiError, LocalUiError, type UiErrorCause} from '../i18n/localError';
 import type {FrameMetadata} from './cdp';
 import type {InputMessage} from './input';
-import {decodeRelayMessage, type RelayMessage} from './relayMessage';
+import {decodeRelayMessage, type BrowserCapabilities, type RelayMessage} from './relayMessage';
 import {isHostBrowserDataSaver,onHostBrowserDataSaver} from '../hostBrowserConfirmation';
 
 export type HostBrowserPhase = 'connecting' | 'running' | 'paused' | 'closed' | 'failed';
@@ -37,6 +37,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const [run, setRun] = useState(1);
   const [phase, setPhase] = useState<HostBrowserPhase>('connecting');
   const [page, setPage] = useState<HostBrowserPage>();
+  const [capabilities, setCapabilities] = useState<BrowserCapabilities>();
   const [drawn, setDrawn] = useState(false);
   const [ended, setEnded] = useState<{reason: string; detail?: string} | {error: UiErrorCause}>();
   const shown = useRef(visible);
@@ -76,6 +77,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   useEffect(() => {
     setPage(undefined);
     setQuality(undefined);
+    setCapabilities(undefined);
     setDrawn(false);
     setEnded(undefined);
     if (run === 0) { setIdleReleased(false); setPhase('closed'); setEnded({reason: 'Stopped'}); return; }
@@ -127,7 +129,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
             if (isShown()) { browser.paused=false; await withinDeadline(queue(browser,'host_browser_resume')); }
           } else if (bootstrap && message.kind === 'refused') throw new LocalUiError('hostBrowserQualityUnavailable');
           if (cancelled) break;
-          if (message.kind === 'state' && !bootstrap) setPhase(message.run);
+          if (message.kind === 'state') { if (message.capabilities) setCapabilities(message.capabilities); if (!bootstrap) setPhase(message.run); }
           else if (message.kind === 'quality') setQuality(message);
           else if (message.kind === 'page') setPage({title: message.title, url: message.url});
           else if (message.kind === 'closed') { setIdleReleased(message.reason === 'IdleReleased'); setPhase('closed'); setEnded({reason: message.reason, ...message.detail === undefined ? {} : {detail: message.detail}}); break; }
@@ -159,5 +161,5 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   }, [visible, ended]);
 
   // The relay's `running` is a promise of frames: the view is live once the first one is on the canvas.
-  return {quality, idleReleased, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
+  return {quality, idleReleased, capabilities, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
 }

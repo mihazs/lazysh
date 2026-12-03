@@ -254,7 +254,9 @@ page left),
 
 `control {on}` turns Control on or off, and `capabilities.control` in `state` says the relay accepts it. A
 capability the browser lacks is `false`, and `capabilities.unavailable` names why for each one that the viewer
-should hide (Firefox: `pinch: "NoPagePinch"`, `composition: "NoTextInsertion"`). Control is
+should hide (Firefox: `pinch: "NoPagePinch"`, `composition: "NoTextInsertion"`). The app hides page zoom when
+`pinch` is false and explains unsupported page zoom and text composition. Local frame zoom remains available.
+Older relays that omit these fields retain the existing controls. Control is
 off when a session starts, and the relay never turns it on. While it is off, each input message is refused with
 `ControlOff` and never forwarded; turning it off stops forwarding at once. Input messages are in the page's CSS
 pixels, the space of a frame's `width` and `height`, and have no other fields:

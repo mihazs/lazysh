@@ -47,7 +47,7 @@ export default function HostBrowserPanel({sessionId, visible = true}: {sessionId
   const canvas = useRef<HTMLCanvasElement>(null);
   const foreground = useForeground();
   const live = visible && foreground;
-  const {phase, drawn, page, ended, quality, idleReleased, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live});
+  const {phase, drawn, page, ended, quality, idleReleased, capabilities, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live});
   const over = phase === 'closed' || phase === 'failed';
   const reason = ended && ('error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
   const stopped = !!ended && 'reason' in ended && ['Stopped','IdleReleased'].includes(ended.reason);
@@ -66,10 +66,12 @@ export default function HostBrowserPanel({sessionId, visible = true}: {sessionId
       <dt>{t('hostBrowserPageAddress')}</dt><dd>{page.url}</dd>
     </dl>}
     <div className="host-browser-stage" data-phase={phase}>
-      <HostBrowserInput active={live && phase === 'running'} frame={frame} send={send} onControl={control} viewRef={stage}>
+      <HostBrowserInput active={live && phase === 'running'} frame={frame} send={send} onControl={control} viewRef={stage} pageZoom={capabilities?.pinch}>
         <canvas ref={canvas} role="img" aria-label={t('hostBrowserCanvas')} hidden={over || !drawn} />
       </HostBrowserInput>
     </div>
+    {capabilities?.pinch === false && <p>{t('hostBrowserNoPageZoom')}</p>}
+    {capabilities?.composition === false && <p>{t('hostBrowserNoComposition')}</p>}
     <p className="host-browser-note">{t('hostBrowserViewOnly')}</p>
   </section>;
 }
