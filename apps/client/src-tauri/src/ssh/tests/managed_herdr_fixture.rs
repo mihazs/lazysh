@@ -4,8 +4,8 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
-    io::Read,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    io::{Read, Write},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -299,6 +299,8 @@ async fn host_script(
     session: &Session,
     lease: &AccessLease,
     arguments: &[&str],
+    shim: Option<&Path>,
+    cancel: bool,
 ) -> (u32, serde_json::Value) {
     let script = include_str!("../../companion/install/managed_herdr.sh");
     let args = arguments
@@ -306,8 +308,16 @@ async fn host_script(
         .map(|value| crate::ssh::quote(value))
         .collect::<Vec<_>>()
         .join(" ");
+    let path = shim
+        .map(|p| format!("PATH={}:\"$PATH\" ", crate::ssh::quote(p.to_str().unwrap())))
+        .unwrap_or_default();
+    let timeout = if cancel {
+        "timeout --preserve-status --kill-after=5s 15s "
+    } else {
+        ""
+    };
     let command = format!(
-        "sh -c {} lazysh-managed-herdr {args}",
+        "{path}{timeout}sh -c {} lazysh-managed-herdr {args}",
         crate::ssh::quote(script)
     );
     let output = crate::ssh::exec_status(
@@ -370,7 +380,8 @@ pub(super) async fn verify(
             std::env::var_os("LAZYSH_TEST_HERDR").expect("owned managed Herdr binary required"),
         );
         assert!(stock_binary.is_absolute() && managed_binary.is_absolute());
-        let copy = directory.join("owned-stock-herdr");
+        let copy = directory.join("stock-bin/herdr");
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
         fs::copy(&stock_binary, &copy).unwrap();
         stock.stock_binary = Some((copy.clone(), file_hash(&copy)));
         stock.live.push(LiveServer::start(
@@ -472,6 +483,8 @@ pub(super) async fn verify(
             &session,
             &lease,
             &["inspect", dest, target, &wrong, &size, staged],
+            None,
+            false,
         )
         .await;
         assert_eq!(
@@ -485,6 +498,8 @@ pub(super) async fn verify(
             &session,
             &lease,
             &["inspect", dest, target, &hash, &size, staged],
+            None,
+            false,
         )
         .await;
         assert_eq!(status, 0);
@@ -495,6 +510,8 @@ pub(super) async fn verify(
             &session,
             &lease,
             &["install", dest, target, &hash, &size, staged, plan],
+            None,
+            false,
         )
         .await;
         let published = binary.exists();
@@ -509,6 +526,78 @@ pub(super) async fn verify(
             .all(|name| name == ".lazysh-install-live-refusals"));
         assert_eq!(file_hash(&binary), managed_hash);
         stock.assert_untouched();
+
+        let (status, reply) = host_script(
+            &session,
+            &lease,
+            &[
+                "inspect",
+                directory.join("stock-bin").to_str().unwrap(),
+                target,
+                &hash,
+                &size,
+                staged,
+            ],
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(
+            (status, reply["error"]["kind"].as_str()),
+            (2, Some("usage"))
+        );
+        stock.assert_untouched();
+
+        let shim = stage_dir.join("shim");
+        fs::create_dir(&shim).unwrap();
+        for (tool, marker_name, action, cancel) in [
+            ("mv", "publication-attempted", "exit 1", false),
+            ("env", "self-test-started", "exec /usr/bin/sleep 30", true),
+        ] {
+            let marker = stage_dir.join(marker_name);
+            let executable = shim.join(tool);
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o700)
+                .open(&executable)
+                .unwrap();
+            writeln!(
+                file,
+                "#!/bin/sh\n: > {}\n{action}",
+                crate::ssh::quote(marker.to_str().unwrap())
+            )
+            .unwrap();
+            drop(file);
+            let (status, reply) = host_script(
+                &session,
+                &lease,
+                &["install", dest, target, &hash, &size, staged, plan],
+                Some(&shim),
+                cancel,
+            )
+            .await;
+            if cancel {
+                assert_eq!((status, reply["exitCode"].as_u64()), (143, Some(143)));
+            } else {
+                assert_eq!(
+                    (status, reply["error"]["kind"].as_str()),
+                    (11, Some("installedMismatch"))
+                );
+            }
+            assert!(
+                marker.exists(),
+                "the injected {tool} step must have been reached"
+            );
+            assert_eq!(file_hash(&binary), managed_hash);
+            assert!(fs::read_dir(&managed).unwrap().all(|entry| !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with('.')));
+            stock.assert_untouched();
+            fs::remove_file(executable).unwrap();
+        }
         fs::remove_dir_all(stage_dir).unwrap();
     }
 
@@ -568,11 +657,7 @@ pub(super) async fn verify(
 
     // A destination that is a link to the stock executable is refused, and the stock executable is never written.
     super::companion_fixture::settled(&session).await;
-    let stock_binary = directory.join(if live {
-        "owned-stock-herdr"
-    } else {
-        "bin/herdr"
-    });
+    let stock_binary = directory.join(if live { "stock-bin/herdr" } else { "bin/herdr" });
     std::os::unix::fs::symlink(stock_binary, &binary).unwrap();
     let unsafe_lookup = crate::ssh::exec_bounded(
         &session,
