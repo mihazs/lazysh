@@ -1983,13 +1983,14 @@ it('names the header after the reported title, then after the user\'s own name, 
   expect(within(header()).queryByText('Migrate the billing tables')).toBeNull();
 });
 
-function antigravityHost(open:()=>unknown,project:()=>string=()=>'/work',frames?:Array<(frame:unknown)=>void>) {
+function antigravityHost(open:()=>unknown,project:()=>string=()=>'/work',frames?:Array<(frame:unknown)=>void>,retainFor:number|null=300) {
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{...row('Antigravity','%3'),project:project()}]};
     if(command==='tmux_chat')return tmuxChatReply(command,args);
     if(command==='acp_open')return open();
     if(command==='acp_next')return new Promise(resolve=>{frames?.push(resolve);});
-    if(command==='acp_prompt'||command==='acp_cancel'||command==='acp_close'||command==='acp_resume'||command==='acp_decide'||command==='acp_answer_form')return undefined;
+    if(command==='acp_close')return args && 'remember' in args && args.remember?retainFor:null;
+    if(command==='acp_prompt'||command==='acp_cancel'||command==='acp_resume'||command==='acp_decide'||command==='acp_answer_form')return undefined;
     throw new Error(`Unexpected ${command}`);
   });
 }
@@ -2053,6 +2054,21 @@ it('starts a separate Antigravity conversation for the selected host and closes 
   expect(calls('acp_open').at(-1)).toEqual({hostSession:'ssh',cwd:'/work',permissions:true,previous:'owned-handle'});
   expect(screen.getByText('restored from the closed session')).toBeTruthy();
 
+});
+
+it.each([null,1])('hides Antigravity restore when the native receipt is absent or expires (%s)',async(retainFor)=>{
+  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,undefined,retainFor);
+  const page=(shown:boolean)=><AgentView sessionId="ssh" shown={shown} tmux onShowTerminal={()=>{}}/>;
+  const view=render(page(true));
+  await advance(0);await startAntigravity();
+  view.rerender(page(false));await advance(0);
+  view.rerender(page(true));await advance(0);
+  const restore=()=>screen.queryByRole('button',{name:'Restore previous Antigravity conversation'});
+  if(retainFor) {
+    expect(restore()).toBeTruthy();
+    await advance(1_001);
+  }
+  expect(restore()).toBeNull();
 });
 
 async function beginPermissionTest(frames:Array<(frame:unknown)=>void>) {

@@ -342,7 +342,7 @@ impl AcpSessions {
         host: &str,
         id: &str,
         remember: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<u64>> {
         let entry = self.owned(access, host, id).await?;
         let mut permissions = entry.permissions.lock().await;
         let idle = !permissions.active;
@@ -351,11 +351,12 @@ impl AcpSessions {
         permissions.form = None;
         let mut entries = self.0.lock().await;
         let mut closed = self.1.lock().await;
-        let removed = access.with_current(|| {
+        let retained_for = access.with_current(|| {
             if entries.remove(id).is_some() && remember && idle && !entry.form_enabled {
                 let now = tokio::time::Instant::now();
                 closed.retain(|_, receipt| receipt.expires > now);
                 if closed.len() < MAX_SESSIONS {
+                    let lifetime = Duration::from_secs(300);
                     closed.insert(
                         id.to_owned(),
                         ClosedSession {
@@ -364,15 +365,16 @@ impl AcpSessions {
                             generation: entry.generation,
                             provider_session: entry.provider_session.clone(),
                             permission_enabled: entry.permission_enabled,
-                            expires: now + Duration::from_secs(300),
+                            expires: now + lifetime,
                         },
                     );
+                    return Some(lifetime.as_secs());
                 }
             }
+            None
         });
         entry.stream.close();
-        removed?;
-        Ok(())
+        Ok(retained_for?)
     }
 
     async fn take_closed(
@@ -774,7 +776,7 @@ pub async fn acp_close(
     host_session: String,
     id: String,
     remember: Option<bool>,
-) -> Protected<()> {
+) -> Protected<Option<u64>> {
     access
         .run(sessions.close(&access, &host_session, &id, remember.unwrap_or(false)))
         .await

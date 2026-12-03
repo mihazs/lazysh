@@ -9,13 +9,15 @@ type Handle = {id:string;sessionId:string;entries?:Entry[]};
 type Entry = {role:'user'|'agent'|'tool';text:string};
 type Permission = {token:string;title:string;toolCallId:string;input:unknown;options:{id:string;name:string;kind:'allow_once'|'reject_once'}[];expiresInSeconds:number};
 const LIMIT = 200_000;
-const remembered = new Map<string,Promise<string|undefined>>();
+type RestoreReceipt = {id:string;expires:number};
+const remembered = new Map<string,Promise<RestoreReceipt|undefined>>();
 
 /** A new ACP conversation belongs to this selected host and project, not the terminal's reported session. */
 export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{hostSession:string;cwd:string;owner:string;access:AccessLease;invoke:Invoke}) {
   useUi();
   const [state,setState]=useState<'idle'|'starting'|'ready'|'busy'|'cancelling'|'reconnecting'|'error'>('idle');
   const [draft,setDraft]=useState('');
+  const [restoreReceipt,setRestoreReceipt]=useState<RestoreReceipt>();
   const [notice,setNotice]=useState<'done'|'cancelled'|'ended'|'resumed'|'replayed'|'unavailable'>();
   const [entries,setEntries]=useState<Entry[]>([]);
   const [permission,setPermission]=useState<Permission>();
@@ -25,6 +27,17 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
   const alive=useRef(false), handle=useRef<Handle|undefined>(undefined), opening=useRef(false), flight=useRef(false), cancelling=useRef(false), reconnecting=useRef<"resume"|"history"|undefined>(undefined);
   const historyKey=JSON.stringify([accessSnapshot().epoch,hostSession,owner,cwd]);
   useEffect(()=>{
+    let mounted=true;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    setRestoreReceipt(undefined);
+    void remembered.get(historyKey)?.then(receipt=>{
+      if(!mounted || !receipt || receipt.expires<=Date.now())return;
+      setRestoreReceipt(receipt);
+      timer=setTimeout(()=>setRestoreReceipt(undefined),receipt.expires-Date.now());
+    });
+    return ()=>{mounted=false;clearTimeout(timer);};
+  },[historyKey]);
+  useEffect(()=>{
     alive.current=true;
     return ()=>{
       alive.current=false;
@@ -32,10 +45,11 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
       handle.current=undefined;pending.current=undefined;
       if(!current)return;
       const remember=access.current()&&!flight.current&&!reconnecting.current;
-      const closed=invoke('acp_close',{hostSession,id:current.id,...(remember?{remember:true}:{})});
+      const closed=invoke<number|null>('acp_close',{hostSession,id:current.id,...(remember?{remember:true}:{})});
       if(remember) {
         remembered.delete(historyKey);
-        remembered.set(historyKey,closed.then(()=>current.id,()=>undefined));
+        const closingAt=Date.now();
+        remembered.set(historyKey,closed.then(seconds=>seconds?{id:current.id,expires:closingAt+seconds*1000}:undefined,()=>undefined));
         if(remembered.size>4)remembered.delete(remembered.keys().next().value!);
       } else void closed.catch(()=>{});
     };
@@ -96,9 +110,8 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     if(!alive.current || !access.current() || opening.current || (state!=='idle' && state!=='error'))return;
     opening.current=true;pending.current=undefined;setPermission(undefined);setForm(undefined);setEntries([]);setDraft('');setNotice(undefined);flight.current=false;cancelling.current=false;reconnecting.current=undefined;setState('starting');
     try {
-      const receipt=remembered.get(historyKey);
       remembered.delete(historyKey);
-      const previous=restore?await receipt:undefined;
+      const previous=restore && restoreReceipt && restoreReceipt.expires>Date.now()?restoreReceipt.id:undefined;
       if(!alive.current || !access.current())return;
       if(restore&&!previous)throw new Error('history unavailable');
       const result=await invoke<Handle>('acp_open',{hostSession,cwd,permissions:true,...(previous?{previous}:{})});
@@ -175,7 +188,7 @@ export default function AgentAntigravity({hostSession,cwd,owner,access,invoke}:{
     <h3>{t('agentAcpTitle')}</h3><p>{t('agentAcpSeparate',{path:cwd})}</p><p>{t('agentAcpPermission')}</p><p>{t('agentAcpQuestions')}</p>
     {state==='idle' && <>
       <button type="button" onClick={()=>void start()}>{t('agentAcpStart')}</button>
-      {remembered.has(historyKey) && <button type="button" onClick={()=>void start(true)}>{t('agentAcpRestore')}</button>}
+      {restoreReceipt && <button type="button" onClick={()=>void start(true)}>{t('agentAcpRestore')}</button>}
     </>}
     {state==='starting' && <p role="status">{t('agentAcpStarting')}</p>}
     {notice && <p role="status">{t(notice==='done'?'agentAcpDone':notice==='cancelled'?'agentAcpCancelled':notice==='resumed'?'agentAcpResumed':notice==='replayed'?'agentAcpReplayed':notice==='unavailable'?'agentAcpResumeUnavailable':'agentAcpEnded')}</p>}
