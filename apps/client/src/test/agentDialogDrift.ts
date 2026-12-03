@@ -19,12 +19,13 @@ export const agents: readonly AgentSpec[] = [
     {command: '/resume', expect: 'unliftable'}]},
 ];
 
-export type Result = Readonly<{command: string; expect: Expect; found: Lift['kind']; ok: boolean; screen: readonly string[]}>;
+export type Result = Readonly<{command: string; expect: Expect; found: Lift['kind']; ok: boolean; screen: readonly string[]; reason?: 'missing-escape' | 'dialog-still-open'}>;
 export type Report = Readonly<{agent: string; version: string; /** The working directory of the pane, which the screens may name. */ cwd: string; results: readonly Result[]}>;
 export type Options = Readonly<{cwd?: string; cols?: number; rows?: number; interval?: number; maxWait?: number; env?: NodeJS.ProcessEnv}>;
 
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const isOk = (expect: Expect, found: Lift['kind']) => found !== 'none' && (expect === 'visible' || expect === found);
+const offersEscape = (screen: readonly string[]) => screen.join('\n').trimEnd().split('\n').slice(-6).some(row => /\besc\b/i.test(row));
 
 /** What a report may keep of a recorded screen: the working directory (also as the agent abbreviates it with `~`), the home directory, the user name and e-mail
  * addresses are replaced, trailing blanks dropped. Look at a recorded screen before it is committed: an agent can print other account details. */
@@ -70,9 +71,18 @@ export async function checkAgent(spec: AgentSpec, options: Options = {}): Promis
       screen = await settled();
       const found = spec.lift(screen).kind;
       results.push({command, expect, found, ok: isOk(expect, found), screen});
+      if (found === 'none') break;
+      if (!offersEscape(screen)) {
+        results[results.length - 1] = {...results[results.length - 1], ok: false, reason: 'missing-escape'};
+        break;
+      }
       // Leave the dialog before the next one: Escape closes it, a second one goes back out of a page that opened. Whether one is still open is read from
       // its footer (the last rows name Esc), not from the lift, which is what is being checked and says `none` for a footer it does not know.
-      for (let attempt = 0; attempt < 3 && screen.slice(-6).some(row => /\besc\b/i.test(row)); attempt++) {run('send-keys', '-t', 'drift', 'Escape'); screen = await settled();}
+      for (let attempt = 0; attempt < 3 && offersEscape(screen); attempt++) {run('send-keys', '-t', 'drift', 'Escape'); screen = await settled();}
+      if (offersEscape(screen)) {
+        results[results.length - 1] = {...results[results.length - 1], ok: false, reason: 'dialog-still-open'};
+        break;
+      }
     }
   } finally {
     try {run('kill-server');} catch {/* The server may already be gone. */}
@@ -84,7 +94,7 @@ export async function checkAgent(spec: AgentSpec, options: Options = {}): Promis
 
 /** One line per dialog and a verdict: what a person reads in the terminal or in a log. */
 export function formatReport(report: Report): string {
-  return [`${report.agent} ${report.version}`, ...report.results.map(result => `  ${result.ok ? 'ok  ' : 'FAIL'} ${result.command} ${result.found}${result.ok ? '' : ` (expected ${result.expect})`}`)].join('\n');
+  return [`${report.agent} ${report.version}`, ...report.results.map(result => `  ${result.ok ? 'ok  ' : 'FAIL'} ${result.command} ${result.found}${result.reason === 'missing-escape' ? ' (no Escape footer)' : result.reason === 'dialog-still-open' ? ' (dialog still open)' : result.ok ? '' : ` (expected ${result.expect})`}`)].join('\n');
 }
 export const failed = (reports: readonly Report[]) => reports.some(report => report.results.some(result => !result.ok));
 
