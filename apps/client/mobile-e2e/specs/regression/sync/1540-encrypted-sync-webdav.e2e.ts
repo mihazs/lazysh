@@ -1,6 +1,9 @@
 import {randomBytes} from 'node:crypto';
 import {expect} from '@wdio/globals';
 import Home from '../../../pageobjects/home.page';
+import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
+import Terminal from '../../../pageobjects/terminal.page';
+import {readEndpoint} from '../../../support/hosts';
 import HostEditor from '../../../pageobjects/components/host-editor.component';
 import HostsList from '../../../pageobjects/components/hosts-list.component';
 import SyncPanel from '../../../pageobjects/components/sync-panel.component';
@@ -115,6 +118,49 @@ describe('Encrypted sync against an owned WebDAV server', () => {
     // Applying read the ciphertext; the only write of the whole journey is the first install's upload.
     expect(server().requests.filter(({method}) => method === 'PUT')).toHaveLength(1);
     expect(server().requests.filter(({method, status}) => method === 'GET' && status === 200).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('uploads saved credentials only after explicit opt-in and upload, and disables them again', async function () {
+    this.timeout(300_000);
+    await checkEmulator(); await trustOwnedCa(adb, server());
+    const endpoint = await readEndpoint();
+    const name = await connectOwnedHost({label:'sync-credential',remember:true});
+    await Terminal.in(() => expect(Terminal.screen(name)).toHaveText(expect.stringContaining(endpoint.prompt)));
+    await SyncPanel.openFromTerminal();
+    const recoveryKey = `LAZYSH-SYNC-V1-${randomBytes(32).toString('hex')}`;
+    await SyncPanel.configure(account({recoveryKey}));
+    await SyncPanel.in(() => expect(SyncPanel.uploadCredentials).toBeDisabled());
+    expect(server().requests).toEqual([]);
+
+    // Reconfigure with the separate credentials toggle; changing consent alone must not write to the server.
+    await SyncPanel.configure({...account(),settings:false,credentials:true});
+    await SyncPanel.in(() => expect(SyncPanel.uploadCredentials).toBeEnabled());
+    expect(server().requests).toEqual([]);
+    await SyncPanel.tapUploadCredentials();
+    await SyncPanel.in(() => expect(SyncPanel.status).toHaveText('Encrypted credentials uploaded.'));
+    expect([...server().objects.keys()]).toEqual([CREDENTIALS]);
+    expect(server().requests.map(request)).toEqual([`GET ${CREDENTIALS} 404`, `PUT ${CREDENTIALS} 201`]);
+    const stored = server().objects.get(CREDENTIALS)!.body;
+    expect(stored.subarray(0, 32).toString('latin1')).toMatch(/^age-encryption\.org\/v1\n-> scrypt /);
+    for (const secret of [endpoint.privateKey, endpoint.username, name, recoveryKey, server().password]) expect(stored.includes(secret)).toBe(false);
+
+    await SyncPanel.configure({...account(),settings:false,credentials:true});
+    await SyncPanel.in(() => expect(SyncPanel.uploadCredentials).toBeDisabled());
+    expect(server().requests.filter(({method}) => method === 'PUT')).toHaveLength(1);
+
+    // The upload contains the saved credential: a fresh install can review it with the same recovery key.
+    await checkEmulator(); await resetApp();
+    await checkEmulator(); await trustOwnedCa(adb, server());
+    await SyncPanel.open();
+    await SyncPanel.configure({...account({recoveryKey}),settings:false,credentials:true});
+    await SyncPanel.previewRemoteCredentials();
+    await SyncPanel.in(async () => {
+      await expect(SyncPanel.reviewedHosts).toBeElementsArrayOfSize(1);
+      const [host] = await SyncPanel.reviewedHosts;
+      await expect(host).toHaveText(expect.stringContaining(name));
+      await expect(host).toHaveText(expect.stringContaining('Import saved credentials.'));
+    });
+    expect(server().requests.filter(({method}) => method === 'PUT')).toHaveLength(1);
   });
 
   it('refuses a certificate from a root the app was not given, and accepts the same server once it is given', async () => {
