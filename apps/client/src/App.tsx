@@ -2747,6 +2747,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     onBackChange={bindTerminalBack}
                     controlsTarget={terminalControlsTarget}
                     bottomMenuTarget={bottomMenuTarget}
+                    onOpenBottomMenu={mobileTools ? () => setMobileTools(false) : undefined}
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
                     notice={connectionNotice(session)}
                   />
@@ -2988,6 +2989,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <Dialog title={t("appWorkspaceTools")} close={() => setMobileTools(false)}>
           <div className="workspace-tools-content">
             <WorkspaceToolsCarousel initialPage={rememberedToolsPage()} onPageChange={rememberToolsPage} pages={workspaceToolsPages}/>
+            {!sideMenuMode && <div className="workspace-tools-group" ref={setBottomMenuTarget} />}
             {endConnection}
           </div>
         </Dialog>

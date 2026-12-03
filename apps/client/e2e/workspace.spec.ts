@@ -681,9 +681,8 @@ test('mobile terminal keeps one compact header and reaches every session control
   const tabs=page.locator('.session-tabs');
   const restore=page.locator('.workspace > .workspace-restore');
   const actions=header.locator('.terminal-actions');
-  // The toolbar's own keyboard key is in reach; the header also exposes the bottom menu on phones.
+  // The toolbar's own keyboard key is in reach.
   await expect(actions.getByRole('button',{name:'Show keyboard',exact:true})).toHaveCount(0);
-  await expect(actions.getByRole('button',{name:'Open bottom menu',exact:true})).toHaveCount(phone?1:0);
   await expect(actions.getByRole('button',{name:'Hide terminal keys',exact:true})).toBeVisible();
   expect(await page.locator('.terminal-toolbar-toggle').count()).toBe(0);
   await actions.getByRole('button',{name:'Compose',exact:true}).click();

@@ -1,6 +1,6 @@
 # Use the session gestures on a phone
 
-On a phone, a connected session offers edge swipes and visible session actions. When the top bar is hidden, a compact action strip keeps navigation, the Agent view and the bottom menu reachable without drawing over the terminal. This guide covers the three swipes, when they switch themselves off, how to turn them off, and the animated tour that explains them.
+On a phone, a connected session offers edge swipes and visible session actions. When the top bar is hidden, a compact action strip keeps navigation, the Agent view and the bottom menu reachable without drawing over the terminal. With the top bar visible, open **Workspace tools → Open bottom menu**. This guide covers the three swipes, when they switch themselves off, how to turn them off, and the animated tour that explains them.
 
 Desktop and the connection list keep their existing controls.
 

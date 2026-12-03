@@ -1,4 +1,4 @@
-import {expect,test,type Page} from '@playwright/test';
+import {expect,test,type Locator,type Page} from '@playwright/test';
 import {connectLocalTerminal,installLocalTerminal} from './fixtures/localTerminal';
 import {oneUi,reportGestureInsets as report,threeButtons} from './fixtures/gestureInsets';
 
@@ -9,8 +9,9 @@ const settle=async(page:Page)=>{await page.evaluate(()=>new Promise<void>(resolv
 const stored=(page:Page)=>page.evaluate(name=>JSON.parse(localStorage.getItem(name)??'{}') as {toolbarHidden?:boolean},key);
 
 /** A connected local terminal. The first load seeds the given preferences; a reload keeps whatever the page saved since. */
-async function open(page:Page,preferences:object={}) {
+async function open(page:Page,preferences:object={},topBar?:boolean) {
   await installLocalTerminal(page);
+  if(topBar!==undefined)await page.addInitScript(show=>localStorage.setItem('lazysh.show-top-bar.v1',String(show)),topBar);
   await page.addInitScript(([name,seed])=>{if(!localStorage.getItem(name as string))localStorage.setItem(name as string,JSON.stringify({version:1,...seed as object}));},[key,preferences]);
   await page.goto('/');
   await connect(page);
@@ -34,7 +35,8 @@ const height=(page:Page)=>page.evaluate(()=>window.innerHeight);
 /** The sheet's top edge, or Infinity while it is hidden below the screen. */
 const sheetTop=(page:Page)=>page.evaluate(()=>{const sheet=document.querySelector('.bottom-menu');return !sheet||getComputedStyle(sheet).visibility==='hidden'?Infinity:sheet.getBoundingClientRect().top;});
 const menu=(page:Page)=>page.getByRole('group',{name:'Bottom menu'});
-const opener=(page:Page)=>page.getByRole('button',{name:'Open bottom menu',exact:true});
+const opener=(page:Page | Locator)=>page.getByRole('button',{name:'Open bottom menu',exact:true});
+const toolsButton=(page:Page)=>page.locator('.workspace-header').getByRole('button',{name:'Workspace tools',exact:true});
 const swipeUp=async(page:Page)=>{const bottom=await height(page);await drag(page,bottom-8,bottom-300);};
 async function openByTouch(page:Page) {await swipeUp(page);await expect(menu(page)).toBeVisible();await settle(page);}
 const closed=async(page:Page)=>{await expect(menu(page)).toBeHidden();expect(await sheetTop(page)).toBe(Infinity);};
@@ -42,6 +44,15 @@ const closed=async(page:Page)=>{await expect(menu(page)).toBeHidden();expect(awa
 test.describe('on a phone',()=>{
   test.skip(({isMobile})=>!isMobile,'The bottom menu is for phone windows.');
   test.use({viewport:{width:415,height:900}});
+
+  test('the full header opens the bottom menu through Workspace tools',async({page})=>{
+    await open(page,{},true);
+    await toolsButton(page).tap();
+    const tools=page.getByRole('dialog',{name:'Workspace tools',exact:true});
+    await opener(tools).tap();
+    await expect(tools).toBeHidden();
+    await expect(menu(page)).toBeVisible();
+  });
 
   test('swiping up from the bottom edge drags the menu open under the finger, swiping down hides it',async({page},testInfo)=>{
     await open(page);
@@ -205,7 +216,7 @@ test.describe('on Android gesture navigation',()=>{
   test.use({viewport:{width:415,height:900}});
 
   test('the band above the Home zone and visible action open the menu, and the screen edge is left to the system',async({page},testInfo)=>{
-    await open(page);
+    await open(page,{},false);
     await report(page,oneUi);
     await expect(handle(page)).toHaveCount(0);
     await expect(opener(page)).toBeVisible();
@@ -285,9 +296,10 @@ test.describe('on Android gesture navigation',()=>{
   });
 
   test('with the gestures off the handle is gone and the visible button opens the menu',async({page})=>{
-    await open(page,{edgeGestures:{leftMenu:true,bottomMenu:true,viewSwitch:true,zoneWidth:24,mode:'off'}});
+    await open(page,{edgeGestures:{leftMenu:true,bottomMenu:true,viewSwitch:true,zoneWidth:24,mode:'off'}},false);
     await report(page,oneUi);
     await expect(handle(page)).toHaveCount(0);
+    await toolsButton(page).click();
     await opener(page).click();
     await expect(menu(page)).toBeVisible();
   });
@@ -298,13 +310,15 @@ test.describe('with a screen reader or the swipe switched off',()=>{
   test.use({viewport:{width:415,height:900}});
 
   test('a visible button opens the menu, and the swipe does nothing',async({page},testInfo)=>{
-    await open(page,{screenReader:true});
-    await expect(opener(page)).toBeVisible();
+    await open(page,{screenReader:true},false);
+    await expect(toolsButton(page)).toBeVisible();
     await expect(page.locator('.gesture-handle')).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath('button.png')});
     await swipeUp(page);
     await settle(page);
     await closed(page);
+    await toolsButton(page).focus();
+    await page.keyboard.press('Enter');
     await opener(page).focus();
     await page.keyboard.press('Enter');
     await expect(menu(page)).toBeVisible();
@@ -312,11 +326,11 @@ test.describe('with a screen reader or the swipe switched off',()=>{
     await expect(menu(page).getByRole('button',{name:'Show composer'})).toBeFocused();
     await page.keyboard.press('Escape');
     await closed(page);
-    await expect(opener(page)).toBeFocused();
+    await expect(toolsButton(page)).toBeFocused();
   });
 
   test('switching the bottom gesture off in Preferences shows the button',async({page})=>{
-    await open(page,{edgeGestures:{bottomMenu:false}});
+    await open(page,{edgeGestures:{bottomMenu:false}},false);
     await expect(opener(page)).toBeVisible();
     await swipeUp(page);
     await settle(page);
