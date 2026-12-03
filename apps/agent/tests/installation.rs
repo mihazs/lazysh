@@ -152,3 +152,78 @@ fn unsupported_platform_reports_capability_before_any_namespace_mutation() {
     assert_eq!(fs::read_dir(fixture.root.path()).unwrap().count(), 1);
     fixture.assert_state();
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+#[ignore = "run explicitly by the companion native host job"]
+fn managed_auto_update_writes_a_timer_with_an_isolated_manager() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let home = fixture.root.path().canonicalize().unwrap();
+    let tools = home.join("tools");
+    fs::create_dir(&tools).unwrap();
+    let manager = tools.join(if cfg!(target_os = "macos") {
+        "launchctl"
+    } else {
+        "systemctl"
+    });
+    fs::write(
+        &manager,
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$LAZYSH_TIMER_LOG\"\n[ \"$2\" = is-enabled ] && echo enabled\nexit 0\n",
+    )
+    .unwrap();
+    fs::set_permissions(&manager, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let data = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else {
+        home.join("data")
+    };
+    let managed = data.join("lazysh/companion/lazysh-agent");
+    fs::create_dir_all(managed.parent().unwrap()).unwrap();
+    fs::copy(&fixture.binary, &managed).unwrap();
+    let log = home.join("timer-manager.log");
+    let output = Command::new(&managed)
+        .env_clear()
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("LAZYSH_STATE_DIR", home.join("timer-state"))
+        .env("LAZYSH_TIMER_LOG", &log)
+        .env("PATH", &tools)
+        .args(["auto-update", "enable"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let reply = json(output);
+    assert_eq!(reply["timer"]["installed"], true);
+    assert_eq!(reply["timer"]["enabled"], true);
+    let calls = fs::read_to_string(log).unwrap();
+    if cfg!(target_os = "macos") {
+        eprintln!("Using an isolated launchctl stand-in; no launchd domain is changed.");
+        assert!(
+            calls.lines().any(|line| line.starts_with("bootstrap gui/")),
+            "{calls}"
+        );
+        let plist = home.join("Library/LaunchAgents/app.lazysh.agent-update.plist");
+        let lint = Command::new("/usr/bin/plutil")
+            .arg("-lint")
+            .arg(&plist)
+            .output()
+            .unwrap();
+        assert!(lint.status.success(), "{lint:?}");
+        assert!(fs::read_to_string(plist)
+            .unwrap()
+            .contains(managed.to_str().unwrap()));
+    } else {
+        assert!(
+            calls
+                .lines()
+                .any(|line| line == "--user enable --now lazysh-agent-update.timer"),
+            "{calls}"
+        );
+        assert!(home
+            .join(".config/systemd/user/lazysh-agent-update.timer")
+            .is_file());
+    }
+}
