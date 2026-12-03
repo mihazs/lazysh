@@ -1472,16 +1472,31 @@ IFS= read -r load
     }
 
     #[tokio::test]
-    async fn disconnect_and_bad_response_do_not_create_live_bindings() {
+    async fn failed_start_leaves_no_binding_and_can_retry() {
         for script in [
             "exit 0",
             "IFS= read -r line; printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1},\"error\":{}}'",
+            r#"
+            IFS= read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+            IFS= read -r new
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'
+            IFS= read -r keep_open
+        "#,
         ] {
             let mut command = Command::new("/bin/sh");
             command.arg("-c").arg(script);
             let mut owner = SessionOwner::default();
-            assert!(owner.start(command, "host-a", "/owned").await.is_err());
+            assert!(matches!(
+                owner.start(command, "host-a", "/owned").await,
+                Err(Error::Installation("AntigravityAcpUnavailable"))
+            ));
             assert!(owner.connection.is_none());
+            let binding = owner
+                .start(fixture("session-a"), "host-a", "/owned")
+                .await
+                .unwrap();
+            assert_eq!(binding.session_id, "session-a");
         }
     }
 }
