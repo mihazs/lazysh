@@ -55,7 +55,7 @@ export function parseApprovals(value: unknown): Approval[] {
       !/^[\da-f]{64}$/i.test(item.expectedHash) ||
       (item.paneId !== null && !validPaneIdentity(item.paneId)) ||
       ((item.paneServer !== undefined || item.paneServerInstance !== undefined) &&
-        (typeof item.paneServer !== 'string' || !/^tmux:[^/\x00-\x1f\x7f-\x9f]{1,64}$/.test(item.paneServer) ||
+        (typeof item.paneServer !== 'string' || !/^tmux:[^/\x00-\x1f\x7f-\x9f]{1,64}$/.test(item.paneServer) || new TextEncoder().encode(item.paneServer.slice(5)).length > 64 ||
          /^tmux:\.{1,2}$/.test(item.paneServer) || typeof item.paneServerInstance !== 'string' ||
          !/^[a-f0-9]{64}$/.test(item.paneServerInstance) || !/^%\d{1,10}$/.test(item.paneId))) ||
       !Number.isFinite(Date.parse(item.expiresAt)) ||

@@ -79,7 +79,7 @@ it("rejects malformed request hashes, ambiguous panes and unbounded payloads", (
 it('accepts a complete tmux instance binding and rejects incomplete or invalid bindings',()=>{
   const bound={...request,paneServer:'tmux:work',paneServerInstance:'b'.repeat(64)};
   expect(parseApprovals({schemaVersion:1,requests:[bound]})[0]).toMatchObject(bound);
-  for(const row of [{...bound,paneServerInstance:undefined},{...bound,paneServer:'tmux:..'},{...bound,paneServerInstance:'x'.repeat(64)},{...bound,paneId:'zellij:work:3'}])
+  for(const row of [{...bound,paneServerInstance:undefined},{...bound,paneServer:'tmux:..'},{...bound,paneServer:`tmux:${'é'.repeat(33)}`},{...bound,paneServerInstance:'x'.repeat(64)},{...bound,paneId:'zellij:work:3'}])
     expect(()=>parseApprovals({schemaVersion:1,requests:[row]})).toThrow();
 });
 
