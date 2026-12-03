@@ -952,6 +952,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {agent === "opencode" && view === "conversation" && <p className="muted">{t("chatOpencodeConversation")}</p>}
       {agent === "grok-acp" && view === "conversation" && <p className="muted">{t("chatGrokConversation")}</p>}
       </>}
+      {stale && messages.length > 0 && <p className="chat-watch-note" role="status">{t("chatCachedStale")}</p>}
       {error && (
         <p className="inline-error" role="alert">
           {uiErrorText(error)}
