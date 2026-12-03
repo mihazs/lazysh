@@ -216,3 +216,38 @@ fn a_title_the_agent_gave_a_claude_session_replaces_the_prompt_title_only_while_
     hook(&off, "s1");
     assert_eq!(row(&off, "s1")["title"], "Fix the login bug");
 }
+
+#[test]
+fn opencode_title_updates_the_known_session_without_changing_its_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let update = |session: &str, title: &str| json!({"type":"session.updated","directory":"/work/app","properties":{"sessionID":session,"title":title}});
+    ingest(dir.path(), "opencode", &update("missing", "Unknown"));
+    ingest(
+        dir.path(),
+        "opencode",
+        &json!({"type":"session.status","directory":"/work/app","properties":{"sessionID":"s1","status":{"type":"busy"},"title":"Initial name"}}),
+    );
+    let before = row(dir.path(), "s1");
+    assert_eq!(before["title"], "Initial name");
+    ingest(
+        dir.path(),
+        "opencode",
+        &update("s1", &format!("  Rename\n{}", "x".repeat(100))),
+    );
+    let after = row(dir.path(), "s1");
+    let title = after["title"].as_str().unwrap();
+    assert_eq!(title.chars().count(), 80);
+    assert!(title.starts_with("Rename ") && title.ends_with('…'));
+    assert_eq!(after["state"], before["state"]);
+    assert_eq!(after["eventCount"], before["eventCount"]);
+    ingest(
+        dir.path(),
+        "opencode",
+        &json!({"type":"session.status","directory":"/work/app","properties":{"sessionID":"s1","status":{"type":"busy"},"title":"Old cached name"}}),
+    );
+    assert_eq!(row(dir.path(), "s1")["title"], title);
+    let mut foreign = update("s1", "Wrong project");
+    foreign["directory"] = json!("/other");
+    ingest(dir.path(), "opencode", &foreign);
+    assert_eq!(row(dir.path(), "s1")["title"], title);
+}
