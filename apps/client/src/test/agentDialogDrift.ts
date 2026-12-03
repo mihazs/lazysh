@@ -25,7 +25,8 @@ export type Options = Readonly<{cwd?: string; cols?: number; rows?: number; inte
 
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 const isOk = (expect: Expect, found: Lift['kind']) => found !== 'none' && (expect === 'visible' || expect === found);
-const offersEscape = (screen: readonly string[]) => screen.join('\n').trimEnd().split('\n').slice(-6).some(row => /\besc\b/i.test(row));
+const offersEscape = (screen: readonly string[]) => screen.join('\n').trimEnd().split('\n').slice(-6)
+  .some(row => /\besc\b(?!\s+again\s+to\s+edit\s+previous\s+message\b)/i.test(row));
 
 /** What a report may keep of a recorded screen: the working directory (also as the agent abbreviates it with `~`), the home directory, the user name and e-mail
  * addresses are replaced, trailing blanks dropped. Look at a recorded screen before it is committed: an agent can print other account details. */
