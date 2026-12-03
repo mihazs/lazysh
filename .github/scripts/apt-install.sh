@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: apt-install.sh [--no-update] [package...]   (run as root)
+# Usage: apt-install.sh [--no-update] [package... | --command command [arg...]] (run as root)
 # Install apt packages without letting a stalled mirror hang the job. It writes network
 # timeouts and retries for every later apt run, bounds `apt-get update` and
 # `apt-get install -y` with `timeout`, and on a failure or timeout switches the hosted
@@ -20,6 +20,12 @@ mirror=${LAZYSH_APT_MIRROR:-mirrors.mit.edu}
 stage=0
 refresh=1
 if [ "${1:-}" = --no-update ]; then refresh=; shift; fi
+use_command=
+if [ "${1:-}" = --command ]; then
+  use_command=1
+  shift
+  [ "$#" -gt 0 ] || exit 2
+fi
 
 mkdir -p "$etc/apt.conf.d"
 printf '%s\n' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
@@ -27,7 +33,11 @@ printf '%s\n' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
 
 bounded() { seconds=$1; shift; timeout --kill-after=30 "$seconds" "$@"; }
 update() { bounded "$update_seconds" apt-get update; }
-install() { bounded "$install_seconds" apt-get install -y "$@"; }
+install() {
+  if [ -n "$use_command" ]; then bounded "$install_seconds" "$@"
+  else bounded "$install_seconds" apt-get install -y "$@"
+  fi
+}
 
 # Both the one-line (jammy) and deb822 (noble) source formats, and the runner mirror list.
 # Each call moves one step down the mirror list; it fails once the list is exhausted.
