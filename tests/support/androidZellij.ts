@@ -113,6 +113,13 @@ export class ZellijFixture {
     await this.checkOriginal();
     return {clients:await zellijClientCountSettled(()=>this.ssh.zellij(['--session',this.name,'action','list-clients']))};
   }
+  /** Closed facts sampled while the initial display is still attached. */
+  async initialRestoreDiagnostic() {
+    const active=await this.read();
+    await this.checkOriginal();
+    const screen=await this.ssh.zellij(['--session',this.name,'action','dump-screen','--pane-id','terminal_0']);
+    return {active,alphaPresent:screen.includes(this.markers.alpha)};
+  }
   /** Whether the second tab's pane (`terminal_1`, the one the restore cases type into) still shows `text`. */
   async paneHolds(text:string) {return (await this.ssh.zellij(['--session',this.name,'action','dump-screen','--pane-id','terminal_1'])).includes(text);}
   metadata() {return {name:this.name,tabs:tabNames.map((name,position)=>({position,name,marker:this.markers[name]}))};}

@@ -88,8 +88,10 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_ZELLIJ)('owne
     expect(await owned.observeRestore()).toEqual({clients:0});
     client=await attach(alpha.marker);await active(0);
     expect(await owned.observeRestore()).toEqual({clients:1});
+    expect(await owned.initialRestoreDiagnostic()).toEqual({active:0,alphaPresent:true});
     expect(client.stdout.includes(beta.marker)).toBe(false);
     await goTo(2);await active(1);
+    expect(await owned.initialRestoreDiagnostic()).toEqual({active:1,alphaPresent:true});
     await wait(()=>client!.stdout.includes(beta.marker));
     await client.stop();await active(null);
     client=await attach(beta.marker);await active(1);
