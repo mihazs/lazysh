@@ -467,11 +467,17 @@ pub async fn zellij_action(
             let command = command?;
             if matches!(action, ZellijAction::Jump { .. }) {
                 let clients = session_command(&name, vec!["list-clients".into()])?;
-                if attached_clients(&host.run(&access, &clients).await?) != 1 {
-                    return Err(SshError::new(
+                let count = attached_clients(&host.run(&access, &clients).await?);
+                match count {
+                    1 => {}
+                    0 => return Err(SshError::new(
+                        "zellij_client_unavailable",
+                        "Zellij reports no attached client. Reopen Jump To once your terminal is connected.",
+                    )),
+                    _ => return Err(SshError::new(
                         "zellij_client_ambiguous",
                         "Another client is attached to this Zellij session, so a tab jump could move it instead of this terminal",
-                    ));
+                    )),
                 }
             }
             // A Zellij resize has no cell count (it is one fixed step), so `amount` runs the step that many times.

@@ -2420,6 +2420,7 @@ const translations = {
   jumpUnavailable: ["Ir para indisponível:", "Ir a no está disponible:"],
   jumpHint: ["Ir para outro destino altera a sessão deste cliente, a janela atual da sessão de destino e, em uma linha de painel, o painel ativo dessa janela.", "Elegir un destino cambia la sesión de este cliente, la ventana actual de la sesión de destino y, en una fila de panel, el panel activo de esa ventana."],
   jumpHintZellij: ["Ir para outra aba altera a aba atual desta sessão do Zellij.", "Elegir otra pestaña cambia la pestaña actual de esta sesión de Zellij."],
+  jumpZellijNoClient: ["O Zellij não informa nenhum cliente conectado. Reabra Ir para quando o terminal estiver conectado.", "Zellij no indica ningún cliente conectado. Vuelve a abrir Ir a cuando el terminal esté conectado."],
   jumpZellijSharedSession: ["Outro cliente está conectado a esta sessão do Zellij, então o Zellij não informa qual aba este terminal mostra e um salto poderia mover aquele cliente. Desconecte-o para usar Ir para.", "Otro cliente está conectado a esta sesión de Zellij, así que Zellij no indica qué pestaña muestra este terminal y un salto podría mover a ese cliente. Desconéctelo para usar Ir a."],
   pushTitle: ["Registro de push remoto", "Registro de push remoto"],
   pushProvider: ["Serviço de push", "Servicio de push"],

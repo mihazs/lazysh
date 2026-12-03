@@ -47,7 +47,7 @@ export default function TmuxJumpPanel({ sessionId, zellij, paneServer, onClose, 
     writeMuxLayout(layout);
   }, [layout]);
   async function jump(targetSessionId: string, windowId: string, paneId?: string) {
-    if (!access.current() || pending.current || !snapshot || snapshot.sharedClients) return;
+    if (!access.current() || pending.current || !snapshot || snapshot.zellijClientState) return;
     if (snapshot.current.sessionId === targetSessionId && snapshot.current.windowId === windowId && (paneId === undefined || snapshot.current.paneId === paneId)) { onClose(); return; }
     pending.current = true; setBusy(true); setError('');busyListener.current?.(true);
     const request = revision.current;
@@ -79,7 +79,7 @@ export default function TmuxJumpPanel({ sessionId, zellij, paneServer, onClose, 
         // The one current marker sits on the deepest row the tree shows: the pane when the snapshot lists it, else the window.
         const shown = here ? window.panes?.find(pane => pane.id === snapshot.current.paneId) : undefined;
         const current = here && !shown;
-        return <Fragment key={window.id}><div className="mux-row"><button className="subtle-button" disabled={busy || snapshot.sharedClients} aria-current={current ? 'location' : undefined} onClick={() => void jump(session.id, window.id)}>
+        return <Fragment key={window.id}><div className="mux-row"><button className="subtle-button" disabled={busy || !!snapshot.zellijClientState} aria-current={current ? 'location' : undefined} onClick={() => void jump(session.id, window.id)}>
           {formatNumber(window.index)}: {window.name}{current ? ` · ${t('jumpCurrent')}` : ''}
         </button></div>
         {window.panes?.map(pane => {
@@ -90,7 +90,7 @@ export default function TmuxJumpPanel({ sessionId, zellij, paneServer, onClose, 
         })}</Fragment>;
       })}
     </details>)}</div>
-    {snapshot?.sharedClients && <p role="status">{t('jumpZellijSharedSession')}</p>}
+    {snapshot?.zellijClientState && <p role="status">{t(snapshot.zellijClientState==='none'?'jumpZellijNoClient':'jumpZellijSharedSession')}</p>}
     <p>{t(zellij===undefined?'jumpHint':'jumpHintZellij')}</p>
   </section>;
 }

@@ -12,13 +12,13 @@ it('shows the tabs of the session as numbered windows with the active one curren
   });
 });
 
-it('claims no current tab and marks the session shared when another client is attached, or none is',()=>{
+it('claims no current tab and distinguishes multiple clients from no reported client',()=>{
   // Two clients on different tabs both show an active tab: neither is this terminal's.
   const two=zellijSnapshot('s',{clients:2,tabs:[tab(1,0,'a',true),tab(2,1,'b',true)]});
   expect(two.current).toEqual({sessionId:'s',windowId:''});
-  expect(two.sharedClients).toBe(true);
+  expect(two.zellijClientState).toBe('multiple');
   expect(two.sessions[0].windows.map(window=>window.id)).toEqual(['1','2']);
-  expect(zellijSnapshot('s',{clients:0,tabs:[tab(1,0,'a')]}).sharedClients).toBe(true);
+  expect(zellijSnapshot('s',{clients:0,tabs:[tab(1,0,'a')]}).zellijClientState).toBe('none');
   expect(zellijSnapshot('empty',{clients:1,tabs:[]}).sessions[0].windows).toEqual([]);
 });
 
