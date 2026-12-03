@@ -90,6 +90,46 @@ impl Host {
 mod live_process {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exited_unreaped_agent_does_not_keep_work_open() {
+        struct Reap(std::process::Child);
+        impl Drop for Reap {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let child = Reap(std::process::Command::new("/bin/true").spawn().unwrap());
+        let pid = child.0.id();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            if stat.rsplit_once(") ").unwrap().1.starts_with("Z ") {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "owned child did not exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let host = Host::new();
+        host.finished_turn();
+        host.register(pid, SESSION, "shell", Duration::seconds(-1));
+        assert_eq!(
+            host.row()["state"],
+            "done",
+            "an exited agent cannot still work"
+        );
+        assert!(!holds_done(
+            host.config.path(),
+            SESSION,
+            Utc::now(),
+            Utc::now()
+        ));
+    }
+
     #[test]
     fn a_background_shell_or_monitor_keeps_the_row_working_until_it_ends() {
         let host = Host::new();
