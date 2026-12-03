@@ -70,6 +70,8 @@ class SyncPanelComponent extends Page {
   async hideRecoveryKey() { await this.tap(() => this.hideRecovery); }
   async showRecoveryKey() { await this.tap(() => this.showRecovery); }
   async uploadSettingsNow() { await this.tap(() => this.uploadSettings); }
+  async tapUploadCredentials() { await this.tap(() => this.uploadCredentials); }
+  async previewRemoteCredentials() { await this.tap(() => this.previewCredentials); }
   async previewRemoteSettings() { await this.tap(() => this.previewSettings); }
   async applyReviewed() { await this.tap(() => this.apply); }
 }
