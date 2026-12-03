@@ -66,8 +66,8 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
     request.current++;setBusy(false);
     if(!visible){loadedFor.current=undefined;setSettings(undefined);setConfirming(false);}
     if(visible && loadedFor.current!==reload)void load(reload);
-    return()=>{request.current++;};
-  },[sessionId,visible,reload]);
+    return()=>{request.current++;loadedFor.current=undefined;};
+  },[sessionId,hostKey,visible,reload]);
   useEffect(()=>{if(confirming)confirmation.current?.focus();},[confirming]);
   useEffect(()=>{if(saved)checkbox.current?.focus();},[saved]);
   async function save() {
@@ -87,6 +87,10 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
     if(draft && !isHostBrowserConfirmed(hostKey))setConfirming(true);
     else void save();
   }
+  function allow() {
+    if(settings?.hostBrowserEnabled && draft){confirmHostBrowser(hostKey);announceHostBrowserSwitch();setConfirming(false);checkbox.current?.focus();}
+    else void save();
+  }
   return <><form className="form-stack host-browser-switch" onSubmit={event=>{event.preventDefault();submit();}}><fieldset disabled={busy || !visible || !settings}>
     <legend>{t('hostBrowserLegend')}</legend>
     <label><input ref={checkbox} type="checkbox" checked={draft} onChange={event=>{setSaved(false);setConfirming(false);setDraft(event.target.checked);}}/>{t('hostBrowserSwitch')}</label>
@@ -95,13 +99,14 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
     {error&&<p role="alert" className="inline-error">{typeof error==='object'&&'refresh' in error?t('companionRefreshWarning',{error:uiErrorText(error.refresh)}):uiErrorText(error)}</p>}
     {confirming
       ? <div ref={confirmation} role="group" tabIndex={-1} aria-labelledby={headingId} className="host-browser-confirm">
-        <strong id={headingId}>{t('hostBrowserConfirmTitle')}</strong>
+        <strong id={headingId}>{t(settings?.hostBrowserEnabled?'hostBrowserConfirmDeviceTitle':'hostBrowserConfirmTitle')}</strong>
         <p>{t('hostBrowserConfirmIntro')}</p>
         <ul><li>{t('hostBrowserReachNetwork')}</li><li>{t('hostBrowserReachFiles')}</li><li>{t('hostBrowserReachSites')}</li></ul>
         <p>{t('hostBrowserConfirmScope')}</p>
-        <div><button type="button" onClick={()=>void save()}>{t('hostBrowserConfirmAllow')}</button><button type="button" onClick={()=>{setConfirming(false);setDraft(false);checkbox.current?.focus();}}>{t('hostBrowserConfirmCancel')}</button></div>
+        <div><button type="button" onClick={allow}>{t(settings?.hostBrowserEnabled?'hostBrowserConfirmDevice':'hostBrowserConfirmAllow')}</button><button type="button" onClick={()=>{setConfirming(false);setDraft(settings?.hostBrowserEnabled ?? false);checkbox.current?.focus();}}>{t(settings?.hostBrowserEnabled?'appCancel':'hostBrowserConfirmCancel')}</button></div>
       </div>
       : settings&&<button type="submit" disabled={draft===settings.hostBrowserEnabled}>{t('hostBrowserSave')}</button>}
+    {settings?.hostBrowserEnabled && draft && !confirming && !isHostBrowserConfirmed(hostKey) && <button type="button" onClick={()=>setConfirming(true)}>{t('hostBrowserReviewAccess')}</button>}
     {saved&&<p role="status">{t('hostBrowserSaved')}</p>}
   </fieldset></form>
   <HostBrowserProfile sessionId={sessionId} hostKey={hostKey} visible={visible} keepAvailable={Boolean(settings)}/>

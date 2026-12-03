@@ -55,6 +55,28 @@ it('starts off, keeps a host that already enabled it on, and needs no write whil
   await vi.waitFor(()=>expect((screen.getByRole('checkbox',{name:'Host browser'}) as HTMLInputElement).checked).toBe(true));
   expect(calls('update_host_browser_settings')).toHaveLength(0);
 });
+it('lets a new device confirm an already-enabled host without changing its setting',async()=>{
+  const changed=vi.fn(),stop=onHostBrowserSwitch(changed);
+  answer({get_host_browser_settings:[on]});
+  render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  const review=await screen.findByRole('button',{name:'Review host browser access'});
+  fireEvent.click(review);
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(isHostBrowserConfirmed('host-a')).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'Review host browser access'}));fireEvent.click(screen.getByRole('button',{name:'Allow on this device'}));
+  expect(isHostBrowserConfirmed('host-a')).toBe(true);
+  expect(isHostBrowserConfirmed('host-b')).toBe(false);expect(changed).toHaveBeenCalledOnce();stop();
+  expect(calls('update_host_browser_settings')).toHaveLength(0);
+});
+it('discards a pending confirmation when the host changes',async()=>{
+  answer({get_host_browser_settings:[on,off]});
+  const view=render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Review host browser access'}));
+  view.rerender(<HostBrowserSwitch sessionId="s2" hostKey="host-b" visible reload={0}/>);
+  await vi.waitFor(()=>expect(calls('get_host_browser_settings')).toHaveLength(2));
+  expect(screen.queryByRole('button',{name:'Allow on this device'})).toBeNull();
+  expect(isHostBrowserConfirmed('host-a')).toBe(false);expect(isHostBrowserConfirmed('host-b')).toBe(false);
+});
 it('names what the browser can reach and writes nothing until the user confirms or keeps it off',async()=>{
   answer({get_companion_settings:[settings],get_host_browser_settings:[off],update_host_browser_settings:[on]});
   const box=await turnOn('host-a');
