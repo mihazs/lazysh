@@ -27,8 +27,8 @@ import org.xmlpull.v1.XmlPullParser
  * visible name, never by a resource id: the picker packages (AOSP and Google builds) and releases differ in ids, and the
  * name is the one thing the owner of the fixture controls. A grid entry exposes it as a content description that starts
  * with the name, a list entry as the title text. The picker reopens in the last folder it showed, so when the entry is not
- * in the first view the helper opens the roots drawer and the newest-first "Recent" root, where a just-published image is
- * listed whatever its folder. Nothing here injects a result into the page.
+ * in the first view the helper opens "Recent", then the owned Pictures folder if Recent has not indexed the image.
+ * Nothing here injects a result into the page.
  */
 internal fun retryStaleClick(click: () -> Unit) {
     try {
@@ -162,7 +162,19 @@ internal object OwnedFileChooser {
                         ?: throw AssertionError("The picker has no Recent root to list the new fixture")
                     recent.click()
                 }
-                found = entries(deadline)
+                found = entries(minOf(deadline, System.nanoTime() + TimeUnit.SECONDS.toNanos(3)))
+                if (found.isEmpty() && System.nanoTime() < deadline) {
+                    device.findObject(By.pkg(picker).desc("Show roots"))?.click()
+                    for (label in listOf(Build.MODEL, "Pictures", "lazysh-owned")) {
+                        retryStaleClick {
+                            val remaining = TimeUnit.NANOSECONDS.toMillis((deadline - System.nanoTime()).coerceAtLeast(0))
+                            val folder = device.wait(Until.findObject(By.pkg(picker).res("android", "title").text(label)), minOf(remaining, 5_000))
+                                ?: throw AssertionError("The picker cannot open the owned fixture folder")
+                            folder.click()
+                        }
+                    }
+                    found = entries(deadline)
+                }
             }
             assertEquals("The picker must list exactly one entry named like the fixture", 1, found.size)
             found.single().click()
