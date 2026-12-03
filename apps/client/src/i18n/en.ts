@@ -1514,6 +1514,7 @@ export const english = {
   chatActivityIdle: "Agent is idle",
   chatActivityStopped: "Agent turn was stopped",
   chatActivityUnknown: "Agent state unknown",
+  chatCachedStale: "Showing last known messages; they may be out of date.",
   chatWatchDelayed: "Live updates are unavailable, so this view refreshes every 2 seconds and can lag.",
   chatWatchStale: "Connection lost. Showing the last update from {{time}}; reconnecting.",
   chatWatchCompanion: "Live updates need a newer host companion. Update it to see changes as they happen.",
