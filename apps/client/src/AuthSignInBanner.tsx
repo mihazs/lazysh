@@ -3,7 +3,7 @@ import {KeyRound} from 'lucide-react';
 import {t, useUi, type UiKey} from './i18n/core';
 import type {AuthTunnelEndReason} from './bridge';
 import {authIntroSeen, markAuthIntroSeen} from './authPolicy';
-import {signIn, useSignInRequests, type SignInRequest} from './authSignIn';
+import {signIn, useSignInRequests, type SignInPage, type SignInRequest} from './authSignIn';
 import './ConnectionBanner.css';
 import './AuthSignIn.css';
 
@@ -24,38 +24,57 @@ function failureText(request: SignInRequest) {
     case 'auth_tunnel_limit': return t('authFailLimit');
     case 'auth_tunnel_ssh_port': return t('authFailSshPort', {port, host});
     case 'auth_tunnel_denied': return t('authFailDenied', {host});
+    case 'open_failed': return [t('authFailOpen', {page: request.page?.host ?? ''}), request.detail].filter(Boolean).join(' ');
     // The engine's own sentence is app-written text with ports only; it stays as the engine wrote it.
     default: return [t('authFailGeneric', {port}), request.detail].filter(Boolean).join(' ');
   }
 }
+const openedText = (request: SignInRequest) => t(request.opened === 'notified' ? 'authPageNotified' : 'authPageOpened', {page: request.page?.host ?? ''});
 /** What the request says now: one sentence, the same one the screen reader hears. */
 function statusText(request: SignInRequest) {
-  const {hostName: host, hint: {port}} = request;
+  const {hostName: host, hint: {port}, page} = request;
   switch (request.phase) {
-    case 'asking': return request.collapsed ? t('authCollapsed', {host, port}) : t('authAskTitle', {host, port});
-    case 'starting': return t('authStarting', {port});
-    case 'active': return request.callback ? t('authCallback', {host, port}) : request.automatic ? t('authActiveAutomatic', {host, port}) : t('authActive', {port});
-    case 'ended': return t(endedKeys[request.reason ?? 'cancelled'], {host, port});
+    case 'asking': return page ? t('authOpenTitle', {host, page: page.host}) : request.collapsed ? t('authCollapsed', {host, port}) : t('authAskTitle', {host, port});
+    case 'starting': return page ? t('authOpening', {page: page.host}) : t('authStarting', {port});
+    case 'active':
+      if (request.callback) return t('authCallback', {host, port});
+      if (page) return `${openedText(request)} ${t('authTunnelWaiting', {port})}`;
+      return request.automatic ? t('authActiveAutomatic', {host, port}) : t('authActive', {port});
+    case 'ended': return request.reason === 'opened' ? openedText(request) : t(endedKeys[request.reason ?? 'cancelled'], {host, port});
     case 'failed': return failureText(request);
-    case 'blocked': return t('authBlocked', {host, port});
+    case 'blocked': return page ? t('authBlockedOpen', {host, page: page.host}) : t('authBlocked', {host, port});
   }
 }
 
+/** What a page a program asked for says before it opens: who asked, where it goes, and what looks wrong with it. */
+function PageDetails({page, request}: {page: SignInPage; request: SignInRequest}) {
+  const {hint} = request;
+  return <>
+    <p>{page.command ? t('authOpenCommand', {command: page.command, launcher: page.launcher}) : t('authOpenLauncher', {launcher: page.launcher})}</p>
+    {hint.port > 0 && <p>{t('authOpenTunnel', {port: hint.port})}</p>}
+    {hint.port > 0 && !hint.pkce && <p className="auth-signin-warning">{t('authNoPkce')}</p>}
+    {page.warnings.includes('insecure') && <p className="auth-signin-warning">{t('authOpenInsecure')}</p>}
+    {page.warnings.includes('punycode') && <p className="auth-signin-warning">{t('authPunycode')}</p>}
+    {page.printedHost && <p>{t('authOpenPrinted', {printed: page.printedHost, page: page.host})}</p>}
+  </>;
+}
 function Details({request, intro}: {request: SignInRequest; intro: boolean}) {
-  const {hint, listener, otherUser} = request;
+  const {hint, listener, otherUser, page} = request;
   const punycode = hint.idpHost?.split('.').some(label => label.startsWith('xn--'));
   return <>
     {intro && <p>{t('authFirstTime')}</p>}
-    {hint.sensitive ? <p className="auth-signin-warning">{t('authSensitive', {port: hint.port})}</p> : <p>{t('authAskBody', {port: hint.port})}</p>}
-    <p>{hint.idpHost ? t('authIdp', {idp: hint.idpHost}) : t('authIdpUnknown')}</p>
-    {listener !== 'unknown' && <p>{t(listenerKeys[listener], {port: hint.port})}</p>}
-    {otherUser && <p className="auth-signin-warning">{t('authOtherUser', {port: hint.port})}</p>}
-    {!hint.pkce && <p className="auth-signin-warning">{t('authNoPkce')}</p>}
-    {punycode && <p className="auth-signin-warning">{t('authPunycode')}</p>}
+    {page ? <PageDetails page={page} request={request}/> : <>
+      {hint.sensitive ? <p className="auth-signin-warning">{t('authSensitive', {port: hint.port})}</p> : <p>{t('authAskBody', {port: hint.port})}</p>}
+      <p>{hint.idpHost ? t('authIdp', {idp: hint.idpHost}) : t('authIdpUnknown')}</p>
+      {listener !== 'unknown' && <p>{t(listenerKeys[listener], {port: hint.port})}</p>}
+      {otherUser && <p className="auth-signin-warning">{t('authOtherUser', {port: hint.port})}</p>}
+      {!hint.pkce && <p className="auth-signin-warning">{t('authNoPkce')}</p>}
+      {punycode && <p className="auth-signin-warning">{t('authPunycode')}</p>}
+    </>}
   </>;
 }
 
-type ButtonKey = 'authReview' | 'authTunnelAnyway' | 'authAllowOnce' | 'authAlways' | 'authDeny' | 'authStop' | 'authRetry' | 'authDismiss';
+type ButtonKey = 'authReview' | 'authTunnelAnyway' | 'authAllowOnce' | 'authOpenOnce' | 'authAlways' | 'authDeny' | 'authStop' | 'authRetry' | 'authDismiss';
 function Request({request}: {request: SignInRequest}) {
   const heading = useId();
   const [intro] = useState(() => request.phase === 'asking' && !authIntroSeen());
@@ -78,10 +97,10 @@ function Request({request}: {request: SignInRequest}) {
     <div className="connection-banner-actions">
       {asking && request.collapsed && button('authReview', () => signIn.expand(key))}
       {open && hint.sensitive && button('authTunnelAnyway', answered(() => signIn.allow(key, {confirmRisky: true})))}
-      {open && !hint.sensitive && button('authAllowOnce', answered(() => signIn.allow(key)))}
+      {open && !hint.sensitive && button(request.page ? 'authOpenOnce' : 'authAllowOnce', answered(() => signIn.allow(key)))}
       {open && !hint.sensitive && !request.otherUser && button('authAlways', answered(() => signIn.allow(key, {always: true})))}
       {asking && button('authDeny', answered(() => signIn.deny(key)))}
-      {phase === 'active' && !request.callback && button('authStop', () => signIn.stop(key))}
+      {phase === 'active' && !request.callback && request.tunnelId && button('authStop', () => signIn.stop(key))}
       {phase === 'failed' && button('authRetry', () => signIn.retry(key))}
       {(phase === 'ended' || phase === 'failed' || phase === 'blocked') && button('authDismiss', () => signIn.dismiss(key))}
     </div>

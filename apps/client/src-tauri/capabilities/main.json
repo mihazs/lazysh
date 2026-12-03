@@ -114,6 +114,7 @@
     "allow-agent-herdr-conversation",
     "allow-agent-watch-start",
     "allow-agent-watch-stop",
+    "allow-browser-watch-start", "allow-browser-watch-stop", "allow-browser-shim-status",
     "allow-herdr-action",
     "allow-herdr-workspace-plan",
     "allow-herdr-workspace-create",

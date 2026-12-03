@@ -7,7 +7,8 @@ import {clearAuthAudit} from './authAudit';
 import type {AuthHint} from './authHints';
 import {authChoice, setHostAuthChoice} from './authPolicy';
 import {signIn} from './authSignIn';
-import {api, type AuthTunnelEvent} from './bridge';
+import {api, type AuthTunnelEvent, type AuthUrlInspection} from './bridge';
+import {browserWatches} from './browserWatch';
 import * as listeners from './authListeners';
 import {t, uiI18n} from './i18n/core';
 
@@ -155,4 +156,100 @@ it('settings choose the default and each host, list recent sign-ins without any 
   expect(row).not.toMatch(/idp\.example|https?:|\?/);
   fireEvent.click(screen.getByRole('button', {name: 'Clear list'}));
   expect(screen.getByText('No sign-in has been noticed since the app opened.')).toBeTruthy();
+});
+
+const inspection = (ports: number[] = [], host = 'github.com', warnings: AuthUrlInspection['warnings'] = []): AuthUrlInspection => ({host, warnings, callbackPorts: ports, callbackPaths: ports.map(() => '/cb')});
+const asked = (url = 'https://github.com/login/device') => act(async () => { await signIn.browserOpen(session, {id: 'r1', url, launcher: 'xdg-open', chain: ['gh', 'zsh']}); });
+
+/** A page with no sign-in redirect, asked for by a host program; returns the spy on the device's opener. */
+async function askForPlainPage() {
+  vi.spyOn(api, 'inspectAuthUrl').mockResolvedValue(inspection());
+  const open = vi.spyOn(api, 'openAuthUrl').mockResolvedValue('opened');
+  render(<AuthSignInBanner sessionId="session-1"/>);
+  await asked();
+  return open;
+}
+
+it('asks before a page the host wants opened, says who asked, and opens it on this device once allowed', async () => {
+  const open = await askForPlainPage();
+  await screen.findByText('Build box wants to open a page on this device: github.com', {selector: 'strong'});
+  expect(within(banner()).getByText('Asked by gh through xdg-open.')).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+  for (const name of ['Open once', 'Always for this host', 'Deny']) expect(within(banner()).getByRole('button', {name})).toBeTruthy();
+  fireEvent.click(within(banner()).getByRole('button', {name: 'Open once'}));
+  await within(banner()).findByText('Opened github.com on this device.', {selector: 'strong'});
+  expect(open).toHaveBeenCalledWith('session-1', 'https://github.com/login/device', {tunnelId: undefined});
+  expect(api.startAuthTunnel).not.toHaveBeenCalled();
+});
+
+it('says what the page returns to, and what looks wrong with it, before anything starts', async () => {
+  vi.spyOn(api, 'inspectAuthUrl').mockResolvedValue(inspection([8085], 'xn--login-9ra.example', ['insecure', 'punycode']));
+  vi.spyOn(api, 'openAuthUrl').mockResolvedValue('notified');
+  render(<AuthSignInBanner sessionId="session-1"/>);
+  await act(async () => { signIn.hint(session, hint({idpHost: 'printed.example'})); });
+  await asked('http://xn--login-9ra.example/a?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fcb');
+  await screen.findByText(/wants to open a page on this device/, {selector: 'strong'});
+  expect(within(banner()).getByText(/returns to localhost:8085/)).toBeTruthy();
+  expect(within(banner()).getByText(/plain http/)).toBeTruthy();
+  expect(within(banner()).getByText(/internationalized characters/)).toBeTruthy();
+  expect(within(banner()).getByText('The command printed a sign-in page on printed.example; this one is on xn--login-9ra.example.')).toBeTruthy();
+  expect(api.startAuthTunnel).not.toHaveBeenCalled();
+  fireEvent.click(within(banner()).getByRole('button', {name: 'Open once'}));
+  await within(banner()).findByText(/Tap the notification to open xn--login-9ra.example on this device\. The tunnel on localhost:8085 waits for the sign-in\./, {selector: 'strong'});
+  expect(vi.mocked(api.startAuthTunnel).mock.calls[0].slice(1, 3)).toEqual([expect.objectContaining({port: 8085, path: '/cb', evidence: 'launcher'}), {kind: 'allow', confirmRisky: false}]);
+});
+
+it('Deny on a page opens nothing, and a host set to Never for pages shows one explanation', async () => {
+  const open = await askForPlainPage();
+  fireEvent.click(within(banner()).getByRole('button', {name: 'Deny'}));
+  expect(screen.queryByRole('region')).toBeNull();
+  setHostAuthChoice('host-1', 'browser', 'never');
+  await asked();
+  expect(await screen.findByText(/Opening pages from Build box on this device is turned off, so github\.com was not opened/, {selector: 'strong'})).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('settings choose the page choice per host and show what the host has: shim state and who receives its requests', async () => {
+  const status = vi.spyOn(api, 'browserShimStatus').mockResolvedValue({installed: false, attached: false});
+  vi.spyOn(api, 'startBrowserWatch').mockResolvedValue('watch');
+  const hosts = [{id: 'host-1', name: 'Build box'}];
+  render(<AuthSignInSettings hosts={hosts} session={{id: 'session-1', hostName: 'Build box'}}/>);
+  fireEvent.change(screen.getByRole('combobox', {name: 'Build box: open host browser requests on this device'}), {target: {value: 'never'}});
+  expect([authChoice('host-1', 'browser'), authChoice('host-1', 'tunnel')]).toEqual(['never', 'ask']);
+  fireEvent.change(screen.getByRole('combobox', {name: 'Open host browser requests on this device'}), {target: {value: 'always'}});
+  expect(screen.getByRole('option', {name: 'Default (Always)'})).toBeTruthy();
+  expect(await screen.findByText(/Not installed on Build box\. To turn it on, run lazysh-agent browser-shim install on the host/)).toBeTruthy();
+  expect(screen.getByText('This device is not listening for the browser requests of Build box because its choice is Never.')).toBeTruthy();
+  status.mockResolvedValue({installed: true, attached: true});
+  fireEvent.click(screen.getByRole('button', {name: 'Check again'}));
+  expect(await screen.findByText(/Installed on Build box: programs there that open a browser/)).toBeTruthy();
+  status.mockResolvedValue(null);
+  fireEvent.click(screen.getByRole('button', {name: 'Check again'}));
+  expect(await screen.findByText('The companion on Build box has no browser shim yet. Update the companion first.')).toBeTruthy();
+  status.mockRejectedValue(new Error('exec failed'));
+  fireEvent.click(screen.getByRole('button', {name: 'Check again'}));
+  expect(await screen.findByText('The browser shim state of Build box could not be read.')).toBeTruthy();
+});
+
+it('settings say whether this device receives the host\'s requests, and offer to take them back', async () => {
+  vi.spyOn(api, 'browserShimStatus').mockResolvedValue({installed: true, attached: true});
+  let events!: (event: import('./bridge').BrowserEvent) => void;
+  vi.spyOn(api, 'startBrowserWatch').mockImplementation(async (_session, handler) => { events = handler; return 'watch'; });
+  browserWatches.sync([{id: 'session-1', hostId: 'host-1', hostName: 'Build box', connected: true}]);
+  render(<AuthSignInSettings hosts={[{id: 'host-1', name: 'Build box'}]} session={{id: 'session-1', hostName: 'Build box'}}/>);
+  await waitFor(() => expect(events).toBeTypeOf('function'));
+  act(() => events({type: 'ready'}));
+  expect(await screen.findByText('This device receives the browser requests of Build box.')).toBeTruthy();
+  act(() => events({type: 'closed', reason: 'replaced'}));
+  expect(await screen.findByText('Another device took over the browser requests of Build box.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Use this device'}));
+  await waitFor(() => expect(api.startBrowserWatch).toHaveBeenCalledTimes(2));
+  browserWatches.stopAll();
+});
+
+it('settings with no session open say so instead of asking a host', () => {
+  const status = vi.spyOn(api, 'browserShimStatus');
+  render(<AuthSignInSettings hosts={[]}/>);
+  expect(screen.getByText('Open a session to see whether its host has the browser shim.')).toBeTruthy();
+  expect(status).not.toHaveBeenCalled();
 });
