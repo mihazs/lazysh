@@ -1,3 +1,5 @@
+import {ownedRmux,rmux,rmuxClients,rmuxProbe,rmuxSocketExists} from './rmuxPane';
+import {SshFixture} from '../../../tests/support/sshFixture';
 import {expect,it} from 'vitest';
 import {NativeGui} from './fixture';
 import {openOwnedRememberedSsh,ownedSshGui,workspaceAction} from './sshUi';
@@ -8,13 +10,24 @@ import {zellijSessions} from './zellijPane';
 const fixture=ownedSshGui();
 
 /** Enters `kit`'s multiplexer through the app, kills the app once its descriptor is on disk and relaunches it to the restore offer. */
-async function relaunchedAfterKill(kit:MuxKit) {
+async function relaunchedAfterKill(kit:Pick<MuxKit,'kind'|'probe'|'clients'>,ssh:SshFixture,fixtureOwner:Pick<SshFixture,'stop'>=ssh) {
   fixture.captureSafe=false;
-  const ssh=fixture.ssh=await kit.start();
+  fixture.ssh=fixtureOwner;
   const gui=fixture.gui=await NativeGui.startWithDisposableVault();
   const name=`restore-${ssh.nonce.slice(0,12)}`;
   const clients=()=>kit.clients(ssh,name);
-  const {browser,terminal}=await openOwnedRememberedSsh(gui,ssh,{kind:kit.kind,name});
+  if(kit.kind==='rmux')await rmux(ssh,['new-session','-d','-s',name]);
+  const opened=await openOwnedRememberedSsh(gui,ssh,kit.kind==='rmux'?undefined:{kind:kit.kind,name});
+  const {browser}=opened;
+  let terminal=opened.terminal;
+  if(kit.kind==='rmux') {
+    await workspaceAction(gui,'Sessions');
+    const panel=await browser.$('[aria-label="Multiplexer workspaces"]');await panel.waitForDisplayed({timeout:20_000});
+    const browse=await panel.$('button=Browse rmux sessions');await browse.waitForDisplayed({timeout:20_000});await browse.click();
+    const attach=await panel.$(`button=Attach ${name}`);await attach.waitForDisplayed({timeout:20_000});await attach.click();
+    terminal=await browser.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${name}`)}] .xterm-screen`);
+    await terminal.waitForDisplayed({timeout:20_000});
+  }
   await gui.assertDisposableCredential('saved');
   gui.stage=`owned ${kit.kind} pane identity before kill`;
   const before=await probePane(browser,terminal,'BEFORE',`Owned ${kit.kind} pane identity was not observed`,kit.probe);
@@ -44,7 +57,7 @@ async function relaunchedAfterKill(kit:MuxKit) {
 }
 
 it.each(muxKits)('restores the same durable $kind pane after the app is killed, only after explicit restore',async kit=>{
-  const {ssh,gui,name,clients,before,owner,relaunched,restore}=await relaunchedAfterKill(kit);
+  const {ssh,gui,name,clients,before,owner,relaunched,restore}=await relaunchedAfterKill(kit,await kit.start());
 
   gui.stage='owned explicit workspace restore';
   await restore.click();
@@ -66,7 +79,8 @@ it.each(muxKits)('restores the same durable $kind pane after the app is killed, 
 });
 
 it('shows the multiplexer-unavailable message for a killed Zellij session and creates none',async()=>{
-  const {ssh,gui,name,relaunched,restore}=await relaunchedAfterKill(muxKits.find(kit=>kit.kind==='zellij')!);
+  const kit=muxKits.find(kit=>kit.kind==='zellij')!;
+  const {ssh,gui,name,relaunched,restore}=await relaunchedAfterKill(kit,await kit.start());
 
   gui.stage='owned Zellij session killed while the app is closed';
   await ssh.zellij(['kill-session',name]);
@@ -83,4 +97,40 @@ it('shows the multiplexer-unavailable message for a killed Zellij session and cr
   // The descriptor stays offered, so a later restore can still reach a session that returns.
   expect(await restore.isDisplayed()).toBe(true);
   expect(gui.connections).toBe(0);
+});
+
+const rmuxKit={kind:'rmux' as const,probe:rmuxProbe,clients:rmuxClients};
+
+it('restores the same rmux pane after an explicit workspace restore',async()=>{
+  const owned=await ownedRmux();
+  const {gui,name,clients,before,relaunched,restore}=await relaunchedAfterKill(rmuxKit,owned.ssh,owned);
+  await restore.click();
+  const tab=await relaunched.$(`//button[@role='tab' and normalize-space(.)='Owned SSH GUI host / ${name}']`);
+  await tab.waitForDisplayed({timeout:30_000});await tab.click();
+  const restored=await relaunched.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${name}`)}] .xterm-screen`);
+  await restored.waitForDisplayed({timeout:20_000});
+  await relaunched.waitUntil(async()=>rmuxProbe.identity(await restored.getText(),'BEFORE')===before,{timeout:20_000,timeoutMsg:'Restored rmux pane did not retain its original output'});
+  expect(await probePane(relaunched,restored,'AFTER','Restored rmux pane identity was not observed',rmuxProbe)).toBe(before);
+  expect(await clients()).toBe(1);
+  await gui.assertDisposableCredential('unchanged');
+});
+
+it('offers to recreate a vanished rmux session only after explicit restore',async()=>{
+  const owned=await ownedRmux();
+  const {ssh,name,before,relaunched,restore}=await relaunchedAfterKill(rmuxKit,owned.ssh,owned);
+  await rmux(ssh,['kill-server']);
+  await relaunched.waitUntil(async()=>!await rmuxSocketExists(ssh),{timeout:5000,timeoutMsg:'The owned rmux socket survived server shutdown'});
+  await restore.click();
+  const recreate=await relaunched.$('button=Recreate session');await recreate.waitForDisplayed({timeout:30_000});
+  // A non-starting observation must still fail while the old server is gone.
+  await expect(rmux(ssh,['list-sessions'])).rejects.toThrow();
+  expect(await rmuxSocketExists(ssh)).toBe(false);
+  const target=`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${name}`)}] .xterm-screen`;
+  for(const canvas of await relaunched.$$(target))expect(await canvas.isDisplayed()).toBe(false);
+  await recreate.click();
+  const terminal=await relaunched.$(target);
+  await terminal.waitForDisplayed({timeout:30_000});
+  expect(await probePane(relaunched,terminal,'RECREATED','Recreated rmux pane identity was not observed',rmuxProbe)).not.toBe(before);
+  expect((await rmux(ssh,['list-sessions','-F','#{session_name}'])).split('\n')).toContain(name);
+  expect(await rmuxClients(ssh)).toBe(1);
 });

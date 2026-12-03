@@ -3,6 +3,14 @@ import { document, evaluate } from './support/workflowGraph';
 
 const osc52 = 'Exercise tmux, Zellij and Herdr copies reaching the device clipboard through OSC 52 consent';
 
+test('native Linux installs the pinned rmux before the GUI suite needs it', async () => {
+  const { steps } = (await document('.github/workflows/checks.yml')).jobs['native-linux'];
+  const install = steps.findIndex((step: any) => String(step.run).includes('LAZYSH_TEST_RMUX='));
+  const gui = steps.findIndex((step: any) => step.id === 'native-gui');
+  expect(install).toBeGreaterThanOrEqual(0);
+  expect(gui).toBeGreaterThan(install);
+});
+
 /** Which steps run: a condition without a status function carries an implicit success(), so an earlier failure skips it. */
 function ran(steps: any[], earlierFailure: boolean) {
   const outcomes: Record<string, { outcome: string }> = {};
