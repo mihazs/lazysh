@@ -83,7 +83,8 @@ binary keeps running after the file is removed (the host keeps the open file unt
   `ssh::tests::openssh_managed_herdr_installs_and_removes_only_its_own_binary` (Linux).
 - `openssh_managed_herdr_keeps_owned_live_servers` repeats the install, architecture and self-test refusals, unsafe
   symlink and removal with private live stock and managed servers. It checks their process and socket identities, saved
-  sessions and configuration. A local run used verified stock-debug and managed-release artifacts from the same build;
+  sessions and configuration. The real host script also refuses a wrong digest and a stale plan over SSH while both
+  servers run. A local run used verified stock-debug and managed-release artifacts from the same build;
   the other per-case live-server checks remain tracked in [#1939](https://github.com/mihazs/lazysh/issues/1939).
 - The macOS branch of the script (BSD `stat -f`, Mach-O headers) was simulated on Linux with shimmed `stat` and `uname`
   for `inspect` only.

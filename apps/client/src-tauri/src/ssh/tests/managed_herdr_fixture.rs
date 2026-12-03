@@ -295,6 +295,37 @@ fn leftovers(directory: &Path) -> Vec<String> {
         .filter(|name| name.starts_with(".lazysh-install-"))
         .collect()
 }
+async fn host_script(
+    session: &Session,
+    lease: &AccessLease,
+    arguments: &[&str],
+) -> (u32, serde_json::Value) {
+    let script = include_str!("../../companion/install/managed_herdr.sh");
+    let args = arguments
+        .iter()
+        .map(|value| crate::ssh::quote(value))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let command = format!(
+        "sh -c {} lazysh-managed-herdr {args}",
+        crate::ssh::quote(script)
+    );
+    let output = crate::ssh::exec_status(
+        session,
+        command,
+        lease,
+        Duration::from_secs(90),
+        16384,
+        None,
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    (
+        output.status.unwrap(),
+        serde_json::from_slice(&output.stdout).unwrap(),
+    )
+}
 /// Installs `file` once the previous operation has settled and returns the failure kind it was refused with.
 async fn refusal(
     session: &Arc<Session>,
@@ -417,6 +448,69 @@ pub(super) async fn verify(
         ));
     }
     stock.assert_untouched();
+
+    if live {
+        let managed_hash = file_hash(&binary);
+        let stage_dir = directory.join(".lazysh-install-live-refusals");
+        fs::create_dir(&stage_dir).unwrap();
+        fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let staged = stage_dir.join("lazysh-herdr");
+        let bytes = elf(0, arm);
+        fs::write(&staged, &bytes).unwrap();
+        fs::set_permissions(&staged, fs::Permissions::from_mode(0o600)).unwrap();
+        let hash = format!("{:x}", Sha256::digest(&bytes));
+        let size = bytes.len().to_string();
+        let target = if arm {
+            "linux-herdr-arm64"
+        } else {
+            "linux-herdr-x64"
+        };
+        let dest = managed.to_str().unwrap();
+        let staged = staged.to_str().unwrap();
+        let wrong = "0".repeat(64);
+        let (status, reply) = host_script(
+            &session,
+            &lease,
+            &["inspect", dest, target, &wrong, &size, staged],
+        )
+        .await;
+        assert_eq!(
+            (status, reply["error"]["kind"].as_str()),
+            (5, Some("stagedMismatch"))
+        );
+        assert_eq!(file_hash(&binary), managed_hash);
+        stock.assert_untouched();
+
+        let (status, reply) = host_script(
+            &session,
+            &lease,
+            &["inspect", dest, target, &hash, &size, staged],
+        )
+        .await;
+        assert_eq!(status, 0);
+        let plan = reply["plan"].as_str().unwrap();
+        let saved_binary = managed.join("original-live-binary");
+        fs::rename(&binary, &saved_binary).unwrap();
+        let (status, reply) = host_script(
+            &session,
+            &lease,
+            &["install", dest, target, &hash, &size, staged, plan],
+        )
+        .await;
+        let published = binary.exists();
+        fs::rename(&saved_binary, &binary).unwrap();
+        assert_eq!(
+            (status, reply["error"]["kind"].as_str()),
+            (7, Some("stalePlan"))
+        );
+        assert!(!published, "a stale plan must not publish a replacement");
+        assert!(leftovers(directory)
+            .iter()
+            .all(|name| name == ".lazysh-install-live-refusals"));
+        assert_eq!(file_hash(&binary), managed_hash);
+        stock.assert_untouched();
+        fs::remove_dir_all(stage_dir).unwrap();
+    }
 
     // The same file again changes nothing.
     super::companion_fixture::settled(&session).await;
