@@ -2273,8 +2273,24 @@ esac
             .status()
             .unwrap();
         assert!(status.success());
-        assert_eq!(tree().await.sessions[0].name, "owned");
-        assert_eq!(tree().await.sessions[0].name, "owned");
+        let listed = tree().await;
+        assert_eq!(listed.sessions[0].name, "owned");
+        let session = listed.sessions[0].id.clone();
+        ok(tmux_action(
+            app.state(),
+            app.state(),
+            id.clone(),
+            TmuxAction::CreateWindow {
+                target: session,
+                name: "second".into(),
+                directory: home.path().to_str().unwrap().into(),
+            },
+            Some(server.clone()),
+            Some(MultiplexerKind::Rmux),
+            lease(),
+        ))
+        .await;
+        assert_eq!(tree().await.sessions[0].windows.len(), 2);
     }
     #[cfg(unix)]
     #[tokio::test]

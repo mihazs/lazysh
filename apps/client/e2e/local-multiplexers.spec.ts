@@ -88,7 +88,7 @@ test('a local session whose target reports no multiplexer hides Sessions and say
   await page.goto('/');await openLocalFromConnections(page,test.info());
   await workspaceControl(page,'Dictate');
   await expect(page.getByRole('button',{name:'Sessions',exact:true})).toHaveCount(0);
-  await expect(page.getByText("Sessions and Jump To need tmux, Zellij or Herdr on this device's PATH. None was found.")).toBeVisible();
+  await expect(page.getByText("Sessions need tmux, rmux, Zellij or Herdr on this device's PATH. None was found.")).toBeVisible();
   expect(await sent(page,'multiplexer_tree','tmux_jump_snapshot')).toEqual([]);
 });
 
