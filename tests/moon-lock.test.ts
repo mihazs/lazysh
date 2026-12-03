@@ -1,8 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, test, spyOn } from 'bun:test';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withMoonLock } from './support/moon';
+import { moonJson, withMoonLock } from './support/moon';
 
 const support = join(import.meta.dir, 'support/moon.ts');
 
@@ -31,3 +31,21 @@ test('a lock left behind by a dead process is taken over and released afterwards
     expect(await readdir(directory)).toEqual([]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('a delayed workspace lock reports the actual Moon command and stage', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'moon-slow-'));
+  let release!:()=>void, ready!:()=>void;
+  const entered = new Promise<void>(resolve=>{ready=resolve;});
+  const gate = new Promise<void>(resolve=>{release=resolve;});
+  const warning = spyOn(console, 'warn').mockImplementation(()=>{});
+  const holder = withMoonLock(async()=>{ready();await gate;}, directory);
+  try {
+    await entered;
+    const pending = moonJson(['--version'], directory).catch(()=>undefined);
+    await Bun.sleep(5_200);
+    expect(warning).toHaveBeenCalledWith('Slow Moon test command: moon --version is waiting for the workspace lock after 5 seconds');
+    release();
+    await holder;
+    await pending;
+  } finally { release();await holder;warning.mockRestore();await rm(directory,{recursive:true,force:true}); }
+}, 15_000);
