@@ -236,6 +236,24 @@ above measured for 20 requests a second on an animated page. A Firefox that had 
 more than a fresh one in the same run (measured), which is why each rung has a Firefox of its own. The
 `a_real_firefox_stays_under_one_core_at_the_highest_rung` test asserts only the 100 percent bound.
 
+On 2026-12-03, the same `cpu_by_rung` test was repeated three times at commit `cf4ea150` on the same Ryzen 9
+5900X (24 threads), Linux 7.3.4-1-cachyos, Firefox 160.0.1, and rustc 1.99.0 with Cargo's debug test profile.
+The one-minute load averages sampled before and between runs and after the last run were 2.63, 1.27, 1.05 and
+1.05; other processes were still running. `LAZYSH_REQUIRE_FIREFOX=1 cargo test --locked -p lazysh-agent --test
+host_browser_relay cpu_by_rung -- --ignored --nocapture` completed all three runs:
+
+| Rung | Share of one core, three runs |
+| --- | --- |
+| High | 22, 21, 22 percent |
+| Balanced | 22, 21, 21 percent |
+| Low | 21, 21, 21 percent |
+| Minimal | 15, 14, 14 percent |
+
+Each rung used a fresh headless browser, four seconds of warm-up and five seconds of sampling as above. The
+highest rung was below one core in these samples; Minimal cost less on this synthetic page. These are local
+loopback measurements, not phone, real-network or energy results. The `/proc` process-tree snapshots can omit
+CPU from a child that exits between samples, and the shared host was not isolated.
+
 ## Firefox security observations
 
 | Property | Observed on Firefox 159 |
@@ -378,8 +396,8 @@ it, because a hosted runner's speed is not a requirement.
   on Linux, headless, against a loopback fixture. Not tried: Firefox older than 159 (the relay refuses it),
   Firefox from a snap or a Flatpak, headed Firefox, macOS and Windows hosts, a real phone and a real network. The
   ladder's pacing (20 screenshot requests a second at most, 10 at the lowest rung, one every 250 ms for a page
-  that stopped changing) was measured for host cost only on a heavily loaded host (see the table above, no quiet
-  run), and not for latency with the relay. Whether Firefox renders a page identically at a device pixel ratio
+  that stopped changing) was measured for host cost on both loaded and lightly loaded shared hosts (see above),
+  and not for latency with the relay. Whether Firefox renders a page identically at a device pixel ratio
   below 1 (media queries and `resize` events fire when the rung changes the ratio) and what the lower pixel ratio
   costs on a real page were not examined. The shaped link is the userspace one of the Chrome ladder tests, which
   models goodput and round trip but not radio behaviour. Permission, telemetry and update preferences are set in the profile; their effect was not observed.
