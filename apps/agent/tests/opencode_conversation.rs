@@ -84,6 +84,35 @@ fn texts(page: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn subtask_descriptions_are_visible_without_exposing_the_prompt() {
+    for v2 in [false, true] {
+        let f = Fixture::new(v2);
+        f.message(
+            "msg_a",
+            1,
+            if v2 { "assistant" } else { "user" },
+            json!({"content":[]}),
+        );
+        f.part("msg_a", 0, json!({"type":"subtask", "agent":"reviewer", "description":"Review the patch", "prompt":"PRIVATE PROMPT", "command":"PRIVATE COMMAND"}));
+        f.part("msg_a", 1, json!({"type":"subtask", "agent":"hidden", "description":"PRIVATE SYNTHETIC", "prompt":"private", "synthetic":true}));
+        let page = f.page(50);
+        assert_eq!(
+            texts(&page),
+            ["OpenCode subtask (reviewer): Review the patch"]
+        );
+        assert!(!page.to_string().contains("PRIVATE"));
+    }
+    let f = Fixture::new(false);
+    f.message("msg_a", 1, "user", json!({}));
+    f.part("msg_a", 0, json!({"type":"subtask", "agent":"a\nb", "description":"é".repeat(2100), "prompt":"private"}));
+    let page = f.page(50);
+    let description = texts(&page)[0]
+        .strip_prefix("OpenCode subtask (ab): ")
+        .unwrap();
+    assert_eq!(description.chars().count(), 2000);
+}
+
+#[test]
 fn v2_parts_replace_legacy_inline_and_export_only_public_fields() {
     let f = Fixture::new(true);
     f.message("msg_a",1,"user",json!({"text":"question","metadata":{"secret":"private"},"files":[{"name":"diagram.png","mime":"image/png","uri":"media:secret","data":"privatebase64"}]}));
