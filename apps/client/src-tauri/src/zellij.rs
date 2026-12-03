@@ -1042,7 +1042,7 @@ mod tests {
     struct Attached {
         home: std::path::PathBuf,
         name: String,
-        client: Box<dyn portable_pty::Child + Send + Sync>,
+        client: Option<Box<dyn portable_pty::Child + Send + Sync>>,
         drain: Option<std::thread::JoinHandle<()>>,
     }
     #[cfg(unix)]
@@ -1054,8 +1054,10 @@ mod tests {
                 .env("XDG_CACHE_HOME", &self.home)
                 .env("XDG_CONFIG_HOME", &self.home)
                 .output();
-            let _ = self.client.kill();
-            let _ = self.client.wait();
+            if let Some(client) = self.client.as_mut() {
+                let _ = client.kill();
+                let _ = client.wait();
+            }
             if let Some(drain) = self.drain.take() {
                 let _ = drain.join();
             }
@@ -1114,6 +1116,32 @@ mod tests {
             .output()
             .unwrap();
         assert!(created.status.success(), "{created:?}");
+        let mut attached = Attached {
+            home: home.path().to_path_buf(),
+            name: name.clone(),
+            client: None,
+            drain: None,
+        };
+        let zellij = |args: &[&str]| home.command("zellij").args(args).output().unwrap();
+        let state = || session_state(zellij, &name);
+        let listed = until("a listed session", state, || async {
+            let sessions = ok(crate::multiplexer::multiplexer_sessions(
+                app.state(),
+                app.state(),
+                id.clone(),
+                MultiplexerKind::Zellij,
+                lease(),
+            ))
+            .await;
+            serde_json::to_value(&sessions)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["name"] == name)
+                .then_some(())
+        });
+        listed.await;
         // The client gives the headless session focus state: only an attached client has an active tab.
         let (pty, mut builder) = zellij_client();
         builder.args(["attach", &name]);
@@ -1136,37 +1164,13 @@ mod tests {
                 sample.extend_from_slice(&bytes[..count.min(remaining)]);
             }
         });
-        let mut attached = Attached {
-            home: home.path().to_path_buf(),
-            name: name.clone(),
-            client,
-            drain: Some(drain),
-        };
-        let zellij = |args: &[&str]| home.command("zellij").args(args).output().unwrap();
-        let state = || session_state(zellij, &name);
-        let listed = until("a listed session", state, || async {
-            let sessions = ok(crate::multiplexer::multiplexer_sessions(
-                app.state(),
-                app.state(),
-                id.clone(),
-                MultiplexerKind::Zellij,
-                lease(),
-            ))
-            .await;
-            serde_json::to_value(&sessions)
-                .unwrap()
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|row| row["name"] == name)
-                .then_some(())
-        });
-        listed.await;
+        attached.client = Some(client);
+        attached.drain = Some(drain);
         // Zellij lists a session before its client has attached, and only an attached client has an active tab.
         until(
             "an attached client",
             || {
-                let exit = attached.client.try_wait();
+                let exit = attached.client.as_mut().unwrap().try_wait();
                 let startup = String::from_utf8_lossy(&startup.lock().unwrap()).into_owned();
                 format!(
                     "display client try_wait: {exit:?}; PTY startup: {startup:?}\n{}",
