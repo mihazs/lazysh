@@ -310,20 +310,10 @@ impl Host {
     ) -> Result<String> {
         match self {
             Self::Remote(session) => crate::companion::exec(session, line, lease).await,
-            // Boxed: the local arm's buffers would otherwise grow every remote caller's future.
-            #[cfg(desktop)]
-            Self::Local(host) if host.wsl.is_some() => Err(SshError::new(
-                "remote_command_failed",
-                "lazysh-agent does not run inside a WSL target yet",
-            )),
             #[cfg(desktop)]
             Self::Local(host) => {
                 Box::pin(async {
-                    let cmd = if lasting {
-                        crate::companion::local::stable_command(&line, host.data_dir()).await?
-                    } else {
-                        crate::companion::local::command(&line).await?
-                    };
+                    let cmd = host.local_companion_command(lease, &line, lasting).await?;
                     ssh::command_text(
                         host.exec(lease, &cmd, OP_TIMEOUT, FILE_LIMIT as usize)
                             .await?,
@@ -347,7 +337,7 @@ impl Host {
             }
             #[cfg(desktop)]
             Self::Local(host) => {
-                let cmd = crate::companion::local::command(&line).await?;
+                let cmd = host.local_companion_command(lease, &line, false).await?;
                 Ok(CommandStream::Local(Box::new(
                     host.spawn_stream(lease, &cmd).await?,
                 )))
@@ -372,10 +362,10 @@ impl Host {
             #[cfg(desktop)]
             Self::Local(host) => {
                 Box::pin(async {
-                    if crate::companion::local::source().await.is_none() {
+                    if host.wsl.is_none() && crate::companion::local::source().await.is_none() {
                         return Ok(marker.to_owned());
                     }
-                    let cmd = crate::companion::local::command(&line).await?;
+                    let cmd = host.local_companion_command(lease, &line, false).await?;
                     companion_answer(
                         host.exec_status(lease, &cmd, OP_TIMEOUT, FILE_LIMIT as usize)
                             .await?,
@@ -731,6 +721,52 @@ impl LocalHost {
         {
             None
         }
+    }
+    async fn local_companion_command(
+        &self,
+        lease: &AccessLease,
+        line: &str,
+        lasting: bool,
+    ) -> Result<Cmd> {
+        if self.wsl.is_some() {
+            self.wsl_companion_command(lease, line).await
+        } else if lasting {
+            crate::companion::local::stable_command(line, self.data_dir()).await
+        } else {
+            crate::companion::local::command(line).await
+        }
+    }
+    /// Resolve the distribution's Linux identity, then use the same checked managed namespace as SSH.
+    async fn wsl_companion_command(&self, lease: &AccessLease, line: &str) -> Result<Cmd> {
+        let words = crate::companion::words(line)?;
+        if words.first().map(String::as_str) != Some("lazysh-agent") || words.len() < 2 {
+            return Err(SshError::new(
+                "companion_command",
+                "Invalid companion command",
+            ));
+        }
+        let original = Cmd {
+            env: &[],
+            argv: words,
+            herdr: false,
+        }
+        .render();
+        let probe = Cmd::new(&[], &["sh", "-c", crate::companion::resolve::PROBE]);
+        let text = ssh::command_text(self.exec(lease, &probe, OP_TIMEOUT, 8192).await?)?;
+        let unix = crate::companion::resolve::parse(&text)
+            .filter(|host| host.os == "linux")
+            .ok_or_else(|| {
+                SshError::new(
+                    "remote_command_failed",
+                    "Could not identify the WSL distribution",
+                )
+            })?;
+        let resolved = unix.command(&original)?;
+        Ok(Cmd {
+            env: &[],
+            argv: crate::companion::words(&resolved)?,
+            herdr: false,
+        })
     }
     /// The command with its constant environment, without the multiplexer variables a lazysh
     /// started inside one would leak, on the login PATH and starting in the home directory (as a

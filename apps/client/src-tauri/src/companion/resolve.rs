@@ -1,6 +1,6 @@
 use super::{powershell::Windows, *};
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Unix {
+pub(crate) struct Unix {
     pub os: &'static str,
     pub arch: &'static str,
     pub uid: u32,
@@ -13,8 +13,8 @@ pub(super) fn path(value: &str) -> bool {
         && !value.chars().any(char::is_control)
         && !value.split('/').any(|p| matches!(p, "." | ".."))
 }
-const PROBE: &str = "printf 'lazysh-posix-v1\\n'; uname -s; uname -m; id -u; h=$(cd -P \"$HOME\" && pwd -P); printf '%s\\n' \"$h\"; case $(uname -s) in Linux) case ${XDG_DATA_HOME-} in /*) printf '%s\\n' \"$XDG_DATA_HOME\";; *) printf '%s/.local/share\\n' \"$HOME\";; esac;; Darwin) printf '%s/Library/Application Support\\n' \"$h\";; esac";
-fn parse(text: &str) -> Option<Unix> {
+pub(crate) const PROBE: &str = "printf 'lazysh-posix-v1\\n'; uname -s; uname -m; id -u; h=$(cd -P \"$HOME\" && pwd -P); printf '%s\\n' \"$h\"; case $(uname -s) in Linux) case ${XDG_DATA_HOME-} in /*) printf '%s\\n' \"$XDG_DATA_HOME\";; *) printf '%s/.local/share\\n' \"$HOME\";; esac;; Darwin) printf '%s/Library/Application Support\\n' \"$h\";; esac";
+pub(crate) fn parse(text: &str) -> Option<Unix> {
     let rows = text.trim_end_matches('\n').split('\n').collect::<Vec<_>>();
     if rows.len() != 6 || rows[0] != "lazysh-posix-v1" {
         return None;
@@ -58,7 +58,7 @@ impl Host {
             Self::Windows(_) => None,
         }
     }
-    pub(super) fn command(&self, original: &str) -> Result<String> {
+    pub(crate) fn command(&self, original: &str) -> Result<String> {
         match self {
             Self::Unix(unix) => unix.command(original),
             Self::Windows(windows) => windows.command(original),
@@ -194,7 +194,7 @@ impl Unix {
             "stat -f '%u %Lp %l'"
         }
     }
-    pub(super) fn command(&self, original: &str) -> Result<String> {
+    pub(crate) fn command(&self, original: &str) -> Result<String> {
         self.command_inner(original, false)
     }
     /// Confirm the private managed executable itself, without falling back to PATH.
@@ -205,6 +205,19 @@ impl Unix {
         let suffix = original
             .strip_prefix("lazysh-agent ")
             .ok_or_else(|| error("companion_command", "Invalid companion command"))?;
+        let managed = format!("exec \"$p\" {suffix}");
+        let fallback = if managed_only {
+            "exit 127".to_owned()
+        } else {
+            format!("exec {original}")
+        };
+        Ok(self.resolve_command(&managed, &fallback))
+    }
+    /// Report the source only after the same managed namespace checks used for execution.
+    pub(crate) fn source_command(&self) -> String {
+        self.resolve_command("printf 'managed\\n'", "p=$(command -v lazysh-agent) && [ -f \"$p\" ] && [ -x \"$p\" ] && printf 'path\\n' || exit 127")
+    }
+    fn resolve_command(&self, managed: &str, fallback: &str) -> String {
         // Positive Unix proof is required before this fixed read-only POSIX helper.
         // No SFTP requirement is introduced for existing exec-only hosts.
         // The app's own version, for a companion that can update itself to it; older ones ignore it.
@@ -233,7 +246,7 @@ while [ "$r" != / ] && [ -n "$r" ]; do
 done
 if [ -e "$p" ] || [ -L "$p" ]; then
     [ -f "$p" ] && [ -x "$p" ] && [ "$({stat} "$p")" = '{uid} 700 1' ] || invalid
-    exec "$p" {suffix}
+    {managed}
 else
     {fallback}
 fi
@@ -242,13 +255,10 @@ fi
             path = ssh::quote(&self.managed()),
             stat = self.stat(),
             uid = self.uid,
-            fallback = if managed_only {
-                "exit 127".to_owned()
-            } else {
-                format!("exec {original}")
-            }
+            managed = managed,
+            fallback = fallback,
         );
-        Ok(format!("sh -c {}", ssh::quote(&script)))
+        format!("sh -c {}", ssh::quote(&script))
     }
     pub(super) fn required(
         &self,
