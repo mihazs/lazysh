@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: pinned-download.sh <sha256> <output> <curl arguments...>
+# Usage: pinned-download.sh <sha256> <output> [--github-release-fallback <primary> <asset-api>] <curl arguments...>
 # Copy a pinned download from the job's restored cache when the cached bytes still match
 # <sha256>; otherwise download it with the caller's curl arguments and cache only matching
 # bytes. The caller still verifies <output> against the same pin before using it.
@@ -13,7 +13,24 @@ if matches "$cache/$sha"; then
   printf 'pinned download cache hit %s\n' "$sha"
   exit 0
 fi
-if curl "$@" -o "$output"; then
+if [ "${1:-}" = --github-release-fallback ]; then
+  primary=$2 fallback=$3
+  shift 3
+  status=0
+  response=$(curl --write-out '%{http_code}' "$@" "$primary" -o "$output") || status=$?
+  case "$status:$response" in
+    0:*) ;;
+    22:403)
+      printf 'GitHub release download returned HTTP 403; trying its public asset API\n'
+      curl "$@" --header 'Accept: application/octet-stream' "$fallback" -o "$output"
+      if ! matches "$output"; then
+        printf 'GitHub release asset API response did not match the SHA-256 pin\n' >&2
+        exit 1
+      fi
+      ;;
+    *) exit "$status" ;;
+  esac
+elif curl "$@" -o "$output"; then
   :
 else
   status=$?

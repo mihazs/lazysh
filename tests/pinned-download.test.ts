@@ -18,7 +18,7 @@ async function fakeCurl(cached?: string, cacheName = 'cache') {
   const { root: directory } = await roots.create();
   const bin = join(directory, 'bin'), calls = join(directory, 'calls'), cache = join(directory, cacheName);
   await mkdir(bin);
-  await writeFile(join(bin, 'curl'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALLS"\nfor target; do :; done\nprintf \'%s\' "$SERVED" > "$target"\nexit "$CURL_EXIT"\n', { mode: 0o700 });
+  await writeFile(join(bin, 'curl'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALLS"\nif [ "${1:-}" = --write-out ] && [ -n "${HTTP_STATUS:-}" ]; then\n  printf \'%s\' "$HTTP_STATUS"\n  [ "$HTTP_STATUS" = 200 ] || exit 22\nfi\nfor target; do :; done\nprintf \'%s\' "$SERVED" > "$target"\nexit "$CURL_EXIT"\n', { mode: 0o700 });
   if (cached !== undefined) { await mkdir(cache); await writeFile(join(cache, sha), cached); }
   const run = async (argv: string[], env: Record<string, string>, { served = pinned, curlExit = 0 } = {}) => {
     const child = Bun.spawn(argv, { cwd: project, stdout: 'pipe', stderr: 'pipe',
@@ -64,6 +64,35 @@ test('a failed download fails the step', async () => {
   const result = await download({ curlExit: 22 });
   expect(result.exit).toBe(22);
   expect(result.cached).toBeUndefined();
+});
+
+const releaseUrl = 'https://github.com/gotify/server/releases/download/v3.1.1/gotify-linux-amd64.zip';
+const releaseApi = 'https://api.github.com/repos/gotify/server/releases/assets/566290671';
+async function downloadRelease(httpStatus: string, served = pinned, curlExit = 0) {
+  const {directory, cache, run} = await fakeCurl();
+  const output = join(directory, 'fixture.zip');
+  const result = await run(['sh', script, sha, output, '--github-release-fallback', releaseUrl, releaseApi,
+    '--fail', '--max-filesize', '64'], { LAZYSH_PINNED_DOWNLOADS: cache, HTTP_STATUS: httpStatus }, { served, curlExit });
+  return {...result, output: await read(output)};
+}
+
+test('a pinned GitHub release falls back to the public asset API only after HTTP 403', async () => {
+  const fallback = await downloadRelease('403');
+  expect(fallback).toMatchObject({exit: 0, output: pinned, cached: pinned});
+  expect(fallback.calls).toHaveLength(2);
+  expect(fallback.calls[0]).toContain(releaseUrl);
+  expect(fallback.calls[1]).toContain(`--max-filesize 64 --header Accept: application/octet-stream ${releaseApi}`);
+  const success = await downloadRelease('200');
+  expect(success).toMatchObject({exit: 0, output: pinned, cached: pinned});
+  expect(success.calls).toHaveLength(1);
+  const missing = await downloadRelease('404');
+  expect(missing).toMatchObject({exit: 22, output: undefined, cached: undefined});
+  expect(missing.calls).toHaveLength(1);
+});
+
+test('a failed or unpinned GitHub asset API response cannot seed the cache', async () => {
+  expect(await downloadRelease('403', '{"asset":"metadata"}')).toMatchObject({exit: 1, cached: undefined});
+  expect(await downloadRelease('403', pinned, 22)).toMatchObject({exit: 22, cached: undefined});
 });
 
 test('a pinned archive can resume a partial transfer before it enters the cache', async () => {
