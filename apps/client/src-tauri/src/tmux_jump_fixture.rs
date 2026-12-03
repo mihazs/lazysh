@@ -1726,8 +1726,28 @@ async fn real_tmux_jump_default_entry_creates_exact_target_and_keeps_child_after
     let native = state.session(&child.session_id).await.unwrap();
     assert!(Arc::ptr_eq(&parent.handle, &native.handle));
     assert_eq!(native.creation.generation(), parent.creation.generation());
+    let binding_at_attach = native.bindings.tmux.lock().unwrap().is_some();
     retire_bootstrap(&state, &source, &parent).await;
-    let bound = snapshot_value(&app, &lease, &child.session_id).await;
+    let snapshot_started = std::time::Instant::now();
+    let bound = crate::tmux_jump::tmux_jump_snapshot(
+        lease.clone(),
+        app.state(),
+        app.state(),
+        child.session_id.clone(),
+    )
+    .await
+    .unwrap_or_else(|error| {
+        eprintln!(
+            "owned saved-default tmux snapshot: binding_at_attach={binding_at_attach} child_cancelled={} child_finished={} elapsed_ms={}",
+            *native.cancel.borrow(),
+            *native.finished.borrow(),
+            snapshot_started.elapsed().as_millis(),
+        );
+        snapshot_failure(error)
+    })
+    .into_inner()
+    .unwrap();
+    let bound = serde_json::to_value(bound).unwrap();
     assert_eq!(bound["sessions"][0]["name"], name);
     assert!(!bound["generation"].as_str().unwrap().is_empty());
     write_stdin(
