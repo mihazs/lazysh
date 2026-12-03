@@ -54,6 +54,12 @@ describe('describeTool', () => {
 
 describe('fileChanges', () => {
   const lines = (change: {lines: {kind: string; text: string}[]}) => change.lines.map(line => line.kind + line.text);
+  it('ignores malformed edit entries and preserves valid replacements', () => {
+    const call = (edits: unknown[]) => describeTool(use('MultiEdit', {file_path: 'a.ts', edits}));
+    expect(fileChanges(call([null, false, 'bad', []]))).toEqual([]);
+    const [change] = fileChanges(call([null, {old_string: 'old', new_string: 'new'}, false]));
+    expect([change.path, lines(change)]).toEqual(['a.ts', ['-old', '+new']]);
+  });
   it('reads an Edit as removed and added lines with two lines of context around the changed ones', () => {
     const [change] = fileChanges(describeTool(use('Edit', {file_path: 'a.ts', old_string: 'one\ntwo\nthree\nfour\nfive\nsix\nseven', new_string: 'one\ntwo\nthree\nFOUR\nfive\nsix\nseven'})));
     expect(lines(change)).toEqual([' two', ' three', '-four', '+FOUR', ' five', ' six']);
