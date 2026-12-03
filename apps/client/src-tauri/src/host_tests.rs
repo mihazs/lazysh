@@ -1448,6 +1448,82 @@ mod herdr_install {
 mod sdk {
     use std::{ffi::OsString, fs, path::Path};
 
+    #[test]
+    #[ignore = "requires LAZYSH_TEST_AGENT_BIN pointing to a built companion"]
+    fn relative_sdk_and_path_match_the_real_companion_child_directory() {
+        use crate::host::adb_resolves;
+        use std::process::Command;
+
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let app = temp.path().join("app");
+        let tools = home.join("sdk/platform-tools");
+        fs::create_dir_all(&tools).unwrap();
+        fs::create_dir_all(&app).unwrap();
+        let fixture = temp.path().join("adb_fixture.rs");
+        fs::write(&fixture, r#"fn main() { if std::env::args().nth(1).as_deref() == Some("devices") { println!("List of devices attached\nowned-device device model:Owned"); } }"#).unwrap();
+        let suffix = std::env::consts::EXE_SUFFIX;
+        let adb = tools.join(format!("adb{suffix}"));
+        assert!(Command::new("rustc")
+            .arg(&fixture)
+            .arg("-o")
+            .arg(&adb)
+            .status()
+            .unwrap()
+            .success());
+        fs::create_dir_all(home.join("sdk/emulator")).unwrap();
+        fs::copy(&adb, home.join(format!("sdk/emulator/emulator{suffix}"))).unwrap();
+        fs::copy(&adb, tools.join(format!("emulator{suffix}"))).unwrap();
+        fs::copy(&adb, home.join(format!("adb{suffix}"))).unwrap();
+        fs::copy(&adb, home.join(format!("emulator{suffix}"))).unwrap();
+        let agent = app.join(format!("lazysh-agent{suffix}"));
+        fs::copy(
+            std::env::var_os("LAZYSH_TEST_AGENT_BIN").expect("built companion path"),
+            &agent,
+        )
+        .unwrap();
+
+        for (sdk_variable, path) in [
+            (Some("ANDROID_HOME"), OsString::from("sdk/platform-tools")),
+            (
+                Some("ANDROID_SDK_ROOT"),
+                OsString::from("sdk/platform-tools"),
+            ),
+            (None, OsString::from("sdk/platform-tools")),
+            (None, std::env::join_paths(["", ""]).unwrap()),
+        ] {
+            let sdk = sdk_variable.map(|_| OsString::from("sdk"));
+            assert!(adb_resolves(sdk.clone(), &path, &home));
+            assert!(!adb_resolves(sdk.clone(), &path, &app));
+            let mut command = Command::new(&agent);
+            command
+                .args(["devices", "list", "--platform", "android"])
+                .current_dir(&home)
+                .env("LAZYSH_STATE_DIR", temp.path().join("state"))
+                .env("PATH", &path)
+                .env_remove("ANDROID_HOME")
+                .env_remove("ANDROID_SDK_ROOT");
+            if let Some(name) = sdk_variable {
+                command.env(name, "sdk");
+            }
+            let output = command.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert!(
+                json["devices"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|device| device["id"] == "owned-device"),
+                "SDK variable {sdk_variable:?}, PATH {path:?}: {json}"
+            );
+        }
+    }
+
     fn adb_in(directory: &Path) {
         fs::create_dir_all(directory).unwrap();
         let name = if cfg!(windows) { "adb.exe" } else { "adb" };

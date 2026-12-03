@@ -1479,6 +1479,15 @@ jobs:
         run: |
           cargo build --release --locked --package lazysh-agent --bin lazysh-agent
           bun .changeset/release-bundle.ts stage-built
+      - name: Exercise relative Android SDK discovery through the Windows companion
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          LAZYSH_TEST_AGENT_BIN: ${{ github.workspace }}/target/release/lazysh-agent.exe
+        run: |
+          case_name=host::tests::sdk::relative_sdk_and_path_match_the_real_companion_child_directory
+          cargo test --locked -p lazysh --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          cargo test --locked -p lazysh --lib "$case_name" -- --ignored --exact
       - name: Package and validate native macOS permission localizations
         if: runner.os == 'macOS'
         run: |
