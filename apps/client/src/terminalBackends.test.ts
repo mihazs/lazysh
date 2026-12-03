@@ -104,6 +104,13 @@ describe('the engine each preference value selects', () => {
     expect(await Promise.all((['auto', 'native', 'xterm'] as const).map(async preference => (await createTerminalAdapter({preference}, registry)).selection.id))).toEqual(['native', 'native', 'xterm']);
   });
 
+  it('creates explicit xterm while the platform accessibility query would remain pending', async () => {
+    systemReader.mockImplementation(() => new Promise(() => {}));
+    const creation = createTerminalAdapter({override: 'xterm'}, withXterm());
+    expect(systemReader).not.toHaveBeenCalled();
+    expect((await creation).selection.id).toBe('xterm');
+  });
+
   it('keeps a developer override above the preference', async () => {
     localStorage.setItem('lazysh.terminal.backend', 'xterm');
     expect((await createTerminalAdapter({preference: 'native'}, native({accessibility: true}))).selection).toEqual({id: 'xterm', reason: 'developer override', fallbacks: []});
