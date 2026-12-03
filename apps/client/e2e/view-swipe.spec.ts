@@ -1,8 +1,9 @@
 import {expect,test,type Page} from '@playwright/test';
 import {conversationText,openSwipeWorkspace,touchscreen} from './fixtures/swipeHost';
-import {oneUi,reportGestureInsets} from './fixtures/gestureInsets';
+import {oneUi,reportGestureInsets,threeButtons} from './fixtures/gestureInsets';
 
 test.use({viewport:{width:415,height:900}});
+test.beforeEach(async({page})=>page.addInitScript(()=>localStorage.setItem('lazysh.gestureTour.v1','999')));
 const switcher=(page:Page)=>page.getByRole('group',{name:'Session view',exact:true});
 const agentView=(page:Page)=>page.getByRole('region',{name:'Agent view',exact:true}).and(page.locator(':visible'));
 const terminal=(page:Page)=>page.locator('.terminal-pane:visible');
@@ -16,10 +17,21 @@ async function body(page:Page) {
 }
 /** The gesture engine refuses a touch while the user types or a drag is settling; wait until it would accept one. */
 const quiet=(page:Page)=>expect.poll(()=>page.evaluate(async()=>(await import('/src/edgeGestures.ts')).isTextInteractionActive())).toBe(false);
-const showAgent=async(page:Page)=>{await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();await expect(agentView(page).getByText(emptyAgent)).toBeVisible();};
+const action=(page:Page,name:'Agent'|'Terminal')=>page.locator('.gesture-action-chrome').getByRole('button',{name,exact:true});
+const showAgent=async(page:Page)=>{const button=await action(page,'Agent').count()?action(page,'Agent'):switcher(page).getByRole('button',{name:'Agent',exact:true});await button.click();await expect(agentView(page).getByText(emptyAgent)).toBeVisible();};
 
 test.describe('phone',()=>{
   test.skip(({isMobile})=>!isMobile,'The swipes belong to phones.');
+
+  test('the right edge at the top still switches views when actions are visible',async({page})=>{
+    await openSwipeWorkspace(page);
+    await reportGestureInsets(page,threeButtons);
+    await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar-open/);
+    await quiet(page);
+    const touch=await touchscreen(page,false);
+    await touch.swipe({x:411,y:10},{x:40,y:10});
+    await expect(agentView(page)).toBeVisible();
+  });
 
   test('a right-edge swipe left shows the Agent view and the opposite swipe returns to the terminal, which is remembered',async({page})=>{
     await openSwipeWorkspace(page);
@@ -41,27 +53,23 @@ test.describe('phone',()=>{
     expect(await stored(page)).not.toContain('"agent"');
   });
 
-  test('on Android gesture navigation a handle inside the Back zone starts the switch, and the screen edge does not',async({page})=>{
+  test('on Android gesture navigation the inner band and visible action switch views, and the screen edge does not',async({page})=>{
     await openSwipeWorkspace(page);
     const touch=await touchscreen(page,false);
     await reportGestureInsets(page,oneUi);
-    const handle=page.locator('[data-gesture-handle="right"]');
-    await expect(handle).toBeVisible();
-    const grip=(await handle.boundingBox())!;
-    // The handle starts beyond the system's 32 dp Back zone, never inside it.
-    expect(grip.x+grip.width).toBeLessThanOrEqual(415-32);
+    await expect(page.locator('[data-gesture-handle="right"]')).toHaveCount(0);
     const {rightEdge,left}=await body(page);
     await touch.swipe(rightEdge,left);
     await expect(terminal(page)).toHaveCount(1);
     await expect(agentView(page)).toHaveCount(0);
     // The screen-edge drag above counted as a scroll for a moment.
     await quiet(page);
-    const from={x:grip.x+grip.width/2,y:grip.y+grip.height/2};
+    const from={x:415-54,y:700};
     await touch.swipe(from,{x:left.x,y:from.y});
     await expect(agentView(page).getByText(emptyAgent)).toBeVisible();
-    await expect(handle).toHaveCount(0);
-    await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
-    await handle.tap();
+    await expect(page.locator('[data-gesture-handle="right"]')).toHaveCount(0);
+    await action(page,'Terminal').tap();
+    await action(page,'Agent').tap();
     await expect(agentView(page).getByText(emptyAgent)).toBeVisible();
   });
 
@@ -85,7 +93,7 @@ test.describe('phone',()=>{
   test('the Terminal | Agent buttons still switch without a gesture',async({page})=>{
     await openSwipeWorkspace(page);
     await showAgent(page);
-    await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
+    await action(page,'Terminal').click();
     await expect(terminal(page)).toHaveCount(1);
   });
 
@@ -154,7 +162,7 @@ test.describe('phone',()=>{
   test('with a conversation shown, the return swipe starts on its messages and never inside a horizontally scrollable block',async({page})=>{
     await openSwipeWorkspace(page,true);
     const touch=await touchscreen(page,false);
-    await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+    await action(page,'Agent').click();
     const agent=agentView(page);
     await expect(agent.getByText(conversationText)).toBeVisible();
     // Wide content such as a diff or a table: the block pans sideways on its own.

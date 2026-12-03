@@ -199,29 +199,27 @@ test.describe('on a phone',()=>{
 });
 
 const handle=(page:Page)=>page.locator('[data-gesture-handle="bottom"]');
-const centre=async(page:Page)=>{const box=(await handle(page).boundingBox())!;return {x:box.x+box.width/2,y:box.y+box.height/2,bottom:box.y+box.height};};
 
 test.describe('on Android gesture navigation',()=>{
   test.skip(({isMobile})=>!isMobile,'The bottom menu is for phone windows.');
   test.use({viewport:{width:415,height:900}});
 
-  test('a handle above the Home zone opens the menu every time, by swipe and by tap, and the screen edge is left to the system',async({page},testInfo)=>{
+  test('the band above the Home zone and visible action open the menu, and the screen edge is left to the system',async({page},testInfo)=>{
     await open(page);
     await report(page,oneUi);
-    await expect(handle(page)).toBeVisible();
-    const first=await centre(page);
-    expect(first.bottom).toBeLessThanOrEqual(await height(page)-oneUi.mandatoryBottom);
-    await page.screenshot({path:testInfo.outputPath('handle-415x900.png')});
+    await expect(handle(page)).toHaveCount(0);
+    await expect(opener(page)).toBeVisible();
+    const first={x:195,y:(await height(page))-oneUi.mandatoryBottom-10};
+    await page.screenshot({path:testInfo.outputPath('actions-415x900.png')});
     // The system owns the lowest pixels: a swipe from there never reaches the menu.
     await swipeUp(page);await settle(page);await closed(page);
     for(let attempt=0;attempt<5;attempt++){
-      const {x,y}=await centre(page);
-      await drag(page,y,y-300,{x});
+      await drag(page,first.y,first.y-300,{x:first.x});
       await expect(menu(page)).toBeVisible();await settle(page);
       await page.keyboard.press('Escape');
       await closed(page);
     }
-    await handle(page).tap();
+    await opener(page).tap();
     await expect(menu(page)).toBeVisible();
   });
 
@@ -257,14 +255,17 @@ test.describe('on Android gesture navigation',()=>{
     await expect(menu(page)).toBeVisible();
   });
 
-  test('the handle follows the zones the system reports now',async({page})=>{
+  test('the swipe band follows the zones the system reports now',async({page})=>{
     await open(page);
     await report(page,oneUi);
-    const before=await centre(page);
+    const bottom=await height(page);
+    await drag(page,bottom-34,bottom-300);await expect(menu(page)).toBeVisible();await page.keyboard.press('Escape');await settle(page);
     await report(page,{...oneUi,bottom:48,mandatoryBottom:56});
-    await expect.poll(async()=>(await centre(page)).y).toBeLessThan(before.y-20);
+    await drag(page,bottom-34,bottom-300);await settle(page);await closed(page);
+    await drag(page,bottom-66,bottom-300);await expect(menu(page)).toBeVisible();await page.keyboard.press('Escape');await settle(page);
     await report(page,threeButtons);
-    await expect(handle(page)).toHaveCount(1);
+    await expect(handle(page)).toHaveCount(0);
+    await swipeUp(page);await expect(menu(page)).toBeVisible();
   });
 
   test('edge swipes, when chosen, start just above the Home zone and not at the lowest pixels',async({page})=>{
