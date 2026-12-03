@@ -61,16 +61,23 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 impl RemoteState {
+    fn gate(&self) -> MutexGuard<'_, ()> {
+        self.1
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     /// Enters a request that starts receiving or changes what is stored. Its ticket stays valid until any
     /// newer request, pause or removal enters, so an older operation that is still running cannot finish
     /// after a newer one: it starts nothing and writes nothing.
     fn request(&self) -> u64 {
+        let _gate = self.gate();
         let mut shared = lock(&self.0);
         shared.generation += 1;
         shared.generation
     }
     /// Pause or removal: ends the poller and returns the ticket for the changes that go with it.
     fn stop(&self) -> u64 {
+        let _gate = self.gate();
         let mut shared = lock(&self.0);
         shared.generation += 1;
         shared.error = None;
@@ -83,10 +90,7 @@ impl RemoteState {
     /// is still the newest request; `None` when a newer one entered first. A native keychain call cannot be
     /// cancelled once it started, so the gate orders the whole change instead of trying to interrupt it.
     fn commit<T>(&self, ticket: u64, change: impl FnOnce() -> T) -> Option<T> {
-        let _gate = self
-            .1
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _gate = self.gate();
         let current = lock(&self.0).generation == ticket;
         current.then(change)
     }
@@ -477,12 +481,41 @@ mod tests {
         let ticket = state.request();
         let (sent, received) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let committed = state.commit(ticket, || state.request());
+            let committed = state.commit(ticket, || lock(&state.0).generation);
             sent.send(committed).unwrap();
         });
         assert_eq!(
             received.recv_timeout(Duration::from_secs(1)),
-            Ok(Some(ticket + 1))
+            Ok(Some(ticket))
+        );
+    }
+
+    #[test]
+    fn pause_waits_for_an_admitted_save_to_finish() {
+        let state = Arc::new(RemoteState::default());
+        let ticket = state.request();
+        let (entered, waiting) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        let saving = state.clone();
+        let save = std::thread::spawn(move || {
+            saving.commit(ticket, || {
+                entered.send(()).unwrap();
+                held.recv().unwrap();
+            })
+        });
+        waiting.recv().unwrap();
+        let (paused, result) = std::sync::mpsc::channel();
+        let stopping = state.clone();
+        let stop = std::thread::spawn(move || {
+            paused.send(stopping.stop()).unwrap();
+        });
+        let early = result.recv_timeout(Duration::from_millis(100));
+        release.send(()).unwrap();
+        save.join().unwrap();
+        stop.join().unwrap();
+        assert!(
+            early.is_err(),
+            "pause returned while an earlier save was still running"
         );
     }
 
