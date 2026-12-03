@@ -11,10 +11,14 @@ type Flavor='google'|'foss';
 export type PublishedApk={apk:string;sha:string;version:string;tag:string;flavor:Flavor;sha256:string;bytes:number;certificateSha256:string};
 type Asset={name:string;size:number;digest:string;browser_download_url:string};
 export type PublishedAssetIo={fetch:typeof fetch;command:(program:string,args:string[],limit:number,env:NodeJS.ProcessEnv)=>Promise<Buffer>};
-const assetStages=['command bound','tool unavailable','tool output bound','download response','download declared size','download bound','empty download','download','API metadata',
+const metadataStages=['release metadata','tag reference metadata','annotated tag metadata'] as const;
+const metadataCategories=['HTTP refusal','size bound','transport failure','timeout','invalid JSON'] as const;
+type MetadataStage=typeof metadataStages[number];
+const assetStages=['command bound','tool unavailable','tool output bound','download response','download declared size','download bound','empty download','download',
   'asset inventory','asset nomination','asset identity','independent download digest','signing certificate','ZIP listing','ZIP entries','ARM64 native libraries','ARM64 ELF',
   'invocation','version code','public release','tag source','release manifest','source-bound release manifest','nominated platform','nominated receipt','receipt/API agreement',
-  'owned directory','stored APK digest','Android SDK','APK manifest identity','unavailable'] as const;
+  'owned directory','stored APK digest','Android SDK','APK manifest identity','unavailable',
+  ...metadataStages.flatMap(stage=>metadataCategories.map(category=>`${stage}: ${category}` as const))] as const;
 class PublishedAssetError extends Error {
   constructor(readonly stage:typeof assetStages[number]){super(`Published Android asset rejected: ${stage}`);}
 }
@@ -43,26 +47,35 @@ export async function publishedAssetCommand(program:string,args:string[],limit:n
   return Buffer.concat(chunks,length);
 }
 const io:PublishedAssetIo={fetch:(...args)=>fetch(...args),command:publishedAssetCommand};
-async function download(url:string,maximum:number,transport:typeof fetch){
+async function download(url:string,maximum:number,transport:typeof fetch,stage?:MetadataStage){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30_000);
   try {
     const response=await transport(url,{signal:controller.signal,headers:{Accept:'application/vnd.github+json'}});
-    requirePublished(response.ok&&response.body,'download response');
+    requirePublished(response.ok,'download response');
+    requirePublished(response.body,'empty download');
     const declared=response.headers.get('content-length');
     requirePublished(declared===null||(/^\d+$/.test(declared)&&Number(declared)<=maximum),'download declared size');
     const chunks:Uint8Array[]=[];let length=0;
-    const reader=response.body!.getReader();
+    const reader=response.body.getReader();
     try {while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;
       requirePublished(length<=maximum,'download bound');chunks.push(value);}}
     finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
     requirePublished(length>0,'empty download');
     return Buffer.concat(chunks,length);
-  }catch{throw new PublishedAssetError('download');}
+  }catch(error){
+    if(!stage)throw new PublishedAssetError('download');
+    if(controller.signal.aborted)throw new PublishedAssetError(`${stage}: timeout`);
+    const failure=publishedAssetFailure(error);
+    if(failure==='download response')throw new PublishedAssetError(`${stage}: HTTP refusal`);
+    if(failure==='download declared size'||failure==='download bound')throw new PublishedAssetError(`${stage}: size bound`);
+    throw new PublishedAssetError(`${stage}: transport failure`);
+  }
   finally{clearTimeout(timeout);}
 }
-async function json(url:string,transport:typeof fetch){
-  try{return JSON.parse((await download(url,apiLimit,transport)).toString('utf8'));}
-  catch{throw new PublishedAssetError('API metadata');}
+async function json(stage:MetadataStage,url:string,transport:typeof fetch){
+  const bytes=await download(url,apiLimit,transport,stage);
+  try{return JSON.parse(bytes.toString('utf8'));}
+  catch{throw new PublishedAssetError(`${stage}: invalid JSON`);}
 }
 function asset(release:Record<string,unknown>,name:string,tag:string,maximum:number):Asset{
   requirePublished(Array.isArray(release.assets)&&release.assets.length<=64,'asset inventory');
@@ -104,11 +117,11 @@ async function prepare(tag:string,flavor:Flavor,directory:string,expectedCertifi
   const version=tag.slice(1),certificateSha256=expectedCertificate.toLowerCase();
   const components=version.split('.').map(Number),code=components[0]*1_000_000+components[1]*1_000+components[2];
   requirePublished(components.every(Number.isSafeInteger)&&components[1]<1000&&components[2]<1000&&Number.isSafeInteger(code)&&code<=2_100_000_000,'version code');
-  const release=await json(`${repository}/releases/tags/${tag}`,operations.fetch);
+  const release=await json('release metadata',`${repository}/releases/tags/${tag}`,operations.fetch);
   requirePublished(release&&release.tag_name===tag&&release.draft===false&&release.prerelease===false,'public release');
-  const ref=await json(`${repository}/git/ref/tags/${tag}`,operations.fetch);
+  const ref=await json('tag reference metadata',`${repository}/git/ref/tags/${tag}`,operations.fetch);
   let object=ref?.object;
-  if(object?.type==='tag'&&shaPattern.test(object.sha))object=(await json(`${repository}/git/tags/${object.sha}`,operations.fetch))?.object;
+  if(object?.type==='tag'&&shaPattern.test(object.sha))object=(await json('annotated tag metadata',`${repository}/git/tags/${object.sha}`,operations.fetch))?.object;
   requirePublished(object?.type==='commit'&&shaPattern.test(object.sha),'tag source');
   const sha=object.sha as string;
   const nominated=asset(release,'release.json',tag,metadataLimit);

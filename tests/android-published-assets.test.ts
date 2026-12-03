@@ -91,7 +91,26 @@ test.each(['manifest','certificate','abi','elf','tool-error'] as const)('APK ver
 
 test('download body and API metadata are bounded even without declared size',()=>fixture(async f=>{
   f.payloads.set(`${f.api}/releases/tags/${tag}`,Buffer.alloc(128*1024+1));
-  await expect(f.run()).rejects.toThrow('API metadata');
+  await expect(f.run()).rejects.toThrow('release metadata: size bound');
+}));
+test.each(['release metadata','tag reference metadata','annotated tag metadata'] as const)('reports only the stage and category for %s',stage=>fixture(async f=>{
+  const annotated='d'.repeat(40),reference=`${f.api}/git/ref/tags/${tag}`;
+  f.payloads.set(reference,Buffer.from(JSON.stringify({object:{type:'tag',sha:annotated}})));
+  f.payloads.set(`${f.api}/git/tags/${annotated}`,Buffer.from(JSON.stringify({object:{type:'commit',sha}})));
+  const url={'release metadata':`${f.api}/releases/tags/${tag}`,'tag reference metadata':reference,'annotated tag metadata':`${f.api}/git/tags/${annotated}`}[stage];
+  const original=f.operations.fetch;
+  const failures=[
+    ['HTTP refusal',()=>new Response('PRIVATE_FIXTURE_SENTINEL',{status:403})],
+    ['invalid JSON',()=>new Response('PRIVATE_FIXTURE_SENTINEL')],
+    ['size bound',()=>new Response('',{headers:{'content-length':String(128*1024+1)}})],
+    ['transport failure',()=>{throw new Error('PRIVATE_FIXTURE_SENTINEL');}],
+  ] as const;
+  for(const [category,fail] of failures){
+    f.operations.fetch=(async (input,options)=>String(input)===url?fail():original(input,options)) as typeof fetch;
+    const failure=await f.run().catch(error=>error);
+    expect(publishedAssetFailure(failure)).toBe(`${stage}: ${category}`);
+    expect(String(failure)).not.toContain('PRIVATE_FIXTURE_SENTINEL');
+  }
 }));
 test('asset failure projection uses only trusted closed stages, never arbitrary error messages or mutated stage values',async()=>{
   const error=await preparePublishedApk('invalid','foss','/owned/unused',certificate).catch(error=>error);
