@@ -29,7 +29,9 @@ export async function handBackToXterm(session: LiveSession, {onEvent, createXter
   // A locked app cannot send the command, and the transport stays with the core.
   if (!isAccessReady()) throw new StaleAccessError();
   const lease = captureAccess();
+  performance.mark('lazysh-handback-create');
   const to = await createXterm();
+  performance.mark('lazysh-handback-created');
   let canonical: ReturnType<NonNullable<TerminalAdapter['enableCanonicalResize']>> | undefined;
   try {
     if (session.moshResize) {
@@ -46,7 +48,9 @@ export async function handBackToXterm(session: LiveSession, {onEvent, createXter
   const disposeOutput = channelSessionOutput(events, event => holding ? held.push(event) : onEvent(event));
   let snapshot: Awaited<ReturnType<typeof releaseNativeCore>>;
   try {
+    performance.mark('lazysh-handback-release');
     snapshot = await releaseNativeCore(lease, session.id, events);
+    performance.mark('lazysh-handback-released');
   } catch (error) {
     disposeOutput();
     void to.dispose();
