@@ -91,7 +91,7 @@ it('locale subscriptions do not cancel or replace an active Cloud transcription,
   });
   const microphone=installSpeechCapture();render(<VoicePanel sessionId="literal-session"/>);
   fireEvent.change(screen.getByLabelText(t('voiceSpeechEngine')),{target:{value:'cloud'}});
-  await waitFor(()=>expect(screen.getByRole('button',{name:t('cloudSettingsRefresh')})).toHaveProperty('disabled',false));
+  await waitFor(()=>expect(screen.getByLabelText(t('voiceCloudLanguage'))).toHaveProperty('disabled',false));
   const draft=screen.getByLabelText(t('voiceDraft'));fireEvent.change(draft,{target:{value:'keep existing draft'}});
   fireEvent.click(screen.getByRole('button',{name:'Record speech'}));
   fireEvent.click(await screen.findByRole('button',{name:'Stop and transcribe'}));
