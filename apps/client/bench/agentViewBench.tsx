@@ -131,6 +131,7 @@ function meter() {
 }
 
 async function open(next: Partial<Model> = {}): ReturnType<typeof openOnce> {
+  applyAccessStatus({initialized: true, supported: true, reason: 'Synthetic benchmark fixture.', enabled: true, locked: false, generation: String(BigInt(accessSnapshot().status?.generation ?? '0') + 1n), nonce: 'a'.repeat(64)});
   if (next.revisit) { await openOnce({...next, revisit: false, execMs: 4, hostMs: 5}); await sleep(100); }
   return openOnce(next);
 }
@@ -141,7 +142,6 @@ async function openOnce(next: Partial<Model> = {}) {
   dispose();
   calls.length = 0; commits.length = 0; watch = undefined; probe = undefined;
   install();
-  applyAccessStatus({initialized: true, supported: true, reason: 'Synthetic benchmark fixture.', enabled: true, locked: false, generation: String(BigInt(accessSnapshot().status?.generation ?? '0') + 1n), nonce: 'a'.repeat(64)});
   const host = document.createElement('div');
   Object.assign(host.style, {position: 'fixed', inset: '0', display: 'grid', background: 'var(--background)'});
   document.body.append(host);
@@ -155,12 +155,13 @@ async function openOnce(next: Partial<Model> = {}) {
     const look = () => host.querySelector('.agent-bubble') ? resolve(performance.now()) : performance.now() - started > 15_000 ? reject(new Error(`No message after 15 s; commands: ${calls.map(call => call.command).join(',')}`)) : requestAnimationFrame(look);
     look();
   });
+  const cachedAtFirst = !!host.querySelector('.chat-panel[data-stale]');
   const firstPainted = await painted();
   const firstContentMs = firstPainted - started, domAtFirst = host.querySelectorAll('*').length;
   // Settled: the page is complete and the stream (when there is one) has replaced it.
   await sleep(model.stream ? 1500 : 800);
   const {tasks, intervals} = loading.stop();
-  return {model, firstContentMs, firstDomMs: first - started, domAtFirst, domNodes: host.querySelectorAll('*').length, bubbles: host.querySelectorAll('.agent-bubble').length, calls: calls.map(call => ({...call})),
+  return {model, firstContentMs, cachedAtFirst, firstDomMs: first - started, domAtFirst, domNodes: host.querySelectorAll('*').length, bubbles: host.querySelectorAll('.agent-bubble').length, calls: calls.map(call => ({...call})),
     commits: commits.map(commit => ({...commit, start: commit.start - started, commit: commit.commit - started})), longTasks: tasks, frameIntervals: intervals};
 }
 

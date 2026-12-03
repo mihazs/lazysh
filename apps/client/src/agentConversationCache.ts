@@ -2,13 +2,14 @@ import {accessSnapshot, subscribeAccess} from './access';
 
 /** The newest messages of a conversation the Agent view has read, kept for this page's lifetime so that coming back to it
  * (another agent in Herdr, another session, a reconnect) shows the last known content at once while the host is asked again.
- * Memory only, never storage: a conversation can hold secrets, as the composer history does. A lock of the app drops it. */
+ * Memory only, never storage: a conversation can hold secrets, as the composer history does. An access-epoch change drops it. */
 export type CachedConversation<M, A, Q, W, S> = Readonly<{messages: readonly M[]; older: boolean; activity?: A; queued: Q; work?: W; session?: S}>;
 const LIMIT = 8;
 export const CACHED_MESSAGES = 100;
 
 const entries = new Map<string, CachedConversation<never, never, never, never, never>>();
-subscribeAccess(() => {if (accessSnapshot().status?.locked) entries.clear();});
+let epoch = accessSnapshot().epoch;
+subscribeAccess(() => {const next = accessSnapshot().epoch; if (next !== epoch) {entries.clear(); epoch = next;}});
 
 export const conversationKey = (sessionId: string, source: {agent: string; path: string; reference?: true; transcriptSessionId?: string; herdr?: {herdrSession: string; paneId: string; terminalId: string}}, inlineImages: boolean) =>
   JSON.stringify([sessionId, source.agent, source.path, source.transcriptSessionId ?? null, source.reference ?? false, source.herdr ? [source.herdr.herdrSession, source.herdr.paneId, source.herdr.terminalId] : null, inlineImages]);

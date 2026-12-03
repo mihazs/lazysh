@@ -251,6 +251,8 @@ a conservative case for switching between Herdr agents, where the binding is alr
 The revisit time is the bind step (the Agent view still checks that the conversation belongs to the pane) plus one render, so it grows
 with the link only by that step.
 
+A 2026-12-03 rerun used one access epoch for both opens after the cache was changed to clear on every epoch change. On a Ryzen 9 5900X with concurrent host activity and low CPU/I/O priority, the five-run desktop medians were 263 ms (tmux LAN), 579 ms (Herdr mobile-link model) and 754 ms (Herdr mobile-link model, 4x CPU throttle). A separate run asserted that cached messages appeared first in each scenario. The earlier measurement changed access epoch between opens and relied on the cache incorrectly surviving that change. These runs are not a controlled comparison, and neither measures a phone.
+
 ### Not measured
 
 - A real phone, the Android WebView, and the radio: needs a device number.
