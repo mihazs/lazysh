@@ -248,7 +248,8 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
 fn grok_goal(update: &Value, timestamp: &str) -> Option<Value> {
     let status = match update["status"].as_str()? {
         "active" => "active",
-        "user_paused" | "back_off_paused" | "no_progress_paused" | "infra_paused" => "paused",
+        "user_paused" | "paused" | "doom_loop_paused" | "back_off_paused"
+        | "no_progress_paused" | "infra_paused" => "paused",
         "blocked" => "blocked",
         "budget_limited" => "budget_limited",
         "complete" => "complete",
