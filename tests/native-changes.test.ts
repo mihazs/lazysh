@@ -14,7 +14,7 @@ const roots = gitFixtureRoots('lazysh-native-changes-test-');
 afterAll(() => roots.cleanup());
 
 type Outputs = Record<string, string>;
-const jobOutputs = ['client', 'companion', 'herdr', 'terminal_runtime', 'terminal_bridge', 'terminal_windows', 'linux', 'linux_runtimes', 'desktop', 'android', 'android_runtime', 'android_terminal_core', 'android_terminal_session', 'android_mosh',
+const jobOutputs = ['client', 'companion', 'herdr', 'terminal_runtime', 'terminal_bridge', 'terminal_windows', 'linux', 'rust_light', 'linux_runtimes', 'desktop', 'android', 'android_runtime', 'android_terminal_core', 'android_terminal_session', 'android_mosh',
   'android_herdr', 'android_appium', 'android_auxiliary', 'android_ntfy', 'android_gotify', 'ios', 'terminal_perf', 'terminal_macos', 'linux_surface', 'terminal_ios'];
 // The quarantine job needs a quarantined (@flaky) Appium spec; the fixture repositories have none unless a test seeds one.
 const everything: Outputs = { ...Object.fromEntries(jobOutputs.map(name => [name, 'true'])), android_appium_quarantine: 'false', android_release_native: 'false',
@@ -325,6 +325,20 @@ test.each([
   ['an unrecognised root file', ['unknown.cfg'], 'true'],
 ] as const)('the client browser suites on a pull request touching %s: %s', async (_name, paths, expected) => {
   expect((await classify([...paths])).client).toBe(expected);
+});
+
+// The lightweight (--no-default-features) compile check follows the Rust app crate and its path dependencies, never the frontend.
+test.each([
+  ['documentation', ['docs/connections.md'], 'false'],
+  ['the client UI', ['apps/client/src/App.tsx'], 'false'],
+  ['the companion', ['apps/agent/src/main.rs'], 'false'],
+  ['the Android project', ['apps/client/src-tauri/gen/android/app/build.gradle.kts'], 'false'],
+  ['the client native crate', ['apps/client/src-tauri/src/ssh.rs'], 'true'],
+  ['the client native manifest', ['apps/client/src-tauri/Cargo.toml'], 'true'],
+  ['a path dependency of the crate', ['packages/et-transport/src/lib.rs'], 'true'],
+  ['the workflow', ['.github/workflows/checks.yml'], 'true'],
+] as const)('the lightweight build check on a pull request touching %s: %s', async (_name, paths, expected) => {
+  expect((await classify([...paths])).rust_light).toBe(expected);
 });
 
 test('the client browser suites always run on pushes and for an unreadable range', async () => {
