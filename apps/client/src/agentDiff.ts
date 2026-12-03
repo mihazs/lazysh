@@ -45,15 +45,53 @@ function patches(text: string): FileChange[] {
 }
 
 const NONE = '/dev/null';
-const unprefix = (name: string) => name.replace(/\t.*$/, '').replace(/^"(.*)"$/, '$1').replace(/^[ab]\//, '');
+
+/** Git quotes unusual path bytes using C escapes and octal UTF-8. Reject invalid encodings rather than naming another file. */
+function gitPath(value: string): string | undefined {
+  if (!value.startsWith('"')) return value && !value.includes('\0') ? value : undefined;
+  if (!value.endsWith('"') || value.length < 2) return;
+  const input = value.slice(1, -1), bytes: number[] = [], encoder = new TextEncoder();
+  const escapes: Record<string, number> = {a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92};
+  for (let at = 0; at < input.length;) {
+    if (input[at] !== '\\') {
+      if (input[at] === '"') return;
+      const point = input.codePointAt(at)!;
+      bytes.push(...encoder.encode(String.fromCodePoint(point))); at += point > 0xffff ? 2 : 1;
+      continue;
+    }
+    const escape = input[++at];
+    if (escape && Object.hasOwn(escapes, escape)) {bytes.push(escapes[escape]); at++; continue;}
+    const octal = input.slice(at, at + 3);
+    if (!/^[0-3][0-7]{2}$/.test(octal)) return;
+    bytes.push(parseInt(octal, 8)); at += 3;
+  }
+  try {
+    const path = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(new Uint8Array(bytes));
+    return path && !path.includes('\0') ? path : undefined;
+  } catch {return;}
+}
+
+const unprefix = (name: string) => {
+  const quoted = name.startsWith('"') ? /^("(?:\\.|[^"\\])*")(?:\t.*)?$/.exec(name)?.[1] : name.replace(/\t.*$/, '');
+  return quoted === undefined ? undefined : gitPath(quoted)?.replace(/^[ab]\//, '');
+};
 
 /** One `--- old` / `+++ new` pair per file; each hunk's own line counts say where it ends, so a removed line that starts with `-- ` is not a header. */
 function unifiedDiff(text: string): FileChange[] {
   const rows = text.split('\n'), files: FileChange[] = [];
   for (let at = 0; at < rows.length; at++) {
+    if (rows[at].startsWith('diff --git ')) {
+      let end = at + 1;
+      while (end < rows.length && !rows[end].startsWith('diff --git ')) end++;
+      const section = rows.slice(at + 1, end), from = section.filter(row => row.startsWith('rename from ')), to = section.filter(row => row.startsWith('rename to '));
+      if (section.includes('similarity index 100%') && from.length === 1 && to.length === 1 && !section.some(row => row.startsWith('--- ') || row.startsWith('+++ ') || row.startsWith('@@ '))) {
+        const old = gitPath(from[0].slice(12)), path = gitPath(to[0].slice(10));
+        if (old && path && old !== path) files.push(change(path, [], 'rename', old));
+      }
+    }
     const head = /^--- (.+)$/.exec(rows[at]), next = /^\+\+\+ (.+)$/.exec(rows[at + 1] ?? '');
     if (!head || !next) continue;
-    const [before, after] = [head[1].trim(), next[1].trim()], lines: DiffLine[] = [];
+    const [before, after] = [head[1], next[1]], lines: DiffLine[] = [];
     for (at += 2; at < rows.length; at++) {
       const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(rows[at]);
       if (!hunk) break;
@@ -70,7 +108,8 @@ function unifiedDiff(text: string): FileChange[] {
     }
     at--;
     const [from, path] = [unprefix(before), unprefix(after)];
-    files.push(before === NONE ? change(path, lines, 'create') : after === NONE ? change(from, lines, 'delete') : from !== path ? change(path, lines, 'rename', from) : change(path, lines));
+    if (!from || !path) continue;
+    files.push(from === NONE ? change(path, lines, 'create') : path === NONE ? change(from, lines, 'delete') : from !== path ? change(path, lines, 'rename', from) : change(path, lines));
   }
   return files;
 }
