@@ -286,11 +286,7 @@ for(const [mbps,roundTripMs,expected] of [[50,10,'high'],[20,40,'high'],[1.5,150
   });
 }
 
-// Optional host measurement; process-tree snapshots can miss short-lived children.
-test('measures host CPU while the viewer hides and resumes',async({page})=>{
-  const workload=process.env.LAZYSH_MEASURE_BROWSER_CPU;
-  test.skip(process.platform!=='linux' || !['1','busy'].includes(workload??''),'manual Linux CPU measurement');
-  test.setTimeout(120_000);
+function cpuSampler() {
   const ticks=Number(execFileSync('getconf',['CLK_TCK'],{encoding:'utf8'}).trim());
   const snapshot=(root:number)=>{
     const rows=new Map<number,{parent:number;start:string;ticks:number}>();
@@ -305,7 +301,7 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
     if(!rows.has(root)||owned.size<2)throw new Error('Owned browser process tree is unavailable');
     return new Map([...rows].filter(([pid])=>owned.has(pid)));
   };
-  const sample=async(root:number,duration:number)=>{
+  return async(root:number,duration:number)=>{
     const started=performance.now();let before=snapshot(root),cpu=0;
     while(performance.now()-started<duration){
       await new Promise(resolve=>setTimeout(resolve,250));const after=snapshot(root);
@@ -314,6 +310,14 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
     }
     return Math.round(100*cpu/ticks/((performance.now()-started)/1000));
   };
+}
+
+// Optional host measurement; process-tree snapshots can miss short-lived children.
+test('measures host CPU while the viewer hides and resumes',async({page})=>{
+  const workload=process.env.LAZYSH_MEASURE_BROWSER_CPU;
+  test.skip(process.platform!=='linux' || !['1','busy'].includes(workload??''),'manual Linux CPU measurement');
+  test.setTimeout(120_000);
+  const sample=cpuSampler();
   await page.setViewportSize({width:412,height:915});
   await withHostBrowser(page,async({bridge})=>{
     await expect(viewState(page)).toHaveText('Live',{timeout:30_000});
@@ -333,4 +337,40 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
     const resumed=await sample(pid,3000);
     console.info('Owned relay and browser CPU, percent of one core',JSON.stringify({active,hiddenFirst,hiddenNext,resumed}));
   },false,workload==='busy'?{mbps:50,roundTripMs:10}:undefined);
+});
+
+// Compare the same page without a screencast in a separately owned Chromium profile.
+test('measures the busy page without a screencast',async()=>{
+  test.skip(process.platform!=='linux'||process.env.LAZYSH_MEASURE_BROWSER_CPU!=='baseline','manual Linux CPU baseline');
+  test.setTimeout(120_000);
+  const profile=mkdtempSync(join(tmpdir(),'lazysh-browser-baseline-'));
+  const server=createServer((_,response)=>response.writeHead(200,{'content-type':'text/html'}).end(noise));
+  let browser:Awaited<ReturnType<typeof chromium.connectOverCDP>>|undefined;
+  let child:ReturnType<typeof spawn>|undefined;
+  try {
+    await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));
+    const url=`http://127.0.0.1:${(server.address() as {port:number}).port}/`;
+    child=spawn(chrome!,[`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking','--headless=new','--disable-gpu','--no-sandbox','--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
+    const portFile=join(profile,'DevToolsActivePort');
+    await expect.poll(()=>existsSync(portFile),{timeout:15_000}).toBe(true);
+    const port=Number(readFileSync(portFile,'utf8').split('\n')[0]);
+    expect(port).toBeGreaterThan(0);
+    browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const page=await browser.contexts()[0].newPage();
+    await page.setViewportSize({width:412,height:915});await page.goto(url);
+    await page.waitForTimeout(1000);
+    const cpu=await cpuSampler()(child.pid!,3000);
+    console.info('Owned Chromium without screencast, percent of one core',cpu);
+  } finally {
+    try {await browser?.close();} finally {
+    if(child && child.exitCode===null && child.signalCode===null)child.kill('SIGTERM');
+    for(let i=0;child && child.exitCode===null && child.signalCode===null && i<80;i++)await new Promise(resolve=>setTimeout(resolve,100));
+    if(child && child.exitCode===null && child.signalCode===null){child.kill('SIGKILL');for(let i=0;child.exitCode===null && child.signalCode===null && i<30;i++)await new Promise(resolve=>setTimeout(resolve,100));}
+    if(child && child.exitCode===null && child.signalCode===null)throw new Error('Owned baseline browser did not exit');
+    for(let i=0;browserRunning(profile) && i<80;i++)await new Promise(resolve=>setTimeout(resolve,100));
+    if(browserRunning(profile))throw new Error('Owned baseline browser children did not exit');
+    await new Promise<void>(done=>server.close(()=>done()));
+    rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+    }
+  }
 });
