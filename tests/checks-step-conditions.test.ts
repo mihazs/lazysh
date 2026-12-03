@@ -11,6 +11,16 @@ test('native Linux installs the pinned rmux before the GUI suite needs it', asyn
   expect(gui).toBeGreaterThan(install);
 });
 
+test('stock Herdr Chat GUI runs after the verified same-run executable is available', async () => {
+  const { steps } = (await document('.github/workflows/checks.yml')).jobs['native-linux'];
+  const verified = steps.findIndex((step: any) => step.name === 'Verify same-run stock Herdr');
+  const gui = steps.findIndex((step: any) => step.name === 'Exercise confirmed Chat input in the native GUI against stock Herdr');
+  expect(verified).toBeGreaterThanOrEqual(0);
+  expect(gui).toBeGreaterThan(verified);
+  expect(steps[gui].env.LAZYSH_TEST_HERDR_STOCK).toContain('lazysh-stock-herdr/herdr');
+  expect(steps[gui].run).toContain('test -x "$LAZYSH_TEST_HERDR_STOCK"');
+});
+
 /** Which steps run: a condition without a status function carries an implicit success(), so an earlier failure skips it. */
 function ran(steps: any[], earlierFailure: boolean) {
   const outcomes: Record<string, { outcome: string }> = {};
