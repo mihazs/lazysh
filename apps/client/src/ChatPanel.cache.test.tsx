@@ -36,8 +36,10 @@ describe('coming back to a conversation',()=>{
     // The host has not answered: the old messages are up, marked as not yet refreshed.
     expect(screen.getByText('Old answer')).toBeTruthy();expect(screen.queryByText('New answer')).toBeNull();
     expect(panel().hasAttribute('data-stale')).toBe(true);
+    expect(screen.getByText('Showing last known messages; they may be out of date.').getAttribute('role')).toBe('status');
     release!();await settle();
     expect(screen.getByText('New answer')).toBeTruthy();expect(panel().hasAttribute('data-stale')).toBe(false);
+    expect(screen.queryByText('Showing last known messages; they may be out of date.')).toBeNull();
   });
 
   it('keeps the last known messages when the host cannot answer, with its error beside them',async()=>{
@@ -46,6 +48,7 @@ describe('coming back to a conversation',()=>{
     vi.mocked(invoke).mockRejectedValue(new Error('offline'));
     open();await settle();
     expect(screen.getByText('Remembered answer')).toBeTruthy();expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByText('Showing last known messages; they may be out of date.').getAttribute('role')).toBe('status');
   });
 
   it('shows nothing of another conversation, another session, or after the app was locked',async()=>{
@@ -65,6 +68,18 @@ describe('coming back to a conversation',()=>{
     private_();open();await settle();cleanup();
     chatFollowAccess(true);chatFollowAccess();
     expect(await showsPrivate('/host/a.jsonl','first')).toBe(false);
+  });
+
+  it('removes the cached status when the bound conversation changes before refresh',async()=>{
+    host([pageOf(bubble('a','assistant','Old answer'))]);open();await settle();cleanup();
+    host([pageOf()],true);
+    const view=open();await settle();
+    expect(screen.getByText('Showing last known messages; they may be out of date.')).toBeTruthy();
+    view.rerender(<ChatPanel sessionId="first" bound={{agent:'claude',path:'/host/other.jsonl'}} timeline allowStage={false}/>);
+    await settle();
+    expect(screen.queryByText('Old answer')).toBeNull();
+    expect(screen.queryByText('Showing last known messages; they may be out of date.')).toBeNull();
+    release!();await settle();
   });
 
   it('does not show a different OpenCode session from the same database',async()=>{
