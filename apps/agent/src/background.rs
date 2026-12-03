@@ -49,7 +49,7 @@ fn is_zero(count: &u32) -> bool {
 }
 impl Background {
     fn is_open(&self) -> bool {
-        self.agents + self.workflows + self.shells > 0
+        self.agents != 0 || self.workflows != 0 || self.shells != 0
     }
 }
 
@@ -150,8 +150,9 @@ fn pending(
         match (record["type"].as_str(), record["subtype"].as_str()) {
             (Some("system"), Some("turn_duration")) => {
                 let at = DateTime::parse_from_rfc3339(record["timestamp"].as_str()?).ok()?;
-                let count =
-                    |key: &str| u32::try_from(record[key].as_u64().unwrap_or(0)).unwrap_or(0);
+                let count = |key: &str| {
+                    u32::try_from(record[key].as_u64().unwrap_or(0)).unwrap_or(u32::MAX)
+                };
                 return (now - at.with_timezone(&Utc) < bound).then(|| Background {
                     agents: count("pendingBackgroundAgentCount"),
                     workflows: count("pendingWorkflowCount"),

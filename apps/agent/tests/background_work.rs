@@ -90,6 +90,33 @@ impl Host {
 mod live_process {
     use super::*;
 
+    #[test]
+    fn large_recorded_counts_do_not_overflow_or_release_done() {
+        let host = Host::new();
+        host.finished_turn();
+        host.register(std::process::id(), SESSION, "idle", Duration::seconds(-1));
+        host.turn_ended(u32::MAX.into(), 1, Duration::seconds(1));
+        let row = host.row();
+        assert_eq!(row["state"], "working");
+        assert_eq!(row["background"], json!({"agents":u32::MAX,"workflows":1}));
+        assert!(holds_done(
+            host.config.path(),
+            SESSION,
+            Utc::now(),
+            Utc::now()
+        ));
+        host.turn_ended(u64::MAX, 0, Duration::zero());
+        let row = host.row();
+        assert_eq!(row["state"], "working");
+        assert_eq!(row["background"], json!({"agents":u32::MAX}));
+        assert!(holds_done(
+            host.config.path(),
+            SESSION,
+            Utc::now(),
+            Utc::now()
+        ));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn an_exited_unreaped_agent_does_not_keep_work_open() {
