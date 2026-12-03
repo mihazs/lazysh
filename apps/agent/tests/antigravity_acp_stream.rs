@@ -93,28 +93,45 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"owned-session"}}'
 
 #[tokio::test]
 async fn managed_channel_streams_bound_turns_and_closes_on_eof() {
-    let (_dir, child, mut input, mut output) = start(r##"IFS= read -r prompt
+    let (_dir, child, mut input, mut output) = start_mode(r##"IFS= read -r prompt
 case "$prompt" in *'"method":"session/prompt"'*'"sessionId":"owned-session"'*) ;; *) exit 2 ;; esac
 printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned-session","update":{"sessionUpdate":"agent_message_chunk"}}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":"p1","method":"session/request_permission","params":{"sessionId":"owned-session","toolCall":{"toolCallId":"t","title":"Read","rawInput":{"path":"/owned"}},"options":[{"kind":"allow_once","name":"Allow once","optionId":"allow"}]}}'
 IFS= read -r cancel
 case "$cancel" in *'"method":"session/cancel"'*'"sessionId":"owned-session"'*) ;; *) exit 3 ;; esac
+IFS= read -r closed
+case "$closed" in *'"id":"p1"'*'"outcome":{"outcome":"cancelled"}'*) ;; *) exit 5 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"owned-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"cancel cleanup"}}}}'
 printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}'
 IFS= read -r second
 case "$second" in *'"id":4'*'"method":"session/prompt"'*) ;; *) exit 4 ;; esac
 printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}'
 IFS= read -r end
-"##).await;
+"##, true).await;
     input
         .write_all(b"{\"type\":\"prompt\",\"sessionId\":\"owned-session\",\"text\":\"hello\"}\n")
         .await
         .unwrap();
     assert_eq!(receive(&mut output).await["action"], "prompt");
     assert_eq!(receive(&mut output).await["type"], "update");
+    let request = receive(&mut output).await;
+    assert_eq!(request["type"], "permission");
+    let token = request["request"]["token"].as_str().unwrap();
     input
         .write_all(b"{\"type\":\"cancel\",\"sessionId\":\"owned-session\"}\n")
         .await
         .unwrap();
     assert_eq!(receive(&mut output).await["action"], "cancel");
+    assert_eq!(
+        receive(&mut output).await,
+        json!({"type":"permissionClosed","sessionId":"owned-session","request":{"token":token,"reason":"cancelled"}})
+    );
+    let trailing = receive(&mut output).await;
+    assert_eq!(trailing["type"], "update");
+    assert_eq!(
+        trailing["event"]["params"]["update"]["content"]["text"],
+        "cancel cleanup"
+    );
     assert_eq!(
         receive(&mut output).await["result"]["stopReason"],
         "cancelled"
