@@ -410,7 +410,8 @@ it('keeps one agent owner beside the owned terminal and suspends it through navi
   const live=screen.getByRole('group',{name:'Live Herdr agents'});
   await user.click(screen.getByRole('button',{name:'Reported agent activity'}));
   const search=await screen.findByRole('searchbox',{name:'Search reported agents'});await user.type(search,'/project');
-  await user.click(screen.getByRole('button',{name:'Setup'}));
+  await chooseWorkspaceTool(user,'Preferences');
+  await user.click(screen.getByRole('button',{name:'Agents',exact:true}));
   const settings=await screen.findByRole('checkbox',{name:'Recorded usage inspection'});await user.click(settings);
   const preferences=within(screen.getByRole('dialog',{name:'Preferences'}));
   await user.click(preferences.getByRole('button',{name:'Back'}));
