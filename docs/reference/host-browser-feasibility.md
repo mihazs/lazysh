@@ -184,10 +184,15 @@ both before and after the active sample. Three runs on the same host yielded:
 | 1 | 46% | 11%, 9%, 13%, 9% | 9% | 45% |
 | 2 | 53% | 9%, 8%, 11%, 11% | 10% | 45% |
 | 3 | 47% | 11%, 13%, 9%, 9% | 10% | 43% |
+| 4 | 49% | 13%, 11%, 9%, 13% | 10% | 46% |
 
-The page kept animating while hidden, which may account for its remaining CPU use; no independent
-no-screencast baseline was measured for this particular page. The capture stops sending frames, but the
-measurement does not establish zero browser CPU or a universal definition of idle.
+A separate control (`LAZYSH_MEASURE_BROWSER_CPU=baseline`, same command and page) started an owned
+Chromium with a disposable profile and no screencast, set a 412 × 915 viewport and sampled its process tree
+for 3 seconds after a 1-second warmup. Four runs measured **40%, 41%, 41% and 40%** of one core. Unlike the
+relay run, this control uses a loopback DevTools port and a Playwright connection, keeps an extra blank tab,
+and excludes relay CPU. It is a useful comparison, not an isolated measurement of the cause of the lower
+paused values. The capture stops sending frames, but the measurement does not establish zero browser CPU or
+a universal definition of idle.
 
 The measured active High rung stayed below the one-core budget for these pages. Hidden samples were
 low, but the test does not define a universal idle threshold or establish an exact transition time. `/proc`
