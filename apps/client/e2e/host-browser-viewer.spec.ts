@@ -1,6 +1,6 @@
 import {chromium, expect, test, type Page} from '@playwright/test';
 import {type ChildProcessWithoutNullStreams, execFileSync, spawn, spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {createServer, type Server} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -72,6 +72,7 @@ function relayBridge(state: string, url: string, link?: Link) {
   return {
     tally,
     get running() { return relay !== undefined && tally.exitCode === undefined; },
+    get pid() { return relay?.pid; },
     async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}}) {
       if (command === 'host_browser_start') {
         relay = spawn(agent, ['host-browser', 'serve', '--no-sandbox', ...chrome ? ['--binary', chrome] : []], {env: {...process.env, LAZYSH_STATE_DIR: state}});
@@ -284,3 +285,50 @@ for(const [mbps,roundTripMs,expected] of [[50,10,'high'],[20,40,'high'],[1.5,150
     },false,{mbps,roundTripMs});
   });
 }
+
+// Optional host measurement; process-tree snapshots can miss short-lived children.
+test('measures host CPU while the viewer hides and resumes',async({page})=>{
+  test.skip(process.platform!=='linux' || process.env.LAZYSH_MEASURE_BROWSER_CPU!=='1','manual Linux CPU measurement');
+  test.setTimeout(120_000);
+  const ticks=Number(execFileSync('getconf',['CLK_TCK'],{encoding:'utf8'}).trim());
+  const snapshot=(root:number)=>{
+    const rows=new Map<number,{parent:number;start:string;ticks:number}>();
+    for(const name of readdirSync('/proc')) {
+      if(!/^\d+$/.test(name))continue;
+      try {const raw=readFileSync(`/proc/${name}/stat`,'utf8'),fields=raw.slice(raw.lastIndexOf(')')+2).split(' ');
+        rows.set(Number(name),{parent:Number(fields[1]),start:fields[19],ticks:Number(fields[11])+Number(fields[12])});
+      } catch { /* A process may exit between listing and reading /proc. */ }
+    }
+    const owned=new Set([root]);let grew=true;
+    while(grew){grew=false;for(const [pid,row] of rows)if(owned.has(row.parent)&&!owned.has(pid)){owned.add(pid);grew=true;}}
+    if(!rows.has(root)||owned.size<2)throw new Error('Owned browser process tree is unavailable');
+    return new Map([...rows].filter(([pid])=>owned.has(pid)));
+  };
+  const sample=async(root:number,duration:number)=>{
+    const started=performance.now();let before=snapshot(root),cpu=0;
+    while(performance.now()-started<duration){
+      await new Promise(resolve=>setTimeout(resolve,250));const after=snapshot(root);
+      for(const [pid,row] of after){const old=before.get(pid);if(old?.start===row.start)cpu+=Math.max(0,row.ticks-old.ticks);}
+      before=after;
+    }
+    return Math.round(100*cpu/ticks/((performance.now()-started)/1000));
+  };
+  await page.setViewportSize({width:412,height:915});
+  await withHostBrowser(page,async({bridge})=>{
+    await expect(viewState(page)).toHaveText('Live',{timeout:30_000});
+    await expect(page.getByText('Quality: High',{exact:true})).toBeVisible();
+    await expect.poll(()=>bridge.tally.frames).toBeGreaterThan(3);
+    const pid=bridge.pid!;expect(pid).toBeGreaterThan(0);
+    const active=await sample(pid,3000);
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+    await expect(viewState(page)).toHaveText('Paused',{timeout:1000});
+    const before=bridge.tally.frames,hiddenFirst:number[]=[];
+    for(let i=0;i<4;i++)hiddenFirst.push(await sample(pid,500));
+    const quiet=bridge.tally.frames,hiddenNext=await sample(pid,2000);
+    expect(quiet-before).toBeLessThanOrEqual(2);expect(bridge.tally.frames).toBe(quiet);
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+    await expect(viewState(page)).toHaveText('Live',{timeout:10_000});
+    const resumed=await sample(pid,3000);
+    console.info('Owned relay and browser CPU, percent of one core',JSON.stringify({active,hiddenFirst,hiddenNext,resumed}));
+  });
+});
