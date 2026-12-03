@@ -5560,6 +5560,8 @@ class NativeWorkspaceTest {
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button[aria-label='Open hosts']")).perform(webClick())
         // A live remote connection opens the drawer on Agents; the host list is the Connections tab.
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button[data-workspace-mode='connections']")).perform(webClick())
+        if (evaluate(scenario, workspaceElementVisible(add, true)) != "true")
+            awaitKeyboardSettled(scenario, "owned hosts drawer")
         awaitDocument(scenario, "hosts drawer open", workspaceElementVisible(add, true),
             observe = { remaining -> evaluate(scenario, """JSON.stringify({dialogs:Array.from(document.querySelectorAll('[role=dialog]')).map(d=>d.getAttribute('aria-label')),
                 inert:document.querySelector('main.workspace')?.inert,add:Boolean(document.querySelector(${JSONObject.quote(add)})),
