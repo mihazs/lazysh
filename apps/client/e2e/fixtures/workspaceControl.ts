@@ -66,6 +66,14 @@ export async function openAgentSetup(page: Page) {
 /** What a touch pull and Settings > Agents > Refresh both send: the mounted Agents readers read again. */
 export const refreshAgents=(page: Page)=>page.evaluate(async()=>{const {refreshAgents}=await import('/src/agentsRefresh.ts');refreshAgents();});
 
+/** Open the shipping Preferences page that owns agent setup. */
+export async function openAgentsPreferences(page:Page) {
+  const back=page.getByRole('button',{name:'Return to terminal',exact:true});
+  if((page.viewportSize()?.width??0)<=600 && await back.isVisible())await back.click();
+  await (await workspaceControl(page,'Preferences')).click();
+  await page.locator('.settings-navigation button[data-settings-target="agents"]').click();
+}
+
 /** Opens Preferences → Input → Toolbar keys and order. */
 export async function openToolbarSettings(page:Page) {
   await (await workspaceControl(page,'Preferences')).click();
