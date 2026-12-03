@@ -1888,7 +1888,7 @@ jobs:
           sudo chmod 0600 /dev/kvm
       - &android-runtime-emulator
         name: Run native Android instrumentation
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with:
           # NativeActivityFixture owns screen/keyguard readiness; avoid early MENU input.
           unlock-screen: false
@@ -2768,7 +2768,7 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           sudo chmod 0600 /dev/kvm
       - name: Real ntfy encrypted native enrollment
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with:
           api-level: 36
           target: default
@@ -2814,7 +2814,7 @@ jobs:
         run: bun run build:android:emulator
       - *android-owned-kvm
       - name: Official Gotify Android background delivery
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with:
           # NativeActivityFixture owns screen/keyguard readiness; avoid early MENU input.
           unlock-screen: false
