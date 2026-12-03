@@ -2067,6 +2067,14 @@ class NativeWorkspaceTest {
         else workspaceMenuAction(scenario, "Preferences")
     }
 
+    private fun openAgentPreferences(scenario: ActivityScenario<MainActivity>) {
+        val back = ".sidebar button[aria-label='Return to terminal']"
+        if (evaluate(scenario, workspaceElementVisible(back)) == "true")
+            onWebView().withElement(findElement(Locator.CSS_SELECTOR, back)).perform(webClick())
+        openPreferences(scenario)
+        preferencesCategory(scenario, "agents")
+    }
+
     /** An open hosts drawer makes the workspace inert, and an earlier case on the shared activity can leave it open. */
     private fun closeHostsDrawer(scenario: ActivityScenario<MainActivity>, stage: String) {
         val closeHosts = ".workspace-destination-heading button[aria-label='Return to terminal'], .sidebar > .brand:not([hidden]) button[aria-label='Close hosts']"
@@ -2207,8 +2215,7 @@ class NativeWorkspaceTest {
     // Called only from the real, authenticated owned-SSH UI flow below. Native
     // Window reads observe the shipping plugin; no test fixture changes its flag.
     private fun verifyBoardKeepAwake(scenario: ActivityScenario<MainActivity>, herdr: JSONObject? = null) {
-        // The switch lives on Preferences > Agents, which the board's Setup button opens, and is in the document only while that page is open.
-        val setup = ".agent-panel:not([hidden]) > .tool-bar button[title=Setup]"
+        // The switch is in the document only while Preferences > Agents is open.
         val checkbox = "[data-settings-page=agents]:not([hidden]) .keep-awake-control input[type=checkbox]"
         val preferencesClosed = "!document.querySelector(\"button[aria-label='Close Preferences']\")"
         val off = "Keep awake is off."
@@ -2245,6 +2252,7 @@ class NativeWorkspaceTest {
         fun closeSettings() {
             closePreferences()
             awaitDocument(scenario, "agent settings closed", preferencesClosed)
+            sessionView(scenario, "Agents")
         }
         fun recordReadiness(failure: Throwable, stage: String) {
             runCatching {
@@ -2257,11 +2265,7 @@ class NativeWorkspaceTest {
             onWebView().withElement(findElement(Locator.CSS_SELECTOR,
                 ".agent-section-jumps:not([hidden]) button[aria-label='Reported agent activity']"))
                 .perform(webScrollIntoView()).perform(webClick())
-            val button = onWebView().withElement(findElement(Locator.CSS_SELECTOR, setup))
-            button.perform(webScrollIntoView())
-            assertEquals("Current board Setup must be hit-testable", "true", evaluate(scenario,
-                workspaceButtonVisible(".agent-panel:not([hidden]) > .tool-bar", "Setup")))
-            button.perform(webClick())
+            openAgentPreferences(scenario)
             awaitDocument(scenario, "agent settings page", "Boolean(document.querySelector('$checkbox'))")
             try {
                 block()
@@ -2269,9 +2273,8 @@ class NativeWorkspaceTest {
                 recordReadiness(failure, "before closing Preferences")
                 throw failure
             } finally {
-                runCatching { closePreferences() }
+                runCatching { closeSettings() }
             }
-            awaitDocument(scenario, "agent settings closed", preferencesClosed)
         }
         // Flips the switch in Preferences, lets `settle` observe the result there, and returns to the board.
         fun toggle(settle: () -> Unit) = inSettings {
@@ -2319,10 +2322,10 @@ class NativeWorkspaceTest {
             awaitFlag(false, "connected terminal before opt-in")
             sessionView(scenario, "Agents")
             val boardDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
-            val setupReady = "Boolean(document.querySelector(${JSONObject.quote(setup)}))"
-            awaitDocument(scenario, "board Setup and owned live Herdr navigation",
-                "($setupReady) && ($liveHerdr)", deadline = boardDeadline, observe = { remaining ->
-                    evaluateIfPresent(scenario, "JSON.stringify({setupReady:$setupReady,liveHerdrReady:Boolean($liveHerdr)})", remaining) ?: "unavailable"
+            val boardReady = "Boolean(document.querySelector('.agent-panel:not([hidden]) > .tool-bar'))"
+            awaitDocument(scenario, "board and owned live Herdr navigation",
+                "($boardReady) && ($liveHerdr)", deadline = boardDeadline, observe = { remaining ->
+                    evaluateIfPresent(scenario, "JSON.stringify({boardReady:$boardReady,liveHerdrReady:Boolean($liveHerdr)})", remaining) ?: "unavailable"
                 })
             if (herdr != null) {
                 onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".herdr-navigation:not([hidden]) .herdr-navigation-row"))
@@ -2435,7 +2438,6 @@ class NativeWorkspaceTest {
                   return true;})()
             """.trimIndent())
             try {
-                sessionView(scenario, "Agents")
                 awaitDocument(scenario, "persistent board revealed", "document.querySelector('.workspace-navigation-agents')?.hidden===false", observe = { remaining ->
                     evaluate(scenario, """
                         (()=>{const sidebar=document.querySelector('.sidebar'),trace=window.ownedBoardReveal;
@@ -6121,8 +6123,7 @@ class NativeWorkspaceTest {
             val originalProcess = android.os.Process.myPid()
             terminalProof(false)
             openReportedActivity()
-            onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".agent-panel:not([hidden]) button[title='Setup']"))
-                .perform(webScrollIntoView()).perform(webClick())
+            openAgentPreferences(scenario)
             val panel = "[data-settings-page=agents]:not([hidden]) .agent-configuration > details.companion-install:not([hidden])[data-install-outcome]"
             awaitDocument(scenario, "owned companion installation visible", present(panel))
             val phases = setOf("detecting", "checkingRelease", "downloading", "uploading", "verifying", "selfTesting", "installing", "checkingInstalled", "cleaningUp", "preflight")
