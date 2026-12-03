@@ -6,6 +6,74 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{fs, process::Command};
 
+#[test]
+fn opencode_goal_reads_only_the_selected_session_and_tracks_changes() {
+    const PREFIX: &str = "plugin:006f00700065006e0063006f00640065002e0067006f0061006c:session:";
+    for v2 in [false, true] {
+        let fixture = Fixture::new(v2);
+        assert!(fixture.page(50)["session"]["goal"].is_null());
+        fixture
+            .db
+            .execute_batch("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            .unwrap();
+        let goal = |objective: &str, status: &str| {
+            json!({
+            "id":"b1d1f8bb-71c6-4d53-923b-f2f959194667", "objective":objective, "status":status,
+            "rounds":0, "maxRounds":50, "boot":"72f6e862-ce8b-481a-946f-1c79446ad43b", "updatedAt":1792872000000_i64, "reason":"private reason"
+        }).to_string()
+        };
+        fixture
+            .db
+            .execute(
+                "INSERT INTO kv VALUES (?1,?2)",
+                params![format!("{PREFIX}other"), goal("Other secret", "active")],
+            )
+            .unwrap();
+        assert!(fixture.page(50)["session"]["goal"].is_null());
+        let key = format!("{PREFIX}selected");
+        for status in ["active", "paused", "complete"] {
+            fixture
+                .db
+                .execute(
+                    "INSERT OR REPLACE INTO kv VALUES (?1,?2)",
+                    params![key, goal("Ship safely", status)],
+                )
+                .unwrap();
+            let page = fixture.page(50);
+            assert_eq!(page["session"]["goal"]["objective"], "Ship safely");
+            assert_eq!(page["session"]["goal"]["status"], status);
+            assert!(!page.to_string().contains("Other secret"));
+            assert!(!page.to_string().contains("private reason"));
+            assert!(page["session"]["goal"]["updatedAt"].is_string());
+        }
+        fixture
+            .db
+            .execute(
+                "UPDATE kv SET value=?1 WHERE key=?2",
+                params![goal("Old", "unknown"), key],
+            )
+            .unwrap();
+        assert!(fixture.page(50)["session"]["goal"].is_null());
+        for invalid in [
+            "{broken".to_owned(),
+            goal(&"x".repeat(4_001), "active"),
+            goal("", "active"),
+            "{}".to_owned(),
+        ] {
+            fixture
+                .db
+                .execute("UPDATE kv SET value=?1 WHERE key=?2", params![invalid, key])
+                .unwrap();
+            assert!(fixture.page(50)["session"]["goal"].is_null());
+        }
+        fixture
+            .db
+            .execute("DELETE FROM kv WHERE key=?1", [&key])
+            .unwrap();
+        assert!(fixture.page(50)["session"]["goal"].is_null());
+    }
+}
+
 struct Fixture {
     _dir: tempfile::TempDir,
     path: std::path::PathBuf,

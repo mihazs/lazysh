@@ -215,8 +215,13 @@ impl Session {
 
     /// OpenCode records the model, agent, cost and token counts on each assistant message (V2 `model.id`, V1 `modelID`),
     /// and the folder as the session's directory (V2) or the message's `path.cwd` (V1). `newest_first` are assistant messages.
-    pub(super) fn opencode(newest_first: &[&Value], directory: Option<&str>) -> Self {
+    pub(super) fn opencode(
+        newest_first: &[&Value],
+        directory: Option<&str>,
+        goal: Option<Value>,
+    ) -> Self {
         let mut session = Self::default();
+        session.set("goal", goal);
         session.set(
             "model",
             newest_first
