@@ -31,6 +31,13 @@ setInterval(() => { on = !on; top_.style.background = on ? '#0a0' : '#d00'; }, 1
 const top_ = document.getElementById('top');
 </script>`;
 
+// Changing blocks make JPEG frames large enough for the shaped slow link to matter.
+const noise = `<!doctype html><title>Noise</title><style>body{margin:0}canvas{display:block}</style>
+<canvas width=412 height=915></canvas><script>
+const context=document.querySelector('canvas').getContext('2d');
+function draw(){for(let i=0;i<400;i++){context.fillStyle=\`rgb(\${Math.random()*255|0},\${Math.random()*255|0},\${Math.random()*255|0})\`;context.fillRect(Math.random()*412,Math.random()*915,60,60);}requestAnimationFrame(draw)}draw();
+</script>`;
+
 const message = (value: object) => {
   const body = Buffer.from(JSON.stringify(value));
   const out = Buffer.alloc(5 + body.length);
@@ -40,13 +47,19 @@ const message = (value: object) => {
   return out;
 };
 
+type Link = {mbps:number; roundTripMs:number};
+
 /** What the Rust bridge does for the tool, on top of a real relay process. */
-function relayBridge(state: string, url: string) {
+function relayBridge(state: string, url: string, link?: Link) {
   let relay: ChildProcessWithoutNullStreams | undefined;
   let pending = Buffer.alloc(0);
   const queue: Buffer[] = [];
   const wake: (() => void)[] = [];
-  const tally = {frames: 0, commands: [] as string[], exitCode: undefined as number | null | undefined};
+  const tally = {frames: 0, commands: [] as string[], exitCode: undefined as number | null | undefined, started:0, acks:0, rungs:[] as {rung:string;at:number}[]};
+  let linkFree=0;
+  const timers=new Set<ReturnType<typeof setTimeout>>();
+  const later=(fn:()=>void,ms:number)=>{const timer=setTimeout(()=>{timers.delete(timer);fn();},ms);timers.add(timer);};
+  const cancelDelayed=()=>{for(const timer of timers)clearTimeout(timer);timers.clear();};
   const push = (answer: Buffer) => { queue.push(answer); wake.splice(0).forEach(resume => resume()); };
   const send = (value: object) => new Promise<void>((resolve, reject) => {
     const input = relay?.stdin;
@@ -71,7 +84,13 @@ function relayBridge(state: string, url: string) {
             if (!length || pending.length < 4 + length) return;
             const answer = pending.subarray(4, 4 + length);
             pending = pending.subarray(4 + length);
-            if (answer[0] === 2) tally.frames++;
+            if (answer[0] === 2) {
+              tally.frames++;tally.started ||= Date.now();
+              if(link) {linkFree=Math.max(linkFree,Date.now())+answer.length*8/(link.mbps*1000);later(()=>push(Buffer.from(answer)),Math.max(0,linkFree+link.roundTripMs/2-Date.now()));continue;}
+            } else if(answer[0] === 1) {
+              const value=JSON.parse(answer.subarray(1).toString());
+              if(value.type==='quality')tally.rungs.push({rung:value.rung,at:Date.now()});
+            }
             push(Buffer.from(answer));
           }
         });
@@ -86,7 +105,7 @@ function relayBridge(state: string, url: string) {
         if (tally.exitCode !== undefined) throw new Error('The host browser ended');
         return {base64: Buffer.from([0]).toString('base64')};
       }
-      if (command === 'host_browser_ack') await send({type: 'ack', sequence: (args as {sequence: number}).sequence, decodeMs: (args as {decodeMs?: number}).decodeMs});
+      if (command === 'host_browser_ack') {const ack=()=>{tally.acks++;void send({type: 'ack', sequence: (args as {sequence: number}).sequence, decodeMs: (args as {decodeMs?: number}).decodeMs}).catch(()=>{});};if(link)later(ack,link.roundTripMs/2);else ack();}
       // A frame queued before a pause is dropped, as the bridge does.
       if (command === 'host_browser_pause') { tally.commands.push('pause'); await send({type: 'pause'}); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
       if (command === 'host_browser_quality') { const dataSaver = (args as {dataSaver: boolean}).dataSaver; tally.commands.push(dataSaver ? 'minimal' : 'auto'); await send({type: 'quality', rung: dataSaver ? 'minimal' : 'auto'}); }
@@ -95,6 +114,7 @@ function relayBridge(state: string, url: string) {
       return undefined;
     },
     async stop() {
+      cancelDelayed();
       if (!relay || tally.exitCode !== undefined) return;
       if (!relay.stdin.writableEnded) relay.stdin.end();
       for (let waited = 0; tally.exitCode === undefined && waited < 8000; waited += 50) await new Promise(resume => setTimeout(resume, 50));
@@ -107,16 +127,16 @@ function relayBridge(state: string, url: string) {
 }
 
 type Run = {page: Page; state: string; bridge: ReturnType<typeof relayBridge>; fixtureUrl: string};
-async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false) {
+async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link) {
   const state = mkdtempSync(join(tmpdir(), 'lazysh-host-browser-viewer-'));
   let server: Server | undefined;
   let bridge: ReturnType<typeof relayBridge> | undefined;
   try {
-    server = createServer((_, response) => response.writeHead(200, {'content-type': 'text/html'}).end(fixture));
+    server = createServer((_, response) => response.writeHead(200, {'content-type': 'text/html'}).end(link ? noise : fixture));
     await new Promise<void>(done => server!.listen(0, '127.0.0.1', done));
     const fixtureUrl = `http://127.0.0.1:${(server.address() as {port: number}).port}/`;
     execFileSync(agent, ['settings', 'host-browser', 'update', '--expected-revision', '0', '--host-browser-enabled', 'true'], {env: {...process.env, LAZYSH_STATE_DIR: state}});
-    bridge = relayBridge(state, fixtureUrl);
+    bridge = relayBridge(state, fixtureUrl, link);
     await page.exposeFunction('hostBrowserRelay', (command: string, args: never) => bridge!.handle(command, args));
     await page.goto('/');
     if(dataSaver) await page.evaluate(()=>localStorage.setItem('lazysh.hostBrowserDataSaver.v1','true'));
@@ -246,3 +266,21 @@ test('starts a real relay in Data saver before drawing the first frame', async (
     await expect.poll(()=>bridge.tally.exitCode, {timeout:15_000}).toBe(0);
   }, true);
 });
+
+for(const [mbps,roundTripMs,expected] of [[50,10,'high'],[20,40,'high'],[1.5,150,'minimal']] as const) {
+  test(`the real viewer settles on ${expected} over ${mbps} Mbps`,async({page})=>{
+    test.setTimeout(120_000);
+    await page.setViewportSize({width:412,height:915});
+    await withHostBrowser(page,async({bridge})=>{
+      await expect.poll(()=>bridge.tally.started,{timeout:30_000}).toBeGreaterThan(0);
+      await page.waitForTimeout(6500);
+      const {rungs,started}=bridge.tally;
+      expect(rungs.length).toBeGreaterThan(0);
+      expect(bridge.tally.acks).toBeGreaterThan(0);
+      await expect(page.getByText(`Quality: ${expected[0].toUpperCase()}${expected.slice(1)}`,{exact:true})).toBeVisible();
+      expect(await page.locator('canvas').evaluate(canvas=>canvas.getContext('2d')!.getImageData(1,1,1,1).data[3])).toBeGreaterThan(0);
+      expect(rungs.at(-1)?.rung,JSON.stringify(rungs)).toBe(expected);
+      expect(rungs.at(-1)!.at-started,JSON.stringify(rungs)).toBeLessThanOrEqual(5000);
+    },false,{mbps,roundTripMs});
+  });
+}
