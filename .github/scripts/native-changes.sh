@@ -33,7 +33,8 @@ package() {
     */ios) add ios ;;
     */android | */android-*) add android ;;
     # Everything else: the moon project graph decides (moon-areas.mjs); any failure selects every job.
-    *) if areas_of_path=$(node "$(dirname "$0")/moon-areas.mjs" "$1" 2>/dev/null); then add $areas_of_path; else add all; fi ;;
+    *) if has all; then return 0; fi
+       if areas_of_path=$(node "$(dirname "$0")/moon-areas.mjs" "$1" 2>/dev/null); then add $areas_of_path; else add all; fi ;;
   esac
 }
 
