@@ -2,6 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
 import {workspaceControl} from './fixtures/workspaceControl';
 import {openLocalFromConnections} from './fixtures/localTerminal';
+import {herdrFixture,remoteMuxName} from '../src/test/multiplexerFixture';
 
 type Call={command:string;args:Record<string,unknown>};
 declare global { interface Window { localMuxCalls:Call[] } }
@@ -11,9 +12,9 @@ const tools={files:true,repository:true,companion:false,tmux:true,herdr:false,ze
 const sent=(page:Page,...commands:string[])=>page.evaluate(commands=>window.localMuxCalls.filter(call=>commands.includes(call.command)),commands);
 
 /** Installs a native bridge whose local target reports `targetTools`; `local_connect` with an `attach` entry opens a second local terminal, as the native side does. */
-async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?:{workspace?:unknown[];tabStrip?:'on';directoryLaunch?:{directoryReceipt:string;directoryMux:{kind:'tmux';tmuxServer:string}}}) {
+async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?:{workspace?:unknown[];tabStrip?:'on';targets?:{id:string;label:string;kind:string;tools:Record<string,boolean>}[];directoryLaunch?:{directoryReceipt:string;directoryMux:{kind:'tmux';tmuxServer:string}}}) {
   await installNativeBridge(page,undefined,{directoryLaunch:seed?.directoryLaunch});
-  await page.addInitScript(({shell,display,targetTools,seed})=>{
+  await page.addInitScript(({shell,display,targetTools,seed,herdrFixture})=>{
     window.localMuxCalls=[];
     if(seed?.workspace)localStorage.setItem('lazysh.workspace.v1',JSON.stringify(seed.workspace));
     if(seed?.tabStrip)localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,tabStrip:seed.tabStrip}));
@@ -21,7 +22,7 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
     let opened=0;
     window.nativeFixtureInvoke=async(command,args)=>{
       if(command==='list_hosts')return [];
-      if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',targets:[{id:'default',label:'bash',kind:'posix',tools:targetTools}]};
+      if(command==='local_capability')return {available:true,reason:'Synthetic local fixture; no shell runs.',targets:seed?.targets??[{id:'default',label:'bash',kind:'posix',tools:targetTools}]};
       if(command==='local_connect'){
         window.localMuxCalls.push({command,args:{attach:args.attach,...(args.launchReceipt?{launchReceipt:args.launchReceipt}:{})}});
         return {sessionId:args.attach?`${display}-${++opened}`:shell};
@@ -29,18 +30,22 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
       if(command==='board_keep_awake_status')return {available:false,active:false,reason:'Synthetic',epoch:'0/11111111-1111-4111-8111-111111111111',ticket:1};
       if(command.startsWith('plugin:')||['local_resize','local_ack','local_write','local_disconnect'].includes(command))return;
       if(command==='account_usage')return {schemaVersion:1,state:'unavailable',source:null,report:null};
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
       window.localMuxCalls.push({command,args});
+      if(command==='multiplexer_sessions' && args.kind==='herdr')return [{name:'dev'}];
+      if(command==='herdr_tree')return {...herdrFixture,agents:[]};
+      if(command==='herdr_action')return;
       if(command==='multiplexer_tree'){
         if(targetTools.rmux)return {tmuxAvailable:false,rmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'rmux',version:'0.10.0',support:'degraded',missing:['jump','confirmedInput']}],
           sessions:args.kind==='rmux'?[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]:[]};
-        return {tmuxAvailable:targetTools.tmux,herdrAvailable:false,zellijAvailable:false,tools:targetTools.tmux?[{kind:'tmux',version:'3.4',support:'full',missing:[]}]:[],
+        return {tmuxAvailable:targetTools.tmux,herdrAvailable:!!targetTools.herdr,zellijAvailable:false,tools:[...(targetTools.tmux?[{kind:'tmux',version:'3.4',support:'full',missing:[]}]:[]),...(targetTools.herdr?[{kind:'herdr',version:'0.9.5',support:'full',missing:[]}]:[])],
           sessions:targetTools.tmux?[{id:'$1',name:'work',windows:[{id:'@1',index:0,name:'agent',active:true,panes:[]}]}]:[]};
       }
       if(command==='tmux_jump_snapshot')return snapshot;
       if(command==='tmux_jump'){snapshot={...snapshot,generation:'h'.repeat(36),current:{sessionId:String(args.targetSessionId),windowId:String(args.windowId)}};return snapshot;}
       throw new Error(`Unexpected local multiplexer fixture command: ${command}`);
     };
-  },{shell,display,targetTools,seed});
+  },{shell,display,targetTools,seed,herdrFixture});
 }
 
 test('a directory launch opens the requested local multiplexer picker',async({page})=>{
@@ -61,6 +66,39 @@ test('a missing requested multiplexer can return to the local terminal',async({p
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(page.getByRole('region',{name:'Multiplexer workspaces',exact:true})).toHaveCount(0);
   await expect(page.locator('.xterm').first()).toBeVisible();
+});
+
+for(const companion of [false,true])test(`a local Herdr display can browse its own workspace with companion ${companion?'available':'absent'}`,async({page})=>{
+  await installFixture(page,{...tools,herdr:true,companion},{workspace:[{local:true,attached:{kind:'herdr',name:'dev'}}]});
+  await page.goto('/');await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await expect.poll(()=>sent(page,'local_connect')).toHaveLength(1);
+  const navigation=page.getByRole('navigation',{name:'Workspace navigation'});
+  if(companion && test.info().project.name==='desktop') {
+    await navigation.getByRole('button',{name:'Agents navigation'}).click();
+    await expect(page.getByText('No agent events yet.',{exact:true})).toBeVisible();
+  }
+  if(test.info().project.name==='phone')await page.keyboard.press('Control+Shift+W');
+  else await navigation.getByRole('button',{name:'Workspaces',exact:true}).click();
+  await expect(page.getByText(remoteMuxName,{exact:true})).toBeVisible();
+  expect((await sent(page,'herdr_tree')).some(call=>call.args.sessionId===`${display}-1` && call.args.name==='dev')).toBe(true);
+  await page.getByText(remoteMuxName,{exact:true}).click();
+  await expect.poll(()=>sent(page,'herdr_action')).toEqual([{command:'herdr_action',args:expect.objectContaining({sessionId:`${display}-1`,name:'dev',action:{type:'focusWorkspace',target:'w7'}})}]);
+});
+
+test('a non-default local target does not use the default shell Herdr navigation',async({page})=>{
+  const targetTools={...tools,herdr:true};
+  await installFixture(page,targetTools,{workspace:[{local:true,target:'wsl:Ubuntu'}],targets:[
+    {id:'default',label:'bash',kind:'posix',tools:targetTools},
+    {id:'wsl:Ubuntu',label:'Ubuntu',kind:'wsl',tools:targetTools},
+  ]});
+  await page.goto('/');await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await expect.poll(()=>sent(page,'local_connect')).toHaveLength(1);
+  const navigation=page.getByRole('navigation',{name:'Workspace navigation'});
+  if(test.info().project.name==='phone')await page.keyboard.press('Control+Shift+W');
+  else await navigation.getByRole('button',{name:'Workspaces',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Open session manager'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Herdr navigation'})).toHaveCount(0);
+  expect(await sent(page,'herdr_tree','herdr_action')).toEqual([]);
 });
 
 test('a local session lists its tmux sessions, attaches one and jumps windows on the attached terminal',async({page})=>{
