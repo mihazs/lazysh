@@ -369,11 +369,12 @@ async function answerBlue(page:Page,card:Locator) {
   await expect(card.getByRole('status')).toContainText('Sent to the terminal');
   const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
-test('answers the open Claude question with the digit of the chosen option and the pane keeps showing the terminal',async({page})=>{
+/** The open question of `who` (Claude Code unless named) has a card: Blue is tapped once and its digit goes to the pane. */
+async function answersOpenQuestion(page:Page,tool:string,as?:{name:string;agent:string;session:string}) {
   await open(page);
-  await claudeHere(page,{state:'needs_attention',transcript:{activity:'waiting',messages:[
+  await claudeHere(page,{as,state:'needs_attention',transcript:{activity:'waiting',messages:[
     {id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]},
-    {id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'AskUserQuestion',text:'{}',card:{kind:'question',questions:[{question:'Pick a color',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]}]}}]}]}});
+    {id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:tool,text:'{}',card:{kind:'question',questions:[{question:'Pick a color',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]}]}}]}]}});
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const agent=agentView(page);
   const card=agent.getByRole('region',{name:'Question',exact:true});
@@ -381,6 +382,15 @@ test('answers the open Claude question with the digit of the chosen option and t
   await answerBlue(page,card);
   const fixture=await page.evaluate(()=>window.agentView.inputs);
   expect(fixture.filter(action=>action.kind==='input')).toEqual([expect.objectContaining({input:{kind:'select',option:2,of:2}})]);
+  return agent;
+}
+test('answers the open Claude question with the digit of the chosen option and the pane keeps showing the terminal',async({page})=>{
+  await answersOpenQuestion(page,'AskUserQuestion');
+});
+test('answers the open Codex question card with the digit of the chosen option, which Codex takes as select and submit',async({page})=>{
+  const agent=await answersOpenQuestion(page,'request_user_input',{name:'Codex',agent:'codex',session:'codex-thread'});
+  // The terminal handoff is not offered next to a card that answers.
+  await expect(agent.getByText('The agent is waiting for you in the terminal')).toHaveCount(0);
 });
 
 test('a Gemini CLI pane binds its conversation and sends a prompt through the confirmed tmux input',async({page})=>{
