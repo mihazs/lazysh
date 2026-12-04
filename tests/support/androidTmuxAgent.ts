@@ -27,6 +27,15 @@ export function reportingAgentKeysAre(keys:readonly string[],prompts:readonly st
 }
 
 const lines=(text:string)=>text.split('\n').filter(Boolean);
+
+export function reportingAgentReceipt(log:string,keys:string,pane:string,prompts:readonly string[]) {
+  const rows=lines(log),keyRows=lines(keys);
+  const received=keyRows.map(key=>/^[0-9]{1,3}$/.test(key)?String.fromCharCode(Number(key)):'\ufffd').join('');
+  return {ready:rows.includes('READY'),keys:keyRows.length,enters:keyRows.filter(key=>key==='13' || key==='10').length,
+    prompts:prompts.map(prompt=>({typed:received.includes(prompt),submitted:rows.filter(row=>row===`SUBMIT ${prompt}`).length,
+      echoed:pane.split(`> ${prompt}`).length-1}))};
+}
+
 /**
  * The stand-in's own records of a run: it logged each prompt once and in order, held the first turn and let the next prompt end
  * it, received no other key, and its pane shows each prompt once. `pane` is the full `capture-pane -p -J` text.

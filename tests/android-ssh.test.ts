@@ -1539,11 +1539,10 @@ test('background Mosh document observations distinguish renderer state without r
 test('whole-value native clipboard paste selects existing text before paste within its original budget',async()=>{
   const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
   const body=source.match(/private fun pasteOwnedText\([\s\S]*?\n    @Test/)![0];
-  const actions=Array.from(body.matchAll(/(?:withKeyCode\(KeyEvent\.|pressKey\(KeyEvent\.)(KEYCODE_[A-Z_]+)/g),match=>match[1]);
+  const actions=Array.from(body.matchAll(/sendKey\(KeyEvent\.(KEYCODE_[A-Z_]+)/g),match=>match[1]);
   expect(actions).toEqual(['KEYCODE_A','KEYCODE_PASTE']);
-  const select=body.indexOf('withKeyCode(KeyEvent.KEYCODE_A)'),paste=body.indexOf('pressKey(KeyEvent.KEYCODE_PASTE)');
-  expect(body.slice(select,paste)).toContain('withCtrlPressed(true)');
-  expect(body.slice(select,paste)).toContain('requireTime()');
+  expect(body).toMatch(/if \(fieldState == "2"\) \{\s*mark\("select-all"\)\s*sendKey\(KeyEvent\.KEYCODE_A, KeyEvent\.META_CTRL_ON\)/);
+  expect(body).toMatch(/injectInputEvent\(event, false\)\)[^\S\n]*\n\s*requireTime\(\)/);
   expect(body).toContain('TimeUnit.SECONDS.toNanos(5)');
   expect(body).toContain('?.value===${JSONObject.quote(text)}');
 });
