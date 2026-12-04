@@ -402,12 +402,26 @@ fn update_child(mut child: Child) -> Option<i32> {
     wait_exit(&mut child, DEADLINE)?.code()
 }
 
-/// `update --check --json` of `channel`: the status it exits with and the result it printed, or
-/// `None` when it could not run or overran `limit`.
-pub(super) fn check_child(channel: Channel, limit: Wait) -> Option<(i32, Value)> {
+/// Run the bounded check, optionally validating the previous release listing.
+pub(super) fn check_child(
+    channel: Channel,
+    limit: Wait,
+    etag: Option<&str>,
+) -> Option<(i32, Value)> {
+    let conditional = etag.map_or_else(
+        || "--conditional".to_owned(),
+        |e| format!("--conditional={e}"),
+    );
     let mut child = no_window(
         Command::new(std::env::current_exe().ok()?)
-            .args(["update", "--check", "--json", "--channel", channel.name()])
+            .args([
+                "update",
+                "--check",
+                "--json",
+                "--channel",
+                channel.name(),
+                &conditional,
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null()),
