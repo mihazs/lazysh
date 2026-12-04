@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import VoicePanel from './VoicePanel';
-import {CloudVoicePreferences} from './CloudVoiceSettingsPanel';
+import CloudVoicePreferences from './CloudVoicePreferences';
 import { validateCloudSnapshot, type CloudSnapshot } from './cloudVoice';
 
 vi.mock('@tauri-apps/api/core', async original => ({ ...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn() }));

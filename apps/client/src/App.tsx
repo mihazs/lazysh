@@ -131,6 +131,7 @@ import {bothMinWidth,readAgentFull,readSessionViews,saveAgentFull,saveSessionVie
 import {useEdgeGestureMode} from "./edgeGestures";
 import GestureHandle from "./GestureHandle";
 import {useViewSwipe} from "./useViewSwipe";
+import CloudVoicePreferences from "./CloudVoicePreferences";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 const ChatPanel = lazy(() => import("./ChatPanel"));
@@ -141,7 +142,6 @@ const PreviewPanel = lazy(() => import("./PreviewPanel"));
 const RepositoryPanel = lazy(() => import("./RepositoryPanel"));
 const AttachmentPanel = lazy(() => import("./AttachmentPanel"));
 const VoicePanel = lazy(() => import("./VoicePanel"));
-const CloudVoicePreferences = lazy(() => import("./CloudVoiceSettingsPanel").then(module=>({default:module.CloudVoicePreferences})));
 const SyncPanel = lazy(() => import("./SyncPanel"));
 const SharePanel = lazy(() => import("./SharePanel"));
 const GestureTour = lazy(() => import("./GestureTour"));
@@ -2941,7 +2941,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             </fieldset>},
             {id:'agents',section:'agents',title:t('appAgents'),disabled:!companionActive||pendingMuxRequest,value:companionActive?active?.name:t('settingsNeedsSession'),keywords:[t('keepAwakeLabel'),t('companionInstallTitle'),t('hooksTitle'),t('companionSettingsTitle'),t('companionTranscript'),t('companionUsage'),t('companionDevices'),t('companionAutoUpdate'),t('companionStreaming'),t('companionPortScan')],content:<div ref={setAgentSettingsTarget}/>},
             {id:'voice',section:'agents',title:t('appDictate'),disabled:!voiceReady,value:voiceReady?active?.name:active?t('settingsVoiceUnavailable'):t('settingsNeedsSession'),onSelect:()=>{setPreferences(false);visitView('voice');}},
-            {id:'cloud-voice',section:'agents',title:t('cloudSettingsTitle'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<Suspense fallback={null}><CloudVoicePreferences disabled={voiceBusy} onBusy={setCloudSettingsBusy}/></Suspense>},
+            {id:'cloud-voice',section:'agents',title:t('cloudSettingsTitle'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<CloudVoicePreferences disabled={voiceBusy} onBusy={setCloudSettingsBusy}/>},
             {id:'security',section:'security',title:t('preferencesCategorySecurity'),content:<AccessPanel/>},
             {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<Suspense fallback={<p>{t("appOpeningSync")}</p>}><SyncPanel onHostsChanged={() => void loadHosts()} /></Suspense>},
             ...(native?[{id:'auth-signin',section:'general',title:t('authSettingsTitle'),content:<AuthSignInSettings hosts={hosts} session={active&&!active.local&&active.connected?{id:active.id,hostName:hosts.find(host=>host.id===active.hostId)?.name??active.destination}:undefined}/>}]:[]),

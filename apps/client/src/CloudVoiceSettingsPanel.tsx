@@ -5,12 +5,6 @@ import {t, useUi, formatDateTime, formatNumber} from './i18n/core';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import { changeCloudConfiguration, validateCloudSnapshot, validCloudOrigin, type CloudSnapshot } from './cloudVoice';
 
-export function CloudVoicePreferences({disabled,onBusy}:{disabled:boolean;onBusy:(busy:boolean)=>void}) {
-  const [snapshot,setSnapshot]=useState<CloudSnapshot>();
-  useEffect(()=>{onBusy(true);return()=>onBusy(false);},[onBusy]);
-  return <CloudVoiceSettingsPanel snapshot={snapshot} onSnapshot={setSnapshot} disabled={disabled} onBusy={()=>{}}/>;
-}
-
 export default function CloudVoiceSettingsPanel({ snapshot, onSnapshot, disabled, onBusy, configure = true }: {
   snapshot?: CloudSnapshot; onSnapshot: (snapshot: CloudSnapshot | undefined) => void;
   disabled: boolean; onBusy: (busy: boolean) => void; configure?: boolean;
