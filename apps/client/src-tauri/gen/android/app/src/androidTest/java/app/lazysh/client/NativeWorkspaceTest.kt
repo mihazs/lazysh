@@ -353,7 +353,7 @@ class NativeWorkspaceTest {
 
     private fun awaitDocument(scenario: ActivityScenario<MainActivity>, stage: String, expression: String,
         deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(120),
-        observe: ((Long) -> String)? = null) {
+        expectedAlert: String? = null, observe: ((Long) -> String)? = null) {
         var firstObservation: String? = null
         var lastObservation: String? = null
         var unfocusedSince: Long? = null
@@ -370,7 +370,8 @@ class NativeWorkspaceTest {
             } else unfocusedSince = null
             if (native.ready && evaluateIfPresent(scenario, expression) == "true") return
             val error = evaluateIfPresent(scenario, "document.querySelector('[role=dialog] [role=alert]')?.textContent?.slice(0,320) || ''")
-            assertTrue("Native workspace failed at $stage: $error", error == null || error == "\"\"")
+            assertTrue("Native workspace failed at $stage: $error",
+                error == null || error == "\"\"" || (expectedAlert != null && error == JSONObject.quote(expectedAlert)))
             val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
             if (observe != null && remaining > 0) {
                 lastObservation = try { observe(remaining.coerceAtMost(1_000)) } catch (_: Throwable) { "unavailable" }
@@ -716,7 +717,8 @@ class NativeWorkspaceTest {
         }
     }
 
-    private fun replaceNativeText(scenario: ActivityScenario<MainActivity>, selector: String, value: String) {
+    private fun replaceNativeText(scenario: ActivityScenario<MainActivity>, selector: String, value: String,
+        expectedAlert: String? = null) {
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
         onView(isAssignableFrom(WebView::class.java)).perform(
             pressKey(EspressoKey.Builder().withKeyCode(KeyEvent.KEYCODE_A).withCtrlPressed(true).build()),
@@ -724,7 +726,7 @@ class NativeWorkspaceTest {
         // Typing before the renderer applies the clear lets the IME's stale view of the old value drop the first
         // key past the prefix it shares with the new one (#2735: always the character after the shared `…/cards/`).
         awaitDocument(scenario, "$selector cleared before typing", "document.querySelector(${JSONObject.quote(selector)})?.value===''",
-            System.nanoTime() + TimeUnit.SECONDS.toNanos(5))
+            System.nanoTime() + TimeUnit.SECONDS.toNanos(5), expectedAlert = expectedAlert)
         typeInto(scenario, selector, value)
     }
 
@@ -6594,11 +6596,12 @@ class NativeWorkspaceTest {
             typeInto(scenario, parityPassword, wrong)
             submitOwnedConnect(scenario)
             trustOwnedHostKey(scenario, parity.fingerprint("primary"), "127.0.0.1:${parity.port("primary")}")
-            awaitOwnedRefusal(scenario, "wrong password", "Authentication rejected by the server")
+            val refusal = "Authentication rejected by the server"
+            awaitOwnedRefusal(scenario, "wrong password", refusal)
             var facts = parity.observe("primary")
             assertEquals("A wrong password must reach sshd once and be rejected: $facts", 1, parityCount(facts, "failedPassword"))
             assertEquals("No password may be accepted yet: $facts", 0, parityCount(facts, "acceptedPassword"))
-            replaceNativeText(scenario, parityPassword, parity.fixture.getString("password"))
+            replaceNativeText(scenario, parityPassword, parity.fixture.getString("password"), expectedAlert = refusal)
             submitOwnedConnect(scenario)
             proveOwnedShell(scenario, parity, parity.prompt("primary"), "PASSWORD")
             facts = parity.observe("primary")
@@ -6620,10 +6623,11 @@ class NativeWorkspaceTest {
             awaitOwnedRefusal(scenario, "missing passphrase", "This private key is encrypted. Enter its passphrase.")
             typeInto(scenario, parityPassword, parity.fixture.getString("passphrase").reversed())
             submitOwnedConnect(scenario)
-            awaitOwnedRefusal(scenario, "wrong passphrase", "Cannot unlock this private key. Check its format and passphrase.")
+            val refusal = "Cannot unlock this private key. Check its format and passphrase."
+            awaitOwnedRefusal(scenario, "wrong passphrase", refusal)
             var facts = parity.observe("primary")
             assertEquals("An undecryptable key must never start authentication: $facts", 0, parityCount(facts, "userauthRequests"))
-            replaceNativeText(scenario, parityPassword, parity.fixture.getString("passphrase"))
+            replaceNativeText(scenario, parityPassword, parity.fixture.getString("passphrase"), expectedAlert = refusal)
             submitOwnedConnect(scenario)
             proveOwnedShell(scenario, parity, parity.prompt("primary"), "ENCRYPTED")
             facts = parity.observe("primary")
