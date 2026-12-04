@@ -1,11 +1,13 @@
 import {isAbsolute,join} from 'node:path';
-import {chmod,lstat,readdir,readFile,readlink,realpath,writeFile} from 'node:fs/promises';
+import {chmod,lstat,mkdir,readdir,readFile,readlink,realpath,writeFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {OwnedProcess,descendants,identity,type OwnedPid} from './ownedProcess';
 import {SshFixture,stopOwnedTree} from './sshFixture';
 import {reportingAgentDeliveredOnce,reportingAgentPrompts,reportingAgentScript} from './androidTmuxAgent';
 
 type OwnedChat={transcript:string;record:string;draft:string;window:'alpha'};
+export const agentLaunchLog='agent-launches';
+export const agentLaunchRepository='launch/repo';
 type OwnedAgent=ReturnType<typeof reportingAgentPrompts>;
 type OwnedWindow={windowId:string;index:number;name:'alpha'|'beta';marker:string;paneId:string;pane:OwnedPid};
 const paneRow=/^(@[0-9]{1,9})\|([0-9]{1,3})\|(alpha|beta)\|([01])\|(%[0-9]{1,9})\|([1-9][0-9]{0,9})\|([01])$/;
@@ -262,14 +264,15 @@ export class TmuxFixture {
    * With an `agent` companion the fixture also owns a synthetic Claude transcript, so the app can open it and send Chat input.
    * With `reporting` too, window alpha runs the hook-reporting stand-in agent instead of `sleep`, so the Agent view binds to a real pane.
    */
-  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting=false) {
+  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting=false,launch=false) {
     binary??=process.env[muxVariable[kind]];
     if(agent!==undefined && !isAbsolute(agent))throw new Error('Explicit current-source companion required');
     if(agent!==undefined && kind!=='tmux')throw new Error('Owned companion requires pinned tmux');
     if(reporting && agent===undefined)throw new Error('The reporting agent needs the current-source companion');
+    if(launch && (kind!=='tmux' || !agent))throw new Error('The launcher fixture needs pinned tmux and the current-source companion');
     const flavour=flavours[kind];
     if(!binary || !binary.startsWith('/'))throw new Error(`Explicit pinned ${kind} binary required`);
-    const ssh=await SshFixture.start(undefined,{privateTtyGroup:true,...(kind==='rmux'?{rmuxBinary:binary}:{tmuxBinary:binary,agentBinary:agent})});
+    const ssh=await SshFixture.start(undefined,{privateTtyGroup:true,...(kind==='rmux'?{rmuxBinary:binary}:{tmuxBinary:binary,agentBinary:agent,tmuxSftp:launch})});
     const owned=new TmuxFixture(ssh,kind);
     try {
       owned.version=await muxVersion(kind,(args,server)=>owned.run(args,server));
@@ -317,7 +320,8 @@ export class TmuxFixture {
           await delay(10);
         }
       }
-      if(agent && !reporting)await owned.prepareChat();
+      if(agent && !reporting && !launch)await owned.prepareChat();
+      if(launch)await owned.prepareLaunch();
       await owned.observe();
       return owned;
     } catch(error) {
@@ -463,6 +467,33 @@ export class TmuxFixture {
     await writeFile(join(directory,'agent.sh'),await readFile(reportingAgentScript),{mode:0o700,flag:'wx'});
     await chmod(join(directory,'agent.sh'),0o700);
     return reportingAgentPrompts(this.ssh.nonce);
+  }
+  private async prepareLaunch() {
+    const directory=this.ssh.directory,repository=join(directory,'launch','repo');
+    await mkdir(repository,{recursive:true,mode:0o700});
+    await mkdir(join(directory,'dev','.worktrees'),{recursive:true,mode:0o700});
+    for(const args of [['init','-q','-b','main'],['-c','user.name=lazysh','-c','user.email=owned@lazysh.invalid','commit','-q','--allow-empty','-m','Owned fixture repository']])
+      await new OwnedProcess('git',['-C',repository,...args],directory,{PATH:'/usr/bin:/bin',HOME:directory}).finish('owned launcher repository',10000);
+    await writeFile(join(directory,'bin','codex'),`#!/usr/bin/python3
+import json, os, subprocess, sys, time, uuid
+os.umask(0o077)
+root=${JSON.stringify(directory)}
+session=str(uuid.uuid4())
+prompt=sys.argv[1] if len(sys.argv)>1 else ''
+transcript=os.path.join(root, 'launch-session-'+session+'.jsonl')
+records=[{'type':'session_meta','payload':{'id':session,'history_mode':'paginated'}},{'type':'event_msg','payload':{'type':'task_started','turn_id':'owned'}},{'type':'event_msg','payload':{'type':'item_completed','thread_id':session,'turn_id':'owned','item':{'type':'UserMessage','id':'owned-user','content':[{'type':'text','text':prompt}]}}}]
+with open(transcript,'x',encoding='utf-8') as output:
+    for ordinal,record in enumerate(records): output.write(json.dumps({'timestamp':'2026-01-02T03:04:05Z','ordinal':ordinal,**record})+'\\n')
+with open(os.path.join(root,'${agentLaunchLog}'),'a',encoding='utf-8') as output:
+    output.write('argc=%s\\ncwd=%s\\narg1=%s\\n' % (len(sys.argv)-1,os.getcwd(),prompt))
+with open(os.path.join(root,'launch-reports'),'a',encoding='utf-8') as output:
+    output.write(session+' '+os.environ['TMUX_PANE']+'\\n')
+payload={'hook_event_name':'UserPromptSubmit','session_id':session,'cwd':os.getcwd(),'transcript_path':transcript,'prompt':prompt}
+env={**os.environ,'LAZYSH_STATE_DIR':os.path.join(root,'state','lazysh')}
+subprocess.run([os.path.join(root,'bin','lazysh-agent'),'ingest','--agent','codex','--reported-history'],input=json.dumps(payload),text=True,env=env,check=True,stdout=subprocess.DEVNULL)
+print('AGENT_STUB '+os.path.basename(os.getcwd()),flush=True)
+time.sleep(3600)
+`,{mode:0o700,flag:'wx'});
   }
   private agentCommand() {
     const directory=this.ssh.directory,[agent,log,companion]=['session.jsonl','agent.log','bin/lazysh-agent'].map(name=>`'${join(directory,name)}'`);

@@ -2430,6 +2430,13 @@ jobs:
       - *stock-herdr-verify
       - *android-owned-host-dependencies
       - *android-owned-namespace
+      - name: Install dependencies for the owned New agent tmux fixture
+        if: github.event_name != 'pull_request'
+        run: sudo sh .github/scripts/apt-install.sh --no-update tmux libevent-dev bison
+      - name: Build pinned tmux for the owned New agent journey
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 10
+        run: *pinned-tmux-build
       - *android-cache-identity
       - *android-owned-cache
       - *android-owned-companion
