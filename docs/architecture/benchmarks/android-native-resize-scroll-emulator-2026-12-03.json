@@ -1,0 +1,191 @@
+{
+  "date": "2026-12-03",
+  "appCommit": "32e865969c696edd6de08b2127d9a5c10d35f486",
+  "environment": "owned Android API 36 x86_64 emulator, debug build, SwiftShader",
+  "case": "NativeScrollFrameTest.touchDragCrossesAResizeWhileCompositorFramesAreMeasured",
+  "runs": [
+    {
+      "scope": "whole-display-compositor-frame-duration",
+      "samples": 28,
+      "p50MsBucket": 5,
+      "p95MsBucket": 15,
+      "p99MsBucket": 20,
+      "beforeRows": 15,
+      "afterRows": 11,
+      "beforeTop": 988,
+      "topBeforeResize": 984,
+      "topAfterResize": 984,
+      "afterTop": 980,
+      "histogram": [
+        [
+          1,
+          9
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          6,
+          2
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          10,
+          2
+        ],
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          1
+        ],
+        [
+          15,
+          1
+        ],
+        [
+          20,
+          1
+        ]
+      ]
+    },
+    {
+      "scope": "whole-display-compositor-frame-duration",
+      "samples": 29,
+      "p50MsBucket": 2,
+      "p95MsBucket": 6,
+      "p99MsBucket": 7,
+      "beforeRows": 15,
+      "afterRows": 11,
+      "beforeTop": 988,
+      "topBeforeResize": 984,
+      "topAfterResize": 984,
+      "afterTop": 980,
+      "histogram": [
+        [
+          1,
+          11
+        ],
+        [
+          2,
+          10
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          6,
+          2
+        ],
+        [
+          7,
+          1
+        ]
+      ]
+    },
+    {
+      "scope": "whole-display-compositor-frame-duration",
+      "samples": 30,
+      "p50MsBucket": 1,
+      "p95MsBucket": 2,
+      "p99MsBucket": 2,
+      "beforeRows": 15,
+      "afterRows": 11,
+      "beforeTop": 988,
+      "topBeforeResize": 984,
+      "topAfterResize": 984,
+      "afterTop": 980,
+      "histogram": [
+        [
+          1,
+          27
+        ],
+        [
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "scope": "whole-display-compositor-frame-duration",
+      "samples": 29,
+      "p50MsBucket": 2,
+      "p95MsBucket": 3,
+      "p99MsBucket": 4,
+      "beforeRows": 15,
+      "afterRows": 11,
+      "beforeTop": 988,
+      "topBeforeResize": 984,
+      "topAfterResize": 984,
+      "afterTop": 980,
+      "histogram": [
+        [
+          1,
+          13
+        ],
+        [
+          2,
+          11
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          4,
+          1
+        ]
+      ]
+    },
+    {
+      "scope": "whole-display-compositor-frame-duration",
+      "samples": 28,
+      "p50MsBucket": 1,
+      "p95MsBucket": 5,
+      "p99MsBucket": 5,
+      "beforeRows": 15,
+      "afterRows": 11,
+      "beforeTop": 988,
+      "topBeforeResize": 984,
+      "topAfterResize": 984,
+      "afterTop": 980,
+      "histogram": [
+        [
+          1,
+          16
+        ],
+        [
+          2,
+          6
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          5,
+          3
+        ]
+      ]
+    }
+  ]
+}
