@@ -22,19 +22,36 @@ async function rendered(element: () => ChainablePromiseElement) {
   return node;
 }
 
-/**
- * Where a WebView element is on the screen in device pixels: its CSS box, scaled by the device pixel ratio and shifted by where
- * the WebView sits below the status bar. `element` is a thunk so the lookup runs inside the WebView context.
- */
+const nativeWebView = () => $('android=new UiSelector().className("android.webkit.WebView")', {strict: false});
+
+function webBox(element: () => ChainablePromiseElement) {
+  return inWebView(async () => browser.execute(node => {
+    const {x, y, width, height} = node.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    return {
+      box: {x, y, width, height},
+      ratio: window.devicePixelRatio,
+      viewport: {height: viewport?.height ?? window.innerHeight, offsetTop: viewport?.offsetTop ?? 0},
+    };
+  }, await rendered(element)));
+}
+
+/** Map an unrounded WebView CSS box to physical screen pixels. */
+function projectWebBox({box, ratio, viewport}: Awaited<ReturnType<typeof webBox>>, origin: ScreenPoint) {
+  return {x: origin.x + box.x * ratio, y: origin.y + (box.y + viewport.offsetTop) * ratio, width: box.width * ratio, height: box.height * ratio};
+}
+
+/** Where a WebView element is on the screen in device pixels. Its lookup runs inside the WebView context. */
 export async function screenBox(element: () => ChainablePromiseElement) {
-  const {box, ratio, scrollY} = await inWebView(async () => ({
-    box: await browser.execute(node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; }, await rendered(element)),
-    ratio: await browser.execute(() => window.devicePixelRatio),
-    scrollY: await browser.execute(() => window.visualViewport?.offsetTop ?? 0),
-  }));
-  // The accessibility tree can show the WebView as two nested nodes with the same bounds; either one gives the origin.
-  const origin = await inNative(() => $('android=new UiSelector().className("android.webkit.WebView")', {strict: false}).getLocation());
-  return {x: origin.x + box.x * ratio, y: origin.y + (box.y + scrollY) * ratio, width: box.width * ratio, height: box.height * ratio};
+  const measurement = await webBox(element);
+  return projectWebBox(measurement, await inNative(() => nativeWebView().getLocation()));
+}
+
+/** Capture the projected element and the native accessibility extent during the same observation. */
+export async function screenBoxGeometry(element: () => ChainablePromiseElement) {
+  const measurement = await webBox(element);
+  const native = await inNative(async () => browser.getElementRect(await nativeWebView().elementId));
+  return {css: measurement, native, screen: projectWebBox(measurement, native)};
 }
 
 /** One real touch at a screen point in device pixels, as a finger tap: it focuses the element under it and raises the soft keyboard. */
