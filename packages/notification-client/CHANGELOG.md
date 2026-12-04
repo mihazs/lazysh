@@ -1,5 +1,9 @@
 # @lazysh/notification-client
 
+## 1.122.0
+
+No changes in this release.
+
 ## 1.121.0
 
 No changes in this release.

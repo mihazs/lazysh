@@ -1,5 +1,31 @@
 # @lazysh/client
 
+## 1.122.0
+
+### Minor Changes
+
+- feat(agents): offer Gemini, Qwen, Kimi and Cursor approval flags when starting an agent ([#3314](https://github.com/mihazs/lazysh/pull/3314))
+
+  <details><summary>Details</summary>
+
+  The New agent launcher offers the `--yolo` flag for Gemini CLI, Qwen Code, Kimi Code CLI and Cursor Agent as an explicit choice. It remains off by default and is remembered only when you opt in; the review step shows the flag and its effect. Kimi approval behavior varies by version and some versions approve all actions without asking; Cursor deny rules may vary by version.
+
+  </details>
+
+### Patch Changes
+
+- fix(ci): keep version planning off unrelated native runners ([#3323](https://github.com/mihazs/lazysh/pull/3323))
+
+  <details><summary>Details</summary>
+
+  Version-planning pull requests still run the dedicated release checks. Native changes continue to select their usual checks.
+
+  </details>
+- fix(ci): free the checks queue when a pull request run is superseded ([#3313](https://github.com/mihazs/lazysh/pull/3313))
+- fix(android): recover from malformed emulator SDK archives in CI ([#3316](https://github.com/mihazs/lazysh/pull/3316))
+- ci(release): validate and prepare each version in one runner job ([#3304](https://github.com/mihazs/lazysh/pull/3304))
+- fix(companion): retain the failure reason when checking for a release ([#3324](https://github.com/mihazs/lazysh/pull/3324))
+
 ## 1.121.0
 
 ### Minor Changes
