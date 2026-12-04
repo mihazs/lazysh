@@ -352,6 +352,7 @@ pub(crate) struct Control {
     identity: Identity,
     generation: String,
     chat: Option<chat::Receipt>,
+    focus_changed: Option<Box<dyn Fn() + Send>>,
     /// A command write may have been interrupted, leaving a partial line.
     partial: bool,
     #[cfg(test)]
@@ -365,10 +366,23 @@ impl Control {
             identity,
             generation: uuid::Uuid::new_v4().to_string(),
             chat: None,
+            focus_changed: None,
             partial: false,
             #[cfg(test)]
             chat_before_dispatch: None,
         }
+    }
+    pub(crate) fn with_focus_changes(mut self, notify: impl Fn() + Send + 'static) -> Self {
+        self.focus_changed = Some(Box::new(notify));
+        self
+    }
+    fn handle_notification(&self, line: &str) -> Result<()> {
+        if notification(line)? {
+            if let Some(notify) = &self.focus_changed {
+                notify();
+            }
+        }
+        Ok(())
     }
     async fn write(&mut self, command: &str) -> Result<()> {
         self.partial = true;
@@ -442,7 +456,7 @@ impl Control {
                 }
                 break rest.to_owned();
             }
-            notification(&line)?;
+            self.handle_notification(&line)?;
         };
         let mut rows = Vec::new();
         loop {
@@ -595,31 +609,38 @@ fn block_id(s: &str) -> bool {
         && f.iter()
             .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
 }
-fn notification(s: &str) -> Result<()> {
+fn notification(s: &str) -> Result<bool> {
     if let Some(target) = s.strip_prefix("%session-window-changed ") {
         let parts = target.split(' ').collect::<Vec<_>>();
         return if parts.len() == 2 && id(parts[0], b'$') && id(parts[1], b'@') {
-            Ok(())
+            Ok(true)
         } else {
             Err(protocol())
         };
     }
-    // Notifications are bounded and ignored, never interpreted as responses.
+    // Focus notifications invalidate the display observation. Their payload is
+    // never used as destination authority.
+    const FOCUS: &[&str] = &[
+        "%window-pane-changed ",
+        "%client-session-changed ",
+        "%client-detached ",
+        "%client-discarded ",
+        "%window-close ",
+        "%unlinked-window-close ",
+    ];
+    if FOCUS.iter().any(|prefix| s.starts_with(prefix)) {
+        return Ok(true);
+    }
+
     const ALLOWED: &[&str] = &[
         "%session-changed ",
         "%session-renamed ",
         "%sessions-changed",
         "%window-add ",
-        "%window-close ",
         "%window-renamed ",
         "%unlinked-window-add ",
-        "%unlinked-window-close ",
         "%unlinked-window-renamed ",
         "%layout-change ",
-        "%window-pane-changed ",
-        "%client-session-changed ",
-        "%client-detached ",
-        "%client-discarded ",
         "%pane-mode-changed ",
         "%paste-buffer-changed ",
         "%paste-buffer-deleted ",
@@ -629,7 +650,7 @@ fn notification(s: &str) -> Result<()> {
         .iter()
         .any(|prefix| s == *prefix || s.starts_with(prefix))
     {
-        Ok(())
+        Ok(false)
     } else {
         Err(protocol())
     }
@@ -833,7 +854,7 @@ fn spawn_actor(
             }
             // Drain and validate notifications while idle, detecting server EOF
             // without allowing unbounded unsolicited output or stale responses.
-            let request = tokio::select! {biased; _=cancellation.changed()=>break, request=rx.recv()=>match request {Some(r)=>r,None=>break}, line=control.line(&mut idle_budget)=>{match line {Ok(line) if notification(&line).is_ok()=>continue,_=>break}}};
+            let request = tokio::select! {biased; _=cancellation.changed()=>break, request=rx.recv()=>match request {Some(r)=>r,None=>break}, line=control.line(&mut idle_budget)=>{match line {Ok(line) if control.handle_notification(&line).is_ok()=>continue,_=>break}}};
             if request.lease.check().is_err() || request.reply.is_closed() {
                 if let Action::Chat(action) = &request.action {
                     control.chat_abandoned(action);
@@ -1332,8 +1353,12 @@ mod tests {
     fn strict_block_and_notification_framing() {
         assert!(block_id("1 2 3"));
         assert!(!block_id("1 2 3 extra"));
-        assert!(notification("%sessions-changed").is_ok());
-        assert!(notification("%session-window-changed $1 @2").is_ok());
+        assert!(!notification("%sessions-changed").unwrap());
+        assert!(!notification("%paste-buffer-changed buffer0").unwrap());
+        assert!(notification("%session-window-changed $1 @2").unwrap());
+        assert!(notification("%window-pane-changed @0 %1").unwrap());
+        assert!(notification("%client-session-changed /dev/pts/9 $2 other").unwrap());
+        assert!(notification("%client-detached /dev/pts/9").unwrap());
         assert!(notification("%session-window-changed $1 @2 trailing").is_err());
         assert!(notification("%session-window-changed $1 bad").is_err());
         assert!(notification("%end 1 2 3").is_err());
