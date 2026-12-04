@@ -32,7 +32,7 @@ const enterTakesRow = [/\bEnter to (?:select|confirm|continue|set as default)\b/
 // These belong to a question dialog, which has its own card.
 const questionRows = /Type something|Chat about this/;
 // Claude Code 2.1.326 draws the top of a dialog as a row of ▔ (older versions: ─), and a tip drawn over it leaves one ▔ at the end.
-const rule = /^(?:[─▔]{20,}|.*\S ▔)$/;
+export const rule = /^(?:[─▔]{20,}|.*\S ▔)$/;
 const marker = /^ {0,3}❯ \S/;
 // A number may be followed by more than one space (`4.  Sonnet`); the row's own number and a `▸` (More models) are not part of its label.
 const numberedMark = /^ {0,3}❯ \d\.\s+\S/;
