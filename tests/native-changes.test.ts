@@ -396,6 +396,7 @@ test('every native job waits only for the gate and same-run Herdr bytes, and eve
     const needs = [job.needs].flat();
     expect(needs[0], id).toBe('changes');
     expect(needs.slice(1).every(need => need === 'herdr-native'), id).toBe(true);
+    if (!needs.includes('herdr-native')) expect(JSON.stringify(job).includes('needs.herdr-native.'), id).toBe(false);
   }
   // Pushes select every output, so main keeps the whole matrix as parity evidence.
   expect(await runningJobs(everything)).toEqual(fullRun);
