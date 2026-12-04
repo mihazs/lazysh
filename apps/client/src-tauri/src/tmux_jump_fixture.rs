@@ -2565,6 +2565,7 @@ async fn chat_fixture_call(
     crate::tmux_jump::chat::tmux_chat(
         lease.clone(),
         app.state(),
+        app.state(),
         session.into(),
         serde_json::from_value(action).unwrap(),
     )

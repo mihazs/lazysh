@@ -709,6 +709,79 @@ mod runtime {
 
     #[tokio::test]
     #[ignore = "requires tmux on PATH; runs an isolated tmux server and a local PTY"]
+    async fn real_local_tmux_chat_targets_only_the_attached_pane() {
+        let home = Isolated::new();
+        let state = home.state();
+        let server = unique("lazysh-chat-");
+        let other = unique("lazysh-other-");
+        let output = home.temp.path().join("received");
+        let untouched = home.temp.path().join("other");
+        for (name, path) in [(&server, &output), (&other, &untouched)] {
+            let command = format!(
+                "stty raw -echo; exec cat > {}",
+                crate::ssh::quote(path.to_str().unwrap())
+            );
+            text(home.command("tmux").args([
+                "-L",
+                name,
+                "new-session",
+                "-d",
+                "-s",
+                "work",
+                &command,
+            ]));
+        }
+        eventually("both owned receivers start", || {
+            (output.exists() && untouched.exists()).then_some(())
+        })
+        .await;
+        let (id, mut rx, lease) = attach(
+            &state,
+            json!({"kind":"tmux","name":"work","tmuxServer":server}),
+        )
+        .await;
+        until(&mut rx, "\u{1b}[?1049h").await;
+        let (_directory, app) = app_state();
+        let call = |value| async {
+            let action = serde_json::from_value(value).unwrap();
+            crate::tmux_jump::chat::request(&id, action, &lease, &app, &state).await
+        };
+        let snapshot =
+            serde_json::to_value(call(json!({"kind":"snapshot"})).await.unwrap()).unwrap();
+        let other_pane = text(home.command("tmux").args([
+            "-L",
+            &other,
+            "display-message",
+            "-p",
+            "-t",
+            "work",
+            "#{pane_id}",
+        ]));
+        assert_eq!(snapshot["destination"]["paneId"], other_pane);
+        let source = json!({"agent":"claude","path":"/owned/transcript","view":"conversation","inlineImages":false});
+        let bound = serde_json::to_value(
+            call(json!({"kind":"bind","source":source,"destination":snapshot["destination"]}))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let input = json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":1,"input":{"kind":"send","text":"owned message"}});
+        call(input.clone()).await.unwrap();
+        eventually("the exact owned input arrives", || {
+            (std::fs::read(&output).ok()?.as_slice() == b"owned message\r").then_some(())
+        })
+        .await;
+        assert!(call(input).await.is_err());
+        assert_eq!(std::fs::read(&output).unwrap(), b"owned message\r");
+        assert!(std::fs::read(&untouched).unwrap().is_empty());
+        desktop::disconnect(&state, &id);
+        assert!(call(json!({"kind":"snapshot"})).await.is_err());
+        home.stop_tmux(&server);
+        home.stop_tmux(&other);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires tmux on PATH; runs an isolated tmux server and a local PTY"]
     async fn real_local_attach_tmux_creates_a_missing_session_only_when_asked() {
         let home = Isolated::new();
         let state = home.state();
