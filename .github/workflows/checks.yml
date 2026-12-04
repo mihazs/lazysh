@@ -612,7 +612,8 @@ jobs:
 
   terminal-perf-verdict:
     needs: [changes, terminal-perf]
-    if: always() && github.event_name == 'pull_request'
+    # Report failed dependencies without keeping a superseded run in the concurrency group.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
