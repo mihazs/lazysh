@@ -67,9 +67,13 @@ fn executable() -> Result<String> {
         .ok_or(Error::AutoUpdate("unsafeInstallLocation"))
 }
 
+// `code` and `stderr` are read by the Windows driver (and its tests) only.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(super) struct Output {
     pub success: bool,
+    pub code: Option<i32>,
     pub stdout: String,
+    pub stderr: String,
 }
 /// Run a tool of the system with a time limit. `None` when it cannot start or overruns: a user
 /// manager that does not answer must not hang the companion.
@@ -79,7 +83,7 @@ fn tool(program: &str, args: &[&str]) -> Option<Output> {
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     // CREATE_NO_WINDOW: a tool started from a process without a console must not open one.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
@@ -87,13 +91,18 @@ fn tool(program: &str, args: &[&str]) -> Option<Output> {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait().ok()? {
-            let mut stdout = Vec::new();
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
             if let Some(pipe) = child.stdout.take() {
                 let _ = pipe.take(64 * 1024).read_to_end(&mut stdout);
             }
+            if let Some(pipe) = child.stderr.take() {
+                let _ = pipe.take(64 * 1024).read_to_end(&mut stderr);
+            }
             return Some(Output {
                 success: status.success(),
+                code: status.code(),
                 stdout: String::from_utf8_lossy(&stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&stderr).into_owned(),
             });
         }
         if Instant::now() > deadline {
