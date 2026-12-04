@@ -6,7 +6,7 @@ import PermissionDialog from '../../../pageobjects/components/permission-dialog.
 import Terminal from '../../../pageobjects/terminal.page';
 import {grantPermission, resetApp, revokePermission} from '../../../support/app';
 import {readEndpoint} from '../../../support/hosts';
-import {isGranted} from '../../../support/permissions';
+import {isGranted, observePermission} from '../../../support/permissions';
 
 const POST_NOTIFICATIONS = 'android.permission.POST_NOTIFICATIONS';
 const ONGOING = 'lazysh is running';
@@ -65,7 +65,7 @@ describe('#1074 notification permission on the first connection', () => {
 
     it('posts the ongoing notification, which the notification shade shows while the connection lives', async () => {
       expect(seen.message).toContain('notifications');
-      expect(await isGranted(POST_NOTIFICATIONS)).toBe(true);
+      expect(await observePermission(POST_NOTIFICATIONS)).toMatchObject({granted: true});
       await ongoingNotificationIsInTheShade();
     });
   });
