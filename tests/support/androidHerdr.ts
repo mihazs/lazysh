@@ -7,6 +7,23 @@ import {OwnedProcess,identity,type OwnedPid} from './ownedProcess';
 import {SshFixture,stopOwnedServer,type HerdrTools} from './sshFixture';
 import {setTimeout as delay} from 'node:timers/promises';
 
+const HERDR_NAMESPACES=['herdr','herdr-dev','lazysh-herdr'] as const;
+
+/** Select exactly one owned history socket without following links. */
+export async function ownedHistorySocket(directory:string,name:string):Promise<string> {
+  const paths=await Promise.all(HERDR_NAMESPACES.map(async flavor=>{
+      const path=join(directory,'config',flavor,'sessions',name,'herdr.sock');
+      const info=await lstat(path).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;});
+      if(!info)return;
+      if(!info.isSocket() || info.isSymbolicLink() || info.uid!==process.getuid!() || await realpath(path)!==path)
+        throw new Error('Owned history socket identity invalid');
+      return path;
+    }));
+  const sockets=paths.filter((path):path is string=>!!path);
+  if(sockets.length!==1)throw new Error('Owned history socket unavailable');
+  return sockets[0];
+}
+
 const quote=(value:string)=>"'"+value.replaceAll("'","'\\''")+"'";
 type ReportedAgent={terminalId:string;workspaceId:string;tabId:string;paneId:string};
 /** Stock Herdr's own names for a hook-reported agent that is running (Working) or waiting on the user (Needs attention). */
@@ -131,7 +148,7 @@ export class HerdrFixture {
     const ssh=await SshFixture.start(tools,moshBinary?{moshBinary,privateTtyGroup:true,observeMoshBootstraps:true}:{sharedNavigation:navigation||longLived});
     const owned=new HerdrFixture(ssh);
     try {
-      for(const name of ['herdr','herdr-dev']) {
+      for(const name of HERDR_NAMESPACES) {
         const directory=join(ssh.environment!.XDG_CONFIG_HOME!,name);
         await mkdir(directory,{mode:0o700});
         await writeFile(join(directory,'config.toml'),"onboarding = false\n[terminal]\ndefault_shell = '/bin/sh'\nshell_mode = 'non_login'\n[update]\nversion_check = false\nmanifest_check = false\n",{mode:0o600});
@@ -356,18 +373,9 @@ export class HerdrFixture {
   private async historyRead(offset?:number):Promise<any> {
     const pane=this.historyPane;
     if(!pane || !await this.server?.liveIdentity())throw new Error('Owned history unavailable');
-    const paths=await Promise.all(['herdr','herdr-dev'].map(async flavor=>{
-      const path=join(this.ssh.directory,'config',flavor,'sessions',this.name,'herdr.sock');
-      const info=await lstat(path).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;});
-      if(!info)return;
-      if(!info.isSocket() || info.isSymbolicLink() || info.uid!==process.getuid!() || await realpath(path)!==path)
-        throw new Error('Owned history socket identity invalid');
-      return path;
-    }));
-    const sockets=paths.filter((path):path is string=>!!path);
-    if(sockets.length!==1)throw new Error('Owned history socket unavailable');
+    const historySocket=await ownedHistorySocket(this.ssh.directory,this.name);
     return new Promise((resolve,reject)=>{
-      const socket=createConnection(sockets[0]);let bytes=Buffer.alloc(0),settled=false;
+      const socket=createConnection(historySocket);let bytes=Buffer.alloc(0),settled=false;
       const finish=(value?:unknown)=>{
         if(settled)return;settled=true;clearTimeout(timer);socket.destroy();
         if(value)resolve(value);else reject(new Error('Owned history API failed'));
