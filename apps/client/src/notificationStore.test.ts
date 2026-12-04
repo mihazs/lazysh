@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { localHostKey } from './localHost';
 import { collectInbox, focusInboxPane, getInbox, isUnread, openInboxEvent, parseInbox, updateInbox } from './notificationStore';
 
 vi.stubGlobal('crypto', webcrypto);
@@ -8,6 +9,17 @@ const session = { id: 'ssh1', hostId: 'host1', name: 'Dev host', connected: true
 const row = { sessionId: 'agent1', agent: 'Claude', project: '/work', state: 'needs_attention', updatedAt: '2026-10-24T22:00:00Z', summary: 'secret prompt must not be stored', paneId: '%1', eventCount: 1 };
 const snapshot = (events = [row]) => ({ schemaVersion: 1, sessions: events });
 beforeEach(() => { localStorage.clear(); updateInbox({ version: 1, monitoring: false, notifications: false, rows: [], latest: {}, error: '' }); });
+
+it('keeps WSL inbox events and labels separate per distribution', async () => {
+  for (const target of ['wsl:Ubuntu','wsl:Debian']) {
+    await collectInbox({id:`session:${target}`,hostId:localHostKey(target),name:'Local terminal',connected:true,local:true,target}, snapshot(), true);
+  }
+  expect(getInbox().rows.map(({hostId,hostName})=>({hostId,hostName}))).toEqual(expect.arrayContaining([
+    {hostId:'local:wsl:Ubuntu',hostName:'This device · Ubuntu (WSL)'},
+    {hostId:'local:wsl:Debian',hostName:'This device · Debian (WSL)'},
+  ]));
+  expect(getInbox().rows).toHaveLength(2);
+});
 
 it('creates a baseline without alerts and never retains prompt summaries', async () => {
   expect(await collectInbox(session, snapshot(), true)).toEqual([]);
