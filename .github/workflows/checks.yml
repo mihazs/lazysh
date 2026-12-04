@@ -1032,7 +1032,11 @@ jobs:
         timeout-minutes: 10
         run: |
           mosh_root=$(mktemp -d "$RUNNER_TEMP/lazysh-mosh-1.4.0-XXXXXX")
-          sh .github/scripts/pinned-download.sh 872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd "$mosh_root/mosh-1.4.0.tar.gz" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize 2097152 https://github.com/mobile-shell/mosh/releases/download/mosh-1.4.0/mosh-1.4.0.tar.gz
+          download_mosh() {
+            sh .github/scripts/pinned-download.sh 872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd "$mosh_root/mosh-1.4.0.tar.gz" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize 2097152 "$1"
+          }
+          download_mosh https://github.com/mobile-shell/mosh/releases/download/mosh-1.4.0/mosh-1.4.0.tar.gz ||
+            download_mosh https://deb.debian.org/debian/pool/main/m/mosh/mosh_1.4.0.orig.tar.gz
           printf '%s  %s\n' '872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd' "$mosh_root/mosh-1.4.0.tar.gz" | sha256sum --check --strict
           tar --extract --gzip --file "$mosh_root/mosh-1.4.0.tar.gz" --directory "$mosh_root" --no-same-owner --no-same-permissions
           cd "$mosh_root/mosh-1.4.0"
