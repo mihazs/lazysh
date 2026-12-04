@@ -58,6 +58,16 @@ test('real disabled CLI only reports blocked admission, tolerates the early rese
   }
 });
 
+test('admits a version transition with an empty test Changeset', () => {
+  expect(candidate({ ...input, pending: ['---\n---\n'] })).toEqual(next);
+});
+
+test.each(['---\n"@lazysh/client": patch\n---\n', '---\nmissing closing delimiter'])(
+  'rejects a nonempty or malformed pending fragment: %j', fragment => {
+    expect(() => candidate({ ...input, pending: [fragment] })).toThrow('pending Changesets');
+  },
+);
+
 test.each([
   { ref: 'refs/heads/feature' }, { event: 'pull_request' }, { sha: 'main' },
   { version: '0.14.0-beta.1' }, { parentVersion: '0.14.0' }, { parentVersion: '0.15.0' },
