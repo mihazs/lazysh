@@ -19,6 +19,25 @@ import {screenBox, swipe} from '../../../support/gestures';
 import {pressKey, typeText} from '../../../support/keyboard';
 import {usePhoneScreen} from '../../../support/screen';
 
+async function recordInputFailure(action: 'escape' | 'scrolled-backspace') {
+  const state = await Toolbar.in(() => browser.execute(() => {
+    const toolbar = document.querySelector('.terminal-keys');
+    const escape = Array.from(toolbar?.querySelectorAll('button') ?? []).find(button =>
+      (button.getAttribute('aria-label') ?? button.textContent)?.trim() === 'esc');
+    const box = escape?.getBoundingClientRect();
+    const hit = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return {
+      editorFocused: document.activeElement?.getAttribute('aria-label') === 'Terminal input',
+      toolbarPresent: !!toolbar,
+      escapePresent: !!escape,
+      escapeDisabled: escape?.disabled ?? null,
+      escapeCenterHitsKey: !!hit && !!escape?.contains(hit),
+      escapeCenterHitsToolbar: !!hit && !!toolbar?.contains(hit),
+    };
+  })).catch(() => null);
+  console.info('Owned IME input failure', JSON.stringify({action, state}));
+}
+
 describe('#1208 #1213 typing and Backspace', () => {
   let name: string;
   before(async () => {
@@ -35,7 +54,12 @@ describe('#1208 #1213 typing and Backspace', () => {
     await typeText('ten ');
     for (let erased = 0; erased < 4; erased++) await pressKey('backspace');
     await typeText('tan ');
-    await Toolbar.press('esc');
+    try {
+      await Toolbar.press('esc');
+    } catch (error) {
+      await recordInputFailure('escape');
+      throw error;
+    }
     await pressKey('backspace');
     await typeText('web');
     await Terminal.receivedExactly(name, 'ten ^?^?^?^?tan ^[^?web');
@@ -47,7 +71,12 @@ describe('#1208 #1213 typing and Backspace', () => {
     const middle = {x: x + width / 2, y: y + height / 2};
     await swipe({x: middle.x, y: middle.y - 300}, {x: middle.x, y: middle.y + 500}, 300);
     await pressKey('backspace');
-    await browser.waitUntil(async () => (await Terminal.received(name)).endsWith('^?'), {timeoutMsg: 'Backspace after scrolling was not delivered'});
+    try {
+      await browser.waitUntil(async () => (await Terminal.received(name)).endsWith('^?'), {timeoutMsg: 'Backspace after scrolling was not delivered'});
+    } catch (error) {
+      await recordInputFailure('scrolled-backspace');
+      throw error;
+    }
     expect((await Terminal.received(name)).length).toBe(before.length + 2);
   });
 });
