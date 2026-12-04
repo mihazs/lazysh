@@ -6,10 +6,12 @@ import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from '../../src
 import {agentApproval,agentBoardRecord,agentBoardSession,companionSettings,notificationPolicy,inactiveBoardDisplay} from '../../src/test/agentBoardData';
 
 /** Real board with synthetic host records and deliberately held native decisions. */
-export function mountAgentBoard(host?:{key:string;label:string}){
+export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=false){
   const calls:{command:string;args:unknown}[]=[];
   let hostSettings:typeof companionSettings & {autoUpdate?:{revision:number;policy:'install'|'notify'|'off'}}={...companionSettings};
   let conflict=false;
+  let timerFailure=false;
+  let schedule={schemaVersion:1,revision:2,policy:'install',channel:'stable',intervalHours:24,window:null as string|null,timer:{kind:'systemd',supported:true,installed:false,enabled:false,drift:false}};
   let hostBrowser={schemaVersion:1,revision:0,hostBrowserEnabled:false};
   let keptProfile=true;
   let reports=[agentBoardRecord];
@@ -24,7 +26,10 @@ export function mountAgentBoard(host?:{key:string;label:string}){
     if(command==='companion_version')return {schemaVersion:1,version:companion??null,unix:true};
     if(command==='install_companion'){companion=undefined;return {};}
     if(command==='agent_approvals')return {schemaVersion:1,requests:decided?[]:[approval]};
-    if(command==='get_companion_settings')return hostSettings;
+    if(command==='get_companion_settings')return withSchedule?{...hostSettings,autoUpdate:{revision:schedule.revision,policy:schedule.policy}}:hostSettings;
+    if(command==='get_companion_schedule'&&withSchedule)return schedule;
+    if(command==='update_companion_schedule'&&withSchedule){const {expectedRevision,...change}=(args as {change:{expectedRevision:number;intervalHours?:number;window?:string}}).change;if(expectedRevision!==schedule.revision)throw {message:'SettingsConflict'};schedule={...schedule,...change,window:change.window==='none'?null:change.window??schedule.window,revision:schedule.revision+1};return schedule;}
+    if(command==='set_companion_timer'&&withSchedule){if(timerFailure){timerFailure=false;throw {message:'scheduler unavailable'};}const {enabled}=(args as {enabled:boolean});schedule={...schedule,timer:{...schedule.timer,enabled,installed:enabled}};return schedule;}
     if(command==='get_notification_policy')return notificationPolicy;
     if(command==='update_companion_settings'){
       if(conflict){conflict=false;throw {message:'SettingsConflict'};}
@@ -46,5 +51,5 @@ export function mountAgentBoard(host?:{key:string;label:string}){
     return <><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
   }
   root.render(<Fixture/>);
-  return {calls,setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
+  return {calls,setSchedule(next:Partial<typeof schedule>){schedule={...schedule,...next};},failNextTimer(){timerFailure=true;},setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
 }
