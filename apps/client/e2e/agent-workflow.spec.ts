@@ -42,3 +42,14 @@ test('several workflows run side by side and a launch without details says so',a
   const box=(await launch.boundingBox())!;
   expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+test('a workflow counts from its own start, not the session start, and a stopped one keeps its end time',async({page})=>{
+  const ago=(seconds:number)=>new Date(Date.now()-seconds*1000).toISOString();
+  const live={...work('running')[0],startedAt:ago(90)};
+  const halted={...work('running')[0],id:'w2',title:'halted-run',state:'stopped',startedAt:ago(300),endedAt:ago(120),workflow:{...work('running')[0].workflow,name:'halted-run'}};
+  await openAgentWork(page,messages,{work:[live,halted]});
+  const panel=page.getByRole('region',{name:'Background work'});
+  await panel.getByRole('button',{name:/running/}).click();
+  await expect(panel.getByRole('region',{name:'Workflow review-fix'}).locator('h5')).toContainText(/Running 1:(3\d|4\d)/);
+  await expect(panel.getByRole('region',{name:'Workflow halted-run'}).locator('h5')).toContainText('Stopped 3:00');
+});
