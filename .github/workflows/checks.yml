@@ -1803,11 +1803,11 @@ jobs:
         run: *native-fixture-namespace
       - *pinned-download-cache
       - uses: ./.github/actions/ghostty-zig
-        if: env.LAZYSH_ANDROID_UI_NATIVE_TMUX == '1'
+        if: env.LAZYSH_ANDROID_UI_NATIVE_TMUX == '1' || env.LAZYSH_ANDROID_RUNTIME_OWNER == 'rmux'
         with:
           link-source: 'true'
-      - name: Give the native tmux APK the pinned NDK
-        if: env.LAZYSH_ANDROID_UI_NATIVE_TMUX == '1'
+      - name: Give the native tmux and rmux APKs the pinned NDK
+        if: env.LAZYSH_ANDROID_UI_NATIVE_TMUX == '1' || env.LAZYSH_ANDROID_RUNTIME_OWNER == 'rmux'
         run: echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
       - *official-mosh-fixture
       - name: Build the pinned official ET 7.0.0 fixture outside the checkout
@@ -1822,7 +1822,7 @@ jobs:
         timeout-minutes: 10
         run: *pinned-tmux-build
       - name: Install the pinned official rmux 0.10.0 release outside the checkout
-        if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'tmux'
+        if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'tmux' || env.LAZYSH_ANDROID_RUNTIME_OWNER == 'rmux'
         # Release asset digest: https://github.com/Helvesec/rmux/releases/download/v0.10.0/SHA256SUMS
         run: *pinned-rmux-install
       - *android-cache-identity
@@ -1876,7 +1876,7 @@ jobs:
           cargo test --locked -p lazysh-agent --example owned_terminal_receiver
           cargo build --locked -p lazysh-agent --bins --example owned_terminal_receiver
           printf '%s\n' "LAZYSH_TEST_AGENT_BIN=$GITHUB_WORKSPACE/target/debug/lazysh-agent" "LAZYSH_TEST_RECEIVER_BIN=$GITHUB_WORKSPACE/target/debug/examples/owned_terminal_receiver" >> "$GITHUB_ENV"
-        if: env.LAZYSH_ANDROID_RUNTIME_OWNER != 'mosh' && env.LAZYSH_ANDROID_RUNTIME_OWNER != 'tmux' && env.LAZYSH_ANDROID_RUNTIME_OWNER != 'ssh-parity'
+        if: env.LAZYSH_ANDROID_RUNTIME_OWNER != 'mosh' && env.LAZYSH_ANDROID_RUNTIME_OWNER != 'tmux' && env.LAZYSH_ANDROID_RUNTIME_OWNER != 'rmux' && env.LAZYSH_ANDROID_RUNTIME_OWNER != 'ssh-parity'
       # The tmux owner needs only the companion binary: it reads the synthetic transcript the Chat case opens.
       # The owned device case runs `lazysh-agent devices ...` over its own sshd; no receiver or companion install is needed.
       - name: Build the real companion for the owned tmux Chat and device cases
@@ -1979,6 +1979,7 @@ jobs:
             herdr-navigation) bun run test:android-herdr-navigation; exit $? ;;
             tmux) if [[ "${LAZYSH_ANDROID_UI_NATIVE_TMUX:-0}" == 1 ]]; then bun run test:android-native-tmux; else bun run test:android-tmux; fi; exit $? ;;
             zellij) if [[ "${LAZYSH_ANDROID_UI_NATIVE_ZELLIJ:-0}" == 1 ]]; then bun run test:android-native-zellij; else bun run test:android-zellij; fi; exit $? ;;
+            rmux) bun run test:android-native-rmux; exit $? ;;
             terminal-core) bun run test:android-terminal-core:ci; exit $? ;;
             terminal-session) bun run test:android-native-session:ci; exit $? ;;
             ssh-parity) bun run test:android-ssh-parity; exit $? ;;
@@ -2255,6 +2256,17 @@ jobs:
       LAZYSH_ANDROID_RUNTIME_OWNER: tmux
       LAZYSH_ANDROID_UI_NATIVE_TMUX: '1'
       LAZYSH_ANDROID_RUNTIME_ARTIFACT: lazysh-android-native-tmux-results
+    steps: *android-owned-runtime-steps
+
+  native-android-terminal-rmux:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      ANDROID_SERIAL: emulator-5580
+      LAZYSH_ANDROID_RUNTIME_OWNER: rmux
+      LAZYSH_ANDROID_RUNTIME_ARTIFACT: lazysh-android-native-rmux-results
     steps: *android-owned-runtime-steps
 
   # Owned pinned Zellij 0.45.1 on the emulator (#1645); separate so its verdict is attributable. It needs no companion

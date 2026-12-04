@@ -55,6 +55,7 @@
     "test:android-herdr-navigation": "moon run client:test-android-herdr-navigation",
     "test:android-tmux": "moon run client:test-android-tmux",
     "test:android-native-tmux": "moon run client:test-android-native-tmux",
+    "test:android-native-rmux": "moon run client:test-android-native-rmux",
     "test:android-zellij": "moon run client:test-android-zellij",
     "test:android-native-zellij": "moon run client:test-android-native-zellij",
     "test:android-ssh-parity": "moon run client:test-android-ssh-parity",

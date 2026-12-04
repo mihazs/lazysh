@@ -758,7 +758,10 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       if(JSON.stringify(attachmentFiles)!==JSON.stringify(Object.values(attachmentNames).sort()))throw new Error('Unexpected owned attachment destination created');
       console.log('Owned manual Mosh attachment: valid PNG size/hash exact; pre-existing collision inode/size/mtime/hash unchanged');
     }
-    if(tmux?.metadata().agent) {
+    if(tmux?.binary==='rmux') {
+      await tmux.verifyDetachedAndReattached();
+      console.log('Owned packaged native rmux: window switching, detach and reattach verified against original panes');
+    } else if(tmux?.metadata().agent) {
       await tmux.verifyReportingAgent();
       console.log('Owned packaged tmux Agent view: the reporting agent pane received each prompt once and no key from any view switch, with one display client');
     } else if (nativeTmux) {
