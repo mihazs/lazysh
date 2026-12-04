@@ -1,6 +1,6 @@
-import {mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,readdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {OwnedProcess,SshFixture,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,ownedSoftwareKeyboard} from './androidSsh';
+import {OwnedProcess,SshFixture,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,ownedSoftwareKeyboard,retainInstrumentationReport} from './androidSsh';
 
 const nativeClass='app.lazysh.client.NativeTerminalCoreTest';
 const compositionClass='app.lazysh.client.NativeTerminalCompositionTest';
@@ -26,6 +26,8 @@ export async function keepDeviceEvidence(device:(args:string[])=>Promise<string>
 export const classArgument=(classes:readonly string[])=>`-Pandroid.testInstrumentationRunnerArguments.class=${classes.join(',')}`;
 
 type Cases=readonly (readonly [string,string])[];
+
+export const prepareTerminalReport=(results:string)=>retainInstrumentationReport(join(results,'terminal-core-ui'),join(results,'retained'));
 
 /** Requires every case to have run exactly once and passed, so a filtered, skipped or failed run cannot count. */
 function validateCases(text:string,expected:Cases) {
@@ -66,7 +68,7 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
     const results=join(android,'app/build/outputs/androidTest-results');
     // build.gradle.kts keeps this property's results in one directory, whichever classes ran.
     const report=join(results,'terminal-core-ui');
-    await rm(report,{recursive:true,force:true});
+    await prepareTerminalReport(results);
     await device(['shell','rm','-rf','--',evidenceDirectory]);
     // A failed case leaves the most useful evidence (the pictures and measurements up to the failure), so it is kept before the failure is raised.
     const evidenceTo=join(results,run.evidenceName);

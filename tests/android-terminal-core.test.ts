@@ -1,8 +1,27 @@
 import {expect,test} from 'bun:test';
-import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {androidTerminalCoreAcceptance,keepDeviceEvidence,validateTerminalCoreReport} from './support/androidTerminalCore';
+import {androidTerminalCoreAcceptance,keepDeviceEvidence,prepareTerminalReport,validateTerminalCoreReport} from './support/androidTerminalCore';
+
+test('sequential terminal runs retain the earlier failed report before a later pass',async()=>{
+  const results=await mkdtemp(join(tmpdir(),'lazysh-terminal-reports-'));
+  const report=join(results,'terminal-core-ui');
+  try {
+    await prepareTerminalReport(results);
+    await mkdir(report);await writeFile(join(report,'TEST-device.xml'),'<testcase name="ssh"><failure/></testcase>');
+    await prepareTerminalReport(results);
+    await mkdir(report);await writeFile(join(report,'TEST-device.xml'),'<testcase name="mosh"/>');
+    const retained=await readdir(join(results,'retained'),{recursive:true});
+    const previous=retained.find(name=>name.endsWith('.xml'))!;
+    expect(await readFile(join(results,'retained',previous),'utf8')).toContain('<failure/>');
+    expect(await readFile(join(report,'TEST-device.xml'),'utf8')).toContain('name="mosh"');
+    await rm(join(results,'retained'),{recursive:true});
+    await writeFile(join(results,'retained'),'not a directory');
+    await expect(prepareTerminalReport(results)).rejects.toThrow();
+    expect(await readFile(join(report,'TEST-device.xml'),'utf8')).toContain('name="mosh"');
+  } finally {await rm(results,{recursive:true,force:true});}
+});
 
 const core='app.lazysh.client.NativeTerminalCoreTest',composition='app.lazysh.client.NativeTerminalCompositionTest';
 const cases:[string,string][]=[[core,'theCoreInsideTheAppParsesTheOutputOfARealShellAndReadsItBack'],[core,'theProbeRefusesASoftwareRasterizerUnlessTheDebugSwitchAllowsOne'],
