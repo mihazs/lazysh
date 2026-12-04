@@ -1013,7 +1013,11 @@ jobs:
         run: &pinned-tmux-build |
           test "$(/usr/bin/tmux -V)" = 'tmux 3.2a'
           tmux_root=$(mktemp -d "$RUNNER_TEMP/lazysh-tmux-3.4-XXXXXX")
-          sh .github/scripts/pinned-download.sh 551ab8dea0bf505c0ad6b7bb35ef567cdde0ccb84357df142c254f35a23e19aa "$tmux_root/tmux-3.4.tar.gz" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize 707213 https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz
+          download_tmux() {
+            sh .github/scripts/pinned-download.sh 551ab8dea0bf505c0ad6b7bb35ef567cdde0ccb84357df142c254f35a23e19aa "$tmux_root/tmux-3.4.tar.gz" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize 707213 "$1"
+          }
+          download_tmux https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz ||
+            download_tmux https://archive.ubuntu.com/ubuntu/pool/main/t/tmux/tmux_3.4.orig.tar.gz
           test "$(stat -c%s "$tmux_root/tmux-3.4.tar.gz")" -eq 707213
           printf '%s  %s\n' '551ab8dea0bf505c0ad6b7bb35ef567cdde0ccb84357df142c254f35a23e19aa' "$tmux_root/tmux-3.4.tar.gz" | sha256sum --check --strict
           tar --extract --gzip --file "$tmux_root/tmux-3.4.tar.gz" --directory "$tmux_root" --no-same-owner --no-same-permissions
