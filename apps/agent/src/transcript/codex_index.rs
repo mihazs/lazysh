@@ -629,7 +629,7 @@ mod tests {
                     json!({"call_id":"search", "query":"owned query"}),
                 )
             };
-            let index = index_records(&[record.clone()], paginated).finish();
+            let index = index_records(std::slice::from_ref(&record), paginated).finish();
             let item = &index.messages[0];
             let message = materialize(&record, &item.key, &item.turn_id, item.kind, false).unwrap();
             assert_eq!(message["id"], item.id);
