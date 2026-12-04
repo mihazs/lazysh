@@ -158,9 +158,9 @@ implemented without full evidence, *part* means partial.
 
 | Capability | tmux | Zellij | Herdr | rmux |
 | --- | --- | --- | --- | --- |
-| Discovery | yes | impl; live, exited and no sessions in `real_zellij_discovery_lists_live_and_exited_sessions_and_an_empty_list_for_none` (#1145) | yes | yes |
-| Attach, reattach | yes | yes (reattach never creates and refuses an exited session, #1145, #2047) | yes | yes while the session exists |
-| Navigation, Jump To, current marker | yes, with pane rows (#1691) | impl (tab Jump To; a current row only while one client is attached, #2046); Android evidence → #1145 | yes; marker assertion #990 | tree and window and pane actions yes; Jump To → #1675 |
+| Discovery | yes | yes; live, exited and empty-session discovery ([main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428)) | yes | yes |
+| Attach, reattach | yes | yes (preflight refuses an already exited session; an exit before attach can still resurrect it, #3457) | yes | yes while the session exists |
+| Navigation, Jump To, current marker | yes, with pane rows (#1691) | yes for tab Jump To; a current row requires one attached client (#2046). [main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | yes; marker assertion #990 | tree and window and pane actions yes; Jump To → #1675 |
 | Create in a directory | yes | part → #1141 | yes | yes |
 | Create in a worktree | impl, New agent flow → #1680 | impl, New agent flow → #1680 | yes | impl, backend only → #1680 |
 | Agent launch | impl, New agent flow → #1680 | impl, New agent flow → #1680 | yes | impl, backend only → #1680 |
@@ -173,19 +173,19 @@ implemented without full evidence, *part* means partial.
 | Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145) | guarded yes; stock #655 | no → #1140 |
 | Agent state | companion hooks | hooks, pane link `zellij:<session>:<pane>` (#1146) | native | no → #1146 |
 | Notification opens the pane | part → #1146 | part: the attached session's pane #1690 | part → #1146 | no → #1146 |
-| Restore | desktop yes; Android #988 | impl (live session only; GUI and Android evidence → #1145) | impl → #990, #988 | yes while the daemon lives; a vanished session is offered for recreation |
+| Restore | desktop yes; Android #988 | yes for live sessions. [main Linux GUI job 141264198977](https://github.com/mihazs/lazysh/actions/runs/46234739547/job/141264198977), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | impl → #990, #988 | yes while the daemon lives; a vanished session is offered for recreation |
 | Version detection | yes | yes | yes, version and API schema | yes (Limited until #1675) |
 
 Restore after a host reboot is not offered for rmux (in-memory daemon) or Zellij.
 For rmux, lazysh offers to recreate the session instead. A Zellij session that is still
-alive is reattached on reconnect and restore, and one that is gone is reported, never created (#1145).
+alive is reattached on reconnect and restore; one already gone at the preflight is reported. A session exiting before attach can still be resurrected (#3457). The Windows unit suite also passed tab and pane tree parsing and tab-jump command construction. [Windows tree-parser job 142902753809](https://github.com/mihazs/lazysh/actions/runs/46705973712/job/142902753809).
 
 ## Capability table: client platforms and local sessions
 
 | Multiplexer | Android (remote) | Linux remote | Linux local | Windows remote | Windows local |
 | --- | --- | --- | --- | --- | --- |
 | tmux | yes | yes | #1131 | yes; CI evidence → #1149 | n/a natively: no Windows tmux; WSL target in #1129 |
-| Zellij | impl (`ownedZellijThroughRealUi` and the restore phases, #1145; awaits a green `main` run) | yes | #1131 | yes; CI → #1149 | native ≥ 0.44 → #1131 |
+| Zellij | yes with xterm.js; discovery, Jump To and restore. [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654). Native-engine Jump To → #3425 | yes | #1131 | yes; CI → #1149 | native ≥ 0.44 → #1131 |
 | Herdr | yes | yes | #1131 | yes; CI → #1149 | native ≥ 0.8.2 → #1131 |
 | rmux | → #1140 | → #1140 | → #1148 | → #1140 | native → #1148 |
 
