@@ -1,5 +1,9 @@
 # @lazysh/parakeet-runtime
 
+## 1.124.0
+
+No changes in this release.
+
 ## 1.123.0
 
 No changes in this release.

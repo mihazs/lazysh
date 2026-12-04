@@ -10,6 +10,25 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.124.0] - 2026-12-04
+
+### New
+
+- **companion:** configure update schedules and timers from Host settings ([#3347](https://github.com/mihazs/lazysh/pull/3347))
+- **notifications:** open the originating agent from a bound push notification ([#3335](https://github.com/mihazs/lazysh/pull/3335))
+- **companion:** explicitly install a managed copy of the running version ([#3380](https://github.com/mihazs/lazysh/pull/3380))
+- **agent:** retain bounded lifecycle observations on the host ([#3373](https://github.com/mihazs/lazysh/pull/3373))
+
+### Fixed
+
+- **herdr:** refuse remote installation from managed Herdr ([#3358](https://github.com/mihazs/lazysh/pull/3358))
+- **ci:** run the desktop matrix for a desktop-only manual check ([#3332](https://github.com/mihazs/lazysh/pull/3332))
+
+### Under the hood
+
+- **android:** record bounded evidence when IME receiver ownership fails ([#3348](https://github.com/mihazs/lazysh/pull/3348))
+- **herdr:** verify monitored inbox events through the native Linux app ([#3354](https://github.com/mihazs/lazysh/pull/3354))
+
 ## [1.123.0] - 2026-12-04
 
 ### New
