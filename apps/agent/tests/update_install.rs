@@ -41,6 +41,66 @@ fn assert_unchanged(fixture: &Fixture, old: &[u8]) {
 }
 
 #[test]
+fn explicit_managed_install_rejects_a_bad_pin_without_creating_a_copy() {
+    let binary = companion(THIS);
+    let fixture = Fixture::new(&[release_of(THIS, &binary)]);
+    let bytes = binary.len().to_string();
+    let wrong = "0".repeat(64);
+    let result = fixture.run(&[
+        "--yes",
+        "--json",
+        "--version",
+        THIS,
+        "--ensure-managed",
+        "--expect-sha256",
+        &wrong,
+        "--expect-bytes",
+        &bytes,
+    ]);
+    assert_ne!(result.code, 0);
+    assert!(!fixture.managed().exists());
+    assert_eq!(fixture.server.companion_downloads(), 0);
+}
+
+#[test]
+fn explicit_managed_dry_run_leaves_no_managed_copy() {
+    let binary = companion(THIS);
+    let fixture = Fixture::new(&[release_of(THIS, &binary)]);
+    let result = fixture.run(&["--dry-run", "--json", "--version", THIS, "--ensure-managed"]);
+    assert_eq!(result.code, 0, "{}{}", result.stdout, result.stderr);
+    assert_eq!(result.result()["outcome"], "dryRunOk");
+    assert!(!fixture.managed().exists());
+}
+
+#[test]
+fn explicit_managed_install_replaces_same_version_with_wrong_bytes() {
+    let selected = companion(THIS);
+    let wrong = edited(THIS, |text| format!("{text}\n# different binary\n"));
+    let fixture = Fixture::new(&[release_of(THIS, &selected)]);
+    fixture.managed_binary(&wrong);
+    assert_eq!(
+        fixture
+            .run(&["--yes", "--json", "--version", THIS])
+            .result()["outcome"],
+        "upToDate"
+    );
+    assert_eq!(fixture.installed(), wrong);
+    let result = fixture.run(&["--yes", "--json", "--version", THIS, "--ensure-managed"]);
+    assert_eq!(result.code, 0, "{}{}", result.stdout, result.stderr);
+    assert_eq!(fixture.installed(), selected);
+    assert_eq!(fixture.previous(), Some(wrong));
+}
+
+#[test]
+fn explicit_managed_install_does_not_silently_downgrade_an_unmanaged_companion() {
+    let fixture = Fixture::new(&[release_of(OLD, &companion(OLD))]);
+    let result = fixture.run(&["--yes", "--json", "--ensure-managed"]);
+    assert_eq!(result.code, 23, "{}{}", result.stdout, result.stderr);
+    assert!(!fixture.managed().exists());
+    assert_eq!(fixture.server.companion_downloads(), 0);
+}
+
+#[test]
 fn update_installs_the_verified_release_keeps_the_previous_one_and_touches_nothing_else() {
     let fixture = host();
     let (old, new) = (companion(OLD), companion(NEW));
