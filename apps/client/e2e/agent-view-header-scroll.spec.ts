@@ -2,23 +2,24 @@ import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openAgentView} from './fixtures/agentViewHost';
 import {designMessages} from './fixtures/agentDesignConversation';
 
-// A reported title is cut at 80 characters, so the narrow windows below are where it does not fit two lines (a 1280 px window shows all of it on one).
+// A reported title is cut at 80 characters, so the narrow windows below are where it does not fit one line (a 1280 px window shows all of it).
 const longTitle='Review the nightly synchronization failure across every host and write it up';
 const longChips={model:'claude-sonnet-5',mode:'plan',approval:'on-request',sandbox:'workspace-write',folder:'lazysh',branch:'main',worktree:`wt-${'long-name-'.repeat(30)}`,usage:{usedTokens:84000,limitTokens:200000}};
 const autoScrollKey='lazysh.agent-auto-scroll.v1';
 
 /** The Agent view with a long or short title; `loop:false` keeps the regions still so a layout is measured as it rests. */
-async function open(page:Page,options:{title?:string;loop?:boolean;reduced?:boolean;width?:number}={}) {
-  await page.setViewportSize({width:options.width??390,height:800});
+async function open(page:Page,options:{title?:string;loop?:boolean;reduced?:boolean;width?:number;height?:number}={}) {
+  await page.setViewportSize({width:options.width??390,height:options.height??800});
   if(options.loop===false) await page.addInitScript(key=>localStorage.setItem(key,'false'),autoScrollKey);
   if(options.reduced) await page.emulateMedia({reducedMotion:'reduce'});
   const agent=await openAgentView(page,{theme:'forest',messages:designMessages,state:'working',activity:'working',session:longChips,title:options.title??longTitle});
   const header=agent.locator('header');
   return {agent,header,title:header.locator('.agent-view-heading > strong'),facts:header.locator('.agent-view-facts')};
 }
-const metrics=(region:Locator)=>region.evaluate(node=>({scrollTop:Math.round(node.scrollTop),scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,line:parseFloat(getComputedStyle(node).lineHeight),ellipsis:getComputedStyle(node).textOverflow==='ellipsis'}));
-const top=async(region:Locator)=>(await metrics(region)).scrollTop;
-const end=async(region:Locator)=>{const m=await metrics(region);return m.scrollHeight-m.clientHeight;};
+/** `scrollLeft` is negative in a right-to-left page; `left` is the distance from the start edge either way. */
+const metrics=(region:Locator)=>region.evaluate(node=>({left:Math.abs(Math.round(node.scrollLeft)),scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,line:parseFloat(getComputedStyle(node).lineHeight),ellipsis:getComputedStyle(node).textOverflow==='ellipsis'}));
+const left=async(region:Locator)=>(await metrics(region)).left;
+const end=async(region:Locator)=>{const m=await metrics(region);return m.scrollWidth-m.clientWidth;};
 
 /** From here the header's timers run only when the test says so. */
 async function pausedClock(page:Page) {
@@ -27,13 +28,14 @@ async function pausedClock(page:Page) {
 }
 
 for(const width of [390,360]) {
-  test(`at ${width} px, a long title wraps to two lines and scrolls; a short one keeps today's one line and height`,async({page})=>{
+  test(`at ${width} px, a long title stays on one line and scrolls sideways; the header keeps its height`,async({page})=>{
     const long=await open(page,{loop:false,width});
     const m=await metrics(long.title);
-    expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
-    expect(m.clientHeight).toBeLessThanOrEqual(2*m.line+1);
+    expect(m.scrollWidth).toBeGreaterThan(m.clientWidth);
+    expect(m.scrollHeight).toBeLessThanOrEqual(m.clientHeight);
+    expect(m.clientHeight).toBeLessThanOrEqual(m.line+1);
     expect(m.ellipsis).toBe(false);
-    expect((await long.header.boundingBox())!.height).toBeLessThanOrEqual(62.5);
+    expect((await long.header.boundingBox())!.height).toBeLessThanOrEqual(44.5);
     await expect(long.title).toHaveAccessibleName('Session title, scrolls when long');
     await expect(long.title).toHaveAttribute('tabindex','0');
     // All of the text is in the page for a screen reader, whatever is scrolled into view.
@@ -42,21 +44,30 @@ for(const width of [390,360]) {
   test(`at ${width} px, a short title does not scroll and does not take focus`,async({page})=>{
     const short=await open(page,{title:'Fix the build',loop:false,width});
     const m=await metrics(short.title);
-    expect(m.scrollHeight).toBeLessThanOrEqual(m.clientHeight);
+    expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth);
     expect((await short.header.boundingBox())!.height).toBeLessThanOrEqual(44.5);
     await expect(short.title).not.toHaveAttribute('tabindex');
   });
 }
 
-test('chips wrap onto lines, one line shows, and no chip is cut',async({page})=>{
+test('with the keyboard open (a short window) the header is the same one line and the chips stay hidden',async({page})=>{
+  const {header,title,facts}=await open(page,{loop:false,height:500});
+  expect((await header.boundingBox())!.height).toBeLessThanOrEqual(44.5);
+  const m=await metrics(title);
+  expect(m.scrollWidth).toBeGreaterThan(m.clientWidth);
+  expect(m.clientHeight).toBeLessThanOrEqual(m.line+1);
+  await expect(facts).toBeHidden();
+});
+
+test('chips stay on one line, scroll sideways, and no chip is cut or squeezed',async({page})=>{
   const {facts}=await open(page,{loop:false});
   const m=await metrics(facts);
-  expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
+  expect(m.scrollWidth).toBeGreaterThan(m.clientWidth);
   expect(m.clientHeight).toBeLessThanOrEqual(m.line+1);
   await expect(facts).toHaveAttribute('role','group');
   await expect(facts).toHaveAccessibleName('Session details, scrolls when long');
-  const cut=await facts.evaluate(row=>[...row.querySelectorAll<HTMLElement>(':scope > *, .agent-pill')].filter(chip=>chip.scrollWidth>chip.clientWidth+1||chip.getBoundingClientRect().right>row.getBoundingClientRect().right+1).map(chip=>chip.textContent));
-  expect(cut).toEqual([]);
+  const squeezed=await facts.evaluate(row=>[...row.querySelectorAll<HTMLElement>(':scope > *, .agent-pill')].filter(chip=>chip.scrollWidth>chip.clientWidth+1||chip.getBoundingClientRect().height>20).map(chip=>chip.textContent));
+  expect(squeezed).toEqual([]);
   await expect(facts).toContainText('Plan mode');
   await expect(facts).toContainText('on-request · workspace-write');
   await expect(facts).toContainText('58% left');
@@ -65,46 +76,48 @@ test('chips wrap onto lines, one line shows, and no chip is cut',async({page})=>
 test('the title and the chips scroll on their own and never move the page, the conversation or each other, even at their end',async({page},info)=>{
   const {agent,title,facts}=await open(page,{loop:false});
   const list=agent.locator('.chat-messages');
-  const others=async()=>({facts:await top(facts),list:await list.evaluate(node=>node.scrollTop),page:await page.evaluate(()=>scrollY)});
+  const others=async()=>({facts:await left(facts),list:await list.evaluate(node=>node.scrollTop),page:await page.evaluate(()=>scrollY)});
   const before=await others();
   const box=(await title.boundingBox())!;
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
   const limit=await end(title);
-  for(let i=0;i<8;i++) await page.mouse.wheel(0,40);
-  await expect.poll(()=>top(title)).toBe(limit);
+  for(let i=0;i<20;i++) await page.mouse.wheel(40,0);
+  await expect.poll(()=>left(title)).toBe(limit);
   // Wheeling on past the end does not chain.
-  await page.mouse.wheel(0,200);await page.mouse.wheel(0,200);
+  await page.mouse.wheel(200,0);await page.mouse.wheel(200,0);
   expect(await others()).toEqual(before);
   const row=(await facts.boundingBox())!;
   await page.mouse.move(row.x+4,row.y+row.height/2);
   const rowEnd=await end(facts);
-  for(let i=0;i<6;i++) await page.mouse.wheel(0,40);
-  await expect.poll(()=>top(facts)).toBe(rowEnd);
-  await page.mouse.wheel(0,300);
-  expect(await top(title)).toBe(limit);
+  for(let i=0;i<20;i++) await page.mouse.wheel(40,0);
+  await expect.poll(()=>left(facts)).toBe(rowEnd);
+  await page.mouse.wheel(300,0);
+  expect(await left(title)).toBe(limit);
   expect(await list.evaluate(node=>node.scrollTop)).toBe(before.list);
   expect(await page.evaluate(()=>scrollY)).toBe(before.page);
   if(info.project.name==='phone') {
-    // A finger dragging the title upward from its end moves nothing else either.
+    // A finger dragging the title sideways from its end moves nothing else either.
     const cdp=await page.context().newCDPSession(page);
     const at=(await title.boundingBox())!;
-    await cdp.send('Input.synthesizeScrollGesture',{x:at.x+at.width/2,y:at.y+at.height/2,yDistance:-60,gestureSourceType:'touch',speed:400});
-    expect(await top(title)).toBe(limit);
-    expect(await top(facts)).toBe(rowEnd);
+    await cdp.send('Input.synthesizeScrollGesture',{x:at.x+at.width/2,y:at.y+at.height/2,xDistance:-60,gestureSourceType:'touch',speed:400});
+    expect(await left(title)).toBe(limit);
+    expect(await left(facts)).toBe(rowEnd);
     expect(await list.evaluate(node=>node.scrollTop)).toBe(before.list);
   }
 });
 
-test('in a right-to-left page the regions still wrap, scroll and take chips in reading order',async({page})=>{
-  const {title,facts}=await open(page,{loop:false,title:'مراجعة فشل المزامنة الليلية عبر كل المضيفين وتلخيص النتائج للفريق كاملة'});
+test('in a right-to-left page the regions start at the right, scroll toward the left and take chips in reading order',async({page})=>{
+  const {header,title,facts}=await open(page,{loop:false,title:'مراجعة فشل المزامنة الليلية عبر كل المضيفين وتلخيص النتائج للفريق كاملة'});
   await page.evaluate(()=>{document.documentElement.dir='rtl';});
   const m=await metrics(title);
-  expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);expect(m.clientHeight).toBeLessThanOrEqual(2*m.line+1);
+  expect(m.scrollWidth).toBeGreaterThan(m.clientWidth);expect(m.clientHeight).toBeLessThanOrEqual(m.line+1);
+  expect((await header.boundingBox())!.height).toBeLessThanOrEqual(44.5);
   const row=(await facts.boundingBox())!;
   const first=await facts.evaluate(node=>node.firstElementChild!.getBoundingClientRect().right);
   expect(first).toBeGreaterThan(row.x+row.width-40);
-  await title.evaluate(node=>{node.scrollTop=node.scrollHeight;});
-  expect(await top(title)).toBeGreaterThan(0);
+  await title.evaluate(node=>{node.scrollLeft=-(node.scrollWidth-node.clientWidth);});
+  expect(await left(title)).toBeGreaterThan(0);
+  expect(await title.evaluate(node=>node.scrollLeft)).toBeLessThan(0);
 });
 
 test.describe('the loop, on a clock the test drives',()=>{
@@ -116,16 +129,16 @@ test.describe('the loop, on a clock the test drives',()=>{
     const box=await header.boundingBox();
     // One look a second for 40 s: the title rests on each page about five seconds, visits the top and the end, and goes round again.
     const samples:number[]=[],chips:number[]=[];
-    for(let second=0;second<40;second++) {await page.clock.runFor(1000);samples.push(await top(title));chips.push(await top(facts));}
+    for(let second=0;second<40;second++) {await page.clock.runFor(1000);samples.push(await left(title));chips.push(await left(facts));}
     const last=await end(title);
     expect(samples).toContain(0);expect(samples).toContain(last);
     const runs=samples.reduce<number[]>((all,value,index)=>{if(index&&value===samples[index-1])all[all.length-1]++;else all.push(1);return all;},[]);
     expect(Math.max(...runs),`runs ${runs}`).toBeGreaterThanOrEqual(4);
     expect(Math.max(...runs),`runs ${runs}`).toBeLessThanOrEqual(7);
     // It rests only on the top, on whole pages and on the end; between those it is in a 400 ms tween.
-    const {clientHeight}=await metrics(title);
+    const {clientWidth}=await metrics(title);
     const resting=samples.filter((value,index)=>value===samples[index-1]&&value===samples[index-2]);
-    for(const value of resting) expect(value===0||value===last||value%clientHeight===0,`rested at ${value}`).toBe(true);
+    for(const value of resting) expect(value===0||value===last||value%clientWidth===0,`rested at ${value}`).toBe(true);
     // The chips loop on their own, and the header never changed size.
     expect(Math.max(...chips)).toBeGreaterThan(0);
     expect(await header.boundingBox()).toEqual(box);
@@ -135,39 +148,39 @@ test.describe('the loop, on a clock the test drives',()=>{
     const {title,facts}=await open(page);
     await pausedClock(page);
     await page.clock.runFor(6000);
-    const chipsBefore=await top(facts);
-    expect(await top(title)).toBeGreaterThan(0);
+    const chipsBefore=await left(facts);
+    expect(await left(title)).toBeGreaterThan(0);
     await title.dispatchEvent('wheel');
-    const held=await top(title);
+    const held=await left(title);
     await page.clock.runFor(9000);
-    expect(await top(title)).toBe(held);
+    expect(await left(title)).toBe(held);
     // The chips kept their own loop meanwhile.
-    expect(await top(facts)).toBeGreaterThan(chipsBefore);
+    expect(await left(facts)).toBeGreaterThan(chipsBefore);
     await page.clock.runFor(2000);
-    expect(await top(title)).toBeGreaterThan(held);
+    expect(await left(title)).toBeGreaterThan(held);
     // A key press and focus in the region stop it just the same.
     await title.focus();
-    const focused=await top(title);
+    const focused=await left(title);
     await page.clock.runFor(30_000);
-    expect(await top(title)).toBe(focused);
+    expect(await left(title)).toBe(focused);
   });
 
   test('a device that asks for reduced motion never auto-scrolls, still scrolls by hand, and starts when it stops asking',async({page})=>{
     const {title,facts}=await open(page,{reduced:true});
     const box=(await title.boundingBox())!;
     await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
-    await page.mouse.wheel(0,40);
-    await expect.poll(()=>top(title)).toBeGreaterThan(0);
-    await title.evaluate(node=>{node.scrollTop=0;});await facts.evaluate(node=>{node.scrollTop=0;});
+    await page.mouse.wheel(40,0);
+    await expect.poll(()=>left(title)).toBeGreaterThan(0);
+    await title.evaluate(node=>{node.scrollLeft=0;});await facts.evaluate(node=>{node.scrollLeft=0;});
     await page.mouse.move(0,0);
     await pausedClock(page);
     await page.clock.runFor(60_000);
-    expect(await top(title)).toBe(0);expect(await top(facts)).toBe(0);
+    expect(await left(title)).toBe(0);expect(await left(facts)).toBe(0);
     await page.emulateMedia({reducedMotion:'no-preference'});
     // The media query's change event is delivered with the next frame, which the paused clock does not hold back.
     await page.waitForTimeout(200);
     await page.clock.runFor(6000);
-    expect(await top(title)).toBeGreaterThan(0);expect(await top(facts)).toBeGreaterThan(0);
+    expect(await left(title)).toBeGreaterThan(0);expect(await left(facts)).toBeGreaterThan(0);
   });
 
   test('the Preferences switch off keeps both regions still; they still scroll by hand',async({page})=>{
@@ -175,8 +188,8 @@ test.describe('the loop, on a clock the test drives',()=>{
     const {title,facts}=await open(page);
     await pausedClock(page);
     await page.clock.runFor(60_000);
-    expect(await top(title)).toBe(0);expect(await top(facts)).toBe(0);
-    await title.evaluate(node=>{node.scrollTop=10;});
-    expect(await top(title)).toBe(10);
+    expect(await left(title)).toBe(0);expect(await left(facts)).toBe(0);
+    await title.evaluate(node=>{node.scrollLeft=10;});
+    expect(await left(title)).toBe(10);
   });
 });
