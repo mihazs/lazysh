@@ -171,6 +171,8 @@ pub fn run() {
             native_terminal_surface::desktop::install(app);
             #[cfg(feature = "sync-tls-acceptance")]
             sync::install_acceptance_root(app)?;
+            #[cfg(feature = "gotify-tls-acceptance")]
+            remote_notifications::install_acceptance_root(app)?;
             let mut state = ssh::AppState::new(app.path().app_config_dir()?)?;
             state.background = app
                 .state::<session_background::Controller>()

@@ -1199,6 +1199,19 @@ jobs:
           LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
           LAZYSH_PUBLISHED_NATIVE_GUI: '1'
         run: bun run --cwd apps/client test:published-native-gui
+      - name: Exercise remote Gotify notifications in the owned desktop GUI
+        timeout-minutes: 20
+        env:
+          LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
+          LAZYSH_DESKTOP_GOTIFY: '1'
+          LAZYSH_GOTIFY_SERVER_ZIP: ${{ runner.temp }}/lazysh-desktop-gotify.zip
+        run: |
+          sh .github/scripts/pinned-download.sh d452faad071981d191d5c95f70d0f9520dc2ef2336b2b03055e12cfabfbae2d2 "$LAZYSH_GOTIFY_SERVER_ZIP" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 90 --max-filesize 33554432 https://github.com/gotify/server/releases/download/v3.1.1/gotify-linux-amd64.zip
+          cargo build --locked -p lazysh-notifications --example owned_gotify_android --features test-support
+          cargo test --locked --no-default-features -p lazysh --features gotify-tls-acceptance --lib remote_notifications::tests::owned_root_is_limited_to_localhost_and_still_checks_the_certificate -- --exact
+          cargo build --locked --release --no-default-features -p lazysh --features tauri/custom-protocol,gotify-tls-acceptance
+          cd apps/client
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/gotify.spec.ts
       - name: Retain only the owned synthetic native GUI image
         if: ${{ !cancelled() && (steps.native-gui.outcome == 'success' || steps.native-gui.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
