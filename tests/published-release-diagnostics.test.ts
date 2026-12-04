@@ -28,7 +28,10 @@ test('a valid public metadata response is parsed',async()=>{
 test.each([
   ['a request error names its system code only',code,'network error ENOTFOUND'],
   ['a timeout is its own category',Object.assign(new Error('x'),{name:'TimeoutError'}),'timeout'],
-  ['a rate limit names its status',{status:403,body:'{"message":"rate limit secret"}'},'HTTP status 403 (GitHub API)'],
+  ['an exhausted primary quota is identified without exposing headers',{status:403,headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':'private-reset'},body:'private body'},'HTTP status 403 (GitHub API; primary rate limit exhausted)'],
+  ['a retry hint is identified without exposing its value',{status:403,headers:{'retry-after':'private-retry'},body:'private body'},'HTTP status 403 (GitHub API; retry requested)'],
+  ['an unclassified 403 remains explicit',{status:403,body:'{"message":"rate limit secret"}'},'HTTP status 403 (GitHub API)'],
+  ['a nonzero quota does not claim exhaustion',{status:403,headers:{'x-ratelimit-remaining':'1'},body:'private body'},'HTTP status 403 (GitHub API)'],
   ['a server error names its status',{status:503},'HTTP status 503 (GitHub API)'],
   ['an oversize body is reported as such',{status:200,body:'x'.repeat(262_145)},'response too large'],
   ['a compressed body is reported as such',{status:200,headers:{'content-encoding':'gzip'}},'unsupported content encoding'],
