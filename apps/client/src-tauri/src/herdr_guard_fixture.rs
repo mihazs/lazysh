@@ -285,6 +285,46 @@ async fn render_mosh_until(
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, LAZYSH_NATIVE_MOSH_SERVER, FD-capable LAZYSH_TEST_HERDR, and LAZYSH_TEST_TMUX pointing to tmux 3.4"]
 async fn real_guarded_mosh_keeps_private_claim_and_exact_display_after_bootstrap_closure() {
+    let binary = PathBuf::from(std::env::var("LAZYSH_TEST_HERDR").unwrap());
+    for (user_install, preseed) in [(false, false), (true, false), (false, true), (true, true)] {
+        let fixture =
+            Fixture::with_mosh_mode_and_user_install(Some(&binary), true, user_install).await;
+        owned_herdr_shell_config(&fixture);
+        verify_guarded_mosh(&fixture, &binary, None, user_install, preseed).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, qualified Mosh and tmux 3.4, and a managed Herdr in LAZYSH_TEST_HERDR_MANAGED"]
+async fn real_managed_herdr_preserves_guarded_mosh_display_and_input() {
+    let binary = PathBuf::from(std::env::var_os("LAZYSH_TEST_HERDR_MANAGED").unwrap());
+    for preseed in [false, true] {
+        let (fixture, system_used) = managed_herdr_fixture(&binary, true, true).await;
+        let installed = fixture
+            .dir
+            .path()
+            .join(crate::herdr_path::MANAGED_EXECUTABLE);
+        verify_guarded_mosh(
+            &fixture,
+            &installed,
+            Some(crate::herdr_backend::HerdrBackend::Managed),
+            true,
+            preseed,
+        )
+        .await;
+        assert!(!system_used.exists(), "the system Herdr ran");
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn verify_guarded_mosh(
+    fixture: &Fixture,
+    binary: &std::path::Path,
+    backend: Option<crate::herdr_backend::HerdrBackend>,
+    user_install: bool,
+    preseed: bool,
+) {
     let tmux = std::env::var_os("LAZYSH_TEST_TMUX")
         .expect("LAZYSH_TEST_TMUX must point to the qualified tmux 3.4 renderer");
     let version = Command::new(tmux)
@@ -295,226 +335,220 @@ async fn real_guarded_mosh_keeps_private_claim_and_exact_display_after_bootstrap
         version.status.success() && version.stdout == b"tmux 3.4\n",
         "Mosh renderer fixture requires tmux 3.4"
     );
-    let binary = PathBuf::from(std::env::var("LAZYSH_TEST_HERDR").unwrap());
-    for (user_install, preseed) in [(false, false), (true, false), (false, true), (true, true)] {
-        let fixture =
-            Fixture::with_mosh_mode_and_user_install(Some(&binary), true, user_install).await;
-        owned_herdr_shell_config(&fixture);
-        let mut servers = HerdrServers {
-            fixture: &fixture,
-            binary: &binary,
-            processes: Vec::new(),
-        };
-        let name = "owned-mosh-guard";
-        servers.start(name).await;
-        let workspace = servers
+    let mut servers = HerdrServers {
+        fixture,
+        binary,
+        processes: Vec::new(),
+    };
+    let name = "owned-mosh-guard";
+    servers.start(name).await;
+    let workspace = servers
+        .json(
+            name,
+            &[
+                "workspace",
+                "create",
+                "--label",
+                "MOSH_GUARDED",
+                "--cwd",
+                fixture.dir.path().to_str().unwrap(),
+            ],
+        )
+        .await;
+    let capture = fixture.dir.path().join("mosh-guard-input");
+    let pid = fixture.dir.path().join("mosh-guard-pid");
+    let seeded = if preseed {
+        let workspace_id = workspace["result"]["workspace"]["workspace_id"]
+            .as_str()
+            .unwrap();
+        let tab = servers
             .json(
                 name,
                 &[
-                    "workspace",
+                    "tab",
                     "create",
-                    "--label",
-                    "MOSH_GUARDED",
+                    "--workspace",
+                    workspace_id,
                     "--cwd",
                     fixture.dir.path().to_str().unwrap(),
+                    "--label",
+                    "OWNED_SCROLL",
+                    "--no-focus",
                 ],
             )
             .await;
-        let capture = fixture.dir.path().join("mosh-guard-input");
-        let pid = fixture.dir.path().join("mosh-guard-pid");
-        let seeded = if preseed {
-            let workspace_id = workspace["result"]["workspace"]["workspace_id"]
-                .as_str()
-                .unwrap();
-            let tab = servers
-                .json(
-                    name,
-                    &[
-                        "tab",
-                        "create",
-                        "--workspace",
-                        workspace_id,
-                        "--cwd",
-                        fixture.dir.path().to_str().unwrap(),
-                        "--label",
-                        "OWNED_SCROLL",
-                        "--no-focus",
-                    ],
-                )
-                .await;
-            let tab_id = tab["result"]["tab"]["tab_id"].as_str().unwrap().to_owned();
-            let pane = tab["result"]["root_pane"]["pane_id"]
-                .as_str()
-                .unwrap()
-                .to_owned();
-            let pid = install_capture(&servers, name, &pane, &capture, &pid, true).await;
-            Some((tab_id, pane, pid))
-        } else {
-            None
-        };
-        let (app, state) = herdr_native_app(&fixture);
-        let (_authority, lease) = unlocked_authority();
-        let (source, _) = herdr_echo_source(&fixture, &state, &lease).await;
-        let parent = state.session(&source.session_id).await.unwrap();
-        assert!(crate::herdr_guard::available(&parent, name, &lease).await);
-        let entry = crate::multiplexer::Entry {
-            kind: crate::multiplexer::MultiplexerKind::Herdr,
-            name: name.into(),
-            tmux_server: None,
-            create_if_missing: false,
-            backend: None,
-        };
-        let (child, mut events) = mosh_entry_child(&app, &lease, &source, entry).await;
-        let native = state.session(&child.session_id).await.unwrap();
-        assert!(native.bindings.herdr.lock().unwrap().is_some());
-        assert!(Arc::ptr_eq(&parent.handle, &native.handle));
-        disconnect_inner(&state, source.session_id.clone())
-            .await
-            .unwrap();
-        herdr_retired(&state, &source.session_id, &parent, true).await;
-        // The Connect dialog retires its bootstrap before publishing/adopting the child.
-        adopt(&app, &lease, &child).await;
-        let output =
-            owned_terminal_output(&app, &child.session_id, &mut events, b"MOSH_GUARDED").await;
-        assert!(!output.windows(14).any(|part| part == b"LAZYSH-GUARD-1"));
-        let renderer = OwnedMoshRenderer::new(&fixture);
-        renderer.feed(&output);
-        crate::ssh::resize(lease.clone(), app.state(), child.session_id.clone(), 80, 23)
-            .await
+        let tab_id = tab["result"]["tab"]["tab_id"].as_str().unwrap().to_owned();
+        let pane = tab["result"]["root_pane"]["pane_id"]
+            .as_str()
             .unwrap()
-            .into_inner()
-            .unwrap();
-        assert_eq!(
-            guard(&app, &lease, &child, json!({"kind":"status"}))
-                .await
-                .unwrap()["available"],
-            true
-        );
-        if let Some((tab, _, _)) = &seeded {
-            let focused = servers.json(name, &["tab", "focus", tab]).await;
-            assert!(focused.get("error").is_none());
-        }
-        // The guard prepares the display's destination, so wait until the focused tab shows as that display
-        // (the server's focus change reaches the guard's view asynchronously) instead of preparing at once.
-        if let Some((_, pane, _)) = &seeded {
-            let mut last = String::new();
-            let shown = timeout(Duration::from_secs(15), async {
-                loop {
-                    match guard(&app, &lease, &child, json!({"kind":"observe"})).await {
-                        Ok(reply) if reply["destination"]["pane"] == *pane => break,
-                        Ok(reply) => last = reply["destination"]["pane"].to_string(),
-                        Err(error) => last = error.to_string(),
-                    }
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-            })
-            .await;
-            assert!(
-                shown.is_ok(),
-                "the guard never observed the focused pane {pane}; last: {last}"
-            );
-        }
-        let source = context("mosh-owned");
-        let inspected = guard(
-            &app,
-            &lease,
-            &child,
-            json!({"kind":"prepare","source":source}),
-        )
-        .await;
-        let inspected = match inspected {
-            Ok(inspected) => inspected,
-            Err(error) => {
-                // This probe happens after the failure; it cannot establish what
-                // the display or ownership state was when preparation failed.
-                let observation = guard(&app, &lease, &child, json!({"kind":"observe"})).await;
-                let readiness = match observation {
-                    Ok(reply) => match &seeded {
-                        Some((_, pane, _)) if reply["destination"]["pane"] == *pane => {
-                            "expected-pane".to_owned()
-                        }
-                        Some(_) => "different-pane".to_owned(),
-                        None => "observable".to_owned(),
-                    },
-                    Err(error) => format!("unobservable ({error})"),
-                };
-                panic!("guard prepare failed: {error}; user_install={user_install}; preseed={preseed}; post-failure display={readiness}");
-            }
-        };
-        let pane = inspected["destination"]["pane"].as_str().unwrap();
-        let original_pid = if let Some((_, expected_pane, pid)) = &seeded {
-            assert_eq!(pane, expected_pane);
-            *pid
-        } else {
-            install_capture(&servers, name, pane, &capture, &pid, true).await
-        };
-        render_mosh_until(&app, &child.session_id, &mut events, &renderer, true).await;
-        captured(&capture, b"").await;
-        // Allow the focused pre-existing tab's resize and repaint to settle before observation.
-        if preseed {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        let observed = timeout(Duration::from_secs(15), async {
+            .to_owned();
+        let pid = install_capture(&servers, name, &pane, &capture, &pid, true).await;
+        Some((tab_id, pane, pid))
+    } else {
+        None
+    };
+    let (app, state) = herdr_native_app(fixture);
+    let (_authority, lease) = unlocked_authority();
+    let (source, _) = herdr_echo_source(fixture, &state, &lease).await;
+    let parent = state.session(&source.session_id).await.unwrap();
+    crate::herdr_backend::choose(&parent.handle, backend).unwrap();
+    assert!(crate::herdr_guard::available(&parent, name, &lease).await);
+    let entry = crate::multiplexer::Entry {
+        kind: crate::multiplexer::MultiplexerKind::Herdr,
+        name: name.into(),
+        tmux_server: None,
+        create_if_missing: false,
+        backend,
+    };
+    let (child, mut events) = mosh_entry_child(&app, &lease, &source, entry).await;
+    let native = state.session(&child.session_id).await.unwrap();
+    assert!(native.bindings.herdr.lock().unwrap().is_some());
+    assert!(Arc::ptr_eq(&parent.handle, &native.handle));
+    disconnect_inner(&state, source.session_id.clone())
+        .await
+        .unwrap();
+    herdr_retired(&state, &source.session_id, &parent, true).await;
+    // The Connect dialog retires its bootstrap before publishing/adopting the child.
+    adopt(&app, &lease, &child).await;
+    let output = owned_terminal_output(&app, &child.session_id, &mut events, b"MOSH_GUARDED").await;
+    assert!(!output.windows(14).any(|part| part == b"LAZYSH-GUARD-1"));
+    let renderer = OwnedMoshRenderer::new(fixture);
+    renderer.feed(&output);
+    crate::ssh::resize(lease.clone(), app.state(), child.session_id.clone(), 80, 23)
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    assert_eq!(
+        guard(&app, &lease, &child, json!({"kind":"status"}))
+            .await
+            .unwrap()["available"],
+        true
+    );
+    if let Some((tab, _, _)) = &seeded {
+        let focused = servers.json(name, &["tab", "focus", tab]).await;
+        assert!(focused.get("error").is_none());
+    }
+    // The guard prepares the display's destination, so wait until the focused tab shows as that display
+    // (the server's focus change reaches the guard's view asynchronously) instead of preparing at once.
+    if let Some((_, pane, _)) = &seeded {
+        let mut last = String::new();
+        let shown = timeout(Duration::from_secs(15), async {
             loop {
-                if let Ok(reply) = guard(&app, &lease, &child, json!({"kind":"observe"})).await {
-                    break reply;
+                match guard(&app, &lease, &child, json!({"kind":"observe"})).await {
+                    Ok(reply) if reply["destination"]["pane"] == *pane => break,
+                    Ok(reply) => last = reply["destination"]["pane"].to_string(),
+                    Err(error) => last = error.to_string(),
                 }
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
         })
-        .await
-        .expect("owned Mosh display did not settle");
-        // The Spaces view marks this client's own location only for the server it is attached to.
-        assert_eq!(observed["server"], name);
-        let destination = observed["destination"].clone();
-        let pane_info = servers.json(name, &["pane", "get", pane]).await;
-        assert_eq!(pane_info["result"]["pane"]["scroll"]["viewport_rows"], 22);
-        let x = destination["viewport"]["x"].as_u64().unwrap();
-        let y = destination["viewport"]["y"].as_u64().unwrap();
-        guard(
-            &app,
-            &lease,
-            &child,
-            json!({"kind":"scroll_history","destination":destination,"x":x,"y":y,"lines":-17}),
-        )
-        .await
-        .unwrap();
-        render_mosh_until(&app, &child.session_id, &mut events, &renderer, false).await;
-        let pane_info = servers.json(name, &["pane", "get", pane]).await;
-        assert_eq!(
-            pane_info["result"]["pane"]["scroll"]["offset_from_bottom"],
-            17
+        .await;
+        assert!(
+            shown.is_ok(),
+            "the guard never observed the focused pane {pane}; last: {last}"
         );
-        captured(&capture, b"").await;
-        guard(
-            &app,
-            &lease,
-            &child,
-            json!({"kind":"scroll_history","destination":destination,"x":x,"y":y,"lines":17}),
-        )
-        .await
-        .unwrap();
-        render_mosh_until(&app, &child.session_id, &mut events, &renderer, true).await;
-        let pane_info = servers.json(name, &["pane", "get", pane]).await;
-        assert_eq!(
-            pane_info["result"]["pane"]["scroll"]["offset_from_bottom"],
-            0
-        );
-        captured(&capture, b"").await;
-        let binding = confirm(&app, &lease, &child, &source).await;
-        guard(&app, &lease, &child, json!({"kind":"input","receipt":binding["receipt"],"source":source,"operation":1,"input":{"kind":"send","text":"MOSH-private-fresh"}})).await.unwrap();
-        captured(&capture, b"MOSH-private-fresh\r").await;
-        assert_eq!(
-            fs::read_to_string(&pid).unwrap().trim(),
-            original_pid.to_string()
-        );
-        servers.assert_running();
-        disconnect_inner(&state, child.session_id.clone())
-            .await
-            .unwrap();
-        herdr_retired(&state, &child.session_id, &native, true).await;
-        servers.stop().await;
     }
+    let source = context("mosh-owned");
+    let inspected = guard(
+        &app,
+        &lease,
+        &child,
+        json!({"kind":"prepare","source":source}),
+    )
+    .await;
+    let inspected = match inspected {
+        Ok(inspected) => inspected,
+        Err(error) => {
+            // This probe happens after the failure; it cannot establish what
+            // the display or ownership state was when preparation failed.
+            let observation = guard(&app, &lease, &child, json!({"kind":"observe"})).await;
+            let readiness = match observation {
+                Ok(reply) => match &seeded {
+                    Some((_, pane, _)) if reply["destination"]["pane"] == *pane => {
+                        "expected-pane".to_owned()
+                    }
+                    Some(_) => "different-pane".to_owned(),
+                    None => "observable".to_owned(),
+                },
+                Err(error) => format!("unobservable ({error})"),
+            };
+            panic!("guard prepare failed: {error}; user_install={user_install}; preseed={preseed}; post-failure display={readiness}");
+        }
+    };
+    let pane = inspected["destination"]["pane"].as_str().unwrap();
+    let original_pid = if let Some((_, expected_pane, pid)) = &seeded {
+        assert_eq!(pane, expected_pane);
+        *pid
+    } else {
+        install_capture(&servers, name, pane, &capture, &pid, true).await
+    };
+    render_mosh_until(&app, &child.session_id, &mut events, &renderer, true).await;
+    captured(&capture, b"").await;
+    // Allow the focused pre-existing tab's resize and repaint to settle before observation.
+    if preseed {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let observed = timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(reply) = guard(&app, &lease, &child, json!({"kind":"observe"})).await {
+                break reply;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("owned Mosh display did not settle");
+    // The Spaces view marks this client's own location only for the server it is attached to.
+    assert_eq!(observed["server"], name);
+    let destination = observed["destination"].clone();
+    let pane_info = servers.json(name, &["pane", "get", pane]).await;
+    assert_eq!(pane_info["result"]["pane"]["scroll"]["viewport_rows"], 22);
+    let x = destination["viewport"]["x"].as_u64().unwrap();
+    let y = destination["viewport"]["y"].as_u64().unwrap();
+    guard(
+        &app,
+        &lease,
+        &child,
+        json!({"kind":"scroll_history","destination":destination,"x":x,"y":y,"lines":-17}),
+    )
+    .await
+    .unwrap();
+    render_mosh_until(&app, &child.session_id, &mut events, &renderer, false).await;
+    let pane_info = servers.json(name, &["pane", "get", pane]).await;
+    assert_eq!(
+        pane_info["result"]["pane"]["scroll"]["offset_from_bottom"],
+        17
+    );
+    captured(&capture, b"").await;
+    guard(
+        &app,
+        &lease,
+        &child,
+        json!({"kind":"scroll_history","destination":destination,"x":x,"y":y,"lines":17}),
+    )
+    .await
+    .unwrap();
+    render_mosh_until(&app, &child.session_id, &mut events, &renderer, true).await;
+    let pane_info = servers.json(name, &["pane", "get", pane]).await;
+    assert_eq!(
+        pane_info["result"]["pane"]["scroll"]["offset_from_bottom"],
+        0
+    );
+    captured(&capture, b"").await;
+    let binding = confirm(&app, &lease, &child, &source).await;
+    guard(&app, &lease, &child, json!({"kind":"input","receipt":binding["receipt"],"source":source,"operation":1,"input":{"kind":"send","text":"MOSH-private-fresh"}})).await.unwrap();
+    captured(&capture, b"MOSH-private-fresh\r").await;
+    assert_eq!(
+        fs::read_to_string(&pid).unwrap().trim(),
+        original_pid.to_string()
+    );
+    servers.assert_running();
+    disconnect_inner(&state, child.session_id.clone())
+        .await
+        .unwrap();
+    herdr_retired(&state, &child.session_id, &native, true).await;
+    servers.stop().await;
 }
 
 #[tokio::test]
