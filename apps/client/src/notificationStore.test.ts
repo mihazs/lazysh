@@ -115,6 +115,17 @@ it('focuses a tmux or rmux pane only on the server the event names, and refuses 
   expect(invoke).not.toHaveBeenCalled();
 });
 
+it('requires the recorded server and a successful focus for a strict remote tap', async () => {
+  const invoke = vi.fn().mockResolvedValue(undefined);
+  const session = { id: 'ssh1', attached: { kind: 'tmux', tmuxServer: 'work' } };
+  expect(await focusInboxPane(invoke, session, '%3', undefined, true)).toBe(false);
+  expect(await focusInboxPane(invoke, session, '%3', 'tmux:other', true)).toBe(false);
+  expect(invoke).not.toHaveBeenCalled();
+  expect(await focusInboxPane(invoke, session, '%3', 'tmux:work', true)).toBe(true);
+  invoke.mockRejectedValueOnce(new Error('pane gone'));
+  expect(await focusInboxPane(invoke, session, '%3', 'tmux:work', true)).toBe(false);
+});
+
 it('focuses a Herdr pane only on the attached server and only while the pane exists', async () => {
   const tree = { panes: [{ pane_id: 'w3V:p1' }] };
   const invoke = vi.fn(async (command: string) => command === 'herdr_tree' ? tree : undefined);

@@ -2,6 +2,9 @@ package app.lazysh.unifiedpush
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.webkit.WebView
+import app.tauri.plugin.JSObject
 import app.lazysh.push.common.RegistrationPlugin
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
@@ -79,8 +82,52 @@ class RegistrationService : PushService() {
     override fun onTempUnavailable(instance: String) { controller().unavailable(instance) }
 }
 
+@app.tauri.annotation.InvokeArg class TapAcknowledgement { var receiptId:String="" }
+
 @TauriPlugin
 open class PushPlugin(activity: Activity) : RegistrationPlugin(activity) {
+    private var pendingReceipt:String?=null
+    private fun acceptIntent(intent:Intent?,replace:Boolean=false):Boolean {
+        if(intent?.action!=REMOTE_OPEN_ACTION)return false
+        val receipt=try { intent.getStringExtra(REMOTE_RECEIPT_EXTRA) } catch (_:Exception) { null } ?: return false
+        if(!canonicalUuid(receipt))return false
+        if(replace)activity.intent=intent
+        synchronized(this) { pendingReceipt=receipt }
+        return true
+    }
+    override fun load(webView:WebView) {
+        super.load(webView)
+        acceptIntent(activity.intent)
+    }
+    override fun onNewIntent(intent:Intent) {
+        super.onNewIntent(intent)
+        acceptIntent(intent,true)
+    }
+    @Synchronized @Command open fun takeOpen(invoke:Invoke) {
+        val receipt=pendingReceipt
+        if(receipt==null) { invoke.resolve(JSObject().apply { put("tapped",false) }); return }
+        try {
+            val admitted=PushDisplay.peek(activity,receipt)
+            if(admitted==null) {
+                pendingReceipt=null
+                invoke.resolve(JSObject().apply { put("tapped",false) })
+                return
+            }
+            val event=admitted.target?.let { row->JSObject().apply { put("eventId",row.eventId);put("accountId",row.accountId)
+                put("sourceId",row.sourceId);put("kind",row.kind) } }
+            invoke.resolve(JSObject().apply { put("tapped",true);put("receiptId",receipt);put("event",event) })
+        } catch (_:Exception) { invoke.reject("Cannot inspect remote notification") }
+    }
+    @Synchronized @Command open fun ackOpen(invoke:Invoke) {
+        val receipt=try { invoke.parseArgs(TapAcknowledgement::class.java).receiptId } catch (_:Exception) { "" }
+        if(!canonicalUuid(receipt) || receipt!=pendingReceipt) { invoke.reject("Remote notification changed");return }
+        try {
+            PushDisplay.ack(activity,receipt)
+            if(pendingReceipt==receipt)pendingReceipt=null
+            if(activity.intent?.getStringExtra(REMOTE_RECEIPT_EXTRA)==receipt)activity.intent?.removeExtra(REMOTE_RECEIPT_EXTRA)
+            invoke.resolve()
+        } catch (_:Exception) { invoke.reject("Cannot acknowledge remote notification") }
+    }
     private fun controller() = PushRegistration.controller(activity)
     protected open fun statusValue() = run {
         val controller = controller()

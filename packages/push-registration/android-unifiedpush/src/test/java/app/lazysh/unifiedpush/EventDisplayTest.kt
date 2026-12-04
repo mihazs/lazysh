@@ -38,7 +38,7 @@ class EventDisplayTest {
         }
         val notifications=object:DisplayNotifications {
             override fun permitted()=permission
-            override fun post() {
+            override fun post(kind:String,receiptId:String) {
                 assertTrue(state!!.receipts.isNotEmpty())
                 attempted++
                 check(!postFailure)
@@ -50,6 +50,46 @@ class EventDisplayTest {
         val display=controller()
         fun event(receipt:Long=7, event:Long=8, issued:Long=1000, expires:Long=1300)=
             DisplayEvent(binding.deviceId,binding.generation,id(receipt),id(event),"done",issued,expires)
+    }
+    @Test fun aTapConsumesAnAdmittedBoundOwnerOnceAndKeepsReplayProtection() {
+        val f=Fixture()
+        f.display.enable(f.binding)
+        val event=DisplayEvent(f.binding.deviceId,f.binding.generation,f.id(7),f.id(8),"needs_attention",1000,1300,f.id(30),f.id(31))
+        f.display.message(f.binding,event)
+        val expected=DisplayTarget(f.id(8),f.id(30),f.id(31),"needs_attention")
+        assertEquals(expected,f.controller().admittedReceipt(f.binding,f.id(7))?.target)
+        f.controller().ack(f.binding,f.id(99))
+        assertEquals(expected,f.controller().admittedReceipt(f.binding,f.id(7))?.target)
+        f.controller().ack(f.binding,f.id(7))
+        assertNull(f.controller().admittedReceipt(f.binding,f.id(7))?.target)
+        f.controller().message(f.binding,event)
+        assertEquals(1,f.posted)
+        assertEquals(f.id(7),f.state!!.receipts.single().receiptId)
+    }
+    @Test fun changedBindingExpiredOrDisabledReceiptsCannotResolve() {
+        val f=Fixture()
+        f.display.enable(f.binding)
+        f.display.message(f.binding,DisplayEvent(f.binding.deviceId,f.binding.generation,f.id(7),f.id(8),"done",1000,1300,f.id(30),f.id(31)))
+        assertNull(f.display.admittedReceipt(f.binding.copy(subscriptionId=f.id(90)),f.id(7))?.target)
+        f.display.disable()
+        assertNull(f.display.admittedReceipt(f.binding,f.id(7))?.target)
+        f.display.enable(f.binding)
+        f.at=1300
+        assertNull(f.display.admittedReceipt(f.binding,f.id(7))?.target)
+    }
+    @Test fun boundWorkingEventKeepsGenericReceiptWithoutAnInvalidTarget() {
+        val f=Fixture()
+        f.display.enable(f.binding)
+        f.display.message(f.binding,DisplayEvent(f.binding.deviceId,f.binding.generation,f.id(7),f.id(8),"working",1000,1300,f.id(30),f.id(31)))
+        assertNull(f.controller().admittedReceipt(f.binding,f.id(7))?.target)
+        assertEquals(1,f.posted)
+    }
+    @Test fun legacyReceiptStillOpensOnlyTheGenericFallback() {
+        val f=Fixture()
+        f.display.enable(f.binding)
+        f.display.message(f.binding,f.event())
+        assertNull(f.controller().admittedReceipt(f.binding,f.id(7))?.target)
+        assertEquals(1,f.state!!.receipts.size)
     }
     @Test fun explicitConsentPersistsAdmissionBeforePostAndRestartAndDisableCannotReplay() {
         val f=Fixture()

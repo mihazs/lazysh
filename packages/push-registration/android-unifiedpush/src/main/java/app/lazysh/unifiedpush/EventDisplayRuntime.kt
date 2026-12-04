@@ -53,6 +53,9 @@ internal class ConsentDialogLifetime(private val release:()->Unit, private val d
 internal const val REMOTE_NOTIFICATION_CHANNEL="lazysh-remote-events-v1"
 internal const val REMOTE_NOTIFICATION_TAG="lazysh-unifiedpush-event"
 internal const val REMOTE_NOTIFICATION_ID=4201
+internal const val REMOTE_RECEIPT_EXTRA="app.lazysh.push.RECEIPT"
+const val REMOTE_OPEN_ACTION="app.lazysh.push.OPEN"
+private const val REMOTE_TAP_ACTIVITY="app.lazysh.push.TAP_ACTIVITY"
 
 internal class AndroidDisplayNotifications(context:Context):DisplayNotifications {
     private val app=context.applicationContext
@@ -68,15 +71,16 @@ internal class AndroidDisplayNotifications(context:Context):DisplayNotifications
             (Build.VERSION.SDK_INT<26 || (manager.getNotificationChannel(REMOTE_NOTIFICATION_CHANNEL)?.importance
                 ?: NotificationManager.IMPORTANCE_NONE)!=NotificationManager.IMPORTANCE_NONE)
     }
-    override fun post() {
+    override fun post(kind:String,receiptId:String) {
         check(permitted())
-        val launch=checkNotNull(app.packageManager.getLaunchIntentForPackage(app.packageName))
-        val entry=checkNotNull(app.packageManager.resolveActivity(launch,0)?.activityInfo)
-        check(entry.packageName==app.packageName)
-        // An icon switch can disable the launcher alias; target the activity behind it, which stays enabled.
-        val component=ComponentName(app.packageName,entry.targetActivity ?: entry.name)
-        // Construct afresh: no remote data, extras, URI, selector or terminal action.
-        val intent=Intent(Intent.ACTION_MAIN).setComponent(component).addCategory(Intent.CATEGORY_LAUNCHER)
+        val packages=app.packageManager
+        val details=packages.getApplicationInfo(app.packageName,PackageManager.GET_META_DATA)
+        val target=checkNotNull(details.metaData?.getString(REMOTE_TAP_ACTIVITY))
+        val entry=packages.getActivityInfo(ComponentName.createRelative(app,target),0)
+        check(entry.packageName==app.packageName && entry.enabled)
+        // Launcher icon aliases intentionally discard all incoming extras.
+        val intent=Intent(REMOTE_OPEN_ACTION).setComponent(ComponentName(app.packageName,entry.name))
+            .putExtra(REMOTE_RECEIPT_EXTRA,receiptId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pending=PendingIntent.getActivity(app,REMOTE_NOTIFICATION_ID,intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -108,6 +112,18 @@ internal object PushDisplay {
     }
     fun message(context:Context, connector:String, event:DisplayEvent) {
         PushEnrollment.controller(context).withConfirmed(connector) { controller(context).message(it,event) }
+    }
+    fun peek(context:Context,receiptId:String):DisplayReceipt? {
+        val enrollment=PushEnrollment.controller(context)
+        val connector=enrollment.state()?.instance ?: return null
+        var receipt:DisplayReceipt?=null
+        enrollment.withConfirmed(connector) { receipt=controller(context).admittedReceipt(it,receiptId) }
+        return receipt
+    }
+    fun ack(context:Context,receiptId:String) {
+        val enrollment=PushEnrollment.controller(context)
+        val connector=enrollment.state()?.instance ?: return
+        enrollment.withConfirmed(connector) { controller(context).ack(it,receiptId) }
     }
 }
 

@@ -83,22 +83,25 @@ export async function collectInbox(session: InboxSession, snapshot: unknown, bas
 type PaneSession = { id: string; attached?: { kind: string; name?: string; tmuxServer?: string } };
 /** Makes the pane that raised an event the pane its attached terminal shows, so the Agent view follows that agent and not another one in the session: a tmux or rmux `%N` on the attached server, a `zellij:<session>:<pane>` of the attached Zellij session (Zellij also switches to the pane's tab), a `herdr:<session>:<pane id>` of the attached Herdr server. A pane of any other multiplexer, session or server is left alone, never guessed.
  * A tmux or rmux report that names its server (`paneServer`) is focused only when the terminal is attached to that server; one from a companion that records none is looked up on the attached server. A closed pane still opens its session. */
-export async function focusInboxPane(invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>, session: PaneSession, paneId: string | null | undefined, paneServer?: string): Promise<void> {
+export async function focusInboxPane(invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>, session: PaneSession, paneId: string | null | undefined, paneServer?: string, strict = false): Promise<boolean | undefined> {
   const attached = session.attached;
   const zellij = zellijPane(paneId);
   const herdr = herdrPaneOf(paneId);
   try {
     if (herdr) {
-      if (attached?.kind !== 'herdr' || attached.name !== herdr.session) return;
+      if (attached?.kind !== 'herdr' || attached.name !== herdr.session) return strict ? false : undefined;
       const tree = await invoke('herdr_tree', { sessionId: session.id, name: herdr.session }) as { panes: { pane_id: string }[] };
-      if (tree.panes.some(pane => pane.pane_id === herdr.pane)) await invoke('herdr_action', { sessionId: session.id, name: herdr.session, action: { type: 'focusPane', target: herdr.pane } });
+      if (!tree.panes.some(pane => pane.pane_id === herdr.pane)) return strict ? false : undefined;
+      await invoke('herdr_action', { sessionId: session.id, name: herdr.session, action: { type: 'focusPane', target: herdr.pane } });
     } else if (zellij) {
-      if (attached?.kind === 'zellij' && attached.name === zellij.session) await invoke('zellij_action', { sessionId: session.id, name: zellij.session, action: { type: 'focusPane', pane: zellij.pane } });
-    } else if (paneId && /^%\d{1,10}$/.test(paneId) && (attached?.kind === 'tmux' || attached?.kind === 'rmux') && (paneServer === undefined || paneServer === attachedPaneServer(attached))) {
+      if (attached?.kind !== 'zellij' || attached.name !== zellij.session) return strict ? false : undefined;
+      await invoke('zellij_action', { sessionId: session.id, name: zellij.session, action: { type: 'focusPane', pane: zellij.pane } });
+    } else if (paneId && /^%\d{1,10}$/.test(paneId) && (attached?.kind === 'tmux' || attached?.kind === 'rmux') && ((!strict && paneServer === undefined) || paneServer === attachedPaneServer(attached))) {
       const server = attached.tmuxServer;
       await invoke('tmux_action', { sessionId: session.id, action: { type: 'selectPane', target: paneId }, ...(server && server !== 'default' ? { tmuxServer: server } : {}), ...(attached.kind === 'rmux' ? { kind: 'rmux' } : {}) });
-    }
-  } catch { /* The pane may be gone; the session still opens. */ }
+    } else return strict ? false : undefined;
+    return strict ? true : undefined;
+  } catch { return strict ? false : undefined; }
 }
 
 /** `waiting` asks the app for the Agent view: only a needs-you event of an agent whose pane the Agent view can follow has a pending card to show. */

@@ -224,6 +224,8 @@
     "allow-push-registration-register",
     "allow-push-registration-enroll",
     "allow-push-registration-disable",
-    "allow-push-registration-display"
+    "allow-push-registration-display",
+    "allow-push-take-open",
+    "allow-push-ack-open"
   ]
 }
