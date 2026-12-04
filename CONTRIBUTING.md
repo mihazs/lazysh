@@ -102,6 +102,8 @@ The exception is the official Gotify Android lane (`native-android-gotify`): it 
 | Gotify owner (`tests/android-gotify.test.ts`, `tests/support/androidGotify.ts`, `GotifyAndroidTest.kt`, `gotify-provenance.json`) and the ntfy and SSH helpers it reuses | the Gotify lane (`native-android-gotify`), plus the jobs the helper itself selects |
 | Workflows, `.github/scripts` or `.github/actions`, manifests, lockfiles, release tooling, any unlisted path | every required job and `terminal-perf`, with both ntfy variants |
 
+A step of `native-linux` also compiles the lightweight `--no-default-features` build (`client-native:check-rust-light`). It is selected only when the diff touches the Rust app crate (`apps/client/src-tauri`, except `gen/` and `apple/`) or a crate it depends on, never for documentation or frontend-only changes.
+
 The Appium suite (`native-android-appium`, `apps/client/mobile-e2e`) is **report-only**: it runs on the paths above, on `main` (plus its
 `journeys` tier) and in a nightly `checks` run that starts only that job, and it is not a required check until it has passed 20
 consecutive concluded runs on `main` ([promotion rule](docs/android-testing.md#promotion-to-a-required-check)). A `@flaky` Appium spec runs in the
