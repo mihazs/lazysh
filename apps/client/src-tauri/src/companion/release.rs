@@ -11,6 +11,11 @@ fn rejected() -> SshError {
         "No compatible verified companion installer is published",
     )
 }
+pub(super) fn selection_error(error: shared::Error, detail: &mut Option<&'static str>) -> SshError {
+    *detail = error.detail.map(shared::Detail::as_str);
+    rejected()
+}
+
 // Codes contain only local classifications, never request or response text.
 fn recheck_error(code: &str) -> SshError {
     SshError::new(
@@ -83,7 +88,7 @@ impl Publisher {
             calls: std::sync::Arc::default(),
         })
     }
-    pub async fn select(&self, target: &str) -> Result<Selection> {
+    pub async fn select(&self, target: &str) -> shared::Result<Selection> {
         #[cfg(test)]
         if let Some((selection, _)) = &self.fixture {
             let _ = target;
@@ -103,12 +108,9 @@ impl Publisher {
                 | "macos-herdr-x64"
                 | "macos-herdr-arm64"
         ) {
-            return Err(rejected());
+            return Err(shared::Error::unavailable());
         }
-        self.inner
-            .select(target, shared::Which::Stable)
-            .await
-            .map_err(|_| rejected())
+        self.inner.select(target, shared::Which::Stable).await
     }
     pub async fn download(&self, selection: &Selection) -> Result<Vec<u8>> {
         #[cfg(test)]
@@ -139,5 +141,29 @@ impl Publisher {
             .recheck(selection)
             .await
             .map_err(|code| recheck_error(&code))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_errors_keep_only_the_closed_publisher_detail() {
+        let mut detail = None;
+        let error = selection_error(
+            shared::Error::network(shared::Detail::RateLimited),
+            &mut detail,
+        );
+        assert_eq!(detail, Some("rateLimited"));
+        assert_eq!(error.kind(), "companion_release_unavailable");
+
+        selection_error(
+            shared::Error::verification(shared::Detail::DigestMismatch),
+            &mut detail,
+        );
+        assert_eq!(detail, Some("digestMismatch"));
+        selection_error(shared::Error::unavailable(), &mut detail);
+        assert_eq!(detail, None);
     }
 }
