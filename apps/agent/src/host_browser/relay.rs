@@ -154,6 +154,11 @@ fn session(
     // Declared before the browser, so it is released after the browser has ended: removed, unless it is the kept one.
     let profile = profile::create(options.state, options.keep_profile)?;
     let mut command = browser_command(&binary, profile.path(), headed, options.no_sandbox);
+    #[cfg(target_os = "linux")]
+    // Leave room in Linux's 108-byte socket path for Chromium's temporary subdirectory and SingletonSocket.
+    if std::env::var_os("TMPDIR").is_some_and(|path| path.as_encoded_bytes().len() > 56) {
+        command.env_remove("TMPDIR");
+    }
     command
         .arg("--remote-debugging-pipe")
         // The browser's own messages can name pages, so they are not kept; the reason names the operation.
