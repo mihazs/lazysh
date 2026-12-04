@@ -491,6 +491,7 @@ const FAILED_TESTS: &[&str] = &[
     "lifecycle_events_update_status_without_executing_actions",
     "links_public_files_and_special_files_are_refused_without_changing_targets",
     "live_sidecars_are_private_and_unsafe_sidecars_leave_targets_untouched",
+    "managed_auto_update_writes_a_timer_with_an_isolated_manager",
     "migration_preserves_existing_rows_and_verifies_full_wal_on_every_open",
     "native_bootstrap_and_sqlite_share_one_wait_deadline",
     "near_deadline_contention_counts_every_success_and_fails_explicitly",

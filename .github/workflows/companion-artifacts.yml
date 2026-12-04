@@ -172,6 +172,13 @@ jobs:
         env:
           LAZYSH_TEST_COMPANION_BINARY: ${{ steps.prepare.outputs.binary }}
         run: cargo test --locked --package lazysh-agent --test cli --test settings --test storage_wal --test installation --test update_shipped
+      - name: Lint the managed auto-update launchd plist on macOS
+        if: runner.os == 'macOS'
+        env:
+          LAZYSH_TEST_COMPANION_BINARY: ${{ steps.prepare.outputs.binary }}
+        run: |
+          cargo test --locked --package lazysh-agent --test installation -- --ignored --list | grep -Fx 'managed_auto_update_writes_a_timer_with_an_isolated_manager: test'
+          cargo test --locked --package lazysh-agent --test installation managed_auto_update_writes_a_timer_with_an_isolated_manager -- --ignored --exact --nocapture
       - name: Revalidate exact prepared bytes after the native owners
         env:
           LAZYSH_TEST_COMPANION_BINARY: ${{ steps.prepare.outputs.binary }}
