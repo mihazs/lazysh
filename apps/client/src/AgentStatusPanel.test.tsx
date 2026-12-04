@@ -5,6 +5,7 @@ import AgentStatusPanel from './AgentStatusPanel';
 import {deriveStatus} from './agentBackgroundWork';
 import {parseWork, type WorkItem} from './agentWork';
 import {parseTranscript} from './ChatPanel';
+import recordedWorkflow from '../../agent/tests/fixtures/claude-stopped-projection.json';
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 10, 11, 12, 0, seconds)).toISOString();
 const use = (id: string, name: string, input: object, seconds: number) => ({role: 'assistant', timestamp: at(seconds), blocks: [{type: 'tool_use', id, name, text: JSON.stringify(input)}]});
@@ -145,6 +146,27 @@ describe('AgentStatusPanel from the companion work list', () => {
     fireEvent.click(screen.getByRole('button', {name: '1 running'}));
     expect(screen.getByText('child review')).toBeTruthy();
     expect(screen.getByText('reviewer')).toBeTruthy();
+  });
+  it('renders the recorded stopped workflow with its phases and outcomes', () => {
+    const work = parseWork([
+      {id: 'active', kind: 'agent', title: 'Active', state: 'running', events: []},
+      {id: 'recorded', kind: 'workflow', title: 'redacted', state: 'stopped', events: [], workflow: recordedWorkflow},
+    ]);
+    render(<AgentStatusPanel messages={[]} work={work} />);
+    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
+    const workflow = screen.getByRole('region', {name: 'Workflow redacted workflow'});
+    expect(within(workflow).getByText(/27 agents/)).toBeTruthy();
+    const phases = Array.from(workflow.querySelectorAll('.agent-workflow-phases > li'));
+    const labels = phases.map(phase => Array.from(phase.querySelectorAll(':scope > ul > li strong')).map(label => label.textContent));
+    expect(labels).toEqual([
+      ['agent01', 'agent02', 'agent03', 'agent04', 'agent05', 'agent06', 'agent08', 'agent14', 'agent17', 'agent19', 'agent21', 'agent22', 'agent23', 'agent24', 'agent25'],
+      ['agent07', 'agent10', 'agent11', 'agent12', 'agent13', 'agent16', 'agent26', 'agent27'],
+      ['agent09', 'agent15', 'agent18', 'agent20'], [],
+    ]);
+    const states = phases.flatMap(phase => Array.from(phase.querySelectorAll(':scope > ul > li .agent-status-state')).map(state => state.getAttribute('data-state')));
+    expect(states.filter(state => state === 'done')).toHaveLength(23);
+    expect(states.filter(state => state === 'failed')).toHaveLength(3);
+    expect(states.filter(state => state === 'unknown')).toHaveLength(1);
   });
   it('titles a workflow launched from a script file by the file name', () => {
     const items = deriveStatus([use('wf', 'Workflow', {scriptPath: '/repo/.claude/workflows/ship-release.js'}, 0)]);

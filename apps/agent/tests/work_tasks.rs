@@ -603,6 +603,9 @@ fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
     fs::write(summary, fixture["summary"].to_string()).unwrap();
     let work = read_work(&parent);
     let row = work.iter().find(|item| item["kind"] == "workflow").unwrap();
+    let expected: Value =
+        serde_json::from_str(include_str!("fixtures/claude-stopped-projection.json")).unwrap();
+    assert_eq!(row["workflow"], expected);
     assert_eq!(row["state"], "stopped");
     let agents = row["workflow"]["agents"].as_array().unwrap();
     assert_eq!(agents.len(), 27);
