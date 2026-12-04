@@ -754,6 +754,10 @@ class NativeTerminalSessionTest {
         }
         val configuration = streamConfiguration(port, grid.getInt("columns"), grid.getInt("rows"))
         val screens = configuration.getJSONObject("screens")
+        if (configuration.has("thermalMs")) {
+            checkThermalStreams(id, port, configuration.getLong("thermalMs"), screens.getJSONObject("plain"))
+            return
+        }
         val runs = configuration.getInt("runs")
         require(runs in 1..5)
         val order = configuration.getJSONArray("order")
@@ -941,6 +945,70 @@ class NativeTerminalSessionTest {
             closeBenchmarkSessions(background)
         }
         Evidence.record("native-streamed-benchmark", evidence)
+    }
+
+    private fun NativeSessionDriver.checkThermalStreams(id: String, port: Int, durationMs: Long, workload: JSONObject) {
+        require(durationMs in 1000..1_800_000)
+        val rows = workload.getJSONArray("rows")
+        val expected = List(rows.length()) { rows.getString(it) }
+        val payloadBytes = workload.getLong("bytes")
+        // The seeded final line may extend beyond the requested 4 MiB by one grid row.
+        require(payloadBytes in (4L shl 20)..((4L shl 20) + 202))
+        val reset = "\u001b[2 q\u001b[2J\u001b[H"
+        val gate = "bench-0.go"
+        typeIntoTheSurface("stty -echo -icanon -opost; printf 'lazysh-thermal-ready\\r\\n'; " +
+            "while [ ! -f $gate ]; do sleep .01; done; while :; do " +
+            "printf '\\033[2 q\\033[2J\\033[H'; dd if=bench-plain.bin bs=16384 status=none; " +
+            "c=\$(dd bs=1 count=1 status=none); [ \"\$c\" = q ] && break; done; stty icanon echo; printf '\\r\\n'")
+        awaitRow(id, "the staged thermal stream", { it == "lazysh-thermal-ready" })
+        val before = PageDriver.poll("the thermal marker to be presented", 5) {
+            NativeBenchmark.presented(id)?.takeIf { it[0] == it[2] }
+        }
+        var target = before[2]
+        measureStream(port, "plain", 0) { input, output ->
+            val started = System.nanoTime()
+            var windowStart = started
+            var streams = 0L
+            var bytes = 0L
+            val intervalMs = if (durationMs <= 2000) 1000L else 30_000L
+            output.write("start\n".toByteArray(Charsets.US_ASCII))
+            while (true) {
+                target += reset.length + payloadBytes
+                val streamStarted = System.nanoTime()
+                do {
+                    val sample = NativeBenchmark.presented(id)
+                    if (sample != null && sample[0] == target && sample[2] == target) break
+                    assertTrue("the thermal stream reaches watermark $target", System.nanoTime() - streamStarted < 45_000_000_000L)
+                    Thread.sleep(4)
+                } while (true)
+                PageDriver.poll("the exact thermal benchmark screen", 45) {
+                    val snapshot = JSONObject(invoke("terminal_core_snapshot", id))
+                    val window = snapshot.getJSONObject("window")
+                    val texts = window.getJSONArray("rows")
+                    val first = snapshot.getJSONObject("state").getJSONObject("viewport").getInt("top") - window.getInt("first")
+                    if (first < 0 || first + expected.size > texts.length()) return@poll null
+                    true.takeIf { List(expected.size) { texts.getString(first + it).trimEnd() } == expected }
+                }
+                streams++
+                bytes += payloadBytes
+                val now = System.nanoTime()
+                val elapsedMs = (now - started) / 1_000_000.0
+                if ((now - windowStart) / 1_000_000 >= intervalMs || elapsedMs >= durationMs) {
+                    val sample = JSONObject().put("elapsedMs", elapsedMs).put("windowMs", (now - windowStart) / 1_000_000.0)
+                        .put("streams", streams).put("bytes", bytes)
+                    instrumentation.sendStatus(2, Bundle().apply { putString("lazyshNativeThermalWindow", sample.toString()) })
+                    windowStart = now
+                    streams = 0
+                    bytes = 0
+                }
+                val finished = elapsedMs >= durationMs
+                PageDriver.invoke("write_stdin", "{sessionId:${quoted(id)},data:${quoted(if (finished) "q" else "\n")}}")
+                if (finished) break
+            }
+            output.write("done\n".toByteArray(Charsets.US_ASCII))
+            assertEquals("the host accepted the thermal stream", "verified", input.readLine())
+        }
+        awaitRow(id, "the returned shell prompt after thermal output", { it == fixture.getString("prompt").trim() })
     }
 
     private fun NativeSessionDriver.closeBenchmarkSessions(ids: MutableList<String>) {
