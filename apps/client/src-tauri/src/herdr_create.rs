@@ -67,7 +67,7 @@ fn agent(kind: &str) -> Result<(&'static str, &'static str, bool)> {
 
 /// Free text is single-line, bounded and free of backslashes, so the plan's
 /// POSIX-quoted command stays a faithful copy-paste of what runs.
-fn text(value: &str, max: usize, message: &str) -> Result<()> {
+pub(crate) fn text(value: &str, max: usize, message: &str) -> Result<()> {
     if value.trim().is_empty()
         || value.len() > max
         || value.chars().any(char::is_control)
@@ -130,7 +130,7 @@ fn agent_name(value: &str) -> Result<()> {
     }
     Ok(())
 }
-fn server(value: &str) -> Result<()> {
+pub(crate) fn server(value: &str) -> Result<()> {
     crate::multiplexer::validate_text(value, 200, "Invalid Herdr name or path")
 }
 
@@ -194,7 +194,7 @@ fn step(stage: &'static str, argv: Vec<String>) -> Step {
         command,
     }
 }
-fn args(values: &[&str]) -> Vec<String> {
+pub(crate) fn args(values: &[&str]) -> Vec<String> {
     values.iter().map(|v| (*v).to_owned()).collect()
 }
 
@@ -478,8 +478,8 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
 
 /// One completed step: combined output and exit status.
 pub(crate) struct Output {
-    status: i32,
-    text: String,
+    pub(crate) status: i32,
+    pub(crate) text: String,
 }
 /// Where steps run. `OnHost` is the one implementation the commands use; the tests put a
 /// scripted or lossy host behind the same seam.
@@ -551,7 +551,7 @@ pub(crate) fn bounded(message: &str) -> String {
     short.push('…');
     short
 }
-fn failed(output: &Output) -> String {
+pub(crate) fn failed(output: &Output) -> String {
     let message = herdr_error(&output.text).unwrap_or_else(|| bounded(&output.text));
     if message.is_empty() {
         format!("Exited with status {}", output.status)
@@ -559,7 +559,7 @@ fn failed(output: &Output) -> String {
         message
     }
 }
-fn json(text: &str) -> Option<serde_json::Value> {
+pub(crate) fn json(text: &str) -> Option<serde_json::Value> {
     let text = text.trim();
     serde_json::from_str(text).ok().or_else(|| {
         text.lines()
@@ -581,8 +581,8 @@ fn herdr_error(text: &str) -> Option<String> {
 #[derive(Debug, Serialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Failure {
-    stage: &'static str,
-    message: String,
+    pub(crate) stage: &'static str,
+    pub(crate) message: String,
 }
 #[derive(Debug, Serialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -850,9 +850,9 @@ pub(crate) async fn repository(remote: &mut impl Remote, directory: &str) -> Res
 }
 
 /// The steps of one command on the host of a session.
-struct OnHost<'a> {
-    host: &'a crate::host::Host,
-    access: &'a AccessLease,
+pub(crate) struct OnHost<'a> {
+    pub(crate) host: &'a crate::host::Host,
+    pub(crate) access: &'a AccessLease,
 }
 impl Remote for OnHost<'_> {
     async fn run(&mut self, argv: &[String], timeout: Duration) -> Result<Output> {

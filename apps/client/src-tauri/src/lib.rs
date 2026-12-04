@@ -51,6 +51,7 @@ mod opencode_service;
 mod previews;
 mod private_keyboard;
 mod push;
+mod quick_terminal;
 mod remote_notifications;
 mod repository;
 mod routing;
@@ -399,6 +400,8 @@ pub fn run() {
                 herdr_create::multiplexer_launch,
                 herdr_create::herdr_agent_kinds,
                 herdr_create::herdr_repository,
+                quick_terminal::terminal_tab_run,
+                quick_terminal::terminal_tab_focus,
                 zellij::zellij_action,
                 zellij::zellij_tabs,
                 zellij::zellij_panes,

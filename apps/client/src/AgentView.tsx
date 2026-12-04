@@ -347,6 +347,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const multiplexer=tmux && tmuxSession ? {kind:'tmux' as const,name:tmuxSession} : zellijSession ? {kind:'zellij' as const,name:zellijSession} : herdrSession && herdrLaunch ? {kind:'herdr' as const,name:navigation.data?.server ?? herdrSession} : undefined;
   // An earlier session continues in a new pane of the session's multiplexer when its folder is a valid host path.
   const resumable=!!multiplexer && !!selected?.history && !!selected.resume && !!selected.cwd && validAbsolutePath(selected.cwd);
+  // A tab for a one-off command is made in the same multiplexer; Herdr also names the workspace of the followed pane (else the focused one).
+  const herdrPanes=navigation.data?.snapshot?.panes;
+  const quickWorkspace=multiplexer?.kind==='herdr' ? (herdrPanes?.find(pane=>pane.pane_id===selected?.conversation.herdr?.paneId) ?? herdrPanes?.find(pane=>pane.focused))?.workspace_id : undefined;
+  const quickTerminal=multiplexer && (multiplexer.kind!=='herdr' || quickWorkspace) ? {multiplexer,...(quickWorkspace?{workspace:quickWorkspace}:{})} : undefined;
   const newAgent=(compact:boolean)=>multiplexer && <AgentLaunch sessionId={sessionId} lease={access} multiplexer={multiplexer} tree={navigation.data?.snapshot} projects={known} disabled={!shown} label={t('agentViewNewAgent')} compact={compact} onCreated={id=>{if(multiplexer.kind==='herdr')focusCreated(id);}}/>;
   // One compact row: what the chat belongs to and its state. Everything else waits behind the options button.
   const enter=selected?.enter && onEnterHerdr;
@@ -452,6 +456,6 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} onOpenTerminal={onShowTerminal} />}
+    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} />}
   </section>;
 }
