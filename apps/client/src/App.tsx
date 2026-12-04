@@ -358,14 +358,14 @@ type View =
   | "devices"
   | "hostBrowser"
   | "apple";
-type LocalTool='files'|'repository'|'attachments'|'previews'|'companion'|'devices'|'tmux'|'herdr'|'zellij';
+type LocalTool='files'|'repository'|'attachments'|'previews'|'companion'|'devices'|'tmux'|'rmux'|'herdr'|'zellij';
 type LocalCapability={available:boolean;reason:string;targets?:{id:string;label?:string;tools?:Partial<Record<LocalTool,boolean>>&{companionSource?:string|null}}[]};
 const localViewTools:Partial<Record<View,LocalTool>>={files:'files',diff:'repository',attachments:'attachments',preview:'previews',agents:'companion',chat:'companion',apple:'companion',devices:'devices'};
 /** A local session offers its terminal tools plus the host tools its own target reports. */
 function localTools(capability:LocalCapability,target='default') {return capability.targets?.find(item=>item.id===target)?.tools;}
 function localTool(capability:LocalCapability,tool:LocalTool,target='default') {return localTools(capability,target)?.[tool];}
 /** Whether the target offers a multiplexer to list, attach and navigate; a multiplexer attaches only on this device's own shell. */
-function localMultiplexers(capability:LocalCapability,target='default') {return (['tmux','herdr','zellij'] as const).some(tool=>localTool(capability,tool,target)===true);}
+function localMultiplexers(capability:LocalCapability,target='default') {return (['tmux','rmux','herdr','zellij'] as const).some(tool=>localTool(capability,tool,target)===true);}
 function localView(capability:LocalCapability,id:View,target='default') {
   if(id==='terminal' || id==='voice' || id==='usage')return true;
   if(id==='sessions')return localMultiplexers(capability,target);
