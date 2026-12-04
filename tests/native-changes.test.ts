@@ -321,6 +321,11 @@ test('a manual dispatch runs only the named areas, by default the macOS and iOS 
   expect(await classify([], { event: 'workflow_dispatch', areas: '' })).toEqual(everything);
 });
 
+test('a desktop-only manual dispatch selects the native desktop matrix', async () => {
+  const outputs = await classify([], { event: 'workflow_dispatch', areas: 'desktop' });
+  expect(await runningJobs(outputs, 'workflow_dispatch')).toEqual({ changes: 1, 'native-desktop': 2, 'native-windows-linux-host': 1 });
+});
+
 test.each(['ios', 'macos'])('a manual terminal_%s dispatch selects only that Apple host', async platform => {
   const area = `terminal_${platform}`;
   const outputs = await classify([], { event: 'workflow_dispatch', areas: area });
