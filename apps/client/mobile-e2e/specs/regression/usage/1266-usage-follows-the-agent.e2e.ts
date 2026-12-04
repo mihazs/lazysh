@@ -1,4 +1,3 @@
-import {expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
 import SideMenu from '../../../pageobjects/components/side-menu.component';
 import UsageItem from '../../../pageobjects/components/usage-item.component';
@@ -7,7 +6,7 @@ import {agentsFixture} from '../../../support/agents';
 
 // The host reports Claude at 100 %, Codex at 35 % and GitHub Copilot at 7 % as its default, so each line below names the account the
 // bar chose, not one it happened to start on.
-const shows = (text: string) => UsageItem.in(() => expect(UsageItem.root).toHaveText(text, {wait: 30_000}));
+const shows = (text: string) => UsageItem.waitForText(text);
 
 describe('#1266 the usage item follows the agent in the focused pane', () => {
   before(async () => {
