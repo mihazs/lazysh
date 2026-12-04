@@ -22,7 +22,7 @@ const everything: Outputs = { ...Object.fromEntries(jobOutputs.map(name => [name
 // Jobs that are not required to merge: pull requests never select them, pushes to main always do. terminal-perf is report-only
 // too, but it follows the terminal runtime area on a pull request (see the selection test below).
 const mainOnlyOutputs = ['companion', 'desktop', 'android_mosh', 'android_herdr', 'android_auxiliary', 'android_ntfy', 'ios', 'terminal_macos', 'terminal_ios'];
-const mainOnlyJobs = ['companion-candidates', 'native-desktop', 'native-windows-linux-host', 'native-android-mosh', 'native-android-herdr-navigation',
+const mainOnlyJobs = ['companion-candidates', 'native-desktop', 'native-windows-linux-host', 'native-android-mosh', 'native-android-herdr-navigation', 'native-android-terminal-herdr-navigation',
   'native-android-auxiliary', 'native-android-ntfy', 'native-ios-simulator', 'terminal-macos', 'terminal-ios'];
 const pullRequestEverything: Outputs = { ...everything, ...Object.fromEntries(mainOnlyOutputs.map(name => [name, 'false'])) };
 const onPullRequest = (jobs: Record<string, number>) => Object.fromEntries(Object.entries(jobs).filter(([id]) => !mainOnlyJobs.includes(id)));
@@ -139,21 +139,22 @@ test.each([
 
 const neverNightly = "github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'";
 const alwaysRun = { changes: 1, client: 1, agent: 1 };
+const herdrNavRuns = { 'native-android-herdr-navigation': 1, 'native-android-terminal-herdr-navigation': 1 };
 const zellijRuns = { 'native-android-zellij': 1, 'native-android-terminal-zellij': 1 };
 const tmuxRuns = { 'native-android-tmux': 1, 'native-android-terminal-tmux': 1, 'native-android-terminal-rmux': 1 };
 const fullRun = { ...alwaysRun, 'companion-candidates': 5, 'herdr-native': 1, 'terminal-perf': 1, 'terminal-macos': 1, 'terminal-windows': 1, 'terminal-ios': 1, 'native-linux-surface': 1, 'native-linux': 1, 'native-terminal-bridge': 1, 'native-desktop': 2, 'native-windows-linux-host': 1,
-  'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1, 'native-android-terminal-session': 1, 'native-android-mosh': 1, 'native-android-herdr-navigation': 1, ...tmuxRuns, ...zellijRuns,
+  'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1, 'native-android-terminal-session': 1, 'native-android-mosh': 1, ...herdrNavRuns, ...tmuxRuns, ...zellijRuns,
   'native-android-ssh-parity': 1, 'native-linux-runtimes': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 2, 'native-android-gotify': 1, 'native-ios-simulator': 1,
   'native-android-biometric': 1, 'native-android-appium': 2 };
 const clientRun = { ...alwaysRun, 'herdr-native': 1, 'native-linux': 1, 'native-linux-runtimes': 1, 'native-terminal-bridge': 1, 'native-desktop': 2, 'native-windows-linux-host': 1,
   'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-biometric': 1, 'native-android-appium': 2 };
 const agentRun = { ...alwaysRun, 'companion-candidates': 5, 'herdr-native': 1, 'native-linux': 1, 'native-desktop': 2, 'native-windows-linux-host': 1,
-  'native-android-runtime': 1, 'native-android-herdr-navigation': 1, 'native-android-auxiliary': 1, 'native-android-appium': 2 };
+  'native-android-runtime': 1, ...herdrNavRuns, 'native-android-auxiliary': 1, 'native-android-appium': 2 };
 const androidRun = { ...alwaysRun, 'herdr-native': 1, 'native-android': 1, 'native-android-runtime': 1, 'native-android-terminal-core': 1,
-  'native-android-herdr-navigation': 1, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 1, 'native-android-biometric': 1, 'native-android-appium': 2 };
+  ...herdrNavRuns, ...tmuxRuns, ...zellijRuns, 'native-android-ssh-parity': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 1, 'native-android-biometric': 1, 'native-android-appium': 2 };
 const iosRun = { ...alwaysRun, 'native-ios-simulator': 1 };
 const herdrRun = { ...alwaysRun, 'herdr-native': 1, 'native-linux': 1,
-  'native-linux-runtimes': 1, 'native-android-runtime': 1, 'native-android-herdr-navigation': 1, 'native-android-appium': 2 };
+  'native-linux-runtimes': 1, 'native-android-runtime': 1, ...herdrNavRuns, 'native-android-appium': 2 };
 
 test.each([
   [['docs/connections.md']],
@@ -264,7 +265,7 @@ test.each([
   ['the platform key fixtures the terminal runtime is held to', ['apps/client/e2e/fixtures/platform-keys/mac.json'], { ...clientRun, 'herdr-native': 1, 'terminal-perf': 1, 'terminal-windows': 1 }],
   ['Mosh transport', ['packages/mosh-transport/src/lib.rs'], { ...clientRun, ...iosRun, 'native-android-mosh': 1 }],
   ['push registration', ['packages/push-registration/src/lib.rs'], { ...clientRun, ...iosRun,
-    'native-android-herdr-navigation': 1, 'native-android-auxiliary': 1, 'native-android-ntfy': 2 }],
+    ...herdrNavRuns, 'native-android-auxiliary': 1, 'native-android-ntfy': 2 }],
   ['shared common code', ['packages/common/src/hex_digest.rs'], { ...clientRun, ...agentRun, 'native-android-gotify': 1 }],
   ['the shared companion release crate', ['packages/companion-release/src/lib.rs'], { ...clientRun, ...agentRun }],
   ...(['apps/notification-service/src/lib.rs', 'packages/notification-client/src/lib.rs'] as const).map(path => [
