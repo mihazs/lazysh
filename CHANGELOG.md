@@ -10,6 +10,24 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.122.0] - 2026-12-04
+
+### New
+
+- **agents:** offer Gemini, Qwen, Kimi and Cursor approval flags when starting an agent ([#3314](https://github.com/mihazs/lazysh/pull/3314))
+
+### Fixed
+
+- **ci:** keep version planning off unrelated native runners ([#3323](https://github.com/mihazs/lazysh/pull/3323))
+- **ci:** free the checks queue when a pull request run is superseded ([#3313](https://github.com/mihazs/lazysh/pull/3313))
+- **android:** recover from malformed emulator SDK archives in CI ([#3316](https://github.com/mihazs/lazysh/pull/3316))
+- **companion:** retain the failure reason when checking for a release ([#3324](https://github.com/mihazs/lazysh/pull/3324))
+- **agent:** detect Windows update tasks that point to a different executable ([#3326](https://github.com/mihazs/lazysh/pull/3326))
+
+### Under the hood
+
+- **release:** validate and prepare each version in one runner job ([#3304](https://github.com/mihazs/lazysh/pull/3304))
+
 ## [1.121.0] - 2026-12-04
 
 ### New

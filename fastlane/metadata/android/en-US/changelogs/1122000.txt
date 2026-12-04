@@ -1,0 +1,7 @@
+- offer Gemini, Qwen, Kimi and Cursor approval flags when starting an agent
+- keep version planning off unrelated native runners
+- free the checks queue when a pull request run is superseded
+- recover from malformed emulator SDK archives in CI
+- retain the failure reason when checking for a release
+- detect Windows update tasks that point to a different executable
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.122.0

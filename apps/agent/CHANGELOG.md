@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.122.0
+
+### Patch Changes
+
+- fix(agent): detect Windows update tasks that point to a different executable ([#3326](https://github.com/mihazs/lazysh/pull/3326))
+
+  <details><summary>Details</summary>
+
+  The timer reports a changed command even when its path begins with the original executable path. The release candidate is checked against the real Windows task scheduler on an isolated runner.
+
+  </details>
+
 ## 1.121.0
 
 ### Patch Changes
