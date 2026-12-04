@@ -8,13 +8,13 @@ import {deviceSettingSubscriber} from './deviceSetting';
  */
 export type AuthChoice = 'ask' | 'always' | 'never';
 /** Each kind of host request has its own choice. */
-export type AuthPolicyKind = 'tunnel';
+export type AuthPolicyKind = 'tunnel' | 'browser';
 export const authChoices: readonly AuthChoice[] = ['ask', 'always', 'never'];
 
 type Stored = {defaults: Partial<Record<AuthPolicyKind, AuthChoice>>; hosts: Record<string, Partial<Record<AuthPolicyKind, AuthChoice>>>};
 export const authPolicyKey = 'lazysh.auth.policy.v1';
 const changed = 'lazysh-auth-policy';
-const kinds: readonly AuthPolicyKind[] = ['tunnel'];
+const kinds: readonly AuthPolicyKind[] = ['tunnel', 'browser'];
 const maxHosts = 200;
 const empty = (): Stored => ({defaults: {}, hosts: {}});
 const none = empty();

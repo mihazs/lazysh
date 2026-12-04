@@ -1,7 +1,9 @@
-import type {ReactNode} from 'react';
+import {Fragment, useCallback, useEffect, useState, type ReactNode} from 'react';
 import {formatDateTime, t, useUi, type UiKey} from './i18n/core';
 import {clearAuthAudit, useAuthAudit, type AuditDecision, type AuditOutcome} from './authAudit';
-import {authChoices, defaultAuthChoice, ownAuthChoice, setDefaultAuthChoice, setHostAuthChoice, useAuthPolicy, type AuthChoice} from './authPolicy';
+import {authChoices, defaultAuthChoice, ownAuthChoice, setDefaultAuthChoice, setHostAuthChoice, useAuthPolicy, type AuthChoice, type AuthPolicyKind} from './authPolicy';
+import {api, type BrowserShimStatus} from './bridge';
+import {browserWatches, useBrowserWatchStates, type WatchState} from './browserWatch';
 
 const choiceKeys = {ask: 'authChoiceAsk', always: 'authChoiceAlways', never: 'authChoiceNever'} as const satisfies Record<AuthChoice, UiKey>;
 const decisionKeys = {
@@ -9,12 +11,48 @@ const decisionKeys = {
   automatic: 'authDecisionAutomatic', blocked: 'authDecisionBlocked', expired: 'authDecisionExpired',
 } as const satisfies Record<AuditDecision, UiKey>;
 const outcomeKeys = {
-  pending: 'authOutcomePending', none: 'authOutcomeNone', completed: 'authOutcomeCompleted', timeout: 'authOutcomeTimeout', stopped: 'authOutcomeStopped',
+  pending: 'authOutcomePending', none: 'authOutcomeNone', opened: 'authOutcomeOpened', completed: 'authOutcomeCompleted', timeout: 'authOutcomeTimeout', stopped: 'authOutcomeStopped',
   hostStopped: 'authOutcomeHostStopped', noForwarding: 'authOutcomeNoForwarding', connectionLost: 'authOutcomeConnectionLost', failed: 'authOutcomeFailed',
 } as const satisfies Record<AuditOutcome, UiKey>;
+const settings = [
+  {kind: 'tunnel', title: 'authSettingsTunnel', hint: 'authSettingsTunnelHint', host: 'authSettingsHostLabel'},
+  {kind: 'browser', title: 'authSettingsBrowser', hint: 'authSettingsBrowserHint', host: 'authSettingsHostBrowserLabel'},
+] as const satisfies readonly {kind: AuthPolicyKind; title: UiKey; hint: UiKey; host: UiKey}[];
+const watchKeys = {
+  live: 'authShimWatchLive', connecting: 'authShimWatchConnecting', retrying: 'authShimWatchRetrying', unavailable: 'authShimWatchUnavailable', replaced: 'authShimWatchReplaced',
+} as const satisfies Record<WatchState, UiKey>;
 
-/** Settings, "Sign-in on hosts" (#1514): what a host's sign-in may do on this device, and what recently happened. */
-export function AuthSignInSettings({hosts}: {hosts: readonly {id: string; name: string}[]}) {
+type Shim = {phase: 'checking'} | {phase: 'failed'} | {phase: 'ready'; status: BrowserShimStatus};
+/** The host's own answer, read when the page opens and whenever the user asks again; never changed from here. */
+function useShim(sessionId: string | undefined) {
+  const [shim, setShim] = useState<Shim>({phase: 'checking'});
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!sessionId) return;
+    let current = true;
+    setShim({phase: 'checking'});
+    Promise.resolve().then(() => api.browserShimStatus(sessionId)).then(status => current && setShim({phase: 'ready', status}), () => current && setShim({phase: 'failed'}));
+    return () => { current = false; };
+  }, [sessionId, round]);
+  return [shim, useCallback(() => setRound(value => value + 1), [])] as const;
+}
+function ShimState({session}: {session?: {id: string; hostName: string}}) {
+  const watch = useBrowserWatchStates();
+  const [shim, check] = useShim(session?.id);
+  if (!session) return <p>{t('authShimNoSession')}</p>;
+  const host = session.hostName;
+  const state = watch[session.id];
+  const status = shim.phase === 'checking' ? t('authShimChecking', {host}) : shim.phase === 'failed' ? t('authShimFailed', {host})
+    : shim.status === null ? t('authShimNeedsCompanion', {host}) : t(shim.status.installed ? 'authShimInstalled' : 'authShimNotInstalled', {host});
+  return <>
+    <p role="status">{status}</p>
+    <p>{state ? t(watchKeys[state], {host}) : t('authShimWatchOff', {host})}</p>
+    <button type="button" onClick={() => { browserWatches.retry(session.id); check(); }}>{t(state === 'replaced' ? 'authShimUseThisDevice' : 'authShimRecheck')}</button>
+  </>;
+}
+
+/** Settings, "Sign-in on hosts" (#1514): what a host's sign-in and browser requests may do on this device, and what recently happened. */
+export function AuthSignInSettings({hosts, session}: {hosts: readonly {id: string; name: string}[]; session?: {id: string; hostName: string}}) {
   useUi();
   useAuthPolicy();
   const audit = useAuthAudit();
@@ -22,22 +60,27 @@ export function AuthSignInSettings({hosts}: {hosts: readonly {id: string; name: 
   const options = (extra?: ReactNode) => <>{extra}{authChoices.map(value => <option key={value} value={value}>{choice(value)}</option>)}</>;
   return <section aria-label={t('authSettingsTitle')}>
     <p>{t('authSettingsIntro')}</p>
-    <h3 className="settings-group-title">{t('authSettingsTunnel')}</h3>
-    <label>{t('authSettingsTunnel')}<select value={defaultAuthChoice('tunnel')} aria-describedby="auth-tunnel-help" onChange={event => setDefaultAuthChoice('tunnel', event.target.value as AuthChoice)}>{options()}</select></label>
-    <p id="auth-tunnel-help">{t('authSettingsTunnelHint')}</p>
-    <h3 className="settings-group-title">{t('authSettingsHosts')}</h3>
-    {hosts.map(host => <label key={host.id}>{t('authSettingsHostLabel', {host: host.name})}
-      <select value={ownAuthChoice(host.id, 'tunnel') ?? ''} onChange={event => setHostAuthChoice(host.id, 'tunnel', event.target.value ? event.target.value as AuthChoice : undefined)}>
-        {options(<option value="">{t('authSettingsHostDefault', {choice: choice(defaultAuthChoice('tunnel'))})}</option>)}
-      </select></label>)}
-    {!hosts.length && <p>{t('authSettingsNoHosts')}</p>}
+    {settings.map(({kind, title, hint, host}) => <Fragment key={kind}>
+      <h3 className="settings-group-title">{t(title)}</h3>
+      <label>{t(title)}<select value={defaultAuthChoice(kind)} aria-describedby={`auth-${kind}-help`} onChange={event => setDefaultAuthChoice(kind, event.target.value as AuthChoice)}>{options()}</select></label>
+      <p id={`auth-${kind}-help`}>{t(hint)}</p>
+      {hosts.map(entry => <label key={entry.id}>{t(host, {host: entry.name})}
+        <select value={ownAuthChoice(entry.id, kind) ?? ''} onChange={event => setHostAuthChoice(entry.id, kind, event.target.value ? event.target.value as AuthChoice : undefined)}>
+          {options(<option value="">{t('authSettingsHostDefault', {choice: choice(defaultAuthChoice(kind))})}</option>)}
+        </select></label>)}
+      {!hosts.length && <p>{t('authSettingsNoHosts')}</p>}
+    </Fragment>)}
+    <h3 className="settings-group-title">{t('authShimTitle')}</h3>
+    <ShimState session={session}/>
     <h3 className="settings-group-title">{t('authAuditTitle')}</h3>
     <p>{t('authAuditPrivacy')}</p>
     {audit.blocked > 0 && <p>{t('authAuditBlocked', {count: audit.blocked})}</p>}
     {audit.entries.length ? <>
       <ol aria-label={t('authAuditTitle')}>{audit.entries.map(row => <li key={row.id}>
         <time dateTime={new Date(row.at).toISOString()}>{formatDateTime(row.at)}</time>{' '}
-        {t('authAuditRow', {host: row.hostName, port: row.port, decision: t(decisionKeys[row.decision]), outcome: t(outcomeKeys[row.outcome])})}
+        {row.page === undefined
+          ? t('authAuditRow', {host: row.hostName, port: row.port, decision: t(decisionKeys[row.decision]), outcome: t(outcomeKeys[row.outcome])})
+          : t('authAuditRowPage', {host: row.hostName, page: row.page, decision: t(decisionKeys[row.decision]), outcome: t(outcomeKeys[row.outcome])})}
       </li>)}</ol>
       <button type="button" onClick={clearAuthAudit}>{t('authAuditClear')}</button>
     </> : <p>{t('authAuditEmpty')}</p>}

@@ -78,12 +78,20 @@ export type TmuxJumpSnapshot = {
 };
 
 /** What to show before a sign-in page opens on this device: the host, never the query. */
-export type AuthUrlInspection = {host: string; warnings: ('insecure' | 'punycode')[]; callbackPorts: number[]};
+export type AuthUrlInspection = {host: string; warnings: ('insecure' | 'punycode')[]; callbackPorts: number[]; /** The path of each callback, in the same order, without a query. */ callbackPaths: string[]};
 export type AuthUrlOutcome = 'opened' | 'notified';
 /** Why a sign-in tunnel ended (#1511). Fixed names only: the tunnel never reports a request, so no `code` or `state` is here. */
 export type AuthTunnelEndReason = 'callbackDelivered' | 'timeout' | 'cancelled' | 'sessionEnded' | 'lockEnded' | 'hostStoppedListening' | 'forwardingDisabled' | 'controlConnectionLost';
 export type AuthTunnelEvent = {type: 'callback'} | {type: 'ended'; reason: AuthTunnelEndReason};
 export type AuthTunnel = {id: string; sessionId: string; port: number; addresses: string[]};
+/** What the host's `browser-watch` channel reports (#1512): a page a host program asked to open, checked by the native side. */
+export type BrowserEvent =
+  | {type: 'ready'}
+  | {type: 'open'; id: string; url: string; launcher: string; chain: string[]}
+  | {type: 'unavailable'; reason: 'companion_required' | 'unsupported_protocol'}
+  | {type: 'closed'; reason: string};
+/** Whether the browser shim is installed on a host and a device watches it; `null` when the host's companion lacks it. */
+export type BrowserShimStatus = {installed: boolean; attached: boolean} | null;
 /** What the engine needs to know about a sign-in: a port and a path, never a query. */
 export type AuthTunnelHint = {port: number; path?: string; evidence: 'launcher' | 'url' | 'listener'; confirmed?: boolean; owner?: 'sessionUser' | 'otherUser' | 'unknown'; family?: 'v4' | 'v6'};
 /** `allow` is the user's answer for this flow; `policy` is the host's saved choice, which the engine still checks. */
@@ -156,6 +164,13 @@ export const api = {
   },
   stopAuthTunnel: (sessionId: string, tunnelId: string) => remoteInvoke<void>('stop_auth_tunnel', {sessionId, tunnelId}),
   selectHerdrBackend: (sessionId:string,backend:NonNullable<MultiplexerEntry['backend']>) => remoteInvoke<NonNullable<MultiplexerEntry['backend']>>('herdr_backend_select',{sessionId,backend}),
+  /** Starts reading the host's browser requests for one session; a newer watch of the session replaces it. */
+  startBrowserWatch: (sessionId: string, onEvent: (event: BrowserEvent) => void) => {
+    const events = new Channel<BrowserEvent>(); events.onmessage = guardAccessCallback(onEvent);
+    return remoteInvoke<string>('browser_watch_start', {sessionId, events});
+  },
+  stopBrowserWatch: (sessionId: string, watchId: string) => remoteInvoke<void>('browser_watch_stop', {sessionId, watchId}),
+  browserShimStatus: (sessionId: string) => remoteInvoke<BrowserShimStatus>('browser_shim_status', {sessionId}),
   attachDefaultMultiplexer: (sessionId:string,target:NonNullable<Host['defaultMultiplexer']>&{tmuxServer?:string},onEvent:(event:SshEvent)=>void) =>
     createRemoteSession('attach_multiplexer',{sessionId,...target,createIfMissing:true,cols:100,rows:30},onEvent),
   /** `reattach` (reconnect and restore) never creates the session: Zellij fails when it is gone instead of starting an empty one. */

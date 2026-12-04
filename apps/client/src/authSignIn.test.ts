@@ -5,7 +5,7 @@ import {authAuditSnapshot, clearAuthAudit} from './authAudit';
 import type {ListenerVerdict} from './authListeners';
 import {authChoice, authPolicyKey, setDefaultAuthChoice, setHostAuthChoice} from './authPolicy';
 import {COLLAPSE_MS, createSignIn, DISMISS_MS, EXPIRE_MS, MAX_PER_SESSION, type SignInRequest} from './authSignIn';
-import type {AuthTunnelEvent} from './bridge';
+import type {AuthTunnelEvent, AuthUrlInspection, AuthUrlOutcome} from './bridge';
 import {LocalUiError} from './i18n/localError';
 
 const hint = (port = 8085, extra: Partial<AuthHint> = {}): AuthHint => ({id: `hint-${port}`, source: 'url', host: 'localhost', port, path: '/oauth/callback', idpHost: 'idp.example', pkce: true, sensitive: false, firstSeenAt: new Date().toISOString(), ...extra});
@@ -20,8 +20,8 @@ function harness(verdict: ListenerVerdict | (() => ListenerVerdict) = confirmed)
     start: vi.fn(async (_session: string, _hint: unknown, _consent: unknown, onEvent: (event: AuthTunnelEvent) => void) => { flows.push({onEvent}); return {id: `tunnel-${flows.length}`}; }),
     stop: vi.fn(async () => {}),
     check: vi.fn(async () => typeof verdict === 'function' ? verdict() : verdict),
-    inspect: vi.fn(async () => ({callbackPorts: [] as number[]})),
-    openAuth: vi.fn(async () => 'opened'),
+    inspect: vi.fn(async (_url: string): Promise<AuthUrlInspection> => ({host: 'docs.example', warnings: [], callbackPorts: [], callbackPaths: []})),
+    openAuth: vi.fn(async (_sessionId: string, _url: string, _tunnelId?: string): Promise<AuthUrlOutcome> => 'opened'),
     openWeb: vi.fn(async () => {}),
     confirm: {now: () => clock, sleep: async (ms: number) => { clock += ms; }},
   };
@@ -301,7 +301,7 @@ it('opens an ordinary link as before, a sign-in link only once its tunnel runs, 
   await signIn.openLink('session-1', 'https://docs.example/page');
   expect(deps.openWeb).toHaveBeenCalledWith('https://docs.example/page');
   expect(deps.openAuth).not.toHaveBeenCalled();
-  deps.inspect.mockResolvedValue({callbackPorts: [8085]});
+  deps.inspect.mockResolvedValue({host: 'idp.example', warnings: [], callbackPorts: [8085], callbackPaths: ['/cb']});
   const link = 'https://idp.example/a?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fcb';
   await expect(signIn.openLink('session-1', link)).rejects.toBeInstanceOf(LocalUiError);
   expect(deps.openAuth).not.toHaveBeenCalled();
@@ -322,4 +322,250 @@ it('lets a link the checker cannot read, and any link in a local terminal, go to
   await signIn.openLink('local:1', 'https://idp.example/a?redirect_uri=http%3A%2F%2Flocalhost%3A8085');
   expect(deps.openWeb).toHaveBeenCalledTimes(2);
   expect(deps.inspect).toHaveBeenCalledTimes(1);
+});
+
+// A page a program on the host asked to open (the browser shim).
+const frame = (id = 'r1', url = 'https://github.com/login/device') => ({id, url, launcher: 'xdg-open', chain: ['gh', 'zsh']});
+const page = (ports: number[] = [], host = 'github.com', warnings: AuthUrlInspection['warnings'] = []): AuthUrlInspection => ({host, warnings, callbackPorts: ports, callbackPaths: ports.map(() => '/oauth/callback')});
+
+it('asks before a page the host wants opened, opens it on this device only once allowed, and starts no tunnel it does not need', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page());
+  await signIn.browserOpen(context, frame());
+  expect(only(signIn)).toMatchObject({phase: 'asking', visible: true, page: {host: 'github.com', command: 'gh', launcher: 'xdg-open'}, hint: {port: 0}});
+  expect(deps.openAuth).not.toHaveBeenCalled();
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(deps.openAuth).toHaveBeenCalledWith('session-1', 'https://github.com/login/device', undefined);
+  expect(deps.start).not.toHaveBeenCalled();
+  expect(only(signIn)).toMatchObject({phase: 'ended', reason: 'opened', opened: 'opened'});
+  expect(authAuditSnapshot().entries).toMatchObject([{hostName: 'Build box', page: 'github.com', port: 0, decision: 'allowed', outcome: 'opened'}]);
+  expect(authChoice('host-1', 'browser')).toBe('ask');
+});
+
+it('binds the port a page returns to before the page opens, and the page then waits on a running tunnel', async () => {
+  const {deps, flows, signIn} = harness();
+  const order: string[] = [];
+  deps.inspect.mockResolvedValue(page([8085]));
+  deps.start.mockImplementationOnce(async (_session, _hint, _consent, onEvent) => { flows.push({onEvent}); order.push('tunnel'); return {id: 'tunnel-1'}; });
+  deps.openAuth.mockImplementation(async () => { order.push('page'); return 'opened'; });
+  await signIn.browserOpen(context, frame('r1', 'https://idp.example/a?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Foauth%2Fcallback'));
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(order).toEqual(['tunnel', 'page']);
+  // Launcher evidence, the user's answer, and the callback path the page named.
+  expect(deps.start.mock.calls[0].slice(1, 3)).toEqual([{port: 8085, path: '/oauth/callback', evidence: 'launcher', confirmed: false, owner: 'unknown'}, {kind: 'allow', confirmRisky: false}]);
+  expect(only(signIn)).toMatchObject({phase: 'active', opened: 'opened', tunnelId: 'tunnel-1'});
+  expect(signIn.isListening('session-1', 8085)).toBe(true);
+  flows[0].onEvent({type: 'ended', reason: 'callbackDelivered'});
+  expect(authAuditSnapshot().entries[0]).toMatchObject({decision: 'allowed', outcome: 'completed'});
+});
+
+it('never opens a page whose tunnel could not start, and closes a tunnel whose page could not open', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([8085]));
+  deps.start.mockRejectedValueOnce({kind: 'auth_tunnel_port_busy', message: 'raw'});
+  await signIn.browserOpen(context, frame());
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(only(signIn)).toMatchObject({phase: 'failed', failure: 'auth_tunnel_port_busy'});
+  expect(deps.openAuth).not.toHaveBeenCalled();
+  signIn.retry(only(signIn).key);
+  deps.openAuth.mockRejectedValueOnce('lazysh is not in front and its notifications are off.');
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(deps.stop).toHaveBeenCalledWith('session-1', 'tunnel-1');
+  expect(only(signIn)).toMatchObject({phase: 'failed', failure: 'open_failed'});
+});
+
+it('a host set to Never for pages, or for the tunnel a page needs, opens nothing and starts nothing', async () => {
+  for (const [kind, port] of [['browser', 0], ['tunnel', 8085]] as const) {
+    localStorage.clear(); clearAuthAudit();
+    setHostAuthChoice('host-1', kind, 'never');
+    if (kind === 'tunnel') setHostAuthChoice('host-1', 'browser', 'always');
+    const {deps, signIn} = harness();
+    deps.inspect.mockResolvedValue(page(port ? [port] : []));
+    await signIn.browserOpen(context, frame());
+    await settle();
+    expect(only(signIn)).toMatchObject({phase: 'blocked', visible: true});
+    expect(only(signIn).page?.url).toBe('');
+    signIn.allow(only(signIn).key);
+    expect(deps.openAuth).not.toHaveBeenCalled();
+    expect(deps.start).not.toHaveBeenCalled();
+    expect(authAuditSnapshot()).toMatchObject({blocked: 1, entries: [{decision: 'blocked', outcome: 'none'}]});
+  }
+});
+
+it('Always for pages opens one at once with a notice, and still asks when the page also needs a tunnel the host asks about', async () => {
+  setHostAuthChoice('host-1', 'browser', 'always');
+  const plain = harness();
+  plain.deps.inspect.mockResolvedValue(page());
+  await plain.signIn.browserOpen(context, frame());
+  await settle();
+  expect(plain.deps.openAuth).toHaveBeenCalledTimes(1);
+  expect(only(plain.signIn)).toMatchObject({visible: true, phase: 'ended', reason: 'opened', automatic: true});
+  expect(authAuditSnapshot().entries[0].decision).toBe('automatic');
+  // Ask for the tunnel is the weaker choice: one question covers the page and its port.
+  const tunnelled = harness();
+  tunnelled.deps.inspect.mockResolvedValue(page([8085]));
+  await tunnelled.signIn.browserOpen(context, frame('r2'));
+  await settle();
+  expect(only(tunnelled.signIn)).toMatchObject({phase: 'asking', visible: true});
+  expect(tunnelled.deps.openAuth).not.toHaveBeenCalled();
+  setHostAuthChoice('host-1', 'tunnel', 'always');
+  const both = harness();
+  both.deps.inspect.mockResolvedValue(page([8085]));
+  await both.signIn.browserOpen(context, frame('r3'));
+  await settle();
+  expect(both.deps.start.mock.calls[0][2]).toEqual({kind: 'policy', policy: 'always'});
+  expect(both.deps.openAuth).toHaveBeenCalledTimes(1);
+});
+
+it('Always for this host on a page remembers the page and its tunnel for that host', async () => {
+  const {signIn, deps} = harness();
+  deps.inspect.mockResolvedValue(page([8085]));
+  await signIn.browserOpen(context, frame());
+  signIn.allow(only(signIn).key, {always: true});
+  await settle();
+  expect([authChoice('host-1', 'browser'), authChoice('host-1', 'tunnel'), authChoice('host-2', 'browser')]).toEqual(['always', 'always', 'ask']);
+});
+
+it('is one request per page, replaces the question a printed address would have asked for the same port, and says when the page is on another host', async () => {
+  const {deps, signIn} = harness({state: 'absent'});
+  signIn.hint(context, hint(8085, {idpHost: 'printed.example'}));
+  await settle();
+  expect(signIn.snapshot()).toHaveLength(1);
+  deps.inspect.mockResolvedValue(page([8085], 'other.example', ['insecure']));
+  await signIn.browserOpen(context, frame());
+  await signIn.browserOpen(context, frame());
+  expect(signIn.snapshot()).toHaveLength(1);
+  expect(only(signIn)).toMatchObject({page: {host: 'other.example', printedHost: 'printed.example', warnings: ['insecure']}});
+  expect(authAuditSnapshot().entries.map(row => [row.page, row.decision, row.outcome])).toEqual([['other.example', 'asked', 'pending'], [undefined, 'asked', 'none']]);
+});
+
+it('ignores a page the checker rejects, and keeps no part of its address in the audit, the policy or the notice text', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockRejectedValueOnce('Invalid browser URL');
+  await signIn.browserOpen(context, frame('bad', 'https://idp.example/?code=SECRET-CODE'));
+  expect(signIn.snapshot()).toEqual([]);
+  deps.inspect.mockResolvedValue(page([8085], 'idp.example'));
+  await signIn.browserOpen(context, frame('ok', 'https://idp.example/a?state=SECRET-STATE&code=SECRET-CODE&redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fcb'));
+  signIn.allow(only(signIn).key, {always: true});
+  await settle();
+  const request = only(signIn);
+  expect({...request, page: {...request.page, url: undefined}}).not.toMatchObject({detail: expect.stringContaining('SECRET')});
+  expect(JSON.stringify([authAuditSnapshot(), localStorage.getItem(authPolicyKey), request.hint, {...request.page, url: ''}])).not.toMatch(/SECRET|code=|state=|\?/);
+});
+
+it('a page request shrinks and expires like a sign-in request, and a session that closed takes its page requests with it', async () => {
+  vi.useFakeTimers();
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page());
+  await signIn.browserOpen(context, frame());
+  await vi.advanceTimersByTimeAsync(COLLAPSE_MS);
+  expect(only(signIn).collapsed).toBe(true);
+  await vi.advanceTimersByTimeAsync(EXPIRE_MS);
+  expect(signIn.snapshot()).toEqual([]);
+  expect(deps.openAuth).not.toHaveBeenCalled();
+  await signIn.browserOpen(context, frame('r2'));
+  signIn.retain(new Set());
+  expect(signIn.snapshot()).toEqual([]);
+});
+
+it('a printed address for a port a page request already covers asks nothing more: the page request asks once for both', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([8085], 'idp.example'));
+  await signIn.browserOpen(context, frame());
+  signIn.hint(context, hint(8085));
+  await settle();
+  expect(signIn.snapshot().map(request => request.key)).toEqual(['open:session-1:r1']);
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(only(signIn).phase).toBe('active');
+  expect(deps.start).toHaveBeenCalledTimes(1);
+});
+
+it('answers a request whose port another request\'s tunnel already holds without starting a second tunnel', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([8085], 'idp.example'));
+  signIn.hint(context, hint(8085));
+  await settle();
+  signIn.allow(only(signIn).key);
+  await settle();
+  expect(only(signIn).phase).toBe('active');
+  await signIn.browserOpen(context, frame());
+  const pageKey = 'open:session-1:r1';
+  signIn.allow(pageKey);
+  await settle();
+  expect(deps.start).toHaveBeenCalledTimes(1);
+  expect(signIn.snapshot().find(request => request.key === pageKey)).toMatchObject({phase: 'ended', reason: 'opened'});
+  expect(deps.openAuth).toHaveBeenCalledWith('session-1', frame().url, 'tunnel-1');
+});
+
+it('drops a pending host page when its watch stops or the app locks', async () => {
+  for (const stop of ['watch', 'lock'] as const) {
+    const {deps, signIn} = harness();
+    let finish!:(value:AuthUrlInspection)=>void;
+    deps.inspect.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+    let active = true;
+    const pending = signIn.browserOpen(context, frame(), ()=>active);
+    await Promise.resolve();
+    if (stop === 'watch') active = false; else signIn.clear();
+    finish(page());
+    await pending;
+    expect(signIn.snapshot()).toEqual([]);
+    expect(deps.openAuth).not.toHaveBeenCalled();
+  }
+});
+
+it('forgets a disconnected session’s printed identity provider', async () => {
+  const {deps, signIn} = harness();
+  signIn.hint(context, {...hint(8085), idpHost:'old.example'});
+  signIn.retain(new Set());
+  deps.inspect.mockResolvedValue(page([], 'new.example'));
+  await signIn.browserOpen(context, frame());
+  expect(only(signIn).page?.printedHost).toBeUndefined();
+});
+
+it('stops an in-flight tunnel and never opens the page when its watch is retired', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([8085], 'idp.example'));
+  let finish!:(value:{id:string})=>void;
+  deps.start.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  let current = true;
+  await signIn.browserOpen(context, frame(), ()=>current);
+  signIn.allow(only(signIn).key);
+  current = false;
+  finish({id:'owned-tunnel'});
+  await settle();
+  expect(deps.stop).toHaveBeenCalledWith('session-1', 'owned-tunnel');
+  expect(deps.openAuth).not.toHaveBeenCalled();
+});
+
+it('bounds host-requested pages even if the host bypasses its shim rate limit', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page());
+  setHostAuthChoice('host-1', 'browser', 'always');
+  for (let i=0; i<7; i++) {
+    await signIn.browserOpen(context, frame(`rate-${i}`));
+    signIn.dismiss(`open:session-1:rate-${i}`);
+  }
+  expect(deps.openAuth).toHaveBeenCalledTimes(6);
+});
+
+it('cancels an automatic page tunnel if the saved host policy is revoked while it starts', async () => {
+  const {deps, signIn} = harness();
+  deps.inspect.mockResolvedValue(page([8085], 'idp.example'));
+  setHostAuthChoice('host-1', 'browser', 'always');
+  setHostAuthChoice('host-1', 'tunnel', 'always');
+  let finish!:(value:{id:string})=>void;
+  deps.start.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  const pending = signIn.browserOpen(context, frame());
+  await settle();
+  setHostAuthChoice('host-1', 'browser', 'never');
+  finish({id:'owned-tunnel'});
+  await pending;
+  expect(deps.stop).toHaveBeenCalledWith('session-1', 'owned-tunnel');
+  expect(deps.openAuth).not.toHaveBeenCalled();
+  expect(signIn.snapshot()).toEqual([]);
 });

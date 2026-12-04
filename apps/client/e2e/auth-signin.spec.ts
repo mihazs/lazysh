@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 type Call = {command: string; args: Record<string, unknown>};
 type Events = {onmessage: (event: unknown) => void};
-type Fixture = {calls: Call[]; session?: Events; tunnel?: Events; listener: unknown; startError?: unknown};
+type Fixture = {calls: Call[]; session?: Events; tunnel?: Events; watch?: Events; listener: unknown; startError?: unknown; inspection?: unknown};
 declare global { interface Window { signin: Fixture } }
 
 const hint = {id: 'hint-1', source: 'url', host: 'localhost', port: 8085, path: '/oauth/callback', idpHost: 'idp.example', pkce: true, sensitive: false, firstSeenAt: new Date().toISOString()};
@@ -15,7 +15,7 @@ async function open(page: Page, policy?: unknown) {
   await page.addInitScript(({policy, confirmed}) => {
     localStorage.setItem('lazysh.workspace.v1', JSON.stringify([{hostId: 'box', attached: {kind: 'tmux', name: 'agents', tmuxServer: 'work'}}]));
     if (policy) localStorage.setItem('lazysh.auth.policy.v1', JSON.stringify(policy));
-    window.signin = {calls: [], listener: confirmed};
+    window.signin = {calls: [], listener: confirmed, inspection: {host: 'github.com', warnings: [], callbackPorts: [], callbackPaths: []}};
     window.nativeFixtureInvoke = async (command, args = {}) => {
       if (command.startsWith('plugin:event|')) return 1;
       if (command === 'list_hosts') return [{id: 'box', name: 'Agent box', hostname: 'box.invalid', port: 22, username: 'dev', fingerprint: 'SHA256:fixture', credentialsStored: true}];
@@ -25,12 +25,15 @@ async function open(page: Page, policy?: unknown) {
       if (command === 'connect') return {sessionId: 'native-1'};
       if (command === 'attach_tmux') { window.signin.session = args.events as Events; return {sessionId: 'native-2'}; }
       if (command === 'check_auth_listener') return window.signin.listener;
+      if (command === 'browser_watch_start') { window.signin.watch = args.events as Events; return 'watch-1'; }
+      if (command === 'inspect_auth_url') return window.signin.inspection;
+      if (command === 'open_auth_url') return 'opened';
       if (command === 'start_auth_tunnel') {
         if (window.signin.startError) throw window.signin.startError;
         window.signin.tunnel = args.events as Events;
         return {id: 'tunnel-1', sessionId: 'native-2', port: (args.hint as {port: number}).port, addresses: ['127.0.0.1']};
       }
-      if (['stop_auth_tunnel', 'resize', 'ack_output', 'disconnect', 'write_stdin', 'probe_connections', 'cancel_credential_auth'].includes(command)) return;
+      if (['stop_auth_tunnel', 'browser_watch_stop', 'resize', 'ack_output', 'disconnect', 'write_stdin', 'probe_connections', 'cancel_credential_auth'].includes(command)) return;
       if (command === 'has_credentials') return false;
       throw new Error(`Sign-in fixture does not provide ${command}`);
     };
@@ -150,3 +153,56 @@ for (const [locale, title, allow] of [['pt-BR', 'O login em Agent box precisa de
     for (const height of boxes) expect(height).toBeGreaterThanOrEqual(44);
   });
 }
+
+const emitOpen = (page: Page, url = 'https://github.com/login/device') => page.evaluate(url => window.signin.watch!.onmessage({type: 'open', id: 'r1', url, launcher: 'xdg-open', chain: ['gh', 'zsh']}), url);
+
+test('a page the host asks to open waits for the user, then opens on this device', async ({page}) => {
+  await open(page);
+  await expect.poll(async () => (await calls(page, 'browser_watch_start')).length).toBe(1);
+  await page.evaluate(() => window.signin.watch!.onmessage({type: 'ready'}));
+  await emitOpen(page);
+  await expect(banner(page)).toContainText('Agent box wants to open a page on this device: github.com');
+  await expect(banner(page)).toContainText('Asked by gh through xdg-open.');
+  expect(await calls(page, 'open_auth_url')).toHaveLength(0);
+  await banner(page).getByRole('button', {name: 'Open once', exact: true}).click();
+  await expect(banner(page)).toContainText('Opened github.com on this device.');
+  expect(await calls(page, 'open_auth_url')).toMatchObject([{args: {url: 'https://github.com/login/device'}}]);
+  expect(await calls(page, 'start_auth_tunnel')).toHaveLength(0);
+});
+
+test('a page that returns to localhost opens only after its tunnel is bound', async ({page}) => {
+  await open(page);
+  await expect.poll(async () => (await calls(page, 'browser_watch_start')).length).toBe(1);
+  await page.evaluate(() => { window.signin.inspection = {host: 'idp.example', warnings: [], callbackPorts: [8085], callbackPaths: ['/oauth/callback']}; });
+  await emitOpen(page, 'https://idp.example/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Foauth%2Fcallback');
+  await expect(banner(page)).toContainText('The page returns to localhost:8085');
+  await banner(page).getByRole('button', {name: 'Open once', exact: true}).click();
+  await expect(banner(page)).toContainText('Opened idp.example on this device. The tunnel on localhost:8085 waits for the sign-in.');
+  const order = await page.evaluate(() => window.signin.calls.map(call => call.command).filter(command => ['start_auth_tunnel', 'open_auth_url'].includes(command)));
+  expect(order).toEqual(['start_auth_tunnel', 'open_auth_url']);
+  const [start] = await calls(page, 'start_auth_tunnel');
+  expect(start.args).toMatchObject({hint: {port: 8085, path: '/oauth/callback', evidence: 'launcher'}, consent: {kind: 'allow'}});
+});
+
+test('a host set to Never for pages is not even listened to', async ({page}) => {
+  await open(page, {defaults: {}, hosts: {box: {browser: 'never'}}});
+  await page.waitForTimeout(500);
+  expect(await calls(page, 'browser_watch_start')).toHaveLength(0);
+});
+
+test('a host set to Always for pages opens them by itself and keeps a notice', async ({page}) => {
+  await open(page, {defaults: {}, hosts: {box: {browser: 'always'}}});
+  await expect.poll(async () => (await calls(page, 'browser_watch_start')).length).toBe(1);
+  await emitOpen(page);
+  await expect(banner(page)).toContainText('Opened github.com on this device.');
+  expect(await calls(page, 'open_auth_url')).toHaveLength(1);
+});
+
+test('the page banner passes axe, with the warnings it can carry', async ({page}) => {
+  await open(page);
+  await expect.poll(async () => (await calls(page, 'browser_watch_start')).length).toBe(1);
+  await page.evaluate(() => { window.signin.inspection = {host: 'xn--login-9ra.example', warnings: ['insecure', 'punycode'], callbackPorts: [8085], callbackPaths: ['/cb']}; });
+  await emitOpen(page, 'http://xn--login-9ra.example/a?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fcb');
+  await expect(banner(page)).toContainText('wants to open a page on this device');
+  expect(await violations(page)).toEqual([]);
+});

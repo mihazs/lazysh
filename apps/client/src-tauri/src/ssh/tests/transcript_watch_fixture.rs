@@ -3,10 +3,10 @@
 //! No agent CLI or provider runs; the transcript is synthetic.
 use super::*;
 use crate::transcript_watch::{
-    agent_watch_start, agent_watch_stop, TranscriptWatches, WatchEvent, WatchTarget,
+    agent_watch_start, agent_watch_stop, TranscriptWatches, WatchTarget,
 };
 use serde_json::{json, Value};
-use std::{io::Write, path::Path, sync::Mutex, time::Instant};
+use std::{io::Write, path::Path, time::Instant};
 use tauri::Manager;
 
 type App = tauri::App<tauri::test::MockRuntime>;
@@ -17,42 +17,7 @@ fn line(uuid: &str, parent: Option<&str>, kind: &str) -> String {
     body.to_string() + "\n"
 }
 
-/// Events reach the test in the order the companion sent them.
-pub(super) fn collector() -> (Channel<WatchEvent>, Arc<Mutex<Vec<Value>>>) {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let sink = seen.clone();
-    let channel = Channel::new(move |body| {
-        let text = match body {
-            tauri::ipc::InvokeResponseBody::Json(text) => text,
-            tauri::ipc::InvokeResponseBody::Raw(_) => unreachable!(),
-        };
-        sink.lock()
-            .unwrap()
-            .push(serde_json::from_str(&text).unwrap());
-        Ok(())
-    });
-    (channel, seen)
-}
-
-pub(super) async fn until(
-    seen: &Arc<Mutex<Vec<Value>>>,
-    wanted: impl Fn(&Value) -> bool,
-) -> (Value, Duration) {
-    let started = Instant::now();
-    timeout(Duration::from_secs(8), async {
-        let mut taken = 0;
-        loop {
-            let next = seen.lock().unwrap().get(taken).cloned();
-            match next {
-                Some(event) if wanted(&event) => return (event, started.elapsed()),
-                Some(_) => taken += 1,
-                None => tokio::time::sleep(Duration::from_millis(5)).await,
-            }
-        }
-    })
-    .await
-    .expect("the expected live event did not arrive")
-}
+pub(super) use super::watch_events::{collector, until};
 
 pub(super) fn frame_of(kind: &'static str) -> impl Fn(&Value) -> bool {
     move |event| event["type"] == "frame" && event["frame"]["type"] == kind
@@ -154,27 +119,19 @@ pub(super) async fn old_companion(
     directory: &Path,
     target: impl Fn() -> WatchTarget,
 ) {
-    let executable = directory.join("bin/lazysh-agent");
-    let held = directory.join("bin/held-companion");
-    fs::rename(&executable, &held).unwrap();
-    fs::write(&executable, "#!/bin/sh\nexit 2\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    let (events, seen) = collector();
-    agent_watch_start(
-        access_lease(),
-        app.state(),
-        app.state(),
-        id.into(),
-        target(),
-        events,
-    )
-    .await
-    .unwrap()
-    .into_inner()
-    .unwrap();
-    let (unavailable, _) = until(&seen, |event| event["type"] == "unavailable").await;
-    assert_eq!(unavailable["reason"], "companion_required");
-    fs::remove_file(&executable).unwrap();
-    fs::rename(&held, &executable).unwrap();
+    super::watch_events::reports_outdated_companion(directory, |events| async {
+        agent_watch_start(
+            access_lease(),
+            app.state(),
+            app.state(),
+            id.into(),
+            target(),
+            events,
+        )
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap();
+    })
+    .await;
 }
