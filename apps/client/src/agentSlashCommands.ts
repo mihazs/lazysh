@@ -1,7 +1,7 @@
 import type {BoundConversation} from './ChatPanel';
 
 /** A command of an agent's own prompt box. `picker` ones open a dialog in the terminal UI, which the Agent view answers when `liftDialog` can read it and leaves to the terminal otherwise. */
-export type SlashCommand = Readonly<{name: string; picker?: true}>;
+export type SlashCommand = Readonly<{name: string; picker?: true; kind?: 'skill' | 'command'}>;
 type Agent = BoundConversation['agent'];
 
 /** From each agent's public command reference; the agent's own `/help` stays the authority, so this lists the common
@@ -28,12 +28,20 @@ export const slashCommands: Record<Agent, readonly SlashCommand[]> = {
   ],
 };
 
-/** The commands a draft is asking for: only while the first word is being typed, never inside a longer prompt. */
-export function matchSlash(agent: Agent, draft: string): readonly SlashCommand[] | undefined {
-  const typed = /^\/([a-z-]*)$/i.exec(draft);
+const MATCHES = 50;
+/** A name safe to put after a slash: skills of plugins read `plugin:skill`, nothing else is offered. */
+export const slashName = (name: string) => /^\w[\w:.-]*$/.test(name);
+
+/** The commands a draft is asking for: only while the first word is being typed, never inside a longer prompt. The agent's own
+ * commands come first, then `extra` (skills and custom commands read from the session or the host); a name is listed once, and
+ * names that start with the typed text come before names that only contain it. */
+export function matchSlash(agent: Agent, draft: string, extra: readonly SlashCommand[] = []): readonly SlashCommand[] | undefined {
+  const typed = /^\/([\w:.-]*)$/.exec(draft);
   if (!typed) return;
-  const query = typed[1].toLowerCase();
-  const items = slashCommands[agent].filter(command => command.name.startsWith(query));
+  const query = typed[1].toLowerCase(), seen = new Set<string>();
+  const all = [...slashCommands[agent], ...extra].filter(command => !seen.has(command.name) && seen.add(command.name));
+  const at = (command: SlashCommand) => command.name.toLowerCase().indexOf(query);
+  const items = [...all.filter(command => at(command) === 0), ...all.filter(command => at(command) > 0)].slice(0, MATCHES);
   return items.length ? items : undefined;
 }
 

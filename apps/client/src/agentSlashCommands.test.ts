@@ -29,3 +29,12 @@ it('names the mode a leading character selects in the agent\'s own prompt box',(
   expect(promptMode('opencode','!ls')).toBeUndefined();
   expect(matchSlash('opencode','/')).toBeUndefined();
 });
+
+it('adds skills and commands after the agent\'s own, lists a name once, and ranks prefix before substring matches',()=>{
+  const extra=[{name:'compact',kind:'skill' as const},{name:'my-compass',kind:'command' as const},{name:'ponytail:review',kind:'skill' as const},{name:'recompose',kind:'skill' as const}];
+  expect(matchSlash('claude','/comp',extra)?.map(command=>command.name)).toEqual(['compact','my-compass','recompose']);
+  expect(matchSlash('claude','/comp',extra)![0].kind).toBeUndefined();
+  expect(matchSlash('claude','/ponytail:r',extra)?.map(command=>command.name)).toEqual(['ponytail:review']);
+  expect(matchSlash('claude','/',Array.from({length:80},(_,index)=>({name:`s${index}`})))).toHaveLength(50);
+  expect(matchSlash('claude','/zzz',extra)).toBeUndefined();
+});
