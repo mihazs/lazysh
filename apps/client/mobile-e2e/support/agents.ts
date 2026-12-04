@@ -2,6 +2,8 @@ import {browser} from '@wdio/globals';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {agentsFixture} from '../../../../tests/support/androidHerdr';
+import {connectOwnedHost} from '../pageobjects/connect-owned-host';
+import SideMenu from '../pageobjects/components/side-menu.component';
 import {readEndpoint} from './hosts';
 
 // The `herdr-agents` host: a Codex agent whose pane records every byte it is sent, a second Codex agent that waits for an answer,
@@ -18,3 +20,13 @@ async function received(receiver: Receiver) {
 export const waitForReceived = (receiver: Receiver, expected: string) =>
   browser.waitUntil(async () => (await received(receiver)) === expected, {timeout: 20_000, timeoutMsg: `The ${receiver} pane did not receive exactly ${JSON.stringify(expected)}`});
 export const receivedNothing = async (receiver: Receiver) => (await received(receiver)) === '';
+
+/**
+ * Connects to the `herdr-agents` host and opens its Codex agent. The session is a plain SSH shell until a Herdr agent is chosen from
+ * the side menu, which attaches the app to the Herdr server.
+ */
+export async function connectAgentsHost() {
+  await connectOwnedHost({kind: 'herdr-agents', label: 'agents'});
+  await SideMenu.openByEdgeSwipe();
+  await SideMenu.openHerdrAgentIn(agentsFixture.codexTab);
+}
