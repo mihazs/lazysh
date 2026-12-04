@@ -43,6 +43,8 @@ describe('#1208 #1213 typing and Backspace', () => {
   before(async () => {
     await usePhoneScreen();
     name = await connectOwnedHost();
+    // A touch screen only focuses a terminal's input on a tap or while a keyboard is carried over from the connect dialog (1 s).
+    await Terminal.tapScreen(name);
     // History to scroll through later, printed before the host starts echoing raw bytes.
     await Terminal.run('i=0; while [ $i -lt 150 ]; do echo HISTORY_LINE_$i; i=$((i+1)); done');
     await Terminal.textEventually(name, /HISTORY_LINE_149/);
