@@ -255,6 +255,8 @@ jobs:
       stock-sha256: ${{ steps.stock-artifact.outputs.sha256 }}
       guarded-id: ${{ steps.guarded-upload.outputs.artifact-id }}
       stock-id: ${{ steps.stock-upload.outputs.artifact-id }}
+      managed-id: ${{ steps.managed-upload.outputs.artifact-id }}
+      managed-sha256: ${{ steps.managed-receipt.outputs.sha256 }}
     timeout-minutes: 45
     env:
       CARGO_BUILD_JOBS: "2"
@@ -516,7 +518,9 @@ jobs:
           cp "$CARGO_TARGET_DIR/release/herdr" "$artifact/herdr"
           sh .github/scripts/herdr-release-receipt.sh "$artifact/herdr" packages/herdr-upstream/SOURCE-MANIFEST.sha256 "$artifact/receipt.json"
           cat "$artifact/receipt.json"
+          printf 'sha256=%s\n' "$(jq -er .binarySha256 "$artifact/receipt.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        id: managed-upload
         with:
           name: managed-herdr-linux-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/lazysh-herdr-native/managed-artifact/
@@ -1250,6 +1254,42 @@ jobs:
         env:
           STOCK_HERDR_SHA256: ${{ needs.herdr-native.outputs.stock-sha256 }}
         run: sh .github/scripts/verify-stock-herdr.sh LAZYSH_TEST_HERDR
+      - name: Validate managed release artifact ID
+        env:
+          HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.managed-id }}
+        run: *herdr-artifact-id-guard
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.herdr-native.outputs.managed-id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/lazysh-managed-release
+      - name: Verify managed release artifact
+        env:
+          MANAGED_HERDR_SHA256: ${{ needs.herdr-native.outputs.managed-sha256 }}
+        run: |
+          cd "$RUNNER_TEMP/lazysh-managed-release"
+          test "$(stat -c%s herdr)" -le 67108864
+          printf '%s  herdr\n' "$MANAGED_HERDR_SHA256" | sha256sum --check --strict
+          manifest=$(sha256sum "$GITHUB_WORKSPACE/packages/herdr-upstream/SOURCE-MANIFEST.sha256" | cut -d ' ' -f 1)
+          jq -e --arg hash "$MANAGED_HERDR_SHA256" --arg checkout "$GITHUB_SHA" --arg manifest "$manifest" '.schemaVersion == 1 and .target == "x86_64-unknown-linux-gnu" and .profile == "release" and .binarySha256 == $hash and .checkout == $checkout and .manifestSha256 == $manifest and .sourceCommit == "2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01" and .features == ["lazysh-managed"]' receipt.json >/dev/null
+          chmod 700 herdr
+      - name: Verify managed installation preserves owned live Herdr servers
+        env:
+          LAZYSH_TEST_HERDR: ${{ runner.temp }}/lazysh-managed-release/herdr
+          LAZYSH_TEST_HERDR_STOCK: ${{ runner.temp }}/lazysh-stock-herdr/herdr
+        run: |
+          owner_probe=$(mktemp "$RUNNER_TEMP/lazysh-owner.XXXXXXXX")
+          if unshare --user --map-auto --map-root-user chown 1:1 "$owner_probe" && [ "$(stat -c %u "$owner_probe")" != "$(id -u)" ]; then
+            export LAZYSH_TEST_HERDR_FOREIGN_OWNER=1
+            echo 'Foreign-owner live-server acceptance enabled'
+          else
+            echo 'Foreign-owner live-server acceptance unavailable: subordinate UID mapping is required'
+          fi
+          rm -- "$owner_probe"
+          case_name=ssh::tests::openssh_managed_herdr_keeps_owned_live_servers
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact --nocapture
       - name: Exercise the pinned pane input actor against the unchanged stock Herdr
         shell: bash
         env:
