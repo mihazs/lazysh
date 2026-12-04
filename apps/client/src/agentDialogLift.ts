@@ -13,8 +13,8 @@ export type LiftedDialog = Readonly<{
   highlighted: number;
   /** What the dialog says about its keys, the footer last. */
   hint: readonly string[];
-  /** Esc interrupts the agent's turn instead of closing the dialog (a Codex question), so the card offers no Cancel. */
-  interrupts?: true;
+  /** Esc does nothing useful here (it interrupts the agent's turn in a Codex question, and a first-run page has nowhere to go back to), so the card offers no Cancel. */
+  noCancel?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
   more?: true;
   /** Same title, body, options and footer: the dialog a person saw is the dialog an answer is sent to. */
@@ -27,7 +27,7 @@ export type Lift = Readonly<{kind: 'none' | 'unliftable'} | {kind: 'dialog'; dia
 export const none: Lift = {kind: 'none'}, unliftable: Lift = {kind: 'unliftable'};
 
 /** The Claude Code 2.1.x profile is data: Esc leaves the dialog, and one of these footers says Enter takes the highlighted row. */
-export const escape = /\bEsc to (?:cancel|close|go back|dismiss|clear)\b|\bctrl\+g to edit in\b/i;
+export const escape = /\bEsc to (?:cancel|close|go back|dismiss|clear|reject all)\b|\bctrl\+g to edit in\b/i;
 const enterTakesRow = [/\bEnter to (?:select|confirm|continue|set as default)\b/, /\bType to search\b/, /\bctrl\+g to edit in\b/];
 // These belong to a question dialog, which has its own card.
 const questionRows = /Type something|Chat about this/;
@@ -38,6 +38,9 @@ const marker = /^ {0,3}❯ \S/;
 const numberedMark = /^ {0,3}❯ \d\.\s+\S/;
 const rowPrefix = /^(?:\d\.|▸)\s+/;
 const checkbox = /^(?:\[.?\]|[☐☑☒])/;
+/** First-run pages of Claude Code 2.1.326 that have no rule and no footer (`src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt`): the row its title starts on (a narrow terminal wraps it over
+ * more rows, up to the row `body` starts on), then a list of unnumbered rows (`❯` before the highlighted one, `✔` before the saved one) that Enter chooses from. Esc has no page to go back to. */
+const firstRunPages = [{title: /^ {1,2}Choose the text style\b/, body: /^ {1,2}To change this later\b/}];
 export const limits = {options: 12, body: 12, hint: 4, text: 300};
 const indent = (line: string) => line.length - line.trimStart().length;
 const lastWhere = <T>(items: readonly T[], test: (item: T, index: number) => boolean) => { let index = items.length; while (--index >= 0 && !test(items[index], index)); return index; };
@@ -55,6 +58,10 @@ export function liftDialog(screen: readonly string[]): Lift {
   // /rewind's confirmation): the terminal has it. A numbered prompt echoed in the history is followed by other output.
   const at = lastWhere(lines, line => numberedMark.test(line));
   const below = at < 0 ? [] : lines.slice(at + 1).filter(Boolean);
+  if (esc === undefined) {
+    const first = liftFirstRun(lines);
+    if (first) return first;
+  }
   if (esc === undefined) return at >= 0 && below.slice(0, -1).every(line => /^ {2,4}\d\.\s+\S/.test(line)) && !rule.test(below.at(-1)?.trim() ?? '') ? unliftable : none;
   // The dialog opens under the nearest full-width rule that has a highlighted row below it, and that is its only rule.
   const rules = lines.map((line, index) => rule.test(line.trim()) && index < esc ? index : -1).filter(index => index >= 0);
@@ -106,4 +113,24 @@ export function liftDialog(screen: readonly string[]): Lift {
   const title = clip(lines[titleRow].trim());
   return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint: hint.map(clip),
     signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, esc + 1))})};
+}
+
+/** The first-run page on screen, if any: its title, the rows under it up to the list, and the list as the run of rows that start ` ❯ ✔ ` with either mark or two blanks in its place. */
+const firstRunOption = /^ ([❯ ]) ([✔ ]) (\S.*)$/;
+function liftFirstRun(lines: readonly string[]): Lift | undefined {
+  const at = lastWhere(lines, line => firstRunPages.some(page => page.title.test(line)));
+  if (at < 0) return undefined;
+  const page = firstRunPages.find(candidate => candidate.title.test(lines[at]))!;
+  const start = lines.findIndex((line, index) => index > at && firstRunOption.test(line));
+  let bodyRow = at + 1;
+  while (bodyRow < start && lines[bodyRow].trim() && !page.body.test(lines[bodyRow])) bodyRow++;
+  const titleText = lines.slice(at, bodyRow).map(line => line.trim()).join(' ');
+  let end = start;
+  while (start >= 0 && firstRunOption.test(lines[end + 1] ?? '')) end++;
+  const items = start < 0 ? [] : lines.slice(start, end + 1).map(line => firstRunOption.exec(line)!);
+  const body = lines.slice(bodyRow, start).map(line => line.trim()).filter(Boolean);
+  if (items.length < 2 || items.length > limits.options || items.filter(item => item[1] === '❯').length !== 1 || body.length > limits.body) return unliftable;
+  const title = clip(titleText), options = items.map(item => ({label: clip(item[3])}));
+  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item[1] === '❯'), hint: [], noCancel: true,
+    signature: JSON.stringify([title, body, options, []]), rows: Object.freeze(lines.slice(at, end + 1))})};
 }

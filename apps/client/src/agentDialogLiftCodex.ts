@@ -11,7 +11,10 @@ import {clip, limits, none, unliftable, type Lift} from './agentDialogLift';
  * in, and `tab to add notes | enter to submit answer | esc to interrupt`. Enter submits the highlighted option and goes on to the next question;
  * Esc interrupts the turn instead of closing the dialog, so the card offers no Cancel. The notes box (Tab) is a text field and stays in the terminal. */
 /** Each captured footer says Enter takes the highlighted row and Esc leaves; another footer (a question with notes, a full-screen table) is not read. */
-const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/];
+const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/];
+/** Codex 0.174.0's sign-in pages (`codex-0.174.0-signin*.txt`): `Welcome to Codex ...`, a question, options drawn as `> 1. Sign in with ChatGPT` (a `›` in some builds) with their description a row
+ * below and a blank row between them, and `Press ...` footers. Only a page whose footer says Enter continues with the highlighted row is a list; the link and key pages take text or a browser. */
+const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) to \S.*$/, welcomeOption = /^([>›] | {2})(\d)\. (\S.*)$/;
 /** Any row that offers Enter and Esc, so that a dialog this profile does not know shows the banner instead of nothing. */
 export const keyRow = /^ {1,2}(?:Press )?enter\b.*\besc\b/i;
 const numbered = /^( {0,2})([› ]) (\d{1,2})\. (\S.*)$/;
@@ -29,9 +32,36 @@ const rowsBelowFooter = 2;
 /** Codex's approval options that add a rule ("Yes, and don't ask again for commands that start with …"). */
 const remembers = /\bdon't ask again\b/i;
 
+/** A sign-in page, from the row that greets to the footer rows (`Press ...`, a multiplexer's status row below them is not read). */
+function liftWelcome(lines: readonly string[], text: readonly number[]): Lift {
+  let last = text.length - 1;
+  while (last >= 0 && text.length - 1 - last < rowsBelowFooter && !pressRow.test(lines[text[last]])) last--;
+  if (last < 0 || !pressRow.test(lines[text[last]])) return none;
+  let first = last;
+  while (first > 0 && pressRow.test(lines[text[first - 1]])) first--;
+  const hint = text.slice(first, last + 1).map(index => lines[index].trim());
+  if (!hint.includes('Press enter to continue')) return unliftable;
+  const rows = text.filter(index => index < text[first]);
+  const items: {number: number; marked: boolean; row: number; detail: string[]}[] = [];
+  for (const index of rows) {
+    const found = welcomeOption.exec(lines[index]);
+    if (found) items.push({number: Number(found[2]), marked: found[1] !== '  ', row: index, detail: [found[3]]});
+    else if (items.length && /^ {5}\S/.test(lines[index])) items[items.length - 1].detail.push(lines[index].trim());
+    else if (items.length) return unliftable;
+  }
+  const head = rows.filter(index => index < (items[0]?.row ?? 0)).map(index => lines[index].trim());
+  if (items.length < 2 || items.length > limits.options || items.some((item, index) => item.number !== index + 1) || items.filter(item => item.marked).length !== 1 || head.length < 2 || head.length > limits.body + 2) return unliftable;
+  const [, ...about] = head, title = about.pop()!;
+  const options = items.map(({detail: [label, ...detail]}) => ({label: clip(label), ...(detail.length ? {detail: clip(detail.join(' '))} : {})}));
+  return {kind: 'dialog', dialog: Object.freeze({title: clip(title), body: about.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
+    ...(hint.some(row => /\besc\b/.test(row)) ? {} : {noCancel: true as const}), signature: JSON.stringify([title, about, options, hint]), rows: Object.freeze(lines.slice(text[0], text[last] + 1))})};
+}
+
 export function liftCodexDialog(screen: readonly string[]): Lift {
   const lines = screen.map(line => line.trimEnd());
   const text = lines.flatMap((line, index) => line ? [index] : []);
+  // A sign-in page greets on its first row and is not a dialog of the inline kind below.
+  if (text.length && welcome.test(lines[text[0]])) return liftWelcome(lines, text);
   // A question's footer is spelled out from its first row to the row that completes it (a narrow terminal wraps it); a multiplexer's status row may follow.
   const asked = text.slice(-1 - 2 * rowsBelowFooter).find(index => notesFooter.test(lines[index]) || questionStart.test(lines[index]));
   let footer = asked, last = asked, question = false;
@@ -112,5 +142,5 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
   });
   const hint = question ? [] : [lines[footer!].trim()];
   return {kind: 'dialog', dialog: Object.freeze({title: clip(title), body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
-    ...(question ? {interrupts: true as const} : {}), ...(above || below ? {more: true as const} : {}), signature: JSON.stringify([title, body, options, hint, question]), rows: Object.freeze(lines.slice(start, last! + 1))})};
+    ...(question ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), signature: JSON.stringify([title, body, options, hint, question]), rows: Object.freeze(lines.slice(start, last! + 1))})};
 }
