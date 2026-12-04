@@ -30,8 +30,11 @@ describe('agent command line',()=>{
   it('puts the verified YOLO flag first, then the arguments, and only for an agent that has one',()=>{
     expect(agentCommand('claude',true,['--model','opus'])).toBe('claude --dangerously-skip-permissions --model opus');
     expect(agentCommand('codex',true,[])).toBe('codex --dangerously-bypass-approvals-and-sandbox');
-    expect(agentCommand('gemini',true,['-m','x'])).toBe('gemini -m x');
-    expect(Object.keys(yoloFlags).sort()).toEqual(['claude','codex','opencode']);
+    expect(agentCommand('gemini',true,['-m','x'])).toBe('gemini --yolo -m x');
+    expect(agentCommand('qwen',true,['-m','x'])).toBe('qwen --yolo -m x');
+    expect(agentCommand('kimi',true,[])).toBe('kimi --yolo');
+    expect(agentCommand('cursor',true,[])).toBe('cursor --yolo');
+    expect(Object.keys(yoloFlags).sort()).toEqual(['claude','codex','cursor','gemini','kimi','opencode','qwen']);
     expect(agentArgv('opencode',true,['--continue'])).toEqual(['--auto','--continue']);
     expect(agentArgv('opencode',false,['--continue'])).toEqual(['--continue']);
   });
@@ -53,7 +56,7 @@ describe('arguments for a launcher',()=>{
   it('are the YOLO flag, when chosen and offered, then the typed words',()=>{
     expect(launchArguments('claude',{yolo:true,text:'--model opus "two words"'})).toEqual({args:['--dangerously-skip-permissions','--model','opus','two words']});
     expect(launchArguments('claude',{yolo:false,text:''})).toEqual({args:[]});
-    expect(launchArguments('gemini',{yolo:true,text:'-m x'})).toEqual({args:['-m','x']});
+    expect(launchArguments('gemini',{yolo:true,text:'-m x'})).toEqual({args:['--yolo','-m','x']});
   });
   it('refuse what the native launcher would: an empty or blank word, a backslash, and more than 32 words counting the flag',()=>{
     for(const text of ["''",'" "',String.raw`'a\b'`,String.raw`a\\b`])expect(launchArguments('codex',{yolo:false,text}),text).toEqual({problem:'plain'});
@@ -61,6 +64,6 @@ describe('arguments for a launcher',()=>{
     const most=Array(argumentLimits.count).fill('x').join(' ');
     expect(launchArguments('codex',{yolo:false,text:most})).toHaveProperty('args');
     expect(launchArguments('codex',{yolo:true,text:most})).toEqual({problem:'limit'});
-    expect(launchArguments('gemini',{yolo:true,text:most})).toHaveProperty('args');
+    expect(launchArguments('gemini',{yolo:true,text:most})).toEqual({problem:'limit'});
   });
 });
