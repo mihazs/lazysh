@@ -482,7 +482,10 @@ export async function checkRawReceiverIdentity(current:Awaited<ReturnType<typeof
   let ancestor=current,owned=false;
   for(let depth=0;depth<16;depth++) {
     if(ancestor.pid===daemonPid){owned=true;break;}
-    if(ancestor.parent===0)throw new Error('Owned IME receiver identity unavailable');
+    if(ancestor.parent===0) {
+      const phase=observed?'after admission':'before admission';
+      throw new Error(`Owned IME receiver identity unavailable (ancestry root ${phase})`);
+    }
     const parent=await identity(ancestor.parent);
     if(!parent)return exited();
     ancestor=parent;
@@ -602,7 +605,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
   let gradle:OwnedProcess|undefined;
   let crashes:ReturnType<typeof captureOwnedCaseCrashes>|undefined;
   let keyboard:Awaited<ReturnType<typeof ownedSoftwareKeyboard>>|undefined;
-  const timing:{gradleStartMs:number|null,gradleEndMs:number|null}={gradleStartMs:null,gradleEndMs:null};
+  const timing={gradleStartMs:null as number|null,gradleEndMs:null as number|null,receiverFailureMs:null as number|null};
+  let imeWireAtFailure:Awaited<ReturnType<typeof observeImeReceiverWire>>|undefined;
   let primary=false;
   const shell=(args:string[])=>sshCommand('owned emulator command',adb,['-s',serial,...args]);
   const navigationScreenshots=async()=>{
@@ -701,6 +705,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
         }
       }catch(error){
         byteFailure=error;
+        if(rawInput)timing.receiverFailureMs=crashes?.elapsedMs()??null;
+        if(ime)imeWireAtFailure=await observeImeReceiverWire(join(imeDirectory,'received-bytes'),fixture.nonce);
         try{await gradle!.stop();}catch{console.error('Owned navigation instrumentation stop failed after receiver failure');}
         return;
       }
@@ -828,7 +834,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       const hostServerAfter=await hostAdbServerIdentity(adb);
       const persistedCrash={scope:'persisted-crash-buffer-sample',...await crashes?.recover()??{state:'ineligible',exceptions:[]}};
       const [exitInfo,continuity,packages]=await Promise.all([packageExitInfo(adb,serial),emulatorContinuity(adb,serial,reverse,fixture.port),retainedPackages?ownedAndroidPackagePresence(adb,serial):Promise.resolve(undefined)]);
-      const summary={...exitInfo,...(imeWire?{imeWire}:{}),...(moshBackgroundObservation?{moshBackground:moshBackgroundObservation}:{}),...(herdrHistory?{herdrHistory}:{}),...(tmuxHistory?{tmuxHistory}:{}),...(zellijHistory?{zellijHistory}:{}),...(packages?{packages}:{}),softwareKeyboard:keyboard?.observation??{state:'unavailable'},timing,crash:crash??{stream:'unavailable'},persistedCrash,gradle:gradleFailureClasses(gradle?.stdout??'',gradle?.stderr??''),continuity:{before:before??null,after:continuity,comparison:compareEmulatorContinuity(before,continuity)},hostAdbServer:{before:hostServerBefore??null,after:hostServerAfter,comparison:compareHostAdbServer(hostServerBefore,hostServerAfter)}};
+      const summary={...exitInfo,...(imeWire?{imeWire}:{}),...(imeWireAtFailure?{imeWireAtFailure}:{}),...(moshBackgroundObservation?{moshBackground:moshBackgroundObservation}:{}),...(herdrHistory?{herdrHistory}:{}),...(tmuxHistory?{tmuxHistory}:{}),...(zellijHistory?{zellijHistory}:{}),...(packages?{packages}:{}),softwareKeyboard:keyboard?.observation??{state:'unavailable'},timing,crash:crash??{stream:'unavailable'},persistedCrash,gradle:gradleFailureClasses(gradle?.stdout??'',gradle?.stderr??''),continuity:{before:before??null,after:continuity,comparison:compareEmulatorContinuity(before,continuity)},hostAdbServer:{before:hostServerBefore??null,after:hostServerAfter,comparison:compareHostAdbServer(hostServerBefore,hostServerAfter)}};
       await mkdir(directory,{recursive:true});
       await writeFile(join(directory,'package-exit.json'),JSON.stringify(summary)+'\n',{mode:0o600});
     } catch {console.error('Owned Android SSH exit diagnostics unavailable');}
