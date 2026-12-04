@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import HostBrowserSwitch from './HostBrowserSwitch';
 import NotificationSwitches from './NotificationSwitches';
 import { parseHostFeatures, type HostFeatures } from './hostFeatures';
+import CompanionUpdateNotice from './CompanionUpdateNotice';
+import {companionUpdatedEvent} from './companionUpdate';
 
 
 const policies=['install','notify','off'] as const;
@@ -23,7 +25,7 @@ const pendingSaves=new Map<string,Promise<void>>();
 const deferredErrors=new Map<string,UiErrorCause>();
 const policyLabels={install:'companionAutoUpdateInstall',notify:'companionAutoUpdateNotify',off:'companionAutoUpdateOff'} as const;
 const policyHints={install:'companionAutoUpdateInstallHint',notify:'companionAutoUpdateNotifyHint',off:'companionAutoUpdateOffHint'} as const;
-export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visible=true}:{sessionId:string;hostKey?:string;visible?:boolean}) {
+export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visible=true,onOpenInstall}:{sessionId:string;hostKey?:string;visible?:boolean;onOpenInstall?:()=>void}) {
   useUi();
   const invoke = useProtectedInvoke();
   const [settings,setSettings]=useState<Settings>();
@@ -74,7 +76,7 @@ export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visi
   }
   const saveSettings=()=>save(async()=>{
     const value=parseCompanionSettings(await invoke("update_companion_settings",{sessionId,settings:{expectedRevision:settings!.revision,transcriptDiscoveryEnabled:draft!.transcriptDiscoveryEnabled,recordedUsageEnabled:draft!.recordedUsageEnabled,deviceToolsEnabled:draft!.deviceToolsEnabled,...(settings!.autoUpdate&&draft!.autoUpdate&&draft!.autoUpdate.policy!==settings!.autoUpdate.policy?{autoUpdate:{expectedRevision:settings!.autoUpdate.revision,policy:draft!.autoUpdate.policy}}:{})}}));
-    return ()=>{setSettings(value);setDraft(value);};
+    return ()=>{setSettings(value);setDraft(value);if(settings!.autoUpdate?.policy!==value.autoUpdate?.policy)window.dispatchEvent(new CustomEvent(companionUpdatedEvent,{detail:{sessionId}}));};
   });
   const saveFeatures=()=>save(async()=>{
     const value=parseHostFeatures(await invoke("update_host_features",{sessionId,features:{expectedRevision:features!.revision,simulatorStreamingEnabled:featuresDraft!.simulatorStreamingEnabled,portScanEnabled:featuresDraft!.portScanEnabled}}));
@@ -96,6 +98,7 @@ export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visi
       <p>{t('companionDevicesHint')}</p>
       {draft.autoUpdate&&<fieldset className="companion-auto-update" disabled={busy || !visible}>
         <legend>{t('companionAutoUpdate')}</legend>
+        <CompanionUpdateNotice sessionId={sessionId} visible={visible} onOpen={onOpenInstall} refresh={settings?.autoUpdate?.policy}/>
         <p>{t('companionAutoUpdateHint')}</p>
         {policies.map(policy=><label key={policy}><input type="radio" name="companion-auto-update" value={policy} checked={draft.autoUpdate?.policy===policy} onChange={()=>{setSaved(false);setDraft({...draft,autoUpdate:{revision:draft.autoUpdate!.revision,policy}});}}/>{t(policyLabels[policy])}</label>)}
         <p>{t(policyHints[draft.autoUpdate.policy])}</p>

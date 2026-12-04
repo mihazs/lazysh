@@ -299,6 +299,7 @@ fn main() {
         "companion_hooks",
         "companion_hook_discovery",
         "get_companion_settings",
+        "companion_update_notice",
         "update_companion_settings",
         "get_host_browser_settings",
         "update_host_browser_settings",
