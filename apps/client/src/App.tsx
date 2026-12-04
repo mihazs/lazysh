@@ -35,7 +35,7 @@ import { bindProtectedApi, bindProtectedInvoke, captureAccess, useProtectedInvok
 import AccessShell, { type SessionRegistry } from './AccessShell';
 import ThemeLinkPanel from './ThemeLinkPanel';
 import {isAndroidApp} from './isAndroidApp';
-import {captureLaunchError, ownedLaunchError, useDesktopLaunch, type DesktopHostLaunch, type DesktopMuxRequest} from './useDesktopLaunch';
+import {captureLaunchError, ownedLaunchError, useDesktopLaunch, type DesktopHostLaunch, type DesktopLocalMux, type DesktopMuxRequest} from './useDesktopLaunch';
 import AccessPanel from './AccessPanel';
 import { forgetSession, PendingSessions, retainSession } from './pendingSessions';
 import {
@@ -1531,7 +1531,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   }
   const active = sessions.find((session) => session.id === activeId);
   /** Sessions, Jump To and the multiplexer tools: every connected SSH session, and a local one whose target reports a multiplexer. */
-  const hostMultiplexers=!!active?.connected && (!active.local || localMultiplexers(localCapability,active.target));
+  const hostMultiplexers=!!active?.connected && (!active.local || localMultiplexers(localCapability,active.target) || (view==='sessions' && muxLaunch?.sessionId===active.id));
   useEffect(()=>{
     if(!native || !active?.connected || !hostMultiplexers)return;
     let current=true;
@@ -1797,16 +1797,16 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     else setLocalCapability({available:false,reason:t("appLocalTerminalsRequireTheNativeDesktopApp")});
     return()=>{alive=false;};
   },[]);
-  useEffect(()=>{if(active?.local && !localView(localCapability,view,active.target))setView('terminal');},[active?.id,active?.local,active?.target,view,localCapability]);
+  useEffect(()=>{if(active?.local && !pendingMuxRequest && !localView(localCapability,view,active.target))setView('terminal');},[active?.id,active?.local,active?.target,view,localCapability,pendingMuxRequest]);
   const launchBusy=!!fileRecovery || openingLocal || !!connectingHost || !!editor || !!deleting || palette || switcher || pickerInFlight || (!wideSidebar && sidebar)
     || pushSettings || preferences || sync || sharing || mobileTools || about || inbox || restoring
     || (view==='sessions' && muxLaunch?.sessionId===activeId);
   useDesktopLaunch(native,localCapability.available,launchBusy,
-    receipt=>openLocalTerminal(receipt),setError,async launch=>{
+    (receipt,mux)=>openLocalTerminal(receipt,mux),setError,async launch=>{
       launch.lease.assert();
       setHostLaunch(launch);setConnectingHost(launch.hosts[0]);setPalette(false);setSidebar(false);
     });
-  async function openLocalTerminal(launchReceipt?:string) {
+  async function openLocalTerminal(launchReceipt?:string, launchMux?:DesktopLocalMux) {
     if(localOpening.current || !localCapability.available)return;
     localOpening.current=true;setOpeningLocal(true);setError('');
     let pending:Prepared|undefined;
@@ -1820,7 +1820,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       pending.establish(result.sessionId);
       ownership.add(result.sessionId);
       if(!mounted.current){await ownership.close(result.sessionId);disposeTerminal(pending.session);return;}
-      sessionConnected(pending.session,undefined,true);setPalette(false);setSidebar(false);
+      launchMux?.lease.assert();
+      sessionConnected(pending.session,undefined,true);
+      if(launchMux){setMuxLaunch(Object.freeze({sessionId:pending.session.id,...launchMux}));setView('sessions');}
+      setPalette(false);setSidebar(false);
       ownership.delete(result.sessionId);
     }catch(error){
       await ownership.closeAll().catch(()=>{});
@@ -2783,6 +2786,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     sessionId={active.id}
                     attached={active.attached}
                     requested={muxLaunch?.sessionId===active.id ? muxLaunch : undefined}
+                    onCancel={active.local && pendingMuxRequest ? ()=>{setMuxLaunch(undefined);setView('terminal');} : undefined}
                     onTools={tools=>{const sessionId=active.id;setMuxTools(value=>({...value,[sessionId]:tools}));}}
                     onAttach={(name, kind, server) => attachTmux(active, name, kind, server,
                       muxLaunch?.sessionId===active.id ? muxLaunch.lease : lease)}

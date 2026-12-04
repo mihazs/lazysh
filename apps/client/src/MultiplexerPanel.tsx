@@ -42,7 +42,7 @@ const resizeStep = 5;
 const resizeLabels = { left: 'muxResizeLeft', right: 'muxResizeRight', up: 'muxResizeUp', down: 'muxResizeDown' } as const;
 const resizeGlyphs = { left: '←', right: '→', up: '↑', down: '↓' } as const;
 
-export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: { sessionId: string; onAttach: (name: string, kind?: MultiplexerKind, tmuxServer?: string) => Promise<void>; attached?: SessionAttachment; requested?:DesktopMuxRequest; onTools?: (tools: MultiplexerTool[]) => void }) {
+export function MuxPanel({ sessionId, onAttach, attached, requested, onTools, onCancel }: { sessionId: string; onAttach: (name: string, kind?: MultiplexerKind, tmuxServer?: string) => Promise<void>; attached?: SessionAttachment; requested?:DesktopMuxRequest; onTools?: (tools: MultiplexerTool[]) => void; onCancel?:()=>void }) {
   useUi();
   const [lease]=useState(()=>requested?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
@@ -162,6 +162,7 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: 
   }
   return <section className="tool-panel multiplexer-panel" aria-label={t('muxTitle')}>
     {requested && <p className="security-note">{t('desktopLaunchMuxPicker')}</p>}
+    {onCancel && <button type="button" className="subtle-button" onClick={onCancel}>{t('appCancel')}</button>}
     {!requestedHerdr && <div className="tool-bar"><label>{t(family === 'rmux' ? 'muxServerRmux' : 'muxServer')}<input value={fixedServer ?? serverDraft} disabled={busy || fixedServer!==undefined} onChange={event=>setServerDraft(event.target.value)} placeholder="default" /></label>
       {fixedServer===undefined && <button className="subtle-button" disabled={busy || !validTmuxServer(serverDraft)} onClick={()=>{setError('');setSelectedServer(serverDraft);}}>{t('muxBrowseServer')}</button>}<span>{t('muxServerValue',{server:tmuxServer})}</span></div>}
     <div className="tool-bar"><h3>{t('muxWorkspaces')}</h3><button className="subtle-button" disabled={busy} onClick={() => void run()}><RefreshCw size={15} /> {t('agentsRefresh')}</button>
@@ -174,7 +175,7 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: 
     {attached && !requested && tree && !tree.tools?.some(tool => tool.kind === attached.kind && tool.missing.includes('history')) && <MultiplexerHistory key={`${sessionId}:${attached.kind}:${attached.name}:${attached.tmuxServer ?? ''}`} sessionId={sessionId} attached={attached} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {busy && <p className="loading" role="status">{t('muxReading')}</p>}
-    {requested && tree && !(requestedHerdr ? tree.herdrAvailable : familyAvailable) && <p role="status">{t('desktopLaunchMuxUnavailable',{kind:requested.mux.kind})}</p>}
+    {requested && tree && !(requestedHerdr ? tree.herdrAvailable : familyAvailable) && <p role="status">{t(onCancel?'desktopLaunchLocalMuxUnavailable':'desktopLaunchMuxUnavailable',{kind:requested.mux.kind})}</p>}
     {!requested && tree && <p className="muted">tmux {toolStatus('tmux', tree.tmuxAvailable)} · rmux {toolStatus('rmux', !!tree.rmuxAvailable)} · Herdr {toolStatus('herdr', tree.herdrAvailable)} · Zellij {toolStatus('zellij', tree.zellijAvailable)}</p>}
     {!requested && !sessionId.startsWith('local:') && <ManagedHerdrPanel sessionId={sessionId} />}
     {tree?.tools?.filter(tool => tool.support !== 'full' && (!requested || tool.kind===requested.mux.kind)).map(tool => <p key={tool.kind} className="security-note" role="note">{tool.kind==='herdr' && tool.schemaVersion!==undefined && tool.schemaVersion!==1 ? t('muxLimitedHerdrSchema',{schema:tool.schemaVersion}) : t(tool.support === 'unsupported' ? unsupportedNotice[tool.reason ?? 'capabilities'] : limitedNotice[tool.kind])}</p>)}

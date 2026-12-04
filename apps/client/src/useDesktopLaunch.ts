@@ -5,9 +5,10 @@ import type {Host} from './bridge';
 import {validTmuxServer} from './workspace';
 import {captureUiError, LocalUiError, type UiErrorCause} from './i18n/localError';
 
-type Snapshot = {directoryReceipt:string|null; hostReceipt?:string|null; notice:{receipt:string;kind?:'unsupported'|'busy'|'invalid'}|null};
+type Snapshot = {directoryReceipt:string|null; directoryMux?:DesktopMux|null; hostReceipt?:string|null; notice:{receipt:string;kind?:'unsupported'|'busy'|'invalid'}|null};
 export type DesktopMux = Readonly<{kind:'tmux'|'rmux';tmuxServer:string}|{kind:'herdr'}>;
 export type DesktopMuxRequest = Readonly<{sessionId:string;lease:AccessLease;mux:DesktopMux}>;
+export type DesktopLocalMux = Readonly<{lease:AccessLease;mux:DesktopMux}>;
 export type DesktopHostLaunch = Readonly<{receipt:string;lease:AccessLease;hosts:readonly Host[];mux:DesktopMux|null}>;
 /** Only a native launch await may brand these finite failures. */
 export function ownedLaunchError(error:unknown):LocalUiError|undefined {
@@ -33,6 +34,10 @@ function snapshot(value:unknown):Snapshot {
     || !!(state.directoryReceipt && state.hostReceipt)
     || !(state.notice===null || (typeof state.notice==='object' && uuid(state.notice.receipt)
       && (state.notice.kind===undefined || ['unsupported','busy','invalid'].includes(state.notice.kind)))))throw new LocalUiError('desktopLaunchUnavailable');
+  if(state.directoryMux != null) {
+    if(!state.directoryReceipt)throw new LocalUiError('desktopLaunchUnavailable');
+    return {...state,directoryMux:preparedMux(state.directoryMux)};
+  }
   return state;
 }
 
@@ -58,7 +63,7 @@ function preparedMux(value:unknown):DesktopMux|null {
 
 /** A locked or replaced mount cannot start an intent or show old errors. */
 export function useDesktopLaunch(native:boolean, available:boolean, busy:boolean,
-  open:(receipt:string)=>Promise<void>, notice:(message:UiErrorCause)=>void, openHost?:(launch:DesktopHostLaunch)=>Promise<void>) {
+  open:(receipt:string, mux?:DesktopLocalMux)=>Promise<void>, notice:(message:UiErrorCause)=>void, openHost?:(launch:DesktopHostLaunch)=>Promise<void>) {
   const lease=useRef(captureAccess()).current;
   const attempted=useRef(new Set<string>());
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
@@ -81,7 +86,8 @@ export function useDesktopLaunch(native:boolean, available:boolean, busy:boolean
           if(!current() || callbacks.current.busy)return;
           if(value.directoryReceipt && !attempted.current.has(value.directoryReceipt)) {
             attempted.current.add(value.directoryReceipt);
-            await callbacks.current.open(value.directoryReceipt);
+            if(value.directoryMux)await callbacks.current.open(value.directoryReceipt,Object.freeze({lease,mux:value.directoryMux}));
+            else await callbacks.current.open(value.directoryReceipt);
           }
           if(value.hostReceipt && (!attempted.current.has(value.hostReceipt) || waitingHost?.receipt===value.hostReceipt)) {
             if(!waitingHost) {
