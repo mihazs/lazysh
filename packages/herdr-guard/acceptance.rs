@@ -182,6 +182,29 @@ impl Fixture {
         command
     }
 
+    fn pty_command(&self) -> CommandBuilder {
+        let mut command = CommandBuilder::new(&self.executable);
+        command.env_clear();
+        for (key, value) in self.environment() {
+            command.env(key, value);
+        }
+        command.env("HERDR_CONFIG_PATH", self.base.join("config.toml"));
+        command.env("HERDR_GUARD_SSH_MARKER", self.base.join("ssh-attempted"));
+        command.env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", self.base.join("bin").display()),
+        );
+        for (key, value) in [
+            ("SHELL", "/bin/sh"),
+            ("TERM", "xterm-256color"),
+            ("LANG", "C.UTF-8"),
+            ("HERDR_DISABLE_SOUND", "1"),
+        ] {
+            command.env(key, value);
+        }
+        command
+    }
+
     fn command(&self, session: &str) -> Command {
         let mut command = self.command_for(&self.executable);
         command
@@ -1213,25 +1236,7 @@ impl TerminalClient {
                 pixel_height: 0,
             })
             .unwrap();
-        let mut command = CommandBuilder::new(&fixture.executable);
-        command.env_clear();
-        for (key, value) in fixture.environment() {
-            command.env(key, value);
-        }
-        command.env("HERDR_CONFIG_PATH", fixture.base.join("config.toml"));
-        command.env("HERDR_GUARD_SSH_MARKER", fixture.base.join("ssh-attempted"));
-        command.env(
-            "PATH",
-            format!("{}:/usr/bin:/bin", fixture.base.join("bin").display()),
-        );
-        for (key, value) in [
-            ("SHELL", "/bin/sh"),
-            ("TERM", "xterm-256color"),
-            ("LANG", "C.UTF-8"),
-            ("HERDR_DISABLE_SOUND", "1"),
-        ] {
-            command.env(key, value);
-        }
+        let mut command = fixture.pty_command();
         command.cwd(fixture.base.join(session));
         command.args(["--session", session]);
         if guarded {
@@ -1900,4 +1905,122 @@ async fn bounded_public_command(command: Command) -> std::process::Output {
     .await
     .expect("owned public focus deadline")
     .expect("owned public focus process")
+}
+
+/// Managed remote setup must refuse before offering or attempting an installation.
+#[cfg(feature = "lazysh-managed")]
+fn managed_remote_probe(compatible: bool) -> (String, bool, bool, bool, bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new();
+    let curl_calls = fixture.record_curl_calls();
+    for (_, path) in fixture.environment() {
+        fs::create_dir_all(path).unwrap();
+    }
+    let bin = fixture.base.join("bin");
+    let ssh = bin.join("ssh");
+    let remote_writes = fixture.base.join("remote-writes");
+    let server_probe = fixture.base.join("server-probe");
+    fs::write(&ssh, format!(r#"#!/bin/sh
+payload=$(cat)
+case "$payload" in *'mkdir -p "$dir"'*) printf attempted > '{}';; esac
+printf '\nherdr-remote-output-ready:1\n'
+case "$payload" in
+  *'uname -s'*) printf 'Linux\nx86_64\n';;
+  *'status client --json'*) if [ "$MOCK_COMPATIBLE" = 1 ]; then printf '{{"endpoint_protocol_generation":1}}\n'; fi;;
+  *'status server --json'*) if [ "$MOCK_COMPATIBLE" = 1 ]; then printf reached > '{}'; exit 1; fi;;
+esac
+"#,remote_writes.display(),server_probe.display())).unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    let scp = bin.join("scp");
+    let scp_calls = fixture.base.join("scp-calls");
+    fs::write(
+        &scp,
+        format!(
+            "#!/bin/sh\nprintf attempted > '{}'\nexit 1\n",
+            scp_calls.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&scp, fs::Permissions::from_mode(0o755)).unwrap();
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: 24,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .unwrap();
+    let mut command = fixture.pty_command();
+    command.env("MOCK_COMPATIBLE", if compatible { "1" } else { "0" });
+    command.cwd(&fixture.base);
+    command.args(["--remote", "owned.example"]);
+    let mut child = pair.slave.spawn_command(command).unwrap();
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().unwrap();
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let captured = output.clone();
+    let read = thread::spawn(move || {
+        let mut chunk = [0_u8; 1024];
+        while let Ok(count) = reader.read(&mut chunk) {
+            if count == 0 {
+                break;
+            }
+            captured.lock().unwrap().extend_from_slice(&chunk[..count]);
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        let prompted = String::from_utf8_lossy(&output.lock().unwrap())
+            .to_ascii_lowercase()
+            .contains("[y/n]");
+        if prompted || Instant::now() >= deadline {
+            child.kill().unwrap();
+            break child.wait().unwrap();
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    drop(pair.master);
+    read.join().unwrap();
+    let output = String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
+    assert!(!status.success());
+    (
+        output,
+        curl_calls.exists(),
+        scp_calls.exists(),
+        remote_writes.exists(),
+        server_probe.exists(),
+    )
+}
+
+#[cfg(feature = "lazysh-managed")]
+#[test]
+fn managed_remote_setup_refuses_before_prompt_or_download() {
+    let (output, curl, scp, remote_write, _) = managed_remote_probe(false);
+    assert!(
+        !output.to_ascii_lowercase().contains("[y/n]"),
+        "unexpected remote installation prompt: {output}"
+    );
+    assert!(
+        output.contains("cannot install or upgrade a remote Herdr"),
+        "{output}"
+    );
+    assert!(!curl && !scp && !remote_write);
+}
+
+#[cfg(feature = "lazysh-managed")]
+#[test]
+fn managed_remote_setup_keeps_the_compatible_remote_path() {
+    let (output, curl, scp, remote_write, server_probe) = managed_remote_probe(true);
+    assert!(
+        server_probe,
+        "compatible remote did not reach its server status probe: {output}"
+    );
+    assert!(
+        !output.contains("cannot install or upgrade a remote Herdr"),
+        "{output}"
+    );
+    assert!(!curl && !scp && !remote_write);
 }
