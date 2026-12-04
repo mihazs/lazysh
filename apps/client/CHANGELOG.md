@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.120.1
+
+### Patch Changes
+
+- fix(release): pin the F-Droid buildserver image to a digest that still exists ([#3611](https://github.com/mihazs/lazysh/pull/3611))
+
+  <details><summary>Details</summary>
+
+  The release source build failed to start because the previous pinned digest was removed from the registry.
+
+  </details>
+
 ## 1.120.0
 
 ### Minor Changes

@@ -1,0 +1,2 @@
+- pin the F-Droid buildserver image to a digest that still exists
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.120.1
