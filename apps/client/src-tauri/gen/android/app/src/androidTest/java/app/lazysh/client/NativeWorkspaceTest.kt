@@ -4568,7 +4568,16 @@ class NativeWorkspaceTest {
     private fun ownedRestoreBefore(target: RestoreTarget) {
         ownedRestoreCase(target, keepOnSuccess = true) { scenario, parity, marker, token ->
             connectOwnedSaved(scenario, parity, restoreHost, target.multiplexer, target.session)
-            awaitDocument(scenario, "owned ${target.multiplexer} display before the force-stop", terminalScreenContains(marker))
+            try {
+                awaitDocument(scenario, "owned ${target.multiplexer} display before the force-stop", terminalScreenContains(marker))
+            } catch (failure: AssertionError) {
+                if (target === restoreZellij) {
+                    val sample = runCatching { parity.control("initial-diagnostic") }.getOrNull()
+                    println("Owned Zellij initial display: " + if (sample == null) "unavailable" else
+                        "active=${sample.opt("active")} alphaPresent=${sample.opt("alphaPresent")}")
+                }
+                throw failure
+            }
             target.prepare(scenario, parity)
             sendOwnedCommand(scenario, token, parity.label)
             // tmux redraws what its pane echoed after the restore; a Herdr receiver echoes nothing, so only the host's byte file shows arrival.

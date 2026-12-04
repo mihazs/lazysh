@@ -242,7 +242,8 @@ const attachDisplay=async(owned:TmuxFixture,target:string,marker='')=>{
 };
 test('restore control replies the closed host facts over its socket only to its nonce and observe, and fails when the pane changed',async()=>{
   let observe=async()=>({clients:1});
-  const channel=await listen(restoreControl({observe:()=>observe()},'owner'));
+  let initialDiagnostic=async()=>({active:0,alphaPresent:true});
+  const channel=await listen(restoreControl({observe:()=>observe(),initialDiagnostic:()=>initialDiagnostic()},'owner'));
   const ask=(request:unknown)=>new Promise<unknown>((resolve,reject)=>{
     const socket=connect({host:'127.0.0.1',port:channel.port},()=>socket.write(JSON.stringify(request)+'\n'));
     let text='';
@@ -253,6 +254,10 @@ test('restore control replies the closed host facts over its socket only to its 
   });
   try {
     expect(await ask({nonce:'owner',action:'observe'})).toEqual({ok:true,clients:1});
+    expect(await ask({nonce:'owner',action:'initial-diagnostic'})).toEqual({ok:true,active:0,alphaPresent:true});
+    expect(await ask({nonce:'foreign',action:'initial-diagnostic'})).toEqual({ok:false,error:'nonce'});
+    initialDiagnostic=async()=>{throw new Error('private fixture detail');};
+    expect(await ask({nonce:'owner',action:'initial-diagnostic'})).toEqual({ok:false,error:'failed'});
     observe=async()=>({clients:0});
     expect(await ask({nonce:'owner',action:'observe'})).toEqual({ok:true,clients:0});
     // The Herdr case adds whether its receiver holds the typed bytes.
