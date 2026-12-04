@@ -1425,6 +1425,7 @@ mod tests {
         bundle.hosts[0].default_multiplexer = Some(crate::ssh::DefaultMultiplexer {
             kind: crate::multiplexer::MultiplexerKind::Tmux,
             name: "work".into(),
+            backend: None,
         });
         validate_bundle(&bundle, Scope::Settings).unwrap();
         let encoded = serde_json::to_vec(&bundle).unwrap();

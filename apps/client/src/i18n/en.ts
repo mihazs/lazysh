@@ -417,6 +417,9 @@ export const english = {
 
   defaultMuxPreferencesHint: "Choose a default multiplexer for each saved host. Edit a host to select Herdr, tmux or Zellij and the session to attach to or create on connection.",
   defaultMuxLabel: "Default multiplexer",
+  defaultMuxHerdrBackend: "Herdr backend",
+  defaultMuxHerdrSystem: "System Herdr",
+  defaultMuxHerdrManaged: "Managed Herdr",
   defaultMuxNone: "None — normal terminal",
   defaultMuxName: "Default multiplexer session",
   defaultMuxSsh: "Direct multiplexer entry supports SSH or Mosh. Auto tries Mosh, then SSH. Eternal Terminal entry uses SSH; the saved preference is unchanged.",

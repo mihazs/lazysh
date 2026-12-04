@@ -15,6 +15,11 @@ The **Multiplexer workspaces** panel of an SSH connection has a **Managed Herdr 
 Herdr** and **Remove managed Herdr**. Nothing runs until you press one. It is offered for SSH connections only: it needs
 a host to install onto.
 
+To use the installed executable, edit the host, set its default multiplexer to **Herdr**,
+choose **Managed Herdr** under **Herdr backend**, and enter the session name. The choice
+applies to the next SSH or Mosh connection and to restoring that workspace.
+
+
 ## What install does
 
 1. **Host.** The host must be a positively identified Linux or macOS SSH shell (the same probe the companion uses).

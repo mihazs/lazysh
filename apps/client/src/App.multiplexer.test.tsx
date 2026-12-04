@@ -57,6 +57,36 @@ it('uses SSH for default entry Auto only after a safe pre-dispatch Mosh fallback
   expect(JSON.parse(saved![1])).toEqual([{hostId:host.id,auto:autoOptions,attached:target}]);
 });
 
+it.each(['ssh','mosh'] as const)('captures managed Herdr before %s entry and saves it for restoration',async transport=>{
+  enableTransports();
+  const target={kind:'herdr' as const,name:'managed-work',backend:'managed' as const};
+  mocks.api.listHosts.mockResolvedValue([{...host,transport,defaultMultiplexer:target}]);
+  mocks.api.connectMosh.mockResolvedValue({sessionId:'managed-mosh'});
+  mocks.api.attachDefaultMultiplexer.mockResolvedValue({sessionId:'managed-ssh'});
+  const user=await openConnection();
+  await user.click(screen.getByRole('button',{name:'Connect'}));
+  await screen.findByText('Live SSH terminal');
+  expect(mocks.api.selectHerdrBackend).toHaveBeenCalledExactlyOnceWith('verified-control','managed');
+  const attach=transport==='mosh'?mocks.api.connectMosh:mocks.api.attachDefaultMultiplexer;
+  expect(mocks.api.selectHerdrBackend.mock.invocationCallOrder[0]).toBeLessThan(attach.mock.invocationCallOrder[0]);
+  const saved=vi.mocked(localStorage.setItem).mock.calls.filter(([key])=>key==='lazysh.workspace.v1').at(-1);
+  expect(JSON.parse(saved![1])[0].attached).toEqual(target);
+});
+
+it('captures restored managed Herdr before asking for its capabilities',async()=>{
+  const attached={kind:'herdr',name:'managed-work',backend:'managed'};
+  vi.mocked(localStorage.getItem).mockImplementation(key=>key==='lazysh.workspace.v1'?JSON.stringify([{hostId:host.id,attached}]):null);
+  mocks.api.attachMultiplexer.mockResolvedValue({sessionId:'restored-managed'});
+  mocks.invoke.mockImplementation(async command=>command==='multiplexer_tree'?{tools:[{kind:'herdr',missing:[]}]}:undefined);
+  const user=userEvent.setup();render(<App/>);await screen.findByRole('button',{name:'Connect to Home'});
+  await user.click(screen.getByRole('button',{name:'Restore previous workspace'}));
+  await screen.findByText('Live SSH terminal');
+  const discoveryCall=mocks.invoke.mock.calls.findIndex(([command])=>command==='multiplexer_tree');
+  expect(discoveryCall).toBeGreaterThanOrEqual(0);
+  expect(mocks.api.selectHerdrBackend).toHaveBeenCalledWith('verified-control','managed');
+  expect(mocks.api.selectHerdrBackend.mock.invocationCallOrder[0]).toBeLessThan(mocks.invoke.mock.invocationCallOrder[discoveryCall]);
+});
+
 it.each(['mosh','auto'] as const)('restores an exact %s attachment and tmux server instead of the saved host default',async mode=>{
   enableTransports();
   const attached={kind:'tmux' as const,name:'actual-work',tmuxServer:'agents'};
@@ -308,6 +338,20 @@ it('persists and removes the host default without changing the saved transport',
   await user.click(screen.getByRole('button',{name:'Save host'}));
   await waitFor(()=>expect(mocks.api.saveHost).toHaveBeenCalledTimes(2));
   expect(mocks.api.saveHost.mock.calls[1][0]).toMatchObject({transport:'et',defaultMultiplexer:undefined});
+});
+
+it('saves a managed Herdr choice from the host editor',async()=>{
+  mocks.api.saveHost.mockImplementation(async value=>value);
+  const user=userEvent.setup();render(<App/>);
+  await user.click(await screen.findByRole('button',{name:'Edit Home'}));
+  await user.selectOptions(screen.getByLabelText('Default multiplexer'),'herdr');
+  expect(screen.getByLabelText('Herdr backend')).toHaveProperty('value','system');
+  await user.selectOptions(screen.getByLabelText('Herdr backend'),'managed');
+  await user.type(screen.getByLabelText('Default multiplexer session'),'managed-work');
+  await user.click(screen.getByRole('button',{name:'Save host'}));
+  await waitFor(()=>expect(mocks.api.saveHost).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    defaultMultiplexer:{kind:'herdr',name:'managed-work',backend:'managed'},
+  })));
 });
 
 it('opens the active host multiplexer setting from Preferences without changing its running session',async()=>{
