@@ -486,6 +486,7 @@ const FAILED_TESTS: &[&str] = &[
     "hook_discovery_refuses_unrecognized_schema_versions_before_reading_profiles",
     "invalid_events_fail_without_files_or_secret_echo",
     "invalid_snapshot_limits_fail_before_creating_storage",
+    "journal_cli_pages_owned_observations_without_exposing_prompt_text",
     WAL_OWNER,
     "legacy_read_only_transaction_blocks_migration_explicitly_without_losing_data",
     "lifecycle_events_update_status_without_executing_actions",
