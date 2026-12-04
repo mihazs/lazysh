@@ -1,0 +1,8 @@
+- manage Antigravity observation hooks in Settings
+- answer a question Codex asks from its card in the Agent view
+- show the full Agent view title and details in scrolling regions that loop on their own
+- recover pinned Gotify and ntfy fixture downloads after GitHub HTTP 403
+- keep Workspace tools reachable on narrow phones
+- reuse Gradle dependencies for F-Droid source verification
+- recognize host failure alerts from ntfy
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.120.0

@@ -1,5 +1,36 @@
 # @lazysh/agent
 
+## 1.120.0
+
+### Minor Changes
+
+- feat(agents): manage Antigravity observation hooks in Settings ([#3277](https://github.com/mihazs/lazysh/pull/3277))
+
+  <details><summary>Details</summary>
+
+  Inspect an existing Antigravity profile and explicitly install or remove the named lazysh hook block while preserving other hooks.
+
+  </details>
+- feat(relay): add opt-in Linux startup for the notification sender ([#3260](https://github.com/mihazs/lazysh/pull/3260))
+
+  <details><summary>Details</summary>
+
+  The existing sender default stays unchanged. An explicitly installed systemd user service pins the enabled relay revision.
+
+  </details>
+- feat(agent): show OpenCode session titles in the Agent view ([#3169](https://github.com/mihazs/lazysh/pull/3169))
+
+### Patch Changes
+
+- fix(devices): resolve Windows Android SDK tools from the companion's working directory ([#3181](https://github.com/mihazs/lazysh/pull/3181))
+
+  <details><summary>Details</summary>
+
+  Windows companions now honor relative and empty Android SDK PATH entries when discovering devices and emulators.
+
+  </details>
+- fix(browser): preserve kept Chrome profile data when closing the relay ([#3252](https://github.com/mihazs/lazysh/pull/3252))
+
 ## 1.119.0
 
 ### Minor Changes

@@ -1,5 +1,49 @@
 # @lazysh/client
 
+## 1.120.0
+
+### Minor Changes
+
+- feat(agents): manage Antigravity observation hooks in Settings ([#3277](https://github.com/mihazs/lazysh/pull/3277))
+
+  <details><summary>Details</summary>
+
+  Inspect an existing Antigravity profile and explicitly install or remove the named lazysh hook block while preserving other hooks.
+
+  </details>
+- feat(agents): answer a question Codex asks from its card in the Agent view ([#3164](https://github.com/mihazs/lazysh/pull/3164))
+
+  <details><summary>Details</summary>
+
+  A question with options that Codex records now has option buttons on its conversation card. A tap sends the option's digit to the bound pane, which Codex takes as select and submit; a batch of questions goes one after the other, and the last submits them all. Free text (Codex's notes box) still goes through the terminal.
+
+  </details>
+- feat(agents): show the full Agent view title and details in scrolling regions that loop on their own ([#3167](https://github.com/mihazs/lazysh/pull/3167))
+
+  <details><summary>Details</summary>
+
+  A long session title wraps to two lines and the chips under it wrap to one visible line, instead of ending in an ellipsis; each is its own scroll region that does not move the page or the other one. A region that overflows pages by itself (5 s rest, one page every 5 s, 5 s at the end, then again), stops on touch, wheel, key, focus or mouse hover and resumes after 10 s idle, and never moves under reduced motion. New default: auto-scroll is on; **Preferences > Appearance and fonts > Auto-scroll long titles in the Agent view** turns it off on this device.
+
+  </details>
+
+### Patch Changes
+
+- test(android): report Mosh attachment readiness failures ([#3444](https://github.com/mihazs/lazysh/pull/3444))
+- docs(zellij): record hosted Android and Linux navigation and restore verification ([#3521](https://github.com/mihazs/lazysh/pull/3521))
+- fix(ci): recover pinned Gotify and ntfy fixture downloads after GitHub HTTP 403 ([#3442](https://github.com/mihazs/lazysh/pull/3442))
+- test(browser): wait for the host browser fixture to shut down cleanly ([#3247](https://github.com/mihazs/lazysh/pull/3247))
+- fix(workspace): keep Workspace tools reachable on narrow phones ([#3224](https://github.com/mihazs/lazysh/pull/3224))
+
+  <details><summary>Details</summary>
+
+  Crowded terminal headers give controls a second row so Workspace tools and its surrounding buttons stay in view.
+
+  </details>
+- fix(release): reuse Gradle dependencies for F-Droid source verification ([#3303](https://github.com/mihazs/lazysh/pull/3303))
+- fix(test): restore native client test compilation for aged agent events ([#3524](https://github.com/mihazs/lazysh/pull/3524))
+- test(android): preserve owned supervisor identity during cleanup ([#3200](https://github.com/mihazs/lazysh/pull/3200))
+- docs(test): record Android tmux clipboard acceptance
+
 ## 1.119.0
 
 ### Minor Changes

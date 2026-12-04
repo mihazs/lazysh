@@ -1,5 +1,11 @@
 # @lazysh/notification-client
 
+## 1.120.0
+
+### Patch Changes
+
+- feat(notifications): recognize host failure alerts from ntfy ([#3175](https://github.com/mihazs/lazysh/pull/3175))
+
 ## 1.119.0
 
 ### Minor Changes
