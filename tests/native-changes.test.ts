@@ -10,6 +10,9 @@ setDefaultTimeout(60_000);
 const script = join(project, '.github', 'scripts', 'native-changes.sh');
 const workflow = async (name: string) => Bun.YAML.parse(await Bun.file(join(project, '.github', 'workflows', name)).text()) as any;
 const checks = await workflow('checks.yml');
+test('the Windows-to-WSL multiplexer job fails its workflow when acceptance fails', () => {
+  expect(checks.jobs['native-windows-linux-host']['continue-on-error']).toBeUndefined();
+});
 const roots = gitFixtureRoots('lazysh-native-changes-test-');
 afterAll(() => roots.cleanup());
 
