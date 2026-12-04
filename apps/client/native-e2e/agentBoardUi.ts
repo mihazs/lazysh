@@ -29,6 +29,12 @@ export async function openActivity(browser:Browser) {
   const panel=await browser.$(PANEL);await panel.waitForDisplayed({timeout:20_000});
   return panel;
 }
+export async function openAgentsPreferences(browser:Browser) {
+  const preferences=await browser.$('button[aria-label="Preferences"]');
+  await preferences.waitForClickable();await preferences.click();
+  const agents=await browser.$('.settings-navigation button[data-settings-target="agents"]');
+  await agents.waitForClickable();await agents.click();
+}
 export const cards=(browser:Browser)=>browser.execute((panel:string)=>document.querySelectorAll(`${panel} article.agent-card`).length,PANEL);
 /** Refreshes the shown board until `probe` holds; the panel is found anew each time because switching scope replaces its controls. */
 export async function settle(browser:Browser,what:string,probe:()=>Promise<boolean>) {
