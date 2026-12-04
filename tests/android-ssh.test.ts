@@ -3,13 +3,14 @@ import {chmod,link,lstat,mkdir,mkdtemp,readdir,readFile,rename,rm,symlink,utimes
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {createServer} from 'node:net';
 import * as childProcess from 'node:child_process';
 import * as fileSystem from 'node:fs/promises';
 import * as ownedProcesses from './support/ownedProcess';
 import {commandLine,moonTask} from './support/moon';
 import {reportOwnedTeardownFailure} from './support/ownedProcess';
 import {reportOwnedSshPromptFailure,receiverProbeErrors,stopOwnedTree} from './support/sshFixture';
-import type {HerdrFixture} from './support/androidHerdr';
+import {ownedHistorySocket,type HerdrFixture} from './support/androidHerdr';
 import {observeAndroidMoshBackground} from './support/androidMoshBackground';
 import {OwnedCaseCrashParser} from './support/androidCaseCrash';
 import {SshFixture,OwnedProcess,identity,checkRawReceiverIdentity,packageExitInfo,androidSshCleanup,emulatorContinuity,adbdIdentityScript,compareEmulatorContinuity,hostAdbServerIdentity,compareHostAdbServer,gradleFailureClasses,instrumentationFailures,reportInstrumentationFailures,retainInstrumentationReport,captureOwnedCaseCrashes,recoverOwnedCaseCrash,ownedAndroidPackagePresence,androidSshAcceptance,ownedSoftwareKeyboard,attachmentReceipt,attachmentIdentity,verifyImeReceiverBytes,IME_TRANSACTION_WIRE,IME_CHAT_WIRE,imeExpectedWire,readRawReceiverBytes,observeImeReceiverWire,dpadReceipt,verifyDpadReceiverBytes,validateSharedHerdrReport,validateRecordedConversationReport,sharedHerdrReportIdentity,verifySharedHerdrResult} from './support/androidSsh';
@@ -2824,4 +2825,32 @@ test('the general Android suite leaves owned tmux and Zellij cases to their fixt
   expect((await moonTask('client:test-android-native-zellij')).env?.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ).toBe('1');
   const native = await moonTask('client:test-android-native-tmux');
   expect(native.env?.LAZYSH_ANDROID_UI_NATIVE_TMUX).toBe('1');
+});
+
+// Real, private sockets prove the selector recognizes each namespace without following links or choosing ambiguously.
+test.skipIf(process.platform!=='linux')('owned Herdr history selects the managed namespace and rejects unsafe or ambiguous sockets',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'lazysh-history-sockets-')),servers:ReturnType<typeof createServer>[]=[];
+  const path=(flavor:string)=>join(directory,'config',flavor,'sessions','owned','herdr.sock');
+  async function listen(flavor:string){
+    const socket=path(flavor);await mkdir(dirname(socket),{recursive:true});
+    const server=createServer();servers.push(server);
+    await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(socket,resolve);});
+    return server;
+  }
+  try {
+    for(const flavor of ['lazysh-herdr','herdr','herdr-dev']){
+      const server=await listen(flavor);
+      expect(await ownedHistorySocket(directory,'owned')).toBe(path(flavor));
+      await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+      servers.pop();
+    }
+    await listen('herdr');await listen('lazysh-herdr');
+    await expect(ownedHistorySocket(directory,'owned')).rejects.toThrow('Owned history socket unavailable');
+    for(const server of servers.splice(0))await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+    await symlink(join(directory,'missing'),path('herdr'));
+    await expect(ownedHistorySocket(directory,'owned')).rejects.toThrow('Owned history socket identity invalid');
+  } finally {
+    await Promise.all(servers.map(server=>new Promise<void>(resolve=>server.close(()=>resolve()))));
+    await rm(directory,{recursive:true,force:true});
+  }
 });
