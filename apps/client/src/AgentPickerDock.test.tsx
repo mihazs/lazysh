@@ -3,7 +3,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {codexModelWindow, dialogScreen, fakeTerminal, modelScreen, onTmux} from './test/agentDialogScreens';
 import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import AgentPickerDock from './AgentPickerDock';
-import {publishComposerControl} from './agentDialogAnswer';
+import {publishComposerControl, publishQuestionCard} from './agentDialogAnswer';
 import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 import {t} from './i18n/core';
 
@@ -52,7 +52,7 @@ async function chooseAndClose(name: string) {
 }
 const option = (name: string) => screen.getByRole('button', {name: new RegExp(`^${name}`)}) as HTMLButtonElement;
 beforeEach(() => {bind();});
-afterEach(() => {act(() => publishComposerControl('s', undefined)); cleanup();});
+afterEach(() => {act(() => {publishComposerControl('s', undefined); publishQuestionCard('s', false);}); cleanup();});
 
 it('shows the open /model dialog as options with the highlighted one marked, and its footer', async () => {
   mount(model(5));
@@ -353,6 +353,14 @@ it.each([
   fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
   expect(onShowTerminal).toHaveBeenCalledOnce();
   expect(keys()).toEqual([]);
+});
+
+it.each([['reported as a question', {waiting: 'question' as const}], ['unreported (a Herdr pane)', {}]])('leaves a Claude question to the conversation card that shows it, %s', async (_, props) => {
+  act(() => publishQuestionCard('s', true));
+  mount(onTmux(fixture('ask-single')), {agent: 'Claude Code', ...props});
+  await act(async () => {await new Promise(resolve => setTimeout(resolve, 300));});
+  expect(screen.queryByRole('region')).toBeNull();
+  expect(screen.queryByText(t('agentWaitingInTerminal'))).toBeNull();
 });
 
 it('updates the visible unliftable question when the next question arrives', async () => {
