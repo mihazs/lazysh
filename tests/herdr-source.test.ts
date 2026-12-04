@@ -210,8 +210,16 @@ test('every Herdr consumer downloads the producer artifact by immutable ID behin
     for(const [download,index] of downloads){
       // An attempt-scoped name cannot match the producer's attempt-1 upload on a failed-only rerun.
       expect(download.with.name,name).toBeUndefined();
-      const flavor=/^\$\{\{ needs\.herdr-native\.outputs\.(guarded|stock)-id \}\}$/.exec(download.with['artifact-ids'])?.[1];
+      const artifactId=download.with['artifact-ids'];
+      const envKey=/^\$\{\{ env\.(STOCK_HERDR_ARTIFACT_ID|GUARDED_HERDR_ARTIFACT_ID) \}\}$/.exec(artifactId)?.[1];
+      if(envKey) {
+        expect(name).toBe('native-android-runtime');
+        expect(download.if).toBe("env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'");
+      }
+      const producerId=envKey?job.env?.[envKey]:artifactId;
+      const flavor=/^\$\{\{ needs\.herdr-native\.outputs\.(guarded|stock)-id \}\}$/.exec(producerId)?.[1];
       expect(flavor,name).toBeDefined();
+      if(envKey)expect(flavor,name).toBe(envKey==='STOCK_HERDR_ARTIFACT_ID'?'stock':'guarded');
       expect(download.with['github-token'],name).toBe('${{ github.token }}');
       expect(download.with['merge-multiple'],name).toBe(true);
       const upload=producer.steps.find((step:any)=>`\${{ steps.${step.id}.outputs.artifact-id }}`===producer.outputs[`${flavor}-id`]);
