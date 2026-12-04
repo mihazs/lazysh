@@ -1355,12 +1355,13 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useEffect(()=>{
     if(wideSidebar || !sidebar)return;
     navigationRef.current?.querySelector<HTMLButtonElement>('.workspace-destination-heading > button, .brand:not([hidden]) .sidebar-close')?.focus();
+    const openedOn=currentView.current.activeId;
     const keydown=(event:KeyboardEvent)=>{
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSidebar(false);}
       else cycleFocus(event,focusableWithin(navigationRef.current));
     };
     const node=navigationRef.current;node?.addEventListener('keydown',keydown);
-    return()=>{node?.removeEventListener('keydown',keydown);if(window.matchMedia?.('(max-width: 600px)').matches)navigationTrigger.current?.focus();};
+    return()=>{node?.removeEventListener('keydown',keydown);/* Choosing another session closes the menu too; its terminal keeps the focus then. */if(currentView.current.activeId===openedOn && window.matchMedia?.('(max-width: 600px)').matches)navigationTrigger.current?.focus();};
   },[sidebar,wideSidebar]);
   const [loaded, setLoaded] = useState(!native);
   useEffect(()=>{
