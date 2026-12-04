@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import {goBack,mountPreferences,openSettingsPages,settingsIndex,showingPage} from "./test/preferencesPanel";
 import {budgetStyleLookups} from "./test/styleBudget";
 import PreferencesPanel from "./PreferencesPanel";
+import {agentAutoScrollKey} from "./agentAutoScrollSetting";
 import {usageProviders} from "./usageAgentProvider";
 import {uiI18n} from "./i18n/core";
 import { defaults, getPreferences, savePreferences, toolbarRows } from "./preferences";
@@ -27,6 +28,15 @@ describe("settings pages", () => {
       fireEvent.click(radio(follow));expect(getPreferences().usageItem).toBeUndefined();expect(getPreferences().usageProvider).toBe('openai');
       fireEvent.change(picker,{target:{value:''}});expect(getPreferences().usageProvider).toBeUndefined();
     } finally {cleanup();await act(async()=>{await uiI18n.changeLanguage('en');});}
+  });
+  it('switches the Agent view header auto-scroll off and on from Appearance, on this device only',()=>{
+    localStorage.clear();
+    const appearance=mountPreferences('Appearance and fonts');
+    const box=appearance.getByRole('checkbox',{name:'Auto-scroll long titles in the Agent view'}) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);expect(box.checked).toBe(false);expect(localStorage.getItem(agentAutoScrollKey)).toBe('false');
+    fireEvent.click(box);expect(box.checked).toBe(true);
+    localStorage.clear();
   });
   it('lists the accounts the host reported and keeps a stored custom provider selectable',()=>{
     savePreferences({...defaults,usageItem:'fixed',usageProvider:'custom:acme'});
