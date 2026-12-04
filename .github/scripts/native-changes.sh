@@ -106,6 +106,14 @@ release_only() {
     case "$path" in
       CHANGELOG.md | */CHANGELOG.md) continue ;;
       .changeset/*.md) git cat-file -e "$HEAD:$path" 2>/dev/null && return 1; continue ;;
+      fastlane/metadata/android/en-US/changelogs/*.txt)
+        note_code=${path#fastlane/metadata/android/en-US/changelogs/}
+        note_code=${note_code%.txt}
+        case "$note_code" in '' | 0* | *[!0-9]*) return 1 ;; esac
+        git cat-file -e "$start:$path" 2>/dev/null && return 1
+        case $(git ls-tree "$HEAD" -- "$path") in '100644 blob '*) ;; *) return 1 ;; esac
+        git diff -U0 "$start" "$HEAD" -- apps/client/android-version.properties | grep -Fqx "+versionCode=$note_code" || return 1
+        continue ;;
       package.json | */package.json | Cargo.toml | */Cargo.toml | Cargo.lock | bun.lock | apps/client/android-version.properties) ;;
       *) return 1 ;;
     esac
