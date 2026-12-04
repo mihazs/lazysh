@@ -290,7 +290,9 @@ export class TmuxFixture {
       if(reporting)owned.agent=await owned.prepareAgent();
       for(const [index,name] of [[0,'alpha'],[1,'beta']] as const) {
         // beta stays an interactive shell, so the app can print a passthrough sequence there; alpha only waits.
-        const marker=`${flavour.marker}_${name.toUpperCase()}_${ssh.nonce}`,command=reporting && index===0?owned.agentCommand():`printf '%s\\n' '${marker}'; exec ${kind==='tmux' && name==='beta'?'/bin/sh -i':'sleep 3600'}`;
+        // Keep the complete rmux marker within the narrow 40-column PTY.
+        const markerNonce=kind==='rmux'?ssh.nonce.slice(0,24):ssh.nonce;
+        const marker=`${flavour.marker}_${name.toUpperCase()}_${markerNonce}`,command=reporting && index===0?owned.agentCommand():`printf '%s\\n' '${marker}'; exec ${kind==='tmux' && name==='beta'?'/bin/sh -i':'sleep 3600'}`;
         await owned.run(index===0?['new-session','-d','-s',owned.name,'-n',name,'-x','80','-y','24','-c',ssh.directory,command]
           :['new-window','-d','-t',`=${owned.name}:${index}`,'-n',name,'-c',ssh.directory,command]);
         owned.windows.push({windowId:'',index,name,marker,paneId:'',pane:{pid:0,parent:0,start:'',state:''}});

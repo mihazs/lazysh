@@ -236,7 +236,8 @@ test('lost-connection report counts only its case passing exactly once',()=>{
 const attachDisplay=async(owned:TmuxFixture,target:string,marker='')=>{
   const shell=await owned.ssh.client();
   await wait(()=>shell.stdout.includes(owned.ssh.prompt));
-  shell.child.stdin!.write(`exec ${owned.binary} -u -L default attach-session -t '=${target}'\n`);
+  const size=owned.binary==='rmux'?'stty cols 40 rows 26; ':'';
+  shell.child.stdin!.write(`${size}exec ${owned.binary} -u -L default attach-session -t '=${target}'\n`);
   await wait(()=>shell.stdout.includes(marker));
   return shell;
 };

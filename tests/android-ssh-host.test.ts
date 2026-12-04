@@ -548,6 +548,11 @@ test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_TMUX!=='1')('actual Android nat
   await ownedAndroidAcceptance('tmux',owned,()=>androidSshAcceptance(undefined,undefined,false,false,false,false,false,false,false,false,owned));
 },610_000);
 
+test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_RMUX!=='1')('actual Android native terminal switches windows on the owned rmux display',async()=>{
+  const owned=await TmuxFixture.start(undefined,undefined,'rmux');
+  await ownedAndroidAcceptance('rmux',owned,()=>androidSshAcceptance(undefined,undefined,false,false,false,false,false,false,false,false,owned));
+},610_000);
+
 // Separate CI owner: only the pinned Zellij fixture and packaged UI decide this verdict.
 for(const [flag,title] of [
   ['LAZYSH_ANDROID_UI_ZELLIJ','actual Android Zellij discovery, session list, attach, numbered tabs and detach keep the original session and panes'],
