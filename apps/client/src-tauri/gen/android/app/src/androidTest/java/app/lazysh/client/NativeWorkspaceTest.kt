@@ -6239,7 +6239,8 @@ class NativeWorkspaceTest {
                     selectOwnedOption("[role=dialog] select:has(option[value='herdr'])", "herdr")
                     typeInto(scenario, "[role=dialog] input[maxlength='200']", fixture.getJSONObject("herdr").getString("name"))
                 }
-                selectTransport()
+                // The Add Host editor keeps the transport on its own page; the connect dialog below still has the select in Connection options.
+                chooseOwnedSshTransport(scenario, nonce, if (useMosh) "mosh" else "ssh")
             }
             val connect = "button[aria-label='Connect to $name']"
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, connect)).perform(webClick())
@@ -6664,10 +6665,10 @@ class NativeWorkspaceTest {
      * Add Host dialog, as the other owned cases do: the saved preference reaches the connect dialog, where the
      * transport select sits in the collapsed Connection options and so is not hit-testable.
      */
-    private fun chooseOwnedSshTransport(scenario: ActivityScenario<MainActivity>, nonce: String) {
+    private fun chooseOwnedSshTransport(scenario: ActivityScenario<MainActivity>, nonce: String, transport: String = "ssh") {
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, "[data-testid='host-transport-open']"))
             .perform(webScrollIntoView()).perform(webClick())
-        selectNativeOption(scenario, nonce, "[data-testid='host-transport']", "ssh")
+        selectNativeOption(scenario, nonce, "[data-testid='host-transport']", transport)
         onWebView().withElement(findElement(Locator.CSS_SELECTOR, "[data-testid='host-transport-back']"))
             .perform(webScrollIntoView()).perform(webClick())
     }
