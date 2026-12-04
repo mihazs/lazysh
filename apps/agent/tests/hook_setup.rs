@@ -3418,3 +3418,189 @@ fn grok_owned_file_binds_the_pane_and_session_log_when_run_the_way_grok_runs_hoo
     fixture.apply_current(Action::Install);
     fixture.assert_edit_conflicts(manual);
 }
+
+#[test]
+fn antigravity_named_block_respects_foreign_hooks_and_owned_changes() {
+    use std::fs;
+    let fixture = ProfileFixture::new(record::Agent::Antigravity);
+    let foreign =
+        r#"{ "other": {"enabled":false,"Stop":[{"command":"keep"}]}, "another": {"raw": 1e+02} }"#;
+    fs::write(fixture.provider(), foreign).unwrap();
+    assert_eq!(
+        fixture.apply_current(files::Action::Install).status,
+        "configured"
+    );
+    let installed = fs::read_to_string(fixture.provider()).unwrap();
+    let parsed: Value = serde_json::from_str(&installed).unwrap();
+    assert_eq!(parsed["other"]["enabled"], false);
+    assert!(installed.contains(r#"{"raw": 1e+02}"#));
+    assert_eq!(parsed["lazysh"]["PreInvocation"][0]["timeout"], 5);
+    assert_eq!(
+        fixture.apply_current(files::Action::Install).status,
+        "reused"
+    );
+    assert_eq!(
+        fixture.apply_current(files::Action::Remove).status,
+        "removed"
+    );
+    let removed: Value =
+        serde_json::from_str(&fs::read_to_string(fixture.provider()).unwrap()).unwrap();
+    assert!(removed.get("lazysh").is_none());
+    assert_eq!(removed["other"], parsed["other"]);
+
+    fs::write(fixture.provider(), r#"{"lazysh":{"enabled":false}}"#).unwrap();
+    assert!(fixture.inspect().plan(files::Action::Install).is_err());
+    assert_eq!(
+        fs::read_to_string(fixture.provider()).unwrap(),
+        r#"{"lazysh":{"enabled":false}}"#
+    );
+}
+
+#[test]
+fn antigravity_owned_block_rejects_manual_disable_and_stale_plan() {
+    use std::fs;
+    let fixture = ProfileFixture::new(record::Agent::Antigravity);
+    let stale = fixture.plan(files::Action::Install);
+    fs::write(fixture.provider(), r#"{"other":{"enabled":false}}"#).unwrap();
+    assert!(fixture.apply(files::Action::Install, &stale).is_err());
+    assert_eq!(
+        fixture.apply_current(files::Action::Install).status,
+        "configured"
+    );
+    let mut content: Value =
+        serde_json::from_str(&fs::read_to_string(fixture.provider()).unwrap()).unwrap();
+    content["lazysh"]["enabled"] = json!(false);
+    fs::write(fixture.provider(), serde_json::to_vec(&content).unwrap()).unwrap();
+    assert_eq!(
+        fixture.inspect().observation,
+        Some(state::Observation::Conflict)
+    );
+}
+
+#[test]
+fn antigravity_discovery_is_opt_in_to_schema_six() {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let bin = home.join("bin");
+    let marker = home.join("must-not-execute");
+    metadata_executable(&bin.join("agy"), &marker);
+    fs::create_dir_all(home.join(".gemini/config")).unwrap();
+    let old = discover_metadata_version(home, bin.as_os_str(), &[], Some(5));
+    assert!(old["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["agent"] != "antigravity"));
+    let current = discover_metadata_version(home, bin.as_os_str(), &[], Some(6));
+    let row = discovered(&current, "antigravity");
+    assert_eq!(row["setup"], "managed");
+    assert_eq!(
+        row["profiles"][0]["path"],
+        home.join(".gemini/config").to_str().unwrap()
+    );
+    assert_eq!(row["profiles"][0]["state"], "directory");
+    assert!(!marker.exists());
+}
+
+#[test]
+fn antigravity_managed_command_reports_from_selected_binary() {
+    use std::{fs, process::Command};
+    let fixture = ProfileFixture::new(record::Agent::Antigravity);
+    assert_eq!(
+        fixture.apply_current(files::Action::Install).status,
+        "configured"
+    );
+    let hooks: Value = serde_json::from_slice(&fs::read(fixture.provider()).unwrap()).unwrap();
+    let command = hooks["lazysh"]["PreInvocation"][0]["command"]
+        .as_str()
+        .unwrap();
+    let payload = json!({"hookEventName":"PreInvocation","conversationId":"fixture-session","cwd":"/fixture"});
+    let output = process::run(
+        Command::new("/bin/sh")
+            .args(["-c", command])
+            .env_clear()
+            .env("PATH", "")
+            .env("LAZYSH_STATE_DIR", fixture.state())
+            .env("TMUX_PANE", "%7"),
+        &serde_json::to_vec(&payload).unwrap(),
+    );
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"{}\n");
+    let state = snapshot(&fixture.companion, &fixture.state());
+    assert_eq!(state["sessions"][0]["agent"], "Antigravity");
+    assert_eq!(state["sessions"][0]["paneId"], "%7");
+}
+
+#[test]
+fn antigravity_cli_inspection_requires_explicit_install_and_remove() {
+    let fixture = ProfileFixture::new(record::Agent::Antigravity);
+    let status = fixture.cli("status", None);
+    assert!(!fixture.provider().exists());
+    let installed = fixture.cli("install", status["installPlan"].as_str());
+    assert_eq!(installed["outcome"]["status"], "configured");
+    let status = fixture.cli("status", None);
+    assert_eq!(status["state"], "configured");
+    let removed = fixture.cli("remove", status["removePlan"].as_str());
+    assert_eq!(removed["outcome"]["status"], "removed");
+    let content: Value =
+        serde_json::from_slice(&std::fs::read(fixture.provider()).unwrap()).unwrap();
+    assert!(content.get("lazysh").is_none());
+}
+
+#[test]
+fn antigravity_named_block_updates_only_exact_owned_value() {
+    let old = render::v1_entry(
+        record::Agent::Antigravity,
+        std::path::Path::new("/owned/old agent"),
+        "lazysh",
+    )
+    .unwrap();
+    let new = render::v1_entry(
+        record::Agent::Antigravity,
+        std::path::Path::new("/owned/new agent"),
+        "lazysh",
+    )
+    .unwrap();
+    let foreign = r#"{"other":{"enabled":false,"metadata":{"keep":1}}}"#;
+    let installed = json::rewrite_named(foreign, &[], std::slice::from_ref(&old)).unwrap();
+    let updated = json::rewrite_named(
+        &installed,
+        std::slice::from_ref(&old),
+        std::slice::from_ref(&new),
+    )
+    .unwrap();
+    let parsed: Value = serde_json::from_str(&updated).unwrap();
+    assert_eq!(
+        parsed["other"],
+        json!({"enabled":false,"metadata":{"keep":1}})
+    );
+    assert!(updated.contains("/owned/new agent"));
+    assert!(json::rewrite_named(&updated, &[old], &[]).is_err());
+    let removed = json::rewrite_named(&updated, &[new], &[]).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&removed).unwrap(),
+        serde_json::from_str::<Value>(foreign).unwrap()
+    );
+}
+
+#[test]
+fn antigravity_interrupted_install_recovers_without_touching_foreign_block() {
+    use std::fs;
+    let fixture = ProfileFixture::new(record::Agent::Antigravity);
+    let foreign = r#"{"other":{"enabled":false}}"#;
+    fs::write(fixture.provider(), foreign).unwrap();
+    let plan = fixture.plan(files::Action::Install);
+    fixture.prepare_without_provider(&plan);
+    assert_eq!(fs::read_to_string(fixture.provider()).unwrap(), foreign);
+    assert_eq!(
+        fixture.inspect().observation,
+        Some(state::Observation::Prepared)
+    );
+    assert_eq!(
+        fixture.apply_current(files::Action::Install).status,
+        "configured"
+    );
+    let result: Value = serde_json::from_slice(&fs::read(fixture.provider()).unwrap()).unwrap();
+    assert_eq!(result["other"]["enabled"], false);
+}

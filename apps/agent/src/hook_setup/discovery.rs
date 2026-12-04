@@ -150,6 +150,7 @@ mod metadata {
                     self.literal_profile("COPILOT_HOME", ".copilot")
                 }
                 "amp" if self.schema_version >= 3 => self.amp_profile(),
+                "antigravity" if self.schema_version >= 6 => self.home(".gemini/config"),
                 "grok" if self.schema_version >= 5 => self.literal_profile("GROK_HOME", ".grok"),
                 "kimi" => {
                     let mut profiles = vec![
@@ -295,10 +296,13 @@ mod metadata {
             ("copilot", "copilot", "manual"),
             ("amp", "amp", "manual"),
             ("grok", "grok", "manual"),
+            ("antigravity", "agy", "manual"),
             ("aider", "aider", "healthOnly"),
         ] {
             // Clients that predate Grok setup reject a row they do not know, so only version 5 names it.
-            if agent == "grok" && schema_version < 5 {
+            if (agent == "grok" && schema_version < 5)
+                || (agent == "antigravity" && schema_version < 6)
+            {
                 continue;
             }
             let profiles = scan.profiles(agent);
@@ -307,6 +311,7 @@ mod metadata {
                 || (agent == "amp" && schema_version >= 3)
                 || (agent == "kimi" && schema_version >= 4)
                 || (agent == "grok" && schema_version >= 5)
+                || (agent == "antigravity" && schema_version >= 6)
             {
                 "managed"
             } else {

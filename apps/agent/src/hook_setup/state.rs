@@ -1,6 +1,6 @@
 //! Read-only crash-state classification; it never resumes or rolls back a write.
 use super::{
-    json, kimi_toml,
+    json,
     record::{hash, Agent, FileState, Record},
     render,
 };
@@ -79,10 +79,10 @@ pub(super) fn classify(
             Observation::Prepared
         });
     }
-    if record.agent == Agent::KimiCode {
-        // Only an exact owned EOF suffix counts; a foreign append, edit or move after it is a conflict.
+    if matches!(record.agent, Agent::KimiCode | Agent::Antigravity) {
+        // The provider-specific rewrite proves the owned suffix or named block still matches.
         return Ok(match &record.next {
-            Some(owned) if matches!(kimi_toml::rewrite(text, &owned.entries, &owned.entries), Ok(ref same) if same == text) => {
+            Some(owned) if matches!(render::configuration(record.agent, text, &owned.entries, &owned.entries), Ok(ref same) if same == text) => {
                 Observation::Configured
             }
             None if current_hash == record.provider_after_sha256.as_deref() => Observation::Removed,

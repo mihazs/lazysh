@@ -116,6 +116,59 @@ fn entry<'a>(entries: &'a [Entry], event: &str) -> Option<&'a Value> {
         .find(|entry| entry.event == event)
         .map(|entry| &entry.group)
 }
+/// Own one named provider block. Foreign blocks remain raw values and are never claimed.
+pub(super) fn rewrite_named(input: &str, previous: &[Entry], desired: &[Entry]) -> Result<String> {
+    let root = document(input)?;
+    let fields: Object<'_> = decode(root.get())?;
+    if previous.len() > 1
+        || desired.len() > 1
+        || previous
+            .iter()
+            .chain(desired)
+            .any(|entry| entry.event != "lazysh" || !entry.group.is_object())
+    {
+        return Err(Fault::Invalid);
+    }
+    let current = fields
+        .0
+        .iter()
+        .find(|(key, _)| key == "lazysh")
+        .map(|(_, value)| *value);
+    match (previous.first(), current) {
+        (Some(old), Some(value)) if decode::<Value>(value.get())? == old.group => {}
+        (Some(_), _) => return Err(Fault::Stale),
+        (None, Some(_)) if !desired.is_empty() => return Err(Fault::Conflict),
+        (None, _) => {}
+    }
+    if previous == desired {
+        return Ok(input.into());
+    }
+    let mut members = Vec::new();
+    for (key, value) in fields.0 {
+        if key == "lazysh" {
+            if let Some(next) = desired.first() {
+                members.push(format!(
+                    "{}:{}",
+                    encoded(&Value::String(key))?,
+                    encoded(&next.group)?
+                ));
+            } else if previous.is_empty() {
+                members.push(format!("{}:{}", encoded(&Value::String(key))?, value.get()));
+            }
+        } else {
+            members.push(format!("{}:{}", encoded(&Value::String(key))?, value.get()));
+        }
+    }
+    if current.is_none() {
+        if let Some(next) = desired.first() {
+            members.push(format!("\"lazysh\":{}", encoded(&next.group)?));
+        }
+    }
+    let output = format!("{{{}}}\n", members.join(","));
+    document(&output)?;
+    Ok(output)
+}
+
 pub(super) fn rewrite(input: &str, previous: &[Entry], desired: &[Entry]) -> Result<String> {
     rewrite_map(input, previous, desired, false)
 }
