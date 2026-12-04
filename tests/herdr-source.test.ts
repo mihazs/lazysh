@@ -1,10 +1,13 @@
-import { expect, test } from 'bun:test';
+import { expect, setDefaultTimeout, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execute, runFakeBuild } from './support/fakeBuild';
+
+// Hashing the vendored tree and compiling the guard's rustc test binary are real work; a busy runner exceeds bun's 5 s default.
+setDefaultTimeout(60_000);
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const prefix = 'packages/herdr-upstream/';
@@ -59,7 +62,7 @@ test('managed remote build guard rejects changed anchors in the actual pinned so
     expect(checked.exit, checked.stderr).toBe(0);
     expect(checked.stdout).toContain('2 passed');
   } finally { await rm(fixture, { recursive: true, force: true }); }
-});
+}, 60_000);
 
 // Opted in by herdr-native after its checksum-verified Zig and archive provision.
 // Execute the exact Actions admission step of the ghostty-zig action with real gzip/Zig, without network.
