@@ -280,9 +280,9 @@ export class HerdrFixture {
     await writeFile(join(config,'account-usage.toml'),'# The companion asks the stand-in ai-usagebar, which prints a recorded report, instead of the providers.\n[context]\nenabled = false\n[notifications]\nenabled = false\n',{mode:0o600});
     await writeFile(join(bin,'ai-usagebar'),`#!/bin/sh\ncat <<'REPORT'\n${JSON.stringify(agentsFixture.usage())}\nREPORT\n`,{mode:0o700});
   }
-  async expectNavigationBytes() {
+  async expectNavigationBytes(expected=Buffer.alloc(0)) {
     if(!this.navigation)throw new Error('Owned navigation topology required');
-    await this.expectBytes(Buffer.alloc(0));
+    await this.expectBytes(expected);
     for(const {directory,receiver} of this.navigationReceivers)await this.expectBytes(Buffer.alloc(0),join(directory,'received-bytes'),receiver);
   }
   /** Interactive clients attached to this session now, read from /proc. The app's SSH channel runs one for its display. */
