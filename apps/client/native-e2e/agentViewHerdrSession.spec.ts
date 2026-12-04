@@ -1,7 +1,7 @@
 import {mkdir,symlink,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it} from 'vitest';
-import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
+import {HerdrFixture,herdrTools,waitForHerdrAgent} from '../../../tests/support/androidHerdr';
 import {NativeGui} from './fixture';
 import {describeUi,openOwnedSsh,ownedSshGui} from './sshUi';
 
@@ -20,13 +20,7 @@ it('opens an explicitly selected owned Herdr agent session through the native re
   const pane=JSON.parse(await herdr.run(['tab','create','--workspace',agent.workspaceId,'--cwd',herdr.ssh.directory,'--no-focus'])).result.root_pane.pane_id;
   const codex=join(herdr.ssh.directory,'bin','codex');await symlink('/bin/sleep',codex);
   await herdr.run(['pane','run',pane,`exec '${codex}' 180`]);
-  const deadline=Date.now()+10_000;
-  while(true) {
-    const rows=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
-    if(rows.some((row:{pane_id:string;agent:string})=>row.pane_id===pane && row.agent==='codex'))break;
-    if(Date.now()>deadline)throw new Error('Owned Codex stand-in was not detected');
-    await new Promise(resolve=>setTimeout(resolve,100));
-  }
+  await waitForHerdrAgent(herdr,pane,'codex');
   await herdr.run(['pane','report-agent',pane,'--source','herdr:codex','--agent','codex','--state','working']);
   await herdr.run(['pane','report-agent-session',pane,'--source','herdr:codex','--agent','codex','--agent-session-id',id]);
   const rows=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
