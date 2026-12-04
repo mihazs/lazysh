@@ -444,6 +444,9 @@ Not covered yet: opening a plain terminal session in the folder when no multiple
 
 ## Per-agent capabilities
 
+Git rename-only extended headers produce a rename card even when there are no
+changed lines; malformed or non-UTF-8 quoted paths are not guessed.
+
 Target capability once the slices ship. "Keys" means a send through the guarded
 input path, using the agent's profile, with read-back verification.
 
