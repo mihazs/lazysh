@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     attachTmux: vi.fn(),
     attachMultiplexer: vi.fn(),
     attachDefaultMultiplexer: vi.fn(),
+    selectHerdrBackend: vi.fn(),
     tmuxJumpSnapshot: vi.fn(),
     tmuxJump: vi.fn(),
   },
