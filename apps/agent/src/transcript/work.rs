@@ -8,7 +8,7 @@ use super::TranscriptPage;
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, HashSet},
-    fs,
+    fs::{self, File},
     hash::{Hash, Hasher},
     io::{Read, Seek, SeekFrom},
     path::Path,
@@ -371,7 +371,7 @@ fn render(task: Task) -> Value {
     Value::Object(out)
 }
 
-const MAX_CHILDREN: usize = 200;
+pub(super) const MAX_CHILDREN: usize = 200;
 const MAX_META: u64 = 16 * 1024;
 const TAIL: u64 = 64 * 1024;
 const MAX_CHILD_WORK_BYTES: u64 = 16 * 1024 * 1024;
@@ -448,8 +448,7 @@ pub(super) fn valid_id(id: &str) -> bool {
 }
 
 /// The last assistant text of a sub-agent's own file, read from its tail only.
-fn last_line(path: &Path) -> Option<String> {
-    let mut file = super::open_transcript(path).ok()?;
+fn last_line(mut file: File) -> Option<String> {
     let length = file.metadata().ok()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(TAIL)))
         .ok()?;
@@ -479,24 +478,78 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
     };
     let session = transcript.with_extension("");
     let directory = session.join("subagents");
-    let mut children = Vec::new();
-    let mut claims = HashMap::<String, usize>::new();
-    for entry in fs::read_dir(&directory)
+    let names = fs::read_dir(&directory)
         .into_iter()
         .flatten()
         .flatten()
         .take(MAX_CHILDREN * 2)
-    {
-        let name = entry.file_name();
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    attach_from(
+        work,
+        names,
+        |name| super::open_transcript(&directory.join(name)),
+        |name| Some(directory.join(name).to_string_lossy().into_owned()),
+        |run| super::workflow::tree(&session, run),
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn attach_children_anchored(
+    page: &mut TranscriptPage,
+    session: &crate::managed_directory::Directory,
+) -> super::Result<()> {
+    let Some(work) = page.work.as_mut().filter(|work| !work.is_empty()) else {
+        return Ok(());
+    };
+    let directory = session.child("subagents", false).ok();
+    let names = if let Some(directory) = &directory {
+        super::anchored_listing::Listing::new(&directory.file)?
+            .take(MAX_CHILDREN * 2)
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .filter_map(|entry| entry.name.into_string().ok())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut draft = work.clone();
+    attach_from(
+        &mut draft,
+        names,
+        |name| {
+            let dir = directory.as_ref().ok_or(super::Error::InvalidArgument)?;
+            super::open_anchored_file(dir, name)
+        },
+        |_| None,
+        |run| super::workflow::anchored_tree(session, run),
+    );
+    if let Some(directory) = &directory {
+        directory.check()?;
+    }
+    session.check()?;
+    *work = draft;
+    Ok(())
+}
+
+fn attach_from(
+    work: &mut Vec<Value>,
+    names: Vec<String>,
+    open: impl Fn(&str) -> super::Result<File>,
+    child_path: impl Fn(&str) -> Option<String>,
+    tree: impl Fn(&str) -> Option<(Value, Option<&'static str>)>,
+) {
+    let mut children = Vec::new();
+    let mut claims = HashMap::<String, usize>::new();
+    for name in names {
         let Some(id) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix("agent-"))
+            .strip_prefix("agent-")
             .and_then(|name| name.strip_suffix(".meta.json"))
             .filter(|id| valid_id(id))
         else {
             continue;
         };
-        let Ok(file) = super::open_transcript(&entry.path()) else {
+        let Ok(file) = open(&name) else {
             continue;
         };
         let mut text = String::new();
@@ -509,8 +562,8 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         let Some(parent_call) = meta["toolUseId"].as_str() else {
             continue;
         };
-        let child = directory.join(format!("agent-{id}.jsonl"));
-        if super::open_transcript(&child).is_err() {
+        let child = format!("agent-{id}.jsonl");
+        if open(&child).is_err() {
             continue;
         }
         *claims.entry(parent_call.to_owned()).or_default() += 1;
@@ -527,9 +580,11 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
             continue;
         }
         let item = work.iter_mut().find(|item| item["id"] == *call).unwrap();
-        item["childPath"] = json!(child.to_string_lossy());
+        if let Some(path) = child_path(child) {
+            item["childPath"] = json!(path);
+        }
         item["taskId"] = json!(id);
-        if let Some(last) = last_line(child) {
+        if let Some(last) = open(child).ok().and_then(last_line) {
             item["last"] = json!(last);
         }
         if *finished && item["state"] == "running" {
@@ -555,10 +610,8 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
                 continue;
             }
             visited.insert(id.clone());
-            let Ok(bytes) = super::conversation::capture_with_limit(
-                || super::open_transcript(child),
-                remaining,
-            ) else {
+            let Ok(bytes) = super::conversation::capture_with_limit(|| open(child), remaining)
+            else {
                 continue;
             };
             remaining -= bytes.len() as u64;
@@ -608,9 +661,7 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         work.drain(..excess);
     }
     for item in work.iter_mut().filter(|item| item["kind"] == "workflow") {
-        let tree = item["runId"]
-            .as_str()
-            .and_then(|run| super::workflow::tree(&session, run));
+        let tree = item["runId"].as_str().and_then(&tree);
         if let Some((tree, finished)) = tree {
             item["workflow"] = tree;
             if let (Some(state), "running") = (finished, item["state"].as_str().unwrap_or_default())

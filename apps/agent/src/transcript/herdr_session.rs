@@ -76,7 +76,8 @@ pub(super) fn workflow_fingerprint(
         .filter_map(|item| item["runId"].as_str())
         .filter(|run| super::work::valid_id(run) && run.starts_with("wf_"))
         .collect::<Vec<_>>();
-    if runs.is_empty() {
+    let has_agents = work.is_some_and(|items| items.iter().any(|item| item["kind"] == "agent"));
+    if runs.is_empty() && !has_agents {
         return Ok(0);
     }
     fn stamp(hash: &mut impl Hasher, metadata: &std::fs::Metadata) {
@@ -121,6 +122,23 @@ pub(super) fn workflow_fingerprint(
         }
         if let Ok(subagents) = session.child("subagents", false) {
             stamp(&mut hash, &subagents.file.metadata()?);
+            if has_agents {
+                let mut names = super::anchored_listing::Listing::new(&subagents.file)?
+                    .take(super::work::MAX_CHILDREN * 2)
+                    .collect::<std::io::Result<Vec<_>>>()?
+                    .into_iter()
+                    .filter_map(|entry| entry.name.into_string().ok())
+                    .filter(|name| {
+                        name.starts_with("agent-")
+                            && (name.ends_with(".jsonl") || name.ends_with(".meta.json"))
+                    })
+                    .collect::<Vec<_>>();
+                names.sort();
+                for name in names {
+                    name.hash(&mut hash);
+                    file(&mut hash, &subagents, &name);
+                }
+            }
             if let Ok(workflows) = subagents.child("workflows", false) {
                 stamp(&mut hash, &workflows.file.metadata()?);
                 for run in &runs {
@@ -282,24 +300,7 @@ fn read_in_large(
     };
     if matches!(agent, TranscriptAgent::Claude) {
         if let Ok(session) = parent.child(id, false) {
-            for item in page
-                .work
-                .iter_mut()
-                .flatten()
-                .filter(|item| item["kind"] == "workflow")
-            {
-                if let Some((tree, finished)) = item["runId"]
-                    .as_str()
-                    .and_then(|run| super::workflow::anchored_tree(&session, run))
-                {
-                    item["workflow"] = tree;
-                    if let (Some(state), "running") =
-                        (finished, item["state"].as_str().unwrap_or_default())
-                    {
-                        item["state"] = serde_json::json!(state);
-                    }
-                }
-            }
+            super::work::attach_children_anchored(&mut page, &session)?;
             session.check()?;
         }
     }
@@ -422,6 +423,63 @@ mod tests {
         fs::rename(home, alternate).unwrap();
         fs::rename(retired, home).unwrap();
         result
+    }
+
+    #[test]
+    fn claude_session_attaches_only_owned_unambiguous_children() {
+        let (temp, root, file) = claude_fixture(ID);
+        let user = json!({"type":"user","uuid":"m0","sessionId":ID,"message":{"content":"go"}});
+        let agent = json!({"type":"assistant","uuid":"m1","parentUuid":"m0","sessionId":ID,"message":{"content":[{"type":"tool_use","id":"parent","name":"Agent","input":{"description":"delegate"}}]}});
+        fs::write(&file, format!("{user}\n{agent}\n")).unwrap();
+        let folder = file.with_extension("").join("subagents");
+        fs::create_dir_all(&folder).unwrap();
+        let child = json!({"type":"assistant","uuid":"c1","parentUuid":"c0","message":{"content":[{"type":"tool_use","id":"child-workflow","name":"Workflow","input":{"name":"child review"}}]}});
+        let child_user = json!({"type":"user","uuid":"c0","message":{"content":"go"}});
+        let content = format!("{child_user}\n{child}\n");
+        fs::write(folder.join("agent-child.jsonl"), &content).unwrap();
+        fs::write(
+            folder.join("agent-child.meta.json"),
+            json!({"toolUseId":"parent"}).to_string(),
+        )
+        .unwrap();
+        let page = read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail).unwrap();
+        let work = page.work.unwrap();
+        assert!(work.iter().any(|item| item["title"] == "child review"));
+        assert!(work.iter().all(|item| item.get("childPath").is_none()));
+        let child_visible = || {
+            read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail)
+                .unwrap()
+                .work
+                .unwrap()
+                .iter()
+                .any(|item| item["title"] == "child review")
+        };
+        fs::write(folder.join("agent-duplicate.jsonl"), &content).unwrap();
+        fs::write(
+            folder.join("agent-duplicate.meta.json"),
+            json!({"toolUseId":"parent"}).to_string(),
+        )
+        .unwrap();
+        assert!(!child_visible());
+        fs::remove_file(folder.join("agent-duplicate.jsonl")).unwrap();
+        fs::remove_file(folder.join("agent-duplicate.meta.json")).unwrap();
+        fs::remove_file(folder.join("agent-child.jsonl")).unwrap();
+        let outside = temp.path().join("outside.jsonl");
+        fs::write(&outside, &content).unwrap();
+        std::os::unix::fs::symlink(outside, folder.join("agent-child.jsonl")).unwrap();
+        assert!(!child_visible());
+        std::fs::remove_file(folder.join("agent-child.jsonl")).unwrap();
+        fs::write(folder.join("agent-child.jsonl"), &content).unwrap();
+        let session_path = file.with_extension("");
+        let retained = crate::managed_directory::Directory::profile(&session_path).unwrap();
+        let mut page = read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail).unwrap();
+        let before = page.work.clone();
+        fs::rename(&session_path, temp.path().join("retired")).unwrap();
+        let replacement = temp.path().join("replacement");
+        fs::create_dir(&replacement).unwrap();
+        std::os::unix::fs::symlink(replacement, &session_path).unwrap();
+        assert!(super::super::work::attach_children_anchored(&mut page, &retained).is_err());
+        assert_eq!(page.work, before);
     }
 
     #[test]

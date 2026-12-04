@@ -96,19 +96,9 @@ pub(super) fn anchored_tree(
         name: &str,
         limit: u64,
     ) -> Option<String> {
-        let bytes = super::conversation::capture_with_limit(
-            || {
-                let file = dir.open_file(name, libc::O_RDONLY)?;
-                let metadata = file.metadata()?;
-                if !metadata.is_file() {
-                    return Err(super::Error::InvalidArgument);
-                }
-                super::check_owner(&metadata)?;
-                Ok(file)
-            },
-            limit,
-        )
-        .ok()?;
+        let bytes =
+            super::conversation::capture_with_limit(|| super::open_anchored_file(dir, name), limit)
+                .ok()?;
         dir.check().ok()?;
         String::from_utf8(bytes).ok()
     }

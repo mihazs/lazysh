@@ -82,6 +82,25 @@ fn append(path: &Path, record: &Value) {
     writeln!(file, "{record}").unwrap();
 }
 
+fn write_nested_workflow(folder: &Path, watch: &Watch) {
+    std::fs::write(
+        folder.join("agent-grandchild.meta.json"),
+        json!({"toolUseId":"nested-agent"}).to_string(),
+    )
+    .unwrap();
+    let deep = json!({"type":"assistant","uuid":"g1","parentUuid":"g0","message":{"content":[{"type":"tool_use","id":"deep-workflow","name":"Workflow","input":{"name":"deep review"}}]}});
+    jsonl::write(
+        &folder.join("agent-grandchild.jsonl"),
+        &[record("g0", None, "user", "go"), deep],
+    );
+    let delta = watch.next_of("delta");
+    assert!(delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["title"] == "deep review"));
+}
+
 #[test]
 fn an_append_reaches_the_stream_within_one_interval_and_closing_stdin_ends_it() {
     let directory = tempfile::tempdir().unwrap();
@@ -179,22 +198,7 @@ fn a_child_workflow_reaches_the_real_stream_without_a_parent_write() {
     );
     let nested_agent = json!({"type":"assistant","uuid":"c3","parentUuid":"c2","message":{"content":[{"type":"tool_use","id":"nested-agent","name":"Agent","input":{"description":"Nested"}}]}});
     writeln!(file, "{nested_agent}").unwrap();
-    std::fs::write(
-        folder.join("agent-grandchild.meta.json"),
-        json!({"toolUseId":"nested-agent"}).to_string(),
-    )
-    .unwrap();
-    let deep = json!({"type":"assistant","uuid":"g1","parentUuid":"g0","message":{"content":[{"type":"tool_use","id":"deep","name":"Workflow","input":{"name":"deep review"}}]}});
-    jsonl::write(
-        &folder.join("agent-grandchild.jsonl"),
-        &[record("g0", None, "user", "review"), deep],
-    );
-    let delta = watch.next_of("delta");
-    assert!(delta["work"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|item| item["title"] == "deep review"));
+    write_nested_workflow(&folder, &watch);
     drop(watch.stdin.take());
     assert!(watch.child.wait().unwrap().success());
 }
@@ -385,6 +389,48 @@ fn selected_claude_session_streams_workflow_progress_without_parent_writes() {
     std::fs::write(&summary, "{\"status\":\"completed\"}").unwrap();
     let delta = watch.next_of("delta");
     assert_eq!(delta["work"][0]["state"], "done");
+    let agent = json!({"type":"assistant","uuid":"m3","parentUuid":"m2","sessionId":ID,"message":{"content":[{"type":"tool_use","id":"parent-agent","name":"Agent","input":{"description":"Delegate"}}]}});
+    append(&path, &agent);
+    watch.next_of("delta");
+    let subagents = path.with_extension("").join("subagents");
+    std::fs::write(
+        subagents.join("agent-child.meta.json"),
+        json!({"toolUseId":"parent-agent"}).to_string(),
+    )
+    .unwrap();
+    let child_workflow = json!({"type":"assistant","uuid":"c1","parentUuid":"c0","message":{"content":[{"type":"tool_use","id":"child-workflow","name":"Workflow","input":{"name":"child review"}},{"type":"tool_use","id":"nested-agent","name":"Agent","input":{"description":"Nested"}}]}});
+    jsonl::write(
+        &subagents.join("agent-child.jsonl"),
+        &[record("c0", None, "user", "review"), child_workflow],
+    );
+    let delta = watch.next_of("delta");
+    assert!(delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["title"] == "child review"));
+    let child_result = json!({"type":"user","uuid":"c2","parentUuid":"c1","message":{"content":[{"type":"tool_result","tool_use_id":"child-workflow","content":"Transcript dir: /x/workflows/wf_nested"}]}});
+    append(&subagents.join("agent-child.jsonl"), &child_result);
+    let delta = watch.next_of("delta");
+    assert!(delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["runId"] == "wf_nested"));
+    let nested_journal = subagents.join("workflows/wf_nested/journal.jsonl");
+    std::fs::create_dir_all(nested_journal.parent().unwrap()).unwrap();
+    std::fs::write(
+        nested_journal,
+        "{\"type\":\"started\",\"agentId\":\"nested-worker\",\"label\":\"nested reviewer\"}\n",
+    )
+    .unwrap();
+    let delta = watch.next_of("delta");
+    assert!(delta["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["workflow"]["agents"][0]["label"] == "nested reviewer"));
+    write_nested_workflow(&subagents, &watch);
     #[cfg(unix)]
     {
         std::fs::remove_file(&summary).unwrap();
@@ -431,9 +477,37 @@ fn a_provider_session_id_is_resolved_inside_the_agent_data_root_only() {
         "--interval-ms",
         "50",
     ];
-    let watch = Watch::start(&args, &[("CLAUDE_CONFIG_DIR", home.path())]);
+    #[allow(unused_mut)]
+    let mut watch = Watch::start(&args, &[("CLAUDE_CONFIG_DIR", home.path())]);
     watch.next_of("hello");
     assert_eq!(watch.next_of("snapshot")["branchId"], "m0");
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let path = project.join(format!("{ID}.jsonl"));
+        let agent = json!({"type":"assistant","uuid":"m1","parentUuid":"m0","sessionId":ID,"message":{"content":[{"type":"tool_use","id":"parent","name":"Agent","input":{"description":"delegate"}}]}});
+        append(&path, &agent);
+        watch.next_of("delta");
+        let folder = path.with_extension("").join("subagents");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("agent-child.meta.json"),
+            json!({"toolUseId":"parent"}).to_string(),
+        )
+        .unwrap();
+        let workflow = json!({"type":"assistant","uuid":"c1","parentUuid":"c0","message":{"content":[{"type":"tool_use","id":"wf","name":"Workflow","input":{"name":"agent-only"}}]}});
+        jsonl::write(
+            &folder.join("agent-child.jsonl"),
+            &[record("c0", None, "user", "go"), workflow],
+        );
+        let delta = watch.next_of("delta");
+        assert!(delta["work"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["title"] == "agent-only"));
+        drop(watch.stdin.take());
+        assert!(watch.child.wait().unwrap().success());
+    }
     let other = tempfile::tempdir().unwrap();
     std::fs::create_dir(other.path().join("projects")).unwrap();
     let mut refused = Watch::start(&args, &[("CLAUDE_CONFIG_DIR", other.path())]);
