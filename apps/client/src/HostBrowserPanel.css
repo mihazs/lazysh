@@ -11,6 +11,10 @@
 .host-browser-page dt { color: var(--muted); }
 .host-browser-page dd { margin: 0; }
 /* The stage is what the relay is told to match, so it takes the room the tool has; the picture keeps its own shape inside it. */
-.host-browser-stage { flex: 1; min-height: 240px; overflow: hidden; margin-inline: 18px; border: 1px solid var(--border); border-radius: 8px; }
-.host-browser-stage > canvas { width: 100%; height: 100%; object-fit: contain; }
+.host-browser-stage { flex: 1; min-height: 240px; display: flex; flex-direction: column; overflow: hidden; margin-inline: 18px; border: 1px solid var(--border); border-radius: 8px; }
+.host-browser-stage > .host-browser-input { flex: 1; min-height: 0; }
+.host-browser-stage .host-browser-viewport { flex: 1; min-height: 0; }
+/* The picture takes the whole view, so a point of the view is the same fraction of the frame even when the room changed a little after the
+   page was sized (a longer address line, a notice): it is stretched by that little, never clipped or letterboxed away from the finger. */
+.host-browser-stage .host-browser-zoom, .host-browser-stage .host-browser-zoom > canvas { height: 100%; }
 .host-browser[hidden], .host-browser [hidden] { display: none; }

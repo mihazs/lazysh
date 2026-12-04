@@ -1,5 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import HostBrowserPanel from '../../src/HostBrowserPanel';
+import {HostBrowserInput} from '../../src/hostBrowser/HostBrowserInput';
+import type {InputMessage} from '../../src/hostBrowser/input';
 
 declare global {interface Window {hostBrowserRelay: (command: string, args: unknown) => Promise<unknown>}}
 
@@ -20,4 +22,14 @@ export function mountHostBrowser() {
   const root = createRoot(host);
   root.render(<HostBrowserPanel sessionId="host-browser-e2e"/>);
   return {dispose() { root.unmount(); host.remove(); }};
+}
+
+export function mountHostBrowserInput() {
+  const host = document.createElement('main');
+  host.className = 'host-browser-input-fixture';
+  document.body.append(host);
+  const messages: InputMessage[] = [];
+  const root = createRoot(host);
+  root.render(<HostBrowserInput active frame={() => ({deviceWidth: 390, deviceHeight: 700, offsetTop: 0, timestamp: 0})} send={message => messages.push(message)}><canvas /></HostBrowserInput>);
+  return {messages, dispose() { root.unmount(); host.remove(); }};
 }
