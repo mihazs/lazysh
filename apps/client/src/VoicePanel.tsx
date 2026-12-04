@@ -9,7 +9,7 @@ import VoiceHistoryPanel from './VoiceHistoryPanel';
 import ToolHelp from './ToolHelp';
 import type { DirectDictation } from './voiceDelivery';
 import CloudVoiceSettingsPanel from './CloudVoiceSettingsPanel';
-import { CLOUD_LANGUAGES, validateCloudQuota, type CloudSnapshot, type CloudQuota } from './cloudVoice';
+import { CLOUD_LANGUAGES, useCloudConfiguration, validateCloudQuota, type CloudSnapshot, type CloudQuota } from './cloudVoice';
 
 type Model = { id: string; bytes: number };
 type CatalogModel = {id:string;file:string;label:string;bytes:number;sha256:string;revision:string};
@@ -41,11 +41,15 @@ type VoiceProgress = {key: 'voiceConnectingPublisher' | 'voiceVerifyingModel' | 
 function progressText(value: VoiceProgress): string {
   return 'percent' in value ? t(value.key,{percent:formatNumber(value.percent)}) : t(value.key);
 }
-export default function VoicePanel({ sessionId, onDirectDictation }: {
+export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange, onOpenCloudSettings, settingsBusy = false }: {
   sessionId?: string;
   onDirectDictation?: (request: DirectDictation) => Promise<void>;
+  onBusyChange?: (busy:boolean)=>void;
+  onOpenCloudSettings?: ()=>void;
+  settingsBusy?: boolean;
 }) {
   useUi();
+  const cloudConfiguration=useCloudConfiguration();
   const appleReceived = useRef(false);
   const parakeetReceived = useRef(false);
   const invoke = useProtectedInvoke();
@@ -61,7 +65,9 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
   const [language, setLanguage] = useState("auto");
   const [engine, setEngine] = useState<"whisper" | "apple" | "cloud" | "parakeet">("whisper");
   const [parakeet, setParakeet] = useState<ParakeetStatus>({available:false, reason:'', installed:false, ready:false, busy:false, stage:'idle', requestId:null, received:0, total:PARAKEET_BYTES});
-  const [cloudSnapshot, setCloudSnapshot] = useState<CloudSnapshot>();
+  const [cloudSnapshotValue, setCloudSnapshotValue] = useState<{revision:number;value:CloudSnapshot}>();
+  const cloudSnapshot=cloudSnapshotValue?.revision===cloudConfiguration.revision ? cloudSnapshotValue.value : undefined;
+  const setCloudSnapshot=(value:CloudSnapshot|undefined)=>setCloudSnapshotValue(value?{revision:cloudConfiguration.revision,value}:undefined);
   const [cloudLanguage, setCloudLanguage] = useState('auto');
   const [cloudConfigBusy, setCloudConfigBusy] = useState(false);
   const [apple, setApple] = useState<AppleCapability>({
@@ -98,6 +104,7 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
   const parakeetRevision = useRef(0);
   const mounted = useRef(true);
   const working = busy || parakeet.busy;
+  useEffect(()=>{onBusyChange?.(working || recording);return()=>onBusyChange?.(false);},[working,recording,onBusyChange]);
   const previousSession = useRef(sessionId);
   const canPublish = () => mounted.current && access.current();
   function applyParakeet(value: ParakeetStatus, received=false) {
@@ -390,7 +397,7 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
           throw new LocalUiError('voiceInvalidCloudResult');
         validateCloudQuota(result.quota);
         text = result.text;
-        if (current === generation.current) setCloudSnapshot(previous => previous ? {...previous, quota: result.quota, checkedAt: result.checkedAt} : previous);
+        if (current === generation.current) setCloudSnapshotValue(previous => previous?.revision === cloudConfiguration.revision ? {...previous, value:{...previous.value, quota:result.quota, checkedAt:result.checkedAt}} : previous);
       } else if (engine === 'parakeet') {
         requestId = crypto.randomUUID();
         beginParakeet(requestId, 'transcribing');
@@ -454,7 +461,7 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
     }
   }
   async function start() {
-    if (!canPublish() || working || recording || (engine === 'parakeet' && (!parakeet.available || !parakeet.installed))) return;
+    if (!canPublish() || working || recording || settingsBusy || (engine === 'cloud' && cloudConfiguration.changing) || (engine === 'parakeet' && (!parakeet.available || !parakeet.installed))) return;
     const current = ++generation.current;
     const historyCapture = history.capture();
     const delivery = {direct,autoSend:direct && autoSend,claimed:false};
@@ -594,7 +601,7 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
         {t('voiceSpeechEngine')}
         <select
           value={engine}
-          disabled={working || recording || cloudConfigBusy}
+          disabled={working || recording || cloudConfigBusy || settingsBusy}
           onChange={(event) =>
             setEngine(event.target.value as "whisper" | "apple" | "cloud" | "parakeet")
           }
@@ -697,7 +704,8 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
         </>
       ) : engine === 'cloud' ? (
         <>
-          <CloudVoiceSettingsPanel snapshot={cloudSnapshot} onSnapshot={setCloudSnapshot} onBusy={setCloudConfigBusy} disabled={working || recording}/>
+          <CloudVoiceSettingsPanel key={cloudConfiguration.revision} configure={false} snapshot={cloudSnapshot} onSnapshot={setCloudSnapshot} onBusy={setCloudConfigBusy} disabled={working || recording}/>
+          {onOpenCloudSettings && <button type="button" disabled={working || recording} onClick={onOpenCloudSettings}>{t('appPreferences')}</button>}
           <label>{t('voiceCloudLanguage')}<select value={cloudLanguage} disabled={working || recording || cloudConfigBusy || !cloudSnapshot} onChange={event => setCloudLanguage(event.target.value)}>
             {(cloudSnapshot?.capabilities.languages ?? ['auto']).map(code => <option key={code} value={code}>{code==='auto'?t('voiceDetectLanguage'):CLOUD_LANGUAGES[code]}</option>)}
           </select></label>
@@ -753,11 +761,11 @@ export default function VoicePanel({ sessionId, onDirectDictation }: {
       <div className="tool-bar">
         <button
           disabled={
-            working || cloudConfigBusy ||
+            !recording && (working || cloudConfigBusy || settingsBusy || (engine === 'cloud' && cloudConfiguration.changing) ||
             (engine === 'parakeet' ? !parakeet.available || !parakeet.installed : engine === "cloud" ? !cloudSnapshot || cloudSnapshot.quota.deviceRemainingSamples < 1600 || cloudSnapshot.quota.globalRemainingSamples < 1600 : engine === "whisper"
               ? !model
               : !apple.available ||
-                !apple.installedLanguages.includes(appleLanguage))
+                !apple.installedLanguages.includes(appleLanguage)))
           }
           onClick={() => (recording ? recorder.current?.stop() : void start())}
         >

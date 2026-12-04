@@ -212,6 +212,15 @@ it('opens remote push settings through Preferences',async()=>{
   expect(await screen.findByText('Native push registration controls')).toBeTruthy();
 });
 
+it('opens Cloud service settings without a terminal session',async()=>{
+  const user=userEvent.setup();render(<App/>);
+  await user.click(await screen.findByRole('button',{name:'Workspace tools'}));
+  await user.click(within(screen.getByRole('dialog',{name:'Workspace tools'})).getByRole('button',{name:'Preferences'}));
+  await user.click(screen.getByRole('button',{name:'Cloud service'}));
+  expect(await screen.findByLabelText('Cloud service origin')).toBeTruthy();
+  expect(mocks.api.connect).not.toHaveBeenCalled();
+});
+
 it('opens Apple status for the exact active session and routes review to agents',async()=>{
   mocks.api.connect.mockResolvedValue({sessionId:'apple-current'});
   const user=await openConnection();
