@@ -716,21 +716,36 @@ test.each([
   });
 });
 
+// Observe the outer deadline independently of the real process timer and cleanup.
+async function withDaemonObservationTime(observedAt:number,run:()=>Promise<void>) {
+  let now=0;
+  const clock=spyOn(performance,'now').mockImplementation(()=>now);
+  const finish=OwnedProcess.prototype.finish;
+  const observed=spyOn(OwnedProcess.prototype,'finish').mockImplementation(async function(this:OwnedProcess,stage,budget){
+    try {return await finish.call(this,stage,budget);}
+    finally {if(this.child.spawnargs.some(arg=>arg.includes('pidof adbd')))now=observedAt;}
+  });
+  try {await run();} finally {observed.mockRestore();clock.mockRestore();}
+}
+
 test.each([
-  {action:'kill -TERM $$',outcome:'signaled',elapsed:'within-budget'},
-  {action:'exec sleep 120',outcome:'deadline',elapsed:'over-budget'},
-])('daemon original $outcome observation retires its owned fake process',async({action,outcome,elapsed})=>{
+  {action:'kill -TERM $$',outcome:'signaled',observedAt:500,elapsed:'within-budget'},
+  {action:'exec sleep 120',outcome:'deadline',observedAt:999.5,elapsed:'within-budget'},
+  {action:'exec sleep 120',outcome:'deadline',observedAt:1000,elapsed:'over-budget'},
+])('daemon original $outcome ($elapsed) retires its owned fake process',async({action,outcome,observedAt,elapsed})=>{
   await withDiagnosticAdb(continuityBody('42',bootA),0,async(adb,args)=>{
     const script=await readFile(adb,'utf8');
     await writeFile(adb,script.replace('case "$3 $4" in',()=>`case "$3 $4" in
   'shell sh') printf '%s' "$$" > "$EXIT_INFO_ARGS.pid"; ${action} ;;
 esac
 case "$3 $4" in`));
-    const result=await emulatorContinuity(adb,'emulator-5580','46867',45678);
-    expect(result.adbd).toBe('unavailable');
-    expect(result.adbdProbe).toEqual({outcome,elapsed,exitCode:null});
-    const pid=Number(await readFile(args+'.pid','utf8'));
-    expect(pid).toBeGreaterThan(0);expect(()=>process.kill(pid,0)).toThrow();
+    await withDaemonObservationTime(observedAt,async()=>{
+      const result=await emulatorContinuity(adb,'emulator-5580','46867',45678);
+      expect(result.adbd).toBe('unavailable');
+      expect(result.adbdProbe).toEqual({outcome,elapsed,exitCode:null});
+      const pid=Number(await readFile(args+'.pid','utf8'));
+      expect(pid).toBeGreaterThan(0);expect(()=>process.kill(pid,0)).toThrow();
+    });
   });
 },5000);
 
@@ -746,17 +761,11 @@ test('daemon original spawn failure and an exhausted budget remain distinct with
 
 test('daemon zero exit after its original deadline is not mislabeled as a command timeout',async()=>{
   await withDiagnosticAdb(continuityBody('42',bootA)+`123\n${daemonStat('123','456')}\n`,0,async adb=>{
-    let now=0;const clock=spyOn(performance,'now').mockImplementation(()=>now),finish=OwnedProcess.prototype.finish;
-    const observed=spyOn(OwnedProcess.prototype,'finish').mockImplementation(async function(this:OwnedProcess,stage,budget){
-      const result=await finish.call(this,stage,budget);
-      if(this.child.spawnargs.some(arg=>arg.includes('pidof adbd')))now=1001;
-      return result;
-    });
-    try {
+    await withDaemonObservationTime(1001,async()=>{
       const result=await emulatorContinuity(adb,'emulator-5580',undefined,0);
       expect(result.adbd).toBe('unavailable');
       expect(result.adbdProbe).toEqual({outcome:'completed',elapsed:'over-budget',exitCode:0});
-    } finally {observed.mockRestore();clock.mockRestore();}
+    });
   });
 });
 
