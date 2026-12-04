@@ -180,6 +180,182 @@ fn auto_update_command(change: &AutoUpdateChange) -> Result<String> {
         change.expected_revision
     ))
 }
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    schema_version: u8,
+    revision: u64,
+    policy: Policy,
+    channel: Channel,
+    interval_hours: u32,
+    window: Option<String>,
+    timer: Timer,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Channel {
+    Stable,
+    Prerelease,
+}
+#[derive(Serialize, Deserialize)]
+struct Timer {
+    kind: String,
+    supported: bool,
+    installed: bool,
+    enabled: bool,
+    drift: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScheduleChange {
+    expected_revision: u64,
+    policy: Policy,
+    channel: Option<Channel>,
+    interval_hours: Option<u32>,
+    window: Option<String>,
+}
+fn valid_window(value: &str) -> bool {
+    if value == "none" {
+        return true;
+    }
+    let b = value.as_bytes();
+    b.len() == 11
+        && b[2] == b':'
+        && b[5] == b'-'
+        && b[8] == b':'
+        && [0, 1, 3, 4, 6, 7, 9, 10]
+            .iter()
+            .all(|&i| b[i].is_ascii_digit())
+        && &value[0..2] < "24"
+        && &value[3..5] < "60"
+        && &value[6..8] < "24"
+        && &value[9..11] < "60"
+        && value[0..5] != value[6..11]
+}
+fn schedule_command(change: &ScheduleChange) -> Result<String> {
+    let policy = match change.policy {
+        Policy::Off => "off",
+        Policy::Notify => "notify",
+        Policy::Install => "install",
+    };
+    let mut command = format!(
+        "lazysh-agent auto-update set --expected-revision {} --policy {policy}",
+        expected_revision(change.expected_revision)?
+    );
+    if let Some(channel) = &change.channel {
+        command.push_str(match channel {
+            Channel::Stable => " --channel stable",
+            Channel::Prerelease => " --channel prerelease",
+        });
+    }
+    if let Some(hours) = change.interval_hours {
+        if !(1..=720).contains(&hours) {
+            return Err(SshError::new(
+                "companion_settings",
+                "Invalid update interval",
+            ));
+        }
+        command.push_str(&format!(" --interval-hours {hours}"));
+    }
+    if let Some(window) = &change.window {
+        if !valid_window(window) {
+            return Err(SshError::new("companion_settings", "Invalid update window"));
+        }
+        command.push_str(&format!(" --window {window}"));
+    }
+    Ok(command)
+}
+fn parse_schedule(text: &str) -> Result<Schedule> {
+    if text.len() > 4096 {
+        return Err(SshError::new(
+            "companion_settings",
+            "Unsupported update schedule",
+        ));
+    }
+    let value: Schedule = serde_json::from_str(text)?;
+    if value.schema_version != 1
+        || value.revision > MAX_REVISION
+        || !(1..=720).contains(&value.interval_hours)
+        || value
+            .window
+            .as_deref()
+            .is_some_and(|w| w == "none" || !valid_window(w))
+        || !matches!(
+            value.timer.kind.as_str(),
+            "systemd" | "launchd" | "schtasks" | "none"
+        )
+    {
+        return Err(SshError::new(
+            "companion_settings",
+            "Unsupported update schedule",
+        ));
+    }
+    Ok(value)
+}
+#[tauri::command]
+pub async fn get_companion_schedule(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    access: AccessLease,
+) -> std::result::Result<Guarded<Option<Schedule>>, GuardedError<SshError>> {
+    access
+        .run(async {
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            let text = host
+                .companion(&access, "lazysh-agent auto-update status".into())
+                .await?;
+            Ok(parse_schedule(&text).ok())
+        })
+        .await
+}
+#[tauri::command]
+pub async fn update_companion_schedule(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    change: ScheduleChange,
+    access: AccessLease,
+) -> std::result::Result<Guarded<Schedule>, GuardedError<SshError>> {
+    access
+        .run(async {
+            let command = schedule_command(&change)?;
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            host.companion(&access, command).await?;
+            parse_schedule(
+                &host
+                    .companion(&access, "lazysh-agent auto-update status".into())
+                    .await?,
+            )
+        })
+        .await
+}
+#[tauri::command]
+pub async fn set_companion_timer(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    enabled: bool,
+    access: AccessLease,
+) -> std::result::Result<Guarded<Schedule>, GuardedError<SshError>> {
+    access
+        .run(async {
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            let command = if enabled {
+                "lazysh-agent auto-update enable"
+            } else {
+                "lazysh-agent auto-update disable"
+            };
+            host.companion(&access, command.into()).await?;
+            parse_schedule(
+                &host
+                    .companion(&access, "lazysh-agent auto-update status".into())
+                    .await?,
+            )
+        })
+        .await
+}
+
 #[tauri::command]
 pub async fn get_companion_settings(
     state: State<'_, AppState>,
@@ -399,6 +575,33 @@ pub async fn host_browser_clear_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn schedule_commands_validate_untrusted_values_and_never_interpolate_shell_input() {
+        let change = |window: Option<&str>, interval_hours| ScheduleChange {
+            expected_revision: 3,
+            policy: Policy::Install,
+            channel: Some(Channel::Stable),
+            interval_hours,
+            window: window.map(str::to_owned),
+        };
+        assert_eq!(schedule_command(&change(Some("22:00-06:00"), Some(6))).unwrap(),
+            "lazysh-agent auto-update set --expected-revision 3 --policy install --channel stable --interval-hours 6 --window 22:00-06:00");
+        for window in [
+            "22:00-22:00",
+            "25:00-06:00",
+            "22:00-06:00;id",
+            "éé:00-06:00",
+        ] {
+            assert!(schedule_command(&change(Some(window), None)).is_err());
+        }
+        assert!(schedule_command(&change(None, Some(0))).is_err());
+        assert!(schedule_command(&change(None, Some(721))).is_err());
+        assert!(schedule_command(&change(Some("none"), None)).is_ok());
+        let status = r#"{"schemaVersion":1,"revision":3,"policy":"install","channel":"stable","intervalHours":24,"window":null,"timer":{"kind":"systemd","supported":true,"installed":false,"enabled":false,"drift":false}}"#;
+        assert!(parse_schedule(status).is_ok());
+        assert!(parse_schedule(&status.replace("systemd", "unexpected")).is_err());
+        assert!(parse_schedule(&status.replace("24", "0")).is_err());
+    }
     #[test]
     fn settings_commands_only_format_typed_values_and_require_strict_responses() {
         let update = Update {

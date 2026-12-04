@@ -3,6 +3,7 @@ import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i1
 import { useProtectedInvoke } from './access';
 import { useEffect, useRef, useState } from "react";
 import HostBrowserSwitch from './HostBrowserSwitch';
+import CompanionSchedule from './CompanionSchedule';
 import NotificationSwitches from './NotificationSwitches';
 import { parseHostFeatures, type HostFeatures } from './hostFeatures';
 
@@ -99,6 +100,11 @@ export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visi
         <p>{t('companionAutoUpdateHint')}</p>
         {policies.map(policy=><label key={policy}><input type="radio" name="companion-auto-update" value={policy} checked={draft.autoUpdate?.policy===policy} onChange={()=>{setSaved(false);setDraft({...draft,autoUpdate:{revision:draft.autoUpdate!.revision,policy}});}}/>{t(policyLabels[policy])}</label>)}
         <p>{t(policyHints[draft.autoUpdate.policy])}</p>
+        <CompanionSchedule key={sessionId} sessionId={sessionId} visible={visible} revision={settings?.autoUpdate?.revision??0} reload={reload} onRevision={(revision,policy)=>{
+          if(settings?.autoUpdate?.policy!==policy)return;
+          setSettings(value=>value?.autoUpdate?.policy===policy && value.autoUpdate.revision<=revision?{...value,autoUpdate:{...value.autoUpdate,revision}}:value);
+          setDraft(value=>value?.autoUpdate && value.autoUpdate.revision<=revision?{...value,autoUpdate:{...value.autoUpdate,revision}}:value);
+        }}/>
       </fieldset>}
       <button type="submit">{t('companionSave')}</button>
     </fieldset></form>}
