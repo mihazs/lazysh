@@ -95,6 +95,72 @@ fn call<R: Runtime>(
     }
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTap {
+    pub tapped: bool,
+    pub receipt_id: Option<String>,
+    pub event: Option<RemoteTapEvent>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTapEvent {
+    pub event_id: String,
+    pub account_id: String,
+    pub source_id: String,
+    pub kind: String,
+}
+
+/// Called by the client only after its app-lock lease has been checked.
+pub async fn take_remote_tap<R: Runtime>(app: AppHandle<R>) -> Result<RemoteTap, String> {
+    #[cfg(target_os = "android")]
+    return tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Push<R>>()
+            .handle
+            .run_mobile_plugin("takeOpen", ())
+            .map_err(|_| "Cannot inspect remote notification".to_owned())
+    })
+    .await
+    .map_err(|_| "Cannot inspect remote notification".to_owned())?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(RemoteTap {
+            tapped: false,
+            receipt_id: None,
+            event: None,
+        })
+    }
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TapAcknowledgement {
+    receipt_id: String,
+}
+
+/// Acknowledge only the exact receipt after the client has handled it.
+pub async fn ack_remote_tap<R: Runtime>(
+    app: AppHandle<R>,
+    receipt_id: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Push<R>>()
+            .handle
+            .run_mobile_plugin("ackOpen", TapAcknowledgement { receipt_id })
+            .map_err(|_| "Cannot acknowledge remote notification".to_owned())
+    })
+    .await
+    .map_err(|_| "Cannot acknowledge remote notification".to_owned())?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, receipt_id);
+        Ok(())
+    }
+}
+
 pub mod commands {
     use super::*;
     async fn change<R: Runtime>(

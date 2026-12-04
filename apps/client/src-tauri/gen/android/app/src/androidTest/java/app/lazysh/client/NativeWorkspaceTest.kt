@@ -353,6 +353,7 @@ class NativeWorkspaceTest {
 
     private fun awaitDocument(scenario: ActivityScenario<MainActivity>, stage: String, expression: String,
         deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(120),
+        requireResumedWindow: Boolean = true,
         observe: ((Long) -> String)? = null) {
         var firstObservation: String? = null
         var lastObservation: String? = null
@@ -368,7 +369,10 @@ class NativeWorkspaceTest {
                     NativeActivityFixture.clearSystemOverlays()
                 }
             } else unfocusedSince = null
-            if (native.ready && evaluateIfPresent(scenario, expression) == "true") return
+            val ready = if (requireResumedWindow) native.ready else
+                native.activityState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                    native.interactive && !native.keyguardLocked && native.attached && !native.finishing
+            if (ready && evaluateIfPresent(scenario, expression) == "true") return
             val error = evaluateIfPresent(scenario, "document.querySelector('[role=dialog] [role=alert]')?.textContent?.slice(0,320) || ''")
             assertTrue("Native workspace failed at $stage: $error", error == null || error == "\"\"")
             val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
@@ -7788,6 +7792,13 @@ class NativeWorkspaceTest {
             .put("issuedAt",1000).put("expiresAt",1300).toString()
         fun parse(text:String,decrypted:Boolean=true)=parser.invoke(null,text.toByteArray(Charsets.UTF_8),decrypted)
         assertTrue("Exact decrypted bounded v2 event accepted",parse(valid)!=null)
+        val account=java.util.UUID.randomUUID().toString()
+        val source=java.util.UUID.randomUUID().toString()
+        val identified=org.json.JSONObject(valid).put("schemaVersion",3).put("accountId",account).put("sourceId",source).toString()
+        assertTrue("Bound v3 event accepts both source identities",parse(identified)!=null)
+        assertTrue("Bound v3 event requires its account",parse(org.json.JSONObject(identified).apply {remove("accountId")}.toString())==null)
+        assertTrue("Bound v3 event requires its source",parse(org.json.JSONObject(identified).apply {remove("sourceId")}.toString())==null)
+        assertTrue("Bound v2 refuses v3 fields",parse(org.json.JSONObject(identified).put("schemaVersion",2).toString())==null)
         val nil=java.util.UUID(0,0).toString()
         assertTrue("Service-valid nil event UUID accepted",parse(valid.replace(event,nil))!=null)
         assertTrue("Nil device identifier remains rejected",parse(valid.replace(device,nil))==null)
@@ -8234,6 +8245,7 @@ class NativeWorkspaceTest {
             if(writing)observation?.let {it.increment(it.returnedWrites)}
             result
         }
+        lateinit var notificationTap: android.app.PendingIntent
         withOwnedRestoration("Original owned store observer restoration failed",{storeField.set(display,originalStore)}) {
           withOwnedRestoration("Original owned clock observer restoration failed",{clockField.set(display,originalNow)}) {
             // Test-only read observer; every operation delegates unchanged to the
@@ -8278,12 +8290,20 @@ class NativeWorkspaceTest {
             assertTrue("Replay callback completed with original consent",displayType.getDeclaredMethod("enabled",native("DisplayBinding")).invoke(display,binding)==true)
             assertTrue("Replay retains exact durable receipt state",displayState()==admitted)
             assertTrue("Replay cannot replace actual notification",ownedNotification()?.postTime==delivered.postTime)
+            notificationTap=checkNotNull(notification.contentIntent)
           }
         }
         scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         awaitUnlockedWorkspace(scenario,"Original workspace after actual event display")
+        notificationTap.send()
+        val inboxSelector = "[role='dialog'][aria-label='Notification inbox']"
+        awaitDocument(scenario, "Remote tap opens the inbox with no connected owner",
+            "Boolean(document.querySelector(${JSONObject.quote(inboxSelector)})?.getClientRects().length)",
+            System.nanoTime()+TimeUnit.SECONDS.toNanos(12), requireResumedWindow = false)
+        val inboxClose = "button[aria-label='Close Notification inbox']"
+        evaluate(scenario, "document.querySelector(${JSONObject.quote(inboxClose)}).click()")
         command("push_registration_disable")
-        awaitDocument(scenario,"Explicit authenticated native pause","window.__lazyshNtfyControl===true")
+        awaitDocument(scenario,"Explicit authenticated native pause","window.__lazyshNtfyControl===true", requireResumedWindow = false)
         val pauseDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(12)
         while(state()!=null && System.nanoTime()<pauseDeadline)Thread.sleep(20)
         assertTrue("Authenticated relay cleanup must remove private enrollment",state()==null)

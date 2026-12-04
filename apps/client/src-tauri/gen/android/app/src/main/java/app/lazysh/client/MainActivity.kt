@@ -1,5 +1,6 @@
 package app.lazysh.client
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.webkit.WebView
@@ -13,6 +14,7 @@ import app.lazysh.vault.VaultPlugin
 import app.tauri.AppPlugin
 import app.tauri.plugin.PluginManager
 import app.lazysh.displayidle.DisplayIdlePlugin
+import app.lazysh.unifiedpush.REMOTE_OPEN_ACTION
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 
@@ -42,6 +44,14 @@ class MainActivity : TauriActivity() {
       recreate()
     }
     return true
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (intent.action == REMOTE_OPEN_ACTION) {
+      val page = EdgeGestureExclusion.webView(window.decorView) as? WebView
+      page?.evaluateJavascript("window.dispatchEvent(new Event('lazysh-remote-push-tap'))", null)
+    }
   }
 
   /**
