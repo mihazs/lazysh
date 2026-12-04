@@ -766,6 +766,31 @@ fn announced(directory: &Path) -> Vec<(String, u32)> {
         })
         .collect()
 }
+// An idle screenshot can arrive before the capture and decoder processes announce themselves.
+async fn wait_for_stream_workers(directory: &Path, streams: usize) -> Vec<(String, u32)> {
+    use std::time::Duration;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let workers = announced(directory);
+            if workers.len() == 2 * streams {
+                for expected in ["capture", "decode"] {
+                    assert_eq!(
+                        workers.iter().filter(|(role, _)| role == expected).count(),
+                        streams,
+                        "{workers:?}"
+                    );
+                }
+                break workers;
+            }
+            assert!(workers.len() < 2 * streams, "{workers:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("missing stream worker receipts: {:?}", announced(directory)))
+}
+
 /// Starts the stream of the fake device and waits for its first frame.
 async fn streaming(app: &App<MockRuntime>, id: &str) -> (String, Value) {
     let token = call(crate::devices::stream::device_stream_start(
@@ -867,11 +892,10 @@ async fn real_local_companion_lists_devices_and_streams_frames_until_stopped_or_
     .await
     .unwrap();
     assert!(serde_json::to_value(second).unwrap()["sequence"].as_u64() > Some(after));
+    let started = wait_for_stream_workers(&pids, 1).await;
     crate::devices::stream::device_stream_stop(app.state(), id.clone(), token)
         .await
         .unwrap();
-    let started = announced(&pids);
-    assert_eq!(started.len(), 2, "{started:?}");
     for (_, pid) in &started {
         assert!(process_gone(*pid).await, "{pid} outlived its stream");
     }
@@ -879,9 +903,8 @@ async fn real_local_companion_lists_devices_and_streams_frames_until_stopped_or_
     // Closing the session ends a running stream by itself.
     let (token, frame) = streaming(&app, &id).await;
     assert!(frame["frame"].is_object());
+    let all = wait_for_stream_workers(&pids, 2).await;
     crate::local::local_disconnect(app.state(), id.clone()).unwrap();
-    let all = announced(&pids);
-    assert_eq!(all.len(), 4, "{all:?}");
     for (_, pid) in &all {
         assert!(process_gone(*pid).await, "{pid} outlived its session");
     }
