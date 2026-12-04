@@ -373,6 +373,29 @@ impl CoreSlot {
         }
     }
 
+    pub(crate) fn pane_focus_changed(
+        &self,
+        channel: &Channel<SshEvent>,
+        creation: &AccessLease,
+        adopted: &std::sync::atomic::AtomicBool,
+        renderer_gone: &tokio::sync::watch::Sender<bool>,
+    ) {
+        let _ = creation.with_transport_output(adopted, || {
+            if !*renderer_gone.borrow() {
+                self.control_event(channel, SshEvent::PaneFocusChanged);
+            }
+        });
+    }
+
+    fn control_event(&self, channel: &Channel<SshEvent>, event: SshEvent) {
+        if let Some((_, attached)) = self.0.get() {
+            let handed = attached.handed();
+            let _ = handed.as_ref().unwrap_or(channel).send(event);
+        } else {
+            let _ = channel.send(event);
+        }
+    }
+
     /// The sink for one delivery: output data goes to the core if attached, otherwise to the
     /// Channel; the closing notice always goes to the Channel, which stays the control path. After a
     /// release, both go to the Channel the session was released to.
@@ -3302,11 +3325,15 @@ mod tests {
         // A resize no longer reaches the freed core, and the closing notice follows the output.
         released.slot.resize(100, 30).unwrap();
         assert!(core.sizes.lock().unwrap().is_empty());
+        released
+            .slot
+            .control_event(&released.first, SshEvent::PaneFocusChanged);
         let routed = released.slot.route(&released.first);
         routed.closed("Session ended".into(), false).unwrap();
         let (_, notices) = fake::received(&mut released.second_events);
-        assert_eq!(notices.len(), 1, "{notices:?}");
-        assert_eq!(notices[0]["message"], "Session ended");
+        assert_eq!(notices.len(), 2, "{notices:?}");
+        assert_eq!(notices[0]["type"], "panefocuschanged");
+        assert_eq!(notices[1]["message"], "Session ended");
         assert_eq!(
             fake::received(&mut released.first_events).1,
             [] as [Json; 0]

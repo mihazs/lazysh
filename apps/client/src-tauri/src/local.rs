@@ -874,6 +874,7 @@ mod desktop {
         for (name, value) in state.test_env() {
             command.env(name, value);
         }
+        let control_events = events.clone();
         let (ticket, tickets) = oneshot::channel();
         let connected = start_with_launcher(
             state,
@@ -907,7 +908,15 @@ mod desktop {
             // As over SSH, a client that cannot be verified leaves the terminal without
             // navigation; the attach itself stands.
             let server = entry.server().map_err(|error| error.message().to_owned())?;
-            let _ = bind_tmux(state, &connected.session_id, &entry.name, server, &creation).await;
+            let _ = bind_tmux(
+                state,
+                &connected.session_id,
+                &entry.name,
+                server,
+                &creation,
+                control_events,
+            )
+            .await;
         }
         Ok(connected)
     }
@@ -1486,6 +1495,7 @@ mod desktop {
         name: &str,
         server: crate::tmux_server::TmuxServer,
         lease: &AccessLease,
+        events: Channel<SshEvent>,
     ) -> Result<(), String> {
         let session = state.0.session(id)?;
         *session
@@ -1508,12 +1518,26 @@ mod desktop {
             .await
             .ok_or("tmux navigation could not be verified for this terminal")?;
         lease.check()?;
+        let owner = Arc::downgrade(&session);
+        let notify = move || {
+            let Some(session) = owner.upgrade() else {
+                return;
+            };
+            session.core.pane_focus_changed(
+                &events,
+                &session.creation,
+                &session.adopted,
+                &session.renderer_gone,
+            );
+        };
         *session
             .bindings
             .tmux
             .lock()
-            .map_err(|_| "Local terminal lock failed")? =
-            Some(crate::tmux_jump::start(control, session.cancel.subscribe()));
+            .map_err(|_| "Local terminal lock failed")? = Some(crate::tmux_jump::start(
+            control.with_focus_changes(notify),
+            session.cancel.subscribe(),
+        ));
         Ok(())
     }
     /// Claims the guard of the Herdr client that runs in this terminal and keeps it for chat.

@@ -18,8 +18,8 @@ function herdrTree(focus:string,agents:[string,string|null][]):HerdrTree {
   return {workspaces:[{workspace_id:'w1',label:'work',focused:true,agent_status:'idle'}],tabs:[{workspace_id:'w1',tab_id:'w1:t1',label:'1',number:1,focused:true,agent_status:'idle'}],
     panes:['p1','p2','p3'].map(id=>pane(id,id===focus)),agents:agents.map(([id,name])=>agent(id,name))};
 }
-function Probe({attached,enabled=true}:{attached:{kind:string;name:string}|undefined;enabled?:boolean}) {
-  const agent=useCurrentPaneAgent('ssh1',attached,enabled);
+function Probe({attached,enabled=true,sessionId='ssh1'}:{attached:{kind:string;name:string}|undefined;enabled?:boolean;sessionId?:string}) {
+  const agent=useCurrentPaneAgent(sessionId,attached,enabled);
   return <output>{agent===undefined?'unknown':agent===null?'none':agent}</output>;
 }
 const settle=()=>act(async()=>{await vi.advanceTimersByTimeAsync(0);});
@@ -63,6 +63,40 @@ it('finds the agent of the attached tmux pane from the companion report and re-l
   expect(screen.getByRole('status').textContent).toBe('Claude Code');
   sessions=[report('Codex','%3','Bash'),...sessions];await tick();expect(screen.getByRole('status').textContent).toBe('Codex');
   sessions=[report('Codex','%3','Session ended'),report('Codex','%9')];await tick();expect(screen.getByRole('status').textContent).toBe('none');
+});
+it('clears the pane agent on focus change and discards a reply overtaken by another change',async()=>{
+  const pending:Array<(value:typeof tmuxChatSnapshot)=>void>=[];
+  const sessions=[report('Codex','%9'),report('Claude Code','%3')];
+  vi.mocked(invoke).mockImplementation(async command=>{
+    if(command==='agent_snapshot')return {schemaVersion:1,sessions};
+    if(command==='tmux_chat')return new Promise<typeof tmuxChatSnapshot>(resolve=>pending.push(resolve));
+  });
+  const focus=()=>act(()=>window.dispatchEvent(new CustomEvent('lazysh-pane-focus-changed',{detail:'ssh1'})));
+  render(<Probe attached={{kind:'tmux',name:'work'}}/>);
+  await settle();
+  await act(async()=>pending.shift()!(tmuxChatSnapshot));
+  expect(screen.getByRole('status').textContent).toBe('Claude Code');
+  focus();await settle();
+  expect(screen.getByRole('status').textContent).toBe('unknown');
+  focus();
+  await act(async()=>pending.shift()!(tmuxChatSnapshot));
+  expect(screen.getByRole('status').textContent).toBe('unknown');
+  await act(async()=>pending.shift()!({...tmuxChatSnapshot,destination:{...tmuxChatSnapshot.destination,paneId:'%9'}}));
+  expect(screen.getByRole('status').textContent).toBe('Codex');
+});
+it('does not reuse a pending result when the native terminal changes but tmux reuses its pane number',async()=>{
+  const pending:Array<(value:typeof tmuxChatSnapshot)=>void>=[];
+  vi.mocked(invoke).mockImplementation(async (command,args)=>{
+    if(command==='agent_snapshot')return {schemaVersion:1,sessions:[report(args && 'sessionId' in args && args.sessionId==='ssh1'?'Claude Code':'Codex','%3')]};
+    if(command==='tmux_chat')return new Promise<typeof tmuxChatSnapshot>(resolve=>pending.push(resolve));
+  });
+  const attached={kind:'tmux',name:'work'};
+  const view=render(<Probe attached={attached}/>);await settle();
+  view.rerender(<Probe attached={attached} sessionId="ssh2"/>);await settle();
+  await act(async()=>pending.shift()!(tmuxChatSnapshot));
+  expect(screen.getByRole('status').textContent).toBe('unknown');
+  await act(async()=>pending.shift()!(tmuxChatSnapshot));
+  expect(screen.getByRole('status').textContent).toBe('Codex');
 });
 it('shows no agent for tmux when the companion is too old to report',async()=>{
   vi.mocked(invoke).mockRejectedValue({kind:'companion_required',message:'old'});
