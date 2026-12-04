@@ -19,6 +19,10 @@ Codex on native tmux, the turn timeline, the header strip and the fallbacks; see
 [Agent view in the companion guide](companion.md#agent-view). The later sections
 describe the remaining slices.
 
+The [history surface inventory](reference/agent-surface-inventory.md) records
+which reported agents and explicit readers have fixture evidence, and which
+vendor surfaces still need investigation.
+
 ## Co-existence contract
 
 This is the governing rule. Every slice must keep it and prove it in tests.
