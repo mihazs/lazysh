@@ -10,6 +10,22 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.125.1] - 2026-12-04
+
+### Fixed
+
+- **ci:** keep generated Android release notes on the version-only route ([#3431](https://github.com/mihazs/lazysh/pull/3431))
+- **browser:** start Chromium on Linux when the host temporary path is too long ([#3428](https://github.com/mihazs/lazysh/pull/3428))
+- **voice:** fetch pinned Kaldi source directly from codeload ([#3443](https://github.com/mihazs/lazysh/pull/3443))
+
+### Under the hood
+
+- **android:** report Appium terminal input hit targets ([#3446](https://github.com/mihazs/lazysh/pull/3446))
+- **android:** avoid rejecting valid ADB listener fingerprints ([#3429](https://github.com/mihazs/lazysh/pull/3429))
+- **desktop:** report native prefix save failures ([#3449](https://github.com/mihazs/lazysh/pull/3449))
+- **android:** report companion hook completion failures ([#3447](https://github.com/mihazs/lazysh/pull/3447))
+- **android:** report Zellij tab readback failures ([#3445](https://github.com/mihazs/lazysh/pull/3445))
+
 ## [1.125.0] - 2026-12-04
 
 ### New

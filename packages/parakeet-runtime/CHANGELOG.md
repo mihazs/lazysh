@@ -1,5 +1,11 @@
 # @lazysh/parakeet-runtime
 
+## 1.125.1
+
+### Patch Changes
+
+- fix(voice): fetch pinned Kaldi source directly from codeload ([#3443](https://github.com/mihazs/lazysh/pull/3443))
+
 ## 1.125.0
 
 No changes in this release.
