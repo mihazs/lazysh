@@ -1,5 +1,11 @@
 # @lazysh/agent
 
+## 1.125.1
+
+### Patch Changes
+
+- fix(browser): start Chromium on Linux when the host temporary path is too long ([#3428](https://github.com/mihazs/lazysh/pull/3428))
+
 ## 1.125.0
 
 No changes in this release.

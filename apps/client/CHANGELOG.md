@@ -1,5 +1,16 @@
 # @lazysh/client
 
+## 1.125.1
+
+### Patch Changes
+
+- fix(ci): keep generated Android release notes on the version-only route ([#3431](https://github.com/mihazs/lazysh/pull/3431))
+- test(android): report Appium terminal input hit targets ([#3446](https://github.com/mihazs/lazysh/pull/3446))
+- test(android): avoid rejecting valid ADB listener fingerprints ([#3429](https://github.com/mihazs/lazysh/pull/3429))
+- test(desktop): report native prefix save failures ([#3449](https://github.com/mihazs/lazysh/pull/3449))
+- test(android): report companion hook completion failures ([#3447](https://github.com/mihazs/lazysh/pull/3447))
+- test(android): report Zellij tab readback failures ([#3445](https://github.com/mihazs/lazysh/pull/3445))
+
 ## 1.125.0
 
 ### Minor Changes
