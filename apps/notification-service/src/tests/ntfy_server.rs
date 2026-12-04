@@ -122,12 +122,20 @@ async fn real_ntfy_server_serves_the_desktop_receiver_a_scoped_token_over_verifi
     publish(apprise_event("terminal", NEEDS_ATTENTION)).await;
     let mut desktop = Reader::new(client.clone(), &origin, "lazysh-alerts", &token).unwrap();
     assert!(desktop.poll().await.unwrap().is_empty());
-    // Of what Apprise delivers, only needs-attention reaches the desktop, once.
+    // Of the agent lifecycle messages, only needs-attention reaches the desktop, once.
     publish(apprise_event("terminal", "An agent is working.")).await;
     publish(apprise_event("terminal", NEEDS_ATTENTION)).await;
     publish(apprise_event("terminal", "An agent finished.")).await;
     assert_eq!(desktop.poll().await.unwrap().len(), 1);
     assert!(desktop.poll().await.unwrap().is_empty());
+    for message in [
+        "A host restarted.",
+        "A terminal multiplexer stopped unexpectedly.",
+    ] {
+        publish(apprise_event("terminal", message)).await;
+        assert_eq!(desktop.poll().await.unwrap().len(), 1, "{message}");
+        assert!(desktop.poll().await.unwrap().is_empty());
+    }
     // The scoped token reads nothing else, and the topic is refused without it or with a wrong one.
     let elsewhere = Reader::new(client.clone(), &origin, "other-topic", &token);
     assert_eq!(
