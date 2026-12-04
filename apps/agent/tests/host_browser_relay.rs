@@ -1400,7 +1400,7 @@ fn serve_pages(
 
 /// A relay over the host's real Chrome or Chromium, opened on a loopback page: the fixture, the relay and the
 /// page's port. `None` on a host that has no browser.
-fn real_relay(page: &'static str) -> Option<(Fixture, Relay, u16)> {
+fn real_relay(page: &'static str, envs: &[(&str, &Path)]) -> Option<(Fixture, Relay, u16)> {
     let Some(binary) = chrome() else {
         eprintln!("skipped: no Chrome or Chromium on PATH");
         return None;
@@ -1409,7 +1409,7 @@ fn real_relay(page: &'static str) -> Option<(Fixture, Relay, u16)> {
     let fixture = Fixture::enabled();
     let mut relay = Relay::start(
         &fixture.state,
-        &[],
+        envs,
         &["--binary", binary.to_str().unwrap(), "--no-sandbox"],
     );
     relay.open(&format!("http://127.0.0.1:{port}/"));
@@ -1469,13 +1469,29 @@ fn assert_real_browser_is_gone(profile: &Path) {
 /// The real browser: its pixels, not a fake's, reach the client, and nothing is left behind.
 #[test]
 fn a_real_browser_streams_the_fixture_page_and_leaves_nothing_behind() {
-    let Some((fixture, mut relay, port)) = real_relay(GREEN_PAGE) else {
+    let Some((fixture, mut relay, port)) = real_relay(GREEN_PAGE, &[]) else {
         return;
     };
     let state = relay.next_json("state");
     assert_eq!(state["state"], "running");
     let version = state["browser"].as_str().unwrap();
     assert!(version.contains("Chrom"), "{version}");
+    let profile = fixture.profiles().remove(0);
+    wait_for_fixture(&mut relay, port);
+    relay.stop();
+    assert_real_browser_is_gone(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn chromium_streams_and_cleans_up_with_a_long_tmpdir() {
+    let root = tempfile::tempdir().unwrap();
+    let long = root.path().join("x".repeat(112));
+    fs::create_dir(&long).unwrap();
+    let Some((fixture, mut relay, port)) = real_relay(GREEN_PAGE, &[("TMPDIR", &long)]) else {
+        return;
+    };
+    assert_eq!(relay.next_json("state")["state"], "running");
     let profile = fixture.profiles().remove(0);
     wait_for_fixture(&mut relay, port);
     relay.stop();
@@ -1520,7 +1536,7 @@ fn real_browser_kept_profile_persists_until_cleared() {
 /// width. A screencast sends a frame when the page changes, so the page is scrolled until one arrives.
 #[test]
 fn a_real_browser_sends_the_smaller_frames_the_lowest_rung_asks_for() {
-    let Some((_fixture, mut relay, _port)) = real_relay(INPUT_PAGE) else {
+    let Some((_fixture, mut relay, _port)) = real_relay(INPUT_PAGE, &[]) else {
         return;
     };
     relay.next_json("state");
@@ -1548,7 +1564,7 @@ fn a_real_browser_sends_the_smaller_frames_the_lowest_rung_asks_for() {
 /// typed text arrived, and a tap that came while Control was off did not.
 #[test]
 fn a_real_browser_takes_a_tap_typed_text_and_a_scroll_only_while_control_is_on() {
-    let Some((_fixture, mut relay, _)) = real_relay(INPUT_PAGE) else {
+    let Some((_fixture, mut relay, _)) = real_relay(INPUT_PAGE, &[]) else {
         return;
     };
     drive_input_page(&mut relay, |_| {});
