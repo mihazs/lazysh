@@ -10,6 +10,35 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.123.0] - 2026-12-04
+
+### New
+
+- **approvals:** bind supported pending requests to their tmux server instance ([#3559](https://github.com/mihazs/lazysh/pull/3559))
+- **agents:** show rename-only Git patches as file cards ([#3575](https://github.com/mihazs/lazysh/pull/3575))
+- **browser:** add Data saver and quality status to the host browser ([#3573](https://github.com/mihazs/lazysh/pull/3573))
+- **agents:** show selected Kimi Code session records ([#3564](https://github.com/mihazs/lazysh/pull/3564))
+- **agents:** show text editor create and insert records as file cards ([#3570](https://github.com/mihazs/lazysh/pull/3570))
+- **agents:** show OpenCode subtask descriptions in conversation history ([#3560](https://github.com/mihazs/lazysh/pull/3560))
+- **agent:** show workflows launched by Claude sub-agents ([#3583](https://github.com/mihazs/lazysh/pull/3583))
+
+### Fixed
+
+- **agents:** keep file cards usable when an edit entry is malformed ([#3567](https://github.com/mihazs/lazysh/pull/3567))
+- **terminal:** refresh the usage agent when the active tmux pane changes ([#3602](https://github.com/mihazs/lazysh/pull/3602))
+- **test:** find the Android picker fixture when Recent is stale ([#3563](https://github.com/mihazs/lazysh/pull/3563))
+- **agents:** disable the Workspace tools Agents action when its connection is unavailable ([#3598](https://github.com/mihazs/lazysh/pull/3598))
+- **release:** let empty test Changesets coexist with a version release ([#3600](https://github.com/mihazs/lazysh/pull/3600))
+- **release:** keep a failing Windows scheduled-task check from stopping releases ([#3636](https://github.com/mihazs/lazysh/pull/3636))
+- **ci:** retry Playwright dependencies across verified package mirrors ([#3599](https://github.com/mihazs/lazysh/pull/3599))
+- **workspace:** align the selected Workspace tools page after a swipe ([#3597](https://github.com/mihazs/lazysh/pull/3597))
+- **agent:** keep Claude background work status accurate ([#3585](https://github.com/mihazs/lazysh/pull/3585))
+
+### Under the hood
+
+- **android:** preserve the gesture tour state in phone test setup ([#3601](https://github.com/mihazs/lazysh/pull/3601))
+- **herdr:** verify live servers survive managed installation checks ([#3569](https://github.com/mihazs/lazysh/pull/3569))
+
 ## [1.122.1] - 2026-12-04
 
 ### Fixed
