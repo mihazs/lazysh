@@ -28,6 +28,7 @@ import {herdrStatusKeys, useHerdrNavigation, type LiveAgent} from './useHerdrNav
 import {formatRelativeTime, pathBasename, useNow} from './relativeTime';
 import {WaitingLabel, waitingFirst, waitingKeys, waitingKind} from './AgentWaiting';
 import {AgentHeaderPills, AgentSessionDetails} from './AgentHeaderPills';
+import {AgentHeaderRegion} from './AgentHeaderRegion';
 import AgentInfoSheet from './AgentInfoSheet';
 import type {AgentSessionInfo} from './agentSession';
 import type {LiveState} from './AgentWorkingRow';
@@ -357,13 +358,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {state && !canSwitch && <StatusRing tone={state.tone} />}
       {canSwitch && <AgentSwitcher rows={switchRows} nameOf={row=>liveName(row.agent_session)} current={navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.pane_id} open={switching} onOpenChange={setSwitching} onSwitch={switchTo}/>}
       <div className="agent-view-heading">
-        <strong title={selected?.place ? `${title} · ${selected.place}` : title}>{title}</strong>
-        <div className="agent-view-facts">
+        <AgentHeaderRegion as="strong" label={t('agentViewTitleRegion')} resetKey={title} title={selected?.place ? `${title} · ${selected.place}` : title}>{title}</AgentHeaderRegion>
+        <AgentHeaderRegion as="div" className="agent-view-facts" label={t('agentViewFactsRegion')}>
           {where && <span className="agent-view-where">{where}</span>}
           {state && <span className="agent-view-state" data-tone={state.tone} title={row && !selected?.status ? t('agentViewLastReportedState', {state: state.name}) : undefined}>{state.name}{waiting && waited && <> · <time dateTime={waited.waitingSince ?? waited.updatedAt}>{formatRelativeTime(waited.waitingSince ?? waited.updatedAt, now)}</time></>}</span>}
           {unlinked && <span className="agent-view-other">{t('agentViewOtherPane')}</span>}
           {reader && <AgentHeaderPills session={info}/>}
-        </div>
+        </AgentHeaderRegion>
       </div>
       {newAgent(true)}
       {reader && <button type="button" className="icon-button" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
