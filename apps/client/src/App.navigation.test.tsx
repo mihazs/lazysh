@@ -10,6 +10,44 @@ import {aboutLocales} from './test/aboutData';
 import App from "./App";
 import {setGestureInsets, unknownInsets} from './gestureInsets';
 import {gestureTourKey,gestureTourVersion} from './gestureTourModel';
+import {updateInbox} from './notificationStore';
+
+it('starts the checklist only after an empty host list is loaded and opens the host editor',async()=>{
+  mocks.api.listHosts.mockResolvedValue([]);
+  const user=userEvent.setup();render(<App/>);
+  const checklist=await screen.findByRole('region',{name:'Get started'});
+  expect(localStorage.setItem).toHaveBeenCalledWith('lazysh:first-run','active');
+  await user.click(within(checklist).getByRole('button',{name:'Add a host'}));
+  expect(await screen.findByRole('dialog',{name:'Add a host'})).toBeTruthy();
+});
+
+it('finishes the checklist only after the connected host responds and monitoring is enabled',async()=>{
+  vi.mocked(localStorage.getItem).mockImplementation(key=>key==='lazysh:first-run'?'active':null);
+  mocks.realAgents=true;
+  mocks.invoke.mockImplementation(async command=>command==='agent_snapshot' ? {schemaVersion:1,sessions:[]} : {schemaVersion:1,revision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true});
+  act(()=>updateInbox({monitoring:true,error:''},false));
+  try {
+    const user=await connectForNavigation('first-run-host');
+    expect(localStorage.setItem).not.toHaveBeenCalledWith('lazysh:first-run','done');
+    await user.click(await screen.findByRole('button',{name:'Set up the companion'}));
+    await waitFor(()=>expect(localStorage.setItem).toHaveBeenCalledWith('lazysh:first-run','done'));
+  } finally {act(()=>updateInbox({monitoring:false,error:''},false));}
+});
+
+it('keeps a completed checklist collapsed after reopening',async()=>{
+  mocks.api.listHosts.mockResolvedValue([]);
+  vi.mocked(localStorage.getItem).mockImplementation(key=>key==='lazysh:first-run'?'done':null);
+  render(<App/>);
+  await screen.findByText('Add your first host');
+  expect(screen.queryByRole('region',{name:'Get started'})).toBeNull();
+});
+
+it('does not start first-run setup for an existing saved-host installation',async()=>{
+  render(<App/>);
+  await screen.findByRole('button',{name:'Connect to Home'});
+  expect(screen.queryByRole('region',{name:'Get started'})).toBeNull();
+  expect(localStorage.setItem).not.toHaveBeenCalledWith('lazysh:first-run','active');
+});
 
 it('opens AI account usage for the exact connected terminal and returns without duplicate history',async()=>{
   const user=await connectForNavigation('usage-owner');
