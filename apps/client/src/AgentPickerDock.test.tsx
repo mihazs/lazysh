@@ -478,3 +478,23 @@ it.each([
   expect(screen.getByRole('button', {name: t('agentViewShowTerminal')})).toBeTruthy();
   expect(keys()).toEqual([]);
 });
+
+it('answers a first-run page of a fresh agent with one Enter on the highlighted row and offers no Cancel, because Esc has nowhere to go back to', async () => {
+  bind(false);
+  mount(onTmux(fixture('claude-2.1.326-firstrun-theme')), {fresh: true});
+  const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
+  expect(card.getAttribute('data-fresh')).toBe('true');
+  expect(within(card).queryByRole('button', {name: t('agentPickerCancel')})).toBeNull();
+  expect(within(card).getByRole('button', {name: t('agentViewShowTerminal')})).toBeTruthy();
+  await waitFor(() => expect(option('Auto').disabled).toBe(false));
+  fireEvent.click(option('Auto'));
+  await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
+  // The keys carry the rows the card read, which the host compares with the pane before it presses anything.
+  expect(answers[0]).toMatchObject({seen: expect.arrayContaining([' Choose the text style that looks best with your terminal'])});
+});
+it('offers Cancel on a first-run page where Esc goes back', async () => {
+  bind(false);
+  mount(onTmux(fixture('codex-0.174.0-signin-other')), {fresh: true, agent: 'Codex'});
+  const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
+  expect(within(card).getByRole('button', {name: t('agentPickerCancel')})).toBeTruthy();
+});

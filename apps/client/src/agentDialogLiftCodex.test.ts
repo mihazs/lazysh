@@ -107,8 +107,8 @@ describe('liftCodexDialog on recorded Codex screens', () => {
       expect(found.highlighted).toBe(0);
       expect(found.hint).toEqual([]);
       // Esc interrupts the turn in this dialog, so the card must not offer it as a way out.
-      expect(found.interrupts).toBe(true);
-      expect(dialog('codex-approval').interrupts).toBeUndefined();
+      expect(found.noCancel).toBe(true);
+      expect(dialog('codex-approval').noCancel).toBeUndefined();
     });
 
     it('follows the highlight as the arrow keys move it, under a tmux status row', () => {
@@ -193,5 +193,29 @@ describe('liftCodexDialog on the scrolling /model list of Codex 0.172.0', () => 
     // Hidden rows above the list but a first row that says it is the first, or a window that starts at 3 with no arrow, is not this dialog.
     expect(lift('no arrow', windowAt(3, 4).map(row => row === '↑' ? '' : row)).kind).toBe('unliftable');
     expect(lift('two highlights', windowAt(3, 4).map(row => row.replace(/^ {2}5\./, '› 5.'))).kind).toBe('unliftable');
+  });
+});
+
+describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.174.0)', () => {
+  it('lifts the sign-in list, drawn with `>`, a blank row between the options and Enter as the only key, so it offers no Cancel', () => {
+    const found = dialog('codex-0.174.0-signin');
+    expect(found.title).toBe('Choose how you want to use Codex.');
+    expect(found.options.map(option => option.label)).toEqual(['Sign in with ChatGPT', 'Sign in with Device Code', 'Sign in another way']);
+    expect(found.options[0].detail).toBe('Usage included with Plus, Pro, Business, and Enterprise plans');
+    expect([found.highlighted, found.noCancel]).toEqual([0, true]);
+    const moved = lift('moved', dialogScreen('codex-0.174.0-signin').map(row => row.replace(/^> 1\./, '  1.').replace(/^ {2}3\./, '> 3.')));
+    expect(moved.kind === 'dialog' && [moved.dialog.highlighted, moved.dialog.signature]).toEqual([2, found.signature]);
+    expect(runsOn(onTmux(dialogScreen('codex-0.174.0-signin')), found.rows)).toBe(1);
+    expect(lift('on tmux', onTmux(dialogScreen('codex-0.174.0-signin'))).kind).toBe('dialog');
+  });
+  it('lifts the second sign-in page, where Esc goes back, and the folder trust list', () => {
+    const other = dialog('codex-0.174.0-signin-other');
+    expect([other.options.length, other.noCancel]).toEqual([4, undefined]);
+    const trust = dialog('codex-0.174.0-trust');
+    expect([trust.title, trust.options.map(option => option.label)]).toEqual(['Folder access', ['Trust and continue', 'Back to Agent Command Center']]);
+  });
+  it('keeps the browser link and the API key field, which take text, out of the card', () => {
+    expect(lift('codex-0.174.0-signin-url').kind).toBe('unliftable');
+    expect(lift('codex-0.174.0-signin-apikey').kind).toBe('unliftable');
   });
 });

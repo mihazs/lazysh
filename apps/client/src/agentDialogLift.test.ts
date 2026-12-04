@@ -182,3 +182,34 @@ describe('liftDialog on screens recorded from Claude Code 2.1.326', () => {
     expect(liftDialog(onTmux(wrapped)).kind).toBe('dialog');
   });
 });
+
+describe('liftDialog on the first-run pages of a freshly started Claude Code (2.1.326)', () => {
+  const welcome = (name: string) => `claude-2.1.326-firstrun-${name}`;
+  it('lifts the theme page, which has no rule and no footer, with no Cancel because Esc has nowhere to go back to', () => {
+    const found = dialog(welcome('theme'));
+    expect(found.title).toBe('Choose the text style that looks best with your terminal');
+    expect(found.options.map(option => option.label)).toEqual(['Auto (match terminal)', 'Dark mode', 'Light mode', 'Dark mode (colorblind-friendly)', 'Light mode (colorblind-friendly)', 'Dark mode (ANSI colors only)', 'Light mode (ANSI colors only)']);
+    expect(found.highlighted).toBe(0);
+    expect(found.noCancel).toBe(true);
+    // The highlight moves a row; the preview below the list changes with it and is not part of what a key is compared with.
+    const moved = liftDialog(screen(welcome('theme')).map(row => row.replace(/^ ❯ ✔ /, '   ✔ ').replace(/^ {5}Light mode$/, ' ❯   Light mode')));
+    expect(moved.kind === 'dialog' && [moved.dialog.highlighted, moved.dialog.signature]).toEqual([2, found.signature]);
+    expect(runsOn(onTmux(screen(welcome('theme'))), found.rows)).toBe(1);
+  });
+  it('reads a title that a narrow terminal wraps over two rows', () => {
+    const wrapped = screen(welcome('theme')).flatMap(row => row.includes('Choose the text style') ? [' Choose the text style that looks best with', ' your terminal'] : [row]);
+    const found = liftDialog(wrapped);
+    expect(found.kind === 'dialog' && [found.dialog.title, found.dialog.body, found.dialog.options.length]).toEqual(['Choose the text style that looks best with your terminal', ['To change this later, run /theme'], 7]);
+  });
+  it.each(['apikey', 'bypass'])('lifts the %s approval with the Cancel that Esc gives', name => {
+    const found = dialog(welcome(name));
+    expect(found.options).toHaveLength(2);
+    expect(found.noCancel).toBeUndefined();
+  });
+  it('keeps the login list (no footer), the project MCP approval (check boxes) and plain output out of the card', () => {
+    // The 2.1.326 login list is the recorded one without its footer row: a numbered list at the end of the screen that nothing says Enter takes.
+    expect(liftDialog(screen('login').filter(row => !/Esc to cancel/.test(row))).kind).toBe('unliftable');
+    expect(lift(welcome('mcp')).kind).toBe('unliftable');
+    expect(liftDialog(['Welcome to Claude Code v2.1.326', '', '❯ ']).kind).toBe('none');
+  });
+});
