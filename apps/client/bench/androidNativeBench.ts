@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, readFile, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, readFile, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -45,6 +45,28 @@ const displayMarker = (cols: number, color: number[], row = 1) =>
 
 
 type Submission = { streamDisplayMs?: number; streamDisplayBurstsMs?: number[]; workload: string; submittedMs: number; presentedBytes: number; processedBytes: number; burstMs?: number[]; backgroundChunks?: number[]; androidDispatchToDisplayCaptureMs?: number[] };
+type ThermalWindow = {elapsedMs: number; windowMs: number; streams: number; bytes: number};
+
+/** Reject partial, reordered or inconsistent instrumentation receipts before writing a benchmark result. */
+export function thermalWindows(output: string, durationMs: number, fixtureBytes: number): ThermalWindow[] {
+  if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || !Number.isSafeInteger(fixtureBytes) || fixtureBytes <= 0) throw new Error('Invalid thermal benchmark configuration');
+  const lines = [...output.matchAll(/^INSTRUMENTATION_STATUS: lazyshNativeThermalWindow=(.*)$/gm)];
+  if (!lines.length || lines.length > Math.ceil(durationMs / 1000) + 1) throw new Error('Missing or excessive native thermal windows');
+  let elapsed = 0;
+  const windows = lines.map(([, line]) => {
+    const sample: unknown = JSON.parse(line);
+    if (!sample || typeof sample !== 'object') throw new Error('Invalid native thermal window');
+    const {elapsedMs, windowMs, streams, bytes} = sample as ThermalWindow;
+    if (!Number.isFinite(elapsedMs) || !Number.isFinite(windowMs) || elapsedMs <= elapsed || windowMs <= 0
+      || Math.abs(windowMs - (elapsedMs - elapsed)) > 20 || !Number.isSafeInteger(streams) || streams <= 0
+      || !Number.isSafeInteger(bytes) || !Number.isSafeInteger(streams * fixtureBytes) || bytes !== streams * fixtureBytes) throw new Error('Invalid native thermal window');
+    elapsed = elapsedMs;
+    return {elapsedMs, windowMs, streams, bytes};
+  });
+  if (elapsed < durationMs) throw new Error('Incomplete native thermal run');
+  return windows;
+}
+
 export function streamSubmissions(output: string): Submission[] {
   const matches = output.matchAll(/^INSTRUMENTATION_STATUS: lazyshNativeBenchmarkSubmission=(.*)$/gm);
   return Array.from(matches, ([, line]) => {
@@ -122,11 +144,30 @@ async function captureStream(socket: Socket, probe: ReturnType<typeof androidPro
   }
 }
 
-async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 'streams' | 'shell' | 'input' | 'commit' | 'flood' | 'memory', backgroundSessions = 0, xterm = false, display = false) {
+export async function captureThermal(socket: Socket, gate: string) {
+  const input = createInterface({input: socket});
+  let released = false;
+  try {
+    const lines = input[Symbol.asyncIterator]();
+    socket.write('go\n');
+    if ((await lines.next()).value !== 'start') throw new Error('Native thermal stream did not request release');
+    await writeFile(gate, '', {mode: 0o600, flag: 'wx'});
+    released = true;
+    if ((await lines.next()).value !== 'done') throw new Error('Native thermal stream did not finish');
+    await unlink(gate);
+    released = false;
+    socket.end('verified\n');
+  } finally {
+    input.close();
+    if (released) await unlink(gate);
+  }
+}
+
+async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 'streams' | 'shell' | 'input' | 'commit' | 'flood' | 'memory' | 'thermal', backgroundSessions = 0, xterm = false, display = false, thermalMs = 0) {
   const checkStreams = mode !== 'idle' && mode !== 'memory';
   let xtermObservations: Array<{workload: string; domObservationMs: number; fixtureBytes: number; streamDisplayMs?: number; streamDisplayBurstsMs?: number[]; burstMs?: number[]}> = [];
   const memory: MemoryCheckpoint[] = [];
-  const streamOrder = (mode === 'streams' ? streams.map(([kind]) => kind) : mode === 'input' ? (backgroundSessions ? ['input'] : Object.keys(inputPayloads)) : [mode])
+  const streamOrder = mode === 'thermal' ? ['plain'] : (mode === 'streams' ? streams.map(([kind]) => kind) : mode === 'input' ? (backgroundSessions ? ['input'] : Object.keys(inputPayloads)) : [mode])
     .flatMap(kind => Array<string>(streamRuns).fill(kind));
   const adb = adbFor(serial);
   const probe = androidProbe(adb, packageName);
@@ -135,12 +176,13 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
   let backgroundHash: string | undefined;
   let prepared: { columns: number; rows: number; bytes: number[]; sha256: Record<string, string> } | undefined;
   let submissions: Submission[] = [];
+  let thermal: ThermalWindow[] = [];
   let failure: unknown;
   let active = false;
   let gpu: unknown;
   const server = createServer(socket => {
     socket.setEncoding('ascii');
-    socket.setTimeout(40_000, () => socket.destroy());
+    socket.setTimeout(mode === 'thermal' ? thermalMs + 600_000 : 40_000, () => socket.destroy());
     let admitted = false;
     socket.on('error', error => { if (admitted) failure ??= error; });
     let request = '';
@@ -223,7 +265,7 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
               screens.shell.checkpoints = bursts.map(burst => screenOf(transcript += burst, rows));
             }
           }
-          for (const [kind, size] of mode === 'streams' ? streams : []) {
+          for (const [kind, size] of mode === 'streams' ? streams : mode === 'thermal' ? [streams[0]] : []) {
             const workload = streamWorkload(kind, size, { cols, rows });
             const { screen } = workload;
             const data = display
@@ -237,7 +279,11 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
           if (backgroundHash) sha256.background = backgroundHash;
           prepared = { columns: cols, rows, bytes, sha256 };
           if (xterm) await writeFile(join(fixture.directory, 'bench-xterm.grid'), '', { mode: 0o600, flag: 'wx' });
-          socket.end(JSON.stringify({ runs: streamRuns, order: streamOrder, screens }) + '\n');
+          socket.end(JSON.stringify({ runs: streamRuns, order: streamOrder, screens, ...(mode === 'thermal' && {thermalMs}) }) + '\n');
+          return;
+        }
+        if (mode === 'thermal') {
+          await captureThermal(socket, join(fixture.directory, 'bench-0.go'));
           return;
         }
         const android = stream
@@ -260,7 +306,7 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
     socket.on('data', receive);
   });
 
-  const fixture = await SshFixture.start(undefined, { shellSeconds: backgroundSessions && display ? 600 : 360 });
+  const fixture = await SshFixture.start(undefined, { shellSeconds: mode === 'thermal' ? Math.ceil(thermalMs / 1000) + 600 : backgroundSessions && display ? 600 : 360 });
   const { nonce, port, username, privateKey, fingerprint, prompt, challenge, expected: reply } = fixture;
   const remote = `/data/local/tmp/lazysh-ui-ssh-${nonce}`;
   const forwarded: number[] = [];
@@ -372,18 +418,19 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
       '-e', 'lazyshBenchmarkColumns', process.env.LAZYSH_BENCH_COLUMNS ?? '0',
       ...(backgroundSessions ? ['-e', 'lazyshBackgroundSessions', String(backgroundSessions)] : []),
     ]), { stdout: 'pipe', stderr: 'inherit' });
-    const deadline = setTimeout(() => tester.kill(), mode === 'memory' || backgroundSessions || ((mode === 'shell' || mode === 'flood') && display) ? 600_000 : 360_000);
+    const deadline = setTimeout(() => tester.kill(), mode === 'thermal' ? thermalMs + 600_000 : mode === 'memory' || backgroundSessions || ((mode === 'shell' || mode === 'flood') && display) ? 600_000 : 360_000);
     try {
       const output = await new Response(tester.stdout).text();
       const code = await tester.exited;
       if (failure) throw failure;
+      if (mode === 'thermal' && prepared) thermal = thermalWindows(output, thermalMs, prepared.bytes[0]);
       submissions = streamSubmissions(output);
       if (xterm && checkStreams) {
         xtermObservations = Array.from(output.matchAll(/^INSTRUMENTATION_STATUS: lazyshXtermStreamObservation=(.+)$/gm),
           ([, line]) => JSON.parse(line));
       }
       const observedOrder = xterm ? xtermObservations : submissions;
-      const complete = mode === 'memory' ? memory.length === memorySessionCounts.length : checkStreams
+      const complete = mode === 'thermal' ? thermal.length > 0 : mode === 'memory' ? memory.length === memorySessionCounts.length : checkStreams
         ? prepared && samples.length === streamOrder.length && observedOrder.map(sample => sample.workload).join(',') === streamOrder.join(',')
           && (mode === 'streams' || observedOrder.every(sample => sample.burstMs?.length === (mode === 'shell' ? shellBursts : (mode === 'flood' || mode === 'commit') ? inputKeys : inputPayloads[sample.workload as keyof typeof inputPayloads]?.length)
             && sample.burstMs.every(ms => Number.isFinite(ms) && ms >= 0)))
@@ -417,7 +464,7 @@ async function runNative(serial: string, softwareGpu: boolean, mode: 'idle' | 's
       workload: 'W0', title: 'Idle, session open, no output', variant, correct: true,
       runs: samples.slice(index * samplesPerVariant, (index + 1) * samplesPerVariant).map(android => ({ android })),
     }));
-    return { gpu, workloads, prepared, submissions, samples, memory, xtermObservations, backgroundProgress };
+    return { gpu, workloads, prepared, submissions, samples, memory, xtermObservations, backgroundProgress, thermal };
   } finally {
     server.close();
     try {
@@ -447,10 +494,12 @@ if (import.meta.main) {
   const backgroundFlag = flags.find(flag => /^--check-background-(5|10)$/.test(flag));
   const backgroundMode = xtermBackground ?? backgroundFlag;
   const backgroundSessions = backgroundMode ? Number(backgroundMode.split('-').at(-1)) - 1 : 0;
-  const checks = flags.filter(flag => flag === backgroundFlag || ['--check-streams', '--check-shell', '--check-input', '--check-commit', '--check-flood', '--check-memory'].includes(flag));
-  const mode = (backgroundSessions && display) || flags.includes('--xterm-flood') ? 'flood' : flags.includes('--xterm-memory') ? 'memory' : flags.includes('--xterm-shell') ? 'shell' : flags.includes('--xterm-streams') ? 'streams' : backgroundSessions ? 'input' : checks.length === 1 ? checks[0].slice(8) as 'streams' | 'shell' | 'input' | 'commit' | 'flood' | 'memory' : 'idle';
+  const checks = flags.filter(flag => flag === backgroundFlag || ['--check-streams', '--check-shell', '--check-input', '--check-commit', '--check-flood', '--check-memory', '--check-thermal'].includes(flag));
+  const mode = (backgroundSessions && display) || flags.includes('--xterm-flood') ? 'flood' : flags.includes('--xterm-memory') ? 'memory' : flags.includes('--xterm-shell') ? 'shell' : flags.includes('--xterm-streams') ? 'streams' : backgroundSessions ? 'input' : checks.length === 1 ? checks[0].slice(8) as 'streams' | 'shell' | 'input' | 'commit' | 'flood' | 'memory' | 'thermal' : 'idle';
+  const thermalMs = Number(process.env.LAZYSH_BENCH_THERMAL_MS ?? 1_800_000);
+  if (mode === 'thermal' && (!Number.isSafeInteger(thermalMs) || thermalMs < 1000 || thermalMs > 1_800_000)) throw new Error('LAZYSH_BENCH_THERMAL_MS must be 1000–1800000');
   if (!serial || !out || !runId || checks.length > 1 || (display && mode !== 'streams' && mode !== 'shell' && mode !== 'flood') || ((xtermBackground || (xterm && mode === 'flood')) && !display) || (xterm && (checks.length > 0 || softwareGpu || xtermFlags.length > 1)) || flags.some(flag => !['--software-gpu', '--stream-display'].includes(flag) && !xtermFlags.includes(flag) && !checks.includes(flag))) {
-    throw new Error('Usage: LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <out> [--software-gpu | --xterm-idle | --xterm-streams | --xterm-shell | --xterm-memory | --xterm-flood | --xterm-background-5 | --xterm-background-10] [--stream-display] [--check-streams | --check-shell | --check-input | --check-commit | --check-flood | --check-memory | --check-background-5 | --check-background-10]');
+    throw new Error('Usage: LAZYSH_BENCH_ANDROID=<serial> LAZYSH_LANE_RUN_ID=<id> bun bench/androidNativeBench.ts <out> [--software-gpu | --xterm-idle | --xterm-streams | --xterm-shell | --xterm-memory | --xterm-flood | --xterm-background-5 | --xterm-background-10] [--stream-display] [--check-streams | --check-shell | --check-input | --check-commit | --check-flood | --check-memory | --check-thermal | --check-background-5 | --check-background-10]');
   }
   if (process.env.LAZYSH_BENCH_ROWS !== undefined
     && ((mode !== 'commit' && !(mode === 'flood' && display) && !(xterm && (mode === 'streams' || mode === 'shell'))) || !/^[1-9][0-9]{0,2}$/.test(process.env.LAZYSH_BENCH_ROWS))) {
@@ -460,12 +509,23 @@ if (import.meta.main) {
   if (columns !== undefined && (!xterm || !['streams', 'shell', 'flood'].includes(mode) || !/^(?:[2-9][0-9]|1[0-9]{2}|200)$/.test(columns))) {
     throw new Error('LAZYSH_BENCH_COLUMNS must be 20–200 and requires a packaged xterm stream, shell or flood run');
   }
+  if (mode === 'thermal') {
+    try { await access(out); throw new Error('Native thermal output already exists'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
   const startedAt = new Date().toISOString();
   const environment = guestEnvironment(adbFor(serial), serial, packageName);
-  const apks = mode === 'commit' || mode === 'idle' || mode === 'streams' || mode === 'shell' || mode === 'memory' || mode === 'flood' ? installedApkDigests(adbFor(serial), packageName) : undefined;
-  const { gpu, workloads, prepared, submissions, samples, memory, xtermObservations, backgroundProgress } = await runNative(serial, softwareGpu, mode, backgroundSessions, xterm, display);
+  const apks = mode === 'commit' || mode === 'idle' || mode === 'streams' || mode === 'shell' || mode === 'memory' || mode === 'flood' || mode === 'thermal' ? installedApkDigests(adbFor(serial), packageName) : undefined;
+  const { gpu, workloads, prepared, submissions, samples, memory, xtermObservations, backgroundProgress, thermal } = await runNative(serial, softwareGpu, mode, backgroundSessions, xterm, display, thermalMs);
   if (apks && JSON.stringify(apks) !== JSON.stringify(installedApkDigests(adbFor(serial), packageName))) {
     throw new Error('Installed APKs changed during the native SSH measurements');
+  }
+  if (mode === 'thermal') {
+    const git = (...args: string[]) => execFileSync('git', args, {cwd: import.meta.dirname, encoding: 'utf8'}).trim();
+    await writeFile(out, JSON.stringify({schema: 1, kind: 'android-native-w13', runId, source: {commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== ''}, environment, apks, gpu, prepared, durationMs: thermalMs,
+      windows: thermal.map(window => ({...window, throughputMiBs: window.bytes / 1048576 / (window.windowMs / 1000)})),
+      limits: 'Packaged native app over owned SSH, with per-stream device-side screen verification. No thermal, battery or energy counters are measured; emulator results are mechanics evidence only.'}, null, 2) + '\n', {flag: 'wx'});
+    process.exit(0);
   }
   if (xterm && mode !== 'idle' && mode !== 'memory') {
     await writeFile(out, JSON.stringify({ kind: 'android-packaged-xterm-stream-diagnostic', mode, runId, environment, apks, prepared, displayCapture: display, ...(backgroundSessions ? { sessions: backgroundSessions + 1, backgroundProgress } : {}),
