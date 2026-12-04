@@ -42,3 +42,37 @@ test('several workflows run side by side and a launch without details says so',a
   const box=(await launch.boundingBox())!;
   expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+test('the progress strip is visible without the list, opens the explorer and returns from an agent to it',async({page})=>{
+  await openAgentWork(page,messages,{work:work('running')},children);
+  const strip=page.getByRole('button',{name:/review-fix/});
+  await expect(strip).toBeVisible();
+  await expect(page.getByRole('progressbar',{name:'Workflow review-fix progress'})).toHaveAttribute('aria-valuenow','1');
+  const box=(await strip.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await strip.click();
+  const explorer=page.getByRole('button',{name:'Back to the conversation'});
+  await expect(explorer).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Review/})).toHaveAttribute('aria-expanded','true');
+  await expect(page.getByRole('button',{name:/^Fix/})).toHaveAttribute('aria-expanded','true');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.getByRole('button',{name:'Open conversation'}).click();
+  await expect(page.getByText('Reviewed: no findings.')).toBeVisible();
+  await page.getByRole('button',{name:'Back to the workflow'}).click();
+  await expect(page.getByRole('button',{name:/^Review/})).toBeVisible();
+  await explorer.click();
+  await expect(strip).toBeVisible();
+});
+
+test('the strip keeps its height and place when the viewport shrinks for the keyboard',async({page})=>{
+  await openAgentWork(page,messages,{work:work('running')});
+  const strip=page.getByRole('button',{name:/review-fix/});
+  const before=(await strip.boundingBox())!;
+  const size=page.viewportSize()!;
+  await page.setViewportSize({width:size.width,height:Math.round(size.height*0.6)});
+  const after=(await strip.boundingBox())!;
+  expect(after.height).toBe(before.height);
+  expect(after.width).toBe(before.width);
+});
