@@ -1,5 +1,6 @@
 //! Explicit opt-in relay admission. Ordinary ingestion never constructs a network client.
 mod run;
+mod startup;
 mod store;
 use crate::{Error, Result, Store};
 use lazysh_notification_client::{client::PublisherBinding, Kind};
