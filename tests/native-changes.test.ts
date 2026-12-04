@@ -425,17 +425,29 @@ test('superseded runs cancel only where no publication or caller can be interrup
 
 test('a Changesets version bump selects no native job, but a dependency or code change in the same range selects everything', async () => {
   const pkg = (version: string) => `{\n  "name": "x",\n  "version": "${version}",\n  "dependencies": {}\n}\n`;
-  const base = { 'package.json': pkg('1.0.0'), 'apps/agent/package.json': pkg('1.0.0'), 'Cargo.lock': 'version = "1.0.0"\n', '.changeset/a.md': 'x' };
+  const notes = 'fastlane/metadata/android/en-US/changelogs/';
+  const metadata = 'apps/client/android-version.properties';
+  const base = { 'package.json': pkg('1.0.0'), 'apps/agent/package.json': pkg('1.0.0'), 'Cargo.lock': 'version = "1.0.0"\n', '.changeset/a.md': 'x',
+    [metadata]: 'versionName=1.0.0\nversionCode=1000000\n', [notes + '1000000.txt']: 'Previous release\n' };
   const seed = Object.keys(base);
   const bump = { 'package.json': pkg('1.0.1'), 'apps/agent/package.json': pkg('1.0.1'), 'Cargo.lock': 'version = "1.0.1"\n', 'CHANGELOG.md': '## 1.0.1\n' };
   const run = (paths: string[], contents: Record<string, string>, moves: [string, string][] = []) => classify(paths, { seed, seedContents: base, contents, moves });
   expect(await run(Object.keys(bump), bump)).toEqual({ ...nothing, docs_only: 'false' });
+  const androidBump = { ...bump, [metadata]: 'versionName=1.0.1\nversionCode=1000001\n' };
+  const versionWithNotes = { ...androidBump, [notes + '1000001.txt']: 'Current release\n' };
+  expect(await run(Object.keys(versionWithNotes), versionWithNotes)).toEqual({ ...nothing, docs_only: 'false' });
+  for (const path of [notes + '1000000.txt', notes + '1000002.txt', notes + 'nested/1000001.txt']) {
+    const unrelated = { ...androidBump, [path]: 'Unrelated notes\n' };
+    expect((await run(Object.keys(unrelated), unrelated)).android).toBe('true');
+  }
+  const noteOnly = { [notes + '1000001.txt']: 'Current release\n' };
+  expect((await run(Object.keys(noteOnly), noteOnly)).android).toBe('true');
   // The root manifest must be bumped.
   expect((await run(['apps/agent/package.json'], { 'apps/agent/package.json': pkg('1.0.1') })).linux).toBe('true');
   // A changed dependency is not a version line.
   expect((await run(Object.keys(bump), { ...bump, 'apps/agent/package.json': pkg('1.0.1').replace('{}', '{"left-pad": "1"}') })).linux).toBe('true');
   // Source next to the bump.
-  expect((await run([...Object.keys(bump), 'apps/client/src/a.ts'], bump)).android).toBe('true');
+  expect((await run([...Object.keys(versionWithNotes), 'apps/client/src/a.ts'], versionWithNotes)).android).toBe('true');
   // A bump on a push to main still runs everything.
   expect(await classify(Object.keys(bump), { event: 'push', seed, seedContents: base, contents: bump })).toEqual(everything);
 });
