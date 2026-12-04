@@ -14,6 +14,13 @@ if (process.env.LAZYSH_E2E_APK && !process.env.JAVA_HOME) throw new Error('Set J
 // Appium and its driver live in a git-ignored home created by `bun run mobile-e2e:setup`, never in a global install.
 process.env.APPIUM_HOME ??= join(here, '.appium');
 
+// The driver passes -P explicitly, while fixture adb commands honor ADB_SERVER_SOCKET instead.
+if (process.env.ADB_SERVER_SOCKET !== undefined)
+  throw new Error('ADB_SERVER_SOCKET is not supported by the Appium fixture; use ANDROID_ADB_SERVER_PORT');
+const adbPort = process.env.ANDROID_ADB_SERVER_PORT;
+if (adbPort !== undefined && (!/^[1-9][0-9]{0,4}$/.test(adbPort) || Number(adbPort) > 65535))
+  throw new Error('ANDROID_ADB_SERVER_PORT must be an integer from 1 to 65535');
+
 const port = Number(process.env.LAZYSH_E2E_APPIUM_PORT ?? 4723); // override when another Appium already listens on 4723
 const chromedriver = process.env.LAZYSH_E2E_CHROMEDRIVER;
 let device: DeviceSession | undefined;
@@ -34,6 +41,7 @@ export const config: WebdriverIO.Config = {
   capabilities: [{
     platformName: 'Android',
     'appium:automationName': 'UiAutomator2',
+    ...(adbPort === undefined ? {} : {'appium:adbPort': Number(adbPort)}),
     'appium:udid': serial,
     // Without LAZYSH_E2E_APK the already installed build is tested. Every debug build has the same version code, and Appium
     // skips the install of a package that is already there unless it is told to enforce it.
