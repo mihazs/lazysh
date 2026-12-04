@@ -58,6 +58,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                 TranscriptAgent::Copilot => (None, ".copilot", "session-state"),
                 TranscriptAgent::QoderIde => (None, ".qoder", "projects"),
                 TranscriptAgent::Kimi => (Some("KIMI_SHARE_DIR"), ".kimi", "sessions"),
+                TranscriptAgent::KimiCode => (Some("KIMI_CODE_HOME"), ".kimi-code", "sessions"),
                 TranscriptAgent::Jcode => (Some("JCODE_HOME"), ".jcode", "sessions"),
                 TranscriptAgent::Droid => (None, ".factory", "sessions"),
                 TranscriptAgent::Cursor => (None, ".cursor", "projects"),
@@ -79,7 +80,10 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             };
             variable
                 .and_then(std::env::var_os)
-                .filter(|value| !matches!(agent, TranscriptAgent::Senpi) || !value.is_empty())
+                .filter(|value| {
+                    !matches!(agent, TranscriptAgent::Senpi | TranscriptAgent::KimiCode)
+                        || !value.is_empty()
+                })
                 .map(|value| {
                     if matches!(agent, TranscriptAgent::Omo) {
                         PathBuf::from(value.to_string_lossy().trim())
@@ -115,6 +119,7 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
         | TranscriptAgent::Senpi => 1,
         TranscriptAgent::Copilot | TranscriptAgent::Droid => 1,
         TranscriptAgent::QoderIde | TranscriptAgent::Kimi | TranscriptAgent::GrokAcp => 2,
+        TranscriptAgent::KimiCode => 4,
         TranscriptAgent::Cursor => 3,
         // tmp/<project>/chats/session-*.jsonl; a sub-agent's file sits one level deeper and is not listed.
         TranscriptAgent::Gemini => 2,
@@ -170,6 +175,9 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
                 TranscriptAgent::Kimi => {
                     path.file_name().is_some_and(|name| name == "context.jsonl")
                 }
+                TranscriptAgent::KimiCode => {
+                    depth == 4 && super::kimi_code_journal::open(&path).is_ok()
+                }
                 TranscriptAgent::Droid => super::droid::session_filename(&path),
                 TranscriptAgent::Cursor => super::cursor::session_path(&path),
                 TranscriptAgent::Gemini => super::gemini_conversation::session_path(&path),
@@ -194,7 +202,17 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             }
             let modified = metadata.modified()?;
             let modified_at = chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339();
-            let name = if matches!(
+            let name = if matches!(agent, TranscriptAgent::KimiCode) {
+                entry
+                    .path()
+                    .parent()
+                    .and_then(Path::parent)
+                    .and_then(Path::parent)
+                    .and_then(Path::file_name)
+                    .unwrap_or(&entry.file_name())
+                    .to_string_lossy()
+                    .into_owned()
+            } else if matches!(
                 agent,
                 TranscriptAgent::Copilot | TranscriptAgent::Kimi | TranscriptAgent::GrokAcp
             ) {
@@ -211,7 +229,9 @@ pub fn discover(agent: TranscriptAgent, root: Option<&Path>, limit: u8) -> Resul
             // Only these layouts put the session's own id in the path (the session directory, or the UUID file name),
             // which is what ties a hook-reported session to its records; every other adapter leaves it unnamed.
             let session_id = match agent {
-                TranscriptAgent::Copilot | TranscriptAgent::Kimi => Some(name.clone()),
+                TranscriptAgent::Copilot | TranscriptAgent::Kimi | TranscriptAgent::KimiCode => {
+                    Some(name.clone())
+                }
                 TranscriptAgent::Droid => path_stem(&entry.path()),
                 _ => None,
             };
