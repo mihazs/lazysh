@@ -92,7 +92,7 @@ test('host names carry the run nonce, and the kinds of a run are validated', () 
 
 test('Herdr joins the default hosts only when all three of its binaries are given', () => {
   const tools = {LAZYSH_TEST_HERDR: '/h', LAZYSH_TEST_AGENT_BIN: '/a', LAZYSH_TEST_RECEIVER_BIN: '/r'};
-  expect(defaultHostKinds({})).toBe('ssh');
-  expect(defaultHostKinds({...tools, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh');
-  expect(defaultHostKinds(tools)).toBe('ssh,herdr,herdr-agents');
+  expect(defaultHostKinds({})).toBe('ssh,sftp');
+  expect(defaultHostKinds({...tools, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh,sftp');
+  expect(defaultHostKinds(tools)).toBe('ssh,sftp,herdr,herdr-agents');
 });
