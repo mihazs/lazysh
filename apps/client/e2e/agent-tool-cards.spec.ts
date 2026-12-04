@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {openAgentWork} from './fixtures/agentWorkPage';
+import {openAgentView} from './fixtures/agentViewHost';
 
 const output=Array.from({length:40},(_,index)=>`error[E${1000+index}]: something long happened in a file with a rather long path name to force wrapping on a phone`).join('\n');
 const messages=[
@@ -61,5 +62,23 @@ test('a unified diff from a patch tool is one card per file with its operation, 
   await expect(card.locator('h5[data-op="create"]')).toContainText('src/b.rs');
   await expect(card.locator('.agent-diff-lines [data-kind="-"]')).toHaveText('-    old();');
   const box=(await card.boundingBox())!;
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test('tapping a changed file on its card opens that file in the Files view',async({page})=>{
+  const agent=await openAgentView(page,{messages:[
+    {id:'p',role:'user',blocks:[{type:'text',text:'Change app.ts'}]},
+    {id:'a1',role:'assistant',blocks:[{type:'tool_use',id:'t1',name:'Edit',text:JSON.stringify({file_path:'/work/src/app.ts',old_string:'a',new_string:'b'})}]},
+    {id:'r1',role:'user',blocks:[{type:'tool_result',id:'t1',text:'The file has been updated.'}]},
+    {id:'a2',role:'assistant',blocks:[{type:'text',text:'Changed app.ts.'}]},
+  ],state:'done'});
+  await agent.locator('.agent-turn-activity > summary').click();
+  await agent.locator('.agent-tool > summary').click();
+  await agent.getByRole('button',{name:'Open /work/src/app.ts in Files'}).click();
+  const files=page.getByRole('region',{name:'Remote files',exact:true});
+  await expect(files).toBeVisible();
+  await expect(files.getByRole('textbox',{name:'Remote directory',exact:true})).toHaveValue('/work/src');
+  await expect(files).toContainText('text of /work/src/app.ts');
+  const box=(await files.boundingBox())!;
   expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
