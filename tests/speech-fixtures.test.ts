@@ -39,3 +39,42 @@ test('a publisher that serves more bytes than the pin is reported against the pi
   expect(result.stdout).toContain('::error::jfk.wav: https://raw.githubusercontent.com/ggml-org/whisper.cpp/');
   expect(result.stdout).toContain('is larger than its pinned 352078 bytes');
 });
+
+const kaldiSource = join(project, 'packages', 'parakeet-runtime', 'native', 'kaldi-source.cmake');
+const kaldiHash = '257fea639585ca6ee00860493bb9d7ab32488b8a5407ffe434c1f361ea545fae';
+const kaldiFixture = [
+  'set(kaldi_native_fbank_URL "https://github.com/csukuangfj/kaldi-native-fbank/archive/refs/tags/v1.22.4.tar.gz")',
+  `set(kaldi_native_fbank_HASH "SHA256=${kaldiHash}")`,
+  'FetchContent_Declare(kaldi_native_fbank',
+  '    URL ${kaldi_native_fbank_URL}',
+  '    URL_HASH          ${kaldi_native_fbank_HASH}',
+  ')',
+].join('\n');
+
+async function rewriteKaldiRecipe(contents: string) {
+  const {root} = await roots.create();
+  const recipe = join(root, 'kaldi.cmake');
+  await writeFile(recipe, contents);
+  const result = Bun.spawnSync(['cmake', `-Dkaldi_recipe=${recipe}`, '-P', kaldiSource]);
+  return {exit: result.exitCode, stderr: result.stderr.toString(), contents: await Bun.file(recipe).text()};
+}
+
+test.skipIf(!Bun.which('cmake'))('the Kaldi build uses the direct archive URL with its existing hash and verified TLS', async () => {
+  const result = await rewriteKaldiRecipe(kaldiFixture);
+  expect(result.exit).toBe(0);
+  expect(result.contents).toContain('https://codeload.github.com/csukuangfj/kaldi-native-fbank/tar.gz/refs/tags/v1.22.4');
+  expect(result.contents).toContain('DOWNLOAD_NAME "kaldi-native-fbank-1.22.4.tar.gz"');
+  expect(result.contents).toContain('TLS_VERIFY ON');
+  expect(result.contents).toContain(`SHA256=${kaldiHash}`);
+  expect(result.contents).toContain('URL_HASH          ${kaldi_native_fbank_HASH}');
+});
+
+test.skipIf(!Bun.which('cmake'))('a changed Kaldi URL, archive pin or hash handler is refused before patching', async () => {
+  for (const anchor of ['v1.22.4.tar.gz', kaldiHash, 'URL_HASH']) {
+    const changed = kaldiFixture.replace(anchor, 'changed');
+    const result = await rewriteKaldiRecipe(changed);
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain('Pinned kaldi-native-fbank download recipe changed');
+    expect(result.contents).toBe(changed);
+  }
+});
