@@ -35,6 +35,19 @@ it('starts a cold request once from a fresh ready mount and preserves its origin
   await waitFor(()=>expect(open).toHaveBeenCalledExactlyOnceWith(receipt));
   expect(invoke).toHaveBeenCalledWith('desktop_launch_read',undefined,{headers:{'X-Lazysh-Access':'a'.repeat(64)}});
 });
+it('passes a validated local multiplexer with the directory receipt',async()=>{
+  vi.mocked(invoke).mockResolvedValue({directoryReceipt:receipt,directoryMux:{kind:'tmux',tmuxServer:'work'},notice:null});
+  const open=vi.fn(async()=>{});render(<Harness open={open}/>);
+  await waitFor(()=>expect(open).toHaveBeenCalledOnce());
+  expect(open).toHaveBeenCalledWith(receipt,expect.objectContaining({mux:{kind:'tmux',tmuxServer:'work'},lease:expect.any(Object)}));
+});
+it('refuses a malformed local multiplexer before opening a terminal',async()=>{
+  vi.mocked(invoke).mockResolvedValue({directoryReceipt:receipt,directoryMux:{kind:'tmux',tmuxServer:'bad/name'},notice:null});
+  const open=vi.fn(async()=>{});render(<Harness open={open}/>);
+  await screen.findByRole('status');
+  await waitFor(()=>expect(screen.getByRole('status').textContent).not.toBe(''));
+  expect(open).not.toHaveBeenCalled();
+});
 it('does not spend admission in a StrictMode setup that is immediately cleaned up',async()=>{
   let pending:string|null=receipt;
   vi.mocked(invoke).mockImplementation(async()=>{

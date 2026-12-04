@@ -20,6 +20,7 @@ pub(crate) const HOST_INVALID: &str = "HOST_LAUNCH_INVALID";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LaunchTarget {
     Directory(PathBuf),
+    DirectoryMux { path: PathBuf, mux: MuxTarget },
     Host { id: String, mux: Option<MuxTarget> },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,7 +62,7 @@ impl MuxTarget {
                 })
             }
             _ => Err(
-                "Use --mux tmux, tmux:SERVER, rmux, rmux:SERVER or herdr with --host SAVED_ID."
+                "Use --mux tmux, tmux:SERVER, rmux, rmux:SERVER or herdr with --host SAVED_ID or --dir PATH."
                     .into(),
             ),
         }
@@ -69,7 +70,7 @@ impl MuxTarget {
 }
 #[cfg(desktop)]
 const USAGE: &str =
-    "Use --dir PATH alone, or --host SAVED_ID with optional --mux tmux|tmux:SERVER|rmux|rmux:SERVER|herdr. Single-dash forms are also accepted.";
+    "Use --dir PATH or --host SAVED_ID with optional --mux tmux|tmux:SERVER|rmux|rmux:SERVER|herdr. Single-dash forms are also accepted.";
 
 #[cfg(desktop)]
 fn owned_flag(value: &str) -> bool {
@@ -124,13 +125,13 @@ fn parse_arguments(
                     host = Some(text.to_owned());
                 }
                 b"-mux" | b"--mux" => {
-                    if mux.is_some() || directory.is_some() {
+                    if mux.is_some() {
                         return Err(USAGE.into());
                     }
                     mux = Some(MuxTarget::parse(text)?);
                 }
                 _ => {
-                    if directory.is_some() || host.is_some() || mux.is_some() {
+                    if directory.is_some() || host.is_some() {
                         return Err(USAGE.into());
                     }
                     if text.is_empty() || text.len() > 4096 || text.contains('\0') {
@@ -152,10 +153,12 @@ fn parse_arguments(
     if let Some(id) = host {
         return Ok(Some(LaunchTarget::Host { id, mux }));
     }
-    if mux.is_some() {
-        return Err(USAGE.into());
+    match (directory, mux) {
+        (Some(path), Some(mux)) => Ok(Some(LaunchTarget::DirectoryMux { path, mux })),
+        (Some(path), None) => Ok(Some(LaunchTarget::Directory(path))),
+        (None, Some(_)) => Err(USAGE.into()),
+        (None, None) => Ok(None),
     }
-    Ok(directory.map(LaunchTarget::Directory))
 }
 
 #[cfg(desktop)]
@@ -163,8 +166,9 @@ pub(crate) fn parse(
     args: impl IntoIterator<Item = OsString>,
     cwd: impl FnOnce() -> std::io::Result<PathBuf>,
 ) -> Result<Option<LaunchTarget>, String> {
-    let mut path = match parse_arguments(args)? {
-        Some(LaunchTarget::Directory(path)) => path,
+    let (mut path, mux) = match parse_arguments(args)? {
+        Some(LaunchTarget::Directory(path)) => (path, None),
+        Some(LaunchTarget::DirectoryMux { path, mux }) => (path, Some(mux)),
         target => return Ok(target),
     };
     #[cfg(windows)]
@@ -189,7 +193,10 @@ pub(crate) fn parse(
     if !path.is_dir() {
         return Err("The requested local directory is not a directory.".into());
     }
-    Ok(Some(LaunchTarget::Directory(path)))
+    Ok(Some(match mux {
+        Some(mux) => LaunchTarget::DirectoryMux { path, mux },
+        None => LaunchTarget::Directory(path),
+    }))
 }
 
 struct Intent {
@@ -266,6 +273,7 @@ pub(crate) struct LaunchState(Arc<Mutex<Pending>>);
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Snapshot {
     pub(crate) directory_receipt: Option<String>,
+    directory_mux: Option<MuxTarget>,
     pub(crate) host_receipt: Option<String>,
     notice: Option<Notice>,
 }
@@ -328,11 +336,15 @@ impl LaunchState {
     #[cfg(desktop)]
     pub(crate) fn claim(&self, receipt: &str, request: &AccessLease) -> Result<PathBuf, String> {
         self.with_owned(receipt, request, |pending| {
-            if !matches!(pending.as_ref().unwrap().target, LaunchTarget::Directory(_)) {
+            if !matches!(
+                pending.as_ref().unwrap().target,
+                LaunchTarget::Directory(_) | LaunchTarget::DirectoryMux { .. }
+            ) {
                 return Err(UNAVAILABLE.into());
             }
             match pending.take().unwrap().target {
                 LaunchTarget::Directory(path) => Ok(path),
+                LaunchTarget::DirectoryMux { path, .. } => Ok(path),
                 _ => unreachable!(),
             }
         })
@@ -350,6 +362,7 @@ impl LaunchState {
                     pending.intent = None;
                 }
                 let mut directory_receipt = None;
+                let mut directory_mux = None;
                 let mut host_receipt = None;
                 if let Some(intent) = pending
                     .intent
@@ -361,11 +374,16 @@ impl LaunchState {
                         LaunchTarget::Directory(_) => {
                             directory_receipt = Some(intent.receipt.clone())
                         }
+                        LaunchTarget::DirectoryMux { ref mux, .. } => {
+                            directory_receipt = Some(intent.receipt.clone());
+                            directory_mux = Some(mux.clone());
+                        }
                         LaunchTarget::Host { .. } => host_receipt = Some(intent.receipt.clone()),
                     }
                 }
                 Ok(Snapshot {
                     directory_receipt,
+                    directory_mux,
                     host_receipt,
                     notice: pending.notice.clone(),
                 })
@@ -514,7 +532,7 @@ impl LaunchState {
                 Err(NoticeKind::Invalid)
             }
             Ok(Some(target @ LaunchTarget::Host { .. })) => Ok(target),
-            Ok(Some(LaunchTarget::Directory(path))) => {
+            Ok(Some(LaunchTarget::Directory(path) | LaunchTarget::DirectoryMux { path, .. })) => {
                 let lossy = args.iter().skip(1).any(|arg| arg.contains('\u{fffd}'))
                     || (path.is_relative() && cwd.contains('\u{fffd}'));
                 if lossy {
@@ -863,14 +881,13 @@ mod tests {
             assert_warm_refused(&values, NoticeKind::Invalid);
         }
     }
-    #[test]
-    fn a_read_admitted_directory_is_not_passively_offered_after_revoke_before_claim() {
+    fn assert_directory_owner_revoked(state: LaunchState, mux: Option<MuxTarget>) {
         use crate::ssh::test_support::{ready_lease, unlocked_access};
-        let directory = tempfile::tempdir().unwrap();
-        let state = LaunchState::new(Some(LaunchTarget::Directory(directory.path().to_owned())));
         let authority = unlocked_access();
         let original = ready_lease(&authority);
-        let receipt = state.read(&original).unwrap().directory_receipt.unwrap();
+        let snapshot = state.read(&original).unwrap();
+        assert_eq!(snapshot.directory_mux, mux);
+        let receipt = snapshot.directory_receipt.unwrap();
         authority.lock().unwrap();
         authority
             .authorize(authority.generation().unwrap())
@@ -883,6 +900,14 @@ mod tests {
         assert!(
             state.claim(&receipt, &fresh).is_err(),
             "the revoked admission must not remain claimable"
+        );
+    }
+    #[test]
+    fn a_read_admitted_directory_is_not_passively_offered_after_revoke_before_claim() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_directory_owner_revoked(
+            LaunchState::new(Some(LaunchTarget::Directory(directory.path().to_owned()))),
+            None,
         );
     }
     fn saved_hosts(ids: &[&str]) -> (tempfile::TempDir, crate::ssh::AppState) {
@@ -952,8 +977,6 @@ mod tests {
             vec!["--mux", "tmux"],
             vec!["--host", "saved", "--mux"],
             vec!["--host", "saved", "--mux="],
-            vec!["--mux", "herdr", "--dir", "."],
-            vec!["--dir", ".", "--mux", "tmux"],
             vec!["--host", "saved", "--mux", "tmux", "--mux", "herdr"],
             vec!["--mux", "herdr", "--host", "saved", "--host", "other"],
             vec!["--host", "saved", "--mux", "zellij"],
@@ -1218,12 +1241,69 @@ mod tests {
         assert!(!base.path().join("NO").exists());
     }
     #[test]
+    fn directory_mux_accepts_either_order_and_preserves_the_owned_receipt() {
+        use crate::ssh::test_support::{ready_lease, unlocked_access};
+        let base = tempfile::tempdir().unwrap();
+        let child = base.path().join("project");
+        std::fs::create_dir(&child).unwrap();
+        for args in [
+            vec!["--dir", "project", "--mux", "tmux:work"],
+            vec!["--mux=tmux:work", "--dir=project"],
+        ] {
+            let target = parse(arguments(&args), || Ok(base.path().to_owned()))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                target,
+                LaunchTarget::DirectoryMux {
+                    path: child.canonicalize().unwrap(),
+                    mux: MuxTarget::Tmux {
+                        server: "work".into()
+                    }
+                }
+            );
+            let state = LaunchState::new(Some(target));
+            let authority = unlocked_access();
+            let lease = ready_lease(&authority);
+            let snapshot = state.read(&lease).unwrap();
+            assert_eq!(
+                snapshot.directory_mux,
+                Some(MuxTarget::Tmux {
+                    server: "work".into()
+                })
+            );
+            assert_eq!(
+                state
+                    .claim(&snapshot.directory_receipt.unwrap(), &lease)
+                    .unwrap(),
+                child.canonicalize().unwrap()
+            );
+            assert!(state.read(&lease).unwrap().directory_receipt.is_none());
+        }
+    }
+    #[test]
+    fn warm_directory_mux_uses_callers_directory_and_expires_with_its_owner() {
+        let base = tempfile::tempdir().unwrap();
+        let state = LaunchState::default();
+        assert!(state.receive_secondary(
+            &forwarded(&["--mux", "herdr", "--dir", "."]),
+            base.path().to_str().unwrap()
+        ));
+        assert_eq!(
+            state.0.lock().unwrap().intent.as_ref().unwrap().target,
+            LaunchTarget::DirectoryMux {
+                path: base.path().canonicalize().unwrap(),
+                mux: MuxTarget::Herdr
+            }
+        );
+        assert_directory_owner_revoked(state, Some(MuxTarget::Herdr));
+    }
+    #[test]
     fn malformed_owned_invocations_and_bad_directories_fail_without_partial_intent() {
         for values in [
             vec!["--dir"],
             vec!["--dir="],
             vec!["--dir", ".", "--dir", "."],
-            vec!["--dir", ".", "--mux=tmux"],
             vec!["--host", "saved", "--dir", "."],
             vec!["--mux", "herdr"],
             vec!["lazysh://theme?data=YWJj", "--dir", "."],

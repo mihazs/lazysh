@@ -5,7 +5,7 @@ declare global { interface Window {
   nativeFixtureEmit: (event:string,payload:unknown)=>void;
 } }
 /** Shared synthetic native admission; each spec retains its own command behavior. */
-export async function installNativeBridge(page: Page, access = {reason:'Browser fixture', generation:'0'}, options:{nativeLocale?:boolean;nativeEvents?:boolean;clipboardAndroid?:boolean;screenReaderActive?:boolean}={}) {
+export async function installNativeBridge(page: Page, access = {reason:'Browser fixture', generation:'0'}, options:{nativeLocale?:boolean;nativeEvents?:boolean;clipboardAndroid?:boolean;screenReaderActive?:boolean;directoryLaunch?:{directoryReceipt:string;directoryMux:{kind:'tmux';tmuxServer:string}}}={}) {
   await page.addInitScript(({access,options}) => {
     let next=0;
     const callbacks=new Map<number,(value:unknown)=>void>();
@@ -26,7 +26,7 @@ export async function installNativeBridge(page: Page, access = {reason:'Browser 
         if (command === 'clipboard_is_android') return options.clipboardAndroid === true;
         if (command === 'screen_reader_active') return options.screenReaderActive === true;
         if (command === 'app_lock_ready' || command === 'adopt_session') return;
-        if (command === 'desktop_launch_read') return {directoryReceipt:null,hostReceipt:null,notice:null};
+        if (command === 'desktop_launch_read') return {directoryReceipt:null,hostReceipt:null,notice:null,...options.directoryLaunch};
         return window.nativeFixtureInvoke(command, args, invokeOptions);
       },
     }});

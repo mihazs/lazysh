@@ -154,18 +154,20 @@ lazysh --host SAVED_ID --mux tmux:agents
 lazysh --host SAVED_ID --mux rmux
 lazysh --host SAVED_ID --mux rmux:agents
 lazysh --host SAVED_ID --mux herdr
+lazysh --dir /path/to/project --mux tmux:agents
 ```
 
 Single-dash and `--option=value` forms also work, in either selector order.
-`--mux` requires a saved host, cannot accompany `--dir`, and accepts exactly the
-five forms above. `tmux` and `tmux:default` select the explicit default server; `rmux`
+`--mux` requires either a saved host or a local `--dir`, and accepts the
+five multiplexer forms shown above. A directory launch opens a local shell in that directory
+and then the requested local Sessions picker; cancel returns to the shell. `tmux` and `tmux:default` select the explicit default server; `rmux`
 and `rmux:default` do the same on [rmux](multiplexers.md#rmux).
 Named servers use the existing [literal native validation](multiplexers.md#tmux):
 1–64 UTF-8 bytes, no slash/control characters, and neither `.` nor `..`.
 Shell quoting belongs to your shell; lazysh does not reinterpret the resulting
 literal name as a command or a socket path.
 
-Mux composition explicitly uses an SSH control connection, including when the
+Saved-host mux composition explicitly uses an SSH control connection, including when the
 saved host normally prefers Mosh, ET or Auto. The dialog explains this choice
 and does not change the saved profile. Unlock, credential/biometric policy,
 first-key review and explicit Connect remain mandatory. Host-only CLI requests
