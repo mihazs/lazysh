@@ -97,6 +97,31 @@ for(const mosh of [false,true])test.describe(mosh?'Mosh terminal':'SSH terminal'
     await copyMatches(page);
   });
 
+  test('a selection keeps its text when the terminal is resized and wraps its lines differently',async({page},testInfo)=>{
+    const phone=testInfo.project.name==='phone';
+    test.skip(mosh,'Mosh follows the host canonical size and clears a selection its resize clips (moshResize.ts).');
+    await open(page,mosh);
+    await output(page,historyLines(9,5000,true));await settle(page);
+    // The first of the wrapped lines is on the screen once the output has been followed.
+    const row=(await terminalRows(page)).findIndex(text=>text.startsWith('HISTORY_5000_w'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    if(phone)await longPress(page,await cell(page,row,3));
+    else {const at=await cell(page,row,3);await page.mouse.dblclick(at.x,at.y);}
+    await expect(actions(page)).toBeVisible();
+    const before=await selected(page);
+    expect(before.text).toMatch(/^HISTORY_5000_w+/);
+    const size=page.viewportSize()!;
+    // Narrower, then wider than it started: the line wraps at other columns each time.
+    for(const width of [size.width-80,size.width+40]){
+      await page.setViewportSize({width,height:size.height});await settle(page);
+      await expect(actions(page)).toBeVisible();
+      await actions(page).getByRole('button',{name:'Copy',exact:true}).focus();
+      expect(await onAdapter(page,adapter=>adapter.selectedText())).toBe(before.text);
+    }
+    await actions(page).getByRole('button',{name:'Copy',exact:true}).click();
+    await expect.poll(()=>readClipboard(page)).toBe(before.text);
+  });
+
   test('mouse drag selection scrolls past the bottom edge and copies every selected row',async({page},testInfo)=>{
     test.skip(testInfo.project.name!=='desktop','Mouse selection.');
     await open(page,mosh);
@@ -134,6 +159,50 @@ test('alternate screen mouse reporting keeps Shift-drag selection, Select all an
   await actions(page).getByRole('button',{name:'Copy screen',exact:true}).click();
   await expect.poll(()=>readClipboard(page)).toBe(screen);
   await expect(actions(page)).toHaveCount(0);
+});
+
+test('a selection keeps what was chosen when a full-screen program redraws the rows under it',async({page},testInfo)=>{
+  const phone=testInfo.project.name==='phone';
+  await open(page,false);
+  await page.evaluate(()=>window.ownedHistory.raw('\x1b[?1049h\x1b[H'+Array.from({length:8},(_,i)=>`ALT_ROW_${i} text`).join('\r\n')));
+  await settle(page);
+  if(phone)await longPress(page,await cell(page,2,2));
+  else {const at=await cell(page,2,2);await page.mouse.dblclick(at.x,at.y);}
+  await expect(actions(page)).toBeVisible();
+  const chosen=(await selected(page)).text;
+  expect(chosen).toBe('ALT_ROW_2');
+  // The program scrolls: every row now holds the text of the one below.
+  await page.evaluate(()=>window.ownedHistory.raw('\x1b[H'+Array.from({length:8},(_,i)=>`ALT_ROW_${i+1} text`).join('\r\n')));
+  await settle(page);
+  expect((await selected(page)).text).not.toBe(chosen);
+  await actions(page).getByRole('button',{name:'Copy',exact:true}).click();
+  await expect.poll(()=>readClipboard(page)).toBe(chosen);
+});
+
+test('a tap outside the selection ends it, and a tap on its own cells or actions does not',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='phone','Touch selection.');
+  await open(page,false);
+  await scrollToRow(page,120);await settle(page);
+  await longPress(page,await cell(page,3,2));
+  await expect(actions(page)).toBeVisible();
+  const input=await touch(page),tap=async(point:{x:number;y:number})=>{
+    await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  };
+  const inside=await cell(page,3,4);
+  await tap(inside);
+  await page.waitForTimeout(150);
+  expect(await onAdapter(page,adapter=>adapter.hasSelection())).toBe(true);
+  await tap(await cell(page,8,5));
+  await expect(actions(page)).toHaveCount(0);
+  expect(await onAdapter(page,adapter=>adapter.hasSelection())).toBe(false);
+  // A control away from the terminal ends a selection too.
+  await page.evaluate(()=>{const away=document.createElement('div');away.style.cssText='position:fixed;left:0;top:0;width:24px;height:24px;z-index:2000';document.body.append(away);});
+  await longPress(page,await cell(page,3,2));
+  await expect(actions(page)).toBeVisible();
+  await tap({x:12,y:12});
+  await expect(actions(page)).toHaveCount(0);
+  await input.detach();
 });
 
 test('desktop multi-click selects the word and then the full row',async({page},testInfo)=>{
