@@ -4250,18 +4250,37 @@ class NativeWorkspaceTest {
             sessionView(scenario, "Terminal")
             if (native) {
                 awaitNativeMultiplexerSurface(scenario, "the selected Zellij tab uses the native surface")
-                PageDriver.poll(stage, 45) {
-                    var id: String? = null
-                    scenario.onActivity { id = TerminalSurfaces.ids().singleOrNull() }
-                    id?.let {
-                        val result = PageDriver.invoke("terminal_core_text", "{sessionId:${quote(it)}}") { script ->
-                            evaluate(scenario, script)
+                val expectedMarker = target.getString("marker")
+                val otherMarker = other.getString("marker")
+                var receipt = "surfaceCount=unavailable"
+                try {
+                    PageDriver.poll(stage, 45) {
+                        receipt = "surfaceCount=unavailable"
+                        var id: String? = null
+                        scenario.onActivity {
+                            val surfaces = TerminalSurfaces.ids()
+                            receipt = "surfaceCount=${surfaces.size.coerceAtMost(9)}"
+                            id = surfaces.singleOrNull()
                         }
-                        // A pinned tab paints its marker on one logical line, which can wrap on narrow panes.
-                        (JSONTokener(result).nextValue() as? String)?.replace("\n", "")?.takeIf { text ->
-                            text.contains(target.getString("marker")) && !text.contains(other.getString("marker"))
+                        id?.let {
+                            receipt = "surfaceCount=1 readback=unavailable"
+                            val result = PageDriver.invoke("terminal_core_text", "{sessionId:${quote(it)}}") { script ->
+                                evaluate(scenario, script)
+                            }
+                            if (result.startsWith("error ")) {
+                                receipt = "surfaceCount=1 readback=rejected"
+                                return@let null
+                            }
+                            // A pinned tab paints its marker on one logical line, which can wrap on narrow panes.
+                            val text = (JSONTokener(result).nextValue() as? String)?.replace("\n", "") ?: return@let null
+                            val expected = text.contains(expectedMarker)
+                            val otherShown = text.contains(otherMarker)
+                            receipt = "surfaceCount=1 expectedMarker=$expected otherMarker=$otherShown"
+                            true.takeIf { expected && !otherShown }
                         }
                     }
+                } catch (failure: AssertionError) {
+                    throw AssertionError("${failure.message} ($receipt)", failure)
                 }
             } else {
                 awaitDocument(scenario, stage, "(()=>{$observer;return ownedVisibleHerdr(document,${JSONArray(listOf(parent, child))},1,${quote(target.getString("marker"))},${JSONArray(listOf(other.getString("marker")))});})()")
