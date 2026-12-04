@@ -72,10 +72,18 @@ impl Outbox {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-    fn push(&self, item: Item) {
+    fn push(&self, mut item: Item) {
         let mut queue = self.queue();
         if queue.closing || queue.over {
             return;
+        }
+        if let Item::Control(Control::State { capabilities, .. }) = &mut item {
+            if capabilities.is_none() {
+                *capabilities = queue.items.iter().find_map(|queued| match queued {
+                    Item::Control(Control::State { capabilities, .. }) => capabilities.clone(),
+                    _ => None,
+                });
+            }
         }
         queue.closing = item.is_closed();
         let kind = item.kind();

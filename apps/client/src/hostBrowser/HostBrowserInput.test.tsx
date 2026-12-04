@@ -117,6 +117,15 @@ it('sends a composed character once, when the composition ends, and not its step
   expect(send.mock.calls.map(([message]) => message)).toEqual([{ type: 'text', text: '你' }]);
 });
 
+it('refuses clipboard paste without forwarding its text', () => {
+  const { send } = show();
+  fireEvent.click(control());
+  expect(fireEvent.paste(keyboardField())).toBe(false);
+  fireEvent.input(keyboardField(), { target: { value: 'private fixture' }, inputType: 'insertFromPaste' });
+  expect(send).not.toHaveBeenCalled();
+  expect(keyboardField().value).toBe('');
+});
+
 it('turns a drag into a mouse drag with Select on, and scrolling with it off', () => {
   const { send } = show();
   fireEvent.click(control());
