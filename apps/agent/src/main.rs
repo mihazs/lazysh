@@ -237,6 +237,15 @@ enum Command {
         #[arg(long,default_value_t=50,value_parser=clap::value_parser!(u8).range(1..=100))]
         limit: u8,
     },
+    /// Read a bounded page of raw lifecycle observations, oldest first.
+    EventJournal {
+        #[arg(long,default_value_t=50,value_parser=clap::value_parser!(u8).range(1..=100))]
+        limit: u8,
+        #[arg(long,default_value_t=0,value_parser=clap::value_parser!(i64).range(0..))]
+        after: i64,
+        #[arg(long)]
+        journal_id: Option<String>,
+    },
     /// Print a configuration fragment; never changes agent settings.
     ClaudeConfig {
         #[arg(long)]
@@ -1153,6 +1162,22 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 }
             }
             None
+        }
+        Command::EventJournal {
+            limit,
+            after,
+            journal_id,
+        } => {
+            let mut store = Store::open(&lazysh_agent::state_directory()?)?;
+            Some(
+                serde_json::to_value(store.event_journal(
+                    limit,
+                    after,
+                    journal_id.as_deref(),
+                    chrono::Utc::now(),
+                )?)
+                .map_err(|_| Error::InvalidEvent)?,
+            )
         }
         Command::Snapshot { limit } => {
             let directory = lazysh_agent::state_directory()?;

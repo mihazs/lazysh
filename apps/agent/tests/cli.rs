@@ -79,6 +79,48 @@ fn snapshot(directory: &Path, limit: &str) -> Value {
 }
 
 #[test]
+fn journal_cli_pages_owned_observations_without_exposing_prompt_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first_event = event("session", "needs_attention");
+    first_event["summary"] = json!("PRIVATE JOURNAL PROMPT");
+    assert!(ingest(dir.path(), "generic", &first_event).status.success());
+    let first = run(dir.path(), &["event-journal", "--limit", "1"], b"");
+    assert!(first.status.success());
+    let first: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert!(!first.to_string().contains("PRIVATE JOURNAL PROMPT"));
+    assert_eq!(first["events"].as_array().unwrap().len(), 1);
+    let id = first["journalId"].as_str().unwrap();
+    let cursor = first["nextAfter"].as_str().unwrap();
+    assert!(ingest(dir.path(), "generic", &event("session", "done"))
+        .status
+        .success());
+    let second = run(
+        dir.path(),
+        &[
+            "event-journal",
+            "--limit",
+            "1",
+            "--after",
+            cursor,
+            "--journal-id",
+            id,
+        ],
+        b"",
+    );
+    assert!(second.status.success());
+    let second: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!(second["events"][0]["reason"], "completion");
+    assert_eq!(second["gap"], false);
+    assert!(!run(
+        dir.path(),
+        &["event-journal", "--after", cursor, "--journal-id", "wrong"],
+        b""
+    )
+    .status
+    .success());
+}
+
+#[test]
 fn distinct_sessions_and_agents_keep_their_latest_state() {
     let dir = tempfile::tempdir().unwrap();
     for (session, state) in [("a", "working"), ("b", "done"), ("a", "needs_attention")] {
