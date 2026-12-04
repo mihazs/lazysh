@@ -41,6 +41,7 @@ export type Host = {
 export type SshEvent =
   | { type: "hosttoolsrestored" }
   | { type: "hosttoolsstatus" }
+  | { type: "panefocuschanged" }
   | { type: "data"; data: number[] }
   | { type: "closed"; message?: string; lost?: boolean }
   | { type: "authHint"; hint: AuthHint };

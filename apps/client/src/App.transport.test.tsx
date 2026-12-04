@@ -293,11 +293,14 @@ it('installs canonical Mosh rendering before early output and preserves exact pe
   expect(controller.dispose.mock.invocationCallOrder[0]).toBeLessThan(terminals[1].dispose.mock.invocationCallOrder[0]);
 });
 
-it.each(['hosttoolsrestored','hosttoolsstatus'] as const)('routes %s without closing its terminal',async type=>{
+it.each([
+  ['hosttoolsrestored','lazysh-host-tools-restored'],
+  ['hosttoolsstatus','lazysh-host-tools-status'],
+  ['panefocuschanged','lazysh-pane-focus-changed'],
+] as const)('routes %s without closing its terminal',async (type,name)=>{
   verifiedMoshControl();let receive!:(event:import('./bridge').SshEvent)=>void;
   mocks.api.connectMosh.mockImplementation(async(_id,_options,onEvent)=>{receive=onEvent;return {sessionId:'recovered-mosh'};});
   const user=await openConnection();await selectConnectionTransport(user,'mosh');await user.click(screen.getByRole('button',{name:'Connect'}));await screen.findByText('Live SSH terminal');
-  const name=type==='hosttoolsrestored'?'lazysh-host-tools-restored':'lazysh-host-tools-status';
   const events=vi.fn();window.addEventListener(name,events);
   const session=mocks.terminalPaneProps.mock.lastCall?.[0].session,controller=mocks.installMoshResize.mock.results[0].value;
   await act(async()=>receive({type}));
