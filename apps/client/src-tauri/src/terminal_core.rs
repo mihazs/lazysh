@@ -560,20 +560,43 @@ pub(crate) fn close(id: &str) {
 /// milliseconds, so this only ends a wait on a core that stopped.
 const RELEASE_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Runs `work` off the async workers and gives up after `budget`. The core's calls take the session lock, which a
+/// worker holds while it parses, so a stalled one must not keep a command from answering or starve other
+/// commands of their worker thread (#3435). A call that outlives `budget` still finishes on its own thread.
+async fn bounded<T: Send + 'static>(
+    budget: std::time::Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::time::timeout(budget, tokio::task::spawn_blocking(work))
+        .await
+        .ok()?
+        .ok()
+}
+
 /// Hand the session's transport back to the WebView (#1342): its output goes to `events` from the next chunk on,
 /// At a Mosh frame boundary, output transfers after the complete update. The core keeps ownership if the
 /// transfer is refused. A missing snapshot means the transfer succeeded without a screen to restore.
+/// Once the route changed, the snapshot and the close together wait at most `drain`.
 async fn release(
     lease: &AccessLease,
     id: &str,
     events: Channel<SshEvent>,
+) -> Result<Option<AnsiSnapshot>, GuardedError<String>> {
+    release_within(lease, id, events, RELEASE_DRAIN).await
+}
+
+async fn release_within(
+    lease: &AccessLease,
+    id: &str,
+    events: Channel<SshEvent>,
+    drain: std::time::Duration,
 ) -> Result<Option<AnsiSnapshot>, GuardedError<String>> {
     let attached = attached(id).map_err(|error| lease.error(error))?;
     {
         let _frame = tokio::select! {
             biased;
             _ = lease.cancelled() => return Err(lease.error("App access changed before handback".into())),
-            frame = tokio::time::timeout(RELEASE_DRAIN, attached.mosh_frame.lock()) =>
+            frame = tokio::time::timeout(drain, attached.mosh_frame.lock()) =>
                 frame.map_err(|_| lease.error("The Mosh frame did not finish before handback".into()))?,
         };
         // Match the output path's lock ordering. Once the route changes, always settle
@@ -594,9 +617,14 @@ async fn release(
         if lease.check().is_err() {
             break None;
         }
-        match attached.core.ansi_snapshot() {
-            Ok((snapshot, 0)) => break Some(snapshot),
-            Ok(_) if started.elapsed() < RELEASE_DRAIN => {
+        let core = attached.core.clone();
+        match bounded(drain.saturating_sub(started.elapsed()), move || {
+            core.ansi_snapshot()
+        })
+        .await
+        {
+            Some(Ok((snapshot, 0))) => break Some(snapshot),
+            Some(Ok(_)) if started.elapsed() < drain => {
                 tokio::select! {
                     biased;
                     _ = lease.cancelled() => break None,
@@ -606,7 +634,10 @@ async fn release(
             _ => break None,
         }
     };
-    close(id);
+    let closing = registry().live.remove(id);
+    if let Some(attached) = closing {
+        let _ = bounded(drain, move || attached.core.close()).await;
+    }
     Ok(snapshot)
 }
 
@@ -3354,14 +3385,61 @@ mod tests {
         }
     }
 
+    /// A checksum core attached under `id`, with the slot its transport would route through.
+    fn attached_core(id: &str) -> (Arc<ChecksumCore>, CoreSlot) {
+        let (core, prepared) = ChecksumCore::prepared();
+        let slot = CoreSlot::default();
+        prepared.attach(id, &slot, Arc::new(|_| {}), Arc::new(|_, _| Ok(())));
+        (core, slot)
+    }
+
+    /// #3435: a core whose session lock is held (here: its screen) must not keep the release command from answering,
+    /// or the WebView never gets its receipt and the native surface is never removed.
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::await_holding_lock)] // the guard isolates the test registry
+    async fn handback_answers_while_the_core_lock_is_held() {
+        let _kept = tests_keeping_cores().read();
+        let id = "stalled-core-handback";
+        let (core, slot) = attached_core(id);
+        let (next, mut received) = crate::ssh::test_support::json_events();
+        let first = channel();
+        let routed = slot.route(&first);
+
+        let (held, hold) = (
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            core.clone(),
+        );
+        let (still_held, locked) = (held.clone(), std::sync::mpsc::channel());
+        let holder = std::thread::spawn(move || {
+            let _screen = hold.seen.lock().unwrap();
+            locked.0.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            still_held.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        locked.1.recv().unwrap();
+
+        let access = lease();
+        let answer = release_within(&access, id, next, std::time::Duration::from_millis(200))
+            .await
+            .unwrap();
+        assert!(
+            !held.load(std::sync::atomic::Ordering::SeqCst),
+            "the release waited for the lock"
+        );
+        assert!(answer.is_none(), "no screen was readable to hand over");
+        assert!(live(id).is_err(), "the core leaves the registry");
+
+        routed.data(b"after").unwrap();
+        assert_eq!(fake::received(&mut received).0, b"after");
+        holder.join().unwrap();
+    }
+
     #[tokio::test]
     #[allow(clippy::await_holding_lock)] // the guard isolates the test registry
     async fn mosh_handback_waits_for_the_rest_of_the_current_frame() {
         let _kept = tests_keeping_cores().read();
-        let (_, prepared) = ChecksumCore::prepared();
-        let slot = CoreSlot::default();
         let id = "mosh-frame-handback";
-        prepared.attach(id, &slot, Arc::new(|_| {}), Arc::new(|_, _| Ok(())));
+        let (_, slot) = attached_core(id);
         let (next, mut received) = crate::ssh::test_support::json_events();
         let first = channel();
         let routed = slot.route(&first);
