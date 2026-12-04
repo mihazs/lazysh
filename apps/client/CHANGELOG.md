@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 1.124.1
+
+### Patch Changes
+
+- fix(ci): route changelog test changes to release checks ([#3381](https://github.com/mihazs/lazysh/pull/3381))
+- fix(ci): bind Herdr artifact receipts in the Android job that uses them ([#3333](https://github.com/mihazs/lazysh/pull/3333))
+
+  <details><summary>Details</summary>
+
+  Shared Android instrumentation steps validate without requiring unrelated jobs to build Herdr.
+
+  </details>
+
 ## 1.124.0
 
 ### Minor Changes
