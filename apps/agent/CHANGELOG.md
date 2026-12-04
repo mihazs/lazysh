@@ -1,5 +1,51 @@
 # @lazysh/agent
 
+## 1.123.0
+
+### Minor Changes
+
+- feat(approvals): bind supported pending requests to their tmux server instance ([#3559](https://github.com/mihazs/lazysh/pull/3559))
+
+  <details><summary>Details</summary>
+
+  Older requests and unsupported or inaccessible server instances remain unbound.
+
+  </details>
+- feat(agents): show OpenCode subtask descriptions in conversation history ([#3560](https://github.com/mihazs/lazysh/pull/3560))
+
+  <details><summary>Details</summary>
+
+  Recorded subtask descriptions now appear by default without the underlying prompt or command.
+
+  </details>
+- feat(agent): show workflows launched by Claude sub-agents ([#3583](https://github.com/mihazs/lazysh/pull/3583))
+
+  <details><summary>Details</summary>
+
+  Path-selected and reported-history conversations include workflows from uniquely bound sub-agent transcripts, including nested agents, with their recorded progress when available.
+  On Linux and macOS, session-ID conversations also show those workflows and live progress without exposing child transcript paths.
+
+  </details>
+- feat(agents): show selected Kimi Code session records ([#3564](https://github.com/mihazs/lazysh/pull/3564))
+
+  <details><summary>Details</summary>
+
+  The Agent view can show user and main-agent text from supported Kimi Code journals as partial, read-only history. Older companions continue to show reported state only.
+
+  </details>
+
+### Patch Changes
+
+- fix(agent): keep Claude background work status accurate ([#3585](https://github.com/mihazs/lazysh/pull/3585))
+
+  <details><summary>Details</summary>
+
+  On Linux, an unreaped exited process no longer keeps a Claude session marked working or delays its done notification.
+
+  Large recorded background-work counts no longer overflow when checking whether work remains; counts above the supported range are capped at the maximum.
+
+  </details>
+
 ## 1.122.1
 
 No changes in this release.

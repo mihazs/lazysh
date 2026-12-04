@@ -1,0 +1,9 @@
+- bind supported pending requests to their tmux server instance
+- show rename-only Git patches as file cards
+- add Data saver and quality status to the host browser
+- show selected Kimi Code session records
+- show text editor create and insert records as file cards
+- keep file cards usable when an edit entry is malformed
+- refresh the usage agent when the active tmux pane changes
+- show workflows launched by Claude sub-agents
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.123.0

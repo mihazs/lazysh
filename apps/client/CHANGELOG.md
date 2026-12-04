@@ -1,5 +1,78 @@
 # @lazysh/client
 
+## 1.123.0
+
+### Minor Changes
+
+- feat(approvals): bind supported pending requests to their tmux server instance ([#3559](https://github.com/mihazs/lazysh/pull/3559))
+
+  <details><summary>Details</summary>
+
+  Older requests and unsupported or inaccessible server instances remain unbound.
+
+  </details>
+- feat(agents): show rename-only Git patches as file cards ([#3575](https://github.com/mihazs/lazysh/pull/3575))
+
+  <details><summary>Details</summary>
+
+  Recorded Git rename-only headers now show the old and new paths, including valid quoted UTF-8 paths, without inventing changed lines.
+
+  </details>
+- feat(browser): add Data saver and quality status to the host browser ([#3573](https://github.com/mihazs/lazysh/pull/3573))
+
+  <details><summary>Details</summary>
+
+  Data saver is off by default and remembered on this device. A hidden browser released by the host starts again when shown.
+
+  A late response from a stopped browser no longer prevents its replacement from pausing when hidden.
+
+  </details>
+- feat(agents): show selected Kimi Code session records ([#3564](https://github.com/mihazs/lazysh/pull/3564))
+
+  <details><summary>Details</summary>
+
+  The Agent view can show user and main-agent text from supported Kimi Code journals as partial, read-only history. Older companions continue to show reported state only.
+
+  </details>
+- feat(agents): show text editor create and insert records as file cards ([#3570](https://github.com/mihazs/lazysh/pull/3570))
+
+  <details><summary>Details</summary>
+
+  Completed Anthropic text-editor create and insert calls show their recorded added text in the Agent view. Pending and failed calls retain their existing tool display.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): keep file cards usable when an edit entry is malformed ([#3567](https://github.com/mihazs/lazysh/pull/3567))
+- test(android): preserve the gesture tour state in phone test setup ([#3601](https://github.com/mihazs/lazysh/pull/3601))
+- fix(terminal): refresh the usage agent when the active tmux pane changes ([#3602](https://github.com/mihazs/lazysh/pull/3602))
+- fix(test): find the Android picker fixture when Recent is stale ([#3563](https://github.com/mihazs/lazysh/pull/3563))
+- test(herdr): verify live servers survive managed installation checks ([#3569](https://github.com/mihazs/lazysh/pull/3569))
+- fix(agents): disable the Workspace tools Agents action when its connection is unavailable ([#3598](https://github.com/mihazs/lazysh/pull/3598))
+- fix(release): let empty test Changesets coexist with a version release ([#3600](https://github.com/mihazs/lazysh/pull/3600))
+- fix(release): keep a failing Windows scheduled-task check from stopping releases ([#3636](https://github.com/mihazs/lazysh/pull/3636))
+
+  <details><summary>Details</summary>
+
+  The hosted Windows runner cannot create the auto-update scheduled task yet (#3635), so that one check reports a warning instead of failing the release.
+
+  </details>
+- fix(ci): retry Playwright dependencies across verified package mirrors ([#3599](https://github.com/mihazs/lazysh/pull/3599))
+
+  <details><summary>Details</summary>
+
+  Correct the Android test fixture's elapsed-time assertion at its deadline.
+
+  </details>
+- fix(workspace): align the selected Workspace tools page after a swipe ([#3597](https://github.com/mihazs/lazysh/pull/3597))
+
+  <details><summary>Details</summary>
+
+  A scroll that stops between pages now brings the selected page fully into view.
+
+  </details>
+
 ## 1.122.1
 
 ### Patch Changes
