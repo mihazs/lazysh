@@ -17,6 +17,7 @@ import {observeAndroidUploadRecovery} from './androidUploadRecovery';
 import {OwnedSshRelay} from '../../apps/client/native-e2e/sshRelay';
 import {agentBoardDecisions,agentBoardMultiplexers,prepareAgentBoardHooks} from './androidAgentBoard';
 import {recordedCompanionBytes,prepareRecordedConversation} from './recordedConversation';
+import {androidRecordedFollow} from './androidRecordedFollow';
 export {recordedCompanionBytes,prepareRecordedConversation} from './recordedConversation';
 
 // Fixed native case names only; this is the existing ntfy tag scanner, not a general XML parser.
@@ -587,6 +588,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
   // The device reaches the SSH daemon only through this relay, so the host can close exactly the app's SSH stream (#1523).
   let relay:OwnedSshRelay|undefined,relayPort:number|undefined,recovery:ReturnType<typeof observeAndroidUploadRecovery>|undefined;
   let recordedFixture:Awaited<ReturnType<typeof prepareRecordedConversation>>|undefined;
+  let recordedFollow:Awaited<ReturnType<typeof androidRecordedFollow>>|undefined,followReverse=false;
   let imeObserved:Awaited<ReturnType<typeof identity>>|undefined;
   let imeImageHash:string|undefined;
   const imeDirectory=join(fixture.directory,rawKind),receiverImage=join(fixture.directory,`${rawKind}-receiver`);
@@ -638,7 +640,11 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       if(!version)throw new Error('Owned Mosh server version unavailable');
       console.log(`Owned Android Mosh fixture origin=${process.env.LAZYSH_NATIVE_MOSH_SERVER?'explicit':'system'} version=${version} sha256=${createHash('sha256').update(bytes).digest('hex')}`);
     }
-    if(recordedImage)recordedFixture=await prepareRecordedConversation(fixture,root,recordedImage);
+    if(recordedImage) {
+      recordedFixture=await prepareRecordedConversation(fixture,root,recordedImage);
+      recordedFollow=await androidRecordedFollow(fixture.directory,fixture.nonce);
+      await shell(['reverse','--no-rebind',`tcp:${recordedFollow.metadata.port}`,`tcp:${recordedFollow.metadata.port}`]);followReverse=true;
+    }
     if(evidence) {
       const missing=await fixture.client(true,'if command -v lazysh-agent >/dev/null 2>&1; then exit 1; fi');
       await missing.finish('no preinstalled Android companion fixture executable',5000);
@@ -658,7 +664,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     await shell(['shell','mkdir','-m','700',remote]);remoteCreated=true;
     const data=join(fixture.directory,'android-fixture.json');
     await writeFile(data,JSON.stringify({name:`Android SSH ${fixture.nonce}`,port:relayPort??fixture.port,username:fixture.username,
-      privateKey:fixture.privateKey,fingerprint:fixture.fingerprint,prompt:fixture.prompt,challenge:fixture.challenge,expected:fixture.expected,nonce:fixture.nonce,...(recordedFixture?{recorded:recordedFixture.metadata}:{}),...(rawInput?{[rawKind]:{directory:imeDirectory}}:{}),...(attachments?{attachments:{...attachmentNames,directory:fixture.directory}}:{}),...(herdr?{herdr:herdr.metadata(),herdrMosh}:{}),...(tmux?{tmux:tmux.metadata()}:{}),...(zellij?{zellij:zellij.metadata()}:{}),...(evidence?{companion:{version:evidence.version,path:managed}}:{}),...(moshBackground?{moshBackground:{host:'10.0.2.2',directory:fixture.directory}}:{})}),{mode:0o600});
+      privateKey:fixture.privateKey,fingerprint:fixture.fingerprint,prompt:fixture.prompt,challenge:fixture.challenge,expected:fixture.expected,nonce:fixture.nonce,...(recordedFixture?{recorded:{...recordedFixture.metadata,follow:recordedFollow!.metadata}}:{}),...(rawInput?{[rawKind]:{directory:imeDirectory}}:{}),...(attachments?{attachments:{...attachmentNames,directory:fixture.directory}}:{}),...(herdr?{herdr:herdr.metadata(),herdrMosh}:{}),...(tmux?{tmux:tmux.metadata()}:{}),...(zellij?{zellij:zellij.metadata()}:{}),...(evidence?{companion:{version:evidence.version,path:managed}}:{}),...(moshBackground?{moshBackground:{host:'10.0.2.2',directory:fixture.directory}}:{})}),{mode:0o600});
     if(moshBackground) {
       moshWitness=observeAndroidMoshBackground(fixture);
     }
@@ -712,7 +718,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     finally {monitoring=false;await byteWitness;timing.gradleEndMs=crashes?.elapsedMs()??null;}
     if(byteFailure)throw byteFailure;
     if(instrumentationFailure)throw instrumentationFailure;
-    if(recorded)await verifyRecordedConversationResult(recordedReportDirectory,previousRecordedReport);
+    if(recorded){await verifyRecordedConversationResult(recordedReportDirectory,previousRecordedReport);await recordedFollow!.verify();}
     if(rawInput) {
       const pid=await readFile(join(imeDirectory,'receiver-pid'),'utf8');
       if(!imeObserved || pid!==`${imeObserved.pid}\n`)throw new Error('Original owned IME receiver was not observed');
@@ -841,6 +847,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     await androidSshCleanup(primary,[
       ...(recordedFixture?[['recorded-corpus',()=>recordedFixture!.verify()]] as const:[]),
       ['software-keyboard',()=>keyboard?.restore()??Promise.resolve()],
+      ['reverse',()=>followReverse?shell(['reverse','--remove',`tcp:${recordedFollow!.metadata.port}`]):Promise.resolve()],
+      ['control',()=>recordedFollow?.stop()??Promise.resolve()],
       ['reverse',()=>reverse?shell(['reverse','--remove',`tcp:${reverse}`]):Promise.resolve()],
       ['fixture-file',()=>remoteCreated?shell(['shell','rm','-rf','--',remote]):Promise.resolve()],
       ...(retainedPackages?[
