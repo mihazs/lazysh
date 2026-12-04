@@ -8339,7 +8339,14 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires owned OpenSSH"]
     async fn openssh_managed_herdr_installs_and_removes_only_its_own_binary() {
-        openssh_interoperability(OpenSshCheck::ManagedHerdr).await;
+        openssh_interoperability(OpenSshCheck::ManagedHerdr(false)).await;
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires owned OpenSSH and explicitly supplied stock and managed Herdr binaries"]
+    async fn openssh_managed_herdr_keeps_owned_live_servers() {
+        openssh_interoperability(OpenSshCheck::ManagedHerdr(true)).await;
     }
 
     #[cfg(target_os = "linux")]
@@ -8401,7 +8408,7 @@ mod tests {
         CompanionInstall,
         CompanionUnsupportedArchitecture,
         #[cfg(target_os = "linux")]
-        ManagedHerdr,
+        ManagedHerdr(bool),
         #[cfg(target_os = "linux")]
         AgentBoard,
         #[cfg(target_os = "linux")]
@@ -8511,7 +8518,7 @@ mod tests {
             OpenSshCheck::AgentBoard | OpenSshCheck::AgentMultiplexers
         ) {
             agent_board_fixture::environment(dir.path())
-        } else if matches!(check, OpenSshCheck::ManagedHerdr) {
+        } else if matches!(check, OpenSshCheck::ManagedHerdr(_)) {
             companion_fixture::environment(dir.path())
         } else {
             environment
@@ -8595,8 +8602,8 @@ mod tests {
             return;
         }
         #[cfg(target_os = "linux")]
-        if matches!(check, OpenSshCheck::ManagedHerdr) {
-            Box::pin(managed_herdr_fixture::verify(&app, &id, dir.path())).await;
+        if let OpenSshCheck::ManagedHerdr(live) = check {
+            Box::pin(managed_herdr_fixture::verify(&app, &id, dir.path(), live)).await;
             return;
         }
         #[cfg(target_os = "linux")]

@@ -210,7 +210,7 @@ test('every Herdr consumer downloads the producer artifact by immutable ID behin
     for(const [download,index] of downloads){
       // An attempt-scoped name cannot match the producer's attempt-1 upload on a failed-only rerun.
       expect(download.with.name,name).toBeUndefined();
-      const flavor=/^\$\{\{ needs\.herdr-native\.outputs\.(guarded|stock)-id \}\}$/.exec(download.with['artifact-ids'])?.[1];
+      const flavor=/^\$\{\{ needs\.herdr-native\.outputs\.(guarded|stock|managed)-id \}\}$/.exec(download.with['artifact-ids'])?.[1];
       expect(flavor,name).toBeDefined();
       expect(download.with['github-token'],name).toBe('${{ github.token }}');
       expect(download.with['merge-multiple'],name).toBe(true);
