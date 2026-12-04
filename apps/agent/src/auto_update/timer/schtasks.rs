@@ -62,10 +62,30 @@ pub fn enable(exe: &str) -> Result<()> {
         .map_err(|_| failed())?;
     let bytes = render::utf16le_with_bom(&render::task_xml(exe));
     std::io::Write::write_all(&mut file, &bytes).map_err(|_| failed())?;
-    let path = file.path().to_string_lossy().into_owned();
-    let created = schtasks(&["/Create", "/TN", render::TASK_NAME, "/XML", &path, "/F"])
-        .is_some_and(|output| output.success);
-    created.then_some(()).ok_or_else(failed)
+    // Close our handle first: schtasks must be able to open the file while we still own (and later delete) it.
+    let path = file.into_temp_path();
+    create("schtasks", &path.to_string_lossy()).map_err(|reason| {
+        // The error itself is a fixed word; this line is what says why the scheduler refused.
+        eprintln!("lazysh-agent: schtasks /Create failed: {reason}");
+        failed()
+    })
+}
+
+/// `schtasks /Create` of the definition in `path`; the scheduler's own reason when it refuses.
+fn create(program: &str, path: &str) -> std::result::Result<(), String> {
+    match tool(
+        program,
+        &["/Create", "/TN", render::TASK_NAME, "/XML", path, "/F"],
+    ) {
+        Some(output) if output.success => Ok(()),
+        Some(output) => Err(format!(
+            "exit {}: {}{}",
+            output.code.map_or("none".into(), |code| code.to_string()),
+            output.stderr.trim(),
+            output.stdout.trim()
+        )),
+        None => Err("could not start or timed out".into()),
+    }
 }
 
 pub fn disable() -> Result<()> {
@@ -78,6 +98,25 @@ pub fn disable() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refusing_scheduler_has_its_reason_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("schtasks");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\necho 'ERROR: The task XML is malformed.' >&2\nexit 7\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let reason = create(fake.to_str().unwrap(), "task.xml").unwrap_err();
+        assert!(
+            reason.contains("exit 7") && reason.contains("The task XML is malformed."),
+            "{reason}"
+        );
+    }
 
     #[test]
     fn a_command_with_the_original_path_as_its_prefix_is_drift() {
