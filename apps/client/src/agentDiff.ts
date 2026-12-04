@@ -79,6 +79,11 @@ export function fileChanges(call: ToolCall): FileChange[] {
   if (call.kind !== 'edit') return [];
   const {input} = call;
   const path = str(input.file_path) ?? str(input.filePath) ?? str(input.path) ?? str(input.notebook_path) ?? '';
+  if (call.name.toLowerCase() === 'str_replace_based_edit_tool' && input.command !== 'str_replace') {
+    if (call.status !== 'ok' || !path) return [];
+    const text = input.command === 'create' ? str(input.file_text) : input.command === 'insert' && Number.isSafeInteger(input.insert_line) && (input.insert_line as number) >= 0 ? str(input.insert_text) : undefined;
+    return text === undefined ? [] : [change(path, split(text).map(text => ({kind: '+' as const, text})), input.command === 'create' ? 'create' : 'edit')];
+  }
   const patch = str(input.command) ?? str(input.input) ?? str(input.patch) ?? str(input.patchText) ?? str(input.diff) ?? str(input.unified_diff);
   if (patch?.includes('*** Begin Patch') || patch?.includes('*** Update File:')) return patches(patch);
   const unified = patch ? unifiedDiff(patch) : [];

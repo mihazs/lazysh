@@ -103,6 +103,20 @@ describe('fileChanges', () => {
     expect(fileChanges(describeTool(write, {text: 'File created successfully at: n.txt'}))[0].op).toBe('create');
     expect(fileChanges(describeTool(write, {text: 'The file n.txt has been updated successfully.'}))[0].op).toBe('edit');
   });
+  it('projects completed text-editor creates and insertions without inventing other edits', () => {
+    const call = (input: object, result = {text: 'done', isError: false}) => describeTool(use('str_replace_based_edit_tool', input), result);
+    const [created] = fileChanges(call({command: 'create', path: 'new.py', file_text: 'one\ntwo\n'}));
+    expect([created.op, created.path, lines(created)]).toEqual(['create', 'new.py', ['+one', '+two']]);
+    const [inserted] = fileChanges(call({command: 'insert', path: 'old.py', insert_line: 2, insert_text: 'added'}));
+    expect([inserted.op, inserted.path, lines(inserted)]).toEqual(['edit', 'old.py', ['+added']]);
+    expect(lines(fileChanges(call({command: 'str_replace', path: 'old.py', old_str: 'a', new_str: 'b'}))[0])).toEqual(['-a', '+b']);
+    expect(fileChanges(call({command: 'insert', path: 'old.py', insert_line: -1, insert_text: 'x'}))).toEqual([]);
+    expect(fileChanges(call({command: 'view', path: 'old.py', content: 'x'}))).toEqual([]);
+    expect(fileChanges(call({command: 'create', path: 'new.py', content: 'x'}))).toEqual([]);
+    expect(fileChanges(call({command: 'unknown', path: 'old.py', old_str: 'a', new_str: 'b'}))).toEqual([]);
+    expect(fileChanges(call({command: 'create', path: 'new.py', file_text: 'x'}, {text: 'failed', isError: true}))).toEqual([]);
+    expect(fileChanges(describeTool(use('str_replace_based_edit_tool', {command: 'create', path: 'new.py', file_text: 'x'})))).toEqual([]);
+  });
   it('shows no line for identical text', () => {
     expect(replacement('same\n', 'same\n').filter(line => line.kind !== ' ')).toEqual([]);
   });
