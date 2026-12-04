@@ -45,7 +45,7 @@ fn model(id: &str, text: &str, extra: Value) -> Value {
 fn recorded_notices_follow_replay_and_show_only_display_text() {
     let directory = tempfile::tempdir().unwrap();
     let path = session(
-        &directory.path(),
+        directory.path(),
         &[
             metadata(),
             json!({"id":"i", "type":"info", "content":"PRIVATE EXPANSION", "displayContent":"Visible information"}),
