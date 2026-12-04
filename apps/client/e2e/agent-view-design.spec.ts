@@ -199,6 +199,41 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   });
 
+  test('Send keeps its inset and its alignment in the composer with the keyboard up and on a narrow phone',async({page})=>{
+    const agent=await openWork(page,'forest');await settled(agent);
+    const composer=agent.getByRole('region',{name:'Message composer'});
+    const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
+    const send=agent.getByRole('button',{name:'Send to the agent'});
+    const insets=async()=>{
+      const frame=await boxOf(composer),button=await boxOf(send),line=await boxOf(field);
+      return {trailing:frame.x+frame.width-button.x-button.width,top:button.y-frame.y,bottom:frame.y+frame.height-button.y-button.height,
+        offset:button.y+button.height/2-(line.y+line.height/2),size:[button.width,button.height]};
+    };
+    await field.fill('Ship it');
+    await field.blur();// the quick inserts add a row below the field while it has the focus
+    for(const height of [844,500]){
+      await page.setViewportSize({width:390,height});
+      const one=await insets();
+      expect(one.trailing,`${height}px`).toBeCloseTo(6,0);expect(one.top,`${height}px`).toBeCloseTo(6,0);expect(one.bottom,`${height}px`).toBeCloseTo(6,0);
+      expect(Math.abs(one.offset)).toBeLessThanOrEqual(1);
+      expect(one.size).toEqual([44,44]);
+    }
+    // With the keyboard up the page has no gap under the composer beyond its own margin.
+    const viewport=page.viewportSize()!,frame=await boxOf(composer);
+    expect(viewport.height-(frame.y+frame.height)).toBeLessThanOrEqual(10);
+    // A draft of several lines moves Send to the row under the field, at the same inset from the corner.
+    await field.fill('First line\nSecond line\nThird line');
+    const tall=await insets();
+    expect(tall.trailing).toBeCloseTo(6,0);expect(tall.bottom).toBeCloseTo(6,0);
+    await field.fill('');
+    await page.setViewportSize({width:320,height:480});
+    await field.fill('Ship it');
+    const narrow=await insets(),narrowFrame=await boxOf(composer);
+    expect(narrow.size).toEqual([44,44]);expect(narrow.trailing).toBeCloseTo(6,0);
+    expect(narrowFrame.x+narrowFrame.width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  });
+
   for(const theme of ['forest','midnight','paper'] as const)test(`the ${theme} composer has one soft focus indicator`,async({page})=>{
     const agent=await openWork(page,theme);
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
