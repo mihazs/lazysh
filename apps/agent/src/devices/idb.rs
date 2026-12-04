@@ -601,6 +601,46 @@ mod tests {
         let data = harness(Tool::Idb, &command_args(socket, &["ui", "describe-all"]))?;
         serde_json::from_slice(&data).map_err(|_| Error::Device("InvalidDeviceList"))
     }
+    fn settings_root_observation(tree: &Result<Vec<Value>>) -> &'static str {
+        match tree {
+            Err(Error::Device("DeviceTimeout")) => "timeout",
+            Err(Error::Device("InvalidDeviceList")) => "invalid-tree",
+            Err(_) => "describe-failed",
+            Ok(elements)
+                if elements
+                    .iter()
+                    .any(|element| element["AXLabel"] == "General") =>
+            {
+                "general-present"
+            }
+            Ok(_) => "general-missing",
+        }
+    }
+
+    #[test]
+    fn settings_root_diagnostics_classify_outcomes_without_tree_content() {
+        assert_eq!(
+            settings_root_observation(&Err(Error::Device("DeviceTimeout"))),
+            "timeout"
+        );
+        assert_eq!(
+            settings_root_observation(&Err(Error::Device("InvalidDeviceList"))),
+            "invalid-tree"
+        );
+        assert_eq!(
+            settings_root_observation(&Err(Error::Device("other"))),
+            "describe-failed"
+        );
+        assert_eq!(
+            settings_root_observation(&Ok(vec![json!({"AXLabel":"sensitive"})])),
+            "general-missing"
+        );
+        assert_eq!(
+            settings_root_observation(&Ok(vec![json!({"AXLabel":"General"})])),
+            "general-present"
+        );
+    }
+
     fn has_label(socket: &str, label: &str) -> bool {
         describe_all(socket)
             .is_ok_and(|elements| elements.iter().any(|element| element["AXLabel"] == label))
@@ -727,8 +767,14 @@ mod tests {
         let simctl = |arguments: &[&str]| harness(Tool::Simctl, &args(arguments));
         let _ = simctl(&["terminate", &id, "com.apple.Preferences"]);
         simctl(&["launch", &id, "com.apple.Preferences"]).expect("launch Settings");
+        let mut last_observation = None;
         wait_until("the Settings root list", Duration::from_secs(30), || {
-            has_label(&socket, "General")
+            let observation = settings_root_observation(&describe_all(&socket));
+            if last_observation != Some(observation) {
+                println!("Settings root accessibility: {observation}");
+                last_observation = Some(observation);
+            }
+            observation == "general-present"
         });
 
         // A tap at the centre of the "General" button, from its accessibility frame in points, opens General.
