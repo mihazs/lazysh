@@ -1,5 +1,5 @@
 import { afterAll, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gitFixtureRoots, project, spawnText as run } from './support/gitFixture';
 import { moonJson } from './support/moon';
@@ -30,7 +30,7 @@ const nothing: Outputs = { ...Object.fromEntries(jobOutputs.map(name => [name, '
   ntfy_variants: '["google"]', native: 'false' };
 
 /** Commit `paths` (and `moves` of seeded files) over a base commit and classify the range as checks.yml does. */
-async function classify(paths: string[], { event = 'pull_request', seed = [] as string[], moves = [] as [string, string][], contents = {} as Record<string, string>, seedContents = {} as Record<string, string>, areas = '' } = {}) {
+async function classify(paths: string[], { event = 'pull_request', seed = [] as string[], moves = [] as [string, string][], contents = {} as Record<string, string>, seedContents = {} as Record<string, string>, areas = '', stalledMoon = false } = {}) {
   const { root, env } = await roots.create();
   Object.assign(env, { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' });
   const repo = join(root, 'repo');
@@ -51,9 +51,29 @@ async function classify(paths: string[], { event = 'pull_request', seed = [] as 
   }
   await git('add', '-A'); await git('commit', '-q', '--allow-empty', '-m', 'docs: change');
   const head = (await git('rev-parse', 'HEAD')).stdout.trim();
-  const result = await run(repo, ['sh', script], { ...env, EVENT: event, AREAS: areas, BASE: base, HEAD: head });
+  let classifier = script;
+  if (stalledMoon) {
+    const scripts = join(root, '.github', 'scripts');
+    await mkdir(scripts, { recursive: true });
+    classifier = join(scripts, 'native-changes.sh');
+    await copyFile(script, classifier);
+    await copyFile(join(dirname(script), 'moon-areas.mjs'), join(scripts, 'moon-areas.mjs'));
+    await writeFile(join(root, 'moon'), `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.appendFileSync('moon-started', String(process.pid) + ' ');
+setTimeout(() => fs.writeFileSync('moon-finished', ''), 12000);
+`, { mode: 0o755 });
+    env.PATH = `${root}:${env.PATH}`;
+  }
+  const result = await run(repo, ['sh', classifier], { ...env, EVENT: event, AREAS: areas, BASE: base, HEAD: head });
   expect(result.code).toBe(0);
   expect(result.stderr).toBe('');
+  if (stalledMoon) {
+    const pids = (await readFile(join(root, 'moon-started'), 'utf8')).trim().split(' ').map(Number);
+    expect(pids).toHaveLength(1);
+    expect(() => process.kill(pids[0], 0)).toThrow(/ESRCH/);
+    expect(await Bun.file(join(root, 'moon-finished')).exists()).toBe(false);
+  }
   return parse(result.stdout);
 }
 
@@ -163,6 +183,12 @@ test.each([
   ['an empty range', []],
 ] as const)('%s selects every required job and the full matrix', async (_, paths) => {
   const outputs = await classify([...paths]);
+  expect(outputs).toEqual(pullRequestEverything);
+  expect(await runningJobs(outputs)).toEqual(onPullRequest(fullRun));
+});
+
+test('a stalled Moon query is terminated and selects the full pull request matrix', async () => {
+  const outputs = await classify(['packages/new-package/src/lib.rs', 'packages/new-package/src/other.rs'], { stalledMoon: true });
   expect(outputs).toEqual(pullRequestEverything);
   expect(await runningJobs(outputs)).toEqual(onPullRequest(fullRun));
 });
