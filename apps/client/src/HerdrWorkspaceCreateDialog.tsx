@@ -15,19 +15,21 @@ import './HerdrWorkspaceCreateDialog.css';
 
 type AgentKind={kind:string;label:string;executable:string;prompt:boolean;installed:boolean};
 type Repository={root:string;main:string;head:string;detached:boolean;worktrees:string[]};
-type Stage='folder'|'folderCheck'|'worktree'|'workspace'|'window'|'pane'|'agentCheck'|'agent';
+type Stage='folder'|'folderCheck'|'worktree'|'workspace'|'tab'|'window'|'pane'|'agentCheck'|'agent';
 type Step={stage:Stage;argv:string[];command:string};
-type Outcome={folder?:string;worktree?:string;workspaceId?:string;paneId?:string;agent?:string;failure?:{stage:Stage;message:string}};
+type Outcome={folder?:string;worktree?:string;workspaceId?:string;tabId?:string;paneId?:string;agent?:string;failure?:{stage:Stage;message:string}};
 type Target={type:'directory';label:string;directory:string;create?:boolean}|{type:'worktree';repository:string;branch:string;base:string;path:string};
-type Request={target:Target;agent?:{kind:string;name:string;prompt?:string;resume?:string;args?:string[]}};
+type Request={target:Target;/** Herdr only: a new tab of this workspace instead of a new workspace. */placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;resume?:string;args?:string[]}};
 /** The session's tmux or Zellij, which the launcher starts the agent in; Herdr is addressed by `server`. */
 type Multiplexer={kind:'tmux'|'zellij';name:string};
 type Location='folder'|'new'|'worktree';
+type Placement='workspace'|'tab';
 type Shared={sessionId:string;server:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane. */onCreated:(id:string)=>void};
 type Source={workspace_id:string;label:string;directory:string};
 type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt';
 
-const stageKeys={folder:'agentLaunchStageFolder',folderCheck:'agentLaunchStageFolderCheck',worktree:'herdrCreateStageWorktree',workspace:'herdrCreateStageWorkspace',window:'agentLaunchStageWindow',pane:'agentLaunchStagePane',agentCheck:'herdrCreateStageAgentCheck',agent:'herdrCreateStageAgent'} as const;
+const stageKeys={folder:'agentLaunchStageFolder',folderCheck:'agentLaunchStageFolderCheck',worktree:'herdrCreateStageWorktree',workspace:'herdrCreateStageWorkspace',tab:'agentLaunchStageTab',window:'agentLaunchStageWindow',pane:'agentLaunchStagePane',agentCheck:'herdrCreateStageAgentCheck',agent:'herdrCreateStageAgent'} as const;
+const placementKeys={workspace:'agentLaunchPlacementWorkspace',tab:'agentLaunchPlacementTab'} as const;
 const locationKeys={folder:'agentLaunchFolderExisting',new:'agentLaunchFolderNew',worktree:'agentLaunchWorktree'} as const;
 
 /** Opens the "New workspace" flow; nothing runs before the reviewed commands are confirmed. `agentFirst` opens it with "start an agent" already chosen. */
@@ -153,6 +155,8 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   const [base,setBase]=useState('');
   const [path,setPath]=useState('');
   const [pathEdited,setPathEdited]=useState(false);
+  const [placement,setPlacement]=useState<Placement>('workspace');
+  const [tabWorkspace,setTabWorkspace]=useState('');
   const [startAgent,setStartAgent]=useState(!!agentFirst || !!launcher);
   const [kinds,setKinds]=useState<Load<AgentKind[]>>();
   const [kind,setKind]=useState('');
@@ -193,6 +197,20 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     // A repository read for another folder no longer applies.
     if(launcher)setRepository(undefined);
   }
+  // Herdr's launcher puts the agent in a new workspace or in a new tab of one of the session's workspaces, the focused one first.
+  const herdr=!!launcher && !multiplexer;
+  const workspaces=[...tree?.workspaces??[]].sort((a,b)=>Number(b.focused)-Number(a.focused));
+  const tabbed=herdr && placement==='tab' && !!tabWorkspace;
+  function chooseWorkspace(id:string) {
+    setTabWorkspace(id);
+    // The folder starts where that workspace works; it can still be changed.
+    const folder=tree && location!=='new'?workspaceDirectory(tree,id):undefined;
+    if(folder)chooseDirectory(folder);
+  }
+  function choosePlacement(value:Placement) {
+    setPlacement(value);setInvalid(undefined);
+    if(value==='tab')chooseWorkspace(tabWorkspace || workspaces[0]?.workspace_id || '');
+  }
   function target():Target|Invalid {
     if(!worktree) {
       // The launcher's label is optional: the folder's name stands in for it.
@@ -219,7 +237,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     if(check || typeof value==='string' || (launch && 'problem' in launch))return;
     // An old request has no `args`: they are sent only when there are some.
     const args=launch && 'args' in launch && launch.args.length>0 ? {args:launch.args} : {};
-    const request:Request={target:value,...(startAgent && selected?{agent:{kind:selected.kind,name:nameFor(selected.kind),...(selected.prompt && prompt.trim()?{prompt}:{}),...args}}:{})};
+    const request:Request={target:value,...(tabbed?{placement:{type:'tab',workspace:tabWorkspace}}:{}),...(startAgent && selected?{agent:{kind:selected.kind,name:nameFor(selected.kind),...(selected.prompt && prompt.trim()?{prompt}:{}),...args}}:{})};
     await showPlan(request);
   }
   async function showPlan(request:Request) {
@@ -265,6 +283,11 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   return <Modal title={title} close={()=>{if(!running.current)close();}} step={phase}>
     {phase==='form' && <form className="form-stack herdr-create-form" onSubmit={event=>void submit(event)} noValidate>
       {launcher && <>
+        {herdr && <fieldset className="herdr-create-agent" disabled={phase!=='form'}>
+          <legend>{t('agentLaunchPlacement')}</legend>
+          {(Object.keys(placementKeys) as Placement[]).map(value=><label key={value}><input type="radio" name="agent-launch-placement" checked={placement===value} disabled={value==='tab' && workspaces.length===0} onChange={()=>choosePlacement(value)}/>{t(placementKeys[value])}</label>)}
+          {placement==='tab' && <label>{t('agentLaunchWorkspacePick')}<select value={tabWorkspace} onChange={event=>chooseWorkspace(event.target.value)}>{workspaces.map(item=>{const folder=tree && workspaceDirectory(tree,item.workspace_id);return <option key={item.workspace_id} value={item.workspace_id}>{folder?`${item.label} · ${folder}`:item.label}</option>;})}</select></label>}
+        </fieldset>}
         <fieldset className="herdr-create-agent" disabled={phase!=='form'}><legend>{t('herdrCreateAgent')}</legend>{agentFields}</fieldset>
         <fieldset className="herdr-create-agent" disabled={phase!=='form'}>
           <legend>{t('agentLaunchWhere')}</legend>
@@ -272,7 +295,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
           {picker}
           {location==='worktree'
             ? <button type="button" className="subtle-button" disabled={repository?.state==='loading'} onClick={()=>{if(validAbsolutePath(directory))readRepository(directory,pathBasename(directory));else setInvalid('herdrCreateInvalidDirectory');}}><GitBranchPlus size={15} aria-hidden="true"/>{t('agentLaunchReadRepository')}</button>
-            : <label>{t('agentLaunchLabel')}<input value={label} maxLength={200} onChange={event=>setLabel(event.target.value)}/></label>}
+            : <label>{t(!herdr?'agentLaunchLabel':placement==='tab'?'agentLaunchTabLabel':'agentLaunchWorkspaceName')}<input value={label} maxLength={200} onChange={event=>setLabel(event.target.value)}/></label>}
         </fieldset>
       </>}
       {!source && !launcher && <>
@@ -300,9 +323,9 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     </div>}
     {(phase==='review' || phase==='running') && review && <div className="form-stack herdr-create-review">
       <p>{t('herdrCreateConfirmIntro')}</p>
-      <ol>{review.steps.map((step,index)=><li key={index}><strong>{t(stageKeys[step.stage])}</strong><pre className="herdr-create-output"><code>{step.command}</code></pre></li>)}</ol>
+      <ol>{review.steps.map((step,index)=><li key={index}><strong>{t(step.stage==='agent' && review.request.placement?'agentLaunchStageAgentTab':stageKeys[step.stage])}</strong><pre className="herdr-create-output"><code>{step.command}</code></pre></li>)}</ol>
       {options.yolo && review.request.agent && yoloFlags[review.request.agent.kind] && <YoloNote agent={review.request.agent.kind} name={selected?.label ?? review.request.agent.kind}/>}
-      {review.request.agent?<p className="muted">{stepNote}</p>:<p><strong>{t('herdrCreateNoAgentNote')}</strong></p>}
+      {review.request.agent?<p className="muted">{review.request.placement?t('agentLaunchNoteTab'):stepNote}</p>:<p><strong>{t('herdrCreateNoAgentNote')}</strong></p>}
       {phase==='running' && <p role="status">{t('herdrCreateRunning')}</p>}
       {problem && <div role="alert"><p>{t('herdrCreateFailedNothing')}</p><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>}
       <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running'} onClick={()=>void confirm()}>{t(resume?'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
@@ -310,7 +333,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     {phase==='result' && outcome?.failure && <div className="form-stack herdr-create-review" role="alert">
       {outcome.folder && <p>{t('agentLaunchKeptFolder',{path:outcome.folder})}</p>}
       {outcome.worktree && <p>{t('herdrCreateKeptWorktree',{path:outcome.worktree})}</p>}
-      {outcome.workspaceId && <p>{t('herdrCreateKeptWorkspace')}</p>}
+      {outcome.workspaceId && <p>{t(outcome.tabId?'agentLaunchKeptTab':'herdrCreateKeptWorkspace')}</p>}
       <p><strong>{t(stageKeys[outcome.failure.stage])}</strong> · {t('herdrCreateStageFailed')}</p>
       <pre className="herdr-create-output">{outcome.failure.message}</pre>
       <p className="muted">{t('herdrCreateNothingRemoved')}</p>
