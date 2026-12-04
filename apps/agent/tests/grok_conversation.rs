@@ -11,7 +11,11 @@ fn event(tag: &str, fields: Value) -> Value {
     update["sessionUpdate"] = json!(tag);
     let method = if matches!(
         tag,
-        "rewind_marker" | "compaction_checkpoint" | "turn_completed" | "future_timeline"
+        "rewind_marker"
+            | "compaction_checkpoint"
+            | "turn_completed"
+            | "future_timeline"
+            | "goal_updated"
     ) {
         "_x.ai/session/update"
     } else {
@@ -37,6 +41,75 @@ fn run(events: &[Value]) -> Value {
     jsonl::write(&path, events);
     serde_json::to_value(conversation(&path, TranscriptAgent::GrokAcp, 100).unwrap()).unwrap()
 }
+#[test]
+fn grok_goal_updates_follow_the_active_branch_and_clear() {
+    let goal = |objective: &str, status: &str| {
+        event(
+            "goal_updated",
+            json!({
+                "goal_id":"goal-1", "objective":objective, "status":status, "phase":"executing",
+                "tokens_used":42, "token_budget":100, "elapsed_ms":3200
+            }),
+        )
+    };
+    let active = run(&[prompt(0, "start"), goal("Ship safely", "active")]);
+    assert_eq!(active["session"]["goal"]["objective"], "Ship safely");
+    assert_eq!(active["session"]["goal"]["status"], "active");
+    assert_eq!(active["session"]["goal"]["tokensUsed"], 42);
+    assert_eq!(active["session"]["goal"]["tokenBudget"], 100);
+    assert_eq!(
+        active["session"]["goal"]["updatedAt"],
+        "1970-01-01T00:00:01Z"
+    );
+    assert_eq!(active["session"]["goal"]["timeUsedSeconds"], 3);
+    for (status, expected) in [
+        ("user_paused", "paused"),
+        ("paused", "paused"),
+        ("doom_loop_paused", "paused"),
+        ("back_off_paused", "paused"),
+        ("no_progress_paused", "paused"),
+        ("infra_paused", "paused"),
+        ("blocked", "blocked"),
+        ("budget_limited", "budget_limited"),
+        ("complete", "complete"),
+    ] {
+        let result = run(&[
+            prompt(0, "start"),
+            goal("Ship safely", "active"),
+            goal("Ship safely", status),
+        ]);
+        assert_eq!(result["session"]["goal"]["status"], expected);
+    }
+    let cleared = run(&[
+        prompt(0, "start"),
+        goal("Ship safely", "active"),
+        goal("", "cleared"),
+    ]);
+    assert!(cleared["session"].is_null());
+    for invalid in [
+        goal("", "active"),
+        goal("Ship safely", "future_status"),
+        goal(&"x".repeat(16_385), "active"),
+    ] {
+        assert!(run(&[prompt(0, "start"), goal("Old", "active"), invalid])["session"].is_null());
+    }
+    let resumed = run(&[
+        prompt(0, "start"),
+        goal("Old", "user_paused"),
+        goal("New", "active"),
+    ]);
+    assert_eq!(resumed["session"]["goal"]["objective"], "New");
+    assert_eq!(resumed["session"]["goal"]["status"], "active");
+    let rewound = run(&[
+        prompt(0, "start"),
+        goal("Keep", "active"),
+        prompt(1, "abandon"),
+        goal("Discard", "complete"),
+        event("rewind_marker", json!({"target_prompt_index":1})),
+    ]);
+    assert_eq!(rewound["session"]["goal"]["objective"], "Keep");
+}
+
 #[test]
 fn streamed_chunks_and_tool_replacements_form_one_recorded_timeline() {
     let result = run(&[
