@@ -15,6 +15,7 @@ class SideMenuComponent extends Page {
   get sessionManager() { return $('aria/Open session manager'); }
   get terminalView() { return $('[data-testid="session-view-terminal"]'); }
   get agentView() { return $('[data-testid="session-view-agent"]'); }
+  get usageShortcut() { return $('aria/Open usage from navigation'); }
   endConnection(host: string) { return $(`aria/End ${host} connection`); }
 
   /**
@@ -35,6 +36,8 @@ class SideMenuComponent extends Page {
   /** Choosing a view ends the visit: the menu closes over the view it chose. */
   async chooseTerminalView() { await this.tap(() => this.terminalView); }
   async chooseAgentView() { await this.tap(() => this.agentView); }
+  /** The Usage view of the menu header: it shows the status bar, which the terminal view hides on a phone window this short. */
+  async openUsage() { await this.tap(() => this.usageShortcut); }
   async endConnectionOf(host: string) { await this.tap(() => this.endConnection(host)); }
   /** A tab of the Workspaces section, which is how a pane with no agent is reached. */
   async openHerdrTab(tab: string) { await this.tap(() => this.workspacesSection); await this.tap(() => $(`button*=${tab}`), 30_000); }
