@@ -419,6 +419,10 @@ one tap away; the launcher never types into an existing pane.
 
 The Linux native GUI acceptance `native-e2e/agentLaunch.spec.ts` launches a stand-in Codex into a real tmux window over owned SSH. It checks the reviewed command, literal prompt, original pane, and the launched pane, process, client and scrollback across the Terminal and Agent switch. The local run passed; hosted and physical-device coverage are separate.
 
+The Android Appium journey checks this flow over owned SSH and tmux with a reporting stand-in: it reviews and creates a
+folder and a worktree, checks the exact host-side prompt and location, follows each report in the Agent view, and returns to
+the terminal. It has passed on an API 36 x86_64 emulator; it does not exercise a real provider or a physical device.
+
 ### Resume in a new pane
 
 The **Earlier sessions** list of a folder opens a session read-only. Its options menu then offers
