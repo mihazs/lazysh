@@ -10,6 +10,13 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.125.0] - 2026-12-04
+
+### New
+
+- **rmux:** open local rmux sessions on Linux ([#3434](https://github.com/mihazs/lazysh/pull/3434))
+- **auth:** open pages requested by a host after consent ([#3436](https://github.com/mihazs/lazysh/pull/3436))
+
 ## [1.124.1] - 2026-12-04
 
 ### Fixed
