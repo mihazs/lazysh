@@ -14,7 +14,10 @@ const kinds: Record<string, ToolKind> = {
   webfetch: 'fetch', websearch: 'fetch', web_fetch: 'fetch', google_web_search: 'fetch',
   edit: 'edit', multiedit: 'edit', write: 'edit', notebookedit: 'edit', apply_patch: 'edit', str_replace_based_edit_tool: 'edit', replace: 'edit', write_file: 'edit', patch: 'edit',
 };
-export const toolKind = (name = ''): ToolKind => kinds[name.toLowerCase()] ?? 'other';
+export const toolKind = (name = ''): ToolKind => {
+  const key = name.toLowerCase();
+  return Object.hasOwn(kinds, key) ? kinds[key] : 'other';
+};
 
 /** The tool's input: the recorded JSON object, or for a tool whose input is plain text (a Codex command) that text as `command`. */
 export function toolInput(use: ToolUse): Record<string, unknown> {
