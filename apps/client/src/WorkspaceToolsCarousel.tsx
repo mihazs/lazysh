@@ -105,9 +105,10 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
     const node = track.current;
     if (!node) return;
     let timer = 0;
+    let touching = false;
     const settle = () => {
       window.clearTimeout(timer);
-      if (!node.clientWidth) return;
+      if (touching || !node.clientWidth) return;
       const index = Math.round(node.scrollLeft / node.clientWidth);
       const turn = turning.current;
       if (turn) {
@@ -116,8 +117,18 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
         turning.current = null;
       }
       if (index !== currentRef.current) select(index);
+      else align('auto'); // A WebView can stop between snap points without changing the selected page.
     };
     const scroll = () => { fit(); window.clearTimeout(timer); timer = window.setTimeout(settle, SETTLE_MS); };
+    // Scroll events may pause while a finger is still dragging the track.
+    const touchStart = () => { touching = true; };
+    const touchEnd = (event: TouchEvent) => {
+      touching = event.touches.length > 0;
+      if (!touching) scroll();
+    };
+    node.addEventListener('touchstart', touchStart, {passive: true});
+    node.addEventListener('touchend', touchEnd, {passive: true});
+    node.addEventListener('touchcancel', touchEnd, {passive: true});
     // A wheel or trackpad gesture takes the scroll over from a control's turn.
     const wheel = () => { turning.current = null; };
     node.addEventListener('scroll', scroll, {passive: true});
@@ -136,6 +147,9 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
       node.removeEventListener('scroll', scroll);
       node.removeEventListener('scrollend', settle);
       node.removeEventListener('wheel', wheel);
+      node.removeEventListener('touchstart', touchStart);
+      node.removeEventListener('touchend', touchEnd);
+      node.removeEventListener('touchcancel', touchEnd);
       window.cancelAnimationFrame(frame);
       resize?.disconnect();
       content?.disconnect();
