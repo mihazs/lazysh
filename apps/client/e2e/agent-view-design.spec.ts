@@ -241,6 +241,24 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     expect((await boxOf(agent.locator('.chat-messages'))).height).toBeGreaterThan(120);
   });
 
+  test('the slash menu also lists the session skills with their kind, stays on screen on a short viewport and picking one only fills the field',async({page})=>{
+    const agent=await openAgentView(page,{messages:workMessages,state:'working',session:{model:'claude-sonnet-5',info:{skills:['ponytail:review','update-config',...Array.from({length:30},(_,index)=>`review-skill-${index}`)]}}});
+    const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
+    await page.setViewportSize({width:page.viewportSize()!.width,height:420});
+    await field.fill('/rev');
+    const list=agent.getByRole('listbox',{name:'Slash commands'});
+    await expect(list.getByRole('option').first()).toHaveText('/review');
+    
+    await expect(list.getByRole('option').nth(1)).toHaveText('/review-skill-0Skill');
+    await expect(list.getByRole('option').last()).toHaveText('/ponytail:reviewSkill');
+    const [box,input]=await Promise.all([boxOf(list),boxOf(field)]);
+    expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(input.y+1);
+    await field.fill('/update-c');
+    await list.getByRole('button',{name:/\/update-config/}).click();
+    await expect(field).toHaveValue('/update-config ');
+    expect((await page.evaluate(()=>window.agentViewDesign.inputs)).filter(input=>input.kind==='input')).toEqual([]);
+  });
+
   for(const theme of ['forest','midnight','paper'] as const)test(`the composer keeps 4.5:1 on its controls, chips and palette in the ${theme} theme`,async({page})=>{
     const agent=await openWork(page,theme);await settled(agent);
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
