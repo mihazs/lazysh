@@ -124,7 +124,7 @@ test.each([
 ] as const)('terminal performance verdict: changes %s, selected %s, benchmark %s', async (changes, selected, benchmark, code) => {
   const job = checks.jobs['terminal-perf-verdict'];
   expect(job.needs).toEqual(['changes', 'terminal-perf']);
-  expect(job.if).toBe("always() && github.event_name == 'pull_request'");
+  expect(job.if).toBe("${{ !cancelled() && github.event_name == 'pull_request' }}");
   const verdict = job.steps[0];
   expect(verdict.env).toEqual({
     CHANGES_RESULT: '${{ needs.changes.result }}',
