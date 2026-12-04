@@ -26,6 +26,7 @@
         android:theme="@style/Theme.lazysh"
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <meta-data android:name="app.lazysh.push.TAP_ACTIVITY" android:value=".MainActivity" />
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"

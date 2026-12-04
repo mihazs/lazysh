@@ -394,6 +394,7 @@ export function nativeFailureStage(failure:string) {
     ['Actual native display consent dialog required','display_dialog'],['Original lease commits native display consent','display_consent'],
     ['Actual bound-event notification required','event_notification'],['Actual private generic notification','notification_privacy'],
     ['Actual immutable own-app intent without remote actions','notification_intent'],
+    ['Remote tap opens the inbox with no connected owner','notification_tap'],
     ['Actual replay callback reached bound admission','replay_callback'],['Replay cannot replace actual notification','replay_notification'],
     ['Authenticated relay cleanup must remove private enrollment','authenticated_cleanup']];
   return stages.find(([label])=>failure.includes(label))?.[1]??'other_native_failure';

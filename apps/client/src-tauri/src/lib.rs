@@ -259,6 +259,8 @@ pub fn run() {
                 push::push_registration_enroll,
                 push::push_registration_disable,
                 push::push_registration_display,
+                push::push_take_open,
+                push::push_ack_open,
                 apple_speech::apple_speech_capability,
                 apple_speech::apple_speech_install,
                 apple_speech::apple_speech_remove,
