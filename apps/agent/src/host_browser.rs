@@ -275,6 +275,15 @@ fn browser_exited(child: &mut Child) -> io::Result<bool> {
 const TERM_GRACE: Duration = Duration::from_secs(15);
 
 #[cfg(unix)]
+fn wait_for_browser_exit(child: &mut Child, grace: Duration) -> io::Result<()> {
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline && !browser_exited(child)? {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 fn terminate(child: &mut Child) {
     let group = child.id() as i32;
     // Fail closed if ownership cannot be observed: never signal a potentially reused PID or group.
@@ -284,13 +293,8 @@ fn terminate(child: &mut Child) {
     if !exited {
         // SAFETY: the owned child has not been reaped, so its PID cannot be reused.
         unsafe { libc::kill(group, libc::SIGTERM) };
-        let deadline = Instant::now() + TERM_GRACE;
-        while Instant::now() < deadline {
-            match browser_exited(child) {
-                Ok(false) => std::thread::sleep(Duration::from_millis(25)),
-                Ok(true) => break,
-                Err(_) => return,
-            }
+        if wait_for_browser_exit(child, TERM_GRACE).is_err() {
+            return;
         }
     }
     // SAFETY: the unreaped child reserves the process-group ID until after this signal.

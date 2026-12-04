@@ -3,7 +3,7 @@
 //! One SSH exec channel carries the [`wire`] format. The relay starts a Chrome-family browser with a private
 //! profile and `--remote-debugging-pipe`, so no socket exists on the host, speaks the DevTools Protocol to it
 //! over the pipe, and sends the client only frames, the page's title and address, and its own state. The client
-//! never sends a protocol command: every command goes through [`allow::command`] before it is written, and a
+//! never sends a protocol command: commands derived from client messages go through [`allow::command`], and a
 //! client message that is not in the closed [`wire::Client`] set is refused and counted.
 //!
 //! Input reaches the browser only while the client has turned Control on (off at every start), as the few fixed
@@ -164,12 +164,17 @@ fn session(
         to_browser,
         from_browser,
     } = spawn_piped(&mut command)?;
-    let _browser = Running(child);
+    let mut browser = Running(child);
+    #[cfg(unix)]
+    let command_fd = {
+        use std::os::fd::AsRawFd;
+        to_browser.as_raw_fd()
+    };
     spawn_browser_reader(from_browser, events);
 
     let mut link = Link {
         cdp: Cdp {
-            to_browser,
+            to_browser: Box::new(to_browser),
             next: 0,
         },
         inbox,
@@ -237,8 +242,28 @@ fn session(
     ));
     relay.report_quality();
     relay.send_tabs(false);
-    relay.settle()?;
-    relay.run()
+    let result = relay.settle().and_then(|()| relay.run());
+    #[cfg(unix)]
+    if options.keep_profile && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok() {
+        let _ = super::wait_for_browser_exit(&mut browser.0, Duration::from_secs(3));
+    }
+    #[cfg(not(unix))]
+    let _ = &mut browser;
+    result
+}
+
+/// Chrome's protocol close flushes kept storage before exit on builds where SIGTERM does not.
+/// This fixed browser-wide command is only available to relay teardown, never through the allow-list.
+#[cfg(unix)]
+fn close_kept_browser(cdp: &mut Cdp, fd: std::os::fd::RawFd) -> io::Result<()> {
+    // SAFETY: cdp still owns this descriptor. Nonblocking mode prevents teardown from waiting
+    // on a full pipe, and the process-group cleanup handles any failed close.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    cdp.to_browser
+        .write_all(b"{\"id\":0,\"method\":\"Browser.close\"}\0")
 }
 
 fn wait_for_open(inbox: &mpsc::Receiver<Event>) -> Result<Client> {
@@ -303,7 +328,7 @@ fn spawn_browser_reader(from_browser: Box<dyn Read + Send>, events: mpsc::Sender
 /// A started browser and the relay's ends of its pipe.
 struct Piped {
     child: Child,
-    to_browser: Box<dyn Write + Send>,
+    to_browser: io::PipeWriter,
     from_browser: Box<dyn Read + Send>,
 }
 
@@ -355,7 +380,7 @@ fn spawn_piped_unix(command: &mut Command) -> Result<Piped> {
     drop((browser_reads, browser_writes));
     Ok(Piped {
         child,
-        to_browser: Box::new(commands_out),
+        to_browser: commands_out,
         from_browser: Box::new(replies_in),
     })
 }
@@ -1129,6 +1154,31 @@ mod tests {
         };
         let error = cdp.send("Page.reload", json!({}), Some("s")).unwrap_err();
         assert_eq!(error.class(), "BrowserExited");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kept_browser_close_is_fixed_and_does_not_wait_on_a_full_pipe() {
+        use std::os::fd::AsRawFd;
+
+        let (mut reader, writer) = io::pipe().unwrap();
+        let fd = writer.as_raw_fd();
+        let mut cdp = Cdp {
+            to_browser: Box::new(writer),
+            next: 0,
+        };
+        assert!(cdp.send("Browser.close", json!({}), None).is_err());
+        close_kept_browser(&mut cdp, fd).unwrap();
+        let expected = b"{\"id\":0,\"method\":\"Browser.close\"}\0";
+        let mut message = vec![0; expected.len()];
+        reader.read_exact(&mut message).unwrap();
+        assert_eq!(&message, expected);
+        let block = [0; 512];
+        while cdp.to_browser.write_all(&block).is_ok() {}
+        assert_eq!(
+            close_kept_browser(&mut cdp, fd).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
