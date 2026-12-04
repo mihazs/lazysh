@@ -12,7 +12,7 @@
 # `session.status` report through `ingest --agent opencode`.
 transcript=$1 log=$2 companion=$3 state=$4 report=$5
 modes=('manual mode on' 'accept edits on' 'plan mode on')
-mode=0 buf='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0
+mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0
 session=${transcript%.jsonl}
 opencode_session=ses_5f0c1d2e00aa
 now_ms() { printf '%s' "$((${EPOCHREALTIME/./} / 1000))"; }
@@ -117,8 +117,8 @@ draw
 hook SessionStart ''
 note READY
 while true; do
-  IFS= read -rsn1 -d '' -t 0.2 key
-  status=$?
+  if [[ -n $pending ]]; then key=$pending; pending=''; status=0
+  else IFS= read -rsn1 -d '' -t 0.2 key; status=$?; fi
   if ((status > 128)); then
     # No key: the background command the agent started finishes on its own a moment later.
     now=$((${EPOCHREALTIME/./} / 1000))
@@ -131,18 +131,21 @@ while true; do
   ((status == 0)) || break
   [[ -z $report ]] || printf '%d\n' "'$key" >> "$log.keys"
   if [[ $key == $'\e' ]]; then
+    # A paste's `[200~` follows its Escape at once; a loaded runner can stall this process past 0.3 s, which read a paste as an Escape and text.
     next=
-    IFS= read -rsn1 -d '' -t 0.3 next
-    if [[ -z $next ]]; then note INTERRUPT; asking=0; text 'Interrupted by the user.'; continue; fi
-    if [[ $next == '[' ]]; then
-      csi=
-      while IFS= read -rsn1 -d '' -t 0.3 c; do csi+=$c; [[ $c == [@-~] ]] && break; done
-      case $csi in
-        Z) mode=$(((mode + 1) % 3)); note "MODE ${modes[$mode]}"; draw ;;
-        200~) pasting=1 ;;
-        201~) pasting=0 ;;
-      esac
+    IFS= read -rsn1 -d '' -t 1 next
+    if [[ $next != '[' ]]; then
+      note INTERRUPT; asking=0; text 'Interrupted by the user.'
+      if ((held)); then held=0; hint '? for shortcuts'; printf '\r\nInterrupted by the user.\r\n'; hook Stop ''; fi
+      pending=$next; continue
     fi
+    csi=
+    while IFS= read -rsn1 -d '' -t 1 c; do csi+=$c; [[ $c == [@-~] ]] && break; done
+    case $csi in
+      Z) mode=$(((mode + 1) % 3)); note "MODE ${modes[$mode]}"; draw ;;
+      200~) pasting=1 ;;
+      201~) pasting=0 ;;
+    esac
     continue
   fi
   if ((pasting)); then buf+=${key//$'\r'/$'\n'}; continue; fi
