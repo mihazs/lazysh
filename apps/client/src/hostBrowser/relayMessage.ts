@@ -10,6 +10,7 @@ export type RelayMessage =
   | {kind: 'idle'}
   | {kind: 'state'; run: 'running' | 'paused'}
   | {kind: 'page'; title: string; url: string}
+  | {kind: 'quality'; rung: 'high' | 'balanced' | 'low' | 'minimal'; pinned: boolean}
   | {kind: 'refused'; reason: string; count: number}
   | {kind: 'closed'; reason: string; detail?: string}
   | {kind: 'frame'; sequence: number; width: number; height: number; scrollY: number; timestampMs: number; jpeg: Uint8Array};
@@ -38,6 +39,9 @@ export function decodeRelayMessage(answer: ArrayBuffer | Uint8Array | number[]):
     case 'state':
       if (value.state !== 'running' && value.state !== 'paused') throw invalid();
       return {kind: 'state', run: value.state};
+    case 'quality':
+      if (typeof value.rung !== 'string' || !['high', 'balanced', 'low', 'minimal'].includes(value.rung) || typeof value.pinned !== 'boolean') throw invalid();
+      return {kind: 'quality', rung: value.rung as 'high' | 'balanced' | 'low' | 'minimal', pinned: value.pinned};
     case 'page':
       if (!text(value.title, MAX_TITLE) || !text(value.url, MAX_URL)) throw invalid();
       return {kind: 'page', title: value.title as string, url: value.url as string};

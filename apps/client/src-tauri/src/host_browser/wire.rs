@@ -65,6 +65,15 @@ pub(super) struct Capabilities {
     tabs: bool,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum QualityRung {
+    High,
+    Balanced,
+    Low,
+    Minimal,
+}
+
 /// A relay message the renderer may see: a closed set, re-serialized from what was validated, so a field the
 /// relay did not promise never reaches the webview.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -84,6 +93,10 @@ pub(super) enum Control {
     Page {
         title: String,
         url: String,
+    },
+    Quality {
+        rung: QualityRung,
+        pinned: bool,
     },
     Refused {
         reason: String,
@@ -115,6 +128,7 @@ impl Control {
                     && viewport.is_none_or(|viewport| viewport.valid())
             }
             Self::Page { title, url } => text(title, MAX_TITLE) && text(url, MAX_URL),
+            Self::Quality { .. } => true,
             Self::Refused { reason, count } => text(reason, MAX_REASON) && *count > 0,
             Self::Closed { reason, detail } => {
                 (1..=MAX_REASON).contains(&reason.len())
@@ -194,7 +208,7 @@ fn control(body: &[u8]) -> Result<Option<Control>, Violation> {
     let value: Value = serde_json::from_slice(body).map_err(|_| Violation)?;
     if !matches!(
         value["type"].as_str(),
-        Some("state" | "page" | "refused" | "closed")
+        Some("state" | "page" | "quality" | "refused" | "closed")
     ) {
         return value.is_object().then_some(None).ok_or(Violation);
     }
@@ -401,6 +415,14 @@ mod tests {
             (
                 "a viewport the relay would refuse",
                 json!({"type":"state","state":"running","browser":"C","viewport":{"width":50,"height":915},"capabilities":{}}),
+            ),
+            (
+                "an unknown quality rung",
+                json!({"type":"quality","rung":"ultra","pinned":true}),
+            ),
+            (
+                "a quality without pin state",
+                json!({"type":"quality","rung":"minimal"}),
             ),
             (
                 "a state that is neither",
