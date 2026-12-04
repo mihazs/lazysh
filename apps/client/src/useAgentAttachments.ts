@@ -6,21 +6,21 @@ import {attachmentPathText} from './attachmentPaste';
 import {atomicComposerEdit,expandComposerDraft,insertComposerToken,liveComposerAttachments,nextComposerAttachmentNumber,removeComposerToken,snapComposerSelection,type ComposerAttachment,type StagedComposerAttachment} from './composerTokens';
 import {captureUiError,LocalUiError,type UiErrorCause} from './i18n/localError';
 import {useHostUpload} from './useHostUpload';
-
-/** The files each unsent draft refers to through `[Image #n]` / `[File #n]`: they live as long as the draft does. */
-const held=new Map<string,readonly ComposerAttachment[]>();
+import {readDraft,saveDraft} from './agentDrafts';
 
 /** Uploaded files in the Agent composer, as the terminal composer holds them: a numbered token in the draft that stays whole
  * under any edit and becomes the host path the upload returned only when the draft is sent. Pasting or dropping a file uploads it
  * through the same attachment path as the paperclip. */
-export function useAgentAttachments({key,sessionId,draft,caret,limit,composing,edit,place}:{
-  key:string;sessionId:string;draft:string;caret:number;limit:number;composing:RefObject<boolean>;
+/** The files each unsent draft refers to through `[Image #n]` / `[File #n]` live as long as the draft does, in the stored draft `stored`
+ * (their paths, not their previews). */
+export function useAgentAttachments({key,stored,sessionId,draft,caret,limit,composing,edit,place}:{
+  key:string;stored:string;sessionId:string;draft:string;caret:number;limit:number;composing:RefObject<boolean>;
   /** Replace the whole draft. */
   edit:(next:string)=>void;
   /** Put the caret here once the replaced draft is on screen. */
   place:(caret:number)=>void;
 }) {
-  const [all,setAll]=useState(()=>held.get(key)??[]);
+  const [all,setAll]=useState<readonly ComposerAttachment[]>(()=>readDraft(stored)?.attachments??[]);
   const [error,setError]=useState<UiErrorCause>('');
   const api=useProtectedApi(nativeApi);
   const failed=useRef(false);
@@ -32,11 +32,11 @@ export function useAgentAttachments({key,sessionId,draft,caret,limit,composing,e
   const owner=useRef(key);
   if(owner.current!==key){owner.current=key;operation.current++;deferred.current=[];}
   useEffect(()=>()=>{operation.current++;},[key,sessionId]);
-  const latest=useRef({draft,caret,all,key});latest.current={draft,caret,all,key};
+  const latest=useRef({draft,caret,all,stored});latest.current={draft,caret,all,stored};
   const before=useRef<{value:string;attachments:readonly ComposerAttachment[]}|null>(null);
   const lastCaret=useRef<number|undefined>(undefined);
-  const save=(next:readonly ComposerAttachment[])=>{if(next.length)held.set(latest.current.key,next);else held.delete(latest.current.key);latest.current.all=next;setAll(next);};
-  useEffect(()=>{setAll(held.get(key)??[]);setError('');},[key]);
+  const save=(next:readonly ComposerAttachment[])=>{saveDraft(latest.current.stored,{attachments:next});latest.current.all=next;setAll(next);};
+  useEffect(()=>{setAll(readDraft(stored)?.attachments??[]);setError('');},[key]);
   // A sent or cleared draft takes its attachments with it, so the next one numbers from one again.
   useEffect(()=>{if(!draft && all.length)save([]);},[draft,all]);
   const list=useMemo(()=>liveComposerAttachments(draft,all),[draft,all]);
