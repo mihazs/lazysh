@@ -64,7 +64,7 @@ Sources: [external release UI Automator contract](https://developer.android.com/
 Refs #467.
 
 The pinned action resets `ANDROID_AVD_HOME` to `$HOME/.android/avd` before creating
-the AVD ([immutable installer source](https://github.com/mihazs/lazysh-android-emulator-runner/blob/46beb5d59b664ea61462125a023549a5a7b0418b/src/sdk-installer.ts#L39)); the absence check uses that exact location. No private-AVD-home support is assumed.
+the AVD ([immutable installer source](https://github.com/mihazs/lazysh-android-emulator-runner/blob/a051ec19c021263a3d6deb3683510feee0e372a3/src/sdk-installer.ts#L57)); the absence check uses that exact location. No private-AVD-home support is assumed.
 
 The first closed driver-stage run admitted translation for both variants, then
 failed FOSS at `NAME` and Google at `WORKSPACE`. These are distinct observations,
