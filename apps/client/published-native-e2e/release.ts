@@ -40,7 +40,11 @@ export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send
       if(status!==200){
         response.destroy();
         const stage=url.hostname==='api.github.com'?'GitHub API':'release asset';
-        fail(`HTTP status ${status} (${stage})`);
+        const hint=status===403 && stage==='GitHub API'
+          ? response.headers['x-ratelimit-remaining']==='0' ? '; primary rate limit exhausted'
+            : response.headers['retry-after']!==undefined ? '; retry requested' : ''
+          : '';
+        fail(`HTTP status ${status} (${stage}${hint})`);
         return;
       }
       if(response.headers['content-encoding'] && response.headers['content-encoding']!=='identity'){response.destroy();fail('unsupported content encoding');return;}
