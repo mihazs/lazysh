@@ -391,7 +391,8 @@ format and client messages as Chrome (`apps/agent/src/host_browser/firefox.rs`, 
   `insertText` and no composition (accents, CJK and an emoji were typed this way, and one Backspace deletes an
   emoji). A character of the private-use block U+E000 to U+E0FF is not text, it is a key (U+E009 holds Control
   down), so a `text` that has one is refused with `InputOutOfRange`. After a tap, a drag or a key the capture
-  returns to the 50 ms interval at once instead of waiting out the idle interval. When Firefox rejects a
+  returns to the 50 ms interval for two seconds instead of waiting out the idle interval. A pinned rung keeps
+  its own pace. When Firefox rejects a
   sequence the relay sends `input.releaseActions` so that nothing it pressed stays held, and that is not counted
   as the browser failing. `pinch` is refused with `OperationRefused` and counted: the capability record says
   `pinch: false` and `composition: false`, and `unavailable` gives the reasons (`NoPagePinch`: two touch pointers
