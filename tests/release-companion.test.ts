@@ -67,7 +67,8 @@ test('native matrix is complete and candidates cannot upload publication receipt
   expect(windowsTimer.env.LAZYSH_TEST_COMPANION_BINARY).toBe('${{ steps.prepare.outputs.binary }}');
   expect(windowsTimer.env.LAZYSH_TEST_WINDOWS_TIMER).toBe('1');
   expect(windowsTimer.run).toContain('--test windows_auto_update_timer');
-  expect(windowsTimer['continue-on-error']).toBeUndefined();
+  // Non-blocking until #3635 fixes scheduled-task creation on the hosted Windows runner; make it blocking again then.
+  expect(windowsTimer['continue-on-error']).toBe(true);
   expect(windowsOwner?.if).toBe("runner.os == 'Windows'");
   expect(windowsOwner?.run).toContain('--test cli --test settings --test storage_wal --test installation');
   expect(windowsOwner?.run).toContain('if [ "$original" -ne 0 ]; then exit "$original"; fi');
