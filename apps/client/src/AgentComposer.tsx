@@ -164,7 +164,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     element.style.height='auto';
     if(!draft)tall.current=false;else if(!tall.current && element.scrollHeight>TALL)tall.current=true;
     box.current.toggleAttribute('data-multiline',tall.current);
-    element.style.height='auto';element.style.height=`${element.scrollHeight}px`;
+    // An empty field keeps its one-line height: a placeholder that wraps in a narrow field must not make it taller.
+    element.style.height='auto';element.style.height=draft?`${element.scrollHeight}px`:'';
   },[draft,labels,stage]);
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};

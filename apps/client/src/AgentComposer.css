@@ -21,7 +21,7 @@
 }
 .agent-composer-field > textarea { flex: 1 1 0; min-width: 0; min-height: 44px; max-height: min(40vh, 14rem); margin: 0; padding: 11px 6px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
 .agent-composer-field > textarea:focus-visible { outline: none; }
-.agent-composer-field > textarea::placeholder { color: var(--muted); }
+.agent-composer-field > textarea::placeholder { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-composer-field > .icon-button, .agent-composer-row > .icon-button, .agent-composer-row > .agent-composer-send { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
 /* Attach and the mode switch stay in the DOM after the field, so the tab order is unchanged; they show before it. */
 .agent-composer-field > .icon-button { order: -1; background: transparent; color: var(--muted); }
