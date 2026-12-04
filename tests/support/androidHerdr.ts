@@ -79,6 +79,17 @@ export function ownedHerdrStartupPaint(mosh:boolean,navigation:boolean) {
   return mosh?ownedMoshResizePaint():navigation?'':"printf '\\033[2J\\033[HOWNED_QUESTION\\n> OPTION_ONE\\n  OPTION_TWO\\n'; ";
 }
 
+/** Wait for the owned server to detect the stand-in before it accepts an agent session. */
+export async function waitForHerdrAgent(herdr:HerdrFixture,pane:string,agent:string) {
+  const deadline=Date.now()+10_000;
+  for (;;) {
+    const rows=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
+    if(rows.some((row:{pane_id:string;agent:string})=>row.pane_id===pane && row.agent===agent))return;
+    if(Date.now()>deadline)throw new Error('Owned agent stand-in was not detected');
+    await delay(100);
+  }
+}
+
 export class HerdrFixture {
   readonly name:string;
   readonly record:string;
