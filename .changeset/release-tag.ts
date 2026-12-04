@@ -26,7 +26,7 @@ export function candidate(input: {
   const previousCode = androidVersionCode(input.parentVersion);
   requireGate(Bun.semver.order(input.version, input.parentVersion) > 0 && versionCode > previousCode,
     'stable version transition from first parent required');
-  requireGate(input.pending.length === 0, 'pending Changesets');
+  requireGate(input.pending.every(fragment => fragment === '---\n---\n'), 'pending Changesets');
   return { sha: input.sha, version: input.version, versionCode, tag: `v${input.version}` };
 }
 
@@ -169,14 +169,16 @@ export async function currentCandidate(root: string, skipUnchanged = false) {
   const expectedSha = process.env.LAZYSH_RELEASE_EXPECTED_SHA ?? '';
   requireGate(initial === 'true' || expectedSha === '', 'source acknowledgement requires initial publication');
   const input = { sha: process.env.GITHUB_SHA!, ref: process.env.GITHUB_REF!, event: process.env.GITHUB_EVENT_NAME!,
-    version, parentVersion,
-    pending: (await readdir(join(root, '.changeset'))).filter(name => name.endsWith('.md') && name !== 'README.md') };
+    version, parentVersion, pending: [] as string[] };
   if (initial === 'true') {
     const policy: ReleasePolicy = await Bun.file(join(root, '.changeset/release-policy.json')).json();
     return initialCandidate(input, policy, expectedSha, git(['rev-list', '--first-parent', '--max-count=4097', 'HEAD']).split('\n'));
   }
   if (skipUnchanged && version === parentVersion) return null;
-  return candidate(input);
+  const directory = join(root, '.changeset');
+  const fragments = (await readdir(directory)).filter(name => name.endsWith('.md') && name !== 'README.md');
+  const pending = await Promise.all(fragments.map(name => Bun.file(join(directory, name)).text()));
+  return candidate({ ...input, pending });
 }
 
 if (import.meta.main) {
