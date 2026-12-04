@@ -17,7 +17,7 @@ const states = {running: 'agentStatusRunning', done: 'agentStatusDone', failed: 
 
 function Row({item, now, onOpen, stop}: {item: StatusItem; now: number; onOpen?: (item: StatusItem) => void; stop?: TaskStopper}) {
   const end = item.endedAt ?? now, elapsed = item.startedAt !== undefined && end >= item.startedAt ? formatCountdown(end - item.startedAt) : undefined;
-  if (item.workflow) return <li data-state={item.state}><AgentWorkflow item={item} onOpen={onOpen} /></li>;
+  if (item.workflow) return <li data-state={item.state}><AgentWorkflow item={item} elapsed={elapsed} onOpen={onOpen} /></li>;
   const head = <>
     <span className="agent-status-label">{item.label || t(kinds[item.kind], {count: 1})}</span>
     {item.type && <span className="agent-status-type">{item.type}</span>}
