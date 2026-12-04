@@ -619,7 +619,7 @@ test.skipIf(process.platform!=='linux')('host ADB continuity verifies only its o
     await withHostAdbEndpoint(String(first.port),async()=>{
       // This owned runtime listener tests OS ownership, not the ADB wire protocol.
       const before=await hostAdbServerIdentity(process.execPath);
-      expect(before.state).toBe('available');expect(before.hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(before).toMatchObject({state:'available'});expect(before.hash).toMatch(/^[a-f0-9]{64}$/);
       const original=await first.owned.liveIdentity();
       expect(before.hash).toBe(createHash('sha256').update(`${original!.pid}:${original!.start}`).digest('hex'));
       expect(compareHostAdbServer(before,await hostAdbServerIdentity(process.execPath))).toBe('same');
@@ -628,7 +628,7 @@ test.skipIf(process.platform!=='linux')('host ADB continuity verifies only its o
       await first.owned.stop();
       second=await start(first.port);
       const after=await hostAdbServerIdentity(process.execPath);
-      expect(after.state).toBe('available');expect(compareHostAdbServer(before,after)).toBe('changed');
+      expect(after).toMatchObject({state:'available'});expect(compareHostAdbServer(before,after)).toBe('changed');
       await second.owned.stop();
       const missing=await hostAdbServerIdentity(process.execPath);
       expect(missing).toEqual({state:'inconclusive',hash:null,reason:'missing-listener'});
