@@ -413,6 +413,10 @@ After a launch the Agent view stays where it is and follows the new agent as soo
 interval; under Herdr the new workspace is focused and linked). The terminal keeps running and is
 one tap away; the launcher never types into an existing pane.
 
+The Android Appium journey checks this flow over owned SSH and tmux with a reporting stand-in: it reviews and creates a
+folder and a worktree, checks the exact host-side prompt and location, follows each report in the Agent view, and returns to
+the terminal. It has passed on an API 36 x86_64 emulator; it does not exercise a real provider or a physical device.
+
 ### Resume in a new pane
 
 The **Earlier sessions** list of a folder opens a session read-only. Its options menu then offers

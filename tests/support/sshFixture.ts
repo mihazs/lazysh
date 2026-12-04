@@ -186,11 +186,12 @@ export class SshFixture {
     if(this.toolNamespace || !this.environment?.XDG_RUNTIME_DIR)throw new Error('Owned Zellij fixture required');
     return new OwnedProcess(join(this.directory,'bin','zellij'),args,this.directory,this.environment).finish('owned Zellij observation',5000);
   }
-  static async start(tools?:HerdrTools,options:{privateTtyGroup?:boolean;companion?:boolean;moshBinary?:string;observeMoshBootstraps?:boolean;sharedNavigation?:boolean;ownedReceiverRoot?:boolean;tmuxBinary?:string;rmuxBinary?:string;agentBinary?:string;tmux?:boolean|string;zellijBinary?:string;password?:string;log?:boolean;shellSeconds?:number;exec?:boolean;sftp?:boolean;acceptEnv?:boolean;agent?:{binary:string;sdk:string}}={}) {
+  static async start(tools?:HerdrTools,options:{privateTtyGroup?:boolean;companion?:boolean;moshBinary?:string;observeMoshBootstraps?:boolean;sharedNavigation?:boolean;ownedReceiverRoot?:boolean;tmuxBinary?:string;rmuxBinary?:string;agentBinary?:string;tmux?:boolean|string;zellijBinary?:string;password?:string;log?:boolean;shellSeconds?:number;exec?:boolean;sftp?:boolean;tmuxSftp?:boolean;acceptEnv?:boolean;agent?:{binary:string;sdk:string}}={}) {
     if((options.password!==undefined || options.log || options.sftp || options.acceptEnv || options.agent) && (tools || options.privateTtyGroup || options.companion || options.moshBinary || options.tmux || options.tmuxBinary || options.rmuxBinary || options.zellijBinary || options.ownedReceiverRoot || options.sharedNavigation))throw new Error('Owned password, log, SFTP and agent fixtures must be the plain loopback sshd');
     if(options.password!==undefined && !/^[A-Za-z0-9]{12,64}$/.test(options.password))throw new Error('Owned fixture password must be 12-64 ASCII letters or digits');
     // The companion reads Chat transcripts for a tmux display; it is only ever added beside the pinned tmux.
     if(options.agentBinary!==undefined && !options.tmuxBinary)throw new Error('Owned agent binary requires the pinned tmux fixture');
+    if(options.tmuxSftp && (!options.tmuxBinary || !options.agentBinary || !options.privateTtyGroup || tools || options.companion || options.moshBinary || options.sharedNavigation || options.ownedReceiverRoot || options.sftp))throw new Error('Owned tmux SFTP requires the isolated pinned tmux fixture with a companion');
     if(options.tmux && options.tmuxBinary)throw new Error('Owned tmux fixture uses either the system or a pinned tmux');
     if(options.rmuxBinary && (options.tmux || options.tmuxBinary || options.zellijBinary))throw new Error('Owned rmux needs its own fixture');
     // The system tmux may share the companion's owned root, so an agent pane can report to the companion over the same SSH server.
@@ -227,7 +228,7 @@ export class SshFixture {
       let subsystem:string|undefined;
       // `tmux:'/path'` keeps the system-tmux layout (a private socket directory the test observes) but runs that binary on both sides.
       const systemPath=typeof options.tmux==='string'?await installOwnedBinary(directory,'tmux',options.tmux)+':/usr/bin:/bin':'/usr/bin:/bin';
-      if(options.companion || options.moshBinary || options.sftp) {
+      if(options.companion || options.moshBinary || options.sftp || options.tmuxSftp) {
         for(const candidate of ['/usr/lib/openssh/sftp-server','/usr/lib/ssh/sftp-server']) {
           if(await stat(candidate).then(value=>value.isFile()).catch(()=>false)){subsystem=candidate;break;}
         }
