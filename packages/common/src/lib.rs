@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod boot_identity;
 pub mod fs;
 pub mod host_browser;
 pub mod private_state;
