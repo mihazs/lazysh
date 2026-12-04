@@ -9,6 +9,23 @@ import type {Host} from "./bridge";
 import {herdrNavigationTree} from './test/herdrNavigation';
 import App, {validateHost} from "./App";
 
+it.each(['herdr','zellij'] as const)('requires the selected %s picker session to exist',async kind=>{
+  mocks.api.connect.mockResolvedValue({sessionId:'picker-source'});
+  mocks.api.attachMultiplexer.mockRejectedValue({kind:'multiplexer_unavailable',message:'Session is no longer available'});
+  const original=mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation((command,args)=>{
+    if(command==='multiplexer_tree')return Promise.resolve({tmuxAvailable:false,herdrAvailable:true,zellijAvailable:true,tools:[{kind:'herdr',version:'0.9.5',support:'full',missing:[]}],sessions:[]});
+    if(command==='multiplexer_sessions')return Promise.resolve([{name:'vanished'}]);
+    return original(command,args);
+  });
+  const user=await openConnection();await user.click(screen.getByRole('button',{name:'Connect'}));await screen.findByText('Live SSH terminal');
+  await chooseWorkspaceTool(user,'Sessions');
+  await user.click(await screen.findByRole('button',{name:`List ${kind} sessions`}));
+  await user.click(await screen.findByRole('button',{name:`Attach ${kind} vanished`}));
+  await waitFor(()=>expect(mocks.api.attachMultiplexer).toHaveBeenCalledWith('picker-source',kind,'vanished',expect.any(Function),true));
+  expect((await screen.findByRole('alert')).textContent).toContain('Session is no longer available');
+});
+
 it.each(['tmux','herdr','zellij'] as const)('enters the saved Mosh default %s directly without creating an SSH display',async kind=>{
   enableTransports();
   const target={kind,name:'named-work'};
@@ -271,9 +288,9 @@ it.each(['current','current-second-display','adopt','adopt-held-tree','adopt-hel
   else await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('herdr_action',{sessionId:existing&&outcome!=='current-second-display'?'navigation-existing':'navigation-adopted',name:'named-work',action:{type:'focusPane',target:'w2E:pF'}},{headers:{'X-Lazysh-Access':'a'.repeat(64)}}));
   const sent=mocks.invoke.mock.calls.filter(([command])=>command==='herdr_action');
   expect(sent).toHaveLength(outcome==='missing'||outcome==='limited'||outcome==='stale'||(cancelled&&outcome!=='cancel-pending-reply')?0:1);
-  if(outcome==='current-second-display'){expect(mocks.api.attachMultiplexer).toHaveBeenCalledExactlyOnceWith('navigation-existing','herdr','named-work',expect.any(Function));expect(sent.every(([,args])=>(args as {sessionId:string}).sessionId==='navigation-adopted')).toBe(true);expect(mocks.api.adoptSession.mock.calls.map(([id])=>id)).toEqual(['navigation-existing','navigation-adopted']);expect(screen.getByRole('tab',{name:'Home / named-work / named-work'}).getAttribute('aria-selected')).toBe('true');}
+  if(outcome==='current-second-display'){expect(mocks.api.attachMultiplexer).toHaveBeenCalledExactlyOnceWith('navigation-existing','herdr','named-work',expect.any(Function),true);expect(sent.every(([,args])=>(args as {sessionId:string}).sessionId==='navigation-adopted')).toBe(true);expect(mocks.api.adoptSession.mock.calls.map(([id])=>id)).toEqual(['navigation-existing','navigation-adopted']);expect(screen.getByRole('tab',{name:'Home / named-work / named-work'}).getAttribute('aria-selected')).toBe('true');}
   else if(existing||outcome==='limited')expect(mocks.api.attachMultiplexer).not.toHaveBeenCalled();
-  else expect(mocks.api.attachMultiplexer).toHaveBeenCalledExactlyOnceWith('navigation-source','herdr','named-work',expect.any(Function));
+  else expect(mocks.api.attachMultiplexer).toHaveBeenCalledExactlyOnceWith('navigation-source','herdr','named-work',expect.any(Function),true);
   expect(mocks.api.write).not.toHaveBeenCalled();
   if(outcome==='cancel-before-publication')expect(mocks.api.adoptSession).not.toHaveBeenCalledWith('navigation-adopted');
   else if(!existing && outcome!=='limited')expect(mocks.api.adoptSession.mock.calls.filter(([id])=>id==='navigation-adopted')).toHaveLength(1);

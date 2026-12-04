@@ -4224,9 +4224,8 @@ pub async fn attach_multiplexer(
                 ));
             }
             check_size(cols, rows)?;
-            // `Some(false)` is a reattach (reconnect or restore): Zellij then needs the session to exist
-            // instead of silently creating an empty one. Herdr keeps its name-based attach until #990.
-            let reattach = (create_if_missing == Some(false) && matches!(kind, crate::multiplexer::MultiplexerKind::Zellij))
+            // Existing-only selections must pass the same live-session preflight as reconnect and restore.
+            let reattach = (create_if_missing == Some(false))
                 .then(|| crate::multiplexer::reattach_entry(kind, &name));
             let ordinary_command = match &reattach {
                 Some(entry) => entry.command()?,
@@ -7347,7 +7346,8 @@ mod tests {
 
     /// Attaches Zellij `notes` as the Sessions panel (`None`) or reconnect and restore (`Some(false)`) do, against a host
     /// whose `list-sessions` and probes answer `listing`; returns the attach result and every command the host received.
-    async fn attach_zellij(
+    async fn attach_persistent(
+        kind: crate::multiplexer::MultiplexerKind,
         create_if_missing: Option<bool>,
         listing: &str,
     ) -> (&'static str, Vec<String>) {
@@ -7367,7 +7367,7 @@ mod tests {
             app.state(),
             parent.session_id.clone(),
             None,
-            crate::multiplexer::MultiplexerKind::Zellij,
+            kind,
             "notes".into(),
             80,
             24,
@@ -7393,6 +7393,50 @@ mod tests {
         };
         server_task.abort();
         (outcome, commands)
+    }
+    async fn attach_zellij(
+        create_if_missing: Option<bool>,
+        listing: &str,
+    ) -> (&'static str, Vec<String>) {
+        attach_persistent(
+            crate::multiplexer::MultiplexerKind::Zellij,
+            create_if_missing,
+            listing,
+        )
+        .await
+    }
+    #[tokio::test]
+    async fn a_herdr_reattach_refuses_a_missing_session_before_opening_a_terminal() {
+        let (outcome, commands) = attach_persistent(
+            crate::multiplexer::MultiplexerKind::Herdr,
+            Some(false),
+            r#"{"sessions":[{"name":"other","running":true}]}"#,
+        )
+        .await;
+        assert_eq!(outcome, "multiplexer_unavailable");
+        assert!(
+            commands
+                .iter()
+                .all(|command| !command.contains("--session 'notes'")),
+            "{commands:?}"
+        );
+    }
+    #[tokio::test]
+    async fn a_herdr_reattach_accepts_a_running_session_and_open_can_create() {
+        let (present, _) = attach_persistent(
+            crate::multiplexer::MultiplexerKind::Herdr,
+            Some(false),
+            r#"{"sessions":[{"name":"notes","running":true}]}"#,
+        )
+        .await;
+        assert_eq!(present, "attached");
+        let (created, _) = attach_persistent(
+            crate::multiplexer::MultiplexerKind::Herdr,
+            None,
+            r#"{"sessions":[]}"#,
+        )
+        .await;
+        assert_eq!(created, "attached");
     }
     #[tokio::test]
     async fn a_zellij_reattach_needs_the_session_and_never_creates_it() {

@@ -42,7 +42,7 @@ const resizeStep = 5;
 const resizeLabels = { left: 'muxResizeLeft', right: 'muxResizeRight', up: 'muxResizeUp', down: 'muxResizeDown' } as const;
 const resizeGlyphs = { left: '←', right: '→', up: '↑', down: '↓' } as const;
 
-export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: { sessionId: string; onAttach: (name: string, kind?: MultiplexerKind, tmuxServer?: string) => Promise<void>; attached?: SessionAttachment; requested?:DesktopMuxRequest; onTools?: (tools: MultiplexerTool[]) => void }) {
+export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: { sessionId: string; onAttach: (name: string, kind?: MultiplexerKind, tmuxServer?: string, existing?: boolean) => Promise<void>; attached?: SessionAttachment; requested?:DesktopMuxRequest; onTools?: (tools: MultiplexerTool[]) => void }) {
   useUi();
   const [lease]=useState(()=>requested?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(lease),[lease]);
@@ -93,14 +93,14 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: 
     return () => { generation.current++; };
   }, [sessionId, tmuxServer, family]);
   useEffect(() => writeMuxLayout(layout), [layout]);
-  async function run(action?: Action, attach?: string, kind?: MultiplexerKind, server = tree?.serverToken) {
+  async function run(action?: Action, attach?: string, kind?: MultiplexerKind, server = tree?.serverToken, existing = false) {
     if (locked.current || !currentOwner(generation.current)) return;
     locked.current = true;
     const current = generation.current;
     setBusy(true); setError('');
     try {
       if (attach !== undefined) {
-        if (kind) await onAttach(attach, kind);
+        if (kind) { if (existing) await onAttach(attach, kind, undefined, true); else await onAttach(attach, kind); }
         else if (family === 'rmux') await onAttach(attach, 'rmux', tmuxServer === 'default' ? undefined : tmuxServer);
         else if (tmuxServer === 'default') await onAttach(attach);
         else await onAttach(attach, 'tmux', tmuxServer);
@@ -183,7 +183,7 @@ export function MuxPanel({ sessionId, onAttach, attached, requested, onTools }: 
         {!requested && <div className="tool-bar"><button className="subtle-button" disabled={busy} onClick={() => void loadPersistent(kind)}>{t('muxListSessions',{kind})}</button>
           {(kind !== 'herdr' || tree!.tools?.some(tool=>tool.kind==='herdr' && !tool.missing.includes('create'))) && <button className="subtle-button" disabled={busy || !persistentName.trim()} onClick={() => void run(undefined, persistentName, kind)}>{t('muxOpenSession',{kind})}</button>}</div>}
         {persistent[kind]?.length === 0 && <p>{t('muxNoSessions',{kind})}</p>}
-        {persistent[kind]?.map(session => <div className="mux-row" key={session.name}><strong>{kind}: {session.name}</strong>{(kind !== 'herdr' || tree!.tools?.some(tool=>tool.kind==='herdr' && tool.support==='full')) && <button className="subtle-button" disabled={busy} onClick={() => void run(undefined, session.name, kind)}>{t('muxAttachKind',{kind,name:session.name})}</button>}{!requested && (kind === 'herdr' ? <button className="subtle-button" disabled={busy} onClick={() => setHerdr(session.name)}>{t('muxBrowseHerdr',{name:session.name})}</button> : <button className="subtle-button" disabled={busy} onClick={() => setZellij(session.name)}>{t('muxControlZellij',{name:session.name})}</button>)}</div>)}
+        {persistent[kind]?.map(session => <div className="mux-row" key={session.name}><strong>{kind}: {session.name}</strong>{(kind !== 'herdr' || tree!.tools?.some(tool=>tool.kind==='herdr' && tool.support==='full')) && <button className="subtle-button" disabled={busy} onClick={() => void run(undefined, session.name, kind, undefined, true)}>{t('muxAttachKind',{kind,name:session.name})}</button>}{!requested && (kind === 'herdr' ? <button className="subtle-button" disabled={busy} onClick={() => setHerdr(session.name)}>{t('muxBrowseHerdr',{name:session.name})}</button> : <button className="subtle-button" disabled={busy} onClick={() => setZellij(session.name)}>{t('muxControlZellij',{name:session.name})}</button>)}</div>)}
       </div>)}{!requested && <p>{t('muxPersistentHint')}</p>}</div>}
     {herdr && <HerdrPanel sessionId={sessionId} name={herdr} projectDirectory={directory} navigationOnly={tree?.tools?.some(tool=>tool.kind==='herdr' && tool.support==='degraded')} />}
     {zellij && <ZellijPanel key={`${sessionId}:${zellij}`} sessionId={sessionId} name={zellij} projectDirectory={directory} missing={tree?.tools?.find(tool=>tool.kind==='zellij')?.missing} attachedHere={attached?.kind==='zellij' && attached.name===zellij} onRenamed={renamed=>changeZellij(renamed)} onClosed={()=>changeZellij()} />}
