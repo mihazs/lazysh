@@ -1129,6 +1129,7 @@ export const english = {
   "appWorksWithTheToolsYouAlreadyUse": "Works with the tools you already use.",
   "appClaudeCode": "Claude Code",
   "appCodex": "Codex",
+  "appGeminiCli": "Gemini CLI",
   "appOpenCode": "OpenCode",
   "appTmux": "tmux",
   "appDeleteHost": "Delete host",

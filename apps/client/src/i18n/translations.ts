@@ -1158,6 +1158,7 @@ const translations = {
   appWorksWithTheToolsYouAlreadyUse: ['Funciona com as ferramentas que você já usa.', 'Funciona con las herramientas que ya usas.'],
   appClaudeCode: ['Claude Code', 'Claude Code'],
   appCodex: ['Codex', 'Codex'],
+  appGeminiCli: ['Gemini CLI', 'Gemini CLI'],
   appOpenCode: ['OpenCode', 'OpenCode'],
   appTmux: ['tmux', 'tmux'],
   appDeleteHost: ['Excluir servidor', 'Eliminar servidor'],
