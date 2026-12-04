@@ -52,8 +52,8 @@ pub(super) enum Run {
     Paused,
 }
 
-/// What the browser adapter can do; a field a later relay adds is ignored, a missing one is off.
-#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
+/// Unknown fields are ignored; the optional input limits are unknown when an older relay omits them.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub(super) struct Capabilities {
     #[serde(default)]
     view: bool,
@@ -63,6 +63,28 @@ pub(super) struct Capabilities {
     navigation: bool,
     #[serde(default)]
     tabs: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    composition: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unavailable: Option<Unavailable>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub(super) struct Unavailable {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pinch: Option<UnavailableReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    composition: Option<UnavailableReason>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub(super) enum UnavailableReason {
+    NoPagePinch,
+    NoTextInsertion,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -375,6 +397,10 @@ mod tests {
         assert_eq!(state, Run::Running);
         let capabilities = capabilities.expect("the first state carries the capabilities");
         assert!(capabilities.view && !capabilities.control);
+        let Some(Message::Control(state)) = decode(&json_message(json!({"type":"state","state":"running","capabilities":{"pinch":false,"unavailable":{"pinch":"untrusted page text"}}}))).unwrap().pop() else { panic!("not a state") };
+        let serialized = serde_json::to_string(&state).unwrap();
+        assert!(serialized.contains("\"Other\""));
+        assert!(!serialized.contains("untrusted page text"));
         assert!(
             decode(&json_message(json!({"type":"tabs","tabs":[]})))
                 .unwrap()

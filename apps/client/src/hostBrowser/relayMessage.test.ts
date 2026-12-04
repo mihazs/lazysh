@@ -17,6 +17,12 @@ it('reads what the bridge hands over: nothing, the four JSON messages and a fram
   expect(frame.kind === 'frame' && [...frame.jpeg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
 });
 
+it('retains bounded Firefox capability limits and rejects malformed capability data', () => {
+  expect(decodeRelayMessage(jsonBytes({type:'state',state:'running',capabilities:{pinch:false,composition:false,unavailable:{pinch:'NoPagePinch',composition:'NoTextInsertion'}}}))).toEqual({kind:'state',run:'running',capabilities:{pinch:false,composition:false,unavailable:{pinch:'NoPagePinch',composition:'NoTextInsertion'}}});
+  expect(() => decodeRelayMessage(jsonBytes({type:'state',state:'running',capabilities:{pinch:'false'}}))).toThrow(LocalUiError);
+  expect(() => decodeRelayMessage(jsonBytes({type:'state',state:'running',capabilities:{unavailable:{pinch:'untrusted text'}}}))).toThrow(LocalUiError);
+});
+
 it('reads the same bytes whether the bridge gives an ArrayBuffer, a typed array or numbers', () => {
   const bytes = jsonBytes({type: 'state', state: 'running'});
   const expected = {kind: 'state', run: 'running'};

@@ -254,7 +254,9 @@ page left),
 
 `control {on}` turns Control on or off, and `capabilities.control` in `state` says the relay accepts it. A
 capability the browser lacks is `false`, and `capabilities.unavailable` names why for each one that the viewer
-should hide (Firefox: `pinch: "NoPagePinch"`, `composition: "NoTextInsertion"`). Control is
+should hide (Firefox: `pinch: "NoPagePinch"`, `composition: "NoTextInsertion"`). The app hides page zoom when
+`pinch` is false and explains unsupported page zoom and text composition. Local frame zoom remains available.
+Older relays that omit these fields retain the existing controls. Control is
 off when a session starts, and the relay never turns it on. While it is off, each input message is refused with
 `ControlOff` and never forwarded; turning it off stops forwarding at once. Input messages are in the page's CSS
 pixels, the space of a frame's `width` and `height`, and have no other fields:
@@ -508,7 +510,7 @@ Both live in the **Host browser** part of the host settings panel ([#1885](https
 The app runs the relay over the verified SSH session with Tauri commands in `apps/client/src-tauri/src/host_browser.rs`
 ([#1704](https://github.com/mihazs/lazysh/issues/1704), slice 2 of [#1254](https://github.com/mihazs/lazysh/issues/1254)),
 shaped like the Devices tool's `device_stream_*`. They are in the permission manifest (`build.rs`) and the main capability.
-The [viewer](#viewer) is their only caller
+The [viewer](#viewer) and its input are their only callers
 ([#1705](https://github.com/mihazs/lazysh/issues/1705), slice 3 of [#1254](https://github.com/mihazs/lazysh/issues/1254)).
 `host_browser_clear_data` is the command the host settings panel uses for profile removal.
 
@@ -519,6 +521,8 @@ The [viewer](#viewer) is their only caller
 | `host_browser_ack(sessionId, browserId, sequence, decodeMs?)` | Sends `ack` after the device decoded a frame, which lets the relay send another. |
 | `host_browser_quality(sessionId, browserId, dataSaver)` | Selects `minimal` when Data saver is on and `auto` when off, scoped to the owning session. |
 | `host_browser_pause`, `host_browser_resume` | Send `pause` and `resume`. A frame queued before a pause is dropped. |
+| `host_browser_control(sessionId, browserId, on)` | Sends `control {on}`. The relay starts every session with Control off. |
+| `host_browser_input(sessionId, browserId, input)` | Sends one `pointer`, `wheel`, `pinch`, `key` or `text` of "Input mapping". The message is read into that closed set and its bounds first (no other message, no unknown field, a coordinate inside 2048, wheel travel within 10000, scale 1 to 5, a key of at most 16 bytes, text of at most 4 KiB); anything else is an `invalid_input` error and nothing is sent. |
 | `host_browser_stop(sessionId, browserId)` | Ends the channel's input, so the relay ends its browser and removes its profile (a kept one stays), closes the channel and waits (up to 8 s) for that to finish. It works while the app is locked. |
 | `host_browser_clear_data(sessionId)` | **Clear browser data**: runs `lazysh-agent host-browser --clear-data` over the session and answers `{schemaVersion, cleared}`, where `cleared` is whether a kept profile existed and was removed. It works with the host browser switch off and needs an unlocked app; the companion refuses it with `BrowserProfileInUse` while a browser uses the profile, and a companion that predates the command (a usage error) answers `host_browser_companion_required` without writing anything. |
 
@@ -555,7 +559,7 @@ serde's own message quotes the value.
 ### Viewer
 
 The **Host browser** tool (`apps/client/src/HostBrowserPanel.tsx` and `apps/client/src/hostBrowser/`) shows the relay's page
-on a canvas, view-only: no tap, key or text is sent, and the relay would refuse them while Control is off.
+on a canvas inside `HostBrowserInput` (see "Input mapping for a phone"): with Control off, which is how every session starts, no tap, key or text is sent, and the relay would refuse them anyway.
 
 | Part | Behavior |
 | --- | --- |
@@ -596,12 +600,16 @@ the size is fixed when the browser starts, and `refused` counts and the relay's 
 While Control is off, none of this is sent; the client proves it in a test, and the relay refuses it anyway
 (see "Relay wire format").
 
-Status: the mapping, the **Control**, **Select**, **Keyboard** and **Zoom page** buttons and the keyboard field exist
-as client components (`input.ts` and `HostBrowserInput.tsx` in `apps/client/src/hostBrowser/`) and are driven in the
-developer prototype against a real headless Chromium. They are not in the app yet: the relay's input messages and the
-product view ([#1254](https://github.com/mihazs/lazysh/issues/1254)) carry them to users, and the relay must refuse
-the same messages while Control is off ([#1255](https://github.com/mihazs/lazysh/issues/1255), host side). What the
-client decides:
+Status: the mapping, the **Control**, **Select**, **Keyboard** and **Zoom page** buttons and the keyboard field are client
+components (`input.ts` and `HostBrowserInput.tsx` in `apps/client/src/hostBrowser/`). They are in the Host browser tool
+([#1710](https://github.com/mihazs/lazysh/issues/1710)): the tool lays its canvas inside `HostBrowserInput`, the
+frame's own header (page size and scroll offset) maps a point of the view to a page pixel, and `host_browser_control`
+and `host_browser_input` carry the switch and each message to the relay (see "App bridge"). The same components are
+driven in the developer prototype against a real headless Chromium, and the tool is driven through the real relay by
+`e2e/host-browser-viewer.spec.ts` (a tap, a scroll, accents and an emoji, each checked from the frames). **Not
+verified:** the Android soft keyboard (accents, an IME composition, Backspace on an empty field), a touch drag and a
+pinch in the real WebView, and a device with a real finger; the mouse and the DevTools touch events of the tests stand in
+for them, and a Waydroid or phone check is still open. What the client decides:
 
 - **Control** is a switch, off at every start and whenever the view stops being live. The one place input leaves the
   component checks it, so a touch, a key or a composed character is dropped while it is off, and turning it off ends
@@ -635,7 +643,11 @@ client decides:
   Control and Alt, is text, and a chord with Alt alone is left to the keyboard.
 - The keyboard field turns off automatic capitals, correction, completion and spell checking. Detecting that the page
   focused a password field, to also ask the phone keyboard for no suggestions and no learning, needs the focused
-  element, which the closed relay list does not expose; it is not done, and the stricter hints apply to every field.
+  element, which the closed relay list does not expose. Decision: the relay does not report it, so the stricter hints
+  apply to every field, and a keyboard that ignores them can still learn what is typed.
+- The Control switch also tells the relay (`control {on}`), and turns itself off, with that message, when the view
+  stops being live (hidden, paused, the app in the background, the browser ended); every browser starts with Control
+  off. A message goes only while Control is on, and the relay refuses it anyway.
 
 ## Controls
 
@@ -753,7 +765,7 @@ Design from those facts:
 | 1 | This specification, the feasibility measurements, and a developer-flagged Chrome prototype with a CI test (done) | [#1250](https://github.com/mihazs/lazysh/issues/1250) | No. Prototype off by default and hidden. |
 | 2 | Opt-in gate, managed profile, lifecycle, limits | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices A to C | With the viewer below |
 | 2 | Chrome relay and viewer, view-only. The host relay (`host-browser serve`), the app's bridge and the viewer are done. | [#1254](https://github.com/mihazs/lazysh/issues/1254) | Yes, off until enabled |
-| 3 | Chrome input. The relay's `control` and input messages are done ([#1709](https://github.com/mihazs/lazysh/issues/1709)); the app's wiring of them is the remaining slice ([#1710](https://github.com/mihazs/lazysh/issues/1710)). | [#1255](https://github.com/mihazs/lazysh/issues/1255) | Yes |
+| 3 | Chrome input. The relay's `control` and input messages are done ([#1709](https://github.com/mihazs/lazysh/issues/1709)); the app's wiring of them is done ([#1710](https://github.com/mihazs/lazysh/issues/1710)); a real soft keyboard, touch drag and pinch check on a device is not. | [#1255](https://github.com/mihazs/lazysh/issues/1255) | Yes |
 | 4 | Address bar, tabs, navigation, open on device | [#1256](https://github.com/mihazs/lazysh/issues/1256) | Yes |
 | 5 | Adaptive rate and quality, pause when hidden | [#1259](https://github.com/mihazs/lazysh/issues/1259) | Yes |
 | 6 | Firefox through BiDi | [#1257](https://github.com/mihazs/lazysh/issues/1257) | Yes |

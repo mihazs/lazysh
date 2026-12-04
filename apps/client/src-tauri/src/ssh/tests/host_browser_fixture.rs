@@ -4,8 +4,8 @@
 use super::*;
 use crate::companion_settings::host_browser_clear_data;
 use crate::host_browser::{
-    host_browser_ack, host_browser_next, host_browser_pause, host_browser_resume,
-    host_browser_start, host_browser_stop,
+    host_browser_ack, host_browser_control, host_browser_input, host_browser_next,
+    host_browser_pause, host_browser_resume, host_browser_start, host_browser_stop,
 };
 use serde_json::{json, Value};
 use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
@@ -126,6 +126,50 @@ async fn pull(app: &App, id: &str, token: &str) -> Option<(u8, Vec<u8>)> {
     (bytes[0] != 0).then(|| (bytes[0], bytes[1..].to_vec()))
 }
 
+async fn frame_pixel(app: &App, id: &str, token: &str, frame: &[u8]) -> [u8; 3] {
+    let sequence = u32::from_be_bytes(frame[0..4].try_into().unwrap());
+    host_browser_ack(
+        access_lease(),
+        app.state(),
+        id.into(),
+        token.into(),
+        sequence,
+        Some(1),
+    )
+    .await
+    .map_err(|_| "an ack failed")
+    .unwrap();
+    let image = image::load_from_memory(&frame[20..]).unwrap().to_rgb8();
+    image.get_pixel(image.width() / 2, image.height() / 2).0
+}
+
+async fn until_pixel(app: &App, id: &str, token: &str, red: bool) {
+    timeout(Duration::from_secs(30), async {
+        loop {
+            match pull(app, id, token).await {
+                Some((2, frame)) => {
+                    let pixel = frame_pixel(app, id, token, &frame).await;
+                    if (red && pixel[0] > 150 && pixel[1] < 60)
+                        || (!red && pixel[1] > 150 && pixel[0] < 60)
+                    {
+                        break;
+                    }
+                }
+                Some((1, body)) => {
+                    let message: Value = serde_json::from_slice(&body).unwrap();
+                    assert_ne!(
+                        message["type"], "closed",
+                        "relay closed before the color changed"
+                    );
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the browser did not show the input result");
+}
+
 /// Pulls JSON messages until `wanted` takes one, within `limit`; `what` says what never came.
 async fn until_json<T>(
     app: &App,
@@ -241,8 +285,8 @@ fn listing(directory: &Path) -> Vec<PathBuf> {
 
 pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     let state = directory.join("host-browser-state");
-    let (port, _server) =
-        lazysh_common::test_support::loopback_page(lazysh_common::test_support::GREEN_PAGE, 120);
+    let page = r##"<!doctype html><title>Green</title><body tabindex="-1" style="margin:0;background:#00c800"><script>document.body.focus();document.body.onkeydown=()=>{document.body.style.background=document.body.style.background==='rgb(200, 0, 0)'?'#00c800':'#c80000'}</script>"##;
+    let (port, _server) = lazysh_common::test_support::loopback_page(page, 120);
     let url = format!("http://127.0.0.1:{port}/");
 
     // The switch is off on a new host: the relay says so and nothing starts.
@@ -273,20 +317,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
                     }
                 }
                 Some((2, frame)) => {
-                    let sequence = u32::from_be_bytes(frame[0..4].try_into().unwrap());
-                    host_browser_ack(
-                        access_lease(),
-                        app.state(),
-                        id.into(),
-                        token.clone(),
-                        sequence,
-                        Some(1),
-                    )
-                    .await
-                    .map_err(|_| "an ack failed")
-                    .unwrap();
-                    let image = image::load_from_memory(&frame[20..]).unwrap().to_rgb8();
-                    let pixel = image.get_pixel(image.width() / 2, image.height() / 2).0;
+                    let pixel = frame_pixel(app, id, &token, &frame).await;
                     // Early frames can show the blank page: wait for the fixture's color. A blank canvas never
                     // satisfies this.
                     if pixel[1] > 150 && pixel[0] < 60 && pixel[2] < 60 {
@@ -302,6 +333,40 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     let version = version.unwrap();
     assert!(version.contains("Chrom"));
     eprintln!("real relay over real SSH: {version}, center pixel {green:?}");
+    let control = |on, generation| {
+        host_browser_control(
+            access_lease(),
+            app.state(),
+            id.into(),
+            token.clone(),
+            on,
+            generation,
+        )
+    };
+    let input = |generation| {
+        host_browser_input(
+            access_lease(),
+            app.state(),
+            id.into(),
+            token.clone(),
+            json!({"type":"key","key":"Enter","modifiers":0}),
+            generation,
+        )
+    };
+    control(true, 1).await.unwrap();
+    input(1).await.unwrap();
+    until_pixel(app, id, &token, true).await;
+    control(false, 2).await.unwrap();
+    control(true, 1).await.unwrap();
+    let stale = input(1).await.unwrap_err().into_inner().unwrap();
+    assert_eq!(
+        stale.kind(),
+        "invalid_input",
+        "stale input must be rejected after control is off"
+    );
+    control(true, 3).await.unwrap();
+    input(3).await.unwrap();
+    until_pixel(app, id, &token, false).await;
     let profiles = state.join("host-browser");
     assert!(
         running(profiles.to_str().unwrap()),
