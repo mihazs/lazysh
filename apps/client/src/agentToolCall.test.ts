@@ -28,6 +28,9 @@ describe('describeTool', () => {
   it('keeps an unknown or MCP tool as other with its name and its first value', () => {
     const call = describeTool(use('mcp__github__create_issue', {title: 'Fix the thing', body: 'x'}));
     expect([call.kind, call.name, call.summary]).toEqual(['other', 'mcp__github__create_issue', 'Fix the thing']);
+    expect(toolKind('constructor')).toBe('other');
+    expect(toolKind('__proto__')).toBe('other');
+    expect(toolKind('BaSh')).toBe('execute');
     expect(toolKind(undefined)).toBe('other');
   });
   it('is running until its result arrives, then ok, error with the exit code, or denied', () => {
