@@ -3,9 +3,9 @@ import {formatCountdown} from './relativeTime';
 import type {StatusItem} from './agentBackgroundWork';
 import type {WorkflowAgent} from './agentWork';
 
-const stateText = {running: 'agentStatusRunning', done: 'agentStatusDone', failed: 'agentStatusFailed', stopped: 'agentStatusStopped', unknown: 'agentStatusUnknown', pending: 'agentWorkflowPending'} as const;
+export const stateText = {running: 'agentStatusRunning', done: 'agentStatusDone', failed: 'agentStatusFailed', stopped: 'agentStatusStopped', unknown: 'agentStatusUnknown', pending: 'agentWorkflowPending'} as const;
 
-function AgentRow({agent, onOpen, title}: {agent: WorkflowAgent; onOpen?: (item: StatusItem) => void; title: string}) {
+export function AgentRow({agent, onOpen, title}: {agent: WorkflowAgent; onOpen?: (item: StatusItem) => void; title: string}) {
   const facts = [agent.toolCalls !== undefined && t('agentWorkflowToolCalls', {value: agent.toolCalls}), agent.tokens !== undefined && t('agentWorkflowTokens', {value: formatNumber(agent.tokens)}),
     agent.durationMs !== undefined && formatCountdown(agent.durationMs)].filter(Boolean).join(' · ');
   const label = agent.label || agent.agentId;
@@ -21,7 +21,7 @@ function AgentRow({agent, onOpen, title}: {agent: WorkflowAgent; onOpen?: (item:
 }
 
 /** A dynamic workflow as the agent's own screen draws it: phases as a stepper, each agent under its phase, and the totals. */
-export default function AgentWorkflow({item, onOpen}: {item: StatusItem; onOpen?: (item: StatusItem) => void}) {
+export default function AgentWorkflow({item, onOpen, onExplore}: {item: StatusItem; onOpen?: (item: StatusItem) => void; onExplore?: (item: StatusItem) => void}) {
   const tree = item.workflow;
   if (!tree) return null;
   const title = tree.name ?? item.label;
@@ -29,6 +29,7 @@ export default function AgentWorkflow({item, onOpen}: {item: StatusItem; onOpen?
   const loose = tree.agents.filter(agent => !tree.phases.some(phase => phase.title === agent.phase));
   return <section className="agent-workflow" aria-label={t('agentWorkflowTitle', {name: title})}>
     <h5>{title} <span className="agent-status-state" data-state={item.state}>{t(stateText[item.state])}</span></h5>
+    {tree.agents.length > 0 && onExplore && <button type="button" className="subtle-button agent-status-open" onClick={() => onExplore(item)}>{t('agentWorkflowExplore')}</button>}
     <p className="agent-workflow-totals">{t('agentWorkflowTotals', {agents: tree.totals.agents, tools: tree.totals.toolCalls, tokens: formatNumber(tree.totals.tokens)})}</p>
     <ol className="agent-workflow-phases">
       {phases.map(phase => <li key={phase.title} data-state={phase.state}>

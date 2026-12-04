@@ -177,6 +177,21 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
   one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  While a workflow runs, a one-line **progress strip** sits above the composer, outside the background-work list: its
+  name, the running phase ("Review 2 of 4"), a bar with one segment per phase (each filled by the share of that phase's
+  agents that finished), agents finished of known, and the run's own elapsed time. With several running workflows it
+  shows the latest and "+N more"; a launch without details shows a moving bar and cannot be opened. The strip ends with
+  the run (done, failed or stopped).
+
+  **Explore a workflow.** Tapping the strip, or **Explore** on a workflow row, opens the workflow in place of the
+  conversation (no dialog, and the composer is hidden, so the keyboard is closed): header with state, elapsed time,
+  bar and totals; an **All / Running / Failed** filter (Failed includes stopped agents); the phases, with only the
+  running one open; and each agent's state, tool calls, tokens, duration, last line and **Open conversation**. A phase
+  lists its first 20 agents, always including failed and stopped ones, and **Show N more agents** for the rest. It
+  updates while the run goes and freezes when it ends. **Back to the conversation** returns to the timeline where it
+  was; an agent opened from the explorer returns to the explorer with its place kept. The strip has a fixed height, so
+  the keyboard opening does not move it and neither the strip nor the explorer takes focus from the terminal input.
+  Prompt, result and error per agent, and stopping a workflow, are not here yet.
   In path-selected and reported-history Claude conversations, workflows in uniquely bound sub-agents' active transcripts,
   including nested agents, also appear there; ambiguous bindings are omitted. Session-ID reads on Linux and macOS also
   include uniquely bound sub-agent workflows and live progress without exposing child paths. Child reads share a
