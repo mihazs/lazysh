@@ -112,6 +112,10 @@ pub struct Request {
     pub session_id: String,
     pub project: String,
     pub pane_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pane_server: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pane_server_instance: Option<String>,
     pub tool_name: String,
     pub tool_input: Value,
     /// The permission updates Claude suggested ("allow and remember"), validated and rebuilt field by field.
@@ -151,6 +155,8 @@ impl ApprovalStore {
             "option INTEGER",
             "message TEXT",
             "agent TEXT",
+            "pane_server TEXT",
+            "pane_server_instance TEXT",
         ] {
             let name = column.split(' ').next().unwrap_or_default();
             let present: i64 = transaction.query_row(
@@ -349,6 +355,8 @@ fn hook_request(
         session_id,
         project,
         pane_id,
+        pane_server: None,
+        pane_server_instance: None,
         tool_name,
         tool_input,
         options,
@@ -416,7 +424,23 @@ pub fn request(
     timeout: u16,
     environment: &dyn Environment,
 ) -> Result<Option<Value>> {
-    let request = hook_request(input, agent, pane, timeout)?;
+    let mut request = hook_request(input, agent, pane, timeout)?;
+    if pane == std::env::var("TMUX_PANE").ok().as_deref()
+        && pane.is_some_and(crate::pane_server::valid_pane)
+    {
+        if let (Some(server), Some(instance)) =
+            (crate::pane_server(), crate::pane_server_instance())
+        {
+            if server.starts_with("tmux:")
+                && crate::pane_server::valid(&server)
+                && lazysh_common::valid_sha256(&instance)
+            {
+                request.pane_server = Some(server);
+                request.pane_server_instance = Some(instance);
+                request.expected_hash = request_hash(&request)?;
+            }
+        }
+    }
     let admission = notification_policy::admission(directory, agent.lifecycle(), environment);
     if admission == Admission::Skip(Reason::NestedAgent) {
         record(directory, &request, agent, pane, admission)?;
@@ -453,7 +477,7 @@ pub fn request(
         .map_err(|_| Error::InvalidEvent)?
         .timestamp_millis();
     transaction.execute(
-        "INSERT INTO approvals(id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        "INSERT INTO approvals(id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
         params![
             request.id,
             request.expected_hash,
@@ -468,7 +492,9 @@ pub fn request(
                 .then(|| serde_json::to_string(&request.options))
                 .transpose()
                 .map_err(|_| Error::InvalidEvent)?,
-            request.agent
+            request.agent,
+            request.pane_server,
+            request.pane_server_instance
         ],
     )?;
     transaction.commit()?;
@@ -553,7 +579,7 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
     }
     let mut store = ApprovalStore::open(directory)?;
     store.clean()?;
-    let mut statement = store.store.connection.prepare("SELECT id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent FROM approvals WHERE decision IS NULL AND expires>?1 ORDER BY created,id LIMIT ?2")?;
+    let mut statement = store.store.connection.prepare("SELECT id,hash,session_id,project,pane_id,tool_name,tool_input,created,expires,options,agent,pane_server,pane_server_instance FROM approvals WHERE decision IS NULL AND expires>?1 ORDER BY created,id LIMIT ?2")?;
     let rows = statement.query_map(params![Utc::now().timestamp_millis(), limit], |row| {
         let created: i64 = row.get(7)?;
         let expires: i64 = row.get(8)?;
@@ -569,6 +595,8 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
             session_id: row.get(2)?,
             project: row.get(3)?,
             pane_id: row.get(4)?,
+            pane_server: row.get(11)?,
+            pane_server_instance: row.get(12)?,
             tool_name: row.get(5)?,
             tool_input: serde_json::from_str(&tool_input)
                 .map_err(|_| rusqlite::Error::InvalidQuery)?,
@@ -584,8 +612,22 @@ pub fn list(directory: &Path, limit: u8) -> Result<Value> {
                 .ok_or(rusqlite::Error::InvalidQuery)?
                 .to_rfc3339_opts(SecondsFormat::Millis, true),
         };
-        if request_hash(&request).map_err(|_| rusqlite::Error::InvalidQuery)?
-            != request.expected_hash
+        if request.pane_server.is_some() != request.pane_server_instance.is_some()
+            || request.pane_server.as_deref().is_some_and(|server| {
+                !server.starts_with("tmux:") || !crate::pane_server::valid(server)
+            })
+            || request
+                .pane_server_instance
+                .as_deref()
+                .is_some_and(|instance| {
+                    !lazysh_common::valid_sha256(instance)
+                        || request
+                            .pane_id
+                            .as_deref()
+                            .is_none_or(|pane| !crate::pane_server::valid_pane(pane))
+                })
+            || request_hash(&request).map_err(|_| rusqlite::Error::InvalidQuery)?
+                != request.expected_hash
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
