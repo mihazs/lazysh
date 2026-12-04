@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {openLocalizedApp} from './fixtures/localizedApp';
 import type {mountAgentBoard} from './fixtures/AgentBoardHarness';
+import {refreshAgents} from './fixtures/workspaceControl';
 declare global {interface Window {agentBoard:ReturnType<typeof mountAgentBoard>;}}
 
 const update=(state:string,reason?:string)=>({state,from:'1.55.0',to:'1.56.0',...(reason?{reason}:{})});
@@ -13,7 +14,7 @@ test('the host companion updating itself is one quiet row that follows the host 
     window.agentBoard=mountAgentBoard({key:'owned-host',label:'Build box'});
   });
   const root=page.locator('.agent-board-fixture');
-  const refresh=()=>root.getByRole('button',{name:'Refresh',exact:true}).click();
+  const refresh=()=>refreshAgents(page);
   const row=root.locator('.companion-update');
   const set=(next?:ReturnType<typeof update>)=>page.evaluate(next=>window.agentBoard.setUpdate(next),next);
 
