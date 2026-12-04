@@ -29,11 +29,24 @@ pub async fn run(
 }
 
 /// Compare the installed companion with the wanted release; `true` when nothing needs doing.
-fn settled(args: &Args, wanted: &str, report: &mut Report) -> Result<bool, Fault> {
+fn settled(args: &Args, wanted: &super::Selection, report: &mut Report) -> Result<bool, Fault> {
     let installed = current::detect()?;
-    let standing = compare(args, installed.version.as_deref(), wanted);
+    let standing = compare(args, installed.version.as_deref(), &wanted.version);
+    let ensure_matching = args.ensure_managed
+        && (!installed.managed
+            || installed.sha256 != wanted.digest
+            || installed.bytes != wanted.bytes);
+    let same_version = installed
+        .version
+        .as_deref()
+        .and_then(lazysh_companion_release::version)
+        == lazysh_companion_release::version(&wanted.version);
     report.current = Some(installed);
-    if standing? == Standing::Same {
+    let standing = standing?;
+    if standing == Standing::Same && ensure_matching && !same_version {
+        return Err(Failure::DowngradeRefused.into());
+    }
+    if standing == Standing::Same && !(ensure_matching && same_version) {
         report.outcome = "upToDate";
         return Ok(true);
     }
@@ -97,7 +110,7 @@ async fn install(
     let resolved = resolve(args, mode, output).await?;
     report.latest = Some(resolved.latest());
     let wanted = resolved.selection.version.clone();
-    if settled(args, &wanted, report)? {
+    if settled(args, &resolved.selection, report)? {
         return Ok(());
     }
     if mode == Mode::Install
@@ -119,7 +132,7 @@ async fn install(
         None => Store::scratch()?,
     };
     // Another update may have finished while this one resolved; the lock makes this read final.
-    if settled(args, &wanted, report)? {
+    if settled(args, &resolved.selection, report)? {
         return Ok(());
     }
     let from = report.current.as_ref().and_then(|c| c.version.clone());

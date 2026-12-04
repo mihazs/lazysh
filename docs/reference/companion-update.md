@@ -5,7 +5,7 @@ The companion checks for, installs, tests and rolls back its own releases on the
 ```
 lazysh-agent update [--check | --dry-run | --rollback | --status]
                     [--version X.Y.Z [--allow-downgrade]] [--channel stable|prerelease]
-                    [--expect-sha256 HEX64 --expect-bytes N] [--yes] [--json]
+                    [--expect-sha256 HEX64 --expect-bytes N] [--ensure-managed] [--yes] [--json]
 ```
 
 With no mode flag the command installs the release. The mode flags exclude each other.
@@ -13,6 +13,7 @@ With no mode flag the command installs the release. The mode flags exclude each 
 | Flag | Contract |
 | --- | --- |
 | *(none)* | Installs the latest release of the channel, or `--version`. Asks `Install companion X over Y? [y/N]` on a terminal; without a terminal, and with `--json`, it needs `--yes` (exit 2 otherwise, before any network use). A host already at that version exits 0 with `upToDate` and changes nothing. |
+| `--ensure-managed` | With an install or dry run, also stage the selected release when the version matches but the managed copy is missing or differs from the selected size or SHA-256. The normal pin, self-test and replacement checks still apply. A newer unmanaged version is not silently downgraded; a named downgrade requires `--allow-downgrade`. Incompatible with `--check`, `--status` and `--rollback`. |
 | `--check` | Resolves the release and reports `current` and `latest`. Makes no change and creates no file. Exit 0 when up to date, **10 when an update is available**. |
 | `--dry-run` | Does everything an install does up to the replace: resolve, download, verify, self-test. Then deletes what it staged. Nothing installed or recorded changes. Needs no confirmation. |
 | `--rollback` | Reinstalls the kept previous companion through the same verified, self-tested replace. The companion it replaces becomes the new previous one, so a second `--rollback` undoes the first. Needs no network. Exit 28 when there is nothing to restore. |

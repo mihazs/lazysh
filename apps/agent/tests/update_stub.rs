@@ -12,10 +12,30 @@ use std::{
 mod fixture;
 #[path = "support/update_stub.rs"]
 mod stub;
-use fixture::{release_of, Fixture, NAME, PREVIOUS};
+use fixture::{release_of, Fixture, NAME, PREVIOUS, THIS};
 
 const OLD: &str = "0.1.0";
 const NEW: &str = "99.0.0";
+
+#[test]
+fn same_version_unmanaged_binary_can_explicitly_install_a_managed_copy() {
+    let scratch = tempfile::tempdir().unwrap();
+    let binary = stub::build(scratch.path(), THIS, false);
+    let fixture = Fixture::new(&[release_of(THIS, &binary)]);
+    assert_eq!(fixture.run(&["--check", "--ensure-managed"]).code, 2);
+    let normal = fixture.run(&["--yes", "--json", "--version", THIS]);
+    assert_eq!(normal.result()["outcome"], "upToDate");
+    assert!(!fixture.managed().exists());
+    let result = fixture.run(&["--yes", "--json", "--version", THIS, "--ensure-managed"]);
+    assert_eq!(result.code, 0, "{}{}", result.stdout, result.stderr);
+    assert_eq!(result.result()["outcome"], "updated");
+    assert_eq!(result.result()["current"]["managed"], true);
+    assert_eq!(fixture.installed(), binary);
+    assert_eq!(fixture.previous(), None);
+    let again = fixture.run(&["--yes", "--json", "--version", THIS, "--ensure-managed"]);
+    assert_eq!(again.result()["outcome"], "upToDate");
+    assert_eq!(fixture.server.companion_downloads(), 1);
+}
 
 /// Runs `hold` from `path`: a live process whose image is that file.
 fn running(path: &std::path::Path) -> Child {
