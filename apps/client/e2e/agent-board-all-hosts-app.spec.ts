@@ -1,5 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
+import {refreshAgents} from './fixtures/workspaceControl';
 
 type Fixture={calls:{command:string;args:Record<string,unknown>}[];ids:Record<string,string>;failing:string[]};
 declare global {interface Window {allHostsApp:Fixture}}
@@ -64,12 +65,12 @@ test('two connected hosts merge on the Agents board of the real app, one failing
   await page.screenshot({path:testInfo.outputPath('agents-all-hosts.png'),animations:'disabled'});
 
   await page.evaluate(()=>window.allHostsApp.failing.push('staging'));
-  await navigation.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   await expect(navigation.getByRole('alert')).toContainText('Staging box');
   await expect(navigation.getByText('Approve the deploy',{exact:true})).toHaveCount(0);
   await expect(navigation.getByText('Implement parser',{exact:true})).toBeVisible();
   await page.evaluate(()=>{window.allHostsApp.failing=[];});
-  await navigation.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   await expect(navigation.getByText('Approve the deploy',{exact:true})).toBeVisible();
 
   // Opening the Staging box report makes that connection the active one; its own board is the default again.

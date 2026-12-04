@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {openLocalizedApp} from './fixtures/localizedApp';
 import type {mountAgentBoard} from './fixtures/AgentBoardHarness';
+import {refreshAgents} from './fixtures/workspaceControl';
 declare global {interface Window {agentBoard:ReturnType<typeof mountAgentBoard>;}}
 
 /** A fresh board on the same host, as after reconnecting; the stored choice stays in localStorage. */
@@ -12,7 +13,7 @@ async function mount(page:import('@playwright/test').Page) {
     window.agentBoard.setCompanionVersion('1.28.0');
   });
   const root=page.locator('.agent-board-fixture');
-  await root.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   return root;
 }
 const installs=(page:import('@playwright/test').Page)=>page.evaluate(()=>window.agentBoard.calls.filter(call=>call.command==='install_companion').length);
