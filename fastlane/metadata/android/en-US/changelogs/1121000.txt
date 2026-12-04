@@ -1,0 +1,5 @@
+- select the managed backend in the host editor
+- open a local multiplexer picker from a directory launch
+- recognize the RMUX 0.11 connection protocol
+- stop Appium tests when device or host setup fails
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.121.0
