@@ -1570,6 +1570,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const agentsFirst=companionActive && !wideSidebar;
   const navigationEntry=navigation[activeId??'']??{mode:agentsFirst?'agents' as const:'connections' as const,agents:false};
   const pendingMuxRequest=view==='sessions' && muxLaunch?.sessionId===activeId;
+  const agentsNavigationUnavailable=pendingMuxRequest || !companionActive;
   const compactTerminal=!!active && !wideSidebar && view==='terminal';
   const hostBrowserOffered=useHostBrowserOffered(remoteActive ? active.id : undefined,active?.hostId);
   const sessionViews=active ? views().filter(({id})=>(!active.local || localView(localCapability,id,active.target)) && (id!=='hostBrowser' || (remoteActive && hostBrowserOffered))) : [];
@@ -1584,7 +1585,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   /** A choice in a tools surface ends the visit: the sheet and the side menu page both close. */
   const closeTools=()=>{setMobileTools(false);setSidebar(false);};
   const toolButton=(className?:string)=>({id,label,Icon}:ReturnType<typeof views>[number])=>{
-    return <button type="button" key={id} className={className} title={label} aria-current={(id==='agents'?agentsVisible:view===id)?'page':undefined} disabled={id==='agents'&&pendingMuxRequest} onClick={()=>{closeTools();if(id==='agents')showNavigation('agents');else visitView(id);}}><Icon size={16}/><span>{label}</span></button>;
+    return <button type="button" key={id} className={className} title={label} aria-current={(id==='agents'?agentsVisible:view===id)?'page':undefined} disabled={id==='agents'&&agentsNavigationUnavailable} onClick={()=>{closeTools();if(id==='agents')showNavigation('agents');else visitView(id);}}><Icon size={16}/><span>{label}</span></button>;
   };
   const mobileToolButton=toolButton();
 
@@ -1644,8 +1645,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   /** Returns false when the current connection cannot show `mode`. */
   function showNavigation(mode:NavigationMode):boolean {
     agentDrawerOffset.current=undefined;
-    if(mode!=='connections' && pendingMuxRequest)return false;
-    if(mode==='agents' && !companionActive)return false;
+    if(mode==='agents'?agentsNavigationUnavailable:mode==='workspaces'&&pendingMuxRequest)return false;
     const id=activeId??'';
     setNavigation(previous=>({...previous,[id]:{mode,agents:mode==='agents'||previous[id]?.agents===true}}));
     if(mode!=='connections'){if(view!=='terminal')rememberContext();setView('terminal');}
@@ -2428,7 +2428,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           </SideMenuChoices>
         </section>}
         <nav className="workspace-navigation-modes" aria-label={t('navigationTitle')}>
-          {(agentsFirst?['agents','workspaces','connections'] as const:['connections','workspaces','agents'] as const).map(mode=><button key={mode} data-workspace-mode={mode} className="subtle-button" aria-current={navigationEntry.mode===mode?'page':undefined} aria-label={mode==='agents'?t('navigationAgents'):undefined} disabled={(mode!=='connections' && pendingMuxRequest) || (mode==='agents' && !companionActive)} onClick={()=>showNavigation(mode)}>{mode==='connections'?<Server size={18} aria-hidden="true"/>:mode==='workspaces'?<Layers size={18} aria-hidden="true"/>:<Bot size={18} aria-hidden="true"/>}<span>{t(mode==='connections'?'navigationConnections':mode==='workspaces'?'navigationWorkspaces':'appAgents')}</span></button>)}
+          {(agentsFirst?['agents','workspaces','connections'] as const:['connections','workspaces','agents'] as const).map(mode=><button key={mode} data-workspace-mode={mode} className="subtle-button" aria-current={navigationEntry.mode===mode?'page':undefined} aria-label={mode==='agents'?t('navigationAgents'):undefined} disabled={mode==='agents'?agentsNavigationUnavailable:mode==='workspaces'&&pendingMuxRequest} onClick={()=>showNavigation(mode)}>{mode==='connections'?<Server size={18} aria-hidden="true"/>:mode==='workspaces'?<Layers size={18} aria-hidden="true"/>:<Bot size={18} aria-hidden="true"/>}<span>{t(mode==='connections'?'navigationConnections':mode==='workspaces'?'navigationWorkspaces':'appAgents')}</span></button>)}
         </nav>
         <div className="navigation-connections" hidden={navigationEntry.mode!=='connections'}>
         <button className="search-button" onClick={() => setPalette(true)}>
