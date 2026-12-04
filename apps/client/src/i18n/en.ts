@@ -2190,6 +2190,8 @@ export const english = {
   companionSave: "Save host settings",
   companionSaved: "Host settings saved for new operations.",
   companionAutoUpdate: "Companion updates",
+  companionNoticeVersion: "Companion {{version}}",
+  companionNoticeAvailable: "Update available: {{version}}",
   companionAutoUpdateHint: "Whether this host's companion updates itself when a newer lazysh app connects. It downloads the release on the host, never on this device, and never changes a companion during an agent turn.",
   companionAutoUpdateInstall: "Update automatically",
   companionAutoUpdateNotify: "Only tell me",

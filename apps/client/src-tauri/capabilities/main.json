@@ -203,6 +203,7 @@
     "allow-update-companion-schedule",
     "allow-set-companion-timer",
     "allow-get-companion-settings",
+    "allow-companion-update-notice",
     "allow-update-companion-settings",
     "allow-get-host-browser-settings",
     "allow-update-host-browser-settings",
