@@ -1058,7 +1058,7 @@ jobs:
         run: &herdr-artifact-id-guard |
           [[ "$HERDR_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo '::error::herdr-native did not publish a single artifact ID'; exit 1; }
       - uses: actions/download-artifact@v4
-        with: &guarded-herdr-download
+        with:
           artifact-ids: ${{ needs.herdr-native.outputs.guarded-id }}
           github-token: ${{ github.token }}
           merge-multiple: true
@@ -1240,7 +1240,7 @@ jobs:
         run: *herdr-artifact-id-guard
       - &stock-herdr-download
         uses: actions/download-artifact@v4
-        with: &stock-herdr-download-with
+        with:
           artifact-ids: ${{ needs.herdr-native.outputs.stock-id }}
           github-token: ${{ github.token }}
           merge-multiple: true
@@ -1783,6 +1783,10 @@ jobs:
       LAZYSH_ANDROID_UI_COMPANION: '1'
       VITE_LAZYSH_QR_CAMERA_TRACE: '1'
       LAZYSH_ANDROID_RUNTIME_ARTIFACT: lazysh-android-runtime-results
+      # Only this owner binds Herdr receipts. The shared steps also serve jobs without the producer.
+      STOCK_HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.stock-id }}
+      STOCK_HERDR_SHA256: ${{ needs.herdr-native.outputs.stock-sha256 }}
+      GUARDED_HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.guarded-id }}
       GUARDED_HERDR_SHA256: ${{ needs.herdr-native.outputs.guarded-sha256 }}
     steps: &android-owned-runtime-steps
       - &source-checkout
@@ -1841,15 +1845,17 @@ jobs:
       - name: Validate stock Herdr artifact ID
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
         env:
-          HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.stock-id }}
+          HERDR_ARTIFACT_ID: ${{ env.STOCK_HERDR_ARTIFACT_ID }}
         run: *herdr-artifact-id-guard
       - uses: actions/download-artifact@v4
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
-        with: *stock-herdr-download-with
+        with:
+          artifact-ids: ${{ env.STOCK_HERDR_ARTIFACT_ID }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/lazysh-stock-herdr
       - name: Verify same-run stock Herdr
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
-        env:
-          STOCK_HERDR_SHA256: ${{ needs.herdr-native.outputs.stock-sha256 }}
         run: sh .github/scripts/verify-stock-herdr.sh LAZYSH_TEST_HERDR_STOCK
       - name: Install the pinned official Zellij 0.45.1 release outside the checkout
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
@@ -1857,11 +1863,15 @@ jobs:
       - name: Validate producer artifact ID
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
         env:
-          HERDR_ARTIFACT_ID: ${{ needs.herdr-native.outputs.guarded-id }}
+          HERDR_ARTIFACT_ID: ${{ env.GUARDED_HERDR_ARTIFACT_ID }}
         run: *herdr-artifact-id-guard
       - uses: actions/download-artifact@v4
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
-        with: *guarded-herdr-download
+        with:
+          artifact-ids: ${{ env.GUARDED_HERDR_ARTIFACT_ID }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/lazysh-guarded-herdr
       - name: Verify same-run guarded Herdr
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'guarded'
         run: |
