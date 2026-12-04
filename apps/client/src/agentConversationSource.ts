@@ -12,7 +12,7 @@ export const conversationAgents = {'Claude Code': 'claude', Codex: 'codex', Open
 export type ConversationAgent = (typeof conversationAgents)[keyof typeof conversationAgents];
 /** Records-only adapters whose records name the session (the session's directory or its UUID file name), by the name their hook reports use.
  * Their records are shown read-only and labelled partial. A records-only adapter missing here has no id to tie a report to its records. */
-export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', Droid: 'droid'} as const;
+export const recordsAgents = {'GitHub Copilot CLI': 'copilot', 'Kimi CLI': 'kimi', 'Kimi Code': 'kimi-code', Droid: 'droid'} as const;
 export type RecordsAgent = (typeof recordsAgents)[keyof typeof recordsAgents];
 const discoveredAgents: readonly string[] = ['opencode', ...Object.values(recordsAgents)];
 export const isRecordsAgent = (agent: string): agent is RecordsAgent => (Object.values(recordsAgents) as string[]).includes(agent);

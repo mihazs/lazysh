@@ -79,6 +79,34 @@ pub(super) fn copilot(record: &Value, offset: u64) -> Option<Value> {
     Some(message)
 }
 
+pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
+    if record["agentId"] == "main" {
+        if record["type"] == "context.append_message"
+            && record["message"]["role"] == "user"
+            && record["message"]["origin"]["kind"] == "user"
+        {
+            let blocks: Vec<_> = record["message"]["content"]
+                .as_array()?
+                .iter()
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| string(part, "text").map(|text| block("text", text, None, None)))
+                .collect();
+            return (!blocks.is_empty())
+                .then(|| json!({"id":format!("record-{offset}"),"role":"user","blocks":blocks}));
+        }
+        if record["type"] == "context.append_loop_event"
+            && record["event"]["type"] == "content.part"
+            && record["event"]["part"]["type"] == "text"
+        {
+            let text = string(&record["event"]["part"], "text")?;
+            return Some(
+                json!({"id":format!("record-{offset}"),"role":"assistant","blocks":[block("text", text, None, None)]}),
+            );
+        }
+    }
+    None
+}
+
 pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
     let role = record["role"].as_str()?;
     if !matches!(role, "user" | "assistant" | "tool") || record["partial"] == true {

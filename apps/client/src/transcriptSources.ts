@@ -18,6 +18,7 @@ export const usageAgents = {
 } as const;
 export const transcriptAgents = {
   ...usageAgents,
+  "kimi-code": "Kimi Code",
   gemini: "Gemini CLI",
   "grok-acp": "Grok ACP records",
   "antigravity-jsonl": "Antigravity step records (explicit file)",
