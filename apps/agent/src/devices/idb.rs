@@ -641,6 +641,52 @@ mod tests {
         );
     }
 
+    fn settings_after_tap_observation(tree: &Result<Vec<Value>>) -> &'static str {
+        if tree
+            .as_ref()
+            .is_ok_and(|elements| elements.iter().any(|element| element["AXLabel"] == "About"))
+        {
+            "about-present"
+        } else {
+            settings_root_observation(tree)
+        }
+    }
+
+    #[test]
+    fn settings_after_tap_diagnostics_distinguish_page_and_read_failure() {
+        assert_eq!(
+            settings_after_tap_observation(&Ok(vec![json!({"AXLabel":"About"})])),
+            "about-present"
+        );
+        assert_eq!(
+            settings_after_tap_observation(&Ok(vec![
+                json!({"AXLabel":"General"}),
+                json!({"AXLabel":"About"})
+            ])),
+            "about-present"
+        );
+        assert_eq!(
+            settings_after_tap_observation(&Ok(vec![json!({"AXLabel":"General"})])),
+            "general-present"
+        );
+        assert_eq!(
+            settings_after_tap_observation(&Ok(vec![json!({"AXLabel":"sensitive"})])),
+            "general-missing"
+        );
+        assert_eq!(
+            settings_after_tap_observation(&Err(Error::Device("DeviceTimeout"))),
+            "timeout"
+        );
+        assert_eq!(
+            settings_after_tap_observation(&Err(Error::Device("InvalidDeviceList"))),
+            "invalid-tree"
+        );
+        assert_eq!(
+            settings_after_tap_observation(&Err(Error::Device("other"))),
+            "describe-failed"
+        );
+    }
+
     fn has_label(socket: &str, label: &str) -> bool {
         describe_all(socket)
             .is_ok_and(|elements| elements.iter().any(|element| element["AXLabel"] == label))
@@ -790,6 +836,7 @@ mod tests {
         );
         // A tap is not repeated blindly: only after a timeout that left no effect.
         let mut opened = false;
+        let mut last_observation = None;
         for round in 1..=2 {
             let timed_out = match execute(
                 &mut runner,
@@ -802,7 +849,10 @@ mod tests {
                     height,
                 }),
             ) {
-                Ok(_) => false,
+                Ok(_) => {
+                    println!("tap adapter: success (attempt {round})");
+                    false
+                }
                 Err(Error::Device("DeviceTimeout")) => {
                     println!("tap exceeded the adapter's command limit (attempt {round})");
                     true
@@ -811,7 +861,12 @@ mod tests {
             };
             let until = Instant::now() + Duration::from_secs(15);
             while !opened && Instant::now() < until {
-                opened = has_label(&socket, "About");
+                let observation = settings_after_tap_observation(&describe_all(&socket));
+                if last_observation != Some(observation) {
+                    println!("Settings after tap accessibility: {observation}");
+                    last_observation = Some(observation);
+                }
+                opened = observation == "about-present";
                 thread::sleep(Duration::from_secs(1));
             }
             if opened || !timed_out {
