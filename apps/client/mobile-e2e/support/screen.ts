@@ -1,4 +1,4 @@
-import {relaunchApp} from './app';
+import {markGestureTourSeen, relaunchApp} from './app';
 import {adbFor, setDensity, setWindowSize} from './device';
 
 /** A common phone: 1080x2340 pixels at 420 dpi (411x890 CSS pixels at 2.625), the compact layout the regression specs target. */
@@ -13,4 +13,5 @@ export async function usePhoneScreen() {
   await setWindowSize(adb, PHONE.size);
   await setDensity(adb, PHONE.density);
   await relaunchApp();
+  await markGestureTourSeen();
 }
