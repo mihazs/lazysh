@@ -16,6 +16,41 @@ import { startOwnedSshServer, type OwnedSshServer } from './support/windowsSshSe
 const root = join(import.meta.dir, '..');
 const results = join(root, 'test-results/windows-gui');
 
+// Only the owned synthetic SSH challenge is observed; other keys are never retained.
+const challengeTraceStart = `
+  const rows = [];
+  const listener = event => {
+    if (rows.length >= 64) return;
+    const key = 'set /a 1234*5678'.includes(event.key) && event.key.length === 1 ? event.key : event.key === 'Enter' ? 'Enter' : 'other';
+    rows.push({ key, trusted: event.isTrusted, terminal: !!event.target?.classList?.contains('xterm-helper-textarea') });
+  };
+  document.addEventListener('keydown', listener, true);
+  window.__lazyshChallengeTrace = { rows, listener };
+`;
+const challengeTraceFinish = `
+  const trace = window.__lazyshChallengeTrace;
+  if (!trace) return [];
+  document.removeEventListener('keydown', trace.listener, true);
+  delete window.__lazyshChallengeTrace;
+  return trace.rows;
+`;
+
+test('owned challenge trace is bounded, redacts unrelated keys and removes its listener', () => {
+  let listener: ((event: unknown) => void) | undefined;
+  const doc = {
+    addEventListener: (_type: string, fn: (event: unknown) => void) => { listener = fn; },
+    removeEventListener: (_type: string, fn: (event: unknown) => void) => { expect(fn).toBe(listener); listener = undefined; },
+  };
+  const state: Record<string, unknown> = {};
+  new Function('document', 'window', challengeTraceStart)(doc, state);
+  for (let i = 0; i < 70; i++) listener!({ key: i === 0 ? 'private' : '1', isTrusted: true, target: { classList: { contains: () => true } } });
+  const rows = new Function('document', 'window', challengeTraceFinish)(doc, state);
+  expect(rows).toHaveLength(64);
+  expect(rows[0]).toEqual({ key: 'other', trusted: true, terminal: true });
+  expect(listener).toBeUndefined();
+  expect(state).toEqual({});
+});
+
 test('Windows installer dispatches only build the requested profile', async () => {
   const { jobs } = await document('.github/workflows/windows-surface-probe.yml');
   const job = jobs['terminal-windows-app-host'];
@@ -546,8 +581,17 @@ actual('actual Windows installed GUI saves a host, trusts the exact host key of 
 
       // The Windows shell computes the answer, so it is not in the text typed.
       await browser.click(screen);
-      await browser.keys('set /a 1234*5678\uE007');
-      await until('challenge answer', async () => (await shown()).includes('7006652') ? true : undefined, 30_000);
+      await browser.script(challengeTraceStart);
+      try {
+        await browser.keys('set /a 1234*5678\uE007');
+        await until('challenge answer', async () => (await shown()).includes('7006652') ? true : undefined, 30_000);
+      } catch (error) {
+        const trace = await browser.script(challengeTraceFinish).catch(() => 'unavailable');
+        console.error('Owned Windows SSH challenge keydown trace:', JSON.stringify(trace));
+        throw error;
+      } finally {
+        await browser.script(challengeTraceFinish).catch(() => undefined);
+      }
       expect(server.output()).toContain(`Accepted publickey for ${server.username}`);
       console.info(`Windows installed GUI SSH evidence: server=${server.banner}; fingerprint shown=${shownFingerprint}; typed 'set /a 1234*5678', the shell answered 7006652 on the terminal screen; log: Accepted publickey for ${server.username}`);
       expect(await owned()).toEqual([app]);
