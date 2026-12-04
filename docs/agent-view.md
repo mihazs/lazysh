@@ -177,6 +177,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
   one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  The shell and monitor counters count the tasks that still run (a launch that is not confirmed is not counted, and a
+  kind with nothing running has no counter). Their list shows running tasks first, then the unconfirmed ones, then the
+  ended ones newest first; the ended ones beyond three fold behind **N more**. A monitor ends as done at the notice
+  Claude Code writes at its deadline, not at an event it reported ([#3666](https://github.com/mihazs/lazysh/issues/3666)).
   In path-selected and reported-history Claude conversations, workflows in uniquely bound sub-agents' active transcripts,
   including nested agents, also appear there; ambiguous bindings are omitted. Session-ID reads on Linux and macOS also
   include uniquely bound sub-agent workflows and live progress without exposing child paths. Child reads share a

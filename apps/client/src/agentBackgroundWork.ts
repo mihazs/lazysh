@@ -18,6 +18,9 @@ const json = (text?: string): Record<string, unknown> => {try {const value = JSO
 const text = (value: unknown, limit = 120) => typeof value === 'string' && value.trim() ? value.trim().split('\n')[0].slice(0, limit) : undefined;
 const finals: Record<string, StatusState> = {completed: 'done', complete: 'done', done: 'done', failed: 'failed', error: 'failed', killed: 'stopped', stopped: 'stopped', cancelled: 'stopped'};
 
+/** Claude Code ends a monitor at its deadline with an event and no status. */
+const expired = (event?: string) => event?.startsWith('[Monitor expired') === true;
+
 function started(name: string, input: Record<string, unknown>): Pick<StatusItem, 'kind' | 'label' | 'type' | 'background'> | undefined {
   switch (name.toLowerCase()) {
     case 'agent': case 'task': return {kind: 'agent', label: text(input.description) ?? text(input.prompt) ?? '', type: text(input.subagent_type, 40), background: input.run_in_background === true};
@@ -52,8 +55,11 @@ export function deriveStatus(messages: readonly Shape[]): StatusItem[] {
         const note = block.text, id = tag(note, 'tool-use-id'), taskId = tag(note, 'task-id');
         const tokens = Number(tag(note, 'subagent_tokens')), duration = Number(tag(note, 'duration_ms'));
         const item = (id && items.get(id)) || byTask(taskId);
-        if (item) item.detail = tag(note, 'summary');
-        finish(item, finals[(tag(note, 'status') ?? '').toLowerCase()] ?? 'done', item?.startedAt !== undefined && duration > 0 ? item.startedAt + duration : at, tokens > 0 ? tokens : undefined);
+        const event = tag(note, 'event'), status = tag(note, 'status');
+        if (item) {item.detail = tag(note, 'summary') ?? item.detail; if (event) {item.events = [...item.events ?? [], event]; item.last = event.split('\n').pop();}}
+        // A notice with no status is a monitor line; only its expiry ends the monitor.
+        if (status === undefined && !expired(event)) continue;
+        finish(item, finals[(status ?? '').toLowerCase()] ?? 'done', item?.startedAt !== undefined && duration > 0 ? item.startedAt + duration : at, tokens > 0 ? tokens : undefined);
       }
     }
   }
@@ -67,11 +73,12 @@ export function fromWork(work: readonly WorkItem[], now = Date.now()): StatusIte
   return work.map(item => {
     const startedAt = Date.parse(item.startedAt ?? '') || undefined, ended = Date.parse(item.endedAt ?? '') || undefined;
     const stale = item.state === 'running' && startedAt !== undefined && now - startedAt > (item.timeoutMs === undefined ? staleAfter : item.timeoutMs + 60_000);
-    return {id: item.id, kind: item.kind, label: item.title, type: item.subtitle, state: stale ? 'unknown' : item.state, startedAt,
-      endedAt: item.durationMs !== undefined && startedAt !== undefined ? startedAt + item.durationMs : ended, tokens: item.tokens,
+    const over = item.state === 'running' && item.kind === 'monitor' && expired(item.events.at(-1));
+    return {id: item.id, kind: item.kind, label: item.title, type: item.subtitle, state: over ? 'done' : stale ? 'unknown' : item.state, startedAt,
+      endedAt: over && ended === undefined && startedAt !== undefined && item.timeoutMs !== undefined ? startedAt + item.timeoutMs : item.durationMs !== undefined && startedAt !== undefined ? startedAt + item.durationMs : ended, tokens: item.tokens,
       background: true, taskId: item.taskId, detail: item.summary, command: item.command, events: item.events, last: item.last, childPath: item.childPath, workflow: item.workflow};
   });
 }
 
-/** What is still open of a kind: running, or with no end recorded. */
-export const runningOf = (items: readonly StatusItem[], kind: StatusKind) => items.filter(item => item.kind === kind && (item.state === 'running' || item.state === 'unknown')).length;
+/** What still runs of a kind; a launch with no confirmed end is not counted. */
+export const runningOf = (items: readonly StatusItem[], kind: StatusKind) => items.filter(item => item.kind === kind && item.state === 'running').length;
