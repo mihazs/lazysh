@@ -925,6 +925,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             {
                 return Err(Error::InvalidArgument);
             }
+            let reported = reference.is_some();
             let path = match (path, reference) {
                 (Some(path), None) => path,
                 // The Agent view's own read: the conversation view of the report a reference names.
@@ -1014,7 +1015,16 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                         if offset != 0 || checkpoint.is_some() {
                             return Err(Error::InvalidArgument);
                         }
-                        if matches!(agent, lazysh_agent::transcript::TranscriptAgent::Opencode) {
+                        // A reported session whose first message is not written yet has no file.
+                        if reported
+                            && matches!(std::fs::symlink_metadata(&path),
+                                Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+                        {
+                            lazysh_agent::transcript::TranscriptPage::empty_conversation(agent)
+                        } else if matches!(
+                            agent,
+                            lazysh_agent::transcript::TranscriptAgent::Opencode
+                        ) {
                             lazysh_agent::transcript::opencode_conversation_window(
                                 &path,
                                 session_id.as_deref().ok_or(Error::InvalidArgument)?,

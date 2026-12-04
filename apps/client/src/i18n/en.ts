@@ -2786,6 +2786,7 @@ export const english = {
   agentViewThisPane: "This pane's agent",
   agentViewPaneNoAgent: "No agent runs in the focused pane. Choose a live agent.",
   agentViewPaneNoConversation: "{{agent}} runs in the focused pane, but Herdr has not reported its conversation yet. It appears here as soon as it does, or choose another agent.",
+  agentFreshHint: "Waiting for {{agent}} to start its session. Type in the terminal or wait a moment.",
   agentViewNoAgentRunning: "No agent is running in this session.",
   agentViewStartAgent: "Start an agent",
   agentViewStartNamed: "Start {{agent}}",
