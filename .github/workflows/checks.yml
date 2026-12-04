@@ -1719,7 +1719,6 @@ jobs:
   # the host is a WSL Ubuntu with an unprivileged OpenSSH server, tmux, the pinned Zellij and the
   # same-run stock Herdr, started by .github/scripts/external-linux-host.sh. The Rust client under
   # test runs natively on Windows and reaches it over loopback.
-  # Non-blocking until its first qualifying hosted pass is recorded on #1747; then remove continue-on-error.
   native-windows-linux-host:
     needs: [changes, herdr-native]
     if: needs.changes.outputs.desktop == 'true'
@@ -1727,7 +1726,6 @@ jobs:
       contents: read
       actions: read
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 90
     defaults:
       run:
