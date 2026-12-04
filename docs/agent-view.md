@@ -413,6 +413,8 @@ After a launch the Agent view stays where it is and follows the new agent as soo
 interval; under Herdr the new workspace is focused and linked). The terminal keeps running and is
 one tap away; the launcher never types into an existing pane.
 
+The Linux native GUI acceptance `native-e2e/agentLaunch.spec.ts` launches a stand-in Codex into a real tmux window over owned SSH. It checks the reviewed command, literal prompt, original pane, and the launched pane, process, client and scrollback across the Terminal and Agent switch. The local run passed; hosted and physical-device coverage are separate.
+
 ### Resume in a new pane
 
 The **Earlier sessions** list of a folder opens a session read-only. Its options menu then offers
