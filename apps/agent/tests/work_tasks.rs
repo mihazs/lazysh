@@ -555,6 +555,43 @@ fn a_workflow_from_a_nested_bound_subagent_is_visible() {
 }
 
 #[test]
+fn redacted_recorded_launch_forms_preserve_titles_and_run_bindings() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-recorded-launch-forms.json")).unwrap();
+    let expected_titles = [
+        "inline-review",
+        "path-review",
+        "resume-review",
+        "named-review",
+    ];
+    for (scenario, title) in fixture["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(expected_titles)
+    {
+        let form = scenario["form"].as_str().unwrap();
+        let id = format!("call-{form}");
+        let mut log = Log(Vec::new());
+        log.push("user", 0, json!("Run"));
+        log.call(1, &id, "Workflow", scenario["input"].clone());
+        let launched = log.work();
+        assert_eq!(launched[0]["title"], title);
+        assert_eq!(launched[0]["state"], "running");
+        if form == "resume" {
+            assert_eq!(launched[0]["runId"], scenario["expectedRun"]);
+        }
+        log.push("user", 2, json!([scenario["result"].clone()]));
+        let work = log.work();
+        assert_eq!(work.len(), 1);
+        assert_eq!(work[0]["title"], title);
+        assert_eq!(work[0]["state"], "running");
+        assert_eq!(work[0]["runId"], scenario["expectedRun"]);
+        assert_eq!(work[0]["taskId"], scenario["expectedTask"]);
+    }
+}
+
+#[test]
 fn a_redacted_recorded_failed_resume_keeps_its_script_and_run_identity() {
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/claude-resumed-error.json")).unwrap();

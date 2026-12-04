@@ -1,0 +1,62 @@
+{
+  "provenance": "Redacted structural projections of four directly linked successful Claude workflow calls and results from local recordings. Input keys, recognized result marker order and run relationships are retained; identifiers, paths, script, text and labels are synthetic. The calls are independent examples, not one recorded session. Provider versions were not recorded.",
+  "scenarios": [
+    {
+      "form": "inline",
+      "input": {
+        "script": "export const meta = { name: 'inline-review' };"
+      },
+      "result": {
+        "type": "tool_result",
+        "tool_use_id": "call-inline",
+        "content": "Workflow launched in background. Task ID: task_inline\nSummary: redacted\nTranscript dir: /owned/workflows/wf_inline",
+        "is_error": false
+      },
+      "expectedRun": "wf_inline",
+      "expectedTask": "task_inline"
+    },
+    {
+      "form": "path",
+      "input": {
+        "scriptPath": "/owned/path-review.js"
+      },
+      "result": {
+        "type": "tool_result",
+        "tool_use_id": "call-path",
+        "content": "Workflow launched in background. Task ID: task_path\nSummary: redacted\nTranscript dir: /owned/workflows/wf_path",
+        "is_error": false
+      },
+      "expectedRun": "wf_path",
+      "expectedTask": "task_path"
+    },
+    {
+      "form": "resume",
+      "input": {
+        "scriptPath": "/owned/resume-review-wf_resume.js",
+        "resumeFromRunId": "wf_resume"
+      },
+      "result": {
+        "type": "tool_result",
+        "tool_use_id": "call-resume",
+        "content": "Workflow launched in background. Task ID: task_resume\nSummary: redacted\nTranscript dir: /owned/workflows/wf_resume",
+        "is_error": false
+      },
+      "expectedRun": "wf_resume",
+      "expectedTask": "task_resume"
+    },
+    {
+      "form": "named",
+      "input": {
+        "name": "named-review"
+      },
+      "result": {
+        "type": "tool_result",
+        "tool_use_id": "call-named",
+        "content": "Workflow launched in background. Task ID: task_named\nSummary: redacted\nTranscript dir: /owned/workflows/wf_named",
+        "is_error": false
+      },
+      "expectedRun": "wf_named",
+      "expectedTask": "task_named"
+    }
+  ]
+}
