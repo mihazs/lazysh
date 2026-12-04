@@ -38,6 +38,19 @@ fn event() -> Event {
 fn config(path: &std::path::Path, url: &str) -> Config {
     Config::new(path.into(), ADMIN, url, TARGET).unwrap()
 }
+
+#[tokio::test]
+async fn relay_directory_has_one_owner_until_the_service_is_dropped() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = Service::open(config(directory.path(), "https://example.invalid/events")).unwrap();
+    let second = Service::open(config(directory.path(), "https://example.invalid/events"));
+    assert_eq!(
+        second.err().as_deref(),
+        Some("Relay directory already owned")
+    );
+    drop(first);
+    assert!(Service::open(config(directory.path(), "https://example.invalid/events")).is_ok());
+}
 async fn call(
     service: &Service,
     method: &str,
