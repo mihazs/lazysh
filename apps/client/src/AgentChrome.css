@@ -13,6 +13,13 @@
 .agent-view-facts { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; column-gap: 6px; max-block-size: 18px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .agent-view-facts > * { min-width: 0; max-inline-size: 100%; }
 .agent-view-heading > :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.agent-view-facts > .agent-view-state { flex: none; }
+.companion-update-notice { display: inline-flex; align-items: center; gap: 6px; }
+.companion-update-notice > button { flex: 0 0 auto; min-height: 44px; max-width: 100%; white-space: normal; }
+.companion-update-notice > span { flex: 0 0 auto; }
+.companion-update-icon, .companion-version-short { display: none; }
+.agent-view-header > .companion-update-notice { flex: 0 1 auto; min-width: 44px; max-width: 40%; overflow-x: auto; scrollbar-width: none; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.agent-view-header > .companion-update-notice > button { height: 44px; padding: 0 3px; font-size: inherit; line-height: 1.1; overflow-wrap: anywhere; }
 .agent-view-state[data-tone="working"] { color: var(--accent); }
 .agent-view-state[data-tone="attention"] { color: var(--theme-warning, var(--accent)); }
 .agent-view-header > .icon-button { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
@@ -30,6 +37,17 @@
 .agent-view-menu { position: absolute; z-index: 5; top: 46px; inset-inline-end: 8px; max-width: min(360px, calc(100% - 16px)); display: grid; gap: 6px; padding: 8px; border: 0; border-radius: 18px; background: var(--av-row-hover); box-shadow: 0 12px 32px rgb(0 0 0 / 32%); }
 .agent-view-menu > :is(p, div) { margin: 4px 6px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .agent-view-menu > button { min-height: 40px; justify-content: flex-start; text-align: start; border-radius: 12px; }
+.agent-view-menu > :is(.agent-menu-search, .agent-menu-companion-version) { display: none; }
+@media (max-width: 360px) {
+  .agent-view-header > .companion-update-notice { flex: 0 0 44px; max-width: 44px; }
+  .agent-view-header > .companion-update-notice > button > span,
+  .agent-view-header .companion-version-full { display: none; }
+  .agent-view-header .companion-version-short { display: inline; }
+  .agent-view-header > .companion-update-notice .companion-update-icon { display: block; }
+  .agent-view:has(.agent-view-header > .companion-update-notice) .agent-header-search { display: none; }
+  .agent-view:has(.agent-view-header > .companion-update-notice) .agent-view-menu > .agent-menu-search { display: flex; }
+  .agent-view:has(.agent-view-header > .companion-update-notice) .agent-view-menu > .agent-menu-companion-version { display: block; }
+}
 
 /* Jump to the latest message: a round button that floats over the end of the timeline, so it never moves a line. The row it sits
  * in has no height; the button is drawn upwards from its edge. "Jump to start" joins it only while earlier messages are not loaded. */
@@ -76,6 +94,7 @@
   .agent-view-heading { padding-block: 0; }
   .agent-view-heading > strong { max-block-size: 1.2em; font-size: 14px; }
   .agent-view-facts { display: none; }
+  .agent-view-header > .companion-update-notice > button { height: 40px; min-height: 40px; }
   .agent-view .agent-turn { margin-block: 8px; gap: 10px; }
   .agent-view > .chat-panel[data-bound] > .chat-messages { padding-block: 4px 12px; }
   .agent-working-row { min-height: 20px; }

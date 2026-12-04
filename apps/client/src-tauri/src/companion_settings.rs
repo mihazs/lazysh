@@ -210,6 +210,68 @@ async fn current_auto_update(host: &Host, access: &AccessLease) -> Option<AutoUp
         .ok()?;
     parse_auto_update(&text).ok()
 }
+
+/// A display-only, bounded projection of the companion's update status.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateNotice {
+    version: Option<String>,
+    available: Option<String>,
+}
+
+fn update_notice(text: &str) -> Option<UpdateNotice> {
+    if text.len() > 65_536 {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if value["schemaVersion"] != 1
+        || value["event"] != "result"
+        || value["action"] != "status"
+        || value["outcome"] != "status"
+        || value["exitCode"] != 0
+        || !value["error"].is_null()
+    {
+        return None;
+    }
+    let version = value["current"]["version"]
+        .as_str()
+        .filter(|v| lazysh_companion_release::version(v).is_some())
+        .map(str::to_owned);
+    let check = &value["lastCheck"];
+    let available = if matches!(
+        value["autoUpdate"]["policy"].as_str(),
+        Some("notify" | "install")
+    ) && check["available"] == true
+        && check.get("error").is_some_and(serde_json::Value::is_null)
+    {
+        check["latest"].as_str()
+            .filter(|v| matches!((version.as_deref().and_then(lazysh_companion_release::version), lazysh_companion_release::version(v)), (Some(current), Some(latest)) if latest > current))
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    Some(UpdateNotice { version, available })
+}
+
+#[tauri::command]
+pub async fn companion_update_notice(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    access: AccessLease,
+) -> std::result::Result<Guarded<Option<UpdateNotice>>, GuardedError<SshError>> {
+    access
+        .run(async {
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            // Older companions do not have this command; the existing installation flow handles them.
+            Ok(host
+                .companion(&access, "lazysh-agent update --status --json".into())
+                .await
+                .ok()
+                .and_then(|text| update_notice(&text)))
+        })
+        .await
+}
 #[tauri::command]
 pub async fn update_companion_settings(
     state: State<'_, AppState>,
@@ -399,6 +461,22 @@ pub async fn host_browser_clear_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_notice_rejects_failed_or_stale_checks() {
+        let mut value = serde_json::json!({"schemaVersion":1,"event":"result","action":"status","outcome":"status","exitCode":0,"error":null,"current":{"version":"1.2.3"},"autoUpdate":{"policy":"notify"},"lastCheck":{"available":true,"latest":"1.3.0","error":null}});
+        let notice = |v: &serde_json::Value| update_notice(&v.to_string()).unwrap();
+        assert_eq!(notice(&value).available.as_deref(), Some("1.3.0"));
+        value["lastCheck"]["error"] = serde_json::json!({"kind":"timeout"});
+        assert_eq!(notice(&value).available, None);
+        value["lastCheck"]["error"] = serde_json::Value::Null;
+        value["autoUpdate"]["policy"] = "off".into();
+        assert_eq!(notice(&value).available, None);
+        value["autoUpdate"]["policy"] = "install".into();
+        value["lastCheck"]["latest"] = "1.2.3".into();
+        assert_eq!(notice(&value).available, None);
+        value["outcome"] = "failed".into();
+        assert!(update_notice(&value.to_string()).is_none());
+    }
     #[test]
     fn settings_commands_only_format_typed_values_and_require_strict_responses() {
         let update = Update {

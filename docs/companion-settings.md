@@ -138,7 +138,7 @@ A setting you leave out keeps its value, and `--window none` removes the window.
 
 ### Still planned
 
-The app does not show any of this yet ([#1446](https://github.com/mihazs/lazysh/issues/1446), design in [ADR 0003](architecture/adr-0003-host-side-companion-update.md#auto-update)): the companion version and an update-available badge in the Agent view, and a **Companion updates** group in Host settings with the policy, channel, interval, window and the timer switch. Until then the settings above are changed on the host.
+The Agent view and **Companion updates** in Host settings show the host companion version and, after a successful check finds a newer version, an **Update available** action. It opens the existing host installation controls and does not start an update itself. A failed check or the **Never** policy hides the availability notice. Channel, interval, window and the timer remain host-side settings.
 
 See the [settings reference](reference/companion-settings.md) for defaults, gated commands, strict response schema, filesystem protections and verification limits. See [documentation](README.md) for other tasks.
 

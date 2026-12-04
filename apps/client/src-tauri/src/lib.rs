@@ -448,6 +448,7 @@ pub fn run() {
                 companion::hooks::companion_hooks,
                 companion::hooks::companion_hook_discovery,
                 companion_settings::get_companion_settings,
+                companion_settings::companion_update_notice,
                 companion_settings::update_companion_settings,
                 companion_settings::get_host_browser_settings,
                 companion_settings::update_host_browser_settings,

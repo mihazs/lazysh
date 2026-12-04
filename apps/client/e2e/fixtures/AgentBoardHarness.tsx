@@ -14,6 +14,7 @@ export function mountAgentBoard(host?:{key:string;label:string}){
   let keptProfile=true;
   let reports=[agentBoardRecord];
   let update:{state:string;from:string;to:string;reason?:string}|undefined;
+  let notice:{version:string;available:string|null}|undefined;
   let companion:string|undefined;
   const approval=agentApproval();let decided=false;let finish!:(value:unknown)=>void;
   applyAccessStatus({initialized:true,supported:true,enabled:true,locked:false,reason:'Synthetic agent board authority',generation:String(BigInt(accessSnapshot().status?.generation??'0')+1n),nonce:'c'.repeat(64)});
@@ -25,6 +26,7 @@ export function mountAgentBoard(host?:{key:string;label:string}){
     if(command==='install_companion'){companion=undefined;return {};}
     if(command==='agent_approvals')return {schemaVersion:1,requests:decided?[]:[approval]};
     if(command==='get_companion_settings')return hostSettings;
+    if(command==='companion_update_notice')return notice??null;
     if(command==='get_notification_policy')return notificationPolicy;
     if(command==='update_companion_settings'){
       if(conflict){conflict=false;throw {message:'SettingsConflict'};}
@@ -46,5 +48,5 @@ export function mountAgentBoard(host?:{key:string;label:string}){
     return <><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
   }
   root.render(<Fixture/>);
-  return {calls,setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
+  return {calls,setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setUpdateNotice(next?:typeof notice){notice=next;if(next && !hostSettings.autoUpdate)hostSettings={...hostSettings,autoUpdate:{revision:1,policy:'notify'}};},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
 }

@@ -2188,6 +2188,8 @@ const translations = {
   companionSave: ["Salvar configurações do servidor", "Guardar configuración del servidor"],
   companionSaved: ["Configurações do servidor salvas para novas operações.", "Configuración del servidor guardada para nuevas operaciones."],
   companionAutoUpdate: ["Atualizações do companion", "Actualizaciones del companion"],
+  companionNoticeVersion: ["Companion {{version}}", "Companion {{version}}"],
+  companionNoticeAvailable: ["Atualização disponível: {{version}}", "Actualización disponible: {{version}}"],
   companionAutoUpdateHint: ["Define se o companion deste servidor se atualiza sozinho quando um app lazysh mais novo se conecta. Ele baixa a versão no servidor, nunca neste dispositivo, e nunca se altera durante um turno do agente.", "Define si el companion de este servidor se actualiza solo cuando se conecta una app lazysh más reciente. Descarga la versión en el servidor, nunca en este dispositivo, y nunca se cambia durante un turno del agente."],
   companionAutoUpdateInstall: ["Atualizar automaticamente", "Actualizar automáticamente"],
   companionAutoUpdateNotify: ["Apenas avisar", "Solo avisar"],
