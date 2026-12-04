@@ -16,7 +16,7 @@ type SearchResult={page:SettingsPage;label:string;match?:string};
 /** Leading tiles follow platform settings lists; unknown pages simply omit one. */
 const icons:Record<string,[LucideIcon,number]>={connections:[Server,0],language:[Globe,1],appearance:[Palette,2],terminal:[SquareTerminal,3],input:[Keyboard,4],reset:[RotateCcw,5],security:[ShieldCheck,0],notifications:[Bell,5],
   preferencesTerminalTouchGestures:[Hand,2],preferencesToolbarKeysAndOrder:[Keyboard,1],preferencesTextSnippets:[MessageSquareText,3],preferencesKeyboardChords:[KeyRound,4],
-  agents:[Bot,2],voice:[Mic,4],inbox:[Inbox,5],sync:[RefreshCw,1],sharing:[CloudUpload,0],about:[Info,3]};
+  agents:[Bot,2],voice:[Mic,4],'cloud-voice':[Mic,4],inbox:[Inbox,5],sync:[RefreshCw,1],sharing:[CloudUpload,0],about:[Info,3]};
 /** Setting names inside a page. Prose, chosen values and nested editors' keys are not names. */
 const names='label, summary, legend, h3, :scope > button';
 const notNames='select, textarea, input, option, ul, .sr-only, [aria-hidden="true"]';
