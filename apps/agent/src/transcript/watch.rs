@@ -3,8 +3,8 @@
 //! The watcher never tails the file itself. A change of the file's identity, length or
 //! modification time re-projects the conversation with the same bounded readers the paged
 //! `transcript` and `herdr-conversation` commands use, then sends only what differs from the last
-//! window. An unchanged file costs one `open` and `fstat` per interval. Frames are one JSON object
-//! per line; the contract is in `docs/companion.md`.
+//! window. Claude sessions with work also check bounded child and workflow metadata. Frames are one JSON
+//! object per line; the contract is in `docs/companion.md`.
 use super::{herdr_session, Error, Result, TranscriptAgent, TranscriptPage};
 use serde_json::{json, Value};
 use std::{
@@ -60,6 +60,7 @@ struct Fingerprint {
     identity: Option<(u64, u64)>,
     /// A write-ahead log holds a database's newest rows until a checkpoint moves them into the file.
     wal: Option<(u64, Option<SystemTime>)>,
+    sidecar: u64,
 }
 
 impl Fingerprint {
@@ -77,6 +78,7 @@ impl Fingerprint {
             modified: metadata.modified().ok(),
             identity,
             wal: None,
+            sidecar: 0,
         })
     }
 
@@ -190,7 +192,20 @@ impl Watcher {
                 path
             }
         };
-        let result = super::open_transcript(&path).and_then(|file| Fingerprint::of(&file));
+        let result = super::open_transcript(&path).and_then(|file| {
+            let mut fingerprint = Fingerprint::of(&file)?;
+            if matches!(self.agent, TranscriptAgent::Claude)
+                && matches!(self.source, Source::Path(_))
+            {
+                fingerprint.sidecar = super::work::sidecar_fingerprint(&path, self.work.as_deref());
+            } else if let (TranscriptAgent::Claude, Source::Session(id)) =
+                (self.agent, &self.source)
+            {
+                fingerprint.sidecar =
+                    herdr_session::workflow_fingerprint(id, &path, self.work.as_deref())?;
+            }
+            Ok(fingerprint)
+        });
         if result.is_err() {
             // The session file may have been replaced: resolve it again on the next check.
             self.located = None;
@@ -241,11 +256,12 @@ impl Watcher {
 
     /// Frames for what changed since the last call; empty when nothing did.
     pub fn poll(&mut self) -> Result<Vec<Value>> {
+        let started = Instant::now();
         let seen = self.fingerprint()?;
         if self.seen == Some(seen) {
+            self.cost = self.cost.max(started.elapsed());
             return Ok(Vec::new());
         }
-        let started = Instant::now();
         let page = self.project()?;
         self.cost = started.elapsed();
         // A replaced or shrunk file is a rewrite, never an append.

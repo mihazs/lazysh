@@ -1,0 +1,39 @@
+{
+  "name": "redacted workflow",
+  "phases": [
+    {"state": "failed", "title": "phase01"},
+    {"state": "done", "title": "phase02"},
+    {"state": "failed", "title": "phase03"},
+    {"state": "pending", "title": "phase04"}
+  ],
+  "agents": [
+    {"agentId": "agent01", "durationMs": 1, "label": "agent01", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent02", "durationMs": 1, "label": "agent02", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent03", "durationMs": 1, "label": "agent03", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent04", "durationMs": 1, "label": "agent04", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent05", "durationMs": 1, "label": "agent05", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent06", "durationMs": 1, "label": "agent06", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent07", "durationMs": 1, "label": "agent07", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent08", "durationMs": 1, "label": "agent08", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent09", "durationMs": 1, "label": "agent09", "phase": "phase03", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent10", "durationMs": 1, "label": "agent10", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent11", "durationMs": 1, "label": "agent11", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent12", "durationMs": 1, "label": "agent12", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent13", "durationMs": 1, "label": "agent13", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent14", "durationMs": 1, "label": "agent14", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent15", "durationMs": 1, "label": "agent15", "phase": "phase03", "state": "failed", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent16", "durationMs": 1, "label": "agent16", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent17", "durationMs": 1, "label": "agent17", "phase": "phase01", "state": "failed", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent18", "durationMs": 1, "label": "agent18", "phase": "phase03", "state": "failed", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent19", "durationMs": 1, "label": "agent19", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent20", "label": "agent20", "phase": "phase03", "state": "unknown", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent21", "durationMs": 1, "label": "agent21", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent22", "durationMs": 1, "label": "agent22", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent23", "durationMs": 1, "label": "agent23", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent24", "durationMs": 1, "label": "agent24", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent25", "durationMs": 1, "label": "agent25", "phase": "phase01", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent26", "durationMs": 1, "label": "agent26", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1},
+    {"agentId": "agent27", "durationMs": 1, "label": "agent27", "phase": "phase02", "state": "done", "tokens": 1, "toolCalls": 1}
+  ],
+  "totals": {"agents": 27, "tokens": 27, "toolCalls": 27}
+}
