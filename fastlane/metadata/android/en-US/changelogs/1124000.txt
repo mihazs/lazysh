@@ -1,0 +1,7 @@
+- configure update schedules and timers from Host settings
+- open the originating agent from a bound push notification
+- refuse remote installation from managed Herdr
+- run the desktop matrix for a desktop-only manual check
+- explicitly install a managed copy of the running version
+- retain bounded lifecycle observations on the host
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.124.0

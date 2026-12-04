@@ -1,5 +1,24 @@
 # @lazysh/agent
 
+## 1.124.0
+
+### Minor Changes
+
+- feat(companion): explicitly install a managed copy of the running version ([#3380](https://github.com/mihazs/lazysh/pull/3380))
+
+  <details><summary>Details</summary>
+
+  The `update --ensure-managed` option installs the verified selected release when the running companion has that version but no managed copy exists. Ordinary updates keep their existing behavior.
+
+  </details>
+- feat(agent): retain bounded lifecycle observations on the host ([#3373](https://github.com/mihazs/lazysh/pull/3373))
+
+  <details><summary>Details</summary>
+
+  The companion now stores up to 2,000 attention and completion observations for seven days, even when push is disabled, and exposes cursor-based reading through `event-journal`. This is raw host metadata, not a deduplicated notification inbox; pruning occurs on journal reads or new observations.
+
+  </details>
+
 ## 1.123.0
 
 ### Minor Changes

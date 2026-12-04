@@ -1,5 +1,37 @@
 # @lazysh/client
 
+## 1.124.0
+
+### Minor Changes
+
+- feat(companion): configure update schedules and timers from Host settings ([#3347](https://github.com/mihazs/lazysh/pull/3347))
+
+  <details><summary>Details</summary>
+
+  Set the channel, check interval and optional host-local install window, and inspect or control the optional OS timer. Existing defaults remain unchanged.
+
+  </details>
+- feat(notifications): open the originating agent from a bound push notification ([#3335](https://github.com/mihazs/lazysh/pull/3335))
+
+### Patch Changes
+
+- fix(herdr): refuse remote installation from managed Herdr ([#3358](https://github.com/mihazs/lazysh/pull/3358))
+
+  <details><summary>Details</summary>
+
+  A compatible remote Herdr can still be used; install or upgrade a remote managed binary through lazysh instead.
+
+  </details>
+- test(android): record bounded evidence when IME receiver ownership fails ([#3348](https://github.com/mihazs/lazysh/pull/3348))
+- fix(ci): run the desktop matrix for a desktop-only manual check ([#3332](https://github.com/mihazs/lazysh/pull/3332))
+
+  <details><summary>Details</summary>
+
+  An explicit desktop area now selects the native desktop matrix without requesting the Android or Linux native jobs.
+
+  </details>
+- test(herdr): verify monitored inbox events through the native Linux app ([#3354](https://github.com/mihazs/lazysh/pull/3354))
+
 ## 1.123.0
 
 ### Minor Changes
