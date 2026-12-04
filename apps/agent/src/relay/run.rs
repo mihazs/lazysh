@@ -12,6 +12,11 @@ use std::{
 
 #[derive(Subcommand)]
 pub enum RelayCommand {
+    /// Manage the opt-in Linux systemd user startup service.
+    Startup {
+        #[command(subcommand)]
+        command: super::startup::StartupCommand,
+    },
     /// Show only local policy/counts; never probes a remote server.
     Status,
     /// Verify and pin a private source binding. Queueing stays off unless --enable is explicit.
@@ -63,6 +68,7 @@ fn encode(value: impl Serialize) -> Result<serde_json::Value> {
 }
 pub fn run(command: RelayCommand, directory: &Path) -> Result<serde_json::Value> {
     match command {
+        RelayCommand::Startup { command } => super::startup::run(command, directory),
         RelayCommand::Resolve {
             event_id,
             account_id,
