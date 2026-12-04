@@ -11,6 +11,7 @@ export function stdioPageCore(recordInput:(text:string)=>void):NativeCoreBridge 
   }
   return {
     snapshot:()=>request<NativeCoreSnapshot>({kind:'snapshot'}),
+    canonicalFrames:()=>request({kind:'canonical'}),
     scroll:action=>request({kind:'scroll',action}),
     feed:bytes=>request({kind:'feed',bytes:Array.from(bytes)}),
     resize:size=>request({kind:'resize',size}),
