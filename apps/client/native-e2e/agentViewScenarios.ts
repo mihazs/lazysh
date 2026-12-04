@@ -5,7 +5,7 @@ import {ReportingAgent} from './reportingAgent';
 const turns='section.agent-view:not([hidden]) section.agent-turn';
 
 /** Opens the Agent view of the pane and waits until it follows the agent's own conversation. */
-async function showAgent(agent:ReportingAgent,expected:string) {
+export async function showAgent(agent:ReportingAgent,expected:string) {
   const {browser}=agent;
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
   const view=await browser.$('section.agent-view:not([hidden])');await view.waitForDisplayed({timeout:20_000});
