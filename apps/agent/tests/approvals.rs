@@ -99,6 +99,109 @@ fn start(directory: &Path, timeout: &str) -> Hook {
     start_with(directory, timeout, &payload())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pending_request_binds_its_own_tmux_server_and_rejects_tampering() {
+    let dir = tempfile::tempdir().unwrap();
+    let label = format!("lazysh-approval-{}", std::process::id());
+    let command = |name: &str, args: &[&str]| {
+        Command::new("tmux")
+            .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
+            .env("TMUX_TMPDIR", dir.path())
+            .args(["-L", name])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let tmux = |args: &[&str]| command(&label, args);
+    let other = |args: &[&str]| command("lazysh-approval-other", args);
+    struct Server<'a>(&'a dyn Fn(&[&str]) -> Output);
+    impl Drop for Server<'_> {
+        fn drop(&mut self) {
+            (self.0)(&["kill-server"]);
+        }
+    }
+    assert!(tmux(&["-f", "/dev/null", "new-session", "-d"])
+        .status
+        .success());
+    let _server = Server(&tmux);
+    assert!(other(&["-f", "/dev/null", "new-session", "-d"])
+        .status
+        .success());
+    let _other_server = Server(&other);
+    let info = tmux(&[
+        "display-message",
+        "-p",
+        "#{socket_path},#{pid},0 #{pane_id}",
+    ]);
+    let text = String::from_utf8(info.stdout).unwrap();
+    let (environment, pane) = text.trim().split_once(' ').unwrap();
+    let hook = start_in(
+        dir.path(),
+        "claude",
+        "30",
+        &payload(),
+        &[("TMUX", environment), ("TMUX_PANE", pane)],
+    );
+    let request = pending(dir.path());
+    assert_eq!(request["paneServer"], format!("tmux:{label}"));
+    assert_eq!(request["paneServerInstance"].as_str().unwrap().len(), 64);
+    let second = other(&[
+        "display-message",
+        "-p",
+        "#{socket_path},#{pid},0 #{pane_id}",
+    ]);
+    let second_text = String::from_utf8(second.stdout).unwrap();
+    let (second_environment, second_pane) = second_text.trim().split_once(' ').unwrap();
+    assert_eq!(pane, second_pane);
+    let other_dir = tempfile::tempdir().unwrap();
+    let other_hook = start_in(
+        other_dir.path(),
+        "claude",
+        "30",
+        &payload(),
+        &[("TMUX", second_environment), ("TMUX_PANE", second_pane)],
+    );
+    let other_request = pending(other_dir.path());
+    assert_ne!(
+        request["paneServerInstance"],
+        other_request["paneServerInstance"]
+    );
+    assert_ne!(request["paneServer"], other_request["paneServer"]);
+    let db = rusqlite::Connection::open(dir.path().join("approvals/events.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE approvals SET pane_server_instance=?1",
+        ["a".repeat(64)],
+    )
+    .unwrap();
+    assert!(!run(dir.path(), &["approval-list"], b"").status.success());
+    db.execute(
+        "UPDATE approvals SET pane_server_instance=?1",
+        [request["paneServerInstance"].as_str().unwrap()],
+    )
+    .unwrap();
+    for server in ["tmux:other", "tmux:../unsafe"] {
+        db.execute("UPDATE approvals SET pane_server=?1", [server])
+            .unwrap();
+        assert!(!run(dir.path(), &["approval-list"], b"").status.success());
+    }
+    db.execute(
+        "UPDATE approvals SET pane_server=?1",
+        [request["paneServer"].as_str().unwrap()],
+    )
+    .unwrap();
+    assert!(resolve(dir.path(), &request, "allow").status.success());
+    assert_eq!(decision(hook), json!({"behavior":"allow"}));
+    assert!(resolve(other_dir.path(), &other_request, "deny")
+        .status
+        .success());
+    assert_eq!(
+        decision(other_hook),
+        json!({"behavior":"deny","message":"Permission denied or expired in lazysh."})
+    );
+}
+
 #[test]
 fn a_standalone_lazysh_terminal_does_not_reject_an_approval() {
     let dir = tempfile::tempdir().unwrap();
@@ -384,6 +487,8 @@ fn expired_tokens_are_rejected_even_while_the_originating_lease_is_held() {
             session_id: "session-one".into(),
             project: "/work/project".into(),
             pane_id: Some("%7".into()),
+            pane_server: None,
+            pane_server_instance: None,
             tool_name: "Bash".into(),
             tool_input: payload()["tool_input"].clone(),
             options: vec![],
