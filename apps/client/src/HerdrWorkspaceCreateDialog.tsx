@@ -4,7 +4,10 @@ import {createPortal} from 'react-dom';
 import {bindProtectedInvoke,type AccessLease} from './access';
 import AgentLaunchOptionsFields,{YoloNote} from './AgentLaunchOptionsFields';
 import {initialOptions,launchArguments,noOptions,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
+import {agentNames} from './agentImagePreferences';
 import DirectoryPicker,{type Load} from './DirectoryPicker';
+import Spinner from './Spinner';
+import type {Starting} from './startingProgress';
 import type {ReportedSessionSource} from './HerdrSessionDetails';
 import {agentName,branchFromLabel,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,validSessionId,workspaceDirectory,worktreeSource} from './herdrCreate';
 import {t,useUi} from './i18n/core';
@@ -23,7 +26,7 @@ type Request={target:Target;agent?:{kind:string;name:string;prompt?:string;resum
 /** The session's tmux or Zellij, which the launcher starts the agent in; Herdr is addressed by `server`. */
 type Multiplexer={kind:'tmux'|'zellij';name:string};
 type Location='folder'|'new'|'worktree';
-type Shared={sessionId:string;server:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane. */onCreated:(id:string)=>void};
+type Shared={sessionId:string;server:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane, and what was started there. */onCreated:(id:string,started?:Pick<Starting,'agent'|'folder'>)=>void};
 type Source={workspace_id:string;label:string;directory:string};
 type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt';
 
@@ -142,6 +145,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   // Set again on mount: React's development StrictMode runs the cleanup once before the dialog is shown.
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const owns=()=>alive.current && lease.current();
+  const busy=(text:string)=><p role="status" className="herdr-create-status"><Spinner/>{text}</p>;
   const [phase,setPhase]=useState<'form'|'review'|'running'|'result'>(resume?'review':'form');
   const [problem,setProblem]=useState<UiErrorCause>('');
   const [invalid,setInvalid]=useState<Invalid>();
@@ -238,14 +242,18 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
       const result=await invoke<Outcome>(multiplexer?'multiplexer_launch':'herdr_workspace_create',multiplexer?{sessionId,multiplexer,request:review.request}:{sessionId,name:server,request:review.request});
       if(!owns())return;
       const created=result.workspaceId??result.paneId;
-      if(!result.failure && created){close();onCreated(created);return;}
+      if(!result.failure && created){
+        const {target,agent}=review.request;
+        const label=agent && (kinds?.state==='ready'?kinds.value.find(item=>item.kind===agent.kind)?.label:undefined) || (agent && agent.kind in agentNames?agentNames[agent.kind as keyof typeof agentNames]:agent?.kind) || '';
+        close();onCreated(created,{agent:label,folder:target.type==='worktree'?target.path:target.directory});return;
+      }
       setOutcome(result);setPhase('result');
     } catch(error){if(owns()){setProblem(captureUiError(error));setPhase('review');}}
     finally{running.current=false;}
   }
   const title=resume?t('agentHistoryResumeNew'):launcher?t('agentLaunchTitle'):source?t('herdrCreateWorktree',{name:source.label}):t('herdrNewWorkspace');
   const agentFields=<>
-    {kinds?.state==='loading' && <p role="status">{t('herdrCreateDetecting')}</p>}
+    {kinds?.state==='loading' && busy(t('herdrCreateDetecting'))}
     {kinds?.state==='failed' && <p className="inline-error" role="alert">{uiErrorText(kinds.cause)}</p>}
     {kinds?.state==='ready' && (!kinds.value.some(item=>item.installed)?<p role="status">{t('herdrCreateNoAgents')}</p>:<>
       <label>{t('herdrCreateAgent')}<select required value={kind} onChange={event=>{setKind(event.target.value);setInvalid(undefined);setOptions(value=>({...value,yolo:initialOptions(event.target.value).yolo}));}}><option value="">{t('herdrCreateChooseAgent')}</option>{kinds.value.filter(item=>launcher || item.installed).map(item=><option key={item.kind} value={item.kind} disabled={!item.installed}>{item.label} ({item.executable}){item.installed?'':` · ${t('agentLaunchNotInstalled')}`}</option>)}</select></label>
@@ -281,7 +289,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
       </>}
       {source && <p className="muted">{t('herdrCreateSource')} <code>{source.directory}</code></p>}
       {worktree && <>
-        {repository?.state==='loading' && <p role="status">{t('herdrCreateReadingRepository')}</p>}
+        {repository?.state==='loading' && busy(t('herdrCreateReadingRepository'))}
         {repository?.state==='failed' && <div role="alert"><p>{t('herdrCreateNotRepository')}</p><pre className="herdr-create-output">{uiErrorText(repository.cause)}</pre></div>}
         {repository?.state==='ready' && <>
           <p className="muted">{t('herdrCreateRepository')} <code>{repository.value.root}</code></p>
@@ -295,17 +303,17 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
       <div className="dialog-actions"><button type="button" className="subtle-button" onClick={close}>{t('appCancel')}</button><button type="submit" className="primary-button" disabled={worktree && repository?.state!=='ready'}>{t('herdrCreateReview')}</button></div>
     </form>}
     {phase==='review' && !review && <div className="form-stack herdr-create-review">
-      {problem?<div role="alert"><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>:<p role="status">{t('agentResumePlanning')}</p>}
+      {problem?<div role="alert"><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>:busy(t('agentResumePlanning'))}
       <div className="dialog-actions"><button type="button" className="subtle-button" onClick={close}>{t('appCancel')}</button></div>
     </div>}
-    {(phase==='review' || phase==='running') && review && <div className="form-stack herdr-create-review">
+    {(phase==='review' || phase==='running') && review && <div className="form-stack herdr-create-review" aria-busy={phase==='running'}>
       <p>{t('herdrCreateConfirmIntro')}</p>
       <ol>{review.steps.map((step,index)=><li key={index}><strong>{t(stageKeys[step.stage])}</strong><pre className="herdr-create-output"><code>{step.command}</code></pre></li>)}</ol>
       {options.yolo && review.request.agent && yoloFlags[review.request.agent.kind] && <YoloNote agent={review.request.agent.kind} name={selected?.label ?? review.request.agent.kind}/>}
       {review.request.agent?<p className="muted">{stepNote}</p>:<p><strong>{t('herdrCreateNoAgentNote')}</strong></p>}
-      {phase==='running' && <p role="status">{t('herdrCreateRunning')}</p>}
+      {phase==='running' && busy(t('herdrCreateRunning'))}
       {problem && <div role="alert"><p>{t('herdrCreateFailedNothing')}</p><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>}
-      <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running'} onClick={()=>void confirm()}>{t(resume?'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
+      <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running'} aria-busy={phase==='running'} onClick={()=>void confirm()}>{phase==='running'?<><Spinner/>{t('herdrCreateStarting')}</>:t(resume?'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
     </div>}
     {phase==='result' && outcome?.failure && <div className="form-stack herdr-create-review" role="alert">
       {outcome.folder && <p>{t('agentLaunchKeptFolder',{path:outcome.folder})}</p>}

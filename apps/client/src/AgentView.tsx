@@ -6,6 +6,8 @@ import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
 import {AgentLaunch,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest} from './HerdrWorkspaceCreateDialog';
 import AgentStartFolder from './AgentStartFolder';
+import AgentStarting from './AgentStarting';
+import {startingDone,type Starting} from './startingProgress';
 import {knownDirectories,resumeCommand,validAbsolutePath,validSessionId} from './herdrCreate';
 import {herdrFocusAction} from './multiplexerTabs';
 import AgentSwitcher from './AgentSwitcher';
@@ -77,6 +79,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [unavailable,setUnavailable] = useState(false);
   const [menu,setMenu] = useState(false);
   const [resuming,setResuming] = useState<ReturnType<typeof resumeRequest>>();
+  const [starting,setStarting] = useState<Starting>();
   const [initialImages] = useState(storedImages);
   const images = imagePreferences ?? initialImages;
   const [history,setHistory] = useState<string>();
@@ -344,7 +347,16 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const multiplexer=tmux && tmuxSession ? {kind:'tmux' as const,name:tmuxSession} : zellijSession ? {kind:'zellij' as const,name:zellijSession} : herdrSession && herdrLaunch ? {kind:'herdr' as const,name:navigation.data?.server ?? herdrSession} : undefined;
   // An earlier session continues in a new pane of the session's multiplexer when its folder is a valid host path.
   const resumable=!!multiplexer && !!selected?.history && !!selected.resume && !!selected.cwd && validAbsolutePath(selected.cwd);
-  const newAgent=(compact:boolean)=>multiplexer && <AgentLaunch sessionId={sessionId} lease={access} multiplexer={multiplexer} tree={navigation.data?.snapshot} projects={known} disabled={!shown} label={t('agentViewNewAgent')} compact={compact} onCreated={id=>{if(multiplexer.kind==='herdr')focusCreated(id);}}/>;
+  // A launched agent shows as starting until the view follows an agent in another pane than the one it followed at the launch.
+  const followedPane=herdrSession ? focus?.key : binding.kind==='bound' || binding.kind==='partial' ? binding.row.paneId ?? undefined : undefined;
+  const seenPane=herdrSession ? focus?.agent ? focus.key : undefined : followedPane;
+  useEffect(()=>{if(starting && startingDone(starting.before,seenPane))setStarting(undefined);},[starting,seenPane]);
+  useEffect(()=>{if(picked)setStarting(undefined);},[picked]);
+  const created=(id:string,started?:Pick<Starting,'agent'|'folder'>)=>{
+    if(multiplexer?.kind==='herdr')focusCreated(id);
+    if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
+  };
+  const newAgent=(compact:boolean)=>multiplexer && <AgentLaunch sessionId={sessionId} lease={access} multiplexer={multiplexer} tree={navigation.data?.snapshot} projects={known} disabled={!shown} label={t('agentViewNewAgent')} compact={compact} onCreated={created}/>;
   // One compact row: what the chat belongs to and its state. Everything else waits behind the options button.
   const enter=selected?.enter && onEnterHerdr;
   const unlinked=!!herdrSession && !!selected && !selected.linked && !selected.history;
@@ -395,6 +407,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
+    {starting && <AgentStarting starting={starting} onShowTerminal={onShowTerminal} onDismiss={()=>setStarting(undefined)}/>}
     {reader && info?.goal && <details className="agent-goal">
       <summary>{t('agentGoal')} · {Object.hasOwn(goalStatuses, info.goal.status) ? t(goalStatuses[info.goal.status as keyof typeof goalStatuses]) : info.goal.status.replaceAll('_', ' ')} · {info.goal.objective}</summary>
       <p>{info.goal.objective}</p>
@@ -403,7 +416,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {info.goal.updatedAt && <time dateTime={info.goal.updatedAt}>{formatRelativeTime(info.goal.updatedAt, now)}</time>}
     </details>}
     {resuming && multiplexer && <AgentResume sessionId={sessionId} lease={access} multiplexer={multiplexer} request={resuming} close={()=>setResuming(undefined)}
-      onCreated={id=>{if(multiplexer.kind==='herdr')focusCreated(id);request.current++;setPicked(undefined);setChoosing(false);}}/>}
+      onCreated={(id,started)=>{created(id,started);request.current++;setPicked(undefined);setChoosing(false);}}/>}
     {history && <AgentHistory sessionId={sessionId} folder={history} invoke={invoke} onClose={()=>setHistory(undefined)}
       onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)} onShowTerminal={onShowTerminal}/>}
