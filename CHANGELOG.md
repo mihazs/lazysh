@@ -10,6 +10,25 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.121.0] - 2026-12-04
+
+### New
+
+- **herdr:** select the managed backend in the host editor ([#3398](https://github.com/mihazs/lazysh/pull/3398))
+- **desktop:** open a local multiplexer picker from a directory launch ([#3409](https://github.com/mihazs/lazysh/pull/3409))
+
+### Fixed
+
+- **rmux:** recognize the RMUX 0.11 connection protocol ([#3383](https://github.com/mihazs/lazysh/pull/3383))
+- **android:** stop Appium tests when device or host setup fails ([#3399](https://github.com/mihazs/lazysh/pull/3399))
+
+### Under the hood
+
+- **agents:** verify agent launch and terminal handback in the Linux native app ([#3408](https://github.com/mihazs/lazysh/pull/3408))
+- **android:** wait for relay connections to close before checking recovery ([#3412](https://github.com/mihazs/lazysh/pull/3412))
+- **android:** verify native rmux window navigation ([#3382](https://github.com/mihazs/lazysh/pull/3382))
+- **browser:** verify Firefox popups appear as streaming tabs ([#3423](https://github.com/mihazs/lazysh/pull/3423))
+
 ## [1.120.1] - 2026-12-04
 
 ### Fixed

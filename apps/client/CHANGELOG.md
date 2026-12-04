@@ -1,5 +1,32 @@
 # @lazysh/client
 
+## 1.121.0
+
+### Minor Changes
+
+- feat(herdr): select the managed backend in the host editor ([#3398](https://github.com/mihazs/lazysh/pull/3398))
+
+  <details><summary>Details</summary>
+
+  The choice applies to the next SSH or Mosh connection and persists when restoring the workspace. System Herdr remains the default.
+
+  </details>
+- feat(desktop): open a local multiplexer picker from a directory launch ([#3409](https://github.com/mihazs/lazysh/pull/3409))
+
+  <details><summary>Details</summary>
+
+  Combine `--dir` with `--mux` to open the chosen local multiplexer picker after starting the directory terminal.
+
+  </details>
+
+### Patch Changes
+
+- test(agents): verify agent launch and terminal handback in the Linux native app ([#3408](https://github.com/mihazs/lazysh/pull/3408))
+- fix(rmux): recognize the RMUX 0.11 connection protocol ([#3383](https://github.com/mihazs/lazysh/pull/3383))
+- test(android): wait for relay connections to close before checking recovery ([#3412](https://github.com/mihazs/lazysh/pull/3412))
+- test(android): verify native rmux window navigation ([#3382](https://github.com/mihazs/lazysh/pull/3382))
+- fix(android): stop Appium tests when device or host setup fails ([#3399](https://github.com/mihazs/lazysh/pull/3399))
+
 ## 1.120.1
 
 ### Patch Changes
