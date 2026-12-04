@@ -16,7 +16,7 @@ async fn attempt(url: &str, browser: Browser) -> (Result<Outcome, String>, Vec<S
     let result = open(url, browser, listening, |url, browser| async move {
         let ports = inspect_validated(&url).unwrap().1;
         record.lock().unwrap().push(Shown {
-            listening_when_shown: ports.iter().all(|(v6, port)| listening(*v6, *port)),
+            listening_when_shown: ports.iter().all(|(v6, port, _)| listening(*v6, *port)),
             url,
             browser,
         });
@@ -196,6 +196,7 @@ fn the_banner_gets_the_host_and_the_warnings_and_never_the_query() {
     let plain = inspect(&authorize("http%3A%2F%2Flocalhost%3A8085%2Fcb"));
     assert_eq!(plain.host, "idp.example");
     assert_eq!(plain.callback_ports, [8085]);
+    assert_eq!(plain.callback_paths, ["/cb"]);
     assert!(plain.warnings.is_empty());
     assert!(!serde_json::to_string(&plain).unwrap().contains("SECRET"));
 
@@ -222,7 +223,7 @@ fn the_inspection_serializes_in_the_shape_the_renderer_reads() {
             .0;
     assert_eq!(
         serde_json::to_value(&inspection).unwrap(),
-        serde_json::json!({"host": "idp.example", "warnings": ["insecure"], "callbackPorts": [36151]})
+        serde_json::json!({"host": "idp.example", "warnings": ["insecure"], "callbackPorts": [36151], "callbackPaths": ["/cb"]})
     );
     assert_eq!(
         serde_json::to_string(&Outcome::Notified).unwrap(),

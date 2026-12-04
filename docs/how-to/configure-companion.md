@@ -51,7 +51,7 @@ A companion older than the app that talks to it updates itself to the app's vers
 
 ## Open host links on your device (optional)
 
-Programs on the host that open a browser (`aws sso login`, `gcloud auth login`, `codex login`, `xdg-open`) can hand the link to lazysh so it opens on your phone or desktop. The host half is the opt-in browser shim ([details](../companion.md#open-host-browser-requests-on-your-device-browser-shim)); the app side that reads these requests is tracked in [#1513](https://github.com/mihazs/lazysh/issues/1513) and [#1514](https://github.com/mihazs/lazysh/issues/1514).
+Programs on the host that open a browser (`aws sso login`, `gcloud auth login`, `codex login`, `xdg-open`) can hand the link to lazysh so it opens on your phone or desktop. The host half is the opt-in browser shim ([details](../companion.md#open-host-browser-requests-on-your-device-browser-shim)); the app reads them while a session is open and asks you first ([Open pages the host asks for](sign-in-on-a-host-from-your-device.md#open-pages-the-host-asks-for)).
 
 1. On the host, run `lazysh-agent browser-shim install`, then open a new shell (the startup files are read when a shell starts). It adds wrapper commands under `~/.local/share/lazysh/companion/shims/` and one marked block to your shell startup files; nothing else changes.
 2. Run `lazysh-agent browser-shim status` to see the wrappers, the startup files and whether a device is attached.

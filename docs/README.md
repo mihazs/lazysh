@@ -37,6 +37,7 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | Use terminal shortcuts and chords | [Shortcuts](shortcuts.md) |
 | Open a host sign-in page on your phone or desktop (the device side that sign-in links use) | [Open a sign-in page on your device](guest-browser.md) |
 | Use the phone edge swipes and replay the gesture tour | [Session gestures](how-to/use-session-gestures.md) |
+| Open a host sign-in page on your phone or desktop (the device side that sign-in links and host requests use) | [Open a sign-in page on your device](guest-browser.md) |
 | Dictate editable text or import a local speech model | [Voice](voice.md) · [Parakeet](voice-parakeet.md) |
 | Configure an optional cloud transcription service | [Cloud transcription](cloud-transcription.md) |
 | Keep a supported active mobile screen awake | [Keep awake](keep-awake.md) |
@@ -78,6 +79,8 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | Repository review limits | [Repository review](reference/repository-review.md) |
 | Theme QR evidence and platform acceptance status | [Theme QR acceptance](theme-qr-acceptance.md) |
 | Planned sign-in tunnel and device browser: settings, schemas, limits | [Sign-in tunnel contracts](reference/auth-tunnel.md) |
+| Theme QR evidence and pending native acceptance | [Theme QR acceptance](theme-qr-acceptance.md) |
+| Sign-in tunnel and device browser: settings, schemas, limits | [Sign-in tunnel contracts](reference/auth-tunnel.md) |
 | What `aws`, `gcloud`, `az`, `gh`, `claude`, `codex` and other login commands do: callback or device code, launchers, listeners | [Observed sign-in flows](reference/sso-login-flows.md) |
 | What the sign-in tunnel's tests prove, what they cannot, and the manual checks with `aws`, `gcloud` and `gh` | [Sign-in tunnel validation](reference/auth-tunnel-validation.md) |
 | Host device Android SDK and iOS Simulator idb acceptance | [Device acceptance](reference/devices-acceptance.md) |
@@ -112,6 +115,8 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | What the fat-LTO release profile costs to build and what thin LTO would save, measured, and why it stays | [Release profile](explanation/rust-release-profile.md) · [ADR 0007](architecture/adr-0007-keep-fat-lto-release-profile.md) |
 | Which CI caches pay for themselves, what sccache and a persistent Zig cache measured, and the cache-poisoning rules for release jobs | [Build caching](architecture/build-caching.md) |
 | Why and how might the terminal move from xterm.js to a native runtime? | [Terminal performance PRD](architecture/terminal-performance-prd.md) · [Runtime](architecture/terminal-runtime.md) · [Native rendering](architecture/native-rendering.md) · [Android surface composition PoC](architecture/android-surface-composition-poc.md) · [Android native surface host](architecture/android-native-surface-host.md) · [Linux surface composition PoC](architecture/linux-surface-composition-poc.md) · [Linux native surface host](architecture/linux-native-surface-host.md) · [Windows surface composition probe](architecture/windows-surface-composition-poc.md) · [Windows, macOS and iOS surface strategies](architecture/windows-macos-ios-surface-strategies.md) · [Migration plan](architecture/terminal-migration-plan.md) · [ADR 0001](architecture/adr-0001-terminal-runtime.md) |
+| How a sign-in's `localhost` callback reaches the device, why the redirect is never rewritten, and how host browser requests open on the device | [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) |
+| Why and how might the terminal move from xterm.js to a native runtime? | [Terminal performance PRD](architecture/terminal-performance-prd.md) · [Runtime](architecture/terminal-runtime.md) · [Native rendering](architecture/native-rendering.md) · [Android surface composition PoC](architecture/android-surface-composition-poc.md) · [Migration plan](architecture/terminal-migration-plan.md) · [ADR 0001](architecture/adr-0001-terminal-runtime.md) |
 
 ## Evidence and delivery
 

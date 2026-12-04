@@ -82,6 +82,8 @@ pub struct Inspection {
     /// The device ports a tunnel must listen on before the page can open: its own address and its
     /// redirect, when they are loopback addresses a tunnel serves.
     callback_ports: Vec<u16>,
+    /// The path of each of those callbacks (no query), in the same order: the tunnel only forwards requests inside it.
+    callback_paths: Vec<String>,
 }
 
 /// The addresses a browser on this device reaches as itself.
@@ -95,12 +97,15 @@ fn is_loopback(host: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
+/// One device port a page needs: whether the address is `[::1]`, the port and the path (never a query).
+type Callback = (bool, u16, String);
+
 /// The device ports (and whether the address is `[::1]`) a page needs a tunnel on: its own address and
 /// the redirect of its query (decoded twice, because some programs encode the redirect twice). A tunnel
 /// serves `http` to `localhost`, `127.0.0.1` or `[::1]` on a port from 1024. Any other loopback address
 /// (https, a privileged port) is nothing this feature can listen on, so it neither gates nor blocks the
 /// page: it opens as any link does.
-fn callbacks(url: &reqwest::Url) -> Vec<(bool, u16)> {
+fn callbacks(url: &reqwest::Url) -> Vec<Callback> {
     let redirects = url
         .query_pairs()
         .filter(|(key, _)| REDIRECT_KEYS.contains(&key.to_ascii_lowercase().as_str()))
@@ -114,15 +119,18 @@ fn callbacks(url: &reqwest::Url) -> Vec<(bool, u16)> {
         if let Some(port) = port.filter(|_| {
             target.scheme() == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(&host)
         }) {
-            if !found.contains(&(host == "[::1]", port)) {
-                found.push((host == "[::1]", port));
+            if !found
+                .iter()
+                .any(|(v6, known, _)| (*v6, *known) == (host == "[::1]", port))
+            {
+                found.push((host == "[::1]", port, target.path().to_owned()));
             }
         }
     }
     found
 }
 
-fn inspect_validated(url: &str) -> Result<(Inspection, Vec<(bool, u16)>), String> {
+fn inspect_validated(url: &str) -> Result<(Inspection, Vec<Callback>), String> {
     let url = reqwest::Url::parse(&web_url(url)?).map_err(|_| "Invalid browser URL")?;
     let host = url.host_str().unwrap_or_default();
     let mut warnings = Vec::new();
@@ -136,7 +144,8 @@ fn inspect_validated(url: &str) -> Result<(Inspection, Vec<(bool, u16)>), String
     let inspection = Inspection {
         host: host.to_owned(),
         warnings,
-        callback_ports: callbacks.iter().map(|(_, port)| *port).collect(),
+        callback_ports: callbacks.iter().map(|(_, port, _)| *port).collect(),
+        callback_paths: callbacks.iter().map(|(_, _, path)| path.clone()).collect(),
     };
     Ok((inspection, callbacks))
 }
@@ -167,10 +176,10 @@ where
     Fut: Future<Output = Result<Outcome, String>>,
 {
     let url = web_url(url)?;
-    if let Some((_, port)) = inspect_validated(&url)?
+    if let Some((_, port, _)) = inspect_validated(&url)?
         .1
         .into_iter()
-        .find(|(v6, port)| !holds(*v6, *port))
+        .find(|(v6, port, _)| !holds(*v6, *port))
     {
         return Err(format!(
             "No sign-in tunnel of this session holds port {port} on this device yet, so the sign-in page was not opened. Start the sign-in tunnel first"
