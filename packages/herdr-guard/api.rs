@@ -116,6 +116,11 @@ pub(super) fn serve(
             return Ok(());
         }
         if std::time::Instant::now() >= deadline {
+            if method == "lazysh.guard.prepare" {
+                crate::guarded_input::preparation_stale(
+                    crate::guarded_input::PreparationStage::ApiDeadline,
+                );
+            }
             return finish(&mut stream, &id, method, Err("guard_stale"));
         }
         std::thread::sleep(CONNECTION_POLL_INTERVAL);
