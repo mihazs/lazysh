@@ -708,7 +708,11 @@ it('holds the edge gestures off while the message box has focus, so a swipe neve
   expect(activeTextInteractions()).not.toContain('field');
 });
 
-const modeButton=()=>screen.findByRole('button',{name:t('agentModeSwitch')});
+const modeButton=()=>waitFor(()=>{
+  const button=screen.getByRole<HTMLButtonElement>('button',{name:t('agentModeSwitch')});
+  expect(button.disabled).toBe(false);
+  return button;
+});
 
 it('cycles the permission mode with one guarded Shift+Tab per tap and shows the mode the terminal read back',async()=>{
   mount();
