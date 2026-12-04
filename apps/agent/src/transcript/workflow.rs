@@ -63,11 +63,10 @@ pub(super) fn tree(session: &Path, run: &str) -> Option<(Value, Option<&'static 
     if !super::work::valid_id(run) || !run.starts_with("wf_") {
         return None;
     }
-    let file: Option<Value> = read(
+    let file = read(
         &session.join("workflows").join(format!("{run}.json")),
         MAX_FILE,
-    )
-    .and_then(|text| serde_json::from_str(&text).ok());
+    );
     let journal = read(
         &session
             .join("subagents/workflows")
@@ -75,6 +74,54 @@ pub(super) fn tree(session: &Path, run: &str) -> Option<(Value, Option<&'static 
             .join("journal.jsonl"),
         MAX_JOURNAL,
     );
+    tree_from(file, journal, |id| {
+        let own = session
+            .join("subagents/workflows")
+            .join(run)
+            .join(format!("agent-{id}.jsonl"));
+        super::open_transcript(&own).ok().map(|_| own)
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn anchored_tree(
+    session: &crate::managed_directory::Directory,
+    run: &str,
+) -> Option<(Value, Option<&'static str>)> {
+    if !super::work::valid_id(run) || !run.starts_with("wf_") {
+        return None;
+    }
+    fn contents(
+        dir: &crate::managed_directory::Directory,
+        name: &str,
+        limit: u64,
+    ) -> Option<String> {
+        let bytes =
+            super::conversation::capture_with_limit(|| super::open_anchored_file(dir, name), limit)
+                .ok()?;
+        dir.check().ok()?;
+        String::from_utf8(bytes).ok()
+    }
+    let file = session
+        .child("workflows", false)
+        .ok()
+        .and_then(|dir| contents(&dir, &format!("{run}.json"), MAX_FILE));
+    let journal = session
+        .child("subagents", false)
+        .ok()
+        .and_then(|dir| dir.child("workflows", false).ok())
+        .and_then(|dir| dir.child(run, false).ok())
+        .and_then(|dir| contents(&dir, "journal.jsonl", MAX_JOURNAL));
+    session.check().ok()?;
+    tree_from(file, journal, |_| None)
+}
+
+fn tree_from(
+    file: Option<String>,
+    journal: Option<String>,
+    child_path: impl Fn(&str) -> Option<std::path::PathBuf>,
+) -> Option<(Value, Option<&'static str>)> {
+    let file: Option<Value> = file.and_then(|text| serde_json::from_str(&text).ok());
     if file.is_none() && journal.is_none() {
         return None;
     }
@@ -153,11 +200,7 @@ pub(super) fn tree(session: &Path, run: &str) -> Option<(Value, Option<&'static 
         .map(|id| {
             let agent = &agents[id];
             let mut row = json!({"agentId":id,"label":agent.label,"state":agent.state});
-            let own = session
-                .join("subagents/workflows")
-                .join(run)
-                .join(format!("agent-{id}.jsonl"));
-            if super::open_transcript(&own).is_ok() {
+            if let Some(own) = child_path(id) {
                 row["childPath"] = json!(own.to_string_lossy());
             }
             for (key, value) in [

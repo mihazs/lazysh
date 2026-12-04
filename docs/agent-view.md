@@ -177,6 +177,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
   one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  In path-selected and reported-history Claude conversations, workflows in uniquely bound sub-agents' active transcripts,
+  including nested agents, also appear there; ambiguous bindings are omitted. Session-ID reads on Linux and macOS also
+  include uniquely bound sub-agent workflows and live progress without exposing child paths. Child reads share a
+  16 MiB budget and the work list is limited to 100 entries; larger child transcripts may be omitted.
 - Each turn is one block: the user prompt, then a folded activity row
   ("Ran 3 commands, edited 2 files, 1m 12s") that expands to tool cards, then the
   answer. A finished turn collapses to its answer. Long prompts collapse.

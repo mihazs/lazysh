@@ -1,0 +1,47 @@
+{
+  "provenance": "Redacted structural projection of one linked failed resume call and result from a local Claude session. Identifiers, paths, text and timestamps are synthetic; input keys, direct parent link, string result shape, error flag and run identity relationship are retained. Provider version was not recorded.",
+  "records": [
+    {
+      "type": "user",
+      "uuid": "r0",
+      "message": {
+        "content": "redacted request"
+      }
+    },
+    {
+      "type": "assistant",
+      "uuid": "r1",
+      "parentUuid": "r0",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "message": {
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "call1",
+            "name": "Workflow",
+            "input": {
+              "scriptPath": "/owned/review.js",
+              "resumeFromRunId": "wf_recorded"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "user",
+      "uuid": "r2",
+      "parentUuid": "r1",
+      "timestamp": "2026-01-01T00:00:01Z",
+      "message": {
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "call1",
+            "content": "Resume failed for /owned/workflows/wf_recorded",
+            "is_error": true
+          }
+        ]
+      }
+    }
+  ]
+}
