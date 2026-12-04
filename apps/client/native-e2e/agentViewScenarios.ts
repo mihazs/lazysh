@@ -21,12 +21,19 @@ const showTerminal=async(agent:ReportingAgent)=>{
   await agent.terminal.waitForDisplayed({timeout:20_000});
 };
 
+async function openWithFirstPrompt(agent:ReportingAgent) {
+  await agent.typePrompt('first question');
+  await agent.browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000,timeoutMsg:'The first prompt did not reach the agent'});
+  await agent.expectSubmitted(['first question']);
+  return showAgent(agent,'Answered: first question');
+}
+
 /** The co-existence cases 1 to 3 of `docs/agent-view.md` over the real GUI, for a reporting agent that `start` runs in a pane of one multiplexer. `pasted` is for an agent whose prompt box takes a prompt as one bracketed paste (OpenCode). */
 export function reportingAgentCases(multiplexer:string,start:()=>Promise<ReportingAgent>,pasted=false) {
   describe(multiplexer,()=>{
     it('keeps one connection, one PTY and its scrollback, and writes nothing to the pane, when Terminal, Agent and Terminal are switched mid-turn',async()=>{
       const agent=await start(),{browser,terminal}=agent;
-      await agent.type('hold the build');
+      await agent.typePrompt('hold the build');
       await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
       await agent.expectSubmitted(['hold the build']);
       const before={pane:await agent.pane(),keys:await agent.keys(),node:terminal.elementId};
@@ -63,9 +70,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
 
     it('shows a prompt sent from the Agent view once in the pane and as a turn of the conversation',async()=>{
       const agent=await start(),{browser,terminal}=agent;
-      await agent.type('first question');
-      await browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000,timeoutMsg:'The first prompt did not reach the agent'});
-      const view=await showAgent(agent,'Answered: first question');
+      const view=await openWithFirstPrompt(agent);
       const keysBefore=(await agent.keys()).length;
 
       agent.gui.stage='owned prompt sent from the Agent view';
@@ -78,8 +83,9 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await send.click();
       try {await browser.waitUntil(async()=>(await view.getText()).includes('Answered: Add a test'),{timeout:30_000});}
       catch {
-        // Tell a prompt that never reached the pane from one that arrived but never showed as a turn.
-        throw new Error(`The sent prompt did not become a turn; pane submitted ${JSON.stringify(await agent.submitted())}, draft ${JSON.stringify(await draft.getValue())}, send enabled ${await send.isEnabled()}`);
+        // Reuse the owned receiver's key-code diagnostic before checking rendering.
+        await agent.expectSubmitted(['first question','Add a test']);
+        throw new Error(`The pane submitted both prompts, but the last prompt did not become a turn; draft ${JSON.stringify(await draft.getValue())}, send enabled ${await send.isEnabled()}`);
       }
       expect(await browser.$$(turns)).toHaveLength(2);
       // The pane's process got the prompt and one Enter; a second delivery would log a second submission.
@@ -97,9 +103,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
 
     it('shows a prompt typed in the terminal as a new turn of the Agent view within one follow interval',async()=>{
       const agent=await start(),{browser}=agent;
-      await agent.type('first question');
-      await browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000,timeoutMsg:'The first prompt did not reach the agent'});
-      const view=await showAgent(agent,'Answered: first question');
+      const view=await openWithFirstPrompt(agent);
 
       // Both shows the pane and its conversation side by side, so the terminal takes the typing while the view follows.
       agent.gui.stage='owned prompt typed beside the Agent view';
@@ -107,7 +111,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await browser.setWindowSize(1500,900);
       await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Both"]`)).click();
       await agent.terminal.waitForDisplayed({timeout:20_000});await view.waitForDisplayed();
-      await agent.type('Typed here');
+      await agent.typePrompt('Typed here');
       const sent=await agent.waitFor('SUBMIT Typed here');
       await browser.waitUntil(async()=>(await view.getText()).includes('Answered: Typed here'),{timeout:30_000,interval:50,timeoutMsg:'The typed prompt did not become a turn'});
       const latency=Date.now()-sent;

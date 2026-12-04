@@ -10,6 +10,10 @@ import {tmuxClients} from './tmuxPane';
 
 type Browser=NonNullable<NativeGui['browser']>;
 type Fixture=ReturnType<typeof ownedSshGui>;
+type PromptKey={code:number;editor:boolean;trusted:boolean};
+type PromptWrite={containsSpace:boolean; route:'fetch'|'post'; outcome:'pending'|'unobserved'|'accepted'|'refused'|'fetch-failed'};
+type PromptTrace={keys:PromptKey[];writes:PromptWrite[];postObserved:boolean};
+type PromptTraceWindow=Window & {ownedPromptTrace?:{receipt:PromptTrace;stop:()=>void}};
 const lines=(path:string)=>readFile(path,'utf8').then(text=>text.split('\n').filter(Boolean),()=>[] as string[]);
 /** The session id the stand-in writes in every record of its transcript. */
 const session='5f0c1d2e-0000-4000-8000-0000000000aa';
@@ -26,6 +30,7 @@ export type PaneObservation={pane:string;clients:string;count:number};
 export abstract class ReportingAgent {
   static readonly switcher='div[role="group"][aria-label="Session view"]';
   protected constructor(readonly gui:NativeGui,readonly ssh:SshFixture,readonly browser:Browser,readonly terminal:Awaited<ReturnType<Browser['$']>>) {}
+  private promptTrace:PromptTrace={keys:[],writes:[],postObserved:false};
   private path(name:string) {return join(this.ssh.directory,name);}
   /** What the agent logged: READY, SUBMIT <prompt>, HOLD, HOLD_ENDED and the other events of the stand-in. */
   log() {return lines(this.path('agent.log'));}
@@ -40,7 +45,7 @@ export abstract class ReportingAgent {
     const actual=await this.submitted();
     if(JSON.stringify(actual)===JSON.stringify(expected))return;
     const codes=(await this.keys().catch(()=>[] as string[])).filter(key=>/^\d{1,3}$/.test(key));
-    throw new Error(`The pane submitted ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}; expected key codes ${expected.flatMap(text=>Array.from(text,character=>String(character.codePointAt(0)))).join(' ')}, pane received ${codes.slice(-64).join(' ')}`);
+    throw new Error(`The pane submitted ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}; expected key codes ${expected.flatMap(text=>Array.from(text,character=>String(character.codePointAt(0)))).join(' ')}, pane received ${codes.slice(-64).join(' ')}, renderer ${JSON.stringify(this.promptTrace)}`);
   }
   /** Waits for the agent to log `row` and returns when it was seen, to the poll's resolution. */
   async waitFor(row:string) {
@@ -49,7 +54,7 @@ export abstract class ReportingAgent {
       // The stand-in logs key codes from this owned test pane, not the SSH key used to connect.
       try {
         const keys=await this.keys(),submitted=await this.submitted();
-        console.info('Owned reporting agent input state',JSON.stringify({keyCount:keys.length,recentKeyCodes:keys.slice(-64).filter(key=>/^\d{1,3}$/.test(key)),submittedCount:submitted.length}));
+        console.info('Owned reporting agent input state',JSON.stringify({keyCount:keys.length,recentKeyCodes:keys.slice(-64).filter(key=>/^\d{1,3}$/.test(key)),submittedCount:submitted.length,renderer:this.promptTrace}));
       } catch { /* Keep the original wait failure if diagnostics fail. */ }
       throw error;
     }
@@ -60,6 +65,68 @@ export abstract class ReportingAgent {
   abstract pane():Promise<PaneObservation>;
   /** Types into the visible terminal as a user does and presses Enter. */
   async type(text:string) {await this.terminal.click();await typeText(this.browser,`${text}\n`);}
+  /** Capture only the synthetic prompt, never shell setup or connection input. */
+  async typePrompt(text:string) {
+    this.promptTrace={keys:[],writes:[],postObserved:false};
+    await this.browser.execute(()=>{
+      const trace=window as PromptTraceWindow,controller=new AbortController();
+      const receipt:PromptTrace={keys:[],writes:[],postObserved:false};
+      const internals=Reflect.get(window,'__TAURI_INTERNALS__');
+      const writeUrl=internals?.convertFileSrc('write_stdin','ipc');
+      const remember=(payload:unknown,route:PromptWrite['route'])=>{
+        const data=(payload as {data?:unknown}|null)?.data;
+        if(typeof data!=='string'||!data.length||data.length>64||receipt.writes.length>=64)return;
+        const write:PromptWrite={containsSpace:data.includes(' '),route,outcome:route==='fetch'?'pending':'unobserved'};
+        receipt.writes.push(write);
+        return write;
+      };
+      const originalFetch=window.fetch;
+      const observeFetch:typeof fetch=(resource,options)=>{
+        const pending=originalFetch.call(window,resource,options);
+        if(writeUrl&&resource===writeUrl&&typeof options?.body==='string'){
+          try{
+            const write=remember(JSON.parse(options.body),'fetch');
+            if(write)void pending.then(response=>{
+              write.outcome=response.headers.get('Tauri-Response')==='ok'?'accepted':'refused';
+            },()=>{write.outcome='fetch-failed';});
+          }catch{ /* Ignore an unreadable observation without changing IPC. */ }
+        }
+        return pending;
+      };
+      window.fetch=observeFetch;
+      const post=Reflect.get(window,'ipc');
+      const originalPost=post?.postMessage;
+      const observePost=(data:string)=>{
+        try{
+          const message=JSON.parse(data);
+          if(message.cmd==='write_stdin')remember(message.payload,'post');
+        }catch{ /* Ignore an unreadable observation without changing IPC. */ }
+        return originalPost.call(post,data);
+      };
+      try{
+        receipt.postObserved=typeof originalPost==='function'&&Reflect.set(post,'postMessage',observePost);
+      }catch{ /* Fetch observation remains available. */ }
+      trace.ownedPromptTrace={receipt,stop:()=>{
+        controller.abort();
+        if(window.fetch===observeFetch)window.fetch=originalFetch;
+        if(receipt.postObserved&&post.postMessage===observePost)Reflect.set(post,'postMessage',originalPost);
+      }};
+      window.addEventListener('keydown',event=>{
+        const code=event.key==='Enter'?13:event.key.length===1?event.key.codePointAt(0):undefined;
+        if(code===undefined||receipt.keys.length>=64)return;
+        receipt.keys.push({code,editor:event.target instanceof Element&&event.target.matches('.terminal-canvas .xterm-helper-textarea'),trusted:event.isTrusted});
+      },{capture:true,signal:controller.signal});
+    });
+    try {await this.type(text);}
+    finally {
+      this.promptTrace=await this.browser.execute(()=>{
+        const windowWithTrace=window as PromptTraceWindow,trace=windowWithTrace.ownedPromptTrace;
+        trace?.stop();
+        delete windowWithTrace.ownedPromptTrace;
+        return trace?.receipt??{keys:[],writes:[],postObserved:false};
+      }).catch(()=>({keys:[],writes:[],postObserved:false}));
+    }
+  }
   /** Copies the stand-in into the owned root; the multiplexer's pane runs it from there. */
   protected static async install(directory:string) {
     const script=join(directory,'agent.sh');
