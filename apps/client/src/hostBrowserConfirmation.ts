@@ -34,3 +34,23 @@ const changed='lazysh:host-browser-switch';
 /** The switch was saved: whatever offers the tool reads it again. */
 export function announceHostBrowserSwitch() { window.dispatchEvent(new Event(changed)); }
 export function onHostBrowserSwitch(listener:()=>void) { window.addEventListener(changed,listener);return ()=>window.removeEventListener(changed,listener); }
+
+const dataSaverKey='lazysh.hostBrowserDataSaver.v1';
+const dataSaverChanged='lazysh:host-browser-data-saver';
+let temporaryDataSaver=false;
+let dataSaverStorageFailed=false;
+/** Data saver is device-local, off by default, and still usable when storage is unavailable. */
+export function isHostBrowserDataSaver():boolean {
+  if(dataSaverStorageFailed)return temporaryDataSaver;
+  try { return localStorage.getItem(dataSaverKey)==='true'; } catch { return temporaryDataSaver; }
+}
+export function setHostBrowserDataSaver(enabled:boolean) {
+  temporaryDataSaver=enabled;
+  try { localStorage.setItem(dataSaverKey,String(enabled));dataSaverStorageFailed=false; } catch { dataSaverStorageFailed=true; }
+  window.dispatchEvent(new Event(dataSaverChanged));
+}
+export function onHostBrowserDataSaver(listener:()=>void) {
+  window.addEventListener(dataSaverChanged,listener);
+  window.addEventListener('storage',listener);
+  return ()=>{window.removeEventListener(dataSaverChanged,listener);window.removeEventListener('storage',listener);};
+}

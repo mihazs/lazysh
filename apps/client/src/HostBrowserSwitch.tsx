@@ -1,9 +1,9 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import {t,useUi} from './i18n/core';
 import {captureUiError,LocalUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
 import {useProtectedInvoke} from './access';
 import {useHostSwitchStatus} from './hostSwitchStatus';
-import {announceHostBrowserSwitch,confirmHostBrowser,isHostBrowserConfirmed} from './hostBrowserConfirmation';
+import {announceHostBrowserSwitch,confirmHostBrowser,isHostBrowserConfirmed,isHostBrowserDataSaver,onHostBrowserDataSaver,setHostBrowserDataSaver} from './hostBrowserConfirmation';
 import HostBrowserProfile from './HostBrowserProfile';
 
 type HostBrowser={schemaVersion:1;revision:number;hostBrowserEnabled:boolean};
@@ -34,6 +34,7 @@ async function waitForSaves(host:string) {
 export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{sessionId:string;hostKey:string;visible:boolean;reload:number}) {
   useUi();
   const invoke=useProtectedInvoke();
+  const dataSaver=useSyncExternalStore(onHostBrowserDataSaver,isHostBrowserDataSaver,isHostBrowserDataSaver);
   const [settings,setSettings]=useState<HostBrowser>();
   const [draft,setDraft]=useState(false);
   const {outdatedCompanion,setOutdatedCompanion,error,setError,busy,setBusy,saved,setSaved}=useHostSwitchStatus();
@@ -103,5 +104,6 @@ export default function HostBrowserSwitch({sessionId,hostKey,visible,reload}:{se
       : settings&&<button type="submit" disabled={draft===settings.hostBrowserEnabled}>{t('hostBrowserSave')}</button>}
     {saved&&<p role="status">{t('hostBrowserSaved')}</p>}
   </fieldset></form>
-  <HostBrowserProfile sessionId={sessionId} hostKey={hostKey} visible={visible} keepAvailable={Boolean(settings)}/></>;
+  <HostBrowserProfile sessionId={sessionId} hostKey={hostKey} visible={visible} keepAvailable={Boolean(settings)}/>
+  <label><input type="checkbox" checked={dataSaver} onChange={event=>setHostBrowserDataSaver(event.target.checked)}/>{t('hostBrowserDataSaver')}</label></>;
 }

@@ -150,6 +150,7 @@ fn main() {
         "host_browser_start",
         "host_browser_next",
         "host_browser_ack",
+        "host_browser_quality",
         "host_browser_pause",
         "host_browser_resume",
         "host_browser_stop",

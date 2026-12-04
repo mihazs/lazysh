@@ -1,7 +1,7 @@
 //! What the relay has said that the renderer has not read yet.
 //!
 //! The renderer pulls one message at a time, so a slow webview slows nothing but itself: the queue keeps the
-//! newest frame and the newest message of each other kind (state, page, refused, closed), so it never grows,
+//! newest frame and the newest message of each other kind (state, page, quality, refused, closed), so it never grows,
 //! and the relay's own pacing (two unacknowledged frames at most) stops it from sending more than the
 //! renderer decoded.
 use super::wire::{self, Control};
@@ -32,6 +32,7 @@ impl Item {
             Self::Control(Control::Page { .. }) => 2,
             Self::Control(Control::Refused { .. }) => 3,
             Self::Control(Control::Closed { .. }) => 4,
+            Self::Control(Control::Quality { .. }) => 5,
         }
     }
     fn is_closed(&self) -> bool {
