@@ -4,12 +4,19 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import VoicePanel from './VoicePanel';
+import {CloudVoicePreferences} from './CloudVoiceSettingsPanel';
 import { validateCloudSnapshot, type CloudSnapshot } from './cloudVoice';
 
 vi.mock('@tauri-apps/api/core', async original => ({ ...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn() }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 const id = '12345678-1234-4234-8234-123456789abc';
 import {cloudSnapshot as snapshot} from './test/cloudVoiceData';
+import {useState} from 'react';
+
+function VoiceWithSettings() {
+  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[recording,setRecording]=useState(false);
+  return <><VoicePanel settingsBusy={busy} onBusyChange={setRecording}/><button onClick={()=>setOpen(!open)}>Settings</button>{open && <CloudVoicePreferences disabled={recording} onBusy={setBusy}/>}</>;
+}
 
 function deferred<T>() {
   let resolve!: (value:T) => void; let reject!: (reason:Error) => void;
@@ -32,7 +39,15 @@ function fixture(options: {begin?:Promise<string>;decode?:Promise<unknown>;value
 }
 async function selectCloud() {
   fireEvent.change(screen.getByLabelText('Speech engine'),{target:{value:'cloud'}});
+  await waitFor(()=>expect((screen.getByLabelText('Cloud speech language') as HTMLSelectElement).disabled).toBe(false));
+}
+async function openSettings() {
+  render(<VoiceWithSettings/>);await selectCloud();fireEvent.click(screen.getByRole('button',{name:'Settings'}));
   await waitFor(()=>expect((screen.getByRole('button',{name:'Refresh Cloud service'}) as HTMLButtonElement).disabled).toBe(false));
+}
+function submitToken(value:string) {
+  fireEvent.change(screen.getByLabelText('Device token'),{target:{value}});
+  fireEvent.click(screen.getByRole('button',{name:'Verify and save Cloud device'}));
 }
 async function record() {
   fireEvent.click(screen.getByRole('button',{name:'Record speech'}));
@@ -169,7 +184,8 @@ it('requires a verified snapshot and both quota balances to record',async()=>{
   expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(true);
 });
 it('requires a new explicit token on origin change and clears tokens after failed verification',async()=>{
-  fixture();render(<VoicePanel/>);await selectCloud();
+  fixture();render(<VoiceWithSettings/>);await selectCloud();fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Refresh Cloud service'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Device token'),{target:{value:'a'.repeat(64)}});
   fireEvent.change(screen.getByLabelText('Cloud service origin'),{target:{value:'https://new.example.com'}});
   expect(screen.getByLabelText('Device token')).toHaveProperty('value','');
@@ -183,11 +199,51 @@ it('requires a new explicit token on origin change and clears tokens after faile
   expect(screen.getByLabelText('Device token')).toHaveProperty('value','');
 });
 it('forgets configured credentials and disables recording until verified enrollment',async()=>{
-  fixture();render(<VoicePanel/>);await selectCloud();
+  fixture();render(<VoiceWithSettings/>);await selectCloud();fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Forget Cloud device'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'Forget Cloud device'}));
   await waitFor(()=>expect(screen.getByLabelText('Cloud service origin')).toHaveProperty('value',''));
   expect(invoke).toHaveBeenCalledWith('voice_cloud_forget', undefined, { headers: { "X-Lazysh-Access": expect.any(String) } });
   expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(true);
+});
+it('keeps recording disabled when enrollment outlives the Settings page',async()=>{
+  const f=fixture(),enrollment=deferred<CloudSnapshot>(),original=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='voice_cloud_enroll'?enrollment.promise as never:original(command,...args));
+  await openSettings();submitToken('b'.repeat(64));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(true);
+  await act(async()=>enrollment.resolve(f.value));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(false));
+});
+it('keeps recording disabled when a Settings refresh outlives its page',async()=>{
+  const f=fixture(),refresh=deferred<CloudSnapshot>(),original=vi.mocked(invoke).getMockImplementation()!;let calls=0;
+  vi.mocked(invoke).mockImplementation((command,...args)=>command==='voice_cloud_refresh' && ++calls===2?refresh.promise as never:original(command,...args));
+  render(<VoiceWithSettings/>);await selectCloud();fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  await waitFor(()=>expect(calls).toBeGreaterThanOrEqual(2));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  expect(screen.getByRole('button',{name:'Record speech'})).toHaveProperty('disabled',true);
+  await act(async()=>refresh.resolve(f.value));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Record speech'})).toHaveProperty('disabled',false));
+});
+it('does not reuse a verified snapshot after Cloud credentials are forgotten in Settings',async()=>{
+  fixture();const original=vi.mocked(invoke).getMockImplementation()!;let configured=true;
+  vi.mocked(invoke).mockImplementation((command,...args)=>{
+    if(command==='voice_cloud_forget'){configured=false;return Promise.resolve() as never;}
+    if(command==='voice_cloud_status' && !configured)return Promise.resolve({configured:false}) as never;
+    return original(command,...args);
+  });
+  await openSettings();fireEvent.click(screen.getByRole('button',{name:'Forget Cloud device'}));
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('voice_cloud_forget',undefined,expect.anything()));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  await waitFor(()=>expect(screen.getByLabelText('Cloud speech language')).toHaveProperty('disabled',true));
+  expect(screen.getByRole('button',{name:'Record speech'})).toHaveProperty('disabled',true);
+});
+it('disables cloud configuration while dictation is active',async()=>{
+  fixture();render(<VoiceWithSettings/>);await selectCloud();
+  fireEvent.click(screen.getByRole('button',{name:'Record speech'}));await screen.findByRole('button',{name:'Stop and transcribe'});
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  expect(screen.getByLabelText('Device token').closest('fieldset')?.disabled).toBe(true);
+  expect(screen.getByRole('button',{name:'Stop and transcribe'})).toHaveProperty('disabled',false);
 });
 it('accepts lowered limits with saturated balances and global limits below device limits',()=>{
   const value=snapshot();value.quota.deviceUsedSamples=500000;value.quota.deviceRemainingSamples=0;
@@ -209,7 +265,7 @@ it('rejects metadata for a different origin and keeps recording disabled',async(
   fixture();const original=vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation((command,...args)=>command==='voice_cloud_refresh'
     ? Promise.resolve({...snapshot(),origin:'https://other.example.com'}) as never : original(command,...args));
-  render(<VoicePanel/>);await selectCloud();
+  render(<VoicePanel/>);fireEvent.change(screen.getByLabelText('Speech engine'),{target:{value:'cloud'}});
   expect(await screen.findByText('Cloud service origin did not match the configured device.')).toBeTruthy();
   expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(true);
 });
@@ -236,7 +292,8 @@ for (const event of ['hidden','pagehide'] as const) {
     } else fireEvent(window, new Event('pagehide'));
   }
   it(`clears an unsubmitted Cloud token on ${event} without enrolling or forgetting credentials`,async()=>{
-    fixture();render(<VoicePanel/>);await selectCloud();
+    fixture();render(<VoiceWithSettings/>);await selectCloud();fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+    await waitFor(()=>expect((screen.getByRole('button',{name:'Refresh Cloud service'}) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Device token'),{target:{value:'a'.repeat(64)}});
     expect(screen.getByLabelText('Device token')).toHaveProperty('value','a'.repeat(64));
     hideCloudSettings();
@@ -249,16 +306,14 @@ for (const event of ['hidden','pagehide'] as const) {
     const f=fixture();const enrollment=deferred<CloudSnapshot>();
     const original=vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation((command,...args)=>command==='voice_cloud_enroll' ? enrollment.promise as never : original(command,...args));
-    render(<VoicePanel/>);await selectCloud();
-    fireEvent.change(screen.getByLabelText('Device token'),{target:{value:'b'.repeat(64)}});
-    fireEvent.click(screen.getByRole('button',{name:'Verify and save Cloud device'}));
+    await openSettings();submitToken('b'.repeat(64));
     expect(invoke).toHaveBeenCalledWith('voice_cloud_enroll',{origin:f.value.origin,token:'b'.repeat(64)}, { headers: { "X-Lazysh-Access": expect.any(String) } });
     hideCloudSettings();
     expect(screen.getByLabelText('Device token')).toHaveProperty('value','');
     expect(invoke).not.toHaveBeenCalledWith('voice_cloud_forget', undefined, { headers: { "X-Lazysh-Access": expect.any(String) } });
     await act(async()=>enrollment.resolve(f.value));
     expect(screen.getByLabelText('Device token')).toHaveProperty('value','');
-    expect(screen.getByText(/Service audio quota remaining/)).toBeTruthy();
+    expect(screen.getAllByText(/Service audio quota remaining/).length).toBeGreaterThan(0);
     expect(vi.mocked(invoke).mock.calls.filter(([command])=>command==='voice_cloud_enroll')).toHaveLength(1);
   });
 }

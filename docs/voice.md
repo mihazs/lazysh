@@ -90,16 +90,16 @@ An optional Unix-host [transcription relay](cloud-transcription.md) provides rev
 
 ## Explicit Cloud dictation
 
-Whisper remains the initial engine. Select **Cloud** to configure your own relay;
-there is no automatic cloud fallback when a local engine fails. Import its HTTPS
-origin and an administrator-issued **device** token using **Verify and save Cloud
+Whisper remains the initial engine. Configure your own relay under **Preferences → Cloud service**;
+no terminal session is required. Select **Cloud** in Dictate to use it. There is no automatic
+cloud fallback when a local engine fails. Import its HTTPS origin and an administrator-issued **device** token using **Verify and save Cloud
 device**. This probes authenticated capabilities and quota before saving the
 origin-bound enrollment in the platform credential vault. It does not record or
 upload audio. No provider API key or administrator token belongs in this form.
 No configured token is returned to the WebView or stored in browser preferences;
 unsaved input is cleared on hidden/pagehide. Changing origin requires a new token.
 
-Selecting Cloud or explicitly refreshing it checks the relay, not the provider's
+Selecting Cloud or explicitly refreshing it in Preferences checks the relay, not the provider's
 account validity. Record remains disabled until capabilities and available service
 audio quota have been verified. The panel shows device/shared remaining and total
 audio seconds, the UTC quota window, and last check time. A shared limit can be
