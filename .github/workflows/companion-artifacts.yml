@@ -84,6 +84,14 @@ jobs:
           else
             bun .changeset/release-companion.ts candidate ${{ matrix.target }} "$RUNNER_TEMP/companion-installation-files"
           fi
+      - name: Verify the prepared Windows companion's scheduled task
+        if: runner.os == 'Windows'
+        env:
+          LAZYSH_TEST_COMPANION_BINARY: ${{ steps.prepare.outputs.binary }}
+          LAZYSH_TEST_WINDOWS_TIMER: '1'
+        run: |
+          cargo test --locked --package lazysh-agent --test windows_auto_update_timer -- --list | grep -Fx 'prepared_companion_creates_and_removes_its_windows_task: test'
+          cargo test --locked --package lazysh-agent --test windows_auto_update_timer -- --nocapture
       - name: Observe full Windows CLI, WAL and installation owners with finite phases
         id: windows_storage_owner
         if: runner.os == 'Windows'
