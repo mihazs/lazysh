@@ -2756,6 +2756,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     herdrNavigationOnly={!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')}
                     reportError={setError}
                     onBackChange={bindTerminalBack}
+                    onOpenShortcutSettings={()=>{setPreferencesInitialPage('preferencesTextSnippets');setPreferences(true);}}
                     controlsTarget={terminalControlsTarget}
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
                     notice={connectionNotice(session)}
