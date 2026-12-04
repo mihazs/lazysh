@@ -10,10 +10,12 @@ mod auth_hints;
 mod auth_listeners;
 mod auth_tunnel;
 mod bindings;
+mod browser_watch;
 mod clipboard;
 mod companion;
 mod companion_notifications;
 mod companion_settings;
+mod companion_watch;
 mod desktop_launch;
 mod devices;
 mod edge_gestures;
@@ -153,6 +155,7 @@ pub fn run() {
         .manage(devices::DeviceStreams::default())
         .manage(host_browser::HostBrowsers::default())
         .manage(transcript_watch::TranscriptWatches::default())
+        .manage(browser_watch::BrowserWatches::default())
         .manage(share::ShareState::default())
         .manage(voice::cloud::CloudState::default())
         .manage(sync::SyncState::default())
@@ -383,6 +386,9 @@ pub fn run() {
                 herdr::agent_herdr_conversation,
                 transcript_watch::agent_watch_start,
                 transcript_watch::agent_watch_stop,
+                browser_watch::browser_watch_start,
+                browser_watch::browser_watch_stop,
+                browser_watch::browser_shim_status,
                 herdr::herdr_action,
                 herdr_create::herdr_workspace_plan,
                 herdr_create::herdr_workspace_create,

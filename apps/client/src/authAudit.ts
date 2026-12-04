@@ -5,8 +5,9 @@ import {useSyncExternalStore} from 'react';
  * name, the callback port, and two fixed words, never an address, a query, a `code` or a `state`.
  */
 export type AuditDecision = 'asked' | 'allowed' | 'always' | 'denied' | 'automatic' | 'blocked' | 'expired';
-export type AuditOutcome = 'pending' | 'none' | 'completed' | 'timeout' | 'stopped' | 'hostStopped' | 'noForwarding' | 'connectionLost' | 'failed';
-export type AuditEntry = {id: number; at: number; hostName: string; port: number; decision: AuditDecision; outcome: AuditOutcome};
+export type AuditOutcome = 'pending' | 'none' | 'opened' | 'completed' | 'timeout' | 'stopped' | 'hostStopped' | 'noForwarding' | 'connectionLost' | 'failed';
+/** `port` is 0 and `page` names the host of a page when the request was a program asking to open it. */
+export type AuditEntry = {id: number; at: number; hostName: string; port: number; page?: string; decision: AuditDecision; outcome: AuditOutcome};
 export type AuditSnapshot = {entries: readonly AuditEntry[]; blocked: number};
 
 export const AUDIT_LIMIT = 50;
@@ -16,9 +17,9 @@ const listeners = new Set<() => void>();
 function publish(value: AuditSnapshot) { snapshot = value; for (const listener of [...listeners]) listener(); }
 
 /** Adds a flow and returns its row id. The newest row is first; the oldest rows drop at the limit. */
-export function recordAuth(entry: Pick<AuditEntry, 'hostName' | 'port' | 'decision'> & Partial<Pick<AuditEntry, 'outcome'>>, at = Date.now()): number {
+export function recordAuth(entry: Pick<AuditEntry, 'hostName' | 'port' | 'decision'> & Partial<Pick<AuditEntry, 'outcome' | 'page'>>, at = Date.now()): number {
   const id = next++;
-  const row: AuditEntry = {id, at, hostName: entry.hostName, port: entry.port, decision: entry.decision, outcome: entry.outcome ?? 'pending'};
+  const row: AuditEntry = {id, at, hostName: entry.hostName, port: entry.port, ...entry.page ? {page: entry.page} : {}, decision: entry.decision, outcome: entry.outcome ?? 'pending'};
   publish({...snapshot, entries: [row, ...snapshot.entries].slice(0, AUDIT_LIMIT)});
   return id;
 }

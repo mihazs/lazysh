@@ -1,10 +1,10 @@
 # Sign-in tunnel and device browser: contracts and limits
 
-Status: specification. The sections **Settings** (the first row), **Hint**, **Tunnel limits** and the consent rules are implemented by #1510, #1511 and #1514; the companion `browser-*` commands and the shim rows are specified here and implemented by #1512; the app does not read them yet. It fixes the names, schemas, defaults and bounds that [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) decides, so that detection ([#1510](https://github.com/mihazs/lazysh/issues/1510)), the tunnel engine ([#1511](https://github.com/mihazs/lazysh/issues/1511)), the shim ([#1512](https://github.com/mihazs/lazysh/issues/1512)), device opening ([#1513](https://github.com/mihazs/lazysh/issues/1513)) and the settings ([#1514](https://github.com/mihazs/lazysh/issues/1514)) agree. A child may refine a value with a recorded reason. User steps are in [Sign in on a host from your device](../how-to/sign-in-on-a-host-from-your-device.md); the observed tool behavior is in [Observed sign-in flows](sso-login-flows.md).
+Status: specification. The sections **Settings** (the first row), **Hint**, **Tunnel limits** and the consent rules are implemented by #1510, #1511 and #1514; the companion `browser-*` commands are implemented by #1512 and read by the app (#1514). It fixes the names, schemas, defaults and bounds that [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) decides, so that detection ([#1510](https://github.com/mihazs/lazysh/issues/1510)), the tunnel engine ([#1511](https://github.com/mihazs/lazysh/issues/1511)), the shim ([#1512](https://github.com/mihazs/lazysh/issues/1512)), device opening ([#1513](https://github.com/mihazs/lazysh/issues/1513)) and the settings ([#1514](https://github.com/mihazs/lazysh/issues/1514)) agree. A child may refine a value with a recorded reason. User steps are in [Sign in on a host from your device](../how-to/sign-in-on-a-host-from-your-device.md); the observed tool behavior is in [Observed sign-in flows](sso-login-flows.md).
 
 ## Settings
 
-Per host, kept on the device, never synced. The default of both is **Ask**. Stored as one device-local value (`lazysh.auth.policy.v1`) that holds host ids and the words `ask`, `always`, `never`, never an address, a port or a query; a damaged value reads as Ask. Settings, General, **Sign-in on hosts** sets a default for every host and one value per saved host; **Always for this host** in the banner sets that host's value. The choices of a deleted host are forgotten. Implemented: the first row. The second and third rows arrive with the host browser shim.
+Per host, kept on the device, never synced. The default of both is **Ask**. Stored as one device-local value (`lazysh.auth.policy.v1`) that holds host ids and the words `ask`, `always`, `never`, never an address, a port or a query; a damaged value reads as Ask. Settings, General, **Sign-in on hosts** sets a default for every host and one value per saved host; **Always for this host** in the banner sets that host's value. The choices of a deleted host are forgotten. Implemented: the first two rows; the third (a system browser instead of the in-app tab) is not offered yet. A request that needs both a page and a tunnel follows the weaker choice (Never, then Ask, then Always).
 
 | Setting | Values | Effect |
 | --- | --- | --- |
@@ -71,6 +71,19 @@ A long-lived exec channel that ends when stdin closes.
 | `end` | `reason` | The channel is closing. |
 
 The app acknowledges nothing: the launcher has already exited 0. At most one watcher per user is active; a second one receives `end` with reason `replaced`.
+
+### In the app
+
+Native commands behind the Settings page and the banner. `browser_watch_start(sessionId, events)` starts one watch per session (a newer one replaces it) and returns a token for `browser_watch_stop(sessionId, token)`; `browser_shim_status(sessionId)` returns `{installed, attached}` or `null` for a host whose companion has no `browser-shim`. A watch is cancelled when the session or the app lock ends. The renderer receives only these events, each checked on the native side:
+
+| Event | Fields | Meaning |
+| --- | --- | --- |
+| `ready` | none | The companion answered `hello` with protocol 1. |
+| `open` | `id`, `url`, `launcher`, `chain[]` | One request. `url` is `http` or `https`, at most 4096 bytes, no credentials; `launcher` at most 32 and each `chain` name at most 64 printable ASCII characters, at most 8 names. A frame that fails any check is dropped. |
+| `unavailable` | `reason`: `companion_required`, `unsupported_protocol` | The host cannot watch. Not retried until the user asks. |
+| `closed` | `reason` | The channel ended: `replaced` (another device attached later; not retried), `stdin-closed`, `terminated`, `failed`, `ended`, `stopped`, `disconnected` or an error kind (retried after 1, 2, 5, 10 and then 30 seconds). |
+
+The listener ports and the process arguments the companion reports are not forwarded to the renderer.
 
 ### `lazysh-agent browser-shim install | status | uninstall [--json]`
 

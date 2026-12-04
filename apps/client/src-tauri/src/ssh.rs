@@ -4434,6 +4434,9 @@ mod tests {
     #[path = "auth_tunnel_fixture.rs"]
     mod auth_tunnel_fixture;
     #[cfg(unix)]
+    #[path = "browser_watch_fixture.rs"]
+    mod browser_watch_fixture;
+    #[cfg(unix)]
     #[path = "client_environment_fixture.rs"]
     mod client_environment_fixture;
     #[cfg(unix)]
@@ -4478,6 +4481,9 @@ mod tests {
     #[cfg(unix)]
     #[path = "transcript_watch_fixture.rs"]
     mod transcript_watch_fixture;
+    #[cfg(unix)]
+    #[path = "watch_events.rs"]
+    mod watch_events;
     #[cfg(windows)]
     #[path = "windows_openssh_fixture.rs"]
     mod windows_openssh_fixture;
@@ -8293,6 +8299,13 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    #[ignore = "requires owned OpenSSH and a current-source companion binary with browser-watch"]
+    async fn openssh_browser_watch_delivers_a_launcher_request_and_closes_with_the_channel() {
+        openssh_interoperability(OpenSshCheck::BrowserWatch).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     #[ignore = "requires owned OpenSSH and current-source LAZYSH_TEST_AGENT_BIN; run explicitly"]
     async fn openssh_recorded_images_preserve_bytes_and_default_off() {
         openssh_interoperability(OpenSshCheck::TranscriptImages).await;
@@ -8410,6 +8423,7 @@ mod tests {
         TranscriptImages,
         TranscriptWatch,
         SignIn,
+        BrowserWatch,
         AuthListeners,
         HostBrowser,
         HerdrEvents,
@@ -8511,6 +8525,8 @@ mod tests {
             auth_signin_fixture::environment(dir.path())
         } else if matches!(check, OpenSshCheck::HerdrEvents) {
             herdr_events_fixture::environment(dir.path())
+        } else if matches!(check, OpenSshCheck::BrowserWatch) {
+            browser_watch_fixture::environment(dir.path())
         } else if matches!(
             check,
             OpenSshCheck::TranscriptImages
@@ -8643,6 +8659,12 @@ mod tests {
         if matches!(check, OpenSshCheck::HerdrEvents) {
             app.manage(crate::transcript_watch::TranscriptWatches::default());
             herdr_events_fixture::verify(&app, &id, dir.path()).await;
+            return;
+        }
+        if matches!(check, OpenSshCheck::BrowserWatch) {
+            app.manage(crate::browser_watch::BrowserWatches::default());
+            browser_watch_fixture::verify(&app, &id, dir.path()).await;
+
             return;
         }
         if matches!(check, OpenSshCheck::TemporaryAttachments) {

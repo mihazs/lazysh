@@ -473,9 +473,8 @@ pub async fn agent_watch_start(
                     "Too many live conversations are open",
                 ));
             }
-            let token = uuid::Uuid::new_v4().to_string();
-            let (cancel, request) = watch::channel(false);
-            let (done, completion) = watch::channel(false);
+            let (token, cancel, request, done, completion) =
+                crate::companion_watch::watch_lifecycle();
             access.check()?;
             access.with_current(|| {
                 entries.insert(
