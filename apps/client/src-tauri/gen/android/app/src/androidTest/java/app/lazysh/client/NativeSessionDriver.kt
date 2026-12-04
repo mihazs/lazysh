@@ -280,6 +280,7 @@ internal class NativeSessionDriver {
         val nonce = fixture.getString("nonce")
         require(nonce.matches(Regex("[a-f0-9]{32}"))) { "Invalid owned tmux socket nonce" }
         val mux = "tmux -L lazysh-native-$nonce"
+        val shellReady = nonce.take(12)
         try {
             // The server and a second pane, through tmux's own commands: the answers are text the core parsed.
             typeIntoTheSurface("echo term=\$TERM; $mux -f /dev/null new-session -d -s native-mux -n check && $mux set-option -t native-mux status-left '[mux] ' && $mux set-option -t native-mux status-right '' && $mux split-window -d -h -t native-mux && echo panes=\$($mux list-panes -t native-mux | wc -l)")
@@ -287,7 +288,7 @@ internal class NativeSessionDriver {
             evidence.put("tmuxTerm", answered.lines().firstOrNull { it.trim().startsWith("term=") }?.trim() ?: "")
             // The client attached: tmux draws its two panes with a border and its status line on the last row, as the core's text holds them.
             // The compact status keeps the window number visible on a narrow grid.
-            typeIntoTheSurface("$mux attach -t native-mux")
+            typeIntoTheSurface("$mux attach -t native-mux; printf 'shell_resumed_%s\\n' '$shellReady'")
             val screen = awaitRow(id, "tmux's status line on the last row", { it.startsWith("[mux]") && it.contains("0:check") })
             evidence.put("tmuxStatusLine", screen.lines().last { it.startsWith("[mux]") }.trim()).put("tmuxScreenRows", screen.lines().size)
             assertEquals("the status line is the screen's last row", screen.lines().last { it.isNotBlank() }.trim(), screen.lines().last { it.startsWith("[mux]") }.trim())
@@ -295,5 +296,7 @@ internal class NativeSessionDriver {
         } finally {
             runCatching { typeIntoTheSurface("$mux kill-server") }
         }
+        awaitRow(id, "the outer shell after tmux exits", { it == "shell_resumed_$shellReady" })
+        evidence.put("outerShellResumedAfterTmux", true)
     }
 }
