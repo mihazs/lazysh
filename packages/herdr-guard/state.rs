@@ -192,9 +192,9 @@ impl Registry {
         }
         let (client, owner) = self
             .owner_by_credential(ownership, false)
-            .ok_or("guard_stale")?;
+            .ok_or_else(|| super::preparation_stale(super::PreparationStage::Owner))?;
         if operation <= owner.last_preparation {
-            return Err("guard_stale");
+            return Err(super::preparation_stale(super::PreparationStage::Sequence));
         }
         if owner.preparing.is_some()
             || owner
@@ -223,12 +223,20 @@ impl Registry {
         now: Instant,
     ) -> Outcome<Prepared> {
         self.expire(now);
-        let owner = self.clients.get_mut(&client).ok_or("guard_stale")?;
-        let preparation = owner.preparing.take().ok_or("guard_stale")?;
+        let owner = self
+            .clients
+            .get_mut(&client)
+            .ok_or_else(|| super::preparation_stale(super::PreparationStage::Client))?;
+        let preparation = owner
+            .preparing
+            .take()
+            .ok_or_else(|| super::preparation_stale(super::PreparationStage::Preparation))?;
         if owner.ownership.is_none() || preparation.cancellation.cancelled() {
-            return Err("guard_stale");
+            return Err(super::preparation_stale(super::PreparationStage::Cancelled));
         }
-        let target = target.filter(Target::valid).ok_or("guard_stale")?;
+        let target = target
+            .filter(Target::valid)
+            .ok_or_else(|| super::preparation_stale(super::PreparationStage::Target))?;
         let receipt = Secret::generate().map_err(|_| "guard_unavailable")?;
         owner.binding = Some(Binding {
             receipt: receipt.clone(),

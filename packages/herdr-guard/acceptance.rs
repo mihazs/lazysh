@@ -3,7 +3,7 @@
 //! or process inventory is used. Only explicitly spawned child PIDs are stopped.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -258,6 +258,7 @@ impl Fixture {
         let error_log = fs::File::create(self.base.join(format!("{session}.log"))).unwrap();
         let child = self
             .command(session)
+            .env("LAZYSH_GUARD_FIXTURE_DIAGNOSTICS", "1")
             .arg("server")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -577,16 +578,56 @@ fn preparation_diagnostic_reports_only_known_error_classes() {
     );
 }
 
+#[test]
+fn preparation_stage_reports_only_a_fixed_line_after_the_request_offset() {
+    let fixture = Fixture::new();
+    let log = fixture.base.join("stage.log");
+    let old = b"LAZYSH_GUARD_PREP_STAGE=sequence\n";
+    fs::write(&log, old).unwrap();
+    let mut file = fs::OpenOptions::new().append(true).open(&log).unwrap();
+    file.write_all(b"LAZYSH_GUARD_PREP_STAGE=private-ticket\nLAZYSH_GUARD_PREP_STAGE=target\n")
+        .unwrap();
+    assert_eq!(preparation_stage(&log, old.len() as u64), "target");
+    assert_eq!(
+        preparation_stage(&log, fs::metadata(&log).unwrap().len()),
+        "unavailable"
+    );
+}
+
 fn prepare(fixture: &Fixture, session: &str, owner: &Value, number: u64, source: &str) -> Value {
+    let log = fixture.base.join(format!("{session}.log"));
+    let offset = fs::metadata(&log).map_or(0, |metadata| metadata.len());
     let result = fixture.api(session, "lazysh.guard.prepare", json!({"boot":owner["boot"],"ownership":owner["ownership"],"preparation":number,"source":source}));
     assert!(
         result.get("error").is_none(),
-        "owned preparation failed: {}",
-        preparation_error_class(&result)
+        "owned preparation failed: {}; stage={}",
+        preparation_error_class(&result),
+        preparation_stage(&log, offset)
     );
     let guard = result["result"]["guard"].clone();
     assert!(guard["source"] == source && guard["preparation"] == number);
     guard
+}
+
+fn preparation_stage(log: &std::path::Path, offset: u64) -> &'static str {
+    let mut text = String::new();
+    if let Ok(mut file) = fs::File::open(log) {
+        if file.seek(SeekFrom::Start(offset)).is_ok() {
+            let _ = file.take(4096).read_to_string(&mut text);
+        }
+    }
+    text.lines()
+        .find_map(|line| match line {
+            "LAZYSH_GUARD_PREP_STAGE=api-deadline" => Some("api-deadline"),
+            "LAZYSH_GUARD_PREP_STAGE=owner" => Some("owner"),
+            "LAZYSH_GUARD_PREP_STAGE=sequence" => Some("sequence"),
+            "LAZYSH_GUARD_PREP_STAGE=client" => Some("client"),
+            "LAZYSH_GUARD_PREP_STAGE=preparation" => Some("preparation"),
+            "LAZYSH_GUARD_PREP_STAGE=authority-or-cancelled" => Some("authority-or-cancelled"),
+            "LAZYSH_GUARD_PREP_STAGE=target" => Some("target"),
+            _ => None,
+        })
+        .unwrap_or("unavailable")
 }
 
 fn input(binding: &Value, operation: u64, text: Option<&str>) -> Value {
@@ -1804,6 +1845,13 @@ fn real_guarded_ticket_uses_only_fd3_closes_it_and_claims_original_pty() {
         "FD claimant could not queue original target"
     );
     wait_bytes(&fixture, "descriptor", b"owned FD channel\r");
+    if std::env::var_os("LAZYSH_TEST_HERDR_MANAGED").is_none() {
+        let log = fixture.base.join("descriptor.log");
+        let offset = fs::metadata(&log).unwrap().len();
+        let stale = fixture.api("descriptor", "lazysh.guard.prepare", json!({"boot":owner["boot"],"ownership":owner["ownership"],"preparation":1,"source":SOURCE}));
+        assert_eq!(preparation_error_class(&stale), "guard_stale");
+        assert_eq!(preparation_stage(&log, offset), "sequence");
+    }
     let replay = fixture.api(
         "descriptor",
         "lazysh.guard.claim",
