@@ -435,7 +435,7 @@ describe('bottom menu',()=>{
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(onBackChange).toHaveBeenLastCalledWith('ssh',null);
   });
-  /** #1380, #1435: a bottom menu opened by its handle (gesture navigation, no button) is closed by Back, which never leaves the app. */
+  /** #1380, #1435: a bottom menu opened by its visible action is closed by Back, which never leaves the app. */
   it('is closed by Android Back from the moment it opens, every time, and the scrim a system Back lands on does not close it',()=>{
     stubWindow(true);
     act(()=>setGestureInsets({left:32,right:32,bottom:48,mandatoryBottom:48,navigation:'gesture'}));
@@ -445,7 +445,7 @@ describe('bottom menu',()=>{
     const handler=()=>onBackChange.mock.lastCall?.[1] as (()=>boolean)|null;
     for(let cycle=0;cycle<100;cycle++){
       expect(handler(),`cycle ${cycle}: nothing to close, so Back is left to the system`).toBeNull();
-      fireEvent.click(document.querySelector('[data-gesture-handle="bottom"]')!);
+      fireEvent.click(screen.getByRole('button',{name:'Open bottom menu'}));
       // The handler exists in the same commit that opens the menu: no moment where Back would leave the app.
       expect(state()).toBe('true');
       expect(handler(),`cycle ${cycle}`).toBeTypeOf('function');

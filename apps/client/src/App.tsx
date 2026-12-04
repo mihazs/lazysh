@@ -128,7 +128,6 @@ import type {UploadedAttachment} from "./AttachmentPanel";
 import {stageComposerAttachment} from "./composerTokens";
 import {bothMinWidth,readAgentFull,readSessionViews,saveAgentFull,saveSessionView,sessionViewKey,type SessionView} from "./sessionView";
 import {useEdgeGestureMode} from "./edgeGestures";
-import GestureHandle from "./GestureHandle";
 import {useViewSwipe} from "./useViewSwipe";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
@@ -1314,6 +1313,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const agentSettingsChanged=useCallback((page:string|undefined)=>setAgentSettingsActive(page==='agents'),[]);
   const [agentImages, setAgentImages] = useState(storedImages);
   const [terminalControlsTarget,setTerminalControlsTarget] = useState<HTMLDivElement|null>(null);
+  const [bottomMenuTarget,setBottomMenuTarget] = useState<HTMLDivElement|null>(null);
   const [themeLinkTarget,setThemeLinkTarget] = useState<HTMLDivElement|null>(null);
   const [sync, setSync] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -1355,12 +1355,13 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useEffect(()=>{
     if(wideSidebar || !sidebar)return;
     navigationRef.current?.querySelector<HTMLButtonElement>('.workspace-destination-heading > button, .brand:not([hidden]) .sidebar-close')?.focus();
+    const openedOn=currentView.current.activeId;
     const keydown=(event:KeyboardEvent)=>{
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSidebar(false);}
       else cycleFocus(event,focusableWithin(navigationRef.current));
     };
     const node=navigationRef.current;node?.addEventListener('keydown',keydown);
-    return()=>{node?.removeEventListener('keydown',keydown);if(window.matchMedia?.('(max-width: 600px)').matches)navigationTrigger.current?.focus();};
+    return()=>{node?.removeEventListener('keydown',keydown);/* Choosing another session closes the menu too; its terminal keeps the focus then. */if(currentView.current.activeId===openedOn && window.matchMedia?.('(max-width: 600px)').matches)navigationTrigger.current?.focus();};
   },[sidebar,wideSidebar]);
   const [loaded, setLoaded] = useState(!native);
   useEffect(()=>{
@@ -1396,6 +1397,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [wideSession,setWideSession]=useState(false);
   const sessionBodyObserver=useRef<ResizeObserver|null>(null);
   const sessionBody=useRef<HTMLDivElement|null>(null);
+  const gestureSurface=useRef<HTMLDivElement|null>(null);
   const measureSessionBody=useCallback((element:HTMLDivElement|null)=>{
     sessionBodyObserver.current?.disconnect();sessionBodyObserver.current=null;
     sessionBody.current=element;
@@ -1602,7 +1604,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const navigationCovered=otherDialogOpen || gestureTour.open;
   // Phones in a connected session swipe between the terminal and the Agent view; the Terminal|Agent buttons stay.
   const swipeEnabled=useEdgeGestureMode('viewSwitch')==='gesture' && !!active && active.connected && !active.local && view==='terminal' && !wideSidebar && !sidebar && !navigationCovered;
-  const swipeFrom=useViewSwipe({enabled:swipeEnabled,scope:active?.id??'',page:activeSessionView==='terminal'?'terminal':'agent',body:sessionBody,onSwitch:page=>{if(active)chooseSessionView(active,page);}});
+  const swipeFrom=useViewSwipe({enabled:swipeEnabled,scope:active?.id??'',page:activeSessionView==='terminal'?'terminal':'agent',body:sessionBody,target:gestureSurface,onSwitch:page=>{if(active)chooseSessionView(active,page);}});
   // The Agent view is fetched before the first swipe, so it arrives with the finger.
   useEffect(()=>{if(swipeEnabled)void import("./AgentView");},[swipeEnabled]);
   useEffect(()=>{if(active && swipeFrom)setAgentMounted(ids=>ids.includes(active.id)?ids:[...ids,active.id]);},[active,swipeFrom]);
@@ -2722,8 +2724,13 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               <span>{sessionViews.find(item=>item.id===view)?.label}</span>
               <button type="button" className="icon-button" title={t('navigationReturnTerminal')} aria-label={t('navigationReturnTerminal')} disabled={pendingMuxRequest} onClick={()=>returnToContext(true)}><TerminalSquare size={18} aria-hidden="true"/></button>
             </nav>}
+            <div ref={gestureSurface} className="session-gesture-surface">
+            {(sideMenuMode || (fullAgent && !wideSidebar)) && <div className="gesture-action-chrome">
+              <button type="button" ref={navigationTrigger} className="icon-button" aria-label={t('appOpenHosts')} onClick={openNavigation}><Menu size={19} aria-hidden="true"/></button>
+              {view==='terminal' && active.connected && !active.local && <button type="button" className="icon-button" aria-label={t(activeSessionView==='terminal' ? 'sessionViewAgent' : 'sessionViewTerminal')} onClick={()=>chooseSessionView(active,activeSessionView==='terminal'?'agent':'terminal')}>{activeSessionView==='terminal'?<Bot size={18} aria-hidden="true"/>:<TerminalSquare size={18} aria-hidden="true"/>}</button>}
+              {view==='terminal' && <div ref={setBottomMenuTarget} />}
+            </div>}
             <div ref={measureSessionBody} className="session-body" data-session-view={view==='terminal' ? activeSessionView : undefined}>
-              {swipeEnabled && activeSessionView==='terminal' && active && <GestureHandle edge="right" gesture="viewSwitch" label={t('gestureHandleViewSwitch')} hidden={swipeFrom!==null} onActivate={()=>chooseSessionView(active,'agent')} />}
               <Suspense
                 fallback={
                   <p className="loading" role="status">{t("appOpeningTerminal")}</p>
@@ -2740,6 +2747,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     reportError={setError}
                     onBackChange={bindTerminalBack}
                     controlsTarget={terminalControlsTarget}
+                    bottomMenuTarget={bottomMenuTarget}
+                    onOpenBottomMenu={mobileTools ? () => setMobileTools(false) : undefined}
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
                     notice={connectionNotice(session)}
                   />
@@ -2811,6 +2820,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                 )}
               </Suspense>
             </div>
+            </div>
             <footer className="workspace-footer" data-view={view}>
               {active.connected && usageItem!=='hidden' && <AccountUsageBar model={accountUsage} onOpen={()=>visitView('usage')} onShown={setUsageBarShown}/>}
               <span>
@@ -2856,7 +2866,6 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           </div>
         )}
       </main>
-      {sideMenuMode && active && !sidebar && !navigationCovered && <GestureHandle edge="left" gesture="leftMenu" label={t('gestureHandleLeftMenu')} onActivate={openNavigation} />}
       {editor && (
         <HostEditor
           hosts={hosts}
@@ -2981,6 +2990,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <Dialog title={t("appWorkspaceTools")} close={() => setMobileTools(false)}>
           <div className="workspace-tools-content">
             <WorkspaceToolsCarousel initialPage={rememberedToolsPage()} onPageChange={rememberToolsPage} pages={workspaceToolsPages}/>
+            {!sideMenuMode && <div className="workspace-tools-group" ref={setBottomMenuTarget} />}
             {endConnection}
           </div>
         </Dialog>
