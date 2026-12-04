@@ -4,7 +4,8 @@ import {cycleFocus, focusableWithin} from './focus';
 import {announceAuthHint, onAuthHint, type AuthHint} from './authHints';
 import {signIn} from './authSignIn';
 import {AuthSignInSettings} from './AuthSignInSettings';
-import {setHostAuthChoice} from './authPolicy';
+import {setHostAuthChoice,useAuthPolicy} from './authPolicy';
+import {browserWatches} from './browserWatch';
 import {SideMenuChoices} from './SideMenuChoices';
 import {useSideMenuGestures} from './useSideMenuGestures';
 import {useShowTopBar, useSideMenuMode, useTouchScreen} from './sideMenuMode';
@@ -1369,6 +1370,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     if (session && !session.local) signIn.hint({sessionId, hostId: session.hostId, hostName: hostsRef.current.find(host => host.id === session.hostId)?.name ?? session.destination}, hint);
   }), []);
   useEffect(() => signIn.retain(new Set(sessions.filter(session => session.connected && !session.disposed).map(session => session.id))), [sessions]);
+  // The host's browser requests are read for each remote session whose host is not set to Never (also when its choice changes).
+  const authPolicy = useAuthPolicy();
+  useEffect(() => browserWatches.sync(sessions.filter(session => !session.disposed).map(session => ({id: session.id, hostId: session.hostId, hostName: hostsRef.current.find(host => host.id === session.hostId)?.name ?? session.destination, connected: session.connected, ...session.local ? {local: true as const} : {}}))), [sessions, authPolicy]);
+  useEffect(() => () => browserWatches.stopAll(), []);
   const [reportedHistory,setReportedHistory]=useState<ReportedHistorySource>();
   const currentView = useRef({activeId,view});
   currentView.current = {activeId,view};
@@ -2915,7 +2920,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             {id:'voice',section:'agents',title:t('appDictate'),disabled:!voiceReady,value:voiceReady?active?.name:active?t('settingsVoiceUnavailable'):t('settingsNeedsSession'),onSelect:()=>{setPreferences(false);visitView('voice');}},
             {id:'security',section:'security',title:t('preferencesCategorySecurity'),content:<AccessPanel/>},
             {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<Suspense fallback={<p>{t("appOpeningSync")}</p>}><SyncPanel onHostsChanged={() => void loadHosts()} /></Suspense>},
-            ...(native?[{id:'auth-signin',section:'general',title:t('authSettingsTitle'),content:<AuthSignInSettings hosts={hosts}/>}]:[]),
+            ...(native?[{id:'auth-signin',section:'general',title:t('authSettingsTitle'),content:<AuthSignInSettings hosts={hosts} session={active&&!active.local&&active.connected?{id:active.id,hostName:hosts.find(host=>host.id===active.hostId)?.name??active.destination}:undefined}/>}]:[]),
             {id:'sharing',section:'general',title:t('appShareableUploads'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),onSelect:()=>{setPreferences(false);setSharing(true);}},
             ...(gesturePhone?[{id:'gestures',section:'help',title:t('gestureHelpTitle'),content:<Suspense fallback={null}><GestureTourHelp notes={tourNotes} play={()=>{setPreferences(false);gestureTour.show();}}/></Suspense>}]:[]),
             {id:'about',section:'help',title:t('appAboutLazysh'),onSelect:()=>{setPreferences(false);setAbout(true);}},

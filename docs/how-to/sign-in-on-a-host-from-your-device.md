@@ -1,6 +1,6 @@
 # Sign in on a host from your device
 
-Status: the tunnel, the question and the settings are available; the host browser shim is not read by the app yet. The design is in [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) and tracked by [epic #1504](https://github.com/mihazs/lazysh/issues/1504). Names, limits and defaults are in the [contract reference](../reference/auth-tunnel.md); what each login tool really does is in [Observed sign-in flows](../reference/sso-login-flows.md).
+Status: the tunnel, the question, the settings and the host's browser requests are available. The design is in [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) and tracked by [epic #1504](https://github.com/mihazs/lazysh/issues/1504). Names, limits and defaults are in the [contract reference](../reference/auth-tunnel.md); what each login tool really does is in [Observed sign-in flows](../reference/sso-login-flows.md).
 
 The problem: a command on the host (`aws sso login`, `codex login`, `claude`, `az login`, `gcloud auth login` and others) starts a small web server on the host's `localhost`, sends your browser to the identity provider, and waits for the provider to redirect the browser to `http://localhost:PORT/...`. The browser is on your device, so that redirect reaches your device, not the host. Some tools avoid the problem with a device code or by asking you to paste a code; those need no tunnel.
 
@@ -36,9 +36,18 @@ Available for hosts you reach over SSH, Mosh or Eternal Terminal. It covers the 
 
 These choices are kept on this device and are not synced, backed up with the hosts or shared between devices.
 
-## Planned: the host browser
+## Open pages the host asks for
 
-What arrives with the host browser shim, tracked in [#1512](https://github.com/mihazs/lazysh/issues/1512) and [#1514](https://github.com/mihazs/lazysh/issues/1514): if a host program asks to open a browser (after you install the shim with `lazysh-agent browser-shim install` on that host), the same banner offers to open that page on your device, with a second setting, **Open host browser requests on this device**, also **Ask** (default), **Always** or **Never**. Logins that print no redirect (`claude auth login` prints a paste-the-code address and opens the `localhost` one in a browser, and `az login` prints an address with no query) are only found this way.
+Programs on the host that want a browser (`gh auth login --web`, `aws sso login`, `codex login`, a script that calls `xdg-open`) can hand their page to your device instead. This needs the browser shim on that host, which is off until you install it ([below](#install-the-shim)), and a host companion that has `browser-watch`.
+
+1. While a session to that host is open, lazysh listens for its requests. A request shows a banner: **`<host>` wants to open a page on this device: `<page host>`**. It says which program asked ("Asked by `gh` through `xdg-open`"), warns about plain `http`, internationalized names and a sign-in page on a different host than the one the command printed, and, when the page returns to `localhost:PORT`, says that allowing also opens that port on your device.
+2. **Open once**, **Always for this host** or **Deny**. Allowing first binds the port the page returns to (the tunnel above), then opens the page: an in-app tab on a phone, your default browser on a desktop. On Android, with another app in front, a notification opens the page when tapped. If the tunnel cannot start, nothing opens and the banner says why. The page's address is held in memory for that and never stored or logged.
+3. The second setting in **Settings, General, Sign-in on hosts**, **Open host browser requests on this device**, is **Ask** (the default), **Always** or **Never**, as a default and per host. A page that needs a tunnel follows the weaker of that setting and **Auto tunnel for auth callbacks** (Never beats Ask beats Always), so one question covers both. **Never** also stops listening to that host.
+4. The same page shows the shim's state for the open session's host: installed or not, whether this device receives the host's requests, and a **Check again** button. It never installs or removes anything: run `lazysh-agent browser-shim install` or `uninstall` on the host.
+
+Only one device receives a host's requests: the one whose session attached last. If another device took over, the page says so and **Use this device** takes it back.
+
+Logins that print no redirect (`claude auth login`, `az login` once a launcher exists) are found this way and not by the terminal scan.
 
 ## What it will not do
 
@@ -49,7 +58,7 @@ What arrives with the host browser shim, tracked in [#1512](https://github.com/m
 - Intercept browser requests on Windows hosts: the first shim covers Linux and macOS hosts, because Windows launchers were not measured. It also cannot see a callback listener inside a container, which is not on the host's loopback.
 - Tunnel two sign-ins that use the same port at the same time. The second one fails with the reason, because one device port can serve one flow.
 
-## Install the shim (planned)
+## Install the shim
 
 On a host where tools open a browser themselves, `lazysh-agent browser-shim install` adds the wrappers and one marked block to your shell startup files; `status` shows what was written and `uninstall` removes exactly that. With no lazysh session attached the wrappers hand every request to the real browser opener, so using the same host at its own desktop does not change. Installing the shim changes which flow some tools choose: `az login` starts a localhost callback instead of a device code once it finds a launcher.
 

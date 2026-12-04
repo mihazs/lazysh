@@ -245,6 +245,10 @@ fn revoke_for(app: &AppHandle, replacement: bool, native: Option<u64>) {
             .cancel_for_lock()
             .await;
         handle
+            .state::<crate::browser_watch::BrowserWatches>()
+            .cancel_for_lock()
+            .await;
+        handle
             .state::<crate::previews::PreviewState>()
             .cancel_for_lock()
             .await;
@@ -694,6 +698,7 @@ pub fn allowed_while_locked(command: &str) -> bool {
             | "stop_auth_tunnel"
             | "device_stream_stop"
             | "agent_watch_stop"
+            | "browser_watch_stop"
             | "voice_cancel"
             | "voice_parakeet_cancel"
             | "voice_download_cancel"
