@@ -194,7 +194,13 @@ async fn verify(shell: Shell) {
     assert!(!authorized.to_str().unwrap().contains(char::is_whitespace));
     fs::write(&authorized, user_key.public_key().to_openssh().unwrap()).unwrap();
     let port = owned_sshd::free_port();
-    let settings = format!("AuthorizedKeysFile {}\n", owned_sshd::slashes(&authorized));
+    let sftp_server = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join(r"System32\OpenSSH\sftp-server.exe");
+    let settings = format!(
+        "AuthorizedKeysFile {}\nSubsystem sftp \"{}\"\n",
+        owned_sshd::slashes(&authorized),
+        owned_sshd::slashes(&sftp_server)
+    );
     let sshd =
         owned_sshd::OwnedSshd::start(directory.path(), port, &host_key, &settings, &[]).await;
     let app_state = AppState::new(directory.path().join("config")).unwrap();
@@ -222,6 +228,25 @@ async fn verify(shell: Shell) {
     let (cancel, _cancel) = watch::channel(false);
     let session = Session::new(Arc::new(handle), input, cancel, lease.clone(), check_size);
     let run = |command: &str| observe(&session, &lease, shell, command.into());
+
+    // The SFTP server reads only this test's temporary directory and synthetic file.
+    let files = directory.path().join("owned-files");
+    fs::create_dir(&files).unwrap();
+    let file = files.join("owned file.txt");
+    fs::write(&file, b"owned data").unwrap();
+    let entries = sftp_list_dir(&session, &lease, owned_sshd::slashes(&files))
+        .await
+        .unwrap_or_else(|error| panic!("{name}: SFTP list: {error:?}\n{}", sshd.log()));
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.name == "owned file.txt" && !entry.is_dir && entry.size == 10),
+        "{name}: SFTP listing omitted the owned file"
+    );
+    let contents = sftp_read_text(&session, &lease, owned_sshd::slashes(&file))
+        .await
+        .unwrap_or_else(|error| panic!("{name}: SFTP read: {error:?}\n{}", sshd.log()));
+    assert_eq!(contents, "owned data", "{name}: SFTP read");
 
     // The shell sshd really started: a runner that ignores DefaultShell prints the other shell's answer and fails here.
     let echoed = run("echo %OS% $PSVersionTable.PSVersion.Major").await;
