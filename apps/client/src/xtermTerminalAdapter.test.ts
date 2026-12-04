@@ -82,6 +82,27 @@ describe('xterm backend specifics', () => {
     await adapter.dispose();
   });
 
+  it('moves a selection with its text when a resize re-wraps the line, and keeps it on the alternate screen', async () => {
+    const adapter = await xtermContractHarness.create();
+    await adapter.attach(xtermContractHarness.target());
+    const write = (data: string) => adapter.write!(new TextEncoder().encode(data));
+    await write('abcdefghijklmnopqrstuvwxy\r\n');
+    adapter.select({start: {x: 15, y: 0}, end: {x: 2, y: 1}});
+    adapter.requestSize({columns: 10, rows: 5});
+    // 'pqrst' is columns 5..9 of the second row at 10 columns; 'uvw' starts the third.
+    expect(adapter.getSelection()).toEqual({range: {start: {x: 5, y: 1}, end: {x: 2, y: 2}}, text: 'pqrstuvw'});
+    adapter.requestSize({columns: 30, rows: 5});
+    expect(adapter.getSelection()).toEqual({range: {start: {x: 15, y: 0}, end: {x: 22, y: 0}}, text: 'pqrstuvw'});
+    adapter.clearSelection();
+    // An alternate-screen program redraws the cells under the selection: the chosen text and cells stay.
+    await write('\x1b[?1049h\x1b[1;1Hfirst row\x1b[2;1Hsecond');
+    adapter.select({start: {x: 0, y: 0}, end: {x: 8, y: 0}});
+    await write('\x1b[1;1H\x1b[2Kother');
+    adapter.requestSize({columns: 20, rows: 4});
+    expect(adapter.getSelection()).toEqual({range: {start: {x: 0, y: 0}, end: {x: 8, y: 0}}, text: 'first row'});
+    await adapter.dispose();
+  });
+
   it('refuses a native mount target', async () => {
     const adapter = new XtermTerminalAdapter(new Terminal());
     await expect(adapter.attach({kind: 'native', anchorId: 'x'})).rejects.toThrow('DOM');

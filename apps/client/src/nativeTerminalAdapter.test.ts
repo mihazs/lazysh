@@ -397,19 +397,18 @@ describe('native text queries (a core that reads its own text)', () => {
     await adapter.dispose();
   });
 
-  it('reads the selection again when output changed the screen under it', async () => {
+  it('keeps the text the user selected when output rewrites the rows under it', async () => {
     const {adapter, questions, answer} = await asking();
     await adapter.write!(text('hello'));
     adapter.select(row(0, 4));
     await sleep(0);
     await answer('hello');
-    const written = adapter.write!(text('\rHELLO'));
+    await adapter.write!(text('\rHELLO'));
     await sleep(0);
-    await written;
-    await sleep(0);
-    expect(questions.map(question => question.query)).toEqual([{kind: 'selectionText', range: row(0, 4)}]);
-    await answer('HELLO');
-    expect(adapter.selectedText()).toBe('HELLO');
+    // The core is not asked again: the selection is the text that was chosen, not whatever the cells hold now.
+    expect(questions).toEqual([]);
+    expect(adapter.selectedText()).toBe('hello');
+    expect(adapter.selectionRange()).toEqual(row(0, 4));
     await adapter.dispose();
   });
 

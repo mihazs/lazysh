@@ -6,7 +6,7 @@ export type {TerminalCell, TerminalRange};
 export const TOUCH_SELECTION_DELAY = 450;
 
 const before = (a: TerminalCell, b: TerminalCell) => a.y < b.y || (a.y === b.y && a.x < b.x);
-const within = (range: TerminalRange, cell: TerminalCell) => !before(cell, range.start) && !before(range.end, cell);
+export const within = (range: TerminalRange, cell: TerminalCell) => !before(cell, range.start) && !before(range.end, cell);
 
 export type TouchSelection = {anchor: TerminalRange; range: TerminalRange};
 /** A long-press inside the current selection starts over at that word; elsewhere it extends from the first word. */
