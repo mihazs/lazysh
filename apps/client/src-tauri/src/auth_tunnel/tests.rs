@@ -309,6 +309,100 @@ async fn the_host_response_is_capped() {
     assert_eq!(response.len(), 1024 * 1024);
 }
 
+// A rejected ninth connection may close before connect, write, or read finishes.
+async fn saturation_reply(
+    connect: impl Future<Output = std::io::Result<TcpStream>>,
+    request: &[u8],
+) -> std::io::Result<Vec<u8>> {
+    let mut response = Vec::new();
+    let result = timeout(Duration::from_secs(5), async {
+        let mut stream = connect.await?;
+        stream.write_all(request).await?;
+        stream.read_to_end(&mut response).await?;
+        Ok::<_, std::io::Error>(())
+    })
+    .await
+    .expect("the saturated connection must close");
+    match result {
+        Ok(()) => Ok(response),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+            ) =>
+        {
+            Ok(response)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[tokio::test]
+async fn a_saturated_connection_can_reset_during_connect() {
+    let reset = std::future::ready(Err(std::io::Error::from(
+        std::io::ErrorKind::ConnectionReset,
+    )));
+    assert!(saturation_reply(reset, b"request")
+        .await
+        .unwrap()
+        .is_empty());
+    let refused = std::future::ready(Err(std::io::Error::from(
+        std::io::ErrorKind::ConnectionRefused,
+    )));
+    assert_eq!(
+        saturation_reply(refused, b"request")
+            .await
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
+}
+
+#[tokio::test]
+async fn a_saturated_connection_still_reports_unexpected_response_bytes() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = [0; 7];
+        stream.read_exact(&mut request).await.unwrap();
+        assert_eq!(&request, b"request");
+        stream.write_all(b"unexpected").await.unwrap();
+    });
+    let reply = saturation_reply(TcpStream::connect(address), b"request")
+        .await
+        .unwrap();
+    server.await.unwrap();
+    assert_eq!(reply, b"unexpected");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_saturated_connection_accepts_a_real_tcp_reset() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut byte = [0];
+            assert_eq!(stream.peek(&mut byte).await.unwrap(), 1);
+            // Closing with unread input makes Linux send a TCP reset.
+        }
+    });
+    let mut client = TcpStream::connect(address).await.unwrap();
+    client.write_all(b"request").await.unwrap();
+    let mut response = Vec::new();
+    assert_eq!(
+        client.read_to_end(&mut response).await.unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionReset
+    );
+    assert!(saturation_reply(TcpStream::connect(address), b"request")
+        .await
+        .unwrap()
+        .is_empty());
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn at_most_eight_connections_are_served_at_once() {
     let host = CallbackServer::start(Behaviour::Hold).await;
@@ -331,9 +425,12 @@ async fn at_most_eight_connections_are_served_at_once() {
     })
     .await
     .unwrap();
-    let ninth = tunnel
-        .send(&tunnel.get(&format!("{CALLBACK}?code=1"), ""))
-        .await;
+    let ninth = saturation_reply(
+        TcpStream::connect((Ipv4Addr::LOCALHOST, tunnel.port)),
+        &tunnel.get(&format!("{CALLBACK}?code=1"), ""),
+    )
+    .await
+    .unwrap();
     assert!(
         ninth.is_empty(),
         "the ninth connection is closed unanswered"
