@@ -1259,7 +1259,11 @@ fn contention_cases_keep_their_budget_beside_slow_shared_flushes() {
         let failures = report
             .split_once("\nfailures:\n")
             .map_or("", |(_, details)| details.get(..4000).unwrap_or(details));
-        assert!(output.status.success(), "{summary:#?}\n{failures}");
+        assert!(
+            output.status.success(),
+            "{summary:#?}\n{failures}\n{}",
+            storage_trace::initialization_report(&output.stderr).unwrap_or_default()
+        );
     }
 }
 
