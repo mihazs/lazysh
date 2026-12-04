@@ -2039,6 +2039,42 @@ class NativeWorkspaceTest {
             document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2)?.closest('button')===button;})()
     """
 
+    // Only counts leave the WebView: animation targets, names and page contents are never reported.
+    private val workspaceAnimationSample = """
+        (()=>{const animations=document.getAnimations(), sample=animations.slice(0,256);
+          let finite=0,infinite=0,unknown=0;
+          for(const animation of sample) if(animation.playState==='running') {
+            const iterations=animation.effect?.getComputedTiming().iterations;
+            if(iterations===Infinity) infinite++; else if(Number.isFinite(iterations)) finite++; else unknown++;
+          }
+          return {finite,infinite,unknown,truncated:animations.length>256};})()
+    """
+
+    private fun workspaceIdleReceipt(scenario: ActivityScenario<MainActivity>): String = try {
+        val sample = JSONObject(requireNotNull(evaluateIfPresent(scenario, workspaceAnimationSample, 1_000)))
+        val result = JSONObject()
+        for (key in listOf("finite", "infinite", "unknown")) {
+            val count = sample.getInt(key); require(count in 0..256); result.put(key, count)
+        }
+        result.put("truncated", sample.getBoolean("truncated")).toString()
+    } catch (_: Throwable) { "unavailable" }
+
+    @Test fun workspaceIdleReceiptCountsRunningAnimations() {
+        val scenario = NativeActivityFixture.scenario
+        awaitDocument(scenario, "workspace animation probe ready", "!!document.body")
+        try {
+            evaluate(scenario, """(()=>{window.__lazyshIdleProbe=[
+                document.body.animate([{opacity:1},{opacity:1}],{duration:60000,iterations:1}),
+                document.body.animate([{opacity:1},{opacity:1}],{duration:60000,iterations:Infinity})];return true;})()""")
+            val sample = JSONObject(workspaceIdleReceipt(scenario))
+            assertTrue("The running finite probe is counted", sample.getInt("finite") >= 1)
+            assertTrue("The running infinite probe is counted", sample.getInt("infinite") >= 1)
+            assertFalse("The bounded sample includes the probes", sample.getBoolean("truncated"))
+        } finally {
+            evaluate(scenario, "window.__lazyshIdleProbe?.forEach(animation=>animation.cancel());delete window.__lazyshIdleProbe;true")
+        }
+    }
+
     /** One real finger swipe across the Workspace tools carousel, towards the next or previous page. */
     private fun swipeWorkspaceToolPages(scenario: ActivityScenario<MainActivity>, menu: String, forward: Boolean) {
         val geometry = JSONArray(evaluate(scenario, """
@@ -2052,7 +2088,12 @@ class NativeWorkspaceTest {
             floatArrayOf((origin[0] + (geometry.getDouble(0) + geometry.getDouble(1) * fraction) * scale).toFloat(),
                 (origin[1] + geometry.getDouble(2) * scale).toFloat())
         }
-        onView(isAssignableFrom(WebView::class.java)).perform(GeneralSwipeAction(Swipe.SLOW, point(from), point(to), Press.FINGER))
+        try {
+            onView(isAssignableFrom(WebView::class.java)).perform(GeneralSwipeAction(Swipe.SLOW, point(from), point(to), Press.FINGER))
+        } catch (failure: androidx.test.espresso.AppNotIdleException) {
+            failure.addSuppressed(AssertionError("Workspace swipe WebView animations: ${workspaceIdleReceipt(scenario)}"))
+            throw failure
+        }
     }
 
     private val workspaceToolsDialog = "[role=dialog][aria-label='Workspace tools']"
