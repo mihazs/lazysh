@@ -2,7 +2,8 @@ import {ownedRmux,rmux,rmuxClients,rmuxProbe,rmuxSocketExists} from './rmuxPane'
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {expect,it} from 'vitest';
 import {NativeGui} from './fixture';
-import {openOwnedRememberedSsh,ownedSshGui,workspaceAction} from './sshUi';
+import {openOwnedRememberedSsh,ownedSshGui,typeText,workspaceAction} from './sshUi';
+import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
 import {probePane} from './tmuxPane';
 import {muxKits,type MuxKit} from './muxKits';
 import {observeZellijRedraw,zellijSessions} from './zellijPane';
@@ -32,6 +33,12 @@ async function relaunchedAfterKill(kit:Pick<MuxKit,'kind'|'probe'|'clients'>,ssh
   gui.stage=`owned ${kit.kind} pane identity before kill`;
   const before=await probePane(browser,terminal,'BEFORE',`Owned ${kit.kind} pane identity was not observed`,kit.probe);
   expect(await clients()).toBe(1);
+  const {owner,relaunched,restore}=await killAndRelaunchToOffer(gui,name,clients,kit.kind);
+  return {ssh,gui,name,clients,before,owner,relaunched,restore};
+}
+
+async function killAndRelaunchToOffer(gui:NativeGui,name:string,clients:()=>Promise<number>,kind:string) {
+  const browser=gui.browser!;
   gui.stage='owned workspace descriptor on disk';
   // Kill only after WebKit has written the descriptor; page memory alone would not survive.
   await browser.waitUntil(()=>gui.profileContains(name),{timeout:20_000,interval:250,timeoutMsg:'Workspace descriptor was not written to the owned profile'});
@@ -43,8 +50,8 @@ async function relaunchedAfterKill(kit:Pick<MuxKit,'kind'|'probe'|'clients'>,ssh
   let clientFailure:unknown;
   await relaunched.waitUntil(async()=>{
     try{const attached=await clients();clientFailure=undefined;return attached===0;}catch(error){clientFailure=error;return false;}
-  },{timeout:20_000,timeoutMsg:`Killed application left its ${kit.kind} client attached`}).catch(error=>{
-    throw clientFailure?new Error(`Owned ${kit.kind} server unavailable after the application kill`,{cause:clientFailure}):error;
+  },{timeout:20_000,timeoutMsg:`Killed application left its ${kind} client attached`}).catch(error=>{
+    throw clientFailure?new Error(`Owned ${kind} server unavailable after the application kill`,{cause:clientFailure}):error;
   });
   const banner=await relaunched.$('.workspace-restore');await banner.waitForDisplayed({timeout:30_000});
   const restore=await banner.$('button=Restore previous workspace');
@@ -53,7 +60,7 @@ async function relaunchedAfterKill(kit:Pick<MuxKit,'kind'|'probe'|'clients'>,ssh
   for(const canvas of await relaunched.$$('.terminal-canvas .xterm-screen'))expect(await canvas.isDisplayed()).toBe(false);
   // Relaunch alone never reconnects or attaches; the pane keeps running unattended.
   expect(await clients()).toBe(0);
-  return {ssh,gui,name,clients,before,owner,relaunched,restore};
+  return {owner,relaunched,restore};
 }
 
 it.each(muxKits)('restores the same durable $kind pane after the app is killed, only after explicit restore',async kit=>{
@@ -82,6 +89,37 @@ it.each(muxKits)('restores the same durable $kind pane after the app is killed, 
   expect(await gui.appOwner()).toEqual(owner);
   expect(gui.connections).toBe(0);
 });
+
+it('restores the same durable Herdr pane after the app is killed, only after explicit restore',async()=>{
+  fixture.captureSafe=false;
+  const herdr=await HerdrFixture.start(herdrTools(),undefined,false,true);fixture.ssh=herdr;
+  const gui=fixture.gui=await NativeGui.startWithDisposableVault();
+  const clients=()=>herdr.displayClients();
+  const {browser,terminal}=await openOwnedRememberedSsh(gui,herdr.ssh,{kind:'herdr',name:herdr.name});
+  await gui.assertDisposableCredential('saved');
+  const panes=async()=>{
+    const snapshot=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot;
+    return {focused:snapshot.focused_pane_id,panes:(snapshot.panes as {pane_id:string;terminal_id:string}[]).map(pane=>`${pane.pane_id}:${pane.terminal_id}`).sort()};
+  };
+  const before=await panes();
+  await browser.waitUntil(async()=>(await terminal.getText()).includes('OWNED_QUESTION'),{timeout:20_000,timeoutMsg:'Original Herdr receiver was not displayed'});
+  expect(await clients()).toBe(1);
+  await terminal.click();await typeText(browser,'BEFORE');
+  await herdr.expectBytes(Buffer.from('BEFORE'));
+  const {relaunched,restore,owner}=await killAndRelaunchToOffer(gui,herdr.name,clients,'Herdr');
+  await herdr.expectBytes(Buffer.from('BEFORE'));
+  expect(await panes()).toEqual(before);
+  await restore.click();
+  const restored=await relaunched.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${herdr.name}`)}] .xterm-screen`);
+  await restored.waitForDisplayed({timeout:20_000});
+  await relaunched.waitUntil(async()=>await clients()===1 && (await restored.getText()).includes('OWNED_QUESTION'),{timeout:20_000,timeoutMsg:'Restore did not display the original Herdr receiver'});
+  await restored.click();await typeText(relaunched,'AFTER');
+  await herdr.expectBytes(Buffer.from('BEFOREAFTER'));
+  expect(await panes()).toEqual(before);
+  await gui.assertDisposableCredential('unchanged');
+  expect(await gui.appOwner()).toEqual(owner);
+  expect(gui.connections).toBe(0);
+},180_000);
 
 it('shows the multiplexer-unavailable message for a killed Zellij session and creates none',async()=>{
   const kit=muxKits.find(kit=>kit.kind==='zellij')!;
