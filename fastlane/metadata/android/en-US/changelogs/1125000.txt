@@ -1,0 +1,3 @@
+- open local rmux sessions on Linux
+- open pages requested by a host after consent
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.125.0
