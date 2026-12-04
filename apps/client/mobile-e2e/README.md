@@ -39,7 +39,7 @@ connect, app lifecycle, terminal input and output, toolbar pages, side menu, dis
 The run clears the app's data at the start of every spec file (`appium:noReset: false`). It takes an advisory lock for the
 serial, records window size, density, navigation mode, IME, animation scale, rotation and the app's runtime permissions, and
 restores them after each spec file and at the end. After a crashed run the next one refuses until you restore the device
-or set `LAZYSH_E2E_RECOVER=1`. A lock still held after `LAZYSH_E2E_LOCK_TIMEOUT_S` seconds (default 600) fails the run at once, naming the holder. Set `LAZYSH_E2E_CHROMEDRIVER` to pin a ChromeDriver instead of the automatic download, and `LAZYSH_E2E_APPIUM_PORT` when port 4723 is taken.
+or set `LAZYSH_E2E_RECOVER=1`. A lock still held after `LAZYSH_E2E_LOCK_TIMEOUT_S` seconds (default 600) fails the run at once, naming the holder. Set `LAZYSH_E2E_CHROMEDRIVER` to pin a ChromeDriver instead of the automatic download, and `LAZYSH_E2E_APPIUM_PORT` when port 4723 is taken. For a private ADB server set `ANDROID_ADB_SERVER_PORT`; the driver and fixtures use the same port. `ADB_SERVER_SOCKET` is rejected because it would direct fixture commands and the driver to different servers.
 
 `capture/` holds the one spec that is not a test: it records the README screenshots and clips on the Waydroid guest (`bench/readme-capture-run.sh`, [how to](../../../docs/how-to/capture-readme-media.md)). It is never part of a tier.
 
