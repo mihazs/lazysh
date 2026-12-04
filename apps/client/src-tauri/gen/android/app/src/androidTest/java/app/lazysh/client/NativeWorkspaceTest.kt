@@ -5915,8 +5915,14 @@ class NativeWorkspaceTest {
         // as a configured Claude hook does (tests/support/androidAgentBoard.ts).
         fun hostHooks(script: String) {
             val marker = script.uppercase()
-            sendShell("sh $script && printf '${marker}_%s_END\\n' \"${'$'}LI\"")
-            awaitDocument(scenario, "owned companion $script hooks ran", screenContains("${marker}_${nonce}_END"))
+            val receipt = "${marker}_${nonce}_"
+            sendShell("printf '${marker}_%s_BEGIN\\n' \"${'$'}LI\"; sh $script; printf '${marker}_%s_%d_END\\n' \"${'$'}LI\" \"${'$'}?\"")
+            val observation = """(()=>{const screens=Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen'), x=>x.textContent);
+                const exit=screens.map(text=>text.match(/${receipt}(\d{1,3})_END/)?.[1]).find(code=>code!==undefined);
+                return {started: screens.some(text=>text.includes(${JSONObject.quote(receipt + "BEGIN")})),
+                    exit: exit!==undefined && Number(exit)<=255 ? Number(exit) : null};})()"""
+            awaitDocument(scenario, "owned companion $script hooks ran", screenContains(receipt + "0_END"),
+                observe = { budget -> evaluateIfPresent(scenario, observation, budget) ?: "unavailable" })
         }
         // A real Android Back press (not the DOM event the browser tests dispatch) leaves the phone's
         // focused report detail for the same mounted list: its search value, the focused row and the Agents
