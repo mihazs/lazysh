@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
-import {Bot, RefreshCw} from 'lucide-react';
+import {Bot} from 'lucide-react';
+import {onAgentsRefresh} from './agentsRefresh';
 import {formatNumber, t, useUi} from './i18n/core';
 import {captureUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import {captureAccess} from './access';
@@ -90,7 +91,8 @@ export default function AllHostsBoard({hosts, visible, onOpen}: {hosts: readonly
     if (!visible) return;
     void refresh();
     const timer = window.setInterval(() => void refresh(), pollMs);
-    return () => window.clearInterval(timer);
+    const stop = onAgentsRefresh(() => void refresh());
+    return () => { window.clearInterval(timer); stop(); };
   }, [visible, signature]);
 
   // Read once per host set: nothing here writes an archive or a name, and the host boards own their changes.
@@ -107,7 +109,7 @@ export default function AllHostsBoard({hosts, visible, onOpen}: {hosts: readonly
   const archived = entries.length - listed.length;
 
   return <>
-    <div className="tool-bar"><h3>{t('agentsScopeAll')}</h3><SearchField query={query} onChange={setQuery}/><button type="button" className="icon-button agent-tool" title={t('agentsRefresh')} disabled={busy} aria-busy={busy} onClick={() => void refresh()}><RefreshCw size={18} aria-hidden="true"/><span className="sr-only">{t('agentsRefresh')}</span></button></div>
+    <div className="tool-bar"><h3>{t('agentsScopeAll')}</h3><SearchField query={query} onChange={setQuery}/></div>
     {failures.map(host => <p key={host.sessionId} className="inline-error agent-host-error" role="alert"><strong>{host.hostLabel}</strong> {uiErrorText(results[host.sessionId].error)}</p>)}
     <div className="agent-discovery">
       <StateFilter filter={filter} onChange={setFilter} count={state => matching.filter(({row}) => state === 'all' || row.state === state).length}/>
