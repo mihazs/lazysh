@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/android-published-apk.yml
+      - .github/scripts/retry-gradle-resolution.sh
       - apps/client/src-tauri/gen/android/published-acceptance/**
       - tests/android-published*.test.ts
       - tests/support/androidPublished*.ts
@@ -54,14 +55,18 @@ jobs:
           printf 'LAZYSH_ANDROID_QR_EMULATOR_PID_FILE=%s/lazysh-published-emulator.pid\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           bun tests/support/androidPublished.ts prepare
       - name: Build only the external self-instrumenting driver
+        env:
+          LAZYSH_RETRY_ATTEMPTS: '2'
         run: |
           driver=apps/client/src-tauri/gen/android/published-acceptance
           wrapper=apps/client/src-tauri/gen/android/gradlew
-          "$wrapper" -p "$driver" assembleDebug --dry-run --no-daemon > "$RUNNER_TEMP/published-driver-tasks.txt"
+          retry=.github/scripts/retry-gradle-resolution.sh
+          sh "$retry" bash -o pipefail -c '"$@" | tee "$RUNNER_TEMP/published-driver-tasks.txt"' \
+            _ "$wrapper" -p "$driver" assembleDebug --dry-run --no-daemon
           if rg -i 'rust|:app:' "$RUNNER_TEMP/published-driver-tasks.txt"; then
             exit 1
           fi
-          "$wrapper" -p "$driver" assembleDebug --no-daemon
+          sh "$retry" "$wrapper" -p "$driver" assembleDebug --no-daemon
       - name: Grant this owned VM access to KVM
         run: |
           test -c /dev/kvm
