@@ -8,7 +8,7 @@ import {identity,type OwnedPid} from '../../../tests/support/ownedProcess';
 
 type Terminal=Awaited<ReturnType<NonNullable<NativeGui['browser']>['$']>>;
 type Owner=Awaited<ReturnType<NativeGui['appOwner']>>;
-type OwnedHostLabel='Owned SSH GUI host'|'Owned SSH GUI second host';
+type OwnedHostLabel=string;
 
 /** What the page shows right now: its dialogs, alerts and focused control, for a failure message that says what was on screen. */
 export async function describeUi(gui:NativeGui) {
