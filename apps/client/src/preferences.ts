@@ -110,6 +110,8 @@ export type Preferences = {
   customThemeInfo?: ThemeInfo;
   uiLanguage: UiLanguage;
   sessionLayout: "list" | "cards";
+  /** The view a connected session opens in when it has no choice of its own; absent means Terminal. Omitted at the default so older sync peers accept the snapshot. */
+  defaultSessionView?: "agent";
   customTheme?: ThemeColors;
   fontSize: number;
   fontFamily: string;
@@ -238,6 +240,7 @@ export function parsePreferences(value: unknown): Preferences {
     ...(edgeGestures ? {edgeGestures} : {}),
     ...(p.privateKeyboard === true ? {privateKeyboard: true} : {}),
     ...(typeof p.toolbarHidden === "boolean" ? {toolbarHidden: p.toolbarHidden} : {}),
+    ...(p.defaultSessionView === "agent" ? {defaultSessionView: "agent" as const} : {}),
     ...(usageItem ? {usageItem} : {}),
     ...(usageProvider ? {usageProvider} : {}),
     ...(p.composerLayout === "floating" ? {composerLayout: "floating" as const} : {}),

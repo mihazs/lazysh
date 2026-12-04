@@ -25,6 +25,9 @@ const conversation={
     {id:'a0',role:'assistant',blocks:[{type:'text',text:'The build uses Vite.\n\n```sh\nbun run build --mode production --sourcemap --minify terser --outDir dist/release --base /\n```'}]},
   ]},
 };
+export const agentView=(page:Page)=>page.getByRole('region',{name:'Agent view',exact:true}).and(page.locator(':visible'));
+export const terminal=(page:Page)=>page.locator('.terminal-pane:visible');
+export const emptyAgent='No agent conversation for this terminal.';
 export const conversationText='The build uses Vite.';
 
 /** Opens the restored `work` session and waits for its terminal. */

@@ -1146,6 +1146,7 @@ export const english = {
   "preferencesSessionSwitcherLayout": "Session switcher layout",
   "preferencesList": "List",
   "preferencesCards": "Cards",
+  "preferencesDefaultSessionView": "Open sessions in",
   "preferencesAppTheme": "App theme",
   "preferencesTerminalTheme": "Terminal theme",
   "preferencesCustom": "Custom",

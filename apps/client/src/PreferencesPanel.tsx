@@ -91,6 +91,7 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
     <h3 className="settings-group-title">{t("settingsGroupApp")}</h3>
     <AppIconPanel />
     <label>{t("preferencesSessionSwitcherLayout")}<select value={preferences.sessionLayout} onChange={e => update({sessionLayout: e.target.value as Preferences["sessionLayout"]})}><option value="list">{t("preferencesList")}</option><option value="cards">{t("preferencesCards")}</option></select></label>
+    <label>{t("preferencesDefaultSessionView")}<select value={preferences.defaultSessionView ?? "terminal"} onChange={e => update({defaultSessionView: e.target.value === "agent" ? "agent" : undefined})}><option value="terminal">{t("sessionViewTerminal")}</option><option value="agent">{t("sessionViewAgent")}</option></select></label>
     <label><input type="checkbox" checked={topBar} onChange={e => setShowTopBar(e.target.checked)} />{t("preferencesShowTopBar")}</label>
     <p>{t("preferencesShowTopBarHint")}</p>
     <label><input type="checkbox" checked={agentAutoScroll} onChange={e => setAgentAutoScroll(e.target.checked)} />{t("preferencesAgentAutoScroll")}</label>

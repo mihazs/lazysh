@@ -51,6 +51,11 @@ describe("settings pages", () => {
     expect(appearance.getByLabelText<HTMLSelectElement>("Session switcher layout").value).toBe("list");
     fireEvent.change(appearance.getByLabelText("Session switcher layout"), {target: {value: "cards"}});
     expect(getPreferences().sessionLayout).toBe("cards");
+    expect(appearance.getByLabelText<HTMLSelectElement>("Open sessions in").value).toBe("terminal");
+    fireEvent.change(appearance.getByLabelText("Open sessions in"), {target: {value: "agent"}});
+    expect(getPreferences().defaultSessionView).toBe("agent");
+    fireEvent.change(appearance.getByLabelText("Open sessions in"), {target: {value: "terminal"}});
+    expect(getPreferences().defaultSessionView).toBeUndefined();
     fireEvent.change(appearance.getByLabelText("Terminal theme"), {target: {value: "paper"}});
     expect(getPreferences().theme).toBe("paper");
     goBack();
