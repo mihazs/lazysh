@@ -545,7 +545,7 @@ impl<'l, 'a> Stream<'l, 'a> {
                 let context = self.launched.context.clone();
                 let interval = (FRAME * self.screencast.every_nth).max(BASE_INTERVAL);
                 self.next_capture = now
-                    + if self.same >= IDLE_AFTER {
+                    + if self.same >= IDLE_AFTER && !self.ladder.boosting(now) {
                         interval.max(IDLE_INTERVAL)
                     } else {
                         interval
@@ -660,9 +660,15 @@ impl<'l, 'a> Stream<'l, 'a> {
                     self.request(method, params, Pending::Input)?;
                 }
                 // The page is about to change: look at it soon, not after the idle interval.
+                let now = Instant::now();
+                self.ladder.input(now);
                 self.same = 0;
-                let busy = (FRAME * self.screencast.every_nth).max(BASE_INTERVAL);
-                self.next_capture = self.next_capture.min(Instant::now() + busy);
+                let busy = if self.ladder.boosting(now) {
+                    BASE_INTERVAL
+                } else {
+                    (FRAME * self.screencast.every_nth).max(BASE_INTERVAL)
+                };
+                self.next_capture = self.next_capture.min(now + busy);
             }
         }
         Ok(())
@@ -892,7 +898,9 @@ impl<'l, 'a> Stream<'l, 'a> {
             return;
         }
         if jpeg == self.last {
-            self.same = self.same.saturating_add(1);
+            if !self.ladder.boosting(Instant::now()) {
+                self.same = self.same.saturating_add(1);
+            }
             return;
         }
         self.same = 0;
