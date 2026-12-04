@@ -3,7 +3,8 @@ import {type ChildProcessWithoutNullStreams, execFileSync, spawn, spawnSync} fro
 import {existsSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
 import {createServer, type Server} from 'node:http';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import type {mountHostBrowser} from './fixtures/HostBrowserHarness';
 
 /**
@@ -15,7 +16,7 @@ import type {mountHostBrowser} from './fixtures/HostBrowserHarness';
  */
 declare global {interface Window {hostBrowser: ReturnType<typeof mountHostBrowser>}}
 
-const agent = process.env.LAZYSH_TEST_AGENT_BIN ?? resolve(__dirname, '../../../target/debug/lazysh-agent');
+const agent = process.env.LAZYSH_TEST_AGENT_BIN ?? fileURLToPath(new URL('../../../target/debug/lazysh-agent', import.meta.url));
 const chrome = [process.env.LAZYSH_TEST_CHROME, chromium.executablePath()].find(path => path && existsSync(path));
 const available = existsSync(agent) && !!chrome;
 // With CI set a missing relay or browser fails the spec instead of skipping it.
