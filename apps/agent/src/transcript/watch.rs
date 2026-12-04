@@ -198,6 +198,11 @@ impl Watcher {
                 && matches!(self.source, Source::Path(_))
             {
                 fingerprint.sidecar = super::work::sidecar_fingerprint(&path, self.work.as_deref());
+            } else if let (TranscriptAgent::Claude, Source::Session(id)) =
+                (self.agent, &self.source)
+            {
+                fingerprint.sidecar =
+                    herdr_session::workflow_fingerprint(id, &path, self.work.as_deref())?;
             }
             Ok(fingerprint)
         });

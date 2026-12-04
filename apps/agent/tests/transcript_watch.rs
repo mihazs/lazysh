@@ -342,6 +342,78 @@ fn codex_watch_crosses_the_size_limit_without_admitting_a_partial_record() {
     assert!(!old.child.wait().unwrap().success());
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn selected_claude_session_streams_workflow_progress_without_parent_writes() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("projects/one");
+    std::fs::create_dir_all(&project).unwrap();
+    let path = project.join(format!("{ID}.jsonl"));
+    let call = json!({"type":"assistant","uuid":"m1","parentUuid":"m0","sessionId":ID,"message":{"content":[{"type":"tool_use","id":"w1","name":"Workflow","input":{"name":"review"}}]}});
+    let result = json!({"type":"user","uuid":"m2","parentUuid":"m1","sessionId":ID,"message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"Transcript dir: /x/workflows/wf_owned"}]}});
+    jsonl::write(&path, &[record("m0", None, "user", "go"), call, result]);
+    let mut watch = Watch::start(
+        &[
+            "--agent",
+            "claude",
+            "--session-id",
+            ID,
+            "--interval-ms",
+            "50",
+        ],
+        &[("CLAUDE_CONFIG_DIR", home.path())],
+    );
+    watch.next_of("hello");
+    let snapshot = watch.next_of("snapshot");
+    assert_eq!(snapshot["work"][0]["title"], "review");
+    let journal = path
+        .with_extension("")
+        .join("subagents/workflows/wf_owned/journal.jsonl");
+    std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    std::fs::write(
+        &journal,
+        "{\"type\":\"started\",\"agentId\":\"worker\",\"label\":\"reviewer\"}\n",
+    )
+    .unwrap();
+    let delta = watch.next_of("delta");
+    assert_eq!(
+        delta["work"][0]["workflow"]["agents"][0]["label"],
+        "reviewer"
+    );
+    let summary = path.with_extension("").join("workflows/wf_owned.json");
+    std::fs::create_dir_all(summary.parent().unwrap()).unwrap();
+    std::fs::write(&summary, "{\"status\":\"completed\"}").unwrap();
+    let delta = watch.next_of("delta");
+    assert_eq!(delta["work"][0]["state"], "done");
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&summary).unwrap();
+        let run = journal.parent().unwrap();
+        let retired = run.with_file_name("retired");
+        std::fs::rename(run, retired).unwrap();
+        let outside = home.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(
+            outside.join("journal.jsonl"),
+            "{\"type\":\"started\",\"agentId\":\"worker\",\"label\":\"outside-secret\"}\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside, run).unwrap();
+        let mut removed = false;
+        for _ in 0..3 {
+            let delta = watch.next_of("delta");
+            assert!(!delta.to_string().contains("outside-secret"));
+            if delta["work"][0].get("workflow").is_none() {
+                removed = true;
+                break;
+            }
+        }
+        assert!(removed);
+    }
+    drop(watch.stdin.take());
+    assert!(watch.child.wait().unwrap().success());
+}
+
 #[test]
 fn a_provider_session_id_is_resolved_inside_the_agent_data_root_only() {
     let home = tempfile::tempdir().unwrap();

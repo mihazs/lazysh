@@ -62,6 +62,94 @@ pub(super) fn locate(agent: TranscriptAgent, id: &str) -> Result<PathBuf> {
     locate_in(&session_root(agent, id)?, agent, id)
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn workflow_fingerprint(
+    id: &str,
+    path: &Path,
+    work: Option<&[serde_json::Value]>,
+) -> Result<u64> {
+    use std::hash::{Hash, Hasher};
+    use std::os::unix::fs::MetadataExt;
+    let runs = work
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["runId"].as_str())
+        .filter(|run| super::work::valid_id(run) && run.starts_with("wf_"))
+        .collect::<Vec<_>>();
+    if runs.is_empty() {
+        return Ok(0);
+    }
+    fn stamp(hash: &mut impl Hasher, metadata: &std::fs::Metadata) {
+        (
+            metadata.dev(),
+            metadata.ino(),
+            metadata.len(),
+            metadata.modified().ok(),
+        )
+            .hash(hash);
+    }
+    fn file(hash: &mut impl Hasher, dir: &crate::managed_directory::Directory, name: &str) {
+        if let Ok(file) = dir.open_file(name, libc::O_RDONLY) {
+            if let Ok(meta) = file.metadata() {
+                if meta.is_file() && super::check_owner(&meta).is_ok() {
+                    stamp(hash, &meta);
+                }
+            }
+        }
+    }
+    let (_, root) = open_roots(
+        &session_root(TranscriptAgent::Claude, id)?,
+        TranscriptAgent::Claude,
+    )?;
+    let relative = path
+        .strip_prefix(&root.path)
+        .map_err(|_| Error::InvalidArgument)?;
+    if relative.file_name().and_then(|name| name.to_str()) != Some(&format!("{id}.jsonl")) {
+        return Err(Error::InvalidArgument);
+    }
+    let parent = root.child_or_self(relative.parent().ok_or(Error::InvalidArgument)?)?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    stamp(&mut hash, &parent.file.metadata()?);
+    if let Ok(session) = parent.child(id, false) {
+        stamp(&mut hash, &session.file.metadata()?);
+        if let Ok(dir) = session.child("workflows", false) {
+            stamp(&mut hash, &dir.file.metadata()?);
+            for run in &runs {
+                file(&mut hash, &dir, &format!("{run}.json"));
+            }
+            dir.check()?;
+        }
+        if let Ok(subagents) = session.child("subagents", false) {
+            stamp(&mut hash, &subagents.file.metadata()?);
+            if let Ok(workflows) = subagents.child("workflows", false) {
+                stamp(&mut hash, &workflows.file.metadata()?);
+                for run in &runs {
+                    if let Ok(dir) = workflows.child(run, false) {
+                        stamp(&mut hash, &dir.file.metadata()?);
+                        file(&mut hash, &dir, "journal.jsonl");
+                        dir.check()?;
+                    }
+                }
+                workflows.check()?;
+            }
+            subagents.check()?;
+        }
+        session.check()?;
+    }
+    parent.check()?;
+    root.check()?;
+    Ok(hash.finish())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(super) fn workflow_fingerprint(
+    _: &str,
+    _: &Path,
+    _: Option<&[serde_json::Value]>,
+) -> Result<u64> {
+    Ok(0)
+}
+
 #[cfg(all(test, not(any(target_os = "linux", target_os = "macos"))))]
 fn read_in(_: &Path, _: TranscriptAgent, _: &str, _: u8, _: &Window) -> Result<TranscriptPage> {
     Err(Error::InvalidArgument)
@@ -153,7 +241,7 @@ fn read_in_large(
     }
     super::check_owner(&metadata)?;
     let source = super::SourceSnapshot::capture(&original)?;
-    let page = match agent {
+    let mut page = match agent {
         TranscriptAgent::Claude => {
             if source.len() > 64 * 1024 * 1024 {
                 super::claude_large::read(
@@ -192,6 +280,29 @@ fn read_in_large(
         }
         _ => return Err(Error::InvalidArgument),
     };
+    if matches!(agent, TranscriptAgent::Claude) {
+        if let Ok(session) = parent.child(id, false) {
+            for item in page
+                .work
+                .iter_mut()
+                .flatten()
+                .filter(|item| item["kind"] == "workflow")
+            {
+                if let Some((tree, finished)) = item["runId"]
+                    .as_str()
+                    .and_then(|run| super::workflow::anchored_tree(&session, run))
+                {
+                    item["workflow"] = tree;
+                    if let (Some(state), "running") =
+                        (finished, item["state"].as_str().unwrap_or_default())
+                    {
+                        item["state"] = serde_json::json!(state);
+                    }
+                }
+            }
+            session.check()?;
+        }
+    }
     let verify = || -> Result<()> {
         source.same_file(&parent.open_file(leaf, libc::O_RDONLY)?)?;
         parent.check()?;
@@ -311,6 +422,38 @@ mod tests {
         fs::rename(home, alternate).unwrap();
         fs::rename(retired, home).unwrap();
         result
+    }
+
+    #[test]
+    fn claude_session_reads_workflow_progress_without_following_links() {
+        let (temp, root, file) = claude_fixture(ID);
+        let initial = json!({"type":"user","uuid":"m0","sessionId":ID,"message":{"content":"go"}});
+        let call = json!({"type":"assistant","uuid":"m1","parentUuid":"m0","sessionId":ID,"message":{"content":[{"type":"tool_use","id":"w1","name":"Workflow","input":{"name":"review"}}]}});
+        let result = json!({"type":"user","uuid":"m2","parentUuid":"m1","sessionId":ID,"message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"Transcript dir: /x/workflows/wf_owned"}]}});
+        fs::write(&file, format!("{initial}\n{call}\n{result}\n")).unwrap();
+        let journal = file.with_extension("").join("subagents/workflows/wf_owned");
+        fs::create_dir_all(&journal).unwrap();
+        fs::write(
+            journal.join("journal.jsonl"),
+            "{\"type\":\"started\",\"agentId\":\"worker\",\"label\":\"reviewer\"}\n",
+        )
+        .unwrap();
+        fs::write(journal.join("agent-worker.jsonl"), "private child").unwrap();
+        let page = read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail).unwrap();
+        let work = page.work.unwrap();
+        assert_eq!(work[0]["workflow"]["agents"][0]["label"], "reviewer");
+        assert!(work[0]["workflow"]["agents"][0].get("childPath").is_none());
+        fs::remove_dir_all(&journal).unwrap();
+        let outside = temp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(
+            outside.join("journal.jsonl"),
+            "{\"type\":\"started\",\"agentId\":\"worker\",\"label\":\"outside\"}\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&outside, &journal).unwrap();
+        let page = read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail).unwrap();
+        assert!(page.work.unwrap()[0].get("workflow").is_none());
     }
 
     #[test]
