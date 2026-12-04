@@ -3447,6 +3447,7 @@ fn validate_transcript_source(agent: &str, path: &str, offset: u64) -> Result<()
             | "copilot"
             | "qoder-ide"
             | "kimi"
+            | "kimi-code"
             | "jcode"
             | "droid"
             | "gemini"
@@ -4014,6 +4015,7 @@ pub async fn agent_transcripts(
                     | "copilot"
                     | "qoder-ide"
                     | "kimi"
+                    | "kimi-code"
                     | "jcode"
                     | "droid"
                     | "gemini"
@@ -4981,6 +4983,7 @@ mod tests {
 
     #[test]
     fn transcript_command_rejects_adapter_injection_and_quotes_paths() {
+        assert_eq!(transcript_command("kimi-code", "/host/wire.jsonl", 0, None).unwrap(), "lazysh-agent transcript --agent kimi-code --path '/host/wire.jsonl' --offset 0 --limit 50");
         assert_eq!(transcript_command("grok-acp", "/host/updates.jsonl", 0, None).unwrap(), "lazysh-agent transcript --agent grok-acp --path '/host/updates.jsonl' --offset 0 --limit 50");
         assert!(transcript_command("grok", "/host/updates.jsonl", 0, None).is_err());
         let checkpoint = format!("v1:100:{}", "a".repeat(64));

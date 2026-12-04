@@ -39,6 +39,7 @@ pub use herdr_session::{
 mod interaction;
 pub use grok_checkpoint::read_page as read_checkpointed_grok;
 mod jcode;
+mod kimi_code_journal;
 mod opencode_conversation;
 mod opencode_work;
 pub use opencode_conversation::{
@@ -148,6 +149,9 @@ pub enum TranscriptAgent {
     #[serde(rename = "qoder-ide")]
     QoderIde,
     Kimi,
+    #[value(name = "kimi-code")]
+    #[serde(rename = "kimi-code")]
+    KimiCode,
     Jcode,
     Droid,
     Gemini,
@@ -305,7 +309,11 @@ fn read_page_options(
     {
         return Err(Error::InvalidArgument);
     }
-    let mut file = open_transcript(path)?;
+    let mut file = if matches!(agent, TranscriptAgent::KimiCode) {
+        kimi_code_journal::open(path)?
+    } else {
+        open_transcript(path)?
+    };
     let metadata = file.metadata()?;
     seek_record(&mut file, offset, metadata.len())?;
     let mut reader = BufReader::new(file.take(metadata.len() - offset));
@@ -599,6 +607,7 @@ fn normalize_options(
     match agent {
         TranscriptAgent::Copilot => return event_adapters::copilot(record, offset),
         TranscriptAgent::Kimi => return event_adapters::kimi(record, offset),
+        TranscriptAgent::KimiCode => return event_adapters::kimi_wire(record, offset),
         TranscriptAgent::Droid => return droid::normalize(record, offset),
         TranscriptAgent::Cursor => return cursor::normalize(record, offset),
         TranscriptAgent::GrokAcp => return grok_acp::normalize(record, offset),
@@ -742,6 +751,7 @@ fn normalize_options(
         }
         TranscriptAgent::Copilot
         | TranscriptAgent::Kimi
+        | TranscriptAgent::KimiCode
         | TranscriptAgent::Droid
         | TranscriptAgent::Cursor => return None,
         TranscriptAgent::Jcode => return None,
