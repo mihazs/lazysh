@@ -201,6 +201,22 @@ it('starts Workspace tools on seven primary destinations with the other tool gro
   expect(within(screen.getByRole('dialog',{name:'Workspace tools'})).getByRole('tabpanel').getAttribute('aria-label')).toBe('More tools, 2 of 4');
 });
 
+it('keeps Workspace tools open when Agents becomes unavailable',async()=>{
+  let receive!:(event:import('./bridge').SshEvent)=>void;
+  mocks.api.connect.mockImplementation(async(_id,_credentials,onEvent)=>{receive=onEvent;return {sessionId:'agents-disconnect'};});
+  const user=await openConnection();
+  await user.click(screen.getByRole('button',{name:'Connect'}));
+  await screen.findByText('Live SSH terminal');
+  await user.click(screen.getByRole('button',{name:'Workspace tools'}));
+  const dialog=screen.getByRole('dialog',{name:'Workspace tools'});
+  const agents=within(dialog).getByRole('button',{name:'Agents'});
+  expect(agents).toHaveProperty('disabled',false);
+  await act(async()=>{receive({type:'closed',message:'Connection closed'});});
+  expect(agents).toHaveProperty('disabled',true);
+  await user.click(agents);
+  expect(screen.getByRole('dialog',{name:'Workspace tools'})).toBe(dialog);
+});
+
 it('opens remote push settings through Preferences',async()=>{
   const user=userEvent.setup();
   render(<App/>);
