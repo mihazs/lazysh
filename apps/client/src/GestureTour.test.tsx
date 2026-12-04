@@ -148,7 +148,7 @@ const gestureNavigation = {left: 32, right: 32, bottom: 20, mandatoryBottom: 24,
 const style = (mode: 'auto' | 'edges', showLines = true) => savePreferences({...defaults, edgeGestures: {leftMenu: true, bottomMenu: true, viewSwitch: true, zoneWidth: 40, mode, showLines}});
 const handlesOf = () => document.querySelectorAll('.gt-handle').length;
 
-// Each of the three gesture steps with the handles the tour draws and the sentence that says where to start.
+// Each gesture step keeps the start instruction without drawing a handle.
 async function walkGestureSteps(user: ReturnType<typeof userEvent.setup>, handles: number, note: 'gestureTourHandles' | 'gestureTourStrip') {
   for (const step of tourSteps.slice(0, 3)) {
     expect(screen.getByRole('heading', {name: t(step.title)})).toBeTruthy();
@@ -159,7 +159,7 @@ async function walkGestureSteps(user: ReturnType<typeof userEvent.setup>, handle
   }
 }
 
-it('draws the handle and says to start from it on Android gesture navigation, and shows the edge zone elsewhere', async () => {
+it('shows the starting strip without drawing a handle on Android gesture navigation, and shows the edge zone elsewhere', async () => {
   const user = userEvent.setup();
   style('auto');
   const plain = render(<GestureTour notes={all} finish={vi.fn()} />);
@@ -169,7 +169,7 @@ it('draws the handle and says to start from it on Android gesture navigation, an
   plain.unmount();
   act(() => setGestureInsets(gestureNavigation));
   render(<GestureTour notes={all} finish={vi.fn()} />);
-  await walkGestureSteps(user, 1, 'gestureTourHandles');
+  await walkGestureSteps(user, 0, 'gestureTourStrip');
   // Typing has no handle to use: the swipe goes nowhere.
   expect(screen.getByRole('heading', {name: t('gestureTourTypingTitle')})).toBeTruthy();
   expect(handlesOf()).toBe(0);
