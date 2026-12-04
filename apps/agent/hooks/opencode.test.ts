@@ -223,3 +223,39 @@ test('verified location ownership is bounded and a timed-out inventory cannot at
   expect(spawn).toHaveBeenCalledOnce();
   await timed.dispose();
 });
+
+test('session titles travel without lifecycle changes and follow the owned session', async () => {
+  const spawn = spyOn(Bun, 'spawn').mockImplementation(() => ({ exited: Promise.resolve(0), kill() {} }) as ReturnType<typeof Bun.spawn>);
+  const plugin = await LazyshPlugin({ directory: '/owned/project' });
+  await plugin.event({ event: { type: 'session.updated', properties: { info: { id: 'ses_owned', title: 'First name', secret: 'PRIVATE' } } } });
+  await plugin.event({ event: { type: 'session.status', properties: { sessionID: 'ses_owned', status: { type: 'busy' } } } });
+  const payloads = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text())));
+  expect(payloads).toEqual([
+    { type: 'session.updated', directory: '/owned/project', properties: { sessionID: 'ses_owned', title: 'First name' } },
+    { type: 'session.status', directory: '/owned/project', properties: { sessionID: 'ses_owned', title: 'First name', status: { type: 'busy' } } },
+  ]);
+  await plugin.dispose();
+});
+
+test('v2 forwards a title only for the owning project', async () => {
+  const spawn = spyOn(Bun, 'spawn').mockImplementation(() => ({ exited: Promise.resolve(0), kill() {} }) as ReturnType<typeof Bun.spawn>);
+  const fixture = await v2Fixture(async () => ({ data: [] }));
+  await fixture.emit('session.created', { sessionID: 'owned', location: { directory: '/owned/project' } });
+  await fixture.emit('session.created', { sessionID: 'foreign', location: { directory: '/other/project' } });
+  await fixture.emit('session.updated', { sessionID: 'owned', info: { id: 'owned', title: 'Owned title' } });
+  await fixture.emit('session.updated', { sessionID: 'foreign', info: { id: 'foreign', title: 'Foreign title' } });
+  expect(spawn).toHaveBeenCalledOnce();
+  const payload = JSON.parse(await (spawn.mock.calls[0][1]!.stdin as Blob).text());
+  expect(payload.properties).toEqual({ sessionID: 'owned', title: 'Owned title' });
+  await fixture.dispose();
+});
+
+test('an existing v2 session contributes its title before its first lifecycle event', async () => {
+  const spawn = spyOn(Bun, 'spawn').mockImplementation(() => ({ exited: Promise.resolve(0), kill() {} }) as ReturnType<typeof Bun.spawn>);
+  const fixture = await v2Fixture(async () => ({ data: [{ id: 'owned', title: 'Existing title', location: { directory: '/owned/project' } }] }));
+  await Bun.sleep(0);
+  await fixture.emit('session.status', { sessionID: 'owned', status: { type: 'busy' } });
+  const payloads = await Promise.all(spawn.mock.calls.map(async ([, options]) => JSON.parse(await (options!.stdin as Blob).text())));
+  expect(payloads.map(payload => payload.properties.title)).toEqual(['Existing title', 'Existing title']);
+  await fixture.dispose();
+});
