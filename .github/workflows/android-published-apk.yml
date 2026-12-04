@@ -68,7 +68,7 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           sudo chmod 0600 /dev/kvm
       - name: Exercise exact public ARM64 APK through translation
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with:
           api-level: 35
           target: google_apis

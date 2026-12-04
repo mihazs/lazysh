@@ -34,7 +34,7 @@ jobs:
         id: a1
         if: ${{ env.STARTUP_READY == 'true' }}
         continue-on-error: true
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with: &cold-boot
           cores: ${{ env.STARTUP_CORES }}
           api-level: 36
@@ -61,7 +61,7 @@ jobs:
         id: b1
         if: ${{ success() && env.STARTUP_READY == 'true' }}
         continue-on-error: true
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with: *cold-boot
       - name: Verify B1 retirement
         if: ${{ always() && steps.b1.outcome != 'skipped' }}
@@ -72,7 +72,7 @@ jobs:
         id: b2
         if: ${{ success() && env.STARTUP_READY == 'true' }}
         continue-on-error: true
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with: *cold-boot
       - name: Verify B2 retirement
         if: ${{ always() && steps.b2.outcome != 'skipped' }}
@@ -83,7 +83,7 @@ jobs:
         id: a2
         if: ${{ success() && env.STARTUP_READY == 'true' }}
         continue-on-error: true
-        uses: mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b
+        uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
         with: *cold-boot
       - name: Verify A2 retirement
         if: ${{ always() && steps.a2.outcome != 'skipped' }}

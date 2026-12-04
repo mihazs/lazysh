@@ -40,7 +40,7 @@ test('Google ntfy reclaims only unused host toolchains before APK and system-ima
 test.skipIf(process.platform!=='linux').each([['google',0],['fdroid',0],['google',23],['fdroid',23]] as const)('ntfy %s dispatch executes complete runner lines and preserves enrollment argv/environment with exit %i',async (variant,exit)=>{
   const job=workflow.jobs['native-android-ntfy'];
   const step=job.steps.find(step=>step.name==='Real ntfy encrypted native enrollment')!;
-  expect(step.uses).toBe('mihazs/lazysh-android-emulator-runner@46beb5d59b664ea61462125a023549a5a7b0418b');
+  expect(step.uses).toBe('mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3');
   expect(step.with?.['disk-size']).toBe('4G');
   expect(job['timeout-minutes']).toBe(35);
   expect(job.env).toEqual({ANDROID_SERIAL:'emulator-5580'});
