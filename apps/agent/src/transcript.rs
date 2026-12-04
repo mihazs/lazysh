@@ -87,22 +87,22 @@ pub(crate) fn anchored_codex_large(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+fn open_anchored_file(directory: &crate::managed_directory::Directory, leaf: &str) -> Result<File> {
+    let file = directory.open_file(leaf, libc::O_RDONLY)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(Error::InvalidArgument);
+    }
+    check_owner(&metadata)?;
+    Ok(file)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn anchored_capture(
     directory: &crate::managed_directory::Directory,
     leaf: &str,
 ) -> Result<Vec<u8>> {
-    conversation::capture_with_limit(
-        || {
-            let file = directory.open_file(leaf, libc::O_RDONLY)?;
-            let metadata = file.metadata()?;
-            if !metadata.is_file() {
-                return Err(Error::InvalidArgument);
-            }
-            check_owner(&metadata)?;
-            Ok(file)
-        },
-        64 * 1024 * 1024,
-    )
+    conversation::capture_with_limit(|| open_anchored_file(directory, leaf), 64 * 1024 * 1024)
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

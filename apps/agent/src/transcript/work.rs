@@ -7,8 +7,9 @@
 use super::TranscriptPage;
 use serde_json::{json, Map, Value};
 use std::{
-    collections::HashMap,
-    fs,
+    collections::{HashMap, HashSet},
+    fs::{self, File},
+    hash::{Hash, Hasher},
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
@@ -370,9 +371,74 @@ fn render(task: Task) -> Value {
     Value::Object(out)
 }
 
-const MAX_CHILDREN: usize = 200;
+pub(super) const MAX_CHILDREN: usize = 200;
 const MAX_META: u64 = 16 * 1024;
 const TAIL: u64 = 64 * 1024;
+const MAX_CHILD_WORK_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Change detection for bound child records and known workflow files, without reading their contents.
+pub(super) fn sidecar_fingerprint(transcript: &Path, work: Option<&[Value]>) -> u64 {
+    if !work.is_some_and(|items| {
+        items
+            .iter()
+            .any(|item| matches!(item["kind"].as_str(), Some("agent" | "workflow")))
+    }) {
+        return 0;
+    }
+    fn stamp(hash: &mut impl Hasher, path: &Path) {
+        path.hash(hash);
+        if let Ok(meta) = fs::symlink_metadata(path) {
+            meta.len().hash(hash);
+            meta.modified().ok().hash(hash);
+            meta.file_type().is_symlink().hash(hash);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                (meta.dev(), meta.ino()).hash(hash);
+            }
+        }
+    }
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    let session = transcript.with_extension("");
+    let directory = session.join("subagents");
+    stamp(&mut hash, &directory);
+    let mut entries = fs::read_dir(&directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_CHILDREN * 2)
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    entries.sort();
+    for entry in entries {
+        if entry
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.starts_with("agent-")
+                    && (name.ends_with(".jsonl") || name.ends_with(".meta.json"))
+            })
+        {
+            stamp(&mut hash, &entry);
+        }
+    }
+    let workflows = session.join("workflows");
+    let journals = directory.join("workflows");
+    stamp(&mut hash, &workflows);
+    stamp(&mut hash, &journals);
+    for run in work
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["runId"].as_str())
+        .filter(|id| valid_id(id) && id.starts_with("wf_"))
+    {
+        stamp(&mut hash, &workflows.join(format!("{run}.json")));
+        let folder = journals.join(run);
+        stamp(&mut hash, &folder);
+        stamp(&mut hash, &folder.join("journal.jsonl"));
+    }
+    hash.finish()
+}
 
 pub(super) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
@@ -382,8 +448,7 @@ pub(super) fn valid_id(id: &str) -> bool {
 }
 
 /// The last assistant text of a sub-agent's own file, read from its tail only.
-fn last_line(path: &Path) -> Option<String> {
-    let mut file = super::open_transcript(path).ok()?;
+fn last_line(mut file: File) -> Option<String> {
     let length = file.metadata().ok()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(TAIL)))
         .ok()?;
@@ -412,33 +477,79 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         return;
     };
     let session = transcript.with_extension("");
-    for item in work.iter_mut().filter(|item| item["kind"] == "workflow") {
-        let tree = item["runId"]
-            .as_str()
-            .and_then(|run| super::workflow::tree(&session, run));
-        if let Some((tree, finished)) = tree {
-            item["workflow"] = tree;
-            if let (Some(state), "running") = (finished, item["state"].as_str().unwrap_or_default())
-            {
-                item["state"] = json!(state);
-            }
-        }
-    }
     let directory = session.join("subagents");
-    let Ok(entries) = fs::read_dir(&directory) else {
-        return;
+    let names = fs::read_dir(&directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_CHILDREN * 2)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    attach_from(
+        work,
+        names,
+        |name| super::open_transcript(&directory.join(name)),
+        |name| Some(directory.join(name).to_string_lossy().into_owned()),
+        |run| super::workflow::tree(&session, run),
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn attach_children_anchored(
+    page: &mut TranscriptPage,
+    session: &crate::managed_directory::Directory,
+) -> super::Result<()> {
+    let Some(work) = page.work.as_mut().filter(|work| !work.is_empty()) else {
+        return Ok(());
     };
-    for entry in entries.flatten().take(MAX_CHILDREN * 2) {
-        let name = entry.file_name();
+    let directory = session.child("subagents", false).ok();
+    let names = if let Some(directory) = &directory {
+        super::anchored_listing::Listing::new(&directory.file)?
+            .take(MAX_CHILDREN * 2)
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .filter_map(|entry| entry.name.into_string().ok())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut draft = work.clone();
+    attach_from(
+        &mut draft,
+        names,
+        |name| {
+            let dir = directory.as_ref().ok_or(super::Error::InvalidArgument)?;
+            super::open_anchored_file(dir, name)
+        },
+        |_| None,
+        |run| super::workflow::anchored_tree(session, run),
+    );
+    if let Some(directory) = &directory {
+        directory.check()?;
+    }
+    session.check()?;
+    *work = draft;
+    Ok(())
+}
+
+fn attach_from(
+    work: &mut Vec<Value>,
+    names: Vec<String>,
+    open: impl Fn(&str) -> super::Result<File>,
+    child_path: impl Fn(&str) -> Option<String>,
+    tree: impl Fn(&str) -> Option<(Value, Option<&'static str>)>,
+) {
+    let mut children = Vec::new();
+    let mut claims = HashMap::<String, usize>::new();
+    for name in names {
         let Some(id) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix("agent-"))
+            .strip_prefix("agent-")
             .and_then(|name| name.strip_suffix(".meta.json"))
             .filter(|id| valid_id(id))
         else {
             continue;
         };
-        let Ok(file) = super::open_transcript(&entry.path()) else {
+        let Ok(file) = open(&name) else {
             continue;
         };
         let mut text = String::new();
@@ -448,23 +559,115 @@ pub(super) fn attach_children(page: &mut TranscriptPage, transcript: &Path) {
         let Ok(meta) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        let Some(item) = meta["toolUseId"]
-            .as_str()
-            .and_then(|call| work.iter_mut().find(|item| item["id"] == call))
-        else {
+        let Some(parent_call) = meta["toolUseId"].as_str() else {
             continue;
         };
-        let child = directory.join(format!("agent-{id}.jsonl"));
-        if super::open_transcript(&child).is_err() {
+        let child = format!("agent-{id}.jsonl");
+        if open(&child).is_err() {
             continue;
         }
-        item["childPath"] = json!(child.to_string_lossy());
+        *claims.entry(parent_call.to_owned()).or_default() += 1;
+        children.push((
+            id.to_owned(),
+            parent_call.to_owned(),
+            meta["finished"] == true,
+            child,
+        ));
+    }
+    children.sort_by(|a, b| a.0.cmp(&b.0));
+    for (id, call, finished, child) in &children {
+        if claims[call] != 1 || work.iter().filter(|item| item["id"] == *call).count() != 1 {
+            continue;
+        }
+        let item = work.iter_mut().find(|item| item["id"] == *call).unwrap();
+        if let Some(path) = child_path(child) {
+            item["childPath"] = json!(path);
+        }
         item["taskId"] = json!(id);
-        if let Some(last) = last_line(&child) {
+        if let Some(last) = open(child).ok().and_then(last_line) {
             item["last"] = json!(last);
         }
-        if meta["finished"] == true && item["state"] == "running" {
+        if *finished && item["state"] == "running" {
             item["state"] = json!("done");
+        }
+    }
+    // Each page retains its parent index and the call that bound it; ambiguous ancestry is rejected below.
+    let mut pages = vec![(String::new(), None, String::new(), work.clone())];
+    let mut visited = HashSet::new();
+    let mut remaining = MAX_CHILD_WORK_BYTES;
+    let mut index = 0;
+    while index < pages.len() {
+        for (id, call, _, child) in &children {
+            if claims[call] != 1
+                || visited.contains(id)
+                || pages[index]
+                    .3
+                    .iter()
+                    .filter(|item| item["kind"] == "agent" && item["id"] == *call)
+                    .count()
+                    != 1
+            {
+                continue;
+            }
+            visited.insert(id.clone());
+            let Ok(bytes) = super::conversation::capture_with_limit(|| open(child), remaining)
+            else {
+                continue;
+            };
+            remaining -= bytes.len() as u64;
+            if let Ok(page) =
+                super::conversation::project_claude(bytes, 1, false, &super::window::Window::Tail)
+            {
+                pages.push((
+                    id.clone(),
+                    Some(index),
+                    call.clone(),
+                    page.work.unwrap_or_default(),
+                ));
+            }
+        }
+        index += 1;
+    }
+    let mut counts = HashMap::<String, usize>::new();
+    for (_, _, _, items) in &pages {
+        for call in items.iter().filter_map(|item| item["id"].as_str()) {
+            *counts.entry(call.to_owned()).or_default() += 1;
+        }
+    }
+    let mut accepted = vec![true];
+    let mut child_work = Vec::new();
+    for (id, parent, call, items) in pages.iter().skip(1) {
+        let valid = accepted[parent.unwrap()] && counts.get(call) == Some(&1);
+        accepted.push(valid);
+        if !valid {
+            continue;
+        }
+        for mut nested in items
+            .iter()
+            .filter(|item| item["kind"] == "workflow")
+            .cloned()
+        {
+            let Some(call) = nested["id"].as_str().filter(|call| valid_id(call)) else {
+                continue;
+            };
+            nested["id"] = json!(format!("subagent:{id}:{call}"));
+            child_work.push(nested);
+        }
+    }
+    if !child_work.is_empty() {
+        work.extend(child_work);
+        work.sort_by(|a, b| a["startedAt"].as_str().cmp(&b["startedAt"].as_str()));
+        let excess = work.len().saturating_sub(MAX_TASKS);
+        work.drain(..excess);
+    }
+    for item in work.iter_mut().filter(|item| item["kind"] == "workflow") {
+        let tree = item["runId"].as_str().and_then(&tree);
+        if let Some((tree, finished)) = tree {
+            item["workflow"] = tree;
+            if let (Some(state), "running") = (finished, item["state"].as_str().unwrap_or_default())
+            {
+                item["state"] = json!(state);
+            }
         }
     }
 }

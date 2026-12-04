@@ -1,6 +1,7 @@
 //! Sub-agents, background commands and monitors read from a synthetic Claude Code conversation. The record
 //! shapes follow the ones Claude Code 2.1.3xx writes (Agent, Bash `run_in_background`, Monitor, TaskStop and
-//! `<task-notification>` user records); the file is built here, never copied from a real session.
+//! `<task-notification>` user records). Recorded workflow fixtures are redacted structural projections; their names,
+//! identifiers, paths, text and metrics are synthetic.
 use lazysh_agent::transcript::{conversation, TranscriptAgent};
 use serde_json::{json, Value};
 use std::fs;
@@ -37,6 +38,13 @@ impl Log {
         self.0.push(json!({"uuid":format!("r{n}"),"parentUuid":format!("r{}", n - 1),"type":"system","subtype":"turn_duration",
             "isSidechain":false,"timestamp":format!("2026-11-11T10:{minute:02}:00Z"),"durationMs":1000,"pendingBackgroundAgentCount":pending}));
     }
+    fn save(&self, path: &std::path::Path) {
+        fs::write(
+            path,
+            self.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )
+        .unwrap();
+    }
     fn page(&self) -> Value {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("c.jsonl");
@@ -53,6 +61,12 @@ impl Log {
     fn work(&self) -> Vec<Value> {
         self.page()["work"].as_array().cloned().unwrap_or_default()
     }
+}
+fn read_work(path: &std::path::Path) -> Vec<Value> {
+    serde_json::to_value(conversation(path, TranscriptAgent::Claude, 100).unwrap()).unwrap()["work"]
+        .as_array()
+        .unwrap()
+        .clone()
 }
 fn row<'a>(work: &'a [Value], id: &str) -> &'a Value {
     work.iter().find(|task| task["id"] == id).unwrap()
@@ -294,11 +308,7 @@ fn a_sub_agent_with_its_own_files_gets_its_conversation_and_a_finished_state() {
     log.call(1, "a1", "Agent", json!({"description":"Review the diff"}));
     log.call(1, "a2", "Agent", json!({"description":"Still going"}));
     log.call(1, "a3", "Agent", json!({"description":"No files"}));
-    fs::write(
-        &parent,
-        log.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
+    log.save(&parent);
     let folder = directory.path().join("sess/subagents");
     fs::create_dir_all(&folder).unwrap();
     let child: Vec<Value> = vec![
@@ -365,6 +375,327 @@ fn a_sub_agent_with_its_own_files_gets_its_conversation_and_a_finished_state() {
 }
 
 #[test]
+fn a_workflow_launched_by_a_bound_subagent_appears_in_the_parent_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Review"));
+    log.call(1, "parent-call", "Agent", json!({"description":"Review"}));
+    log.save(&parent);
+    let folder = directory.path().join("sess/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    let mut orphan = side(
+        1,
+        "assistant",
+        json!([{"type":"tool_use","id":"abandoned","name":"Workflow","input":{"name":"old branch"}}]),
+    );
+    orphan["uuid"] = json!("orphan");
+    orphan["message"]["id"] = json!("orphan-message");
+    let child = [
+        side(0, "user", json!("Run a workflow")),
+        orphan,
+        side(
+            1,
+            "assistant",
+            json!([{"type":"tool_use","id":"child-workflow","name":"Workflow","input":{"name":"child review"}}]),
+        ),
+        side(
+            2,
+            "user",
+            json!([{"type":"tool_result","tool_use_id":"child-workflow","content":"Workflow launched in background. Task ID: child-task\nTranscript dir: /x/sess/subagents/workflows/wf_child"}]),
+        ),
+    ];
+    fs::write(
+        folder.join("agent-child1.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-child1.meta.json"),
+        json!({"toolUseId":"parent-call","finished":false}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-unbound.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-unbound.meta.json"),
+        json!({"toolUseId":"other-call"}).to_string(),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            folder.join("agent-child1.jsonl"),
+            folder.join("agent-link.jsonl"),
+        )
+        .unwrap();
+        fs::write(
+            folder.join("agent-link.meta.json"),
+            json!({"toolUseId":"parent-call"}).to_string(),
+        )
+        .unwrap();
+    }
+    let run = folder.join("workflows/wf_child");
+    fs::create_dir_all(&run).unwrap();
+    fs::write(
+        run.join("journal.jsonl"),
+        "{\"type\":\"started\",\"agentId\":\"worker1\",\"label\":\"reviewer\"}\n",
+    )
+    .unwrap();
+
+    let work = read_work(&parent);
+    let workflows: Vec<_> = work
+        .iter()
+        .filter(|item| item["kind"] == "workflow")
+        .collect();
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0]["title"], "child review");
+    assert_eq!(workflows[0]["runId"], "wf_child");
+    assert_eq!(workflows[0]["workflow"]["agents"][0]["label"], "reviewer");
+
+    fs::write(
+        folder.join("agent-ambiguous.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-ambiguous.meta.json"),
+        json!({"toolUseId":"parent-call"}).to_string(),
+    )
+    .unwrap();
+    assert!(!read_work(&parent)
+        .iter()
+        .any(|item| item["kind"] == "workflow"));
+}
+
+#[test]
+fn a_workflow_from_a_nested_bound_subagent_is_visible() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Review"));
+    log.call(1, "root-call", "Agent", json!({"description":"Review"}));
+    log.save(&parent);
+    let folder = directory.path().join("sess/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    for (id, call, records) in [
+        (
+            "child",
+            "root-call",
+            vec![
+                side(0, "user", json!("Review")),
+                side(
+                    1,
+                    "assistant",
+                    json!([{"type":"tool_use","id":"nested-call","name":"Agent","input":{"description":"Nested"}}]),
+                ),
+            ],
+        ),
+        (
+            "grandchild",
+            "nested-call",
+            vec![
+                side(0, "user", json!("Run")),
+                side(
+                    1,
+                    "assistant",
+                    json!([{"type":"tool_use","id":"deep-workflow","name":"Workflow","input":{"name":"deep review"}}]),
+                ),
+            ],
+        ),
+    ] {
+        fs::write(
+            folder.join(format!("agent-{id}.meta.json")),
+            json!({"toolUseId":call}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            folder.join(format!("agent-{id}.jsonl")),
+            records.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )
+        .unwrap();
+    }
+    let work = read_work(&parent);
+    assert!(work
+        .iter()
+        .any(|item| item["kind"] == "workflow" && item["title"] == "deep review"));
+    fs::copy(
+        folder.join("agent-grandchild.jsonl"),
+        folder.join("agent-duplicate.jsonl"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-duplicate.meta.json"),
+        json!({"toolUseId":"nested-call"}).to_string(),
+    )
+    .unwrap();
+    assert!(!read_work(&parent)
+        .iter()
+        .any(|item| item["title"] == "deep review"));
+    fs::remove_file(folder.join("agent-duplicate.meta.json")).unwrap();
+    fs::remove_file(folder.join("agent-duplicate.jsonl")).unwrap();
+    log.call(2, "other-root", "Agent", json!({"description":"Other"}));
+    log.save(&parent);
+    fs::copy(
+        folder.join("agent-child.jsonl"),
+        folder.join("agent-other.jsonl"),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("agent-other.meta.json"),
+        json!({"toolUseId":"other-root"}).to_string(),
+    )
+    .unwrap();
+    assert!(!read_work(&parent)
+        .iter()
+        .any(|item| item["title"] == "deep review"));
+}
+
+#[test]
+fn redacted_recorded_launch_forms_preserve_titles_and_run_bindings() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-recorded-launch-forms.json")).unwrap();
+    let expected_titles = [
+        "inline-review",
+        "path-review",
+        "resume-review",
+        "named-review",
+    ];
+    for (scenario, title) in fixture["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(expected_titles)
+    {
+        let form = scenario["form"].as_str().unwrap();
+        let id = format!("call-{form}");
+        let mut log = Log(Vec::new());
+        log.push("user", 0, json!("Run"));
+        log.call(1, &id, "Workflow", scenario["input"].clone());
+        let launched = log.work();
+        assert_eq!(launched[0]["title"], title);
+        assert_eq!(launched[0]["state"], "running");
+        if form == "resume" {
+            assert_eq!(launched[0]["runId"], scenario["expectedRun"]);
+        }
+        log.push("user", 2, json!([scenario["result"].clone()]));
+        let work = log.work();
+        assert_eq!(work.len(), 1);
+        assert_eq!(work[0]["title"], title);
+        assert_eq!(work[0]["state"], "running");
+        assert_eq!(work[0]["runId"], scenario["expectedRun"]);
+        assert_eq!(work[0]["taskId"], scenario["expectedTask"]);
+    }
+}
+
+#[test]
+fn a_redacted_recorded_failed_resume_keeps_its_script_and_run_identity() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-resumed-error.json")).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("sess.jsonl");
+    fs::write(
+        &path,
+        fixture["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let work = read_work(&path);
+    assert_eq!(work.len(), 1);
+    assert_eq!(work[0]["kind"], "workflow");
+    assert_eq!(work[0]["title"], "review");
+    assert_eq!(work[0]["runId"], "wf_recorded");
+    assert_eq!(work[0]["state"], "failed");
+}
+
+#[test]
+fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-stopped-workflow.json")).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Run"));
+    log.call(1, "workflow-call", "Workflow", json!({"name":"redacted"}));
+    log.result(
+        2,
+        "workflow-call",
+        "Transcript dir: /owned/workflows/wf_recorded",
+        false,
+    );
+    log.save(&parent);
+    let session = parent.with_extension("");
+    let journal = session.join("subagents/workflows/wf_recorded/journal.jsonl");
+    fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    fs::write(
+        &journal,
+        fixture["journal"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let active = read_work(&parent);
+    let active = active
+        .iter()
+        .find(|item| item["kind"] == "workflow")
+        .unwrap();
+    assert_eq!(active["state"], "running");
+    let active_agents = active["workflow"]["agents"].as_array().unwrap();
+    assert_eq!(active_agents.len(), 27);
+    assert_eq!(
+        active_agents
+            .iter()
+            .filter(|agent| agent["state"] == "running")
+            .count(),
+        1
+    );
+    let summary = session.join("workflows/wf_recorded.json");
+    fs::create_dir_all(summary.parent().unwrap()).unwrap();
+    fs::write(summary, fixture["summary"].to_string()).unwrap();
+    let work = read_work(&parent);
+    let row = work.iter().find(|item| item["kind"] == "workflow").unwrap();
+    let expected: Value =
+        serde_json::from_str(include_str!("fixtures/claude-stopped-projection.json")).unwrap();
+    assert_eq!(row["workflow"], expected);
+    assert_eq!(row["state"], "stopped");
+    let agents = row["workflow"]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 27);
+    assert_eq!(agents[0]["agentId"], "agent01");
+    assert_eq!(agents[26]["agentId"], "agent27");
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent["state"] == "done")
+            .count(),
+        23
+    );
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent["state"] == "failed")
+            .count(),
+        3
+    );
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent["state"] == "unknown")
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file() {
     let directory = tempfile::tempdir().unwrap();
     let parent = directory.path().join("sess.jsonl");
@@ -384,11 +715,7 @@ fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file(
         json!({"script":"export const meta = { name: \"second\" }"}),
     );
     log.result(2, "w2", "Workflow launched in background. Task ID: wtask2\nTranscript dir: /x/sess/subagents/workflows/wf_run2-def", false);
-    fs::write(
-        &parent,
-        log.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
+    log.save(&parent);
     let session = directory.path().join("sess");
     let journal_dir = session.join("subagents/workflows/wf_run1-abc");
     fs::create_dir_all(&journal_dir).unwrap();
@@ -529,11 +856,7 @@ fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run()
         "Workflow launched in background. Task ID: wtask2",
         false,
     );
-    fs::write(
-        &parent,
-        log.0.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
+    log.save(&parent);
     let run = directory.path().join("sess/subagents/workflows/wf_old-run");
     fs::create_dir_all(&run).unwrap();
     fs::write(
@@ -544,10 +867,8 @@ fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run()
         ),
     )
     .unwrap();
-    let page =
-        serde_json::to_value(conversation(&parent, TranscriptAgent::Claude, 100).unwrap()).unwrap();
-    let work = page["work"].as_array().unwrap();
-    let (first, second) = (row(work, "w1"), row(work, "w2"));
+    let work = read_work(&parent);
+    let (first, second) = (row(&work, "w1"), row(&work, "w2"));
     assert_eq!(first["title"], "backlog-burner");
     assert_eq!(first["runId"], "wf_old-run");
     assert_eq!(first["workflow"]["agents"][0]["state"], "running");
