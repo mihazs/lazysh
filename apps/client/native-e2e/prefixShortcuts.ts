@@ -15,9 +15,24 @@ export async function savePrefixAcrossKill(gui:NativeGui,kind:'tmux'|'herdr',ter
   const prefix=await panel.$(field);
   if(await prefix.getValue()!=='Ctrl+b')throw new Error('The default prefix was not offered');
   await prefix.setValue('Ctrl+a');
-  await (await panel.$('button=Save prefix key')).click();
-  const savedInStorage=await browser.execute(key=>localStorage.getItem(key)==='Ctrl+a',`lazysh.multiplexer.prefix.${kind}`);
-  if(!savedInStorage)throw new Error('Save prefix key did not update the owned WebKit localStorage');
+  const save=await panel.$('button=Save prefix key');
+  const inputAccepted=await prefix.getValue()==='Ctrl+a';
+  const saveEnabled=await save.isEnabled();
+  await save.click();
+  const stored=await browser.execute(key=>{
+    try {
+      const value=localStorage.getItem(key);
+      if(value==='Ctrl+a')return 'expected';
+      if(value==='Ctrl+b')return 'default';
+      return value===null?'missing':'other';
+    } catch {
+      return 'unavailable';
+    }
+  },`lazysh.multiplexer.prefix.${kind}`);
+  if(stored!=='expected'){
+    const alertVisible=await (await panel.$('[role="alert"]')).isDisplayed();
+    throw new Error(`Save prefix key did not update the owned WebKit localStorage (inputAccepted=${inputAccepted}, saveEnabled=${saveEnabled}, stored=${stored}, alertVisible=${alertVisible})`);
+  }
 
   gui.stage=`owned ${kind} shortcuts wait for the WebKit profile write`;
   // Reading localStorage can succeed before WebKit's asynchronous disk write.
