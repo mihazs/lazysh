@@ -1,5 +1,9 @@
 # @lazysh/account-usage
 
+## 1.120.0
+
+No changes in this release.
+
 ## 1.119.0
 
 No changes in this release.

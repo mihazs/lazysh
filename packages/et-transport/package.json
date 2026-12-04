@@ -1,6 +1,6 @@
 {
   "name": "@lazysh/et-transport",
-  "version": "1.119.0",
+  "version": "1.120.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "dependencies": {

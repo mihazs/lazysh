@@ -10,6 +10,37 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.120.0] - 2026-12-04
+
+### New
+
+- **agents:** manage Antigravity observation hooks in Settings ([#3277](https://github.com/mihazs/lazysh/pull/3277))
+- **agents:** answer a question Codex asks from its card in the Agent view ([#3164](https://github.com/mihazs/lazysh/pull/3164))
+- **agents:** show the full Agent view title and details in scrolling regions that loop on their own ([#3167](https://github.com/mihazs/lazysh/pull/3167))
+- **relay:** add opt-in Linux startup for the notification sender ([#3260](https://github.com/mihazs/lazysh/pull/3260))
+- **agent:** show OpenCode session titles in the Agent view ([#3169](https://github.com/mihazs/lazysh/pull/3169))
+- **notifications:** recognize host failure alerts from ntfy ([#3175](https://github.com/mihazs/lazysh/pull/3175))
+
+### Fixed
+
+- **ci:** recover pinned Gotify and ntfy fixture downloads after GitHub HTTP 403 ([#3442](https://github.com/mihazs/lazysh/pull/3442))
+- **workspace:** keep Workspace tools reachable on narrow phones ([#3224](https://github.com/mihazs/lazysh/pull/3224))
+- **release:** reuse Gradle dependencies for F-Droid source verification ([#3303](https://github.com/mihazs/lazysh/pull/3303))
+- **test:** restore native client test compilation for aged agent events ([#3524](https://github.com/mihazs/lazysh/pull/3524))
+- **devices:** resolve Windows Android SDK tools from the companion's working directory ([#3181](https://github.com/mihazs/lazysh/pull/3181))
+- **browser:** preserve kept Chrome profile data when closing the relay ([#3252](https://github.com/mihazs/lazysh/pull/3252))
+
+### Documentation
+
+- **zellij:** record hosted Android and Linux navigation and restore verification ([#3521](https://github.com/mihazs/lazysh/pull/3521))
+- **test:** record Android tmux clipboard acceptance
+
+### Under the hood
+
+- **android:** report Mosh attachment readiness failures ([#3444](https://github.com/mihazs/lazysh/pull/3444))
+- **browser:** wait for the host browser fixture to shut down cleanly ([#3247](https://github.com/mihazs/lazysh/pull/3247))
+- **android:** preserve owned supervisor identity during cleanup ([#3200](https://github.com/mihazs/lazysh/pull/3200))
+
 ## [1.119.0] - 2026-12-03
 
 ### New
