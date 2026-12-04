@@ -1,7 +1,7 @@
 #!/bin/sh
 # Select the checks.yml native job groups that a pull request's changed paths can affect.
 # Prints one GitHub step output per line; CONTRIBUTING.md has the resulting job table.
-# Pushes, manual runs, an empty or unreadable range, workflow, script, manifest and lockfile
+# Pushes, manual runs, an empty or unreadable range, unclassified workflow, script, manifest and lockfile
 # changes, and any unrecognised path select every job and the full matrix. When a path's
 # consumers are uncertain it must select more jobs, never fewer.
 # Exception: a pull request never selects the jobs that are not required to merge (companion
@@ -82,6 +82,8 @@ classify() {
     # native-desktop runs release consistency, the Windows installer cases and the installed GUI.
     tests/release-consistency.test.ts | tests/release-artifacts.test.ts | \
       tests/windows-installed-gui.test.ts | tests/support/windowsGui.ts) add client ;;
+    # Version planning has its own release-tools gate and does not build native artifacts.
+    .github/workflows/version.yml | tests/release-version.test.ts) add none ;;
     # Checked only by the always-running client and agent jobs, or by fdroid.yml. main-verdict.yml
     # runs on pushes to main alone, and tests/main-verdict.test.ts is part of test:ci. conventional-commits.yml is its own
     # workflow and tests/regression-check.test.ts runs in test:hooks.
