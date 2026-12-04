@@ -3,8 +3,6 @@ import {SevereServiceError} from 'webdriverio';
 import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, restoreFromJournal, type DeviceSession} from './support/device';
 import {ENDPOINTS_ENV, hostKinds, startHosts, type OwnedHosts} from './support/hosts';
 import {config as shared, here, reports} from './wdio.conf';
-import {markGestureTourSeen} from './support/app';
-import {forbidPause} from './support/guards';
 import {failClosedBeforeSession, prepareSyncDevice} from './support/owned-sync-emulator';
 
 const serial = process.env.ANDROID_SERIAL;
@@ -60,15 +58,20 @@ export const config: WebdriverIO.Config = {
         () => acquireDevice(serial, {recover: process.env.LAZYSH_E2E_RECOVER === '1', lockTimeoutMs: waitSeconds * 1000}), undefined, selected);
       emulator = prepared.emulator;
       device = prepared.device;
+      // LAZYSH_E2E_HOSTS=ssh,herdr,tmux (default ssh; empty for none). Workers inherit these variables.
+      const kinds = hostKinds();
+      if (kinds.length) {
+        hosts = await startHosts({adb: adbFor(serial), kinds});
+        process.env[ENDPOINTS_ENV] = hosts.endpointFile;
+        process.env.LAZYSH_E2E_NONCE = hosts.nonce;
+      }
     } catch (error) {
-      throw new SevereServiceError((error as Error).message);
-    }
-    // LAZYSH_E2E_HOSTS=ssh,herdr,tmux (default ssh; empty for none). Workers inherit the variables set here.
-    const kinds = hostKinds();
-    if (kinds.length) {
-      hosts = await startHosts({adb: adbFor(serial), kinds});
-      process.env[ENDPOINTS_ENV] = hosts.endpointFile;
-      process.env.LAZYSH_E2E_NONCE = hosts.nonce;
+      let lost = false;
+      try { await emulator?.check(); } catch { lost = true; }
+      let cleanup = '';
+      try { await device?.release({restore: !lost}); } catch (failure) { cleanup = `; device cleanup: ${(failure as Error).message}`; }
+      device = undefined;
+      throw new SevereServiceError(`${(error as Error).message}${cleanup}`);
     }
   },
   // Before the session starts the app, so it never sees the tablet-shaped window a Waydroid guest has or a gestural overlay left behind.
@@ -80,7 +83,8 @@ export const config: WebdriverIO.Config = {
   }),
   // The first-run gesture tour opens over the first connected session and would cover the controls a test drives, so it is
   // marked seen before the first spec hook connects one.
-  before: async (_capabilities, _specs, driver) => { forbidPause(driver); await markGestureTourSeen(); },
+  mochaOpts: {...shared.mochaOpts, require: [join(here, 'support/worker-setup.ts')]},
+  before: undefined,
   // Every worker runs one spec file: put the device back to the recorded baseline between files, even after a failure.
   after: async () => { await workerEmulator?.check(); await restoreFromJournal(serial); },
   // Hosts first (their forwards and processes), then the device baseline and lock, even when the first step fails.
