@@ -283,6 +283,25 @@ test('Herdr switches keep the soft keyboard closed until the terminal or keyboar
   await herdrSwitchKeyboard(page,{touch:phone,drawer:phone});
 });
 
+test('Herdr workspace tools stay fully visible at 320px with the keyboard control in the header',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='phone','Phone header');
+  await installWorkspaceNavigation(page);
+  await page.goto('/');
+  await openHosts(page);
+  await connectPasswordHost(page);
+  await page.getByRole("button",{name:"Open hosts",exact:true}).click();
+  await page.getByRole("navigation",{name:"Workspace navigation",exact:true}).getByRole("button",{name:"Workspaces",exact:true}).click();
+  await page.locator(nativeHerdrNavigationRow("codex-builder")).click();
+  await expect(page.getByRole('button',{name:'Switch Herdr workspace, tab or pane',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Hide terminal keys',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Show keyboard',exact:true})).toBeVisible();
+  await page.setViewportSize({width:320,height:568});
+  const tools=page.getByRole('button',{name:'Workspace tools',exact:true});
+  await expect(tools).toBeInViewport({ratio:1});
+  await tools.tap();
+  await expect(page.getByRole('dialog',{name:'Workspace tools',exact:true})).toBeVisible();
+});
+
 test('slow Herdr switches keep the soft keyboard closed on wide touch layouts',async({page},testInfo)=>{
   // Above 600px the sidebar stays beside a live terminal, so no inert drawer hides early focus (phone landscape, tablets).
   const phone=testInfo.project.name==='phone';
