@@ -8,7 +8,7 @@ import {SshFixture} from './sshFixture';
  * until SIGTERM or SIGINT, then retires it and its fixture directory.
  */
 // The acceptance suite shares its shell across all cases, including their recovery timeouts.
-const fixture = await SshFixture.start(undefined, {shellSeconds: 600});
+const fixture = await SshFixture.start(undefined, {shellSeconds: 600, sftp: true});
 try {
   const {nonce, port, username, privateKey, fingerprint, prompt, challenge, expected} = fixture;
   const file = join(process.argv[2], 'fixture.json');
