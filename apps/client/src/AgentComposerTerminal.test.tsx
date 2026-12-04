@@ -18,7 +18,7 @@ let reply:(command:string)=>Promise<unknown>|undefined;
 const calls=(name:string)=>vi.mocked(invoke).mock.calls.filter(([command])=>command===name).map(([,args])=>args);
 function mount(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
   const access=captureAccess();
-  return render(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage
+  return render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage
     cwd="/srv/app" quickTerminal={{multiplexer}} onOpenTerminal={shown} {...props}/>);
 }
 const toggle=()=>screen.getByRole('button',{name:t('agentTerminalOpen')});
