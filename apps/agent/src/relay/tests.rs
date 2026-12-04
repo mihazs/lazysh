@@ -964,7 +964,7 @@ fn boot_change_survives_reopen_and_retries_once_under_its_original_binding() {
 
 #[test]
 fn upgrading_the_outbox_preserves_a_pending_agent_event_before_the_first_restart() {
-    let (directory, mut store, now) = working();
+    let (directory, store, now) = working();
     store.connection.execute_batch(
         "DROP INDEX relay_due;
          ALTER TABLE relay_outbox RENAME TO relay_outbox_fixture;
