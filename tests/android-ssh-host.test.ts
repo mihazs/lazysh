@@ -239,6 +239,13 @@ test.skipIf(process.env.LAZYSH_TEST_SSH_USER_NAMESPACE!=='1' || !process.env.LAZ
   let recorded:Awaited<ReturnType<typeof prepareRecordedConversation>>|undefined,primary=false;
   try {
     recorded=await prepareRecordedConversation(fixture,root,bytes);
+    const companion=join(fixture.directory,'data/lazysh/companion/lazysh-agent');
+    for(const include of [false,true]) {
+      const read=await fixture.client(true,`'${companion}' transcript --agent codex --path '${recorded.metadata.imagePath}' --view records${include?' --inline-images':''}`);
+      const page=JSON.parse(await read.finish('owned recorded image preflight',5000));
+      const previews=page.messages.flatMap((message:{blocks:{imagePreview?:{width:number;height:number}}[]})=>message.blocks.flatMap(block=>block.imagePreview?[block.imagePreview]:[]));
+      expect(previews.map((image:{width:number;height:number})=>[image.width,image.height])).toEqual(include?[[32,16]]:[]);
+    }
     const specification=JSON.parse(await readFile(join(root,'apps/agent/tests/fixtures/recorded-conversations.json'),'utf8'));
     expect(recorded.metadata.provenance).toBe('synthetic');
     expect(recorded.metadata.sources.map(item=>item.agent).join(',')).toBe('codex,opencode,opencode');
