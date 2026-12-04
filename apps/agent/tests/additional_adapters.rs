@@ -91,6 +91,170 @@ fn kimi_cli_context_filters_metadata_and_normalizes_plaintext_thinking_and_tools
         .all(|message| message.get("usage").is_none()));
 }
 
+fn kimi_state(session: &Path, id: &str) {
+    fs::write(session.join("state.json"), json!({"id":id,"version":2,"agents":{"main":{"type":"main","homedir":session.join("agents/main")}}}).to_string()).unwrap();
+}
+fn kimi_session(session: &Path, id: &str) -> PathBuf {
+    fs::create_dir_all(session.join("agents/main")).unwrap();
+    kimi_state(session, id);
+    let wire = session.join("agents/main/wire.jsonl");
+    records(
+        &wire,
+        &[json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"})],
+    );
+    wire
+}
+fn no_kimi(root: &Path, path: &Path) {
+    let found =
+        serde_json::to_value(discover(TranscriptAgent::KimiCode, Some(root), 50).unwrap()).unwrap();
+    assert!(found["sessions"].as_array().unwrap().is_empty());
+    assert!(read_page(path, TranscriptAgent::KimiCode, 0, 50).is_err());
+}
+
+#[test]
+fn kimi_code_discovers_and_reads_only_the_matching_main_journal() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let session = root.as_path().join("wd_project/session_123");
+    let path = kimi_session(&session, "session_123");
+    records(
+        &path,
+        &[
+            json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"}),
+            json!({"type":"context.append_message","agentId":"main","message":{"role":"user","id":"u1","content":[{"type":"text","text":"Fix it"}],"origin":{"kind":"user"}}}),
+            json!({"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"HIDDEN"}],"origin":{"kind":"injection"}}}),
+            json!({"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","uuid":"a1","part":{"type":"text","text":"Fixed"}}}),
+            json!({"type":"context.append_loop_event","agentId":"agent-0","event":{"type":"content.part","uuid":"a2","part":{"type":"text","text":"OTHER"}}}),
+            json!({"type":"profile.bind","role":"assistant","content":"SECRET"}),
+        ],
+    );
+    let found = serde_json::to_value(
+        discover(TranscriptAgent::KimiCode, Some(root.as_path()), 50).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(found["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(found["sessions"][0]["sessionId"], "session_123");
+    let page =
+        serde_json::to_value(read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap()).unwrap();
+    let output = page.to_string();
+    assert!(output.contains("Fix it") && output.contains("Fixed"));
+    assert!(!output.contains("HIDDEN") && !output.contains("OTHER") && !output.contains("SECRET"));
+    kimi_state(&session, "session_other");
+    no_kimi(root.as_path(), &path);
+    fs::write(session.join("state.json"), json!({"id":"session_123","version":2,"agents":{"main":{"type":"main","homedir":root.as_path()}}}).to_string()).unwrap();
+    no_kimi(root.as_path(), &path);
+    fs::remove_file(session.join("state.json")).unwrap();
+    assert!(read_page(&path, TranscriptAgent::KimiCode, 0, 50).is_err());
+    kimi_state(&session, "session_123");
+    fs::write(
+        &path,
+        b"{\"type\":\"metadata\",\"protocol_version\":\"9.0\",\"min_protocol_version\":\"9.0\"}\n",
+    )
+    .unwrap();
+    no_kimi(root.as_path(), &path);
+    fs::write(&path, b"{\"type\":\"metadata\",\"protocol_version\":\"1.5\",\"min_protocol_version\":\"1.5\"}\n{broken}\n").unwrap();
+    assert!(read_page(&path, TranscriptAgent::KimiCode, 0, 50).is_err());
+    let mut oversized =
+        b"{\"type\":\"metadata\",\"protocol_version\":\"1.5\",\"min_protocol_version\":\"1.5\"}\n"
+            .to_vec();
+    oversized.extend(vec![b'x'; 256 * 1024 + 1]);
+    oversized.push(b'\n');
+    fs::write(&path, oversized).unwrap();
+    assert!(read_page(&path, TranscriptAgent::KimiCode, 0, 50).is_err());
+}
+
+#[test]
+fn kimi_code_discovery_keeps_projects_and_legacy_sessions_separate() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (workspace, id) in [("wd_one", "session_first"), ("wd_two", "session_second")] {
+        let session = root.as_path().join(workspace).join(id);
+        kimi_session(&session, id);
+        fs::create_dir_all(session.join("agents/agent-0")).unwrap();
+        fs::write(session.join("agents/agent-0/wire.jsonl"), b"private\n").unwrap();
+    }
+    let legacy = root.as_path().join("old/legacy/context.jsonl");
+    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    fs::write(&legacy, b"{}\n").unwrap();
+    let found = serde_json::to_value(
+        discover(TranscriptAgent::KimiCode, Some(root.as_path()), 50).unwrap(),
+    )
+    .unwrap();
+    let ids: Vec<_> = found["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["sessionId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    for id in ["session_first", "session_second"] {
+        assert!(ids.contains(&id));
+    }
+    let old =
+        serde_json::to_value(discover(TranscriptAgent::Kimi, Some(root.as_path()), 50).unwrap())
+            .unwrap();
+    assert_eq!(old["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(old["sessions"][0]["sessionId"], "legacy");
+}
+
+#[test]
+fn kimi_code_discovery_honors_its_profile_override() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let session = root
+        .as_path()
+        .join("profile/sessions/wd_project/session_123");
+    kimi_session(&session, "session_123");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
+        .args(["discover", "--agent", "kimi-code"])
+        .env("HOME", root.as_path())
+        .env("KIMI_CODE_HOME", root.as_path().join("profile"))
+        .env(
+            "KIMI_SHARE_DIR",
+            root.as_path().join("not-the-code-profile"),
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["sessions"][0]["sessionId"], "session_123");
+}
+
+#[cfg(unix)]
+#[test]
+fn kimi_code_rejects_symlinked_state_and_journal() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let session = root.as_path().join("wd_project/session_123");
+    let wire = kimi_session(&session, "session_123");
+    fs::create_dir(root.join("wd_alias")).unwrap();
+    symlink(&session, root.join("wd_alias/session_123")).unwrap();
+    assert!(read_page(
+        &root.join("wd_alias/session_123/agents/main/wire.jsonl"),
+        TranscriptAgent::KimiCode,
+        0,
+        50
+    )
+    .is_err());
+    let state = root.as_path().join("state.json");
+    fs::rename(session.join("state.json"), &state).unwrap();
+    symlink(&state, session.join("state.json")).unwrap();
+    assert!(read_page(&wire, TranscriptAgent::KimiCode, 0, 50).is_err());
+    fs::remove_file(session.join("state.json")).unwrap();
+    fs::copy(&state, session.join("state.json")).unwrap();
+    fs::remove_file(&wire).unwrap();
+    symlink(&state, &wire).unwrap();
+    assert!(read_page(&wire, TranscriptAgent::KimiCode, 0, 50).is_err());
+    assert!(serde_json::to_value(
+        discover(TranscriptAgent::KimiCode, Some(root.as_path()), 50).unwrap()
+    )
+    .unwrap()["sessions"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
 /// Writes `relative` (and any `others`) under a root of its own and returns that root with what discovery lists in it.
 fn discover_layout(
     dir: &Path,
