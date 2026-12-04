@@ -8,6 +8,7 @@ import {parseCleared} from './HostBrowserProfile';
 import {isHostBrowserConfirmed,isHostBrowserKeepProfile,onHostBrowserSwitch} from './hostBrowserConfirmation';
 import {getPreferences,syncablePreferences} from './preferences';
 import {answer,calls} from './test/routedInvoke';
+import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 beforeEach(()=>{localStorage.clear();});
 afterEach(()=>{cleanup();vi.clearAllMocks();});
@@ -54,6 +55,67 @@ it('starts off, keeps a host that already enabled it on, and needs no write whil
   render(<CompanionSettingsPanel sessionId="s1" hostKey="host-a"/>);
   await vi.waitFor(()=>expect((screen.getByRole('checkbox',{name:'Host browser'}) as HTMLInputElement).checked).toBe(true));
   expect(calls('update_host_browser_settings')).toHaveLength(0);
+});
+it('lets a new device confirm an already-enabled host without changing its setting',async()=>{
+  const changed=vi.fn(),stop=onHostBrowserSwitch(changed);
+  answer({get_host_browser_settings:[on]});
+  render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  const review=await screen.findByRole('button',{name:'Review host browser access'});
+  fireEvent.click(review);
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(isHostBrowserConfirmed('host-a')).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'Review host browser access'}));fireEvent.click(screen.getByRole('button',{name:'Allow on this device'}));
+  await vi.waitFor(()=>expect(isHostBrowserConfirmed('host-a')).toBe(true));
+  expect(isHostBrowserConfirmed('host-b')).toBe(false);expect(changed).toHaveBeenCalledOnce();stop();
+  expect(calls('update_host_browser_settings')).toHaveLength(0);
+});
+it('does not confirm if the host disables its browser during review',async()=>{
+  answer({get_host_browser_settings:[on,off]});
+  render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Review host browser access'}));
+  fireEvent.click(screen.getByRole('button',{name:'Allow on this device'}));
+  await vi.waitFor(()=>expect((screen.getByRole('checkbox',{name:'Host browser'}) as HTMLInputElement).checked).toBe(false));
+  expect(isHostBrowserConfirmed('host-a')).toBe(false);
+  expect(calls('update_host_browser_settings')).toHaveLength(0);
+});
+it('discards confirmation if the host changes during revalidation',async()=>{
+  let finish!:(value:typeof on)=>void;
+  const pending=new Promise<typeof on>(resolve=>{finish=resolve;});
+  answer({get_host_browser_settings:[on,()=>pending,off]});
+  const view=render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Review host browser access'}));
+  fireEvent.click(screen.getByRole('button',{name:'Allow on this device'}));
+  view.rerender(<HostBrowserSwitch sessionId="s2" hostKey="host-b" visible reload={0}/>);
+  await act(async()=>finish(on));
+  await vi.waitFor(()=>expect((screen.getByRole('checkbox',{name:'Host browser'}) as HTMLInputElement).checked).toBe(false));
+  expect(isHostBrowserConfirmed('host-a')).toBe(false);expect(isHostBrowserConfirmed('host-b')).toBe(false);
+});
+it('does not confirm after access is revoked during revalidation',async()=>{
+  let finish!:(value:typeof on)=>void;
+  const pending=new Promise<typeof on>(resolve=>{finish=resolve;});
+  answer({get_host_browser_settings:[on,()=>pending]});
+  const view=render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Review host browser access'}));
+  fireEvent.click(screen.getByRole('button',{name:'Allow on this device'}));
+  const generation=BigInt(accessSnapshot().status?.generation??'0');
+  try {
+    act(()=>applyAccessStatus({initialized:true,supported:true,enabled:true,locked:true,reason:'test',generation:String(generation+1n)}));
+    await act(async()=>finish(on));
+    expect(isHostBrowserConfirmed('host-a')).toBe(false);
+  } finally {
+    view.unmount();
+    act(()=>applyAccessStatus({initialized:true,supported:true,enabled:true,locked:false,reason:'test',generation:String(generation+2n),nonce:'a'.repeat(64)}));
+    act(()=>acknowledgeAccessReady(accessSnapshot().epoch));
+  }
+});
+it('discards a pending confirmation when the host changes',async()=>{
+  answer({get_host_browser_settings:[on,off]});
+  const view=render(<HostBrowserSwitch sessionId="s1" hostKey="host-a" visible reload={0}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Review host browser access'}));
+  view.rerender(<HostBrowserSwitch sessionId="s2" hostKey="host-b" visible reload={0}/>);
+  await vi.waitFor(()=>expect(calls('get_host_browser_settings')).toHaveLength(2));
+  expect(screen.queryByRole('button',{name:'Allow on this device'})).toBeNull();
+  expect(isHostBrowserConfirmed('host-a')).toBe(false);expect(isHostBrowserConfirmed('host-b')).toBe(false);
 });
 it('names what the browser can reach and writes nothing until the user confirms or keeps it off',async()=>{
   answer({get_companion_settings:[settings],get_host_browser_settings:[off],update_host_browser_settings:[on]});
