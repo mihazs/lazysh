@@ -152,6 +152,18 @@ export async function trustOwnedHostKey(gui:NativeGui,ssh:SshFixture) {
   expect(await trust.getText()).toContain(ssh.fingerprint);
   await (await trust.$('button=Trust key and connect')).click();
 }
+// Classify the alert without including text supplied by the remote host in CI logs.
+const connectionErrors: ReadonlyArray<readonly [RegExp, string]> = [
+  [/private Mosh startup receipt|selected display binding/i, 'mosh-display-binding'],
+  [/Mosh did not receive an authenticated UDP reply/i, 'mosh-udp'],
+  [/Mosh server failed to start|Mosh bootstrap timed out|did not return UTF-8 locale names/i, 'mosh-bootstrap'],
+  [/authenticat/i, 'authentication'],
+  [/key|decrypt|decode/i, 'key'],
+  [/timed? out|timeout/i, 'timeout'],
+  [/channel|pty|shell/i, 'channel'],
+  [/disconnect|closed/i, 'disconnected'],
+];
+
 async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:number,entry:NonNullable<import('../src/bridge').Host['defaultMultiplexer']>|undefined,rememberKey:boolean,name:OwnedHostLabel='Owned SSH GUI host',supply?:(connect:Terminal)=>Promise<void>) {
   const browser=gui.browser!,owner=await gui.appOwner();
   await saveOwnedSshHost(gui,ssh,transport,port,entry,name);
@@ -172,8 +184,8 @@ async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:
     const alert=await browser.$('[role="dialog"] .inline-error[role="alert"]');
     if(await alert.isDisplayed()) {
       const text=await alert.getText();
-      const category=/authenticat/i.test(text)?'authentication':/key|decrypt|decode/i.test(text)?'key':/timed? out|timeout/i.test(text)?'timeout':/channel|pty|shell/i.test(text)?'channel':/disconnect|closed/i.test(text)?'disconnected':'other';
-      throw new Error(`Owned SSH connection failed (${category})`);
+      const category=connectionErrors.find(([pattern])=>pattern.test(text))?.[1]??'other';
+      throw new Error(`Owned ${transport} connection failed (${category}, entry=${entry?.kind??'shell'})`);
     }
     return terminal.isDisplayed();
   },{timeout:20_000,timeoutMsg:'Owned SSH terminal was not displayed'});
