@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.122.1
+
+### Patch Changes
+
+- fix(test): preserve non-bracket keys after Escape in the agent fixture ([#3117](https://github.com/mihazs/lazysh/pull/3117))
+
+  <details><summary>Details</summary>
+
+  Interrupting a held synthetic turn ends it and updates its visible status.
+
+  </details>
+
 ## 1.122.0
 
 ### Minor Changes
