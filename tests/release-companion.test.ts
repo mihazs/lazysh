@@ -62,12 +62,12 @@ test('native matrix is complete and candidates cannot upload publication receipt
   expect(timer.run).toContain('managed_auto_update_writes_a_timer_with_an_isolated_manager -- --ignored --exact --nocapture');
   expect(timer['continue-on-error']).toBeUndefined();
   const windowsOwner = steps.find((step: any) => step.id === 'windows_storage_owner');
-  const timer = steps.find((step: any) => step.name === "Verify the prepared Windows companion's scheduled task");
-  expect(timer.if).toBe("runner.os == 'Windows'");
-  expect(timer.env.LAZYSH_TEST_COMPANION_BINARY).toBe('${{ steps.prepare.outputs.binary }}');
-  expect(timer.env.LAZYSH_TEST_WINDOWS_TIMER).toBe('1');
-  expect(timer.run).toContain('--test windows_auto_update_timer');
-  expect(timer['continue-on-error']).toBeUndefined();
+  const windowsTimer = steps.find((step: any) => step.name === "Verify the prepared Windows companion's scheduled task");
+  expect(windowsTimer.if).toBe("runner.os == 'Windows'");
+  expect(windowsTimer.env.LAZYSH_TEST_COMPANION_BINARY).toBe('${{ steps.prepare.outputs.binary }}');
+  expect(windowsTimer.env.LAZYSH_TEST_WINDOWS_TIMER).toBe('1');
+  expect(windowsTimer.run).toContain('--test windows_auto_update_timer');
+  expect(windowsTimer['continue-on-error']).toBeUndefined();
   expect(windowsOwner?.if).toBe("runner.os == 'Windows'");
   expect(windowsOwner?.run).toContain('--test cli --test settings --test storage_wal --test installation');
   expect(windowsOwner?.run).toContain('if [ "$original" -ne 0 ]; then exit "$original"; fi');
