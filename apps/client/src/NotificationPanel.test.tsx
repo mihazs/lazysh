@@ -288,11 +288,14 @@ it('turns a blocked agent of the monitor\'s stream into one inbox row and one no
   expect(calls('herdr_tree')).toHaveLength(1);
   expect(getInbox().rows).toHaveLength(1);
   expect(getInbox().rows[0]).toMatchObject({ agent: 'Codex', state: 'needs_attention', agentSessionId: 'codex-c', paneId: 'herdr:main:w1:p2', project: '/work' });
+  const streamEventId = getInbox().rows[0].eventId;
   host.reports.push(host.hook({ state: 'needs_attention' }));
   fireEvent(window, new Event('lazysh-inbox-refresh'));
-  await waitFor(() => expect(calls('agent_snapshot')).toHaveLength(2));
-  await act(async () => {});
+  // The poll lists servers after it has collected the snapshot and handled any alerts.
+  await waitFor(() => expect(calls('multiplexer_sessions')).toHaveLength(2));
+  expect(calls('agent_snapshot')).toHaveLength(2);
   expect(getInbox().rows).toHaveLength(1);
+  expect(getInbox().rows[0].eventId).not.toBe(streamEventId);
   expect(calls('notify_agent_attention')).toHaveLength(1);
   // The next blocked turn of that pane reads its session again, since a new agent may have started in the pane; a working pane needs no read.
   await host.send({ type: 'status', paneId: 'w1:p2', workspaceId: 'w1', status: 'working', agent: 'codex', cwd: '/work' });
