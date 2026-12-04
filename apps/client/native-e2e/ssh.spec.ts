@@ -353,6 +353,42 @@ it('deleting a host that holds saved credentials removes its Secret Service item
   expect(catalog.some(host=>host.name==='Owned SSH GUI host')).toBe(false);
 });
 
+it.skipIf(!process.env.LAZYSH_TEST_HERDR_STOCK)('sends confirmed Chat input to an explicitly selected stock Herdr pane without moving focus',async()=>{
+  fixture.captureSafe=false;
+  const stock=process.env.LAZYSH_TEST_HERDR_STOCK;
+  if(!stock)throw new Error('Explicit pinned stock Herdr binary required');
+  const herdr=fixture.ssh=await HerdrFixture.start({...herdrTools(),herdrBinary:stock},undefined,true,true);
+  const metadata=herdr.metadata();
+  if(!('navigation' in metadata))throw new Error('Owned navigation topology required');
+  const {navigation}=metadata;
+  const gui=fixture.gui=await NativeGui.start();
+  const {browser,terminal,owner}=await openOwnedSsh(gui,herdr.ssh,'ssh',undefined,{kind:'herdr',name:herdr.name});
+  await workspaceAction(gui,'Transcript');
+  await (await browser.$('input[placeholder="Absolute host path to session.jsonl"]')).setValue(herdr.transcript);
+  await (await browser.$('button=Open transcript')).click();
+  await browser.waitUntil(async()=>(await (await browser.$('.chat-messages')).getText()).includes(herdr.record),{timeout:20_000});
+  const draft=await browser.$('form.chat-composer textarea'),text='owned stock pane input';
+  await draft.setValue(text);
+  await (await browser.$('button=Choose terminal destination')).click();
+  const choose=await browser.$('button=Choose a named Herdr pane instead');await choose.waitForDisplayed({timeout:20_000});await choose.click();
+  const label=await browser.$(`//fieldset[contains(@class,'chat-pane-choice')]//label[contains(.,'${navigation.source.paneId}')]`);await label.waitForDisplayed({timeout:20_000});
+  await (await label.$('input[type="radio"]')).click();
+  await (await browser.$('button=Review this pane')).click();
+  const confirm=await browser.$('button=Confirm this pane');await confirm.waitForDisplayed({timeout:20_000});
+  expect(await (await browser.$('section[aria-label="Terminal input"]')).getText()).toContain(navigation.source.paneId);
+  await herdr.expectNavigationBytes();await confirm.click();
+  const send=await browser.$('button=Send to pane');await send.waitForDisplayed({timeout:20_000});
+  await herdr.run(['tab','focus',navigation.shell.tabId]);
+  const focused=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.focused_pane_id;
+  expect(focused).toBe(navigation.shell.paneId);
+  await send.click();await browser.waitUntil(async()=>await draft.getValue()==='',{timeout:20_000});
+  await (await browser.$('button=Send Escape to pane')).click();
+  await herdr.expectNavigationBytes(Buffer.from(text+'\r\x1b'));
+  expect(JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.focused_pane_id).toBe(focused);
+  expect(await gui.appOwner()).toEqual(owner);
+  await disconnectOwnedSsh(gui,terminal,`Owned SSH GUI host / ${herdr.name}`);
+});
+
 it('enters the saved Herdr default through Mosh in the actual GUI and queues only confirmed input to its original receiver',async()=>{
   const {herdr,gui,browser,terminal,owner}=await openOwnedHerdrMosh();
   expect(await (await browser.$('.workspace-footer')).getText()).toContain('Mosh');
