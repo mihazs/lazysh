@@ -230,7 +230,8 @@ it('offers Keep profile only while the host browser settings can be read, and Cl
   expect((screen.getByRole('button',{name:'Clear browser data'}) as HTMLButtonElement).disabled).toBe(false);
 });
 it('offers Clear browser data with the host browser switch off and names what the confirmation deletes before anything runs',async()=>{
-  answer({get_companion_settings:[settings],get_host_browser_settings:[off],host_browser_clear_data:[cleared(true)]});
+  let finish!:(reply:ReturnType<typeof cleared>)=>void;
+  answer({get_companion_settings:[settings],get_host_browser_settings:[off],host_browser_clear_data:[()=>new Promise(resolve=>{finish=resolve;})]});
   panel();
   await vi.waitFor(()=>expect((screen.getByRole('button',{name:'Clear browser data'}) as HTMLButtonElement).disabled).toBe(false));
   expect((screen.getByRole('checkbox',{name:'Host browser'}) as HTMLInputElement).checked).toBe(false);
@@ -246,10 +247,12 @@ it('offers Clear browser data with the host browser switch off and names what th
   expect(calls('host_browser_clear_data')).toHaveLength(0);
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Clear browser data'}));
   open();confirm();
+  expect(screen.getByRole('button',{name:'Clear browser data'}).matches(':disabled')).toBe(true);
+  finish(cleared(true));
   await screen.findByText('Browser data cleared: the kept profile was deleted from this host.');
   expect(calls('host_browser_clear_data')).toEqual([['host_browser_clear_data',{sessionId:'s1'},access]]);
   expect(calls('update_host_browser_settings')).toHaveLength(0);
-  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Clear browser data'}));
+  await vi.waitFor(()=>expect(document.activeElement).toBe(screen.getByRole('button',{name:'Clear browser data'})));
 });
 it('says when there was nothing to clear',async()=>{
   answer({get_companion_settings:[settings],get_host_browser_settings:[off],host_browser_clear_data:[cleared(false)]});
