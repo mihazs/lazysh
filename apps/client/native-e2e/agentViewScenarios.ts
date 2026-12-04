@@ -79,7 +79,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       try {await browser.waitUntil(async()=>(await view.getText()).includes('Answered: Add a test'),{timeout:30_000});}
       catch {
         // Tell a prompt that never reached the pane from one that arrived but never showed as a turn.
-        throw new Error(`The sent prompt did not become a turn; pane submitted ${JSON.stringify(await agent.submitted())}, draft ${JSON.stringify(await draft.getValue())}, send enabled ${await send.isEnabled()}`);
+        throw new Error(`The sent prompt did not become a turn; pane submitted ${JSON.stringify(await agent.submitted())}, draft ${JSON.stringify(await draft.getValue())}, send enabled ${await send.isEnabled()}; agent log ${JSON.stringify(await agent.log())}, last key codes ${(await agent.keys()).slice(-40).join(' ')}`);
       }
       expect(await browser.$$(turns)).toHaveLength(2);
       // The pane's process got the prompt and one Enter; a second delivery would log a second submission.
