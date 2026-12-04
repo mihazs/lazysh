@@ -167,10 +167,23 @@ pub struct AgentRequest {
     #[serde(default)]
     resume: Option<String>,
 }
+/// Where a Herdr launch puts the agent: the root pane of a new workspace (the default) or of a
+/// new tab in a workspace that already exists. tmux and Zellij have no such choice.
+#[derive(Debug, Deserialize, Default)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Placement {
+    #[default]
+    Workspace,
+    Tab {
+        workspace: String,
+    },
+}
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateRequest {
     target: Target,
+    #[serde(default)]
+    placement: Placement,
     #[serde(default)]
     agent: Option<AgentRequest>,
 }
@@ -371,6 +384,18 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
             argv.into_iter().map(str::to_owned).collect()
         }
     };
+    let tab = match (&request.placement, host) {
+        (Placement::Workspace, _) => None,
+        (Placement::Tab { workspace }, Host::Herdr(_))
+            if lazysh_common::valid_herdr_id(workspace, None) =>
+        {
+            Some(workspace.as_str())
+        }
+        (Placement::Tab { .. }, Host::Herdr(_)) => {
+            return Err(invalid("Choose a workspace of this Herdr session"))
+        }
+        (Placement::Tab { .. }, _) => return Err(invalid("Only Herdr starts an agent in a tab")),
+    };
     let mut steps = vec![];
     // A missing agent fails before anything exists on the host.
     if let Some((_, executable, _, _)) = &valid.agent {
@@ -437,20 +462,21 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
             return Ok(steps);
         }
     };
-    steps.push(step(
-        "workspace",
-        args(&[
-            "herdr",
-            "--session",
-            name,
-            "workspace",
+    let mut create = args(&["herdr", "--session", name]);
+    match tab {
+        Some(workspace) => create.extend(args(&[
+            "tab",
             "create",
             "--no-focus",
-            "--label",
-            valid.label,
-            "--cwd",
-            valid.directory,
-        ]),
+            "--workspace",
+            workspace,
+        ])),
+        None => create.extend(args(&["workspace", "create", "--no-focus"])),
+    }
+    create.extend(args(&["--label", valid.label, "--cwd", valid.directory]));
+    steps.push(step(
+        if tab.is_some() { "tab" } else { "workspace" },
+        create,
     ));
     if let Some((kind, _, agent, words)) = &valid.agent {
         let timeout = AGENT_START_MS.to_string();
@@ -625,6 +651,9 @@ pub struct Outcome {
     worktree: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace_id: Option<String>,
+    /// Set instead of a new workspace when the agent went into a tab of an existing one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pane_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -644,6 +673,21 @@ fn created(text: &str) -> Option<(String, String)> {
         && lazysh_common::valid_herdr_id(pane, Some('p'))
         && pane.split(':').next() == Some(workspace))
     .then(|| (workspace.to_owned(), pane.to_owned()))
+}
+/// The new tab's ID and root pane from a `tab_created` reply, which must belong to `workspace`.
+fn tab_created(text: &str, workspace: &str) -> Option<(String, String)> {
+    let value = json(text)?;
+    let result = value.get("result")?;
+    if result.get("type")?.as_str()? != "tab_created" {
+        return None;
+    }
+    let tab = result.pointer("/tab/tab_id")?.as_str()?;
+    let pane = result.pointer("/root_pane/pane_id")?.as_str()?;
+    (result.pointer("/tab/workspace_id")?.as_str()? == workspace
+        && lazysh_common::valid_herdr_id(tab, Some('t'))
+        && lazysh_common::valid_herdr_id(pane, Some('p'))
+        && pane.split(':').next() == Some(workspace))
+    .then(|| (tab.to_owned(), pane.to_owned()))
 }
 fn started(text: &str, name: &str) -> bool {
     json(text).is_some_and(|value| {
@@ -731,6 +775,21 @@ pub(crate) async fn execute(
                         "Unrecognized Herdr workspace reply: {}",
                         output.text
                     ));
+                    return fail(stage, message, outcome, first);
+                }
+            },
+            "tab" if output.status == 0 => match tab_created(&output.text, &steps[index].argv[7]) {
+                Some((tab, pane)) => {
+                    if let Some(last) = steps.last_mut().filter(|s| s.stage == "agent") {
+                        last.argv[9].clone_from(&pane);
+                    }
+                    outcome.workspace_id = Some(steps[index].argv[7].clone());
+                    outcome.tab_id = Some(tab);
+                    outcome.pane_id = Some(pane);
+                }
+                None => {
+                    let message =
+                        bounded(&format!("Unrecognized Herdr tab reply: {}", output.text));
                     return fail(stage, message, outcome, first);
                 }
             },

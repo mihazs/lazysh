@@ -364,7 +364,8 @@ runs until you confirm. In order, the host runs:
 ```sh
 command -v -- <agent executable>                                      # agent only
 git -C <repository> worktree add -b <branch> -- <path> <base>        # worktree only
-herdr --session <server> workspace create --no-focus --label <label> --cwd <directory>
+herdr --session <server> workspace create --no-focus --label <label> --cwd <directory>   # default placement
+herdr --session <server> tab create --no-focus --workspace <workspace> --label <label> --cwd <directory>   # New agent, "New tab in an existing workspace", instead of the line above
 herdr --session <server> agent start <name> --kind <kind> --pane <new root pane> --timeout 60000 [-- [<arguments>] [<prompt>]]
 ```
 
@@ -382,6 +383,14 @@ be absolute without `.` or `..` segments, and a base or prompt cannot start with
 `-`. The agent starts only through Herdr's `agent start` in the new workspace's
 root pane, which waits for Herdr to detect the agent as ready. No keystrokes are
 sent to an existing pane. On success, lazysh opens the new workspace.
+
+The New agent launcher can instead choose the `tab` stage (`placement: {"type":"tab","workspace":<id>}`
+in the request; the workspace ID must be a valid Herdr workspace ID, and tmux and Zellij refuse a
+placement). The `tab_created` reply carries the new tab (`tab.tab_id`, `tab.workspace_id`) and its
+`root_pane.pane_id`; lazysh requires the tab to belong to the requested workspace and the pane to
+belong to it, and starts the agent in that pane exactly as for a new workspace. The outcome reports
+`workspaceId` (the existing workspace, which the Agent view focuses), `tabId` and `paneId`. A failed
+`tab` stage after a folder or worktree step reports what was kept like a failed `workspace` stage.
 
 Host errors are shown verbatim, limited to 2,000 characters with terminal
 control characters removed. When the agent check, the worktree step or (without
@@ -681,7 +690,7 @@ with a hostile branch name, and assert that the pane exists in the directory (or
 break and a trailing `;`), that `git worktree list` shows the worktree, that a folder that does not
 exist stops the launch (tmux would start in another directory), that the new tmux window is the
 session's current one, and that a missing agent or a missing session creates no pane, worktree or
-branch. Each real case also resumes a session: the stub records `resume <id>` (Codex's own words) as its argv in the new pane's folder, and Herdr's `agent start` hands the same words to the stub after `--`. The real Herdr case also creates a new folder before the workspace. Zellij runs against the pinned 0.45.1; the same case also passed on 0.46.0. The rmux case runs against the pinned, checksum-verified rmux 0.10.0 release that `native-linux-runtimes` installs (a start directory with `#{…}` in its name reaches the pane only through the rmux-specific escaping). The plan builders have platform-neutral unit tests that also
+branch. Each real case also resumes a session: the stub records `resume <id>` (Codex's own words) as its argv in the new pane's folder, and Herdr's `agent start` hands the same words to the stub after `--`. The real Herdr case also creates a new folder before the workspace. It also starts an agent in a new tab of the worktree's workspace and checks the tab, its label and the agent in the snapshot. Zellij runs against the pinned 0.45.1; the same case also passed on 0.46.0. The rmux case runs against the pinned, checksum-verified rmux 0.10.0 release that `native-linux-runtimes` installs (a start directory with `#{…}` in its name reaches the pane only through the rmux-specific escaping). The plan builders have platform-neutral unit tests that also
 run on macOS and Windows.
 
 These Cargo tests create isolated temporary tmux sockets, Herdr configuration/server state and Zellij runtime/cache directories. They exercise actual lifecycle commands, tree parsing, hostile literal labels, pane splitting, focus and zoom, and (Zellij) the pane list, a pane rename, a divider move read back as the pane's width, a pane close, a session rename and a session close. They never target a pre-existing user multiplexer. Vitest checks session/pane identity and action/error behavior through the actual React panels.

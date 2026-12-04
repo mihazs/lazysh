@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import {captureAccess} from './access';
 import {AgentLaunch,AgentResume,resumeRequest,type AgentLaunchRequest} from './HerdrWorkspaceCreateDialog';
+import type {HerdrTree} from './useHerdrNavigation';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
@@ -26,8 +27,8 @@ const created=vi.fn();
 const terminal=vi.fn<(request:AgentLaunchRequest)=>Promise<void>>();
 type Multiplexer=NonNullable<Extract<Parameters<typeof AgentLaunch>[0],{multiplexer:object}>['multiplexer']>;
 /** A session with a multiplexer, or none: then the launch opens a new terminal session. */
-async function open(multiplexer:Multiplexer|'terminal'={kind:'tmux',name:'work'}) {
-  render(<AgentLaunch sessionId="ssh" lease={captureAccess()} {...(multiplexer==='terminal'?{openTerminal:terminal}:{multiplexer})} disabled={false} label="New agent" onCreated={created}/>);
+async function open(multiplexer:Multiplexer|'terminal'={kind:'tmux',name:'work'},tree?:HerdrTree) {
+  render(<AgentLaunch sessionId="ssh" lease={captureAccess()} {...(multiplexer==='terminal'?{openTerminal:terminal}:{multiplexer})} tree={tree} disabled={false} label="New agent" onCreated={created}/>);
   fireEvent.click(screen.getByRole('button',{name:'New agent'}));
   const dialog=await screen.findByRole('dialog',{name:'New agent'});
   await within(dialog).findByRole('combobox',{name:'Agent'});
@@ -194,6 +195,53 @@ describe('the New agent launcher',()=>{
     expect(calls('multiplexer_launch_plan')).toEqual([]);
     expect(within(dialog).getByText(/becomes the first pane of the new workspace/)).toBeTruthy();
     await confirmHerdr(dialog,'Create and start agent',request);
+  });
+});
+
+describe('where Herdr puts the new agent',()=>{
+  const status='idle' as const;
+  const tree:HerdrTree={
+    workspaces:[{workspace_id:'w1',label:'docs',focused:false,agent_status:status},{workspace_id:'w2',label:'api',focused:true,agent_status:status}],
+    tabs:[{workspace_id:'w1',tab_id:'w1:t1',label:'main',number:1,focused:true,agent_status:status},{workspace_id:'w2',tab_id:'w2:t1',label:'main',number:1,focused:true,agent_status:status}],
+    panes:[{workspace_id:'w1',tab_id:'w1:t1',pane_id:'w1:p1',cwd:'/srv/docs',focused:true,agent_status:status},{workspace_id:'w2',tab_id:'w2:t1',pane_id:'w2:p1',cwd:'/srv/api',focused:true,agent_status:status}],
+  };
+  const agent={kind:'codex',name};
+  it('offers the choice only for Herdr and keeps a new workspace as the default request',async()=>{
+    for(const multiplexer of [{kind:'tmux' as const,name:'work'},{kind:'zellij' as const,name:'work'}]) {
+      const dialog=await open(multiplexer,tree);
+      expect(within(dialog).queryByRole('group',{name:'Herdr placement'})).toBeNull();
+      cleanup();
+    }
+    const dialog=await open({kind:'herdr',name:'default'},tree);
+    expect(within(dialog).getByRole('radio',{name:'New workspace'})).toHaveProperty('checked',true);
+    expect(within(dialog).queryByRole('combobox',{name:'Workspace'})).toBeNull();
+    choose(dialog);folder(dialog,'/srv/api');
+    await review(dialog);
+    expect(calls('herdr_workspace_plan')).toEqual([{name:'default',request:{target:{type:'directory',label:'api',directory:'/srv/api'},agent}}]);
+  });
+
+  it('starts the agent in a new tab of the chosen workspace, in that workspace folder by default',async()=>{
+    const dialog=await open({kind:'herdr',name:'default'},tree);
+    choose(dialog);
+    where(dialog,'New tab in an existing workspace');
+    const select=within(dialog).getByRole('combobox',{name:'Workspace'}) as HTMLSelectElement;
+    // The focused workspace comes first and its folder fills the folder field.
+    expect([...select.options].map(option=>option.textContent)).toEqual(['api · /srv/api','docs · /srv/docs']);
+    expect(select.value).toBe('w2');
+    expect((within(dialog).getByRole('textbox',{name:'Host folder'}) as HTMLInputElement).value).toBe('/srv/api');
+    fireEvent.change(select,{target:{value:'w1'}});
+    expect((within(dialog).getByRole('textbox',{name:'Host folder'}) as HTMLInputElement).value).toBe('/srv/docs');
+    typing(within(dialog).getByRole('textbox',{name:'Tab label (optional)'}),'notes');
+    await review(dialog);
+    const request={target:{type:'directory',label:'notes',directory:'/srv/docs'},placement:{type:'tab',workspace:'w1'},agent};
+    expect(calls('herdr_workspace_plan')).toEqual([{name:'default',request}]);
+    expect(within(dialog).getByText(/becomes the first pane of the new tab/)).toBeTruthy();
+    await confirmHerdr(dialog,'Create and start agent',request);
+  });
+
+  it('cannot ask for a tab when the session reports no workspace',async()=>{
+    const dialog=await open({kind:'herdr',name:'default'},{workspaces:[],tabs:[],panes:[]});
+    expect(within(dialog).getByRole('radio',{name:'New tab in an existing workspace'})).toHaveProperty('disabled',true);
   });
 });
 
