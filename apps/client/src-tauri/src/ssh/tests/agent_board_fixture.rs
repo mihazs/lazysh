@@ -281,6 +281,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         summary: "Turn finished".into(),
         pane_id: None,
         pane_server: None,
+        pane_server_instance: None,
         waiting: None,
         title: None,
     };
