@@ -163,7 +163,7 @@ for output in \
   "terminal_windows=$(flag has terminal_windows)" \
   "linux=$linux" \
   "linux_runtimes=$linux_runtimes" \
-  "desktop=$(flag any client agent)" \
+  "desktop=$(flag any client agent desktop)" \
   "android=$(flag any client android)" \
   "android_runtime=$android_runtime" \
   "android_terminal_core=$(flag any client android android_core)" \
