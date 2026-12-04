@@ -699,8 +699,12 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !proc
     shell.child.stdin!.write("exec tmux -u -L default attach-session -t '=owned-tmux'\n");
     await wait(async()=>{await owned.observe();return owned.diagnostic().history.at(-1)===1;});
     // The first prompt typed, the second pasted (the app's Compose), the third typed again; the first holds its turn until the next prompt.
+    await keys(`${tmux} resize-window ${target} -x 38 -y 4`);
     await keys(`${tmux} send-keys -l ${target} '${agent!.hold}' && ${tmux} send-keys ${target} Enter`);
     await wait(async()=>(await log()).includes('\nHOLD\n'));
+    await wait(async()=>(await keys(`${tmux} capture-pane -p -J ${target}`)).includes('esc to interrupt'));
+    expect(await keys(`${tmux} capture-pane -p -J ${target}`)).toContain(`> ${agent!.hold}`);
+    await keys(`${tmux} resize-window ${target} -a`);
     await keys(`${tmux} set-buffer '${agent!.sent}' && ${tmux} paste-buffer -p ${target} && ${tmux} send-keys ${target} Enter`);
     await wait(async()=>(await log()).includes('HOLD_ENDED'));
     await keys(`${tmux} send-keys -l ${target} '${agent!.typed}' && ${tmux} send-keys ${target} Enter`);
