@@ -1,6 +1,7 @@
 import {agentBoardContainer} from './agentBoardContainer';
 import {createRoot} from 'react-dom/client';
 import {useState} from 'react';
+import {t} from '../../src/i18n/core';
 import AgentPanel from '../../src/AgentPanel';
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from '../../src/access';
 import {agentApproval,agentBoardRecord,agentBoardSession,companionSettings,notificationPolicy,inactiveBoardDisplay} from '../../src/test/agentBoardData';
@@ -43,7 +44,7 @@ export function mountAgentBoard(host?:{key:string;label:string}){
   const root=createRoot(container);
   function Fixture() {
     const [target,setTarget]=useState<HTMLDivElement|null>(null),[opened,setOpened]=useState(false);
-    return <><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
+    return <><button onClick={()=>setOpened(true)}>{t('agentsSetupAction')}</button><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
   }
   root.render(<Fixture/>);
   return {calls,setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
