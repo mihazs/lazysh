@@ -95,10 +95,14 @@ The owned acceptance runs the real built binary against a `curl` placed first on
 
 Upstream starts the background checks only without debug assertions, so a debug test binary never polls and the second case would pass for any build; the case therefore runs in the release-profile acceptance of the `herdr-native` job (without debug assertions it is reported as ignored in a debug run).
 
-Limits. This is Linux release-profile evidence. The Windows installer branch of the stock updater is not reachable from the managed build, but no Windows build has run. Two other network paths are out of scope and unchanged: the agent-detection refresh fetches detection data, never an executable, and `herdr --remote` installs a stock Herdr release on a remote host, which a managed installation does not use and the explicit install over the connected session ([#1760](https://github.com/mihazs/lazysh/issues/1760)) replaces.
+Limits. This is Linux release-profile evidence. The Windows installer branch of the stock updater is not reachable from the managed build, but no Windows build has run. Two other network paths are out of scope and unchanged: the agent-detection refresh fetches detection data, never an executable, and the managed `herdr --remote` refuses to install or upgrade a remote binary; explicit installation over a connected lazysh session remains separate ([#1760](https://github.com/mihazs/lazysh/issues/1760)).
 
 
 The local Ghostty Rust binding also exposes the existing default cursor style and blink setters for lazysh's terminal runtime (#2218). The Zig vendor sources and source manifest are unchanged. The modified Rust binding is included in the duplicate scan.
+
+### Managed remote install refusal
+
+The managed build refuses remote installation or upgrade before either the Unix or Windows install prompt; it still tries an already compatible remote binary first. `build.rs` calls the owned `herdr-guard/remote_build.rs`, which checks unique insertion anchors in the unchanged upstream `src/remote/attach.rs` and generates the guarded copy in Cargo's `OUT_DIR`; an upstream change to either anchor fails the build. The thin modified `build.rs` and `src/remote.rs` remain in the duplication scan. The original source manifest and the Apache-2.0 upstream file remain unchanged. The unmodified stock build uses the original module directly.
 
 ## Optional build and verification
 

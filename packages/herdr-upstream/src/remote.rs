@@ -1,5 +1,11 @@
+// Modified by lazysh: the managed build uses the verified remote install refusal.
 mod args;
+#[cfg(not(feature = "lazysh-managed"))]
 mod attach;
+#[cfg(feature = "lazysh-managed")]
+mod attach {
+    include!(concat!(env!("OUT_DIR"), "/managed_remote_attach.rs"));
+}
 mod host;
 mod process;
 mod restart_policy;
