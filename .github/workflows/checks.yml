@@ -143,12 +143,14 @@ jobs:
         run: bunx moon run client:build client:check client:test client:check-mobile-e2e client:lint-mobile-e2e client:test-mobile-e2e-unit -c 1
       # No browser cache: a hit (restore 2 to 7 s, install 8 to 13 s) was no faster than a miss (install 8 to 17 s),
       # and the entry took 293 MB of the 10 GB budget (docs/architecture/build-caching.md).
-      # Playwright runs its own apt-get; bound it and refresh the lists past a stalled mirror first.
+      # Run Playwright’s apt step through the same bounded fallback as explicit packages.
       # tmux feeds e2e/tmux-clipboard.spec.ts; with CI set that spec fails instead of skipping without it.
       - run: sudo sh .github/scripts/apt-install.sh tmux
       - &playwright-chromium
         id: playwright-chromium
-        run: bunx playwright install --with-deps chromium
+        run: |
+          sudo sh ../../.github/scripts/apt-install.sh --no-update --command "$(command -v bun)" x --bun --no-install playwright install-deps chromium
+          timeout --kill-after=30 240 bunx --no-install playwright install chromium
         working-directory: apps/client
       # e2e/host-browser-viewer.spec.ts drives the real relay (`lazysh-agent host-browser serve`) with the Chromium above;
       # with CI set it fails instead of skipping when the companion binary is missing.
