@@ -42,6 +42,31 @@ async fn guard(
     serde_json::to_value(result.into_inner().map_err(|_| "app_locked".to_string())?)
         .map_err(|_| "serialization".into())
 }
+/// Calls `call` until it succeeds, fails with anything but `herdr_chat_stale`, or `deadline` passes.
+/// The guard refuses a stale prepare without changing anything, so repeating it is safe. Returns the
+/// last result and the number of attempts.
+async fn retry_while_stale<T, F, Fut>(
+    deadline: Duration,
+    backoff: Duration,
+    mut call: F,
+) -> (Probe<T>, u32)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Probe<T>>,
+{
+    let end = std::time::Instant::now() + deadline;
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let result = call().await;
+        match &result {
+            Err(kind) if kind == "herdr_chat_stale" && std::time::Instant::now() < end => {
+                tokio::time::sleep(backoff).await
+            }
+            _ => return (result, attempts),
+        }
+    }
+}
 fn context(selector: &str) -> Value {
     json!({"agent":"hermes","path":"/owned/{literal}<transcript>","view":"records","inlineImages":false,"transcriptSessionId":selector})
 }
@@ -450,13 +475,18 @@ async fn verify_guarded_mosh(
         );
     }
     let source = context("mosh-owned");
-    let inspected = guard(
-        &app,
-        &lease,
-        &child,
-        json!({"kind":"prepare","source":source}),
-    )
-    .await;
+    // The guard's pane and shell revisions can repaint between the wait above and this prepare, which
+    // refuses with `herdr_chat_stale` and prepares nothing, so retry only that refusal.
+    let (inspected, attempts) =
+        retry_while_stale(Duration::from_secs(15), Duration::from_millis(50), || {
+            guard(
+                &app,
+                &lease,
+                &child,
+                json!({"kind":"prepare","source":source}),
+            )
+        })
+        .await;
     let inspected = match inspected {
         Ok(inspected) => inspected,
         Err(error) => {
@@ -473,7 +503,7 @@ async fn verify_guarded_mosh(
                 },
                 Err(error) => format!("unobservable ({error})"),
             };
-            panic!("guard prepare failed: {error}; user_install={user_install}; preseed={preseed}; post-failure display={readiness}");
+            panic!("guard prepare failed: {error}; user_install={user_install}; preseed={preseed}; attempts={attempts}; post-failure display={readiness}");
         }
     };
     let pane = inspected["destination"]["pane"].as_str().unwrap();
@@ -896,4 +926,39 @@ async fn real_stock_herdr_probe_keeps_ordinary_attachment_without_input_authorit
         .await
         .unwrap();
     fixture.stop_listener().await;
+}
+
+#[tokio::test]
+async fn prepare_retry_repeats_only_stale_refusals_until_the_deadline() {
+    let tick = Duration::from_millis(1);
+    let script = |replies: Vec<Probe<u8>>| {
+        let replies = std::sync::Mutex::new(replies.into_iter());
+        move || {
+            let reply = replies
+                .lock()
+                .unwrap()
+                .next()
+                .unwrap_or(Err("herdr_chat_stale".into()));
+            async move { reply }
+        }
+    };
+    let stale = || Err::<u8, _>("herdr_chat_stale".to_string());
+    let (result, attempts) = retry_while_stale(
+        Duration::from_secs(5),
+        tick,
+        script(vec![stale(), stale(), Ok(7)]),
+    )
+    .await;
+    assert_eq!((result, attempts), (Ok(7), 3));
+    let (result, attempts) = retry_while_stale(
+        Duration::from_secs(5),
+        tick,
+        script(vec![stale(), Err("herdr_chat_busy".into())]),
+    )
+    .await;
+    assert_eq!((result, attempts), (Err("herdr_chat_busy".to_string()), 2));
+    let (result, attempts) =
+        retry_while_stale(Duration::from_millis(30), tick, script(vec![])).await;
+    assert_eq!(result, Err("herdr_chat_stale".to_string()));
+    assert!(attempts > 1);
 }
