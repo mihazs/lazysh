@@ -108,11 +108,12 @@ export const androidTerminalCoreAcceptance=(root?:string)=>runTerminalCases({tit
 /** The first native session through the real UI (`native-android-terminal-session`): its own cases, so its verdict is its own. */
 const sessionClass='app.lazysh.client.NativeTerminalSessionTest';
 export const sessionCases=[[sessionClass,'aNativeSessionDrawsTheShellTakesTypingAndIsDrawnAgainAfterStopAndStart']] as const;
+const acceptanceCases=[...sessionCases,['app.lazysh.client.NativeHardwareShortcutTest','controlShiftWOpensWorkspacesFromTheTerminal']] as const;
 /** Selected by method: the class also holds cases a hosted run skips (`ownedSwiftKeyHistorySuggestion`), and a skipped row fails `validateCases`. */
 export const sessionSelection=sessionCases.map(([className,name])=>`${className}#${name}`);
 export const validateNativeSessionReport=(text:string)=>validateCases(text,sessionCases);
 /** The CI emulator has no GPU the shipping policy accepts, so its run asks for the debug software switch; Waydroid's does not need it. */
-export const androidNativeSessionAcceptance=(root?:string,softwareGpu=true)=>runTerminalCases({title:'native session',classes:sessionSelection,cases:sessionCases,
+export const androidNativeSessionAcceptance=(root?:string,softwareGpu=true)=>runTerminalCases({title:'native session',classes:acceptanceCases.map(([className,name])=>`${className}#${name}`),cases:acceptanceCases,
   evidenceName:'native-session-evidence',evidence:['native-session.json'],keyboard:softwareGpu?'aosp-latin':undefined,arguments:softwareGpu?['lazyshSoftwareGpu=true']:[]},root);
 
 export const androidNativeMoshResize=(moshBinary:string)=>runTerminalCases({title:'native Mosh resize',classes:sessionSelection,cases:sessionCases,
