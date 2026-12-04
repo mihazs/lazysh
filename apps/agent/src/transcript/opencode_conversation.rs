@@ -390,6 +390,21 @@ pub(super) fn normalize(
                 }
                 "file" => blocks.push(attachment(part)?),
                 "tool" => tool(part, &mut blocks)?,
+                "subtask" if part["synthetic"] != true => {
+                    let agent: String = text(part, "agent")?
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(120)
+                        .collect();
+                    let description: String =
+                        text(part, "description")?.chars().take(2000).collect();
+                    blocks.push(block(
+                        "text",
+                        format!("OpenCode subtask ({agent}): {description}"),
+                        None,
+                        None,
+                    ));
+                }
                 // V1 structural timeline markers contain no conversation text.
                 "compaction" => compacted = true,
                 "step-start" | "step-finish" | "snapshot" | "patch" | "retry" | "agent"

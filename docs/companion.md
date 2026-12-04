@@ -244,6 +244,9 @@ interval. `--database-session` takes no `--session-id` and no `--inline-images`,
 two agents take none: a mismatch is a usage error. The frames are the ones above; a V1 database
 (which records its turn state) also streams `activity`.
 
+OpenCode V1 user and V1/V2 assistant subtask parts show their agent and description
+in conversation history. The prompt and command are not included; synthetic parts remain hidden.
+
 Every 250 ms (`--interval-ms`) it opens the file and compares identity, length and
 modification time. Only a change re-projects the conversation with the same bounded readers
 as the paged commands (the last `--limit` messages of the recorded branch, at most 512 KiB, a
