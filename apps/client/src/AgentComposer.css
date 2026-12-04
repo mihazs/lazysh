@@ -81,3 +81,12 @@
 .agent-composer-notice-details { grid-column: 2 / -1; font-size: 12px; color: var(--theme-muted, var(--muted)); }
 .agent-composer-notice-details > summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; }
 .agent-composer-notice-details > p { margin: 2px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The quick terminal panel takes the attachment panel's slot above the field, so the composer grows upward and the keyboard never covers the Run button. */
+.agent-composer-terminal { display: flex; flex-direction: column; gap: 6px; padding: 8px 4px 2px; }
+.agent-composer-terminal > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.agent-composer-terminal input[type="text"] { width: 100%; min-height: 44px; box-sizing: border-box; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 16px; }
+.agent-composer-terminal > details { font-size: 12px; }
+.agent-composer-terminal > details > summary { min-height: 36px; display: flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
+.agent-composer-terminal > .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; }
+.agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: agent-composer-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: none; } }
