@@ -42,6 +42,46 @@ fn model(id: &str, text: &str, extra: Value) -> Value {
 }
 
 #[test]
+fn recorded_notices_follow_replay_and_show_only_display_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = session(
+        &directory.path(),
+        &[
+            metadata(),
+            json!({"id":"i", "type":"info", "content":"PRIVATE EXPANSION", "displayContent":"Visible information"}),
+            json!({"id":"w", "type":"warning", "content":"old warning"}),
+            json!({"$patch":{"id":"w", "content":[{"text":"updated warning"}]}}),
+            json!({"id":"e", "type":"error", "content":"rewound error"}),
+            json!({"$rewindTo":"e"}),
+            json!({"id":"e2", "type":"error", "content":"é".repeat(2100), "private":"PRIVATE FIELD"}),
+            json!({"id":"unknown", "type":"internal_future_type", "content":"PRIVATE UNKNOWN"}),
+        ],
+    );
+    let page = read(&path);
+    assert_eq!(page.messages.len(), 3);
+    assert_eq!(
+        page.messages[0]["blocks"][0]["text"],
+        "Gemini CLI: info\nVisible information"
+    );
+    assert_eq!(
+        page.messages[1]["blocks"][0]["text"],
+        "Gemini CLI: warning\nupdated warning"
+    );
+    assert_eq!(
+        page.messages[2]["blocks"][0]["text"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("Gemini CLI: error\n")
+            .unwrap()
+            .chars()
+            .count(),
+        2000
+    );
+    let serialized = serde_json::to_string(&page).unwrap();
+    assert!(!serialized.contains("PRIVATE") && !serialized.contains("rewound error"));
+}
+
+#[test]
 fn a_recorded_session_replays_replacements_patches_and_rewinds_like_the_cli() {
     let directory = tempfile::tempdir().unwrap();
     let path = session(
