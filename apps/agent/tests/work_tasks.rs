@@ -1,6 +1,7 @@
 //! Sub-agents, background commands and monitors read from a synthetic Claude Code conversation. The record
 //! shapes follow the ones Claude Code 2.1.3xx writes (Agent, Bash `run_in_background`, Monitor, TaskStop and
-//! `<task-notification>` user records); the file is built here, never copied from a real session.
+//! `<task-notification>` user records). The stopped-workflow fixture is a redacted structural projection of a real run;
+//! its names, identifiers and metrics are synthetic, and it contains no conversation text or paths.
 use lazysh_agent::transcript::{conversation, TranscriptAgent};
 use serde_json::{json, Value};
 use std::fs;
@@ -551,6 +552,83 @@ fn a_workflow_from_a_nested_bound_subagent_is_visible() {
     assert!(!read_work(&parent)
         .iter()
         .any(|item| item["title"] == "deep review"));
+}
+
+#[test]
+fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-stopped-workflow.json")).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Run"));
+    log.call(1, "workflow-call", "Workflow", json!({"name":"redacted"}));
+    log.result(
+        2,
+        "workflow-call",
+        "Transcript dir: /owned/workflows/wf_recorded",
+        false,
+    );
+    log.save(&parent);
+    let session = parent.with_extension("");
+    let journal = session.join("subagents/workflows/wf_recorded/journal.jsonl");
+    fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    fs::write(
+        &journal,
+        fixture["journal"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let active = read_work(&parent);
+    let active = active
+        .iter()
+        .find(|item| item["kind"] == "workflow")
+        .unwrap();
+    assert_eq!(active["state"], "running");
+    let active_agents = active["workflow"]["agents"].as_array().unwrap();
+    assert_eq!(active_agents.len(), 27);
+    assert_eq!(
+        active_agents
+            .iter()
+            .filter(|agent| agent["state"] == "running")
+            .count(),
+        1
+    );
+    let summary = session.join("workflows/wf_recorded.json");
+    fs::create_dir_all(summary.parent().unwrap()).unwrap();
+    fs::write(summary, fixture["summary"].to_string()).unwrap();
+    let work = read_work(&parent);
+    let row = work.iter().find(|item| item["kind"] == "workflow").unwrap();
+    assert_eq!(row["state"], "stopped");
+    let agents = row["workflow"]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 27);
+    assert_eq!(agents[0]["agentId"], "agent01");
+    assert_eq!(agents[26]["agentId"], "agent27");
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent["state"] == "done")
+            .count(),
+        23
+    );
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent["state"] == "failed")
+            .count(),
+        3
+    );
+    assert_eq!(
+        agents
+            .iter()
+            .filter(|agent| agent["state"] == "unknown")
+            .count(),
+        1
+    );
 }
 
 #[test]
