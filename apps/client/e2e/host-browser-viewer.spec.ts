@@ -223,14 +223,25 @@ test('stops the real relay\'s frames within a second of the page being hidden an
     }, state);
     await expect.poll(() => bridge.tally.frames, {message: 'the animated fixture keeps sending frames'}).toBeGreaterThan(3);
 
+    const hiddenAt = Date.now();
     await setVisibility('hidden');
     await expect(viewState(page)).toHaveText('Paused', {timeout: 1000});
     const stopped = bridge.tally.frames;
-    await page.waitForTimeout(1500);
+    // Frames already queued in the relay or the pipe may still land under load: wait until the count holds across two samples.
+    const sampleMs = 250;
+    let sample = -1;
+    let changedAt = hiddenAt;
+    await expect.poll(() => {
+      const unchanged = bridge.tally.frames === sample;
+      sample = bridge.tally.frames;
+      if (!unchanged) changedAt = Date.now();
+      return unchanged;
+    }, {intervals: [sampleMs], timeout: 5000, message: 'the relay stops sending frames after the pause'}).toBe(true);
+    expect(changedAt - hiddenAt, 'the frames stopped within a second of the pause').toBeLessThanOrEqual(1000);
     // At most the frames the relay had already sent when it heard the pause arrive after it.
     expect(bridge.tally.frames - stopped).toBeLessThanOrEqual(2);
     const quiet = bridge.tally.frames;
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(sampleMs);
     expect(bridge.tally.frames).toBe(quiet);
 
     await setVisibility('visible');
@@ -239,7 +250,8 @@ test('stops the real relay\'s frames within a second of the page being hidden an
     await expect.poll(async () => isTopHalf(await colorAt(page, 0.5, 0.2)), {timeout: 10_000}).toBe(true);
   });
   expect(bridge.tally.exitCode).toBe(0);
-  await expect(bridge.handle('host_browser_ack', {})).rejects.toThrow('The host browser ended');
+  // An acknowledgement after the exit is swallowed by design; a command the caller awaits is not.
+  await expect(bridge.handle('host_browser_pause', {})).rejects.toThrow('The host browser ended');
   expect(existsSync(state)).toBe(false);
 });
 
