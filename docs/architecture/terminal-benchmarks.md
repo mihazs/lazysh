@@ -47,6 +47,8 @@ Each workload has a replayable fixture, a duration, and a pass or fail correctne
 | W12 | Keyboard composition and repeated input | Latency, correctness of IME commits |
 | W13 | Long-running sustained workload (thermal) | Throttling, energy |
 
+W13's xterm workload is opt-in: `LAZYSH_BENCH_THERMAL=1 bun run bench:terminal --project=desktop -g 'W13 sustained terminal output'` runs repeated unpaced W2 streams targeting 4 MiB for at least 30 minutes through the adapter in the benchmark page, not the packaged app. Each stream resets the terminal and checks its final screen; approximately 30-second windows record elapsed time, stream count, bytes and throughput, with focus sampled at each window boundary on Android. The result records the fixture hash and available environment fields; `LAZYSH_BENCH_W13_OUT` selects its output independently of the baseline's `LAZYSH_BENCH_OUT`. It does not collect thermal or energy counters. Pair a physical-device run with the external measurements and controls below before drawing thermal or battery conclusions. The short desktop smoke run checks the workload mechanics only; the matching native-engine workload and physical comparison remain open in #1303 and #1340.
+
 ## Metrics
 
 p50, p95 and p99 input-to-render; p50 and p95 frame time; dropped frames; CPU time; GPU frame time; idle CPU and GPU use; peak and steady memory; per-session memory; throughput; energy per workload; battery drain; startup and resume time.

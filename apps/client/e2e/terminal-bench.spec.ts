@@ -225,6 +225,49 @@ for (const writePath of writePaths) test(`terminal baseline, ${writePath} write 
   expect(results.length).toBeGreaterThan(8);
 });
 
+test('W13 sustained terminal output', async ({ page, browser, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'Matches the terminal baseline: Chromium only.');
+  test.skip(full && process.env.LAZYSH_BENCH_THERMAL !== '1', 'The 30-minute workload is opt-in.');
+  const durationMs = full ? 30 * 60_000 : 2000;
+  test.setTimeout(durationMs + 10 * 60_000);
+  await page.goto(benchUrl(baseURL, `renderer=${candidate}&write=adapter`));
+  await page.waitForFunction(() => !!window.terminalBench);
+  const geometry = await page.evaluate(size => window.terminalBench.open(size), fixedGrid);
+  if (full) expect(geometry.build, 'Release build required').toBe('production');
+  expect((geometry.canvases as number) > 0).toBe(candidate !== 'dom');
+  const fixture = await page.evaluate(() => window.terminalBench.prepare('plain', 4 << 20));
+  const samples: Array<{ elapsedMs: number; windowMs: number; streams: number; bytes: number; throughputMiBs: number }> = [];
+  const started = performance.now();
+  let windowStart = started, bytes = 0, streams = 0;
+  do {
+    const run = await page.evaluate(() => window.terminalBench.stream());
+    expect(run.correct, 'every repeated stream must end on its expected screen').toBe(true);
+    expect(run.renderThroughputMiBs ?? 0, 'the final chunk must render').toBeGreaterThan(0);
+    expect(Number.isFinite(run.throughputMiBs) && run.throughputMiBs > 0 && Number.isFinite(run.wallMs) && run.wallMs > 0).toBe(true);
+    bytes += run.bytes; streams++;
+    const now = performance.now();
+    if (now - windowStart >= (full ? 30_000 : 1000) || now - started >= durationMs) {
+      expect(androidFocused(), 'the Android WebView host lost focus').toBe(true);
+      const windowMs = now - windowStart;
+      samples.push({ elapsedMs: now - started, windowMs, streams, bytes, throughputMiBs: bytes / 1048576 / (windowMs / 1000) });
+      windowStart = performance.now(); bytes = 0; streams = 0;
+    }
+  } while ((samples.at(-1)?.elapsedMs ?? 0) < durationMs);
+  expect(await page.evaluate(() => window.terminalBench.contextLosses())).toBe(0);
+  expect(await page.evaluate(() => window.terminalBench.adapterWrites())).toBeGreaterThan(0);
+  const document = {
+    schema: 1, workload: 'W13', durationMs, candidate: `xterm-${candidate}`, writePath: 'adapter',
+    source: { commit: git('rev-parse', 'HEAD'), dirty: (git('status', '--porcelain') ?? '').length > 0 },
+    host: { os: `${os.type()} ${os.release()}`, cpu: os.cpus()[0]?.model, chromium: androidSerial ? null : browser.version() },
+    android: androidDevice(), page: geometry, fixture, samples,
+    limits: 'Repeated unpaced W2 streams with a reset between streams. Android focus is sampled at each window boundary. No thermal, battery or energy counter is recorded; desktop and emulator results are not physical-device evidence.',
+  };
+  const out = process.env.LAZYSH_BENCH_W13_OUT ?? path.resolve(root, `apps/client/bench-results/terminal-w13-${full ? 'full' : 'smoke'}-${candidate}-${androidSerial ? 'android' : info.project.name}.json`);
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, JSON.stringify(document, null, 2) + '\n');
+  await info.attach('terminal-w13.json', { path: out });
+});
+
 // A shared host drifts more between two full runs than the adapter's per-chunk Promise can add, so this loads the page once per
 // stream and alternates the two write paths (direct, adapter, adapter, direct, direct, ...): neighbouring streams share the load.
 const pairedRounds = Number(process.env.LAZYSH_BENCH_PAIRED_ROUNDS) || (full ? 12 : 1), pairedKinds = process.env.LAZYSH_BENCH_PAIRED_KINDS?.split(',');
