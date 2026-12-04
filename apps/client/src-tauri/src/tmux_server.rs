@@ -88,6 +88,17 @@ impl TmuxServer {
         argv.extend_from_slice(args);
         Cmd::new(&[], &argv)
     }
+    /// A discovery command never starts an rmux daemon if its server disappeared.
+    #[cfg(desktop)]
+    pub(crate) fn probe_cmd(&self, args: &[&str]) -> Cmd {
+        let mut argv = self.argv();
+        if self.binary == Binary::Rmux {
+            argv.insert(2, "-N".into());
+        }
+        let mut words = argv.iter().map(String::as_str).collect::<Vec<_>>();
+        words.extend_from_slice(args);
+        Cmd::new(&[], &words)
+    }
     /// The server this terminal is bound to. `binary` names the family a caller expects; a different one never reuses the binding.
     pub(crate) fn for_session(
         bindings: &Bindings,

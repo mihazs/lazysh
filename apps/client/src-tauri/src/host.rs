@@ -697,8 +697,9 @@ impl LocalStream {
 }
 /// Multiplexer and shell start-up variables a lazysh started inside a multiplexer would leak.
 #[cfg(desktop)]
-pub(crate) const INHERITED: [&str; 7] = [
+pub(crate) const INHERITED: [&str; 8] = [
     "TMUX",
+    "RMUX",
     "ZELLIJ",
     "ZELLIJ_SESSION_NAME",
     "HERDR_SESSION",

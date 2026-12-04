@@ -111,7 +111,10 @@ pub(crate) mod local {
             let path = std::env::var("PATH").unwrap();
             self.session_with(&[("PATH", &path)]).await
         }
-        async fn session_with(&self, extra: &[(&str, &str)]) -> (App<MockRuntime>, String) {
+        pub(crate) async fn session_with(
+            &self,
+            extra: &[(&str, &str)],
+        ) -> (App<MockRuntime>, String) {
             let (app, id) = app(self.path()).await;
             let mut variables = self.variables();
             variables.extend(
@@ -128,6 +131,7 @@ pub(crate) mod local {
             command.envs(self.variables());
             for name in [
                 "TMUX",
+                "RMUX",
                 "ZELLIJ",
                 "ZELLIJ_SESSION_NAME",
                 "HERDR_SOCKET_PATH",
@@ -1615,7 +1619,7 @@ exec "$@"
             let reported = serde_json::to_value(working.tools().await).unwrap();
             assert_eq!(
                 reported,
-                serde_json::json!({"files": true, "repository": true, "companion": false, "companionSource": null, "attachments": false, "previews": false, "tmux": false, "herdr": false, "zellij": false, "devices": false})
+                serde_json::json!({"files": true, "repository": true, "companion": false, "companionSource": null, "attachments": false, "previews": false, "tmux": false, "herdr": false, "zellij": false, "rmux": false, "devices": false})
             );
             // `wsl.exe` fails when the distribution has no `git`.
             let missing = script(&temp.path().join("no-git.exe"), "#!/bin/sh\nexit 1\n");
@@ -1624,7 +1628,7 @@ exec "$@"
                 .await;
             assert_eq!(
                 serde_json::to_value(reported).unwrap(),
-                serde_json::json!({"files": false, "repository": false, "companion": false, "companionSource": null, "attachments": false, "previews": false, "tmux": false, "herdr": false, "zellij": false, "devices": false})
+                serde_json::json!({"files": false, "repository": false, "companion": false, "companionSource": null, "attachments": false, "previews": false, "tmux": false, "herdr": false, "zellij": false, "rmux": false, "devices": false})
             );
         }
     }
