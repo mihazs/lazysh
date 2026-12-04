@@ -43,10 +43,19 @@ pub(crate) use tests::{guard_admission_fixture, GuardAdmissionFixture};
 #[path = "tmux_jump_fixture.rs"]
 mod tmux_jump_fixture;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ConnectReason {
+    Lookup,
+    Refused,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SshError {
     kind: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none", rename = "connectReason")]
+    connect_reason: Option<ConnectReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fingerprint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", rename = "hostId")]
@@ -63,6 +72,7 @@ impl SshError {
         Self {
             kind,
             message: message.to_string(),
+            connect_reason: None,
             fingerprint: None,
             host_id: None,
         }
@@ -1135,13 +1145,36 @@ async fn authenticate(
     .await
 }
 
+fn connection_error(error: std::io::Error, reason: Option<ConnectReason>) -> SshError {
+    let mut result = SshError::new("ssh_error", error);
+    result.connect_reason = reason;
+    result
+}
+
+async fn connect_socket(hostname: &str, port: u16) -> Result<tokio::net::TcpStream> {
+    let addresses: Vec<_> = tokio::net::lookup_host((hostname, port))
+        .await
+        .map_err(|error| connection_error(error, Some(ConnectReason::Lookup)))?
+        .collect();
+    if addresses.is_empty() {
+        return Err(connection_error(
+            std::io::Error::new(std::io::ErrorKind::NotFound, "No addresses resolved"),
+            Some(ConnectReason::Lookup),
+        ));
+    }
+    tokio::net::TcpStream::connect(addresses.as_slice())
+        .await
+        .map_err(|error| {
+            let reason = (error.kind() == std::io::ErrorKind::ConnectionRefused)
+                .then_some(ConnectReason::Refused);
+            connection_error(error, reason)
+        })
+}
+
 pub(crate) async fn verified_connection(state: &AppState, host: &Host) -> Result<SshHandle> {
-    let stream = timeout(
-        OP_TIMEOUT,
-        tokio::net::TcpStream::connect((host.hostname.as_str(), host.port)),
-    )
-    .await
-    .map_err(|_| SshError::new("timeout", "SSH connection timed out"))??;
+    let stream = timeout(OP_TIMEOUT, connect_socket(&host.hostname, host.port))
+        .await
+        .map_err(|_| SshError::new("timeout", "SSH connection timed out"))??;
     stream.set_nodelay(true)?;
     let address = stream.peer_addr()?;
     let mut handle = verified_connection_on_stream(state, host, stream, None).await?;
@@ -1212,6 +1245,7 @@ where
                             "Verify this SHA256 fingerprint with your server before trusting it."
                                 .into()
                         },
+                        connect_reason: None,
                         fingerprint: Some(fingerprint),
                         host_id: Some(host.id.clone()),
                     });
@@ -4370,6 +4404,28 @@ async fn attach_family_inner(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn connection_failure_reasons_preserve_the_transport_kind() {
+        let lookup = super::connect_socket("\0", 22).await.unwrap_err();
+        assert_eq!(lookup.kind(), "ssh_error");
+        assert_eq!(lookup.connect_reason, Some(super::ConnectReason::Lookup));
+        let refused = super::connection_error(
+            std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
+            Some(super::ConnectReason::Refused),
+        );
+        let json = serde_json::to_value(refused.for_host("jump")).unwrap();
+        assert_eq!(json["kind"], "ssh_error");
+        assert_eq!(json["connectReason"], "refused");
+        assert_eq!(json["hostId"], "jump");
+        let other = super::connection_error(
+            std::io::Error::from(std::io::ErrorKind::ConnectionReset),
+            None,
+        );
+        assert!(serde_json::to_value(other)
+            .unwrap()
+            .get("connectReason")
+            .is_none());
+    }
     #[test]
     fn relay_resolution_requires_canonical_ids_for_every_argument() {
         use super::relay_resolve_command;
