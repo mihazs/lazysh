@@ -49,7 +49,7 @@ fn is_zero(count: &u32) -> bool {
 }
 impl Background {
     fn is_open(&self) -> bool {
-        self.agents + self.workflows + self.shells > 0
+        self.agents != 0 || self.workflows != 0 || self.shells != 0
     }
 }
 
@@ -102,10 +102,14 @@ fn read_entry(path: &Path) -> Option<Entry> {
 #[cfg(target_os = "linux")]
 fn alive(pid: u32, start: &Value, _status_at: Option<DateTime<Utc>>) -> bool {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let started = stat
-        .rsplit_once(") ")
-        .and_then(|(_, fields)| fields.split_whitespace().nth(19));
-    started.is_some()
+    let Some((_, fields)) = stat.rsplit_once(") ") else {
+        return false;
+    };
+    let mut fields = fields.split_whitespace();
+    let state = fields.next();
+    let started = fields.nth(18);
+    state.is_some_and(|state| !matches!(state, "Z" | "X" | "x"))
+        && started.is_some()
         && started
             == match start {
                 Value::String(text) => Some(text.as_str()),
@@ -146,8 +150,9 @@ fn pending(
         match (record["type"].as_str(), record["subtype"].as_str()) {
             (Some("system"), Some("turn_duration")) => {
                 let at = DateTime::parse_from_rfc3339(record["timestamp"].as_str()?).ok()?;
-                let count =
-                    |key: &str| u32::try_from(record[key].as_u64().unwrap_or(0)).unwrap_or(0);
+                let count = |key: &str| {
+                    u32::try_from(record[key].as_u64().unwrap_or(0)).unwrap_or(u32::MAX)
+                };
                 return (now - at.with_timezone(&Utc) < bound).then(|| Background {
                     agents: count("pendingBackgroundAgentCount"),
                     workflows: count("pendingWorkflowCount"),
