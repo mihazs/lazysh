@@ -1,7 +1,7 @@
 //! Sub-agents, background commands and monitors read from a synthetic Claude Code conversation. The record
 //! shapes follow the ones Claude Code 2.1.3xx writes (Agent, Bash `run_in_background`, Monitor, TaskStop and
-//! `<task-notification>` user records). The stopped-workflow fixture is a redacted structural projection of a real run;
-//! its names, identifiers and metrics are synthetic, and it contains no conversation text or paths.
+//! `<task-notification>` user records). Recorded workflow fixtures are redacted structural projections; their names,
+//! identifiers, paths, text and metrics are synthetic.
 use lazysh_agent::transcript::{conversation, TranscriptAgent};
 use serde_json::{json, Value};
 use std::fs;
@@ -552,6 +552,30 @@ fn a_workflow_from_a_nested_bound_subagent_is_visible() {
     assert!(!read_work(&parent)
         .iter()
         .any(|item| item["title"] == "deep review"));
+}
+
+#[test]
+fn a_redacted_recorded_failed_resume_keeps_its_script_and_run_identity() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/claude-resumed-error.json")).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("sess.jsonl");
+    fs::write(
+        &path,
+        fixture["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let work = read_work(&path);
+    assert_eq!(work.len(), 1);
+    assert_eq!(work[0]["kind"], "workflow");
+    assert_eq!(work[0]["title"], "review");
+    assert_eq!(work[0]["runId"], "wf_recorded");
+    assert_eq!(work[0]["state"], "failed");
 }
 
 #[test]
