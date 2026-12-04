@@ -2,7 +2,7 @@ import {createServer,type Server} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
 import {createSocket} from 'node:dgram';
 import {createWriteStream} from 'node:fs';
-import {chmod,copyFile,mkdir,mkdtemp,readdir,readFile,readlink,realpath,rm,stat,writeFile} from 'node:fs/promises';
+import {appendFile,chmod,copyFile,mkdir,mkdtemp,readdir,readFile,readlink,realpath,rm,stat,writeFile} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
@@ -13,7 +13,7 @@ import {writeFilesFixture} from './androidFilesFixture';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ShareService} from './androidShare';
 
-/** The owned parity instrumentation cases (#985, #1642, #1738), run together in one Gradle invocation; the last needs no SSH, only the host's share service. */
+/** The owned parity instrumentation cases (#985, #986, #1642, #1738), run together in one Gradle invocation; the last needs no SSH, only the host's share service. */
 export const sshParityCases=[
   'ownedSshPasswordLoginThroughRealUi',
   'ownedSshEncryptedKeyLoginThroughRealUi',
@@ -30,6 +30,9 @@ export const sshParityCases=[
   'ownedSshDevicePanelCapturesTheOwnedEmulatorThroughRealUi',
   'ownedSshTerminalSelectionCopyReachesTheSystemClipboardThroughRealUi',
   'ownedShareServiceThroughRealUi',
+  'ownedSshImportsKeyFileThroughDocumentPickerAndLogsIn',
+  'ownedSshRefusesPublicKeysBeforeAnyAuthentication',
+  'ownedSshGeneratesKeyCopiesPublicKeyAndLogsIn',
 ] as const;
 const nativeClass='app.lazysh.client.NativeWorkspaceTest';
 type ParityServer='primary'|'bastion'|'rotated'|'preview'|'files'|'devices';
@@ -52,6 +55,21 @@ export function sshdLogFacts(text:string) {
     execRequests:count(/session_input_channel_req: session [0-9]+ req exec/),
     directTcpipTargets:captured(/direct_tcpip: originator \S+ port [0-9]+, target 127\.0\.0\.1 port ([0-9]+)/).map(Number),
   };
+}
+
+const ed25519PublicKey=/^ssh-ed25519 [A-Za-z0-9+/]{68}( [!-~]{1,64})?$/;
+/** Appends one generated Ed25519 public key to the primary sshd's authorized keys; the fingerprint is `ssh-keygen -l`'s, not the app's. */
+async function authorizeKey(directory:string,publicKey:unknown) {
+  if(typeof publicKey!=='string' || !ed25519PublicKey.test(publicKey))throw new Error('key');
+  const probe=await mkdtemp(join(tmpdir(),'lazysh-parity-pub-'));
+  try {
+    const file=join(probe,'key.pub');
+    await writeFile(file,publicKey+'\n',{mode:0o600});
+    const fingerprint=(await sshCommand('owned authorized key fingerprint','ssh-keygen',['-l','-E','sha256','-f',file])).trim().split(/\s+/)[1];
+    if(!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint))throw new Error('key');
+    await appendFile(join(directory,'authorized_keys'),publicKey+'\n');
+    return {fingerprint};
+  } finally {await rm(probe,{recursive:true,force:true});}
 }
 
 /** Requires every parity case to have run exactly once and passed, so a filtered or skipped case cannot count. */
@@ -78,7 +96,8 @@ export function nonceControl(nonce:string,actions:Record<string,()=>Record<strin
 }
 /**
  * The instrumentation's only host channel. Requests carry the case nonce and one closed
- * action; replies are closed facts. `rotate` points the pinned device port at a second sshd.
+ * action; replies are closed facts. `rotate` points the pinned device port at a second sshd;
+ * `authorize` installs one app-generated Ed25519 public key on the primary sshd.
  */
 export function parityControl(fixtures:Fixtures,nonce:string,rotate:()=>Promise<void>,listener?:{seen:PreviewFacts},etSessions:()=>Promise<number>=async()=>0,mosh:()=>Promise<Record<string,unknown>>=async()=>({}),share?:Pick<ShareService,'facts'|'open'>):Control {
   const marks=new Map<ParityServer,number>(observed.map(name=>[name,0]));
@@ -86,7 +105,7 @@ export function parityControl(fixtures:Fixtures,nonce:string,rotate:()=>Promise<
   const mark=async(name:ParityServer)=>{marks.set(name,(await log(name)).length);};
   return {reply:async request=>{
     if(!request || typeof request!=='object')throw new Error('request');
-    const {nonce:owner,action,server,url}=request as Record<string,unknown>;
+    const {nonce:owner,action,server,url,publicKey}=request as Record<string,unknown>;
     if(owner!==nonce)throw new Error('nonce');
     const name=observed.find(value=>value===server);
     if(action==='mark' && name){await mark(name);return {};}
@@ -97,6 +116,7 @@ export function parityControl(fixtures:Fixtures,nonce:string,rotate:()=>Promise<
     if(action==='mosh')return mosh();
     if(action==='share' && share)return share.facts();
     if(action==='open' && share)return share.open(url);
+    if(action==='authorize')return authorizeKey(fixtures.primary.directory,publicKey);
     throw new Error('action');
   }};
 }
@@ -284,7 +304,7 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
     const userFingerprint=(await sshCommand('owned user fingerprint','ssh-keygen',['-l','-E','sha256','-f',join(fixtures.primary.directory,'user.pub')])).trim().split(/\s+/)[1];
     const data=join(fixtures.primary.directory,'android-parity-fixture.json');
     await writeFile(data,JSON.stringify({nonce,username:fixtures.primary.username,controlPort:channel.port,password,passphrase,
-      privateKey:fixtures.primary.privateKey,encryptedKey:await encryptedIdentity(fixtures.primary,passphrase),userFingerprint,
+      privateKey:fixtures.primary.privateKey,publicKey:(await readFile(join(fixtures.primary.directory,'user.pub'),'utf8')).trim(),encryptedKey:await encryptedIdentity(fixtures.primary,passphrase),userFingerprint,
       challenge:fixtures.primary.challenge,expected:fixtures.primary.expected,
       primary:server(fixtures.primary),bastion:server(fixtures.bastion),preview:{...server(fixtures.preview),privateKey:fixtures.preview.privateKey,listener:listener.port,proof},files:{...server(fixtures.files),privateKey:fixtures.files.privateKey,...files},transport:{...server(transport),privateKey:transport.privateKey},share:{origin:share.origin,token:share.token,certificate:share.certificate},et:{port:et.port,terminal:etTerminal},
       mosh:{...server(mosh.ssh),privateKey:mosh.ssh.privateKey,host:'10.0.2.2',serverPath:mosh.wrapper,udpPort:mosh.udpPort},devices:{...server(fixtures.devices),privateKey:fixtures.devices.privateKey,serial},rotation:{port:pinned.port,fingerprint:fixtures.rotated.fingerprint}}),{mode:0o600});
