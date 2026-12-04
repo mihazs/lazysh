@@ -630,7 +630,7 @@ fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
                     .iter()
                     .any(|contract| contract == "control-mode")
                 && rmux.control_mode.entrypoint == "rmux -C"
-                && rmux.wire_version == 8
+                && matches!(rmux.wire_version, 8 | 9)
         });
     let unsupported = |version: Option<String>, reason| Tool {
         kind: MultiplexerKind::Rmux,
@@ -1866,7 +1866,10 @@ mod tests {
     fn rmux_is_admitted_by_its_capability_record_and_never_by_a_version_line() {
         use Support::*;
         let no_control_mode = RMUX_CAPABILITIES.replace("control-mode", "cli");
-        let wire_nine = RMUX_CAPABILITIES.replace("\"wire_version\":8", "\"wire_version\":9");
+        let wire_nine = RMUX_CAPABILITIES
+            .replace("0.10.0", "0.11.0")
+            .replace("\"wire_version\":8", "\"wire_version\":9");
+        let unknown_wire = wire_nine.replace("\"wire_version\":9", "\"wire_version\":10");
         let contract_two = RMUX_CAPABILITIES.replace(
             "\"binary_contract_version\":1",
             "\"binary_contract_version\":2",
@@ -1881,8 +1884,16 @@ mod tests {
                 Some("0.10.0"),
                 Some("daemonWire"),
             ),
+            (wire_nine.as_str(), "ok", Degraded, Some("0.11.0"), None),
             (
                 wire_nine.as_str(),
+                "stale",
+                Unsupported,
+                Some("0.11.0"),
+                Some("daemonWire"),
+            ),
+            (
+                unknown_wire.as_str(),
                 "ok",
                 Unsupported,
                 None,
