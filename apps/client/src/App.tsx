@@ -210,6 +210,8 @@ async function prepareSession(
     if (session.disposed) return;
     if (event.type === "hosttoolsrestored" || event.type === "hosttoolsstatus") {
       if (session.id) window.dispatchEvent(new CustomEvent(event.type === "hosttoolsrestored" ? "lazysh-host-tools-restored" : "lazysh-host-tools-status", {detail: session.id}));
+    } else if (event.type === "panefocuschanged") {
+      if (session.id) window.dispatchEvent(new CustomEvent("lazysh-pane-focus-changed", {detail: session.id}));
     } else if (event.type === "authHint") {
       if (session.id) announceAuthHint({sessionId: session.id, hint: event.hint});
       else if (earlyHints.length < 8) earlyHints.push(event.hint);

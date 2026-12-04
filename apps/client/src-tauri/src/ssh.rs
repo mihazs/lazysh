@@ -1061,6 +1061,7 @@ pub(crate) enum Input {
 pub enum SshEvent {
     HostToolsRestored,
     HostToolsStatus,
+    PaneFocusChanged,
     Data {
         data: Vec<u8>,
     },
@@ -2079,6 +2080,24 @@ fn deliver_hint(session: &Session, events: &Channel<SshEvent>, hint: crate::auth
         });
 }
 
+pub(crate) fn tmux_focus_events(
+    session: &Arc<Session>,
+    channel: Channel<SshEvent>,
+) -> impl Fn() + Send + 'static {
+    let session = Arc::downgrade(session);
+    move || {
+        let Some(session) = session.upgrade() else {
+            return;
+        };
+        session.core.pane_focus_changed(
+            &channel,
+            &session.creation,
+            &session.adopted,
+            &session.renderer_gone,
+        );
+    }
+}
+
 async fn spawn_terminal(
     state: &AppState,
     creation: AccessLease,
@@ -2357,6 +2376,7 @@ where
     );
     let sessions = state.sessions.clone();
     let retiring = state.retiring.clone();
+    let control_events = startup.as_ref().map(|_| events.clone());
     let task_id = id.clone();
     let active = session.clone();
     tauri::async_runtime::spawn(async move {
@@ -2451,7 +2471,7 @@ where
             _ = parent_cancel.changed() => Err(SshError::new("cancelled", format!("{name} connection was cancelled"))),
             result = async {
                 (&mut response).await.map_err(|_| SshError::new("terminal_worker", format!("{name} worker did not complete the connection")))??;
-                if let Some(startup) = startup { startup.bind(&parent, &session, &session.creation).await?; }
+                if let Some((startup, events)) = startup.zip(control_events) { startup.bind(&parent, &session, &session.creation, events).await?; }
                 Ok(())
             } => result,
             _ = child_cancel.changed() => Err(cancelled(&mut response, "ended before startup completed")),
@@ -4334,6 +4354,7 @@ async fn attach_family_inner(
         }
         _ => None,
     };
+    let control_events = control.as_ref().map(|_| events.clone());
     let connected = spawn_terminal(
         state,
         creation,
@@ -4349,13 +4370,16 @@ async fn attach_family_inner(
         .tmux_server
         .lock()
         .map_err(|_| SshError::new("tmux_unavailable", "Cannot bind tmux server"))? = Some(server);
-    if let Some(control) = control {
+    if let Some((control, events)) = control.zip(control_events) {
         *child
             .bindings
             .tmux
             .lock()
             .map_err(|_| SshError::new("tmux_unavailable", "Cannot bind tmux display"))? =
-            Some(crate::tmux_jump::start(control, child.cancel.subscribe()));
+            Some(crate::tmux_jump::start(
+                control.with_focus_changes(tmux_focus_events(&child, events)),
+                child.cancel.subscribe(),
+            ));
     }
     Ok(connected)
 }
