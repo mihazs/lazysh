@@ -307,7 +307,7 @@ test('source build frees only unused host toolchains before pulling the pinned c
   ]);
   const provision = steps.find((step: any) => step.name === 'Provision owned official buildserver container');
   expect(steps.indexOf(cleanup)).toBe(steps.indexOf(provision) - 1);
-  expect(provision.run).toContain('registry.gitlab.com/fdroid/fdroidserver@sha256:1ea8bef1820bff06c2974e31b4fc4c79c364cd24231b86e71fa4b926797e0dac');
+  expect(provision.run).toContain('registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2');
   expect(provision.run).toContain('--env ANDROID_HOME=/opt/android-sdk');
   expect(provision.run).toContain('sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "cmdline-tools;latest"');
 });
