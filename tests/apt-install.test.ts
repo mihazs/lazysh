@@ -37,6 +37,9 @@ async function aptRoot(mirrorList = mirrors, overrides: Record<string, string | 
   // With BOUNDS set, a recording `timeout` that runs the command at once: the bound it was given is the observable.
   if (overrides.BOUNDS) await writeFile(join(bin, 'timeout'), '#!/bin/sh\necho "bound $2" >> "$BOUNDS"\nshift 2\nexec "$@"\n', { mode: 0o700 });
   await writeFile(join(bin, 'sudo'), '#!/bin/sh\nexec "$@"\n', { mode: 0o700 });
+  await writeFile(join(bin, 'bun'), '#!/bin/sh\n[ "$*" = "x --bun --no-install playwright install-deps chromium" ] || exit 97\napt-get install -y chromium-deps\n', { mode: 0o700 });
+  await writeFile(join(bin, 'bunx'), '#!/bin/sh\ncase "$*" in\n  "playwright install --with-deps chromium") apt-get install -y chromium-deps || exit "$?" ;;\n  "--no-install playwright install chromium") ;;\n  *) exit 97 ;;\nesac\necho browser-install >> "$CALLS"\n', { mode: 0o700 });
+
   await writeFile(join(bin, 'dpkg'), '#!/bin/sh\necho "dpkg $*" >> "$CALLS"\n[ "$APT_BEHAVIOUR" != stall-dpkg ] || sleep 60\n[ "$APT_BEHAVIOUR" != fail-dpkg ]\n', { mode: 0o700 });
   await writeFile(join(bin, 'apt-get'), `#!/bin/sh
 [ -f "$LAZYSH_APT_ROOT/etc/apt/apt.conf.d/99lazysh-bounded-network" ] || { echo unbounded >> "$CALLS"; exit 97; }
@@ -150,6 +153,20 @@ describe.skipIf(process.platform !== 'linux')('bounded apt installer', () => {
     expect(await install([])).toMatchObject({ exit: 0, config, calls: ['update'] });
   });
 
+  test('Playwright system packages retry before installing the browser', async () => {
+    const steps = (await document('.github/workflows/checks.yml')).jobs.client.steps;
+    const run = steps.find((step: { id?: string }) => step.id === 'playwright-chromium').run;
+    const cwd = join(project, 'apps', 'client');
+    const execute = async (behaviour: string) => (await aptRoot())(['bash', '-e', '-c', `sudo sh ../../.github/scripts/apt-install.sh --no-update\n${run}`], behaviour, cwd);
+    expect(await execute('fail-install-once')).toMatchObject({
+      exit: 0, calls: ['install -y chromium-deps', 'update', 'dpkg --configure -a', 'install -y chromium-deps', 'browser-install'],
+    });
+    expect(await execute('fail-install')).toMatchObject({
+      exit: 100, calls: ['install -y chromium-deps', 'update', 'dpkg --configure -a', 'install -y chromium-deps',
+        'update', 'dpkg --configure -a', 'install -y chromium-deps'],
+    });
+  });
+
   // Runner steps that use apt; the F-Droid container step needs Docker and is covered above
   // through the same script it feeds the container.
   const runnerAptSteps = async () => {
@@ -166,8 +183,8 @@ describe.skipIf(process.platform !== 'linux')('bounded apt installer', () => {
   test('every runner apt step writes the bounded configuration before apt runs and installs its packages', async () => {
     const runs = await runnerAptSteps();
     // The inventory is pinned so a detector regression cannot make this pass vacuously.
-    expect(runs).toHaveLength(17);
-    for (const run of runs) {
+    expect(runs).toHaveLength(18);
+    for (const run of runs.filter(command => !command.includes("--command"))) {
       const result = await (await aptRoot())(['bash', '-e', '-c', run]);
       const packages = run.split(/\s+/).slice(run.split(/\s+/).indexOf('.github/scripts/apt-install.sh') + 1).filter(word => word !== '--no-update');
       const expected = [...(run.includes('--no-update') ? [] : ['update']), ...(packages.length ? [`install -y ${packages.join(' ')}`] : [])];
