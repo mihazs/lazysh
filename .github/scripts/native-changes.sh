@@ -84,6 +84,8 @@ classify() {
       tests/windows-installed-gui.test.ts | tests/support/windowsGui.ts) add client ;;
     # Version planning has its own release-tools gate and does not build native artifacts.
     .github/workflows/version.yml | tests/release-version.test.ts) add none ;;
+    # The release-tools job covers these paths on pull requests.
+    tests/changelog.test.ts | tests/release-tag.test.ts | .changeset/release-tag.ts) add none ;;
     # Checked only by the always-running client and agent jobs, or by fdroid.yml. main-verdict.yml
     # runs on pushes to main alone, and tests/main-verdict.test.ts is part of test:ci. conventional-commits.yml is its own
     # workflow and tests/regression-check.test.ts runs in test:hooks.
