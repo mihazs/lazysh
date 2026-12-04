@@ -159,3 +159,14 @@ it.each([["a companion without feature switches",{...settings,features:null}],["
   expect(screen.queryByLabelText("Port scanning from the app")).toBeNull();expect(screen.queryByRole("button",{name:"Save feature switches"})).toBeNull();
   expect(screen.getByText(/Feature switches need an updated host companion/)).toBeTruthy();
 });
+it('uses the new auto-update revision when policy is saved after a schedule change',async()=>{
+  const timer={kind:'systemd',supported:true,installed:false,enabled:false,drift:false};
+  const schedule={revision:2,policy:'install',channel:'stable',intervalHours:24,window:null,timer};
+  const updated={...schedule,revision:3,intervalHours:6};
+  answer({get_companion_settings:[{...settings,autoUpdate:{revision:2,policy:'install'}}],get_companion_schedule:[schedule,updated],update_companion_schedule:[updated],update_companion_settings:[{...settings,revision:1,autoUpdate:{revision:4,policy:'off'}}]});
+  render(<CompanionSettingsPanel sessionId="schedule-policy"/>);
+  fireEvent.change(await screen.findByLabelText('Check interval (hours)'),{target:{value:'6'}});fireEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+  await screen.findByText('Schedule saved.');await waitFor(()=>expect(calls('get_companion_schedule')).toHaveLength(2));
+  fireEvent.click(screen.getByLabelText('Never'));fireEvent.click(screen.getByRole('button',{name:'Save host settings'}));
+  await waitFor(()=>expect(calls('update_companion_settings')[0][1]).toMatchObject({settings:{autoUpdate:{expectedRevision:3,policy:'off'}}}));
+});
