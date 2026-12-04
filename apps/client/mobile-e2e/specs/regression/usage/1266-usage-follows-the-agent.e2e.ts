@@ -6,7 +6,9 @@ import {agentsFixture} from '../../../support/agents';
 
 // The host reports Claude at 100 %, Codex at 35 % and GitHub Copilot at 7 % as its default, so each line below names the account the
 // bar chose, not one it happened to start on.
-const shows = (text: string) => UsageItem.waitForText(text);
+// A phone window under 700 CSS px tall (the emulator's) hides the status bar in the terminal view, so the item is read in the Usage view,
+// which keeps the focused pane. Choosing a pane from the menu returns to the terminal view, hence the menu is opened again each time.
+const shows = async (text: string) => { await SideMenu.openByEdgeSwipe(); await SideMenu.openUsage(); await UsageItem.waitForText(text); };
 
 describe('#1266 the usage item follows the agent in the focused pane', () => {
   before(async () => {
