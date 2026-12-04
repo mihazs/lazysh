@@ -3276,7 +3276,7 @@ class NativeWorkspaceTest {
         println("lazysh guarded Herdr Chat: real packaged UI/companion/native SSH preparation, confirmation, queue acknowledgement and source retirement completed")
     }
 
-    private fun verifySharedHerdrNavigation(scenario: ActivityScenario<MainActivity>, herdr: JSONObject, parent: String, label: String) {
+    private fun verifySharedHerdrNavigation(scenario: ActivityScenario<MainActivity>, herdr: JSONObject, parent: String, label: String, native: Boolean = false) {
         val navigation = herdr.getJSONObject("navigation")
         val server = herdr.getString("name")
         require(server == "owned-guard")
@@ -3302,7 +3302,17 @@ class NativeWorkspaceTest {
         fun visible(display: Int, target: JSONObject) {
             sessionView(scenario, "Terminal")
             val forbidden = JSONArray(targets.filter { it !== target }.map { it.getString("marker") })
-            awaitDocument(scenario, "exact owned Herdr visible display and target", """
+            if (native) {
+                awaitNativeMultiplexerSurface(scenario, "the visible owned Herdr display uses the native terminal")
+                // Every Herdr client follows the shared focus, so the visible display's core shows the target pane and no other target.
+                PageDriver.poll("exact owned Herdr target in the native core", 45) {
+                    PageDriver.onActivity { TerminalSurfaces.ids() }.firstNotNullOfOrNull { id ->
+                        nativeCoreText(scenario, id)?.takeIf { text ->
+                            text.contains(target.getString("marker")) && (0 until forbidden.length()).none { text.contains(forbidden.getString(it)) }
+                        }
+                    }
+                }
+            } else awaitDocument(scenario, "exact owned Herdr visible display and target", """
                 (()=>{$observer;return ownedVisibleHerdr(document,${JSONArray(labels)},$display,${JSONObject.quote(target.getString("marker"))},$forbidden);})()
             """)
         }
@@ -3580,6 +3590,12 @@ class NativeWorkspaceTest {
             "Array.from(document.querySelectorAll('[role=status]')).some(x=>x.textContent==='Text and Enter sent to the confirmed pane.')")
         assertEquals("Only the acknowledged draft is cleared", "true", evaluate(scenario, "document.querySelector(${JSONObject.quote(composer)})?.value===''"))
         sessionView(scenario, "Terminal")
+    }
+
+    /** What the core of one native session shows, wrapped lines joined: a marker painted on one logical line can wrap on a narrow pane. */
+    private fun nativeCoreText(scenario: ActivityScenario<MainActivity>, session: String): String? {
+        val result = PageDriver.invoke("terminal_core_text", "{sessionId:${JSONObject.quote(session)}}") { script -> evaluate(scenario, script) }
+        return (JSONTokener(result).nextValue() as? String)?.replace("\n", "")
     }
 
     private fun awaitNativeMultiplexerSurface(scenario: ActivityScenario<MainActivity>, stage: String) {
@@ -4254,11 +4270,7 @@ class NativeWorkspaceTest {
                     var id: String? = null
                     scenario.onActivity { id = TerminalSurfaces.ids().singleOrNull() }
                     id?.let {
-                        val result = PageDriver.invoke("terminal_core_text", "{sessionId:${quote(it)}}") { script ->
-                            evaluate(scenario, script)
-                        }
-                        // A pinned tab paints its marker on one logical line, which can wrap on narrow panes.
-                        (JSONTokener(result).nextValue() as? String)?.replace("\n", "")?.takeIf { text ->
+                        nativeCoreText(scenario, it)?.takeIf { text ->
                             text.contains(target.getString("marker")) && !text.contains(other.getString("marker"))
                         }
                     }
@@ -4437,6 +4449,10 @@ class NativeWorkspaceTest {
     @Test fun ownedSshImeTransactionsThroughRealUi() = ownedSshUi(false, requireIme = true)
     @Test fun ownedGuardedHerdrChatThroughRealUi() = ownedSshUi(true)
     @Test fun ownedSharedHerdrNavigationThroughRealUi() = ownedSshUi(true, requireSharedHerdr = true)
+    @Test fun ownedSharedHerdrNavigationWithNativeEngine() {
+        Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
+        ownedSshUi(true, requireSharedHerdr = true, nativeHerdr = true)
+    }
     @Test fun ownedMoshDefaultHerdrChatThroughRealUi() = ownedSshUi(true, requireHerdrMosh = true)
     @Test fun ownedCompanionInstallsThroughRealUi() = ownedSshUi(false, true)
     @Test fun ownedMoshSurvivesBusyBackgroundThroughRealUi() = ownedSshUi(false, false, true)
@@ -5565,7 +5581,7 @@ class NativeWorkspaceTest {
         closeSoftKeyboard()
     }
 
-    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false) {
+    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false) {
         require(!requireTmuxAgent || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
         require(!requireZellij || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded && !requireTmux)) { "Owned Zellij mode must be isolated" }
         require(!requireTmux || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded)) { "Owned tmux mode must be isolated" }
@@ -6043,7 +6059,7 @@ class NativeWorkspaceTest {
         var primaryFailure: Throwable? = null
         android.util.Log.i("LazyshOwnedCase", "start:$nonce:pid:${android.os.Process.myPid()}")
         try {
-            if (nativeZellij) {
+            if (nativeZellij || nativeHerdr) {
                 awaitDocument(scenario, "SSH workspace ready before engine selection", present("button[aria-label='Add host']"))
                 setEngine("xterm")
             }
@@ -6278,8 +6294,17 @@ class NativeWorkspaceTest {
                 if (!requireHerdr) verifyOwnedClipboardImages(scenario, label)
                 if (!requireHerdr) verifyNavigationToolbarKeys(scenario)
                 if (!requireSharedHerdr) verifyBoardKeepAwake(scenario, if (requireHerdr) fixture.getJSONObject("herdr") else null)
-                if (requireSharedHerdr) verifySharedHerdrNavigation(scenario, fixture.getJSONObject("herdr"), name, label)
-                else if (requireHerdr) verifyGuardedHerdrChat(scenario, fixture.getJSONObject("herdr"), name, label)
+                if (requireSharedHerdr) {
+                    try {
+                        if (nativeHerdr) setEngine("native")
+                        verifySharedHerdrNavigation(scenario, fixture.getJSONObject("herdr"), name, label, nativeHerdr)
+                    } finally {
+                        if (nativeHerdr) {
+                            setEngine("xterm")
+                            closeSoftKeyboard()
+                        }
+                    }
+                } else if (requireHerdr) verifyGuardedHerdrChat(scenario, fixture.getJSONObject("herdr"), name, label)
             }
             endOwnedConnection(scenario, connectedName, requireHerdrMosh)
             awaitDocument(scenario, "owned SSH disconnected", "!" + present(".terminal-canvas"))
