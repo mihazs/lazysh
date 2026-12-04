@@ -43,6 +43,7 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
     let mut branch_id = None;
     // Work records with the number of actions before them, so a rewind drops the ones it abandons.
     let mut work = Vec::new();
+    let mut modes = Vec::new();
     while offset < size {
         let line = read_record_line(&mut reader)?;
         if line.last() != Some(&b'\n') {
@@ -125,9 +126,18 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                     Some(card) => plan_action(card, position, &timestamp),
                     None => display_action(&record, position, Some(format!("record:{position}")))?,
                 },
+                "current_mode_update" => {
+                    let mode = match update["currentModeId"].as_str() {
+                        Some("default") => Some("default"),
+                        Some("plan") => Some("plan"),
+                        Some("ask") => Some("ask"),
+                        _ => None,
+                    };
+                    modes.push((actions.len(), mode));
+                    Action::Barrier
+                }
                 // Explicit non-conversation ACP snapshots do not change the timeline.
                 "available_commands_update"
-                | "current_mode_update"
                 | "config_option_update"
                 | "session_info_update"
                 | "usage_update" => Action::Barrier,
@@ -149,6 +159,7 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
                         .ok_or(Error::InvalidEvent)?;
                     actions.truncate(cut);
                     work.retain(|(at, _)| *at < cut);
+                    modes.retain(|(at, _)| *at < cut);
                     boundaries.retain(|(index, _)| *index < target);
                     branch_id = Some(format!("grok-rewind-{position}"));
                     Action::Barrier
@@ -209,7 +220,10 @@ pub(super) fn conversation(path: &Path, limit: u8, window: &Window) -> Result<Tr
         activity: None,
         queued: Vec::new(),
         work: super::grok_work::tasks(work.into_iter().map(|(_, record)| record)),
-        session: None,
+        session: modes
+            .last()
+            .and_then(|(_, mode)| *mode)
+            .map(|mode| json!({"mode": mode})),
     })
 }
 

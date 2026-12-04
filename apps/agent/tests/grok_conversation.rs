@@ -38,6 +38,33 @@ fn run(events: &[Value]) -> Value {
     serde_json::to_value(conversation(&path, TranscriptAgent::GrokAcp, 100).unwrap()).unwrap()
 }
 #[test]
+fn grok_mode_updates_follow_the_active_branch_without_guessing() {
+    let mode = |value: &str| event("current_mode_update", json!({"currentModeId":value}));
+    assert!(run(&[prompt(0, "start")])["session"].is_null());
+    assert_eq!(
+        run(&[prompt(0, "start"), mode("plan")])["session"]["mode"],
+        "plan"
+    );
+    assert_eq!(
+        run(&[prompt(0, "start"), mode("plan"), mode("default")])["session"]["mode"],
+        "default"
+    );
+    assert_eq!(
+        run(&[prompt(0, "start"), mode("ask")])["session"]["mode"],
+        "ask"
+    );
+    assert!(run(&[prompt(0, "start"), mode("plan"), mode("future_mode")])["session"].is_null());
+    let rewound = run(&[
+        prompt(0, "start"),
+        mode("plan"),
+        prompt(1, "abandon"),
+        mode("default"),
+        event("rewind_marker", json!({"target_prompt_index":1})),
+    ]);
+    assert_eq!(rewound["session"]["mode"], "plan");
+}
+
+#[test]
 fn streamed_chunks_and_tool_replacements_form_one_recorded_timeline() {
     let result = run(&[
         prompt(0, "Inspect "),
