@@ -184,7 +184,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   diff; execute cards show command, exit code and output. An edit is read from the call's own input: the replaced
   and new text (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`), an `*** Begin Patch` patch, or a unified diff
   (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
-  created, edited, deleted or renamed label.
+  created, edited, deleted or renamed label. Completed Anthropic text-editor `create` and `insert` calls show their
+  recorded added text; pending or failed calls remain tool cards.
 - The dock above the composer is the **only** place where a live question, menu or
   approval is answered, with large option buttons and, for approvals, the full tool
   input. Timeline question cards are receipts and show the chosen answer.
