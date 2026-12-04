@@ -209,11 +209,13 @@ async function editHome() {
 
 it('edits the named host transport and helper options through the native host API',async()=>{
   const user=await editHome();
+  await user.click(screen.getByTestId('host-transport-open'));
   await user.selectOptions(screen.getByLabelText('Preferred transport'),'auto');
   await user.clear(screen.getByLabelText('Mosh server path'));
   await user.type(screen.getByLabelText('Mosh server path'),'/opt/mosh-server');
   await user.clear(screen.getByLabelText('ET server port'));
   await user.type(screen.getByLabelText('ET server port'),'2122');
+  await user.click(screen.getByTestId('host-transport-back'));
   await user.click(screen.getByRole('button',{name:'Save host'}));
   await waitFor(()=>expect(mocks.api.saveHost).toHaveBeenCalledWith({...host,transport:'auto',mosh:{...autoOptions.mosh,serverPath:'/opt/mosh-server'},et:{...autoOptions.et,port:2122}}));
 });
