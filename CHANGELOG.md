@@ -10,6 +10,13 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.124.1] - 2026-12-04
+
+### Fixed
+
+- **ci:** route changelog test changes to release checks ([#3381](https://github.com/mihazs/lazysh/pull/3381))
+- **ci:** bind Herdr artifact receipts in the Android job that uses them ([#3333](https://github.com/mihazs/lazysh/pull/3333))
+
 ## [1.124.0] - 2026-12-04
 
 ### New

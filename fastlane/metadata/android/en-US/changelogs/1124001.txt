@@ -1,0 +1,3 @@
+- route changelog test changes to release checks
+- bind Herdr artifact receipts in the Android job that uses them
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.124.1
