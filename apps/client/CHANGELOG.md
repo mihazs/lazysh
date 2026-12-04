@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 1.125.2
+
+### Patch Changes
+
+- test(android): allow expected SSH refusals during credential retry ([#3448](https://github.com/mihazs/lazysh/pull/3448))
+
 ## 1.125.1
 
 ### Patch Changes
