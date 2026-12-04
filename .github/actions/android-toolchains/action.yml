@@ -1,5 +1,9 @@
 name: Set up the pinned Android toolchains
 description: Install Java 21, the pinned Android platforms, build tools and NDK, and restore Gradle downloads
+inputs:
+  cache-only:
+    description: Restore Gradle downloads without installing host toolchains
+    default: 'false'
 outputs:
   gradle-cache-hit:
     description: Whether the restored Gradle downloads exactly matched the current Gradle files
@@ -22,14 +26,18 @@ runs:
           ~/.gradle/wrapper/dists
         key: gradle-v1-${{ runner.os }}-${{ hashFiles('apps/client/src-tauri/gen/android/**/*.gradle*', 'apps/client/src-tauri/gen/android/**/gradle-wrapper.properties', 'apps/client/src-tauri/gen/android/gradle.properties', 'apps/client/src-tauri/gen/android/gradle/*.toml', 'packages/*/android*/**/*.gradle*') }}
         restore-keys: gradle-v1-${{ runner.os }}-
-    - uses: actions/setup-java@v4
+    - if: inputs.cache-only != 'true'
+      uses: actions/setup-java@v4
       with:
         distribution: temurin
         java-version: '21'
-    - uses: android-actions/setup-android@v4
+    - if: inputs.cache-only != 'true'
+      uses: android-actions/setup-android@v4
       with:
         packages: platform-tools
-    - shell: bash
+    - if: inputs.cache-only != 'true'
+      shell: bash
       run: sdkmanager 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;29.0.14206865'
-    - shell: bash
+    - if: inputs.cache-only != 'true'
+      shell: bash
       run: echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
