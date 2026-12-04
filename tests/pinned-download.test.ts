@@ -18,7 +18,7 @@ async function fakeCurl(cached?: string, cacheName = 'cache') {
   const { root: directory } = await roots.create();
   const bin = join(directory, 'bin'), calls = join(directory, 'calls'), cache = join(directory, cacheName);
   await mkdir(bin);
-  await writeFile(join(bin, 'curl'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALLS"\nif [ "${1:-}" = --write-out ] && [ -n "${HTTP_STATUS:-}" ]; then\n  printf \'%s\' "$HTTP_STATUS"\n  [ "$HTTP_STATUS" = 200 ] || exit 22\nfi\nfor target; do :; done\nprintf \'%s\' "$SERVED" > "$target"\nexit "$CURL_EXIT"\n', { mode: 0o700 });
+  await writeFile(join(bin, 'curl'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CALLS"\nif [ "${1:-}" = --write-out ] && [ -n "${HTTP_STATUS:-}" ]; then\n  printf \'%s\' "$HTTP_STATUS"\n  [ "$HTTP_STATUS" = 200 ] || exit 22\nfi\nfor target; do :; done\nprintf \'%s\' "$SERVED" > "$target"\ncase "$*" in *https://"${FAIL_HOST:-example.invalid.disabled}"/*) exit 22;; esac\nexit "$CURL_EXIT"\n', { mode: 0o700 });
   if (cached !== undefined) { await mkdir(cache); await writeFile(join(cache, sha), cached); }
   const run = async (argv: string[], env: Record<string, string>, { served = pinned, curlExit = 0 } = {}) => {
     const child = Bun.spawn(argv, { cwd: project, stdout: 'pipe', stderr: 'pipe',
@@ -112,6 +112,20 @@ exit 28
   expect(await child.exited).toBe(0);
   expect(await read(output)).toBe(pinned);
   expect(await read(join(cache, sha))).toBe(pinned);
+});
+
+test('the Mosh fixture falls back after a release download failure and still checks the pin', async () => {
+  const checks = await document('.github/workflows/checks.yml');
+  const step = checks.jobs['native-android-runtime'].steps.find((entry: any) => entry.name === 'Build the pinned official Mosh fixture outside the checkout');
+  const download = step.run.split('\ntar --extract')[0].replaceAll('872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd', sha);
+  for (const [host, served, exit] of [['github.com', pinned, 0], ['github.com', 'wrong bytes', 1], ['', pinned, 0]] as const) {
+    const { directory, run } = await fakeCurl();
+    const result = await run(['bash', '-e', '-c', download], { FAIL_HOST: host, RUNNER_TEMP: directory }, { served });
+    expect(result.calls).toHaveLength(host ? 2 : 1);
+    expect(result.calls[0]).toContain('https://github.com/mobile-shell/mosh/releases/download/');
+    if (host) expect(result.calls[1]).toContain('https://deb.debian.org/debian/pool/main/m/mosh/mosh_1.4.0.orig.tar.gz');
+    expect(result.exit).toBe(exit);
+  }
 });
 
 test('both Zig downloads allow slow progress and still verify the archive before extraction', async () => {
