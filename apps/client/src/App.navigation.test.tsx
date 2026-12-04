@@ -312,22 +312,22 @@ it('uses the existing guarded dialog shell for long mobile tasks and keeps choic
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-/** #1380 and #1435: on a phone in gesture navigation the left handle opens the navigation page, and Android Back always closes it first. */
+/** #1380 and #1435: the visible navigation action opens the page, and Android Back always closes it first. */
 describe('the navigation page and Android Back on a phone',()=>{
   const phone=()=>vi.stubGlobal('matchMedia',vi.fn((query:string)=>({matches:query.includes('max-width')||query.includes('coarse'),media:query,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
   const page=()=>screen.getByRole('complementary',{name:'Hosts and connections'});
-  const handle=()=>document.querySelector<HTMLElement>('[data-gesture-handle="left"]');
+  const handle=()=>document.querySelector<HTMLElement>('.gesture-action-chrome [aria-label="Open hosts"]');
   // The first-run tour opens 0.9 s after connecting and covers the page; these tests are about the page, not the tour.
   beforeEach(()=>{phone();vi.mocked(localStorage.getItem).mockImplementation(key=>key===gestureTourKey?String(gestureTourVersion):null);act(()=>setGestureInsets({left:32,right:32,bottom:48,mandatoryBottom:48,navigation:'gesture'}));});
   afterEach(()=>{act(()=>setGestureInsets(unknownInsets));});
 
-  it('shows the left handle while the page is closed and hides it while the page is open, and Back closes the page',async()=>{
+  it('offers the navigation action while the page is closed and makes it inert while the page is open, and Back closes the page',async()=>{
     const user=await connectForNavigation('handle-owner');
     await waitFor(()=>expect(handle()).not.toBeNull());
     expect(page().classList.contains('sidebar-open')).toBe(false);
     await user.click(handle()!);
     expect(page().classList.contains('sidebar-open')).toBe(true);
-    expect(handle()).toBeNull();
+    expect(handle()?.closest('[inert]')).not.toBeNull();
     expect(mocks.backButton).toBeTypeOf('function');
     act(()=>mocks.backButton?.({canGoBack:false}));
     expect(page().classList.contains('sidebar-open')).toBe(false);

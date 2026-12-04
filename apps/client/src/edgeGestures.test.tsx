@@ -214,14 +214,14 @@ describe('edge gestures', () => {
     swipe(scroller, [3, 300], [[30, 300], [150, 300]]);
     expect(log.at(-1)).toBe('commit:left');
   });
-  it('lets a handle element start the bottom swipe wherever it sits', () => {
+  it('does not let a stale handle marker start a bottom swipe outside the band', () => {
     const log: Log = [];
     render390({log, edges: ['bottom']});
     const handle = document.createElement('i');
     handle.setAttribute('data-edge-gestures-handle', 'bottom');
     surface().append(handle);
     swipe(handle, [195, 700], [[195, 680], [195, 600], [195, 520]]);
-    expect(log.at(-1)).toBe('commit:bottom');
+    expect(log).toEqual([]);
   });
   it('lets the app veto a touch', () => {
     const log: Log = [];
@@ -240,11 +240,10 @@ describe('edge gestures', () => {
 const oneUi: GestureInsets = {left: 32, right: 32, bottom: 20, mandatoryBottom: 24, navigation: 'gesture'};
 const setMode = (mode: 'auto' | 'handles' | 'edges' | 'off') => act(() => savePreferences({...defaults, edgeGestures: {leftMenu: true, bottomMenu: true, viewSwitch: true, zoneWidth: 24, mode}}));
 const withInsets = (insets: GestureInsets) => act(() => setGestureInsets(insets));
-const handleOn = (edge: Edge) => {
-  const handle = document.createElement('i');
-  handle.setAttribute('data-edge-gestures-handle', edge);
-  surface().append(handle);
-  return handle;
+const handleOn = (_edge: Edge) => {
+  const target = document.createElement('i');
+  surface().append(target);
+  return target;
 };
 
 describe('Android system gesture exclusion', () => {

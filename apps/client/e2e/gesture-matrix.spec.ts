@@ -59,6 +59,20 @@ async function opens(page:Page,touch:Touchscreen,edge:'left'|'right'|'bottom',di
 
 test.describe('phone',()=>{
   test.skip(({isMobile})=>!isMobile,'The swipes belong to phones.');
+  test('visible actions open all three surfaces and support keyboard activation',async({page})=>{
+    await openWorkspace(page,overlays[0],40);
+    const actions=page.locator('.gesture-action-chrome');
+    const hosts=actions.getByRole('button',{name:'Open hosts'});
+    await hosts.focus();await page.keyboard.press('Enter');
+    await expect(sidebar(page)).toHaveClass(/sidebar-open/);
+    await page.keyboard.press('Escape');
+    await expect(hosts).toBeFocused();
+    await actions.getByRole('button',{name:'Agent',exact:true}).tap();
+    await expect(agentView(page)).toBeVisible();
+    await actions.getByRole('button',{name:'Terminal',exact:true}).tap();
+    await actions.getByRole('button',{name:'Open bottom menu'}).tap();
+    await expect(bottomMenu(page)).toBeVisible();
+  });
   // The default width on every overlay, and the preference's extremes on the two that differ most.
   const cases=overlays.flatMap(overlay=>[40,...(overlay.name==='threebutton'||overlay.name==='gestural_wide_back'?[16,96]:[])].map(zone=>[overlay,zone] as const));
 
@@ -73,13 +87,13 @@ test.describe('phone',()=>{
     }
   });
 
-  for(const overlay of overlays)test(`#1380 ${overlay.name}: the handles sit in the band, the navigation page and the bottom menu close by every control, and the handle returns`,async({page})=>{
+  for(const overlay of overlays)test(`#1380 ${overlay.name}: visible actions remain reachable and the navigation page and bottom menu close by every control`,async({page})=>{
     const touch=await openWorkspace(page,overlay,40);
-    const left=page.locator('[data-gesture-handle="left"]'),bottom=page.locator('[data-gesture-handle="bottom"]');
-    for(const handle of overlay.insets.navigation==='gesture'?[left,bottom]:[]){
-      const grip=(await handle.boundingBox())!;
-      // Beyond the Back zone at the side, above the Home zone at the bottom: never where the system takes the touch.
-      if(handle===left)expect(grip.x).toBeGreaterThanOrEqual(overlay.insets.left);else expect(grip.y+grip.height).toBeLessThanOrEqual(height-overlay.insets.mandatoryBottom);
+    const left=page.locator('.gesture-action-chrome').getByRole('button',{name:'Open hosts'}),bottom=page.locator('.gesture-action-chrome').getByRole('button',{name:'Open bottom menu'});
+    for(const action of [left,bottom]){
+      const box=(await action.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(overlay.insets.left);expect(box.x+box.width).toBeLessThanOrEqual(width-overlay.insets.right);
     }
     const [leftStart]=bandOf(overlay.insets,'left',40,'handles'),[bottomStart]=bandOf(overlay.insets,'bottom',40,'handles');
     // The navigation page: opens, hides its handle, and closes by Escape, the opposite swipe and its return button.
@@ -87,12 +101,12 @@ test.describe('phone',()=>{
       await quiet(page);
       await touch.swipe({x:leftStart+10,y:sideY},{x:leftStart+260,y:sideY});
       await expect(sidebar(page)).toHaveClass(/sidebar-open/);
-      await expect(left).toHaveCount(0);
+      await expect(page.locator('main.workspace')).toHaveAttribute('inert','');
       if(close==='escape')await page.keyboard.press('Escape');
       else if(close==='swipe'){await page.waitForTimeout(400);await quiet(page);await touch.swipe({x:width-60,y:sideY},{x:40,y:sideY});}
       else await page.getByRole('button',{name:'Return to terminal',exact:true}).first().tap();
       await expect(sidebar(page)).not.toHaveClass(/sidebar-open/);
-      if(overlay.insets.navigation==='gesture')await expect(left).toBeVisible();
+      await expect(left).toBeVisible();
     }
     // The bottom menu: opens by its band, closes by Escape, the grip, the scrim and a swipe down.
     for(const close of ['escape','grip','scrim','swipe'] as const){
