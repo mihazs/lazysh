@@ -85,6 +85,7 @@ export function fileChanges(call: ToolCall): FileChange[] {
   if (unified.length) return unified;
   const edits = Array.isArray(input.edits) ? input.edits : [input];
   const replaced = edits.flatMap(edit => {
+    if (!edit || typeof edit !== 'object' || Array.isArray(edit)) return [];
     const row = edit as Record<string, unknown>, before = str(row.old_string) ?? str(row.old_str) ?? str(row.oldString), after = str(row.new_string) ?? str(row.new_str) ?? str(row.newString);
     return before !== undefined && after !== undefined ? [replacement(before, after)] : [];
   });
