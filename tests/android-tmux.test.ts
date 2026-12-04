@@ -8,7 +8,7 @@ import {OwnedSshRelay} from '../apps/client/native-e2e/sshRelay';
 import {androidForceStopRestoreAcceptance,restoreCases,restoreControl,validateInstrumentationRun} from './support/androidForceStopRestore';
 import {close,listen} from './support/androidSshParity';
 import {connect,createServer} from 'node:net';
-import {reportingAgentDeliveredOnce,reportingAgentKeysAre,reportingAgentPrompts} from './support/androidTmuxAgent';
+import {reportingAgentDeliveredOnce,reportingAgentKeysAre,reportingAgentPrompts,reportingAgentReceipt} from './support/androidTmuxAgent';
 
 /** Runs one tmux command against the owned fixture's server over its SSH, as the app's own action does. */
 const hostTmux=(owned:TmuxFixture)=>async(command:string)=>(await owned.ssh.client(true,`tmux -u -L default ${command}`)).finish('owned tmux window action',5000);
@@ -689,6 +689,18 @@ test('the reporting agent readback requires one logged, held, ended and shown de
   expect(()=>reportingAgentDeliveredOnce(log,keys,pane+`\n> ${sent}`,prompts)).toThrow('does not show each prompt once');
 });
 
+test('the tmux failure receipt separates typing, submission and pane echo without logging input',()=>{
+  const {hold,sent,typed}=reportingAgentPrompts('ab12cd34ef56');
+  const keys=[...codes(hold),'13',...codes(typed)].join('\n');
+  expect(reportingAgentReceipt(`READY\nSUBMIT ${hold}\nSUBMIT unexpected`,keys,`> ${sent}`,[hold,sent,typed])).toEqual({
+    ready:true, keys:27, enters:1, prompts:[
+      {typed:true,submitted:1,echoed:0},
+      {typed:false,submitted:0,echoed:1},
+      {typed:true,submitted:0,echoed:0},
+    ],
+  });
+});
+
 // The real stand-in agent reports to the real companion from a real tmux pane, as it will for the packaged app.
 test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !process.env.LAZYSH_TEST_AGENT_BIN)('owned tmux reporting agent readback accepts the three deliveries once and refuses a stray key',async()=>{
   const owned=await TmuxFixture.start(undefined,process.env.LAZYSH_TEST_AGENT_BIN,'tmux',true);
@@ -697,6 +709,7 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !proc
     const {agent,windows}=owned.metadata();
     expect(agent).toBeDefined();
     expect(windows.map(({name})=>name)).toEqual(['alpha','beta']);
+    expect(await owned.reportingAgentDiagnostic()).toMatchObject({ready:true,keys:0,enters:0});
     const keys=async(command:string)=>(await owned.ssh.client(true,command)).finish('owned tmux agent keys',5000);
     const target="-t '=owned-tmux:0'",tmux="tmux -L default";
     const log=()=>Bun.file(join(owned.ssh.directory,'agent.log')).text().catch(()=>'');
@@ -711,6 +724,11 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !proc
     await wait(async()=>(await log()).includes('\nHOLD\n'));
     await wait(async()=>(await keys(`${tmux} capture-pane -p -J ${target}`)).includes('esc to interrupt'));
     expect(await keys(`${tmux} capture-pane -p -J ${target}`)).toContain(`> ${agent!.hold}`);
+    expect(await owned.reportingAgentDiagnostic()).toEqual({ready:true,keys:14,enters:1,prompts:[
+      {typed:true,submitted:1,echoed:1},
+      {typed:false,submitted:0,echoed:0},
+      {typed:false,submitted:0,echoed:0},
+    ]});
     await keys(`${tmux} resize-window ${target} -a`);
     await keys(`${tmux} set-buffer '${agent!.sent}' && ${tmux} paste-buffer -p ${target} && ${tmux} send-keys ${target} Enter`);
     await wait(async()=>(await log()).includes('HOLD_ENDED'));
