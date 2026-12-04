@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.120.1] - 2026-12-04
+
+### Fixed
+
+- **release:** pin the F-Droid buildserver image to a digest that still exists ([#3611](https://github.com/mihazs/lazysh/pull/3611))
+
 ## [1.120.0] - 2026-12-04
 
 ### New
