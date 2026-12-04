@@ -5,7 +5,7 @@ The companion checks for, installs, tests and rolls back its own releases on the
 ```
 lazysh-agent update [--check | --dry-run | --rollback | --status]
                     [--version X.Y.Z [--allow-downgrade]] [--channel stable|prerelease]
-                    [--expect-sha256 HEX64 --expect-bytes N] [--yes] [--json]
+                    [--expect-sha256 HEX64 --expect-bytes N] [--expect-previous-sha256 HEX64] [--yes] [--json]
 ```
 
 With no mode flag the command installs the release. The mode flags exclude each other.
@@ -16,6 +16,7 @@ With no mode flag the command installs the release. The mode flags exclude each 
 | `--check` | Resolves the release and reports `current` and `latest`. Makes no change and creates no file. Exit 0 when up to date, **10 when an update is available**. |
 | `--dry-run` | Does everything an install does up to the replace: resolve, download, verify, self-test. Then deletes what it staged. Nothing installed or recorded changes. Needs no confirmation. |
 | `--rollback` | Reinstalls the kept previous companion through the same verified, self-tested replace. The companion it replaces becomes the new previous one, so a second `--rollback` undoes the first. Needs no network. Exit 28 when there is nothing to restore. |
+| `--expect-previous-sha256` | Only with `--rollback`: 64 lowercase hex digits, the SHA-256 of the kept previous copy the caller looked at (`--status` prints it). The check runs under the installation lock, and the command exits 31 (`previousChanged`) without replacing anything when the kept copy is a different one, for example because another update or a rollback ran in between. |
 | `--status` | Offline. Reports the installed companion, the previous copy and the last recorded operation. Never creates state and never touches the network. |
 | `--version X.Y.Z` | Resolves that release (`releases/tags/vX.Y.Z`) instead of the latest. Strict `X.Y.Z`. A version older than the installed one exits 23 unless `--allow-downgrade` is given. (The latest release being older than the installed build is not an update: `upToDate`.) |
 | `--allow-downgrade` | Only with `--version`. Installs an older release; the replaced one is kept as the previous copy. |
@@ -67,6 +68,7 @@ A failure sets `"outcome": "failed"` and `"error": {"kind", "detail", "message",
 | 27 | `unsafeInstallLocation` | The managed directory is not a private directory of this user on a local filesystem (it is writable by others, a symlink, or the installed file is not owner-only), or there is no published companion for this operating system and architecture, or no user data directory. On Windows it covers a namespace that fails the owner, DACL and reparse-point admission, and a kept previous copy that is still in use (see below). |
 | 28 | `noPreviousVersion` | `--rollback` with no kept previous copy, or one nobody recorded. |
 | 29 | `uncertain` | The replace may have completed but could not be confirmed or undone. Run `--status`. |
+| 31 | `previousChanged` | `--rollback --expect-previous-sha256` named a kept previous copy that is no longer the recorded one. Nothing was replaced. |
 
 `error.detail` is one of `dns`, `connect`, `timeout`, `tls`, `http`, `rateLimited`, `interrupted`, `digestMismatch`, `sizeMismatch`, `pinMismatch`, `redirectRefused`, `insecureUrl`, `commitMismatch`.
 

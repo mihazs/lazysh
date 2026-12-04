@@ -22,7 +22,7 @@ pub async fn run(
     report: &mut Report,
 ) -> Result<(), Fault> {
     if mode == Mode::Rollback {
-        rollback(output, report)
+        rollback(args, output, report)
     } else {
         install(args, mode, output, report).await
     }
@@ -201,12 +201,21 @@ fn replace(
     Ok(retained(kept, had, from.map(str::to_owned)))
 }
 
-fn rollback(output: &Output, report: &mut Report) -> Result<(), Fault> {
+fn rollback(args: &Args, output: &Output, report: &mut Report) -> Result<(), Fault> {
     let store = Store::open(false)?.ok_or(Failure::NoPreviousVersion)?;
     let previous = state::State::read(&crate::state_directory()?)
         .previous
         .filter(|_| store.exists(PREVIOUS))
         .ok_or(Failure::NoPreviousVersion)?;
+    // Checked under the installation lock `Store::open` took, so a caller that looked at the kept copy earlier
+    // (a second click, another client) cannot restore one that has since been replaced.
+    if args
+        .expect_previous_sha256
+        .as_deref()
+        .is_some_and(|expected| expected != previous.sha256)
+    {
+        return Err(Failure::PreviousChanged.into());
+    }
     let installed = current::detect()?;
     let had = store.current()?.is_some();
     // A PATH copy that is only running is not what is being replaced.
