@@ -17,6 +17,22 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('first-run checklist fits the viewport and opens the existing host editor',async({page},testInfo)=>{
+  if(testInfo.project.name==='phone')await page.setViewportSize({width:320,height:640});
+  await page.addInitScript(()=>{
+    const previous=window.nativeFixtureInvoke;
+    window.nativeFixtureInvoke=(command,args)=>command==='list_hosts' ? Promise.resolve([]) : previous(command,args);
+  });
+  await page.goto('/');
+  const checklist=page.getByRole('region',{name:'Get started'});
+  await expect(checklist).toBeVisible();
+  const bounds=await checklist.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await checklist.getByRole('button',{name:'Add a host'}).click();
+  await expect(page.getByRole('dialog',{name:'Add a host'})).toBeVisible();
+});
+
 test('home and sidebar display the canonical Bed Mode mark',async({page},testInfo)=>{
   await page.goto('/');
   const welcomeMark=page.getByRole('img',{name:'lazysh',exact:true});

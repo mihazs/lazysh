@@ -9,12 +9,14 @@ async function openHome(page:Page,hasHost:boolean,delayed=false) {
     window.homeCalls=[];
     let release:()=>void=()=>{};
     const gate=new Promise<void>(resolve=>{release=resolve;});window.releaseHomeHosts=release;
-    window.nativeFixtureInvoke=async command=>{
+    let hosts=hasHost?[{id:'home-host',name:'A very long saved workstation name that must fit on a narrow phone',hostname:'fixture.invalid',username:'owner',port:2222,transport:'mosh'}]:[];
+    window.nativeFixtureInvoke=async (command,args)=>{
       window.homeCalls.push(command);
       if(command==='list_hosts'){
         if(delayed)await gate;
-        return hasHost?[{id:'home-host',name:'A very long saved workstation name that must fit on a narrow phone',hostname:'fixture.invalid',username:'owner',port:2222,transport:'mosh'}]:[];
+        return hosts;
       }
+      if(command==='save_host'){hosts=[args.host as typeof hosts[number]];return args.host;}
       if(command==='has_credentials')return false;
       if(command==='local_capability')return {available:false,reason:'Synthetic'};
       if(command==='transport_capabilities')return {mosh:true,et:false};
@@ -24,6 +26,36 @@ async function openHome(page:Page,hasHost:boolean,delayed=false) {
   },{hasHost,delayed});
   await page.goto('/');
 }
+
+test('phone home keeps an unfinished checklist after a host is saved',async({page},info)=>{
+  test.skip(info.project.name!=='phone');
+  await page.setViewportSize({width:320,height:640});
+  await page.addInitScript(()=>localStorage.setItem('lazysh:first-run','active'));
+  await openHome(page,true);
+  const checklist=page.getByRole('region',{name:'Get started'});
+  await expect(checklist).toBeVisible();
+  await expect(checklist.getByRole('button',{name:'Connect to a host'})).toBeEnabled();
+  const bounds=(await checklist.boundingBox())!;
+  expect(bounds.x+bounds.width).toBeLessThanOrEqual(320);
+  await checklist.getByRole('button',{name:'Connect to a host'}).click();
+  await expect(page.getByRole('dialog',{name:'Command palette'})).toBeVisible();
+  expect(await page.evaluate(()=>window.homeCalls.filter(call=>call==='connect'))).toEqual([]);
+});
+
+test('saving the first host carries the checklist into phone home',async({page},info)=>{
+  test.skip(info.project.name!=='phone');
+  await page.setViewportSize({width:320,height:640});
+  await openHome(page,false);
+  await page.getByRole('region',{name:'Get started'}).getByRole('button',{name:'Add a host'}).click();
+  const editor=page.getByRole('dialog',{name:'Add a host'});
+  await editor.getByLabel('Name',{exact:true}).fill('Owned host');
+  await editor.getByLabel('Hostname or IP').fill('fixture.invalid');
+  await editor.getByLabel('Username').fill('owner');
+  await editor.getByRole('button',{name:'Save host'}).click();
+  await expect(page.getByRole('region',{name:'Saved connections'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Get started'}).getByRole('button',{name:'Connect to a host'})).toBeVisible();
+  expect(await page.evaluate(()=>window.homeCalls.filter(call=>call==='connect'))).toEqual([]);
+});
 
 test('phone home shows loading, then a saved host and explicit connection and add actions',async({page},info)=>{
   test.skip(info.project.name!=='phone','Phone home');

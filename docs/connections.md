@@ -6,6 +6,11 @@ On a phone, the home screen lists saved connections when no terminal is active. 
 
 For a jump host, follow [connect through a bastion](how-to/connect-through-bastion.md). For a guided direct connection, complete [your first SSH session](tutorials/first-ssh-session.md).
 
+On a new installation, **Get started** links to host creation, companion setup and
+inbox monitoring. Connect to the saved host before opening companion setup; the
+checklist marks that step complete after the host companion responds. Once all
+three steps are complete, the checklist closes and stays closed on this device.
+
 ## Enter a saved default multiplexer
 
 In **Edit host**, choose **Default multiplexer** (tmux, Herdr or Zellij) and enter

@@ -3133,4 +3133,12 @@ export const english = {
   terminalLinkCopy: "Copy",
   terminalLinkOpen: "Open",
   terminalLinkOpenHost: "Open on host",
+  firstRunTitle: "Get started",
+  firstRunDone: "Done",
+  firstRunTodo: "To do",
+  firstRunAddHost: "Add a host",
+  firstRunConnect: "Connect to a host",
+  firstRunCompanion: "Set up the companion",
+  firstRunInbox: "Enable inbox monitoring",
+  firstRunConnectHint: "Connect to a host to set up its companion.",
 } as const;

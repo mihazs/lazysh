@@ -1691,6 +1691,13 @@ button svg {
 .workspace-navigation-modes button { flex: 1 1 auto; min-height: 44px; min-width: 44px; padding: 5px 3px; border-color: transparent; background: transparent; font-size: 11px; white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; }
 .workspace-navigation-modes button[aria-current="page"], .workspace-live-sessions button[aria-current="location"] { background: var(--ui-fill-selected); }
 .navigation-connections { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.first-run { width: 100%; margin: 0 0 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: 12px; text-align: left; }
+.first-run h2 { margin: 0 0 .5rem; font-size: 1rem; }
+.first-run ol { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+.first-run li { display: flex; align-items: center; gap: .5rem; }
+.first-run li span { min-width: 3.5rem; font-size: .75rem; }
+.first-run button { min-height: 44px; text-align: left; }
+.first-run p { margin: .5rem 0 0; font-size: .8rem; }
 .navigation-connections[hidden], .workspace-navigation-scroll[hidden], .workspace-navigation-agents[hidden] { display: none; }
 .workspace-navigation-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .workspace-navigation-content, .workspace-navigation-agents { min-width: 0; }
