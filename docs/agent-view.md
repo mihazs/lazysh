@@ -442,6 +442,9 @@ Not covered yet: opening a plain terminal session in the folder when no multiple
 
 ## Per-agent capabilities
 
+Gemini CLI conversation history shows recorded info, warning and error notices
+as labelled text, with display text limited to 2,000 characters.
+
 Target capability once the slices ship. "Keys" means a send through the guarded
 input path, using the agent's profile, with read-back verification.
 
