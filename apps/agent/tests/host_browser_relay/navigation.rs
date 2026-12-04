@@ -612,13 +612,12 @@ fn a_denied_download_and_a_denied_file_chooser_are_reported_and_a_flood_stays_sm
     client.relay.stop();
 }
 
-/// The page that a real browser is shown on a loopback site: three colored links, one that opens a page in
-/// another tab, one that is a file and one that is a page in the same tab.
+/// The three links retain their tap coordinates. A uniform background identifies this page at any frame size.
 const START: &str =
-    "<!doctype html><title>Start</title><style>body{margin:0}a{display:block;height:200px}</style>
-<a href=\"/popup\" target=\"_blank\" style=\"background:#c80000\"></a>
-<a href=\"/file\" style=\"background:#0000c8\"></a>
-<a href=\"/next\" style=\"background:#c8c800\"></a>";
+    "<!doctype html><title>Start</title><style>body{margin:0;background:#c8c800}a{display:block;height:200px}</style>
+<a href=\"/popup\" target=\"_blank\"></a>
+<a href=\"/file\"></a>
+<a href=\"/next\"></a>";
 const POPUP: &str =
     "<!doctype html><title>Popup</title><body style=\"margin:0;background:#00c800\">";
 const NEXT: &str = "<!doctype html><title>Next</title><body style=\"margin:0;background:#c800c8\">";
