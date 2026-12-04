@@ -100,6 +100,7 @@ The exception is the official Gotify Android lane (`native-android-gotify`): it 
 | Mosh transport, push registration | the client set plus iOS, and Android Mosh or Android auxiliary and both ntfy variants respectively |
 | Release APK build configuration: `.github/workflows/release-artifacts.yml`, `.github/actions/ghostty-zig/**`, `.changeset/release-artifacts.ts` | everything the next row selects, plus `native-android-release-core` (a pull request only, never a push): the Google release APK built with `native-terminal`, once with the kill switch on and once with it off, held to the size ceiling of `release-artifacts.ts` and to carrying the engine only with the switch on (`apk-engine.ts`) |
 | Gotify owner (`tests/android-gotify.test.ts`, `tests/support/androidGotify.ts`, `GotifyAndroidTest.kt`, `gotify-provenance.json`) and the ntfy and SSH helpers it reuses | the Gotify lane (`native-android-gotify`), plus the jobs the helper itself selects |
+| Version planning (`.github/workflows/version.yml`, `tests/release-version.test.ts`) | none. The dedicated `release-tools` job still runs |
 | Workflows, `.github/scripts` or `.github/actions`, manifests, lockfiles, release tooling, any unlisted path | every required job and `terminal-perf`, with both ntfy variants |
 
 The Appium suite (`native-android-appium`, `apps/client/mobile-e2e`) is **report-only**: it runs on the paths above, on `main` (plus its
