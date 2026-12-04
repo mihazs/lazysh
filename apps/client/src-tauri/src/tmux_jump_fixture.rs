@@ -1123,6 +1123,10 @@ async fn product_actor_probe() {
     )
     .await
     .unwrap();
+    let (focus, mut changes) = mpsc::unbounded_channel();
+    let control = control.with_focus_changes(move || {
+        let _ = focus.send(());
+    });
     let (cancel, mut cancellation) = watch::channel(false);
     let (binding, queued) = crate::tmux_jump::start_with_revoked_queue_fixture(
         control,
@@ -1151,6 +1155,7 @@ async fn product_actor_probe() {
     assert_eq!(oversized["name"], long_name);
     assert!(oversized["restoreName"].is_null());
     assert_eq!(target["windows"][0]["name"], expected_window);
+    while changes.try_recv().is_ok() {}
     let selected = f.local(&[
         "new-window",
         "-t",
@@ -1161,6 +1166,11 @@ async fn product_actor_probe() {
         "-F",
         "#{window_id}",
     ]);
+    assert_eq!(
+        timeout(BOUND, changes.recv()).await.unwrap(),
+        Some(()),
+        "the idle control actor did not invalidate the display observation"
+    );
     let notified =
         serde_json::to_value(binding.call(&lease, &mut cancellation, None).await.unwrap()).unwrap();
     assert_eq!(notified["current"]["windowId"], selected);
