@@ -211,6 +211,9 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
 - **Restore.** A local intent saves `{ local: true, target, attached? }`, so restore
   reattaches the same local multiplexer session. The working directory is still not
   saved; the multiplexer session keeps its own.
+  The native Linux GUI case `native-e2e/localRestore.spec.ts` passed locally with a private
+  tmux server: after the app is killed, no client attaches before Restore; the same pane,
+  shell process and output return afterward. Hosted and other-platform acceptance remain separate.
 
 ## Security
 
