@@ -48,6 +48,7 @@ pub struct Tools {
     /// Multiplexers a local session can attach: on the PATH local commands receive, and never tmux
     /// on a native Windows target, which has no tmux build.
     tmux: bool,
+    rmux: bool,
     herdr: bool,
     zellij: bool,
     /// An Android SDK `adb` (or, on macOS, `xcrun`) resolves: the Devices view works.
@@ -78,6 +79,7 @@ pub async fn local_capability() -> Capability {
             previews: true,
             devices: crate::host::local_devices().await,
             tmux: attachable("tmux").await,
+            rmux: crate::multiplexer::local_rmux_available().await,
             herdr: attachable("herdr").await,
             zellij: attachable("zellij").await,
         };
@@ -903,7 +905,7 @@ mod desktop {
                 return Err(error);
             }
         }
-        if matches!(entry.kind, crate::multiplexer::MultiplexerKind::Tmux) {
+        if entry.kind.is_tmux_family() {
             // As over SSH, a client that cannot be verified leaves the terminal without
             // navigation; the attach itself stands.
             let server = entry.server().map_err(|error| error.message().to_owned())?;
@@ -1688,7 +1690,7 @@ mod tests {
     async fn the_default_target_reports_the_multiplexers_a_local_session_can_attach() {
         let capability = serde_json::to_value(local_capability().await).unwrap();
         let tools = &capability["targets"][0]["tools"];
-        for tool in ["tmux", "herdr", "zellij"] {
+        for tool in ["tmux", "rmux", "herdr", "zellij"] {
             assert!(tools[tool].is_boolean(), "{tool} is missing from {tools}");
         }
         // tmux has no native Windows build.
