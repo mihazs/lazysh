@@ -33,7 +33,7 @@ For a supplemental run on an owned Android emulator with SwiftShader, set the in
 | `scroll-history-by-touch` | Scrolls the history with a finger | the core's viewport |
 | `selection-and-copy` | Long-presses a word and taps Copy | both selection handles and the exact clipboard text |
 | `paste-from-toolbar` | Pastes | the command line |
-| `link-tap` | Taps a printed URL | the link prompt shows the URL and offers Open in browser |
+| `link-hold` | Holds a printed URL | the link menu names the URL, offers Copy and Open, and Copy writes the URL |
 | `attachment-path-paste` | Uploads a small file and pastes its path into the active native shell while a second shell also observes input | the host file contents, the active shell's exact bracketed paste and no bytes in the inactive shell |
 | `osc52-clipboard-consent` | Runs a remote OSC 52 write and taps Allow | the prompt previews the payload and the Android clipboard receives it after consent |
 | `pinch-zoom` | Pinches | the remote pty's size |

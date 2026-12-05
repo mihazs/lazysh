@@ -58,6 +58,21 @@ describe('links tapped on the native adapter anchor', () => {
     expect(handlers.openUrl).toHaveBeenCalledTimes(2);
   });
 
+  it('shows the pane its link menu for a right click over a URL and leaves the click alone elsewhere, over a path or for a program that owns the mouse', async () => {
+    const {adapter, handlers, target, fire} = await mounted();
+    const menuUrl = vi.fn();
+    adapter.registerLinks({...handlers, menuUrl});
+    await adapter.attach(target);
+    fire('contextmenu', 15, 5, {button: 2});
+    await vi.waitFor(() => expect(menuUrl).toHaveBeenCalledExactlyOnceWith('https://example.com/docs', {x: 15, y: 5, pointer: 'mouse'}));
+    fire('contextmenu', 55, 45, {button: 2});
+    fire('contextmenu', 25, 35, {button: 2});
+    fire('contextmenu', 15, 5, {button: 2, pointerType: 'touch'});
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(menuUrl).toHaveBeenCalledTimes(1);
+    expect(handlers.openUrl).not.toHaveBeenCalled();
+  });
+
   it('opens a host path only when the host confirms the file, as the xterm.js backend does', async () => {
     const {adapter, handlers, asked, target, tap} = await mounted();
     await adapter.attach(target);

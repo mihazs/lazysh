@@ -102,6 +102,12 @@ describe('what belongs to the URL',()=>{
     ['wow https://example.com/a!?','https://example.com/a'],
     ['http://localhost:3000/a#top;','http://localhost:3000/a#top'],
     ['xhttps://example.com ftp://example.com/a',''],
+    ['http://[::1]:8080/health, ok','http://[::1]:8080/health'],
+    ['(http://[2001:db8::1]/a)','http://[2001:db8::1]/a'],
+    ['listening on https://127.0.0.1:8443/?token=a%20b&next=/c.','https://127.0.0.1:8443/?token=a%20b&next=/c'],
+    ['[a](https://example.com/a?b=(c)) done','https://example.com/a?b=(c)'],
+    ['![img](https://example.com/i.png "title")','https://example.com/i.png'],
+    ['HTTPS://EXAMPLE.COM/Path;','HTTPS://EXAMPLE.COM/Path'],
   ])('%j',(line,expected)=>{
     const found=urls(screen([line],80),80,1);
     expect(found).toEqual(expected?[expected]:[]);

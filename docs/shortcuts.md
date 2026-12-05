@@ -286,6 +286,27 @@ the bottom edge shows where it starts. With a screen reader on, or with the
 bottom swipe switched off in Preferences, an **Open bottom menu** button in the
 session controls opens the same menu.
 
+## Links printed in the terminal
+
+lazysh reads every `http` and `https` address in the terminal output, including one the terminal wrapped
+over several rows, one a program broke at the edge of a box, and an OSC 8 hyperlink (which opens its target,
+never the text it shows). Trailing punctuation and an unmatched closing bracket are left out of the address.
+Other schemes are never links.
+
+| Gesture | Result |
+| --- | --- |
+| Tap, or click with a mouse | Opens the address on this device (the guest), in an in-app tab on Android and iOS and in your default browser on a desktop. There is no confirmation, and a sign-in link still waits for its tunnel as in [Sign in on a host from your device](how-to/sign-in-on-a-host-from-your-device.md). |
+| Touch and hold, or right-click | A menu that shows the whole address, then **Copy** and **Open**. **Open on host**, which opens the address in the [Host browser](host-browser.md), joins them once that tool can load a first page. |
+
+On a phone the menu is a sheet over the bottom edge of the visible screen, above an open soft keyboard. It never
+takes focus from the terminal, so the keyboard stays and the terminal does not move. On a desktop it is a popover
+at the pointer that takes focus: **Up**, **Down**, **Home**, **End** and **Enter** choose, and **Escape** closes
+it and returns to the terminal. A tap elsewhere or any key typed to the terminal also closes it. A
+program that tracks the mouse keeps its right click unless **Shift** is held. A touch hold that is not over an
+address still selects the word. Addresses are not underlined on a touch screen.
+
+Links in the Agent view's transcript are Markdown links and keep their own confirmation.
+
 ## Command palette
 
 Press **Ctrl+K** (Cmd+K on macOS) outside the terminal, or **Ctrl+Shift+P**

@@ -4,7 +4,7 @@ import {version} from '@xterm/xterm/package.json';
 import {decodeClipboardRequest} from './preferences';
 import {installMoshResize} from './xterm/moshResize';
 import {TerminalFitAddon} from './xterm/terminalFit';
-import {installTerminalLinks} from './xterm/links';
+import {installTerminalLinks, urlAt} from './xterm/links';
 import {applyXtermPreferences} from './xterm/terminalBold';
 import {createTerminal, keepViewportScrolls, observeTerminalInput, syncTerminalViewport} from './xterm/terminal';
 import {inclusiveEnd} from './terminalTouchSelection';
@@ -273,8 +273,9 @@ export class XtermTerminalAdapter implements TerminalAdapter {
   }
 
   registerLinks(handlers: Parameters<TerminalAdapter['registerLinks']>[0]) {
-    return installTerminalLinks(this.xterm, handlers.openUrl, handlers.hostPaths);
+    return installTerminalLinks(this.xterm, handlers.openUrl, handlers.hostPaths, handlers.menuUrl);
   }
+  async urlAt(cell: TerminalCell) { return urlAt(this.xterm, cell); }
 
   focus() { this.xterm.focus(); }
   blur() { this.xterm.blur(); }
