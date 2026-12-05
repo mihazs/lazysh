@@ -70,7 +70,9 @@ test('saved named multiplexer entry is explicit and reachable on phone and deskt
   const editor=page.getByRole('dialog',{name:'Edit host',exact:true});
   await editor.getByRole('combobox',{name:'Default multiplexer',exact:true}).selectOption('tmux');
   await editor.getByLabel('Default multiplexer session',{exact:true}).fill('my-new-workspace');
-  await expect(editor.getByRole('combobox',{name:'Preferred transport',exact:true})).toHaveValue('mosh');
+  await editor.getByTestId('host-transport-open').click();
+  await expect(page.getByRole('combobox',{name:'Preferred transport',exact:true})).toHaveValue('mosh');
+  await page.getByTestId('host-transport-back').click();
   await expect(editor.getByText('Attach to the named session, or create it using the selected multiplexer. No other session is selected.')).toBeVisible();
   const target=editor.getByLabel('Default multiplexer session',{exact:true});
   await target.scrollIntoViewIfNeeded();

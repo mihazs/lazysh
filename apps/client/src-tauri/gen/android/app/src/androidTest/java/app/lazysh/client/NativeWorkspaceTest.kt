@@ -4451,7 +4451,7 @@ class NativeWorkspaceTest {
             addOwnedHost(scenario, host, "127.0.0.1", fixture.getString("username"), fixture.getInt("port")) {
                 selectNativeOption(scenario, fixture.getString("nonce"), "[role=dialog] select:has(option[value='tmux'])", "tmux")
                 typeInto(scenario, "[role=dialog] input[maxlength='200']", session)
-                selectNativeOption(scenario, fixture.getString("nonce"), "[role=dialog] select:has(option[value='ssh'])", "ssh")
+                chooseOwnedSshTransport(scenario, fixture.getString("nonce"))
             }
             connect("when the session is missing")
             endOwnedConnection(scenario, child)
@@ -6185,7 +6185,8 @@ class NativeWorkspaceTest {
                     selectOwnedOption("[role=dialog] select:has(option[value='herdr'])", "herdr")
                     typeInto(scenario, "[role=dialog] input[maxlength='200']", fixture.getJSONObject("herdr").getString("name"))
                 }
-                selectTransport()
+                // The Add Host editor keeps the transport on its own page; the connect dialog below still has the select in Connection options.
+                chooseOwnedSshTransport(scenario, nonce, if (useMosh) "mosh" else "ssh")
             }
             val connect = "button[aria-label='Connect to $name']"
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, connect)).perform(webClick())
@@ -6533,7 +6534,7 @@ class NativeWorkspaceTest {
         val port = parity.port("primary")
         addOwnedHost(scenario, name, "127.0.0.1", parity.username, port) {
             // The default transport is Auto, which would try Mosh first; these cases are about the SSH route.
-            selectNativeOption(scenario, parity.nonce, "[role=dialog] select:has(option[value='ssh'])", "ssh")
+            chooseOwnedSshTransport(scenario, parity.nonce)
             selectNativeOption(scenario, parity.nonce, "[role=dialog] select:has(option[value='herdr'])", multiplexer)
             typeInto(scenario, "[role=dialog] input[maxlength='200']", session)
         }
@@ -6601,8 +6602,13 @@ class NativeWorkspaceTest {
      * Add Host dialog, as the other owned cases do: the saved preference reaches the connect dialog, where the
      * transport select sits in the collapsed Connection options and so is not hit-testable.
      */
-    private fun chooseOwnedSshTransport(scenario: ActivityScenario<MainActivity>, parity: OwnedParity) =
-        selectNativeOption(scenario, parity.nonce, "[role=dialog] select:has(option[value='ssh'])", "ssh")
+    private fun chooseOwnedSshTransport(scenario: ActivityScenario<MainActivity>, nonce: String, transport: String = "ssh") {
+        onWebView().withElement(findElement(Locator.CSS_SELECTOR, "[data-testid='host-transport-open']"))
+            .perform(webScrollIntoView()).perform(webClick())
+        selectNativeOption(scenario, nonce, "[data-testid='host-transport']", transport)
+        onWebView().withElement(findElement(Locator.CSS_SELECTOR, "[data-testid='host-transport-back']"))
+            .perform(webScrollIntoView()).perform(webClick())
+    }
 
     /** Waits for this refusal in `scope` (the whole open dialog by default) with no terminal; unlike awaitDocument, an alert is the goal. */
     private fun awaitOwnedRefusal(scenario: ActivityScenario<MainActivity>, stage: String, text: String, scope: String = "[role=dialog]") {
@@ -6839,7 +6845,7 @@ class NativeWorkspaceTest {
                 assertTrue("$stage: the forward must listen on a valid device port", local in 1..65535)
                 return local
             }
-            addOwnedHost(scenario, name, "127.0.0.1", parity.username, parity.port("preview")) { chooseOwnedSshTransport(scenario, parity) }
+            addOwnedHost(scenario, name, "127.0.0.1", parity.username, parity.port("preview")) { chooseOwnedSshTransport(scenario, parity.nonce) }
             parity.mark("preview")
             openOwnedConnect(scenario, name)
             chooseOwnedPrivateKey(scenario, preview.getString("privateKey"), parity.label)
@@ -6898,7 +6904,7 @@ class NativeWorkspaceTest {
             fun awaitIdle(stage: String, panel: String) = awaitPanel("$stage: $panel idle", "!document.querySelector('$panel [role=status]')")
             fun awaitAlert(stage: String, panel: String, text: String) = awaitPanel(stage,
                 "document.querySelector('$panel .inline-error[role=alert]')?.textContent.includes(${JSONObject.quote(text)})===true")
-            addOwnedHost(scenario, name, "127.0.0.1", parity.username, parity.port("files")) { chooseOwnedSshTransport(scenario, parity) }
+            addOwnedHost(scenario, name, "127.0.0.1", parity.username, parity.port("files")) { chooseOwnedSshTransport(scenario, parity.nonce) }
             parity.mark("files")
             openOwnedConnect(scenario, name)
             chooseOwnedPrivateKey(scenario, files.getString("privateKey"), parity.label)
