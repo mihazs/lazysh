@@ -11,6 +11,7 @@ import {startingDone,type Starting} from './startingProgress';
 import {knownDirectories,resumeCommand,validAbsolutePath,validSessionId} from './herdrCreate';
 import {herdrFocusAction} from './multiplexerTabs';
 import AgentSwitcher from './AgentSwitcher';
+import {useSoftKeyboard} from './useSoftKeyboard';
 import {agentSwitchShortcut,useCapturedShortcut} from './keyboard';
 import {focusedPane,type LinkedAgent} from './herdrPaneLink';
 import AgentApprovalDock from './AgentApprovalDock';
@@ -93,6 +94,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     setQueuedPrompts(previous=>JSON.stringify(previous)===JSON.stringify(queued)?previous:queued);
   },[]);
   const trackUsage = useCallback((next?:Record<string,number|string>)=>setUsage(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next),[]);
+  const keyboard=useSoftKeyboard();
   // Under Herdr the focused pane of the attached server decides which agent this view belongs to; a 3 s read follows it.
   const navigation=useHerdrNavigation({sessionId,herdrSession,visible:shown && !!herdrSession,intervalMs:3000});
   // Only a read made while the view is shown says anything about the pane focused now.
@@ -365,7 +367,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const focusedFolder=herdrSession ? navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.cwd ?? undefined : undefined;
   const viewFolder=selected ? selected.cwd ?? selected.row?.project : row?.project ?? focusedFolder;
   const listing=!!herdrSession && !selected && (!reader || choosing);
-  return <section className="agent-view" data-testid="agent-view" data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
+  return <section className="agent-view" data-testid="agent-view" data-keyboard={keyboard.open ? 'open' : undefined} data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
     <header className="agent-view-header">
       {state && !canSwitch && <StatusRing tone={state.tone} />}
       {canSwitch && <AgentSwitcher rows={switchRows} nameOf={row=>liveName(row.agent_session)} current={navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.pane_id} open={switching} onOpenChange={setSwitching} onSwitch={switchTo}/>}

@@ -245,6 +245,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   (seen on an Android 13 WebView, #1840): Send, Stage in terminal and Stop stay enabled and
   first leave the field, which ends the composition, then act once on the committed draft.
   Enter on a hardware keyboard is still ignored while composing.
+  Send keeps the same 6 px inset from the field's border, and stays centered on the first line, with the on-screen
+  keyboard open or closed; the bottom safe-area padding is dropped while the keyboard covers it.
 - The composer is always under a followed conversation (`AgentComposer`). On tmux it
   binds itself to the pane a hook report names: the destination returned by the guarded
   `snapshot` must carry that exact pane ID before the guarded `bind` is sent, so no

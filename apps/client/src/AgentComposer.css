@@ -1,7 +1,7 @@
 /* The message box: one rounded field, tonal like the rows above it, that grows with what is typed. Attach and the mode switch sit
  * on its leading edge; Stop and Send on its trailing edge, round and 40 px, so a thumb finds them without looking. The quick
  * inserts, the receipt and the notes take the rows inside it. The ring is drawn by the field's own focus, never a border. */
-.agent-composer { flex: 0 0 auto; display: grid; gap: 6px; margin: 6px 12px 10px; padding: 6px; border: 0; border-radius: 24px; background: var(--av-row); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text) 10%, transparent); max-height: 60%; overflow: auto; min-width: 0; }
+.agent-composer { --agent-composer-pad: 6px; --agent-composer-control: 44px; flex: 0 0 auto; display: grid; gap: 6px; margin: 6px 12px 10px; padding: var(--agent-composer-pad); border: 0; border-radius: calc(var(--agent-composer-control) / 2 + var(--agent-composer-pad)); background: var(--av-row); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text) 10%, transparent); max-height: 60%; overflow: auto; min-width: 0; }
 .agent-composer:has(> .agent-composer-row > textarea:focus-visible) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-focus-ring) 45%, transparent); }
 @supports (backdrop-filter: blur(16px)) and (background: color-mix(in srgb, black 90%, transparent)) {
   .agent-composer {
@@ -16,11 +16,11 @@
   .agent-composer { outline: 1px solid CanvasText; outline-offset: -1px; }
   .agent-composer:has(> .agent-composer-row > textarea:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.agent-composer-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; min-width: 0; }
-.agent-composer-row > textarea { order: 0; flex: 1 1 0; min-width: 0; min-height: 44px; max-height: min(40vh, 14rem); margin: 0; padding: 11px 6px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
+.agent-composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.agent-composer-row > textarea { order: 0; flex: 1 1 0; min-width: 0; min-height: var(--agent-composer-control); max-height: min(40vh, 14rem); margin: 0; padding: 11px 6px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
 .agent-composer-row > textarea:focus-visible { outline: none; }
 .agent-composer-row > textarea::placeholder { color: var(--muted); }
-.agent-composer-row > .icon-button, .agent-composer-row > .agent-composer-send { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
+.agent-composer-row > .icon-button, .agent-composer-row > .agent-composer-send { flex: 0 0 auto; width: var(--agent-composer-control); height: var(--agent-composer-control); min-width: var(--agent-composer-control); min-height: var(--agent-composer-control); margin: 0; padding: 0; border-radius: 50%; }
 .agent-composer-row > .icon-button { background: transparent; color: var(--muted); }
 .agent-composer-row > .icon-button:hover:not(:disabled) { background: var(--av-row-hover); color: var(--theme-text); }
 /* One line: attach and mode, the field, then Stop and Send. Once the text takes a second line the field gets the full width and the
@@ -50,6 +50,8 @@
 .agent-composer[data-attachment-open] .agent-composer-insert { display: none; }
 .agent-composer-note { margin: 0 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .agent-composer > section { margin: 0; font-size: 12px; }
+/* A section whose children are all hidden (the terminal input before it has anything to say) would still take a grid gap under the row. */
+.agent-composer > section:not(:has(> :not([hidden]))) { display: none; }
 .agent-composer > section > :is(p, div) { margin: 2px 0; }
 .agent-composer-attach { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px; }
 .agent-composer-attach > label, .agent-composer-attach > button { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--av-row-hover); color: var(--theme-text); font: inherit; cursor: pointer; }
