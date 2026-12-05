@@ -119,7 +119,7 @@ export default function AllHostsBoard({hosts, visible, onOpen}: {hosts: readonly
     </div>
     {!answered && <p className="loading" role="status">{t('agentsReading')}</p>}
     {answered && entries.length === 0 && failures.length === 0 && <div className="panel-empty"><Bot size={28}/><h3>{t('agentsEmpty')}</h3><p>{t('agentsEmptyHint')}</p></div>}
-    {rows.length > 0 && <div className="agent-board">{states.filter(state => rows.some(({row}) => row.state === state)).map(state => <section key={state} aria-label={t(reportedStateNames[state])} className="agent-column status-group" data-state={state}>
+    {rows.length > 0 && <div className="agent-board">{states.filter(state => filter === 'all' || state === filter).map(state => <section key={state} aria-label={t(reportedStateNames[state])} className="agent-column status-group" data-state={state} data-empty={!rows.some(({row}) => row.state === state) || undefined}>
       <h4>{t(reportedStateNames[state])} <span className="status-group-count">{formatNumber(rows.filter(({row}) => row.state === state).length)}</span></h4>
       {shown.filter(host => rows.some(entry => entry.host === host && entry.row.state === state)).map(host => {
         const own = rows.filter(entry => entry.host === host && entry.row.state === state).map(entry => entry.row);
