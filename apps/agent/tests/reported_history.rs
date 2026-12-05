@@ -289,10 +289,12 @@ fn a_stale_altered_or_foreign_reference_is_refused_without_reading_a_file() {
     refused(&state, "codex", &token);
     refused(&state, "opencode", &token);
     refused(&directory.path().join("other-state"), "claude", &token);
-    // The path is gone: the read still fails, with no page.
+    // The path is gone: the session has no messages to show, never the old ones.
     let moved = directory.path().join("moved.jsonl");
     std::fs::rename(&path, &moved).unwrap();
-    refused(&state, "claude", &token);
+    let gone = read_reference(&state, "claude", &token);
+    assert!(gone.status.success());
+    assert!(!String::from_utf8_lossy(&gone.stdout).contains("private words"));
     std::fs::rename(&moved, &path).unwrap();
     assert!(read_reference(&state, "claude", &token).status.success());
     // Turning transcript discovery off retires every reference, as it does reported history itself.
@@ -308,6 +310,91 @@ fn a_stale_altered_or_foreign_reference_is_refused_without_reading_a_file() {
     let other = reference_for(&state, "owned");
     assert_eq!(other["status"], "ambiguous");
     assert!(other.get("reference").is_none());
+}
+
+#[test]
+fn a_reported_session_without_a_transcript_yet_reads_as_an_empty_conversation() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("state");
+    let path = directory.path().join("project/fresh.jsonl");
+    report(&state, "claude", "fresh", &path);
+    let token = reference_for(&state, "fresh")["reference"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let page = |output: Output| {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let empty = page(read_reference(&state, "claude", &token));
+    assert_eq!(empty["messages"], json!([]));
+    assert_eq!(empty["hasMore"], json!(false));
+    assert!(empty.get("activity").is_none());
+    // The first message appears in place once the agent writes the file.
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let record = json!({"type":"user","uuid":"first","parentUuid":null,"message":{"content":"first prompt"}});
+    std::fs::write(&path, format!("{record}\n")).unwrap();
+    let page_after = page(read_reference(&state, "claude", &token));
+    assert!(page_after.to_string().contains("first prompt"));
+    // An explicit path, a directory and a dangling link are still read failures.
+    std::fs::remove_file(&path).unwrap();
+    let explicit = run(
+        &state,
+        &["transcript", "--agent", "claude", "--path"]
+            .into_iter()
+            .chain([path.to_str().unwrap(), "--view", "conversation"])
+            .collect::<Vec<_>>(),
+        &Value::Null,
+    );
+    assert!(!explicit.status.success() && explicit.stdout.is_empty());
+    std::fs::create_dir(&path).unwrap();
+    let directory_read = read_reference(&state, "claude", &token);
+    assert!(!directory_read.status.success() && directory_read.stdout.is_empty());
+    std::fs::remove_dir(&path).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(directory.path().join("nowhere"), &path).unwrap();
+        let dangling = read_reference(&state, "claude", &token);
+        assert!(!dangling.status.success() && dangling.stdout.is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_herdr_session_without_a_transcript_yet_reads_as_an_empty_conversation() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("claude");
+    let project = home.join("projects/one");
+    std::fs::create_dir_all(&project).unwrap();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let read = |agent: &str, id: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
+            .args(["herdr-conversation", "--agent", agent, "--session-id", id])
+            .env("LAZYSH_STATE_DIR", directory.path().join("state"))
+            .env("CLAUDE_CONFIG_DIR", &home)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let empty = read("claude", id);
+    assert!(
+        empty.status.success(),
+        "{}",
+        String::from_utf8_lossy(&empty.stderr)
+    );
+    let page: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!(page["messages"], json!([]));
+    let record = json!({"type":"user","uuid":"first","parentUuid":null,"sessionId":id,"message":{"content":"first prompt"}});
+    std::fs::write(project.join(format!("{id}.jsonl")), format!("{record}\n")).unwrap();
+    assert!(String::from_utf8_lossy(&read("claude", id).stdout).contains("first prompt"));
+    // Another agent and a malformed id are still refused.
+    for refused in [read("opencode", id), read("claude", "not-a-uuid")] {
+        assert!(!refused.status.success() && refused.stdout.is_empty());
+    }
 }
 
 #[test]

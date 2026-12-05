@@ -191,6 +191,8 @@ it.each(['enter','stale-pane','hidden','locked','wrong-server'] as const)('enter
     expect(mocks.invoke.mock.calls.filter(([command])=>command==='herdr_tree'||command==='herdr_action')).toHaveLength(0);
     return;
   }
+  // The focused agent has not reported a session yet, so the agents are listed from the options.
+  await user.click(await within(agent).findByRole('button',{name:'Agent view options'}));await user.click(await within(agent).findByRole('button',{name:'Choose another agent'}));
   await user.click(await within(agent).findByRole('button',{name:'Enter session'}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
   if(outcome==='hidden')await user.click(within(screen.getByRole('group',{name:'Session view'})).getByRole('button',{name:'Terminal'}));
