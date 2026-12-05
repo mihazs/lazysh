@@ -493,7 +493,9 @@ async function addOwnedSshHost(browser: WebDriver, server: OwnedSshServer) {
   await browser.type(await need(browser, 'input[placeholder="workstation.local"]', editor), '127.0.0.1');
   await browser.replace(await need(browser, 'label.port-field input', editor), String(server.port));
   await browser.type(await need(browser, 'input[placeholder="Your SSH username"]', editor), server.username);
+  await browser.click(await need(browser, '[data-testid="host-transport-open"]', editor));
   await browser.click(await need(browser, ".//label[contains(., 'Preferred transport')]//option[@value='ssh']", editor, 'xpath'));
+  await browser.click(await need(browser, '[data-testid="host-transport-back"]', editor));
   await browser.click(await need(browser, button('Save host'), editor, 'xpath'));
   await until('host editor closed', async () => (await browser.find(hostEditor)) ? undefined : true).catch(async error => {
     throw new Error(`${error.message}: ${JSON.stringify(await browser.script("return Array.from(document.querySelectorAll('[role=dialog] input,[role=dialog] select')).map(e=>({p:e.placeholder||e.type,v:e.value,invalid:!e.checkValidity()}))"))}`);
