@@ -1,5 +1,6 @@
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use rusqlite::params;
 use std::os::unix::fs::PermissionsExt;
 use web_push_native::p256::{self, elliptic_curve::sec1::ToEncodedPoint};
 const ENROLLMENT: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
@@ -77,6 +78,49 @@ impl Fixture {
             key: p256::SecretKey::from_slice(&[7; 32]).unwrap(),
             worker: None,
         }
+    }
+    async fn revoke_device(&self, credential: &str) {
+        assert_eq!(
+            self.post("/v1/push/revoke", credential, serde_json::Value::Null)
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+    async fn status(&self) -> Status {
+        self.service.db(|store| store.status()).await.unwrap()
+    }
+    async fn claim(&self) -> store::Job {
+        self.service
+            .db(|store| Ok(store.claim()?.unwrap()))
+            .await
+            .unwrap()
+    }
+    fn start_worker(&mut self) -> watch::Sender<bool> {
+        let (stop, receiver) = watch::channel(false);
+        let service = self.service.clone();
+        self.worker = Some(tokio::spawn(async move { service.worker(receiver).await }));
+        stop
+    }
+    pub(super) fn reopen(mut self) -> (tempfile::TempDir, Service) {
+        let directory = std::mem::replace(&mut self._directory, tempfile::tempdir().unwrap());
+        let config_path = directory.path().join("push.json");
+        self.service
+            .0
+            .config
+            .push()
+            .unwrap()
+            .write(&config_path)
+            .unwrap();
+        let certificate = self.sink.pem.clone();
+        drop(self);
+        let config = push::PushConfig::read(&config_path)
+            .unwrap()
+            .with_test_root(reqwest::Certificate::from_pem(certificate.as_bytes()).unwrap());
+        let service =
+            Service::open(Config::web_push(directory.path().join("state"), ADMIN, config).unwrap())
+                .unwrap();
+        (directory, service)
     }
     async fn post(
         &self,
@@ -180,6 +224,635 @@ impl Drop for Fixture {
     }
 }
 
+const SECOND_ENROLLMENT: &str = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+const SECOND_DEVICE: &str = "abababababababababababababababababababababababababababababababab";
+
+async fn activate_second(fixture: &mut Fixture) -> (serde_json::Value, p256::SecretKey, [u8; 16]) {
+    let second_key = p256::SecretKey::from_slice(&[8; 32]).unwrap();
+    let second_auth = [10; 16];
+    let (status, _) = fixture
+        .post(
+            "/v1/admin/push/add-device",
+            ADMIN,
+            serde_json::json!({"capability": SECOND_ENROLLMENT}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, second) = fixture
+        .post(
+            "/v1/push/bootstrap",
+            SECOND_ENROLLMENT,
+            serde_json::json!({"requestId":Uuid::new_v4(),"credential":SECOND_DEVICE}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let subscription = serde_json::json!({"requestId":Uuid::new_v4(),
+        "endpoint":format!("{}/up/second?cap=A%2fB", fixture.sink.origin),
+        "p256dh":URL_SAFE_NO_PAD.encode(second_key.public_key().to_encoded_point(false).as_bytes()),
+        "auth":URL_SAFE_NO_PAD.encode(second_auth)});
+    assert_eq!(
+        fixture
+            .post("/v1/push/subscription", SECOND_DEVICE, subscription)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (_, challenge_wire) = fixture.received.recv().await.unwrap();
+    let challenge: serde_json::Value = serde_json::from_slice(
+        &web_push_native::decrypt(
+            challenge_wire,
+            &second_key,
+            &web_push_native::Auth::from(second_auth),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(fixture.post("/v1/push/confirm", SECOND_DEVICE,
+        serde_json::json!({"challengeId":challenge["challengeId"],"nonce":challenge["nonce"]})).await.0, StatusCode::OK);
+    (second, second_key, second_auth)
+}
+
+#[tokio::test]
+async fn a_second_device_receives_events_and_its_revocation_preserves_the_first() {
+    for format in [push::EventFormat::BoundV2, push::EventFormat::BoundV3] {
+        exercise_two_devices(format).await;
+    }
+}
+
+async fn exercise_two_devices(format: push::EventFormat) {
+    let mut fixture = Fixture::with_format(format).await;
+    let first = fixture.activate().await;
+    let (second, second_key, second_auth) = activate_second(&mut fixture).await;
+    assert_ne!(first["deviceId"], second["deviceId"]);
+    source(&fixture.service, SOURCE, "two-devices").await;
+    let stop = fixture.start_worker();
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let mut paths = Vec::new();
+    for _ in 0..2 {
+        let (path, wire) = tokio::time::timeout(Duration::from_secs(3), fixture.received.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (key, auth, expected_id) = if path.contains("/up/second?") {
+            (&second_key, second_auth, &second["deviceId"])
+        } else {
+            (&fixture.key, [9; 16], &first["deviceId"])
+        };
+        let payload: serde_json::Value = serde_json::from_slice(
+            &web_push_native::decrypt(wire, key, &web_push_native::Auth::from(auth)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(payload["deviceId"], *expected_id);
+        assert_eq!(payload["receiptId"], receipt.receipt_id);
+        paths.push(path);
+    }
+    assert!(paths.iter().any(|path| path.contains("/up/first?")));
+    assert!(paths.iter().any(|path| path.contains("/up/second?")));
+    assert_eq!(
+        fixture
+            .post("/v1/push/revoke", SECOND_DEVICE, serde_json::Value::Null)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let next = enqueue(&fixture.service, SOURCE, &event()).await;
+    let (path, payload) = fixture.message().await;
+    assert!(path.contains("/up/first?"));
+    assert_eq!(payload["receiptId"], next.receipt_id);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), fixture.received.recv())
+            .await
+            .is_err()
+    );
+    stop.send_replace(true);
+    fixture.worker.take().unwrap().await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn revoking_a_queued_recipient_does_not_cancel_the_other_admitted_delivery() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    let first = fixture.activate().await;
+    let (second, _, _) = activate_second(&mut fixture).await;
+    let source_id = source(&fixture.service, SOURCE, "revocation").await;
+    let before = fixture.status().await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    let admitted = job.push_slot.as_deref().unwrap();
+    let endpoint = job.push.as_ref().unwrap().endpoint.clone();
+    let revoked = if admitted == first["deviceId"].as_str().unwrap() {
+        SECOND_DEVICE
+    } else {
+        assert_eq!(admitted, second["deviceId"].as_str().unwrap());
+        DEVICE
+    };
+    fixture.revoke_device(revoked).await;
+    let after = fixture.status().await;
+    assert!(after.enabled);
+    assert_eq!(after.generation, before.generation);
+    let active_id = receipt.receipt_id.clone();
+    let active_slot = job.push_slot.clone();
+    assert!(fixture
+        .service
+        .db(move |store| store.job_active(&active_id, active_slot.as_deref()))
+        .await
+        .unwrap());
+    fixture
+        .service
+        .db(move |store| store.finish(&job, true))
+        .await
+        .unwrap();
+    let receipt_id = receipt.receipt_id.clone();
+    assert_eq!(
+        fixture
+            .service
+            .db(move |store| store.receipt(source_id, &receipt_id))
+            .await
+            .unwrap()
+            .state,
+        "partial"
+    );
+    let next = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    assert_eq!(job.receipt.receipt_id, next.receipt_id);
+    assert_eq!(job.push.as_ref().unwrap().endpoint, endpoint);
+}
+
+#[tokio::test]
+async fn revoking_the_original_device_keeps_the_second_device_enabled() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    let (second, _, _) = activate_second(&mut fixture).await;
+    source(&fixture.service, SOURCE, "secondary-only").await;
+    let before = fixture.status().await;
+    fixture.revoke_device(DEVICE).await;
+    let after = fixture.status().await;
+    assert!(after.enabled);
+    assert_eq!(after.generation, before.generation);
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    assert_eq!(job.receipt.receipt_id, receipt.receipt_id);
+    assert_eq!(job.push_slot.as_deref(), second["deviceId"].as_str());
+    assert!(job.push.as_ref().unwrap().endpoint.contains("/up/second?"));
+}
+
+#[tokio::test]
+async fn revoking_an_admitted_recipient_does_not_retry_it_or_cancel_the_other() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    let first = fixture.activate().await;
+    let (second, _, _) = activate_second(&mut fixture).await;
+    let source_id = source(&fixture.service, SOURCE, "in-flight-revocation").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    let slot = job.push_slot.clone().unwrap();
+    let (credential, surviving) = if slot == first["deviceId"].as_str().unwrap() {
+        (DEVICE, second["deviceId"].as_str().unwrap())
+    } else {
+        assert_eq!(slot, second["deviceId"].as_str().unwrap());
+        (SECOND_DEVICE, first["deviceId"].as_str().unwrap())
+    };
+    let surviving = surviving.to_owned();
+    for _ in 0..2 {
+        assert_eq!(
+            fixture
+                .post("/v1/push/revoke", credential, serde_json::Value::Null)
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+    let id = receipt.receipt_id.clone();
+    let active_slot = slot.clone();
+    assert!(!fixture
+        .service
+        .db(move |store| store.job_active(&id, Some(&active_slot)))
+        .await
+        .unwrap());
+    fixture
+        .service
+        .db(move |store| store.finish(&job, false))
+        .await
+        .unwrap();
+    let remaining = fixture.claim().await;
+    assert_eq!(remaining.push_slot.as_deref(), Some(surviving.as_str()));
+    assert_ne!(remaining.push_slot.as_deref(), Some(slot.as_str()));
+    fixture
+        .service
+        .db(move |store| store.finish(&remaining, true))
+        .await
+        .unwrap();
+    let id = receipt.receipt_id.clone();
+    let status = fixture
+        .service
+        .db(move |store| store.receipt(source_id, &id))
+        .await
+        .unwrap();
+    assert_eq!(status.state, "partial");
+    assert!(status.may_have_reached_destination);
+}
+
+#[tokio::test]
+async fn an_interrupted_fanout_retries_the_same_recipient_and_keeps_the_other() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    let first = fixture.activate().await;
+    let (second, second_key, second_auth) = activate_second(&mut fixture).await;
+    let source_id = source(&fixture.service, SOURCE, "restart-fanout").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    let slot = job.push_slot.clone().unwrap();
+    let (key, auth, remaining) = if slot == first["deviceId"].as_str().unwrap() {
+        (
+            fixture.key.clone(),
+            [9; 16],
+            second["deviceId"].as_str().unwrap().to_owned(),
+        )
+    } else {
+        assert_eq!(slot, second["deviceId"].as_str().unwrap());
+        (
+            second_key,
+            second_auth,
+            first["deviceId"].as_str().unwrap().to_owned(),
+        )
+    };
+    let wire = job.push.unwrap();
+    let payload =
+        web_push_native::decrypt(wire.body, &key, &web_push_native::Auth::from(auth)).unwrap();
+    let (_directory, service) = fixture.reopen();
+    let retry = service
+        .db(|store| Ok(store.claim()?.unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(retry.push_slot.as_deref(), Some(slot.as_str()));
+    assert_eq!(retry.attempts, 2);
+    let retried = retry.push.as_ref().unwrap();
+    assert_eq!(retried.endpoint, wire.endpoint);
+    assert_eq!(
+        web_push_native::decrypt(
+            retried.body.clone(),
+            &key,
+            &web_push_native::Auth::from(auth)
+        )
+        .unwrap(),
+        payload
+    );
+    service
+        .db(move |store| store.finish(&retry, true))
+        .await
+        .unwrap();
+    let next = service
+        .db(|store| Ok(store.claim()?.unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(next.push_slot.as_deref(), Some(remaining.as_str()));
+    service
+        .db(move |store| store.finish(&next, true))
+        .await
+        .unwrap();
+    let id = receipt.receipt_id;
+    assert_eq!(
+        service
+            .db(move |store| store.receipt(source_id, &id))
+            .await
+            .unwrap()
+            .state,
+        "accepted"
+    );
+}
+
+#[tokio::test]
+async fn second_enrollment_rejects_untrusted_admin_and_reused_device_credentials() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    let capability = serde_json::json!({"capability": SECOND_ENROLLMENT});
+    assert_eq!(
+        fixture
+            .post("/v1/admin/push/add-device", DEVICE, capability.clone())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        fixture
+            .post("/v1/admin/push/add-device", ADMIN, capability)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/push/bootstrap",
+                SECOND_ENROLLMENT,
+                serde_json::json!({"requestId":Uuid::new_v4(),"credential":DEVICE})
+            )
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, _) = fixture
+        .post(
+            "/v1/push/bootstrap",
+            SECOND_ENROLLMENT,
+            serde_json::json!({"requestId":Uuid::new_v4(),"credential":SECOND_DEVICE}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/push/confirm",
+                SECOND_DEVICE,
+                serde_json::json!({"challengeId":Uuid::new_v4(),"nonce":SECOND_ENROLLMENT})
+            )
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let state = fixture.status().await;
+    assert!(state.enabled);
+}
+
+#[tokio::test]
+async fn second_device_enrollment_is_bounded_and_rejects_reused_capabilities() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    activate_second(&mut fixture).await;
+    let body = serde_json::json!({"capability":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"});
+    assert_eq!(
+        fixture
+            .post("/v1/admin/push/add-device", ADMIN, body.clone())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    fixture.revoke_device(SECOND_DEVICE).await;
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/admin/push/add-device",
+                ADMIN,
+                serde_json::json!({"capability":SECOND_ENROLLMENT})
+            )
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        fixture
+            .post("/v1/admin/push/add-device", ADMIN, body)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/push/subscription",
+                SECOND_DEVICE,
+                fixture.subscription("old", Uuid::new_v4())
+            )
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_second_device_cannot_reuse_the_first_devices_encryption_keys() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/admin/push/add-device",
+                ADMIN,
+                serde_json::json!({"capability":SECOND_ENROLLMENT})
+            )
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        fixture
+            .post(
+                "/v1/push/bootstrap",
+                SECOND_ENROLLMENT,
+                serde_json::json!({"requestId":Uuid::new_v4(),"credential":SECOND_DEVICE})
+            )
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let mut same_public = fixture.subscription("same-public", Uuid::new_v4());
+    same_public["auth"] = serde_json::json!(URL_SAFE_NO_PAD.encode([10; 16]));
+    let mut same_auth = fixture.subscription("same-auth", Uuid::new_v4());
+    let other_key = p256::SecretKey::from_slice(&[8; 32]).unwrap();
+    same_auth["p256dh"] = serde_json::json!(
+        URL_SAFE_NO_PAD.encode(other_key.public_key().to_encoded_point(false).as_bytes())
+    );
+    for subscription in [same_public, same_auth] {
+        assert_eq!(
+            fixture
+                .post("/v1/push/subscription", SECOND_DEVICE, subscription)
+                .await
+                .0,
+            StatusCode::CONFLICT
+        );
+    }
+    let (first, second): (bool, bool) = fixture.service.db(|store| Ok(store.connection.query_row(
+        "SELECT (SELECT active IS NOT NULL FROM push_device WHERE id=1),(SELECT candidate IS NULL FROM push_device WHERE id=2)",
+        [], |r| Ok((r.get(0)?,r.get(1)?)))?)).await.unwrap();
+    assert!(first && second);
+}
+
+#[tokio::test]
+async fn adding_a_second_device_does_not_retarget_an_admitted_retry() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    let first = fixture.activate().await;
+    source(&fixture.service, SOURCE, "original-target").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    assert!(job.push_slot.is_none());
+    let original = job.push.as_ref().unwrap().endpoint.clone();
+    fixture
+        .service
+        .db(move |store| store.finish(&job, false))
+        .await
+        .unwrap();
+    let (second, _, _) = activate_second(&mut fixture).await;
+    let id = receipt.receipt_id;
+    let retry = fixture
+        .service
+        .db(move |store| {
+            store
+                .connection
+                .execute("UPDATE events SET next=0 WHERE receipt=?1", [&id])?;
+            Ok(store.claim()?.unwrap())
+        })
+        .await
+        .unwrap();
+    assert!(retry.push_slot.is_none());
+    assert_eq!(retry.push.as_ref().unwrap().endpoint, original);
+    fixture
+        .service
+        .db(move |store| store.finish(&retry, true))
+        .await
+        .unwrap();
+    let next = enqueue(&fixture.service, SOURCE, &event()).await;
+    let new_job = fixture.claim().await;
+    assert_eq!(new_job.receipt.receipt_id, next.receipt_id);
+    assert!([first["deviceId"].as_str(), second["deviceId"].as_str()]
+        .contains(&new_job.push_slot.as_deref()));
+}
+
+#[tokio::test]
+async fn revoking_a_source_stops_both_fanout_targets_after_restart() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    activate_second(&mut fixture).await;
+    let source_id = source(&fixture.service, SOURCE, "revoked-source").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    fixture
+        .service
+        .db(move |store| store.revoke(source_id))
+        .await
+        .unwrap();
+    let id = receipt.receipt_id;
+    let slot = job.push_slot.clone();
+    assert!(!fixture
+        .service
+        .db(move |store| store.job_active(&id, slot.as_deref()))
+        .await
+        .unwrap());
+    fixture
+        .service
+        .db(move |store| store.finish(&job, false))
+        .await
+        .unwrap();
+    let (_directory, service) = fixture.reopen();
+    assert!(service.db(|store| store.claim()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn expiry_preserves_a_partial_receipt_when_one_device_already_accepted() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    activate_second(&mut fixture).await;
+    let source_id = source(&fixture.service, SOURCE, "partial-expiry").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    fixture
+        .service
+        .db(move |store| store.finish(&job, true))
+        .await
+        .unwrap();
+    let id = receipt.receipt_id;
+    fixture
+        .service
+        .db(move |store| {
+            store
+                .connection
+                .execute("UPDATE events SET expires=0 WHERE receipt=?1", [&id])?;
+            assert!(store.claim()?.is_none());
+            assert_eq!(store.receipt(source_id, &id)?.state, "partial");
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_changed_fanout_generation_is_refused_before_retry() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    fixture.activate().await;
+    activate_second(&mut fixture).await;
+    source(&fixture.service, SOURCE, "tampered-generation").await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    let slot = job.push_slot.clone().unwrap();
+    fixture
+        .service
+        .db(move |store| store.finish(&job, false))
+        .await
+        .unwrap();
+    let id = receipt.receipt_id;
+    fixture
+        .service
+        .db(move |store| {
+            let snapshot: String = store.connection.query_row(
+                "SELECT subscription FROM event_push_target WHERE receipt=?1 AND slot=?2",
+                params![id, slot],
+                |r| r.get(0),
+            )?;
+            let mut value: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+            value["generation"] = serde_json::json!(value["generation"].as_i64().unwrap() + 1);
+            store.connection.execute(
+                "UPDATE event_push_target SET subscription=?1,next=0 WHERE receipt=?2 AND slot=?3",
+                params![value.to_string(), id, slot],
+            )?;
+            store.connection.execute(
+                "UPDATE event_push_target SET next=?1 WHERE receipt=?2 AND slot!=?3",
+                params![store::now() + 60, id, slot],
+            )?;
+            store
+                .connection
+                .execute("UPDATE events SET next=0 WHERE receipt=?1", [id])?;
+            assert!(store.claim().is_err());
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn resetting_the_first_device_does_not_invalidate_the_second_devices_work() {
+    let mut fixture = Fixture::with_format(push::EventFormat::BoundV2).await;
+    let first = fixture.activate().await;
+    let (second, _, _) = activate_second(&mut fixture).await;
+    source(&fixture.service, SOURCE, "reset-primary").await;
+    let before = fixture.status().await;
+    let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
+    let job = fixture.claim().await;
+    let first_admitted = job.push_slot.as_deref() == first["deviceId"].as_str();
+    let (status, response) = fixture.post("/v1/admin/push/reset", ADMIN,
+        serde_json::json!({"capability":"1212121212121212121212121212121212121212121212121212121212121212"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(response["enabled"], true);
+    let after = fixture.status().await;
+    assert_eq!(after.generation, before.generation);
+    assert!(after.enabled);
+    let slot = job.push_slot.clone();
+    let id = receipt.receipt_id.clone();
+    let active = fixture
+        .service
+        .db(move |store| store.job_active(&id, slot.as_deref()))
+        .await
+        .unwrap();
+    assert_eq!(active, !first_admitted);
+    fixture
+        .service
+        .db(move |store| store.finish(&job, !first_admitted))
+        .await
+        .unwrap();
+    if first_admitted {
+        let remaining = fixture
+            .service
+            .db(|store| Ok(store.claim()?.unwrap()))
+            .await
+            .unwrap();
+        assert_eq!(remaining.push_slot.as_deref(), second["deviceId"].as_str());
+        fixture
+            .service
+            .db(move |store| store.finish(&remaining, true))
+            .await
+            .unwrap();
+    }
+    let next = enqueue(&fixture.service, SOURCE, &event()).await;
+    let remaining = fixture.claim().await;
+    assert_eq!(remaining.receipt.receipt_id, next.receipt_id);
+    assert_eq!(remaining.push_slot.as_deref(), second["deviceId"].as_str());
+}
+
 #[tokio::test]
 async fn encrypted_challenge_gates_delivery_and_opaque_endpoint_is_preserved() {
     let mut fixture = Fixture::new().await;
@@ -248,9 +921,7 @@ async fn encrypted_challenge_gates_delivery_and_opaque_endpoint_is_preserved() {
     fixture.confirm(&challenge).await;
     let source = source(&fixture.service, SOURCE, "owned-test").await;
     enable(&fixture.service).await;
-    let (stop, receiver) = watch::channel(false);
-    let service = fixture.service.clone();
-    fixture.worker = Some(tokio::spawn(async move { service.worker(receiver).await }));
+    let stop = fixture.start_worker();
     let receipt = enqueue(&fixture.service, SOURCE, &event()).await;
     let (path, payload) = fixture.message().await;
     assert_eq!(path, "/up/first?cap=A%2fB");
@@ -296,11 +967,7 @@ async fn rotation_cannot_redirect_already_admitted_event_and_revocation_stops_fu
     fixture.activate().await;
     source(&fixture.service, SOURCE, "rotation").await;
     enqueue(&fixture.service, SOURCE, &event()).await;
-    let job = fixture
-        .service
-        .db(|store| Ok(store.claim()?.unwrap()))
-        .await
-        .unwrap();
+    let job = fixture.claim().await;
     let original = job.push.as_ref().unwrap().endpoint.clone();
     fixture
         .service
@@ -323,11 +990,7 @@ async fn rotation_cannot_redirect_already_admitted_event_and_revocation_stops_fu
         .await
         .unwrap();
     enqueue(&fixture.service, SOURCE, &event()).await;
-    let next = fixture
-        .service
-        .db(|store| Ok(store.claim()?.unwrap()))
-        .await
-        .unwrap();
+    let next = fixture.claim().await;
     assert!(next
         .push
         .as_ref()
