@@ -1,9 +1,9 @@
 import {isAbsolute,join} from 'node:path';
-import {chmod,lstat,readdir,readFile,readlink,realpath,writeFile} from 'node:fs/promises';
+import {chmod,lstat,open,readdir,readFile,readlink,realpath,writeFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {OwnedProcess,descendants,identity,type OwnedPid} from './ownedProcess';
 import {SshFixture,stopOwnedTree} from './sshFixture';
-import {reportingAgentDeliveredOnce,reportingAgentPrompts,reportingAgentScript} from './androidTmuxAgent';
+import {reportingAgentDeliveredOnce,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript} from './androidTmuxAgent';
 
 type OwnedChat={transcript:string;record:string;draft:string;window:'alpha'};
 type OwnedAgent=ReturnType<typeof reportingAgentPrompts>;
@@ -477,6 +477,26 @@ export class TmuxFixture {
     const matches=await this.run(['list-buffers','-F',`#{&&:#{==:#{buffer_size},8},#{==:#{buffer_sample},${tag}}}`]);
     return {copiedPromptWord:matches.split('\n').includes('1')};
   }
+
+  async reportingAgentDiagnostic() {
+    const agent=this.agent,alpha=this.windows[0];
+    if(!agent || alpha?.name!=='alpha')return undefined;
+    const limit=4096;
+    const read=async(name:string)=>{
+      const file=await open(join(this.ssh.directory,name));
+      try{const {buffer,bytesRead}=await file.read(Buffer.alloc(limit+1),0,limit+1,0);return buffer.subarray(0,bytesRead);}
+      finally{await file.close();}
+    };
+    const [log,keys,pane]=await Promise.all([
+      read('agent.log'),
+      read('agent.log.keys').catch(error=>{if(error.code==='ENOENT')return Buffer.alloc(0);throw error;}),
+      this.run(['capture-pane','-p','-J','-t',alpha.paneId]),
+    ]);
+    if(log.byteLength>limit || keys.byteLength>limit)return {state:'over-limit'};
+    const decoder=new TextDecoder();
+    return reportingAgentReceipt(decoder.decode(log),decoder.decode(keys),pane,[agent.hold,agent.sent,agent.typed]);
+  }
+
   /**
    * After the run: the display client attached once and detached, the original server and panes survived, and the stand-in
    * received exactly the three prompts once each, in order, with no other key from any view switch.
