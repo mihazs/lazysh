@@ -232,7 +232,12 @@ pub fn conversation_window(
             .ok()
         })
         .flatten();
-    let session_info = Session::opencode(&assistants, directory.as_deref()).into_value();
+    let session_info = Session::opencode(
+        &assistants,
+        directory.as_deref(),
+        opencode_goal(&db, session),
+    )
+    .into_value();
     let selected = select(all, window, limit)?;
     let activity = if kind == Schema::V1 {
         activity(&rows, &parts)
@@ -256,6 +261,34 @@ pub fn conversation_window(
         work: super::opencode_work::tasks(tool_parts),
         session: session_info,
     })
+}
+
+// OpenCode's goal plugin uses a private, namespaced KV key per session. Older databases have no such table.
+fn opencode_goal(db: &Connection, session: &str) -> Option<Value> {
+    const PREFIX: &str = "plugin:006f00700065006e0063006f00640065002e0067006f0061006c:session:";
+    let raw: String = db
+        .query_row(
+            "SELECT value FROM kv WHERE key=?1 AND length(value)<=32768 LIMIT 1",
+            [format!("{PREFIX}{session}")],
+            |row| row.get(0),
+        )
+        .ok()?;
+    let state: Value = serde_json::from_str(&raw).ok()?;
+    for field in ["id", "boot"] {
+        uuid::Uuid::parse_str(state[field].as_str()?).ok()?;
+    }
+    state["rounds"].as_u64()?;
+    state["maxRounds"].as_u64()?;
+    let objective = state["objective"]
+        .as_str()
+        .filter(|text| !text.trim().is_empty() && text.encode_utf16().count() <= 4_000)?;
+    let status = state["status"]
+        .as_str()
+        .filter(|status| matches!(*status, "active" | "paused" | "complete"))?;
+    let timestamp =
+        chrono::DateTime::<chrono::Utc>::from_timestamp_millis(state["updatedAt"].as_i64()?)?
+            .to_rfc3339();
+    Some(json!({"objective":objective,"status":status,"updatedAt":timestamp}))
 }
 
 /// V1 turn state from the latest retained row, as OpenCode records it:
