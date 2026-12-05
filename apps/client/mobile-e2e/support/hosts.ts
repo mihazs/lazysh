@@ -10,8 +10,8 @@ import type {Adb} from './device';
 // Owned SSH, Herdr and tmux hosts for the suite: the fixtures of the instrumented and desktop suites, started in onPrepare
 // and reached from the guest through `adb reverse`. Nothing here ever touches a personal Herdr, tmux or SSH server.
 
-export type HostKind = 'ssh' | 'herdr' | 'herdr-agents' | 'tmux' | 'sftp';
-export const HOST_KINDS: readonly HostKind[] = ['ssh', 'herdr', 'herdr-agents', 'tmux', 'sftp'];
+export type HostKind = 'ssh' | 'herdr' | 'herdr-agents' | 'tmux' | 'tmux-launch' | 'sftp';
+export const HOST_KINDS: readonly HostKind[] = ['ssh', 'herdr', 'herdr-agents', 'tmux', 'tmux-launch', 'sftp'];
 /** What a spec needs to reach one owned host. `privateKey` is a secret: never log it or put it on a screen that is captured. */
 export interface Endpoint {kind: HostKind; host: string; port: number; username: string; fingerprint: string; privateKey: string; prompt: string; directory: string}
 export interface Fixture {ssh: Pick<SshFixture, 'port' | 'username' | 'fingerprint' | 'privateKey' | 'prompt' | 'directory'>; stop(): Promise<void>}
@@ -30,6 +30,7 @@ export const defaultFixtures: FixtureFactories = {
     return {ssh: herdr.ssh, stop: () => herdr.stop()};
   },
   tmux: async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
+  'tmux-launch': async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined, 'tmux', false, true); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
   // The plain loopback sshd with the file-transfer subsystem the Files view needs; the other kinds do not offer it.
   sftp: async () => { const ssh = await SshFixture.start(undefined, {sftp: true, shellSeconds: 600}); return {ssh, stop: () => ssh.stop()}; },
 };
@@ -107,9 +108,11 @@ export const runNonce = (nonce = process.env.LAZYSH_E2E_NONCE) => {
 /** A per-run unique host name, so tests never collide with each other or with a leftover from an earlier run. */
 export const hostName = (label: string, nonce = runNonce()) => `e2e-${nonce}-${label}`;
 
-/** The hosts a run starts when LAZYSH_E2E_HOSTS is unset: SSH and SFTP, plus Herdr when its three binaries are given (the Agent view journey needs it). */
-export const defaultHostKinds = (env: NodeJS.ProcessEnv = process.env) =>
-  ['LAZYSH_TEST_HERDR', 'LAZYSH_TEST_AGENT_BIN', 'LAZYSH_TEST_RECEIVER_BIN'].every(name => env[name]) ? 'ssh,sftp,herdr,herdr-agents' : 'ssh,sftp';
+/** The hosts a run starts when LAZYSH_E2E_HOSTS is unset: SSH and SFTP, plus Herdr when its three binaries are given (the Agent view journey needs it) and the tmux launcher when its owned binaries are provided. */
+export const defaultHostKinds = (env: NodeJS.ProcessEnv = process.env) => {
+  const hosts = ['LAZYSH_TEST_HERDR', 'LAZYSH_TEST_AGENT_BIN', 'LAZYSH_TEST_RECEIVER_BIN'].every(name => env[name]) ? 'ssh,sftp,herdr,herdr-agents' : 'ssh,sftp';
+  return env.LAZYSH_TEST_TMUX && env.LAZYSH_TEST_AGENT_BIN ? `${hosts},tmux-launch` : hosts;
+};
 
 export function hostKinds(value = process.env.LAZYSH_E2E_HOSTS ?? defaultHostKinds()): HostKind[] {
   const kinds = value.split(',').map(kind => kind.trim()).filter(Boolean);
