@@ -1,4 +1,5 @@
 import {LocalUiError} from '../i18n/localError';
+import {untrusted, type Blocked, type PageDialog, type View} from './model';
 
 /**
  * One answer to `host_browser_next` (docs/host-browser.md, "App bridge"): `0` alone is nothing, `1` and a JSON
@@ -11,6 +12,10 @@ export type RelayMessage =
   | {kind: 'state'; run: 'running' | 'paused'; capabilities?: BrowserCapabilities}
   | {kind: 'page'; title: string; url: string}
   | {kind: 'quality'; rung: 'high' | 'balanced' | 'low' | 'minimal'; pinned: boolean}
+  | {kind: 'tabs'; view: View}
+  | {kind: 'dialog'; dialog: PageDialog}
+  | {kind: 'dialogClosed'}
+  | {kind: 'notice'; notice: Blocked}
   | {kind: 'refused'; reason: string; count: number}
   | {kind: 'closed'; reason: string; detail?: string}
   | {kind: 'frame'; sequence: number; width: number; height: number; scrollY: number; timestampMs: number; jpeg: Uint8Array};
@@ -61,6 +66,25 @@ export function decodeRelayMessage(answer: ArrayBuffer | Uint8Array | number[]):
     case 'page':
       if (!text(value.title, MAX_TITLE) || !text(value.url, MAX_URL)) throw invalid();
       return {kind: 'page', title: value.title as string, url: value.url as string};
+    case 'tabs': {
+      if (!Array.isArray(value.tabs) || value.tabs.length > 16 || typeof value.activeId !== 'string' || new TextEncoder().encode(value.activeId).length > 64
+        || typeof value.canGoBack !== 'boolean' || typeof value.canGoForward !== 'boolean' || typeof value.loading !== 'boolean') throw invalid();
+      const tabs = value.tabs.map((tab: unknown) => {
+        if (!tab || typeof tab !== 'object' || Array.isArray(tab)) throw invalid();
+        const row = tab as Record<string, unknown>;
+        if (typeof row.id !== 'string' || new TextEncoder().encode(row.id).length > 64 || !text(row.title, 200) || !text(row.url, MAX_URL)
+          || untrusted(row.url, MAX_URL + 1) !== row.url) throw invalid();
+        return {id: row.id, title: untrusted(row.title, 200), url: row.url as string};
+      });
+      return {kind: 'tabs', view: {tabs, activeId: value.activeId, canGoBack: value.canGoBack, canGoForward: value.canGoForward, loading: value.loading}};
+    }
+    case 'dialog':
+      if (!['alert','confirm','prompt','beforeunload'].includes(value.kind as string) || !text(value.message, 1000) || !text(value.defaultPrompt, 1000)) throw invalid();
+      return {kind: 'dialog', dialog: {kind: value.kind as PageDialog['kind'], message: untrusted(value.message, 1000, true), defaultPrompt: untrusted(value.defaultPrompt, 1000, true)}};
+    case 'dialogClosed': return {kind: 'dialogClosed'};
+    case 'notice':
+      if ((value.kind !== 'download' && value.kind !== 'fileChooser') || !Number.isSafeInteger(value.count) || (value.count as number) < 1) throw invalid();
+      return {kind: 'notice', notice: value.kind};
     case 'refused':
       if (typeof value.reason !== 'string' || !Number.isSafeInteger(value.count) || (value.count as number) < 1) throw invalid();
       return {kind: 'refused', reason: value.reason, count: value.count as number};

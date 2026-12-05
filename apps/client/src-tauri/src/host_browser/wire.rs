@@ -96,6 +96,29 @@ pub(super) enum QualityRung {
     Minimal,
 }
 
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+pub(super) struct Tab {
+    id: String,
+    title: String,
+    url: String,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum DialogKind {
+    Alert,
+    Confirm,
+    Prompt,
+    Beforeunload,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum NoticeKind {
+    Download,
+    FileChooser,
+}
+
 /// A relay message the renderer may see: a closed set, re-serialized from what was validated, so a field the
 /// relay did not promise never reaches the webview.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -119,6 +142,25 @@ pub(super) enum Control {
     Quality {
         rung: QualityRung,
         pinned: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    Tabs {
+        tabs: Vec<Tab>,
+        active_id: String,
+        can_go_back: bool,
+        can_go_forward: bool,
+        loading: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    Dialog {
+        kind: DialogKind,
+        message: String,
+        default_prompt: String,
+    },
+    DialogClosed {},
+    Notice {
+        kind: NoticeKind,
+        count: u64,
     },
     Refused {
         reason: String,
@@ -151,6 +193,22 @@ impl Control {
             }
             Self::Page { title, url } => text(title, MAX_TITLE) && text(url, MAX_URL),
             Self::Quality { .. } => true,
+            Self::Tabs {
+                tabs, active_id, ..
+            } => {
+                tabs.len() <= 16
+                    && active_id.len() <= 64
+                    && tabs.iter().all(|tab| {
+                        tab.id.len() <= 64 && text(&tab.title, 200) && text(&tab.url, MAX_URL)
+                    })
+            }
+            Self::Dialog {
+                message,
+                default_prompt,
+                ..
+            } => text(message, 1000) && text(default_prompt, 1000),
+            Self::DialogClosed {} => true,
+            Self::Notice { count, .. } => *count > 0,
             Self::Refused { reason, count } => text(reason, MAX_REASON) && *count > 0,
             Self::Closed { reason, detail } => {
                 (1..=MAX_REASON).contains(&reason.len())
@@ -230,7 +288,17 @@ fn control(body: &[u8]) -> Result<Option<Control>, Violation> {
     let value: Value = serde_json::from_slice(body).map_err(|_| Violation)?;
     if !matches!(
         value["type"].as_str(),
-        Some("state" | "page" | "quality" | "refused" | "closed")
+        Some(
+            "state"
+                | "page"
+                | "quality"
+                | "tabs"
+                | "dialog"
+                | "dialogClosed"
+                | "notice"
+                | "refused"
+                | "closed"
+        )
     ) {
         return value.is_object().then_some(None).ok_or(Violation);
     }
@@ -402,7 +470,7 @@ mod tests {
         assert!(serialized.contains("\"Other\""));
         assert!(!serialized.contains("untrusted page text"));
         assert!(
-            decode(&json_message(json!({"type":"tabs","tabs":[]})))
+            decode(&json_message(json!({"type":"futureMessage"})))
                 .unwrap()
                 .is_empty(),
             "a message a later relay adds is skipped"
@@ -456,6 +524,33 @@ mod tests {
             ),
         ] {
             assert_eq!(decode(&json_message(bad)).err(), Some(Violation), "{name}");
+        }
+    }
+
+    #[test]
+    fn navigation_messages_are_bounded_and_preserve_known_fields() {
+        for value in [
+            json!({"type":"tabs","tabs":[{"id":"one","title":"title","url":"https://example.com"}],"activeId":"one","canGoBack":true,"canGoForward":false,"loading":false}),
+            json!({"type":"dialog","kind":"prompt","message":"question","defaultPrompt":"answer"}),
+            json!({"type":"dialogClosed"}),
+            json!({"type":"notice","kind":"download","count":1}),
+            json!({"type":"notice","kind":"fileChooser","count":1}),
+        ] {
+            let Some(Message::Control(control)) =
+                decode(&json_message(value.clone())).unwrap().pop()
+            else {
+                panic!("missing navigation message")
+            };
+            assert_eq!(serde_json::to_value(control).unwrap(), value);
+        }
+        for bad in [
+            json!({"type":"tabs","tabs":[],"activeId":"x".repeat(65),"canGoBack":true,"canGoForward":false,"loading":false}),
+            json!({"type":"tabs","tabs":vec![json!({"id":"x","title":"t","url":"u"});17],"activeId":"x","canGoBack":true,"canGoForward":false,"loading":false}),
+            json!({"type":"dialog","kind":"prompt","message":"x".repeat(1001),"defaultPrompt":""}),
+            json!({"type":"dialog","kind":"unknown","message":"","defaultPrompt":""}),
+            json!({"type":"notice","kind":"download","count":0}),
+        ] {
+            assert_eq!(decode(&json_message(bad)).err(), Some(Violation));
         }
     }
 

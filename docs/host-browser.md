@@ -426,8 +426,7 @@ format and client messages as Chrome (`apps/agent/src/host_browser/firefox.rs`, 
 
 ### Navigation, tabs and dialogs
 
-Status: the relay carries these messages; the app does not send or show them yet
-([#1998](https://github.com/mihazs/lazysh/issues/1998), second slice of
+The relay and app carry these messages ([#1998](https://github.com/mihazs/lazysh/issues/1998), second slice of
 [#1706](https://github.com/mihazs/lazysh/issues/1706)). They are **not input**, so Control does not gate them: a
 session that is view-only can still navigate, switch tabs and answer a page's dialog. They are bounded by the
 switch, by the closed message set and by the allow-list like everything else, and `state` says
@@ -499,8 +498,7 @@ Both live in the **Host browser** part of the host settings panel ([#1885](https
   settings can be read, like the switch. A browser session started from this device with the option passes
   `--keep-profile` to the relay (`host_browser_start(..., keepProfile: true)`); a relay that does not know the option
   fails with a usage error, which the session reports as `CompanionRequired`, so a session never silently runs
-  without the profile the user asked to keep. The viewer's session bar does not show a kept profile yet: the viewer
-  ([#1705](https://github.com/mihazs/lazysh/issues/1705)) is not built, so no session starts from the app yet.
+  without the profile the user asked to keep. The viewer's session bar does not show a kept profile yet.
 - **Clear browser data** is a button, offered with the switch on or off. It first asks, naming what it deletes (the kept
   browser profile directory on that host: the cookies, sign-ins and site data that Keep profile saved) and that it
   cannot be undone, and then runs `host_browser_clear_data`. The answer is "cleared" or "nothing to clear"; a profile that
@@ -652,12 +650,9 @@ for them, and a Waydroid or phone check is still open. What the client decides:
 
 ## Controls
 
-Status: the address bar, tab list, navigation, dialogs and notices below exist as client components
-(`apps/client/src/hostBrowser/`) and are exercised against a real Chromium through the developer prototype. They
-are not in the app yet: the relay does not carry the navigation, tab, dialog and notice messages and the app has no
-Host browser view
-([#1706](https://github.com/mihazs/lazysh/issues/1706)), and **Open on this device** needs the app to supply how a
-Preview and the device's browser are opened. What each part decides:
+The app connects the address bar, tab list, navigation, dialogs and notices to the host relay. **Open on this
+device** opens a loopback HTTP page through Preview or asks before opening an external page in the device browser.
+The controls are also exercised against Chromium through the developer prototype. What each part decides:
 
 - **Address bar** shows the current URL and takes a new one. Only `http`, `https` and `about:blank` open.
   A typed string without a scheme becomes `https://`, except a loopback host (`localhost`, `127.0.0.1`, `[::1]`),

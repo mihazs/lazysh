@@ -1,4 +1,5 @@
 import {t, useUi} from './i18n/core';
+import type {DeviceOpen} from './hostBrowser/address';
 import ToolHelp from './ToolHelp';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import {discoverPreviewListeners, PORT_SCAN_DISABLED} from './previewDiscovery';
@@ -56,7 +57,7 @@ export function parsePreview(value: unknown): Preview {
   return row as Preview;
 }
 
-export default function PreviewPanel({ sessionId, hostKey }: { sessionId: string; hostKey?: string }) {
+export default function PreviewPanel({ sessionId, hostKey, initialTarget, onConsumeTarget }: { sessionId: string; hostKey?: string; initialTarget?: Extract<DeviceOpen, {kind:'preview'}>; onConsumeTarget?: () => void }) {
   useUi();
   const invoke = useProtectedInvoke();
   const {access, mounted} = useMountedAccess();
@@ -69,6 +70,7 @@ export default function PreviewPanel({ sessionId, hostKey }: { sessionId: string
   const working = useRef(false);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [selected, setSelected] = useState('');
+  const [initialPaths, setInitialPaths] = useState<Record<string,string>>({});
   const [port, setPort] = useState('5173');
   const [address, setAddress] = useState('127.0.0.1');
   const [listeners, setListeners] = useState<Listener[]>([]);
@@ -91,14 +93,28 @@ export default function PreviewPanel({ sessionId, hostKey }: { sessionId: string
     const current = ++generation.current;
     const choice = readScanChoice(host);
     setAutomatic(choice.automatic); setProbeHttp(choice.probe); setScanDisabled(false); discoveryRevision.current++; working.current = true;
-    setPreviews([]); setSelected(''); setListeners([]); setError(''); setBusy(true);
+    setPreviews([]); setSelected(''); setInitialPaths({}); setListeners([]); setError(''); setBusy(true);
+    if (initialTarget) onConsumeTarget?.();
     const loading = invoke<unknown[]>('list_previews', { sessionId }).then(rows => {
       if (!Array.isArray(rows) || rows.length > 4) throw new LocalUiError('previewInvalidList');
       return rows.map(parsePreview);
     });
     observeCurrent(loading, () => generation.current === current && mounted.current && access.current(),
-      values => { setPreviews(values); setSelected(values[0]?.id ?? ''); },
-      error => setError(captureUiError(error)), () => { working.current = false; setBusy(false); });
+      values => {
+        setPreviews(values); setSelected(values[0]?.id ?? '');
+        if (initialTarget) {
+          working.current = true; setBusy(true);
+          void invoke('start_preview', {sessionId, remotePort:initialTarget.port, remoteAddress:initialTarget.address}).then(parsePreview).then(preview => {
+            if (generation.current !== current || !mounted.current || !access.current()) {
+              void invoke('stop_preview', {sessionId, previewId:preview.id}).catch(() => {});
+              return;
+            }
+            setPreviews(rows => [...rows, preview]); setSelected(preview.id); setInitialPaths({[preview.id]:initialTarget.path});
+          }, error => { if (generation.current === current && mounted.current && access.current()) setError(captureUiError(error)); })
+            .finally(() => { if (generation.current === current && mounted.current && access.current()) { working.current = false; setBusy(false); } });
+        }
+      },
+      error => { setError(captureUiError(error)); working.current = false; setBusy(false); }, () => { if (!initialTarget) { working.current = false; setBusy(false); } });
     return () => { generation.current++; discoveryRevision.current++; };
   }, [sessionId]);
 
@@ -188,6 +204,6 @@ export default function PreviewPanel({ sessionId, hostKey }: { sessionId: string
     {busy && <p role="status">{t('previewUpdating')}</p>}
     {listeners.length > 0 && <div className="preview-listeners" aria-label={t('previewListeners')}>{listeners.map(row => <button className="subtle-button" key={`${row.address}:${row.port}`} onClick={() => { setPort(String(row.port)); setAddress(row.address.includes(':') ? '::1' : '127.0.0.1'); }}>{row.process ? `${row.process}${row.pid ? ` (${row.pid})` : ''} · ` : ''}{row.address}:{row.port}{row.http === null ? '' : row.http ? ' · HTTP' : t('previewNoHttp')}{row.framework === 'nextJs' && <span title={t('previewFrameworkHint')}>{t('previewFrameworkNextJs')}</span>}</button>)}<small>{t('previewListenerHint')}</small></div>}
     <div className="preview-tabs" aria-label={t('previewServers')}>{previews.map(row => <div key={row.id}><button className="subtle-button" aria-pressed={selected === row.id} onClick={() => setSelected(row.id)}>{t('previewHostPort',{port:row.remotePort})}</button><button className="icon-button" aria-label={t('previewClose',{port:row.remotePort})} disabled={busy} onClick={() => void close(row.id)}><X size={14} /></button></div>)}</div>
-    {active ? <><div className="tool-bar"><code>{active.url}</code><button className="subtle-button" onClick={() => setReload(value => value + 1)}><RefreshCw size={14} /> {t('previewReload')}</button></div><PreviewFrame key={`${sessionId}:${active.id}:${reload}`} url={active.url} port={active.remotePort} token={active.pickerToken} selection={picked} onSelection={capture} onNavigate={navigate} /><p className="agent-note">{t('previewPolicyHint')}</p>{picked && <div className="preview-selection" aria-label={t('previewSelectedElement')}><strong>{t('previewUntrusted')}</strong><code>{picked.selector}</code><p>{picked.text || t('previewNoVisibleText')}</p><small>{t('previewBounds',picked.rect)}</small><button className="subtle-button" onClick={() => setPicked(null)}>{t('previewDiscardSelection')}</button></div>}<div className="preview-notes"><label>{t('previewPagePath')}<input value={pagePath} onChange={event => { setPagePath(event.target.value); setPicked(null); }} maxLength={4096} /></label><label>{t('previewSelector')}<input value={selector} onChange={event => { setSelector(event.target.value); setPicked(null); }} maxLength={512} placeholder={t('previewSelectorHint')} /></label><label>{t('previewComment')}<textarea value={comment} onChange={event => { setComment(event.target.value); setStaged(false); }} maxLength={4000} /></label><button className="subtle-button" disabled={!comment.trim()} onClick={stageNote}>{t('previewStage')}</button>{staged && <p role="status">{t('previewStaged')}</p>}</div></> : <div className="panel-empty"><Globe size={28} /><h3>{t('previewEmptyTitle')}</h3><p>{t('previewEmptyHint')}</p></div>}
+    {active ? <><div className="tool-bar"><code>{active.url}</code><button className="subtle-button" onClick={() => setReload(value => value + 1)}><RefreshCw size={14} /> {t('previewReload')}</button></div><PreviewFrame key={`${sessionId}:${active.id}:${reload}`} url={active.url.slice(0,-1) + (initialPaths[active.id] ?? '/')} port={active.remotePort} token={active.pickerToken} selection={picked} onSelection={capture} onNavigate={navigate} /><p className="agent-note">{t('previewPolicyHint')}</p>{picked && <div className="preview-selection" aria-label={t('previewSelectedElement')}><strong>{t('previewUntrusted')}</strong><code>{picked.selector}</code><p>{picked.text || t('previewNoVisibleText')}</p><small>{t('previewBounds',picked.rect)}</small><button className="subtle-button" onClick={() => setPicked(null)}>{t('previewDiscardSelection')}</button></div>}<div className="preview-notes"><label>{t('previewPagePath')}<input value={pagePath} onChange={event => { setPagePath(event.target.value); setPicked(null); }} maxLength={4096} /></label><label>{t('previewSelector')}<input value={selector} onChange={event => { setSelector(event.target.value); setPicked(null); }} maxLength={512} placeholder={t('previewSelectorHint')} /></label><label>{t('previewComment')}<textarea value={comment} onChange={event => { setComment(event.target.value); setStaged(false); }} maxLength={4000} /></label><button className="subtle-button" disabled={!comment.trim()} onClick={stageNote}>{t('previewStage')}</button>{staged && <p role="status">{t('previewStaged')}</p>}</div></> : <div className="panel-empty"><Globe size={28} /><h3>{t('previewEmptyTitle')}</h3><p>{t('previewEmptyHint')}</p></div>}
   </section>;
 }

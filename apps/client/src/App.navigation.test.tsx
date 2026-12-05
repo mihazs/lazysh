@@ -404,3 +404,28 @@ it('keeps an opened Host browser running while another tool shows, and ends it w
   expect(screen.queryByText('Host browser for browser-host')).toBeNull();
   expect(await screen.findByText('Live SSH terminal')).toBeTruthy();
 });
+
+it('opens the host browser external target on the device and the loopback target in Preview',async()=>{
+  hostBrowserSwitch(true,()=>true);
+  const user=await connectForNavigation('browser-host');
+  await chooseWorkspaceTool(user,'Host browser');
+  await user.click(await screen.findByRole('button',{name:'Open browser test external'}));
+  await waitFor(()=>expect(mocks.api.openWebUrl).toHaveBeenCalledWith('https://example.org/'));
+  mocks.invoke.mockImplementation(async command=>command==='list_previews'?[]:command==='start_preview'?{id:'p1',remotePort:5173,remoteAddress:'127.0.0.1',localPort:41234,url:'http://127.0.0.1:41234/'}:false);
+  await user.click(screen.getByRole('button',{name:'Open browser test preview'}));
+  const frame=await screen.findByTitle('Host browser preview on port 5173');
+  expect(frame.getAttribute('src')).toBe('http://127.0.0.1:41234/hello?q=1');
+});
+
+it('keeps the retained Host browser mounted when Preview opens',async()=>{
+  const errors=vi.spyOn(console,'error').mockImplementation(()=>{});
+  hostBrowserSwitch(true,()=>true);
+  const user=await connectForNavigation('browser-host');
+  await chooseWorkspaceTool(user,'Host browser');
+  expect(await screen.findByText('Host browser for browser-host')).toBeTruthy();
+  mocks.invoke.mockImplementation(async command=>command==='list_previews'?[]:false);
+  await chooseWorkspaceTool(user,'Preview');
+  expect(await screen.findByRole('region',{name:'Browser previews'})).toBeTruthy();
+  expect(mocks.hostBrowser.mock.calls).toEqual([['mount','browser-host']]);
+  expect(errors.mock.calls.some(call=>String(call[0]).includes('same key'))).toBe(false);
+});

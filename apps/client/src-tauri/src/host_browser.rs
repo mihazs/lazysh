@@ -412,14 +412,68 @@ async fn pump<E: Exec>(
     }
 }
 
+fn valid_address(url: &str) -> bool {
+    url == "about:blank"
+        || ((url.starts_with("http://") || url.starts_with("https://"))
+            && url.len() <= MAX_ADDRESS
+            && url.bytes().all(|byte| byte.is_ascii_graphic()))
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Navigation {
+    Navigate { url: String },
+    Back {},
+    Forward {},
+    Reload {},
+    Stop {},
+    Tabs {},
+    ActivateTab { id: String },
+    NewTab {},
+    CloseTab { id: String },
+    AnswerDialog { accept: bool, text: Option<String> },
+}
+impl Navigation {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Navigate { url } => valid_address(url),
+            Self::ActivateTab { id } | Self::CloseTab { id } => !id.is_empty() && id.len() <= 64,
+            Self::AnswerDialog { text, .. } => text.as_ref().is_none_or(|text| text.len() <= 4096),
+            _ => true,
+        }
+    }
+}
+
+/// Send only an admitted navigation or dialog action to the browser owned by this session.
+#[tauri::command]
+pub async fn host_browser_navigate(
+    access: AccessLease,
+    browsers: State<'_, HostBrowsers>,
+    session_id: String,
+    browser_id: String,
+    action: Navigation,
+) -> Protected<()> {
+    access
+        .run(async {
+            if !action.valid() {
+                return Err(SshError::new(
+                    "invalid_input",
+                    "Invalid host browser navigation",
+                ));
+            }
+            let message = serde_json::to_value(action)
+                .map_err(|_| SshError::new("invalid_input", "Invalid host browser navigation"))?;
+            browsers
+                .tell(&session_id, &browser_id, message)
+                .await
+                .map(drop)
+        })
+        .await
+}
+
 /// The first message: the page's size, and an address if the caller has one. The relay checks both again.
 fn open_message(viewport: Viewport, url: Option<&str>) -> Result<Vec<u8>> {
-    let address = |url: &str| {
-        url == "about:blank"
-            || ((url.starts_with("http://") || url.starts_with("https://"))
-                && url.len() <= MAX_ADDRESS
-                && url.bytes().all(|byte| byte.is_ascii_graphic()))
-    };
+    let address = valid_address;
     if !viewport.valid() {
         return Err(SshError::new(
             "invalid_input",
