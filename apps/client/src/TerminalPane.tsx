@@ -10,8 +10,9 @@ import { createPortal } from "react-dom";
 import type {PathLink} from "./terminalLinks";
 import {resolveTerminalPath} from "./hostPath";
 import HostPathSheet from "./HostPathSheet";
-import { ChevronsUp, Keyboard, KeyboardOff, Layers, Lock, PanelBottomClose, PanelBottomOpen, SquarePen } from "lucide-react";
+import { ChevronsUp, Command, Keyboard, KeyboardOff, Layers, Lock, PanelBottomClose, PanelBottomOpen, SquarePen } from "lucide-react";
 import { toolbarIcons } from "./toolbarIcons";
+import {slashCommands,slashText} from './agentSlashCommands';
 import { useSoftKeyboard } from "./useSoftKeyboard";
 import {observeHerdrHistory, scrollHerdrHistory} from './herdrTouchHistory';
 import TerminalComposer, {composerDraftReady} from './TerminalComposer';
@@ -64,7 +65,7 @@ const alternateHold = 500;
 
 export {terminalWebUrl};
 
-export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, controlsTarget, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false }: {
+export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, onOpenShortcutSettings, controlsTarget, bottomMenuTarget, onOpenBottomMenu, onBackChange, notice, herdrNavigationOnly = false }: {
   session: LiveSession;
   active: boolean;
   /** Shown beside the Agent view while a swipe moves between them, without becoming the active terminal. */
@@ -75,6 +76,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   reportError: (message: UiErrorCause) => void;
   /** Opens the attachment tool; `composer` asks for the upload to return as a draft token. */
   onOpenAttachments?: (target?: 'composer') => void;
+  onOpenShortcutSettings?: () => void;
   controlsTarget?: HTMLElement | null;
   bottomMenuTarget?: HTMLElement | null;
   onOpenBottomMenu?: () => void;
@@ -239,6 +241,14 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const searchLine = useRef(-1);
   const [searchStatus, setSearchStatus] = useState<number | "none" | null>(null);
   const [composing, setComposing] = useState(false);
+  const [paletteOpen,setPaletteOpen]=useState(false);
+  const [paletteAgent,setPaletteAgent]=useState<keyof typeof slashCommands | ''>('');
+  const paletteId=useId();
+  const paletteTrigger=useRef<HTMLButtonElement>(null),paletteClose=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{if(!active || !session.connected)setPaletteOpen(false);},[active,session.connected]);
+  useEffect(()=>{if(paletteOpen)paletteClose.current?.focus();},[paletteOpen]);
+  function closeShortcutPalette(){setPaletteOpen(false);paletteTrigger.current?.focus();}
+
   const phone = usePhone();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuEnabled = phone && active && session.connected;
@@ -278,10 +288,11 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   // The menu replaces a selection and its tools, which would otherwise cover it.
   useEffect(() => {if (linkMenu) session.adapter.clearSelection();}, [linkMenu, session.adapter]);
   useEffect(()=>{
-    const available=active && (menuOpen || composing || searching || clipboard!==null || linkMenu!==null || hostPath!==null || dpadOpen || selectionTools!==null);
+    const available=active && (paletteOpen || menuOpen || composing || searching || clipboard!==null || linkMenu!==null || hostPath!==null || dpadOpen || selectionTools!==null);
     onBackChange?.(session.id,available?()=>{
       if(!activeRef.current || !mounted.current || !access.current())return false;
-      if(menuOpen)setMenuOpen(false);
+      if(paletteOpen)closeShortcutPalette();
+      else if(menuOpen)setMenuOpen(false);
       else if(selectionTools!==null)session.adapter.clearSelection();
       else if(clipboard!==null){setClipboard(null);pendingClipboard.current=false;}
       else if(linkMenu!==null)setLinkMenu(null);
@@ -292,10 +303,16 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       return true;
     }:null);
     return()=>onBackChange?.(session.id,null);
-  },[active,menuOpen,composing,searching,clipboard,linkMenu,hostPath,dpadOpen,selectionTools,session.id,onBackChange]);
+  },[active,paletteOpen,menuOpen,composing,searching,clipboard,linkMenu,hostPath,dpadOpen,selectionTools,session.id,onBackChange]);
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  function stageShortcut(text:string) {
+    if(!activeRef.current || !session.connected || !mounted.current || !access.current() || document.hidden)return;
+    const next=draftRef.current+text;
+    if(next.length>65536){reportError(new LocalUiError('terminalDraftLimit'));return;}
+    draftRef.current=next;setDraft(next);setComposing(true);setPaletteOpen(false);
+  }
   const [toolbarOverride, setToolbarOverride] = useState<boolean | null>(null);
   const [desktopPointer, setDesktopPointer] = useState(false);
   const imeComposing = useRef(false);
@@ -417,11 +434,11 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const multiTap = customTouch && (preferences.bodyGestures.doubleTap !== "none" || preferences.bodyGestures.tripleTap !== "none");
 
   useEffect(() => {
-    const visibility = () => {if (document.hidden) {imeInput.current?.reset(); clearModifiers(); repeated.current = true;}};
+    const visibility = () => {if (document.hidden) {setPaletteOpen(false); imeInput.current?.reset(); clearModifiers(); repeated.current = true;}};
     document.addEventListener("visibilitychange", visibility);
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  useEffect(() => subscribeAccess(() => {if (!access.current()) {imeInput.current?.reset(); clearModifiers();}}), []);
+  useEffect(() => subscribeAccess(() => {if (!access.current()) {setPaletteOpen(false); imeInput.current?.reset(); clearModifiers();}}), []);
   useEffect(() => {if (!active || !session.connected) imeInput.current?.reset();}, [active, session.connected, session.id]);
   useEffect(() => {if (!active || !session.connected || !toolbarVisible) clearModifiers(); return () => {stopRepeat(); releaseHold(); held.current = null;};}, [active, session.connected, toolbarVisible, session.id]);
   useEffect(() => {pointers.current.clear(); gesture.current = null; press.current = null; cancelTaps();}, [customTouch]);
@@ -1333,6 +1350,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     <button type="button" className="icon-button" title={t('terminalCompose')} aria-label={t('terminalCompose')} aria-pressed={composing} onClick={() => setComposing(!composing)}><SquarePen size={18} aria-hidden="true" /></button>
     {softKeyboard.open !== null && !keyboardKeyReachable && <button type="button" className="icon-button" data-keyboard={softKeyboard.open ? "open" : "closed"} title={softKeyboard.open ? t("terminalHideKeyboard") : t("terminalShowKeyboard")} aria-label={softKeyboard.open ? t("terminalHideKeyboard") : t("terminalShowKeyboard")} disabled={!session.connected} onPointerDown={event => event.preventDefault()} onClick={toggleKeyboard}>{softKeyboard.open ? <KeyboardOff size={18} aria-hidden="true" /> : <Keyboard size={18} aria-hidden="true" />}</button>}
     <button type="button" className="icon-button" title={toolbarVisible ? t("terminalHideKeys") : t("terminalShowKeys")} aria-label={toolbarVisible ? t("terminalHideKeys") : t("terminalShowKeys")} onClick={() => setToolbarShown(!toolbarVisible)} aria-expanded={toolbarVisible}>{toolbarVisible ? <PanelBottomClose size={18} aria-hidden="true" /> : <PanelBottomOpen size={18} aria-hidden="true" />}</button>
+    {!phone && <button ref={paletteTrigger} type="button" className="icon-button" title={t('terminalPalette')} aria-label={t('terminalPalette')} aria-expanded={paletteOpen} aria-controls={paletteOpen?paletteId:undefined} disabled={!session.connected} onClick={()=>{if(activeRef.current && access.current() && !document.hidden)setPaletteOpen(value=>!value);}}><Command size={18} aria-hidden="true" /></button>}
     {!controlsTarget && !bottomMenuTarget && bottomMenuAction}
   </div>;
   return <div ref={pane} className={swiping ? "terminal-pane terminal-pane-swiping" : "terminal-pane"} style={{display: active || swiping ? "flex" : "none"}} onFocus={() => {typing.current = false;}}>
@@ -1366,6 +1384,18 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     <div className="terminal-stage">
     {pull && pullAction !== "none" && <div className="terminal-pull" role="status" data-depth={pull}>{t("terminalPullRelease", {action: pullAction === "custom" ? preferences.gestureChords[pull] ?? "" : t(gestureLabelKeys[pullAction])})}</div>}
     <div ref={container} id={native ? anchorId : undefined} data-terminal-surface={surface ? "native" : undefined} className={`terminal-canvas${preferences.screenReader ? " terminal-screen-reader" : ""}`} style={{touchAction: preferences.screenReader ? "auto" : "none"}} aria-label={t("terminalCanvas",{name:session.name})} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => {pointers.current.clear(); gesture.current = null; press.current = null; cancelTaps();}} onCompositionStartCapture={() => {imeComposing.current = true; pointers.current.clear(); gesture.current = null; press.current = null; cancelTaps();}} onCompositionEndCapture={() => {imeComposing.current = false;}} />
+    {active && paletteOpen && <section id={paletteId} className="terminal-shortcut-palette" role="dialog" aria-label={t('terminalPalette')} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();closeShortcutPalette();}}}>
+      <header><strong>{t('terminalPalette')}</strong><button ref={paletteClose} type="button" onClick={closeShortcutPalette}>{t('terminalPaletteClose')}</button></header>
+      <section aria-label={t('terminalPaletteFavorites')}><h3>{t('terminalPaletteFavorites')}</h3><div>
+        {!preferences.snippets.length && !preferences.chords.length && <p>{t('terminalPaletteEmpty')}</p>}
+        {preferences.snippets.map((snippet,index)=><button key={`snippet-${index}`} type="button" disabled={!session.connected} onClick={()=>stageShortcut(snippet.text)}>{snippet.label}</button>)}
+        {preferences.chords.map((chord,index)=><button key={`chord-${index}`} type="button" disabled={!session.connected} title={chord.keys} onClick={()=>{if(sendChord(chord.keys)){setPaletteOpen(false);focusTerminal();}}}>{chord.label}</button>)}
+        <button type="button" onClick={()=>{if(!activeRef.current || !session.connected || !access.current())return;setPaletteOpen(false);onOpenShortcutSettings?.();}} disabled={!onOpenShortcutSettings}>{t('terminalPaletteAdd')}</button>
+      </div></section>
+      <section aria-label={t('terminalPaletteKeys')}><h3>{t('terminalPaletteKeys')}</h3><div>{(['esc','tab','ctrl','meta','shift','left','up','down','right','enter'] as ToolbarKey[]).map(toolbarKey)}</div></section>
+      <section aria-label={t('terminalPaletteCommands')}><h3>{t('terminalPaletteCommands')}</h3><label>{t('terminalPaletteChooseAgent')} <select value={paletteAgent} onChange={event=>setPaletteAgent(event.target.value as keyof typeof slashCommands | '')}><option value="">{t('terminalPaletteChooseAgent')}</option><option value="claude">{t('appClaudeCode')}</option><option value="codex">{t('appCodex')}</option><option value="gemini">{t('appGeminiCli')}</option></select></label><div>{paletteAgent && slashCommands[paletteAgent].map(command=><button key={command.name} type="button" disabled={!session.connected} onClick={()=>stageShortcut(slashText(command))}>/{command.name}</button>)}</div></section>
+      <section aria-label={t('terminalPaletteFiles')}><h3>{t('terminalPaletteFiles')}</h3><button type="button" disabled={!session.connected || !onOpenAttachments} onClick={()=>{if(!activeRef.current || !session.connected || !access.current())return;setPaletteOpen(false);onOpenAttachments?.('composer');}}>{t('terminalAttach')}</button></section>
+    </section>}
     {active && selectionTools && createPortal(<TerminalSelectionTools adapter={session.adapter} handles={selectionTools.handles}
       onCopy={text => void copy(text)} onDone={() => setSelectionTools(null)} />, document.body)}
     {composing && <TerminalComposer value={draft} onChange={setDraft} textareaRef={composerInput} attachments={liveAttachments}
@@ -1389,7 +1419,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     {toolbarVisible && <div className="terminal-keys" aria-label={t('terminalKeys')} data-rows="" style={{"--toolbar-columns": toolbarColumns(keyRows), "--toolbar-rows": keyRows.length, "--terminal-key-height": `${preferences.toolbarKeyHeight ?? toolbarKeyHeights.default}px`} as CSSProperties}>
       <ToolbarPages repeats={repeatStarts} pages={[{id: "keys", content: keyRows.map((row, rowIndex) => <div key={rowIndex} className="terminal-keys-row">{row.map((key, column) => key === "gap" ? <span key={`gap-${column}`} aria-hidden="true" /> : toolbarKey(key))}</div>)}, ...toolbarExtraPages()]} />
     </div>}
-    {menuEnabled && <BottomMenu open={menuOpen} onOpenChange={setMenuOpen} composing={composing} onToggleComposer={() => setComposing(!composing)} toolbarVisible={toolbarVisible} onToggleToolbar={() => setToolbarShown(!toolbarVisible)} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, onToggle: toggleKeyboard}} />}
+    {menuEnabled && <BottomMenu open={menuOpen} onOpenChange={setMenuOpen} composing={composing} onToggleComposer={() => setComposing(!composing)} toolbarVisible={toolbarVisible} onToggleToolbar={() => setToolbarShown(!toolbarVisible)} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, onToggle: toggleKeyboard}} onOpenPalette={() => {if (activeRef.current && access.current() && !document.hidden) setPaletteOpen(true);}} />}
     {linkMenu && active && <TerminalLinkMenu url={linkMenu.url} x={linkMenu.x} y={linkMenu.y} sheet={phone}
       onCopy={() => void copy(linkMenu.url)} onOpen={() => void openLink(linkMenu.url)} onClose={restoreFocus => {setLinkMenu(null); if (restoreFocus) focusTerminal();}} />}
   </div>;
