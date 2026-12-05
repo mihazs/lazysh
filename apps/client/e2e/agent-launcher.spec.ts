@@ -22,6 +22,15 @@ const start={
   herdr:(label:string,directory:string)=>`'herdr' '--session' 'default' 'workspace' 'create' '--no-focus' '--label' '${label}' '--cwd' '${directory}'`,
 };
 
+/** Opens New agent and fills the Codex agent and an existing folder, the start of every flow below. */
+const fillCodexInFolder=async(page:Page)=>{
+  await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+  const dialog=page.getByRole('dialog',{name:'New agent'});
+  await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
+  await dialog.getByRole('textbox',{name:'Host folder'}).fill('/srv/api');
+  return dialog;
+};
+
 for(const kind of ['tmux','zellij','herdr'] as const) {
   test(`${kind}: new agent in an existing folder, a new folder and a new worktree, reviewed before anything runs`,async({page})=>{
     await mount(page,kind);
@@ -114,12 +123,37 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
 }
 
 for(const kind of ['tmux','zellij','herdr'] as const) {
+  test(`${kind}: shows progress while the agent is created and until it reports, without moving the header or taking focus`,async({page})=>{
+    await mount(page,kind);
+    await page.evaluate(()=>{window.agentLauncher.gate.launch=true;window.agentLauncher.gate.report=false;});
+    const header=page.locator('.agent-view-header');
+    const top=await header.boundingBox();
+    const dialog=await fillCodexInFolder(page);
+    await dialog.getByRole('button',{name:'Review commands'}).click();
+    await dialog.getByRole('button',{name:'Create and start agent'}).click();
+    // The commands run: the status spins and the confirm button is busy, inside the sheet's own body.
+    await expect(dialog.getByRole('status').filter({hasText:'Running the commands…'}).locator('.spinner')).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Starting…'})).toBeDisabled();
+    await fitsWidth(page);
+    await page.evaluate(()=>window.agentLauncher.gate.release());
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // Created, but the agent has not reported: the view says so in one row under the header.
+    const strip=page.getByRole('status').filter({hasText:'Starting Codex…'});
+    await expect(strip).toBeVisible();
+    await expect(strip).toContainText('/srv/api');
+    await expect(strip.locator('.spinner')).toBeVisible();
+    expect(await header.boundingBox()).toEqual(top);
+    expect(await strip.evaluate(node=>node.contains(document.activeElement))).toBe(false);
+    await page.evaluate(()=>{window.agentLauncher.gate.report=true;});
+    await expect(page.getByText('Hello from the new agent')).toBeVisible({timeout:15_000});
+    await expect(strip).toHaveCount(0);
+  });
+}
+
+for(const kind of ['tmux','zellij','herdr'] as const) {
   test(`${kind}: arguments and the YOLO flag are reviewed as separate words and sent in the request`,async({page})=>{
     await mount(page,kind);
-    await page.getByRole('button',{name:'New agent',exact:true}).first().click();
-    const dialog=page.getByRole('dialog',{name:'New agent'});
-    await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
-    await dialog.getByRole('textbox',{name:'Host folder'}).fill('/srv/api');
+    const dialog=await fillCodexInFolder(page);
     await dialog.getByRole('textbox',{name:'Arguments (optional)'}).fill(`--model "two words" '$(id);'`);
     // YOLO is off until it is ticked; the note says what it turns off.
     const flag='--dangerously-bypass-approvals-and-sandbox';

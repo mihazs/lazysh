@@ -40,7 +40,7 @@ const name=expect.stringMatching(/^[a-z]+-[0-9a-f]{8}$/);
 const confirmed=async(dialog:HTMLElement,request:unknown)=>{
   expect(calls('multiplexer_launch')).toEqual([]);
   fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
-  await waitFor(()=>expect(created).toHaveBeenCalledWith('%7'));
+  await waitFor(()=>expect(created).toHaveBeenCalledWith('%7',{agent:'Codex',folder:expect.any(String)}));
   expect(calls('multiplexer_launch')).toEqual([{sessionId:'ssh',multiplexer:{kind:'tmux',name:'work'},request}]);
 };
 
@@ -62,7 +62,7 @@ afterEach(cleanup);
 async function confirmHerdr(dialog:HTMLElement,button:string,request:unknown) {
   outcome={workspaceId:'w9',paneId:'w9:p1'};
   fireEvent.click(within(dialog).getByRole('button',{name:button}));
-  await waitFor(()=>expect(created).toHaveBeenCalledWith('w9'));
+  await waitFor(()=>expect(created).toHaveBeenCalledWith('w9',{agent:expect.any(String),folder:expect.any(String)}));
   expect(calls('herdr_workspace_create')).toEqual([{sessionId:'ssh',name:'default',request}]);
 }
 
@@ -114,7 +114,25 @@ describe('the New agent launcher',()=>{
     expect(within(dialog).getByText(/new Zellij pane/)).toBeTruthy();
     outcome={paneId:'terminal_4',worktree:'/srv/app-worktrees/feat-launcher'};
     fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
-    await waitFor(()=>expect(created).toHaveBeenCalledWith('terminal_4'));
+    await waitFor(()=>expect(created).toHaveBeenCalledWith('terminal_4',{agent:'Codex',folder:'/srv/app-worktrees/feat-launcher'}));
+  });
+
+  it('shows a spinner and a busy button while the commands run, and reports what started once they finish',async()=>{
+    const dialog=await open();
+    choose(dialog);folder(dialog,'/srv/api');
+    await review(dialog);
+    let finish:(value:unknown)=>void=()=>undefined;
+    vi.mocked(invoke).mockImplementation(async(command)=>command==='multiplexer_launch'?await new Promise(resolve=>{finish=resolve;}):command==='herdr_agent_kinds'?kinds:plan);
+    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));
+    const status=await within(dialog).findByText('Running the commands…');
+    expect(status.closest('[role="status"]')?.querySelector('.spinner')).toBeTruthy();
+    const busy=within(dialog).getByRole('button',{name:'Starting…'}) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(created).not.toHaveBeenCalled();
+    finish({paneId:'%7'});
+    await waitFor(()=>expect(created).toHaveBeenCalledWith('%7',{agent:'Codex',folder:'/srv/api'}));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('forgets a repository read for another folder',async()=>{
