@@ -87,6 +87,18 @@ pub(super) enum UnavailableReason {
     Other,
 }
 
+/// Why a page did not load; a reason this app does not know is `Other`, never the relay's own words.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub(super) enum LoadFailure {
+    Unreachable,
+    NameNotResolved,
+    Refused,
+    CertificateInvalid,
+    TimedOut,
+    #[serde(other)]
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum QualityRung {
@@ -124,6 +136,13 @@ pub(super) enum Control {
         reason: String,
         count: u64,
     },
+    /// The shown page did not load: a reason from the relay's closed set, and the address as untrusted text.
+    LoadFailed {
+        reason: LoadFailure,
+        url: String,
+    },
+    /// The shown page finished loading.
+    Loaded {},
     Closed {
         reason: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,7 +169,8 @@ impl Control {
                     && viewport.is_none_or(|viewport| viewport.valid())
             }
             Self::Page { title, url } => text(title, MAX_TITLE) && text(url, MAX_URL),
-            Self::Quality { .. } => true,
+            Self::Quality { .. } | Self::Loaded {} => true,
+            Self::LoadFailed { url, .. } => text(url, MAX_URL),
             Self::Refused { reason, count } => text(reason, MAX_REASON) && *count > 0,
             Self::Closed { reason, detail } => {
                 (1..=MAX_REASON).contains(&reason.len())
@@ -230,7 +250,7 @@ fn control(body: &[u8]) -> Result<Option<Control>, Violation> {
     let value: Value = serde_json::from_slice(body).map_err(|_| Violation)?;
     if !matches!(
         value["type"].as_str(),
-        Some("state" | "page" | "quality" | "refused" | "closed")
+        Some("state" | "page" | "quality" | "refused" | "loadFailed" | "loaded" | "closed")
     ) {
         return value.is_object().then_some(None).ok_or(Violation);
     }
@@ -424,6 +444,14 @@ mod tests {
             (
                 "a title that is not text",
                 json!({"type":"page","title":3,"url":"u"}),
+            ),
+            (
+                "a load failure with an address over 2048 characters",
+                json!({"type":"loadFailed","reason":"TimedOut","url":long(2049)}),
+            ),
+            (
+                "a load failure without an address",
+                json!({"type":"loadFailed","reason":"TimedOut"}),
             ),
             (
                 "a reason with a space",

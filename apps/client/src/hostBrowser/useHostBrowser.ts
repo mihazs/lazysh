@@ -3,11 +3,13 @@ import {useProtectedInvoke} from '../access';
 import {captureUiError, LocalUiError, type UiErrorCause} from '../i18n/localError';
 import type {FrameMetadata} from './cdp';
 import type {InputMessage} from './input';
-import {decodeRelayMessage, type BrowserCapabilities, type RelayMessage} from './relayMessage';
+import {decodeRelayMessage, type BrowserCapabilities, type LoadFailure, type RelayMessage} from './relayMessage';
 import {isHostBrowserDataSaver,onHostBrowserDataSaver} from '../hostBrowserConfirmation';
 
 export type HostBrowserPhase = 'connecting' | 'running' | 'paused' | 'closed' | 'failed';
 export type HostBrowserPage = {title: string; url: string};
+/** The page that was asked for and did not load, and why; its address is untrusted text. */
+export type HostBrowserLoadError = {reason: LoadFailure; url: string};
 /** What a decoded frame needs: pixels to draw and a way to release them. */
 export type Decoded = CanvasImageSource & {width: number; height: number; close?: () => void};
 export type Decode = (jpeg: Uint8Array) => Promise<Decoded>;
@@ -28,8 +30,10 @@ export function viewportOf(stage: {clientWidth: number; clientHeight: number} | 
  * draws each frame on `canvas` and acknowledges it once it is drawn. While `visible` is false it pauses the relay
  * and neither draws nor acknowledges a frame that was already on its way. Leaving stops the browser.
  */
-export function useHostBrowser({sessionId, canvas, stage, visible, decode = decodeJpeg}: {
+export function useHostBrowser({sessionId, canvas, stage, visible, decode = decodeJpeg, initialUrl}: {
   sessionId: string; canvas: RefObject<HTMLCanvasElement | null>; stage: RefObject<HTMLElement | null>; visible: boolean; decode?: Decode;
+  /** The first page; without one the browser starts on `about:blank`. A start after a failure or a stop uses the newest. */
+  initialUrl?: string;
 }) {
   const invoke = useProtectedInvoke();
   const dataSaver=useSyncExternalStore(onHostBrowserDataSaver,isHostBrowserDataSaver,isHostBrowserDataSaver);
@@ -41,6 +45,9 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   const [page, setPage] = useState<HostBrowserPage>();
   const [capabilities, setCapabilities] = useState<BrowserCapabilities>();
   const [drawn, setDrawn] = useState(false);
+  const [loadError, setLoadError] = useState<HostBrowserLoadError>();
+  const firstUrl = useRef(initialUrl);firstUrl.current = initialUrl;
+  const retryUrl = useRef<string | undefined>(undefined);
   const [ended, setEnded] = useState<{reason: string; detail?: string} | {error: UiErrorCause}>();
   const shown = useRef(visible);
   const current = useRef<BrowserState | undefined>(undefined);
@@ -123,6 +130,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
     setQuality(undefined);
     setCapabilities(undefined);
     setDrawn(false);
+    setLoadError(undefined);
     setEnded(undefined);
     if (run === 0) { setIdleReleased(false); setPhase('closed'); setEnded({reason: 'Stopped'}); return; }
     setPhase('connecting');
@@ -133,7 +141,9 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
     const stop = () => { const id = token; token = undefined; if(current.current===owned)current.current=undefined; if (id) void tell('host_browser_stop', id); };
     void (async () => {
       try {
-        const id = await invoke<string>('host_browser_start', {sessionId, viewport: viewportOf(stage.current)});
+        const url = retryUrl.current ?? firstUrl.current;
+        retryUrl.current = undefined;
+        const id = await invoke<string>('host_browser_start', {sessionId, viewport: viewportOf(stage.current), ...url ? {url} : {}});
         token = id;
         if (cancelled) return;
         const browser={id, paused: !isShown(), applied: true, booting: saver.current, pending: 0, resuming: false, writes: Promise.resolve() as Promise<unknown>, fail:(failure:unknown)=>{
@@ -176,6 +186,8 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
           if (message.kind === 'state') { if (message.capabilities) setCapabilities(message.capabilities); if (!bootstrap) setPhase(message.run); }
           else if (message.kind === 'quality') setQuality(message);
           else if (message.kind === 'page') setPage({title: message.title, url: message.url});
+          else if (message.kind === 'loadFailed') setLoadError({reason: message.reason, url: message.url});
+          else if (message.kind === 'loaded') setLoadError(undefined);
           else if (message.kind === 'closed') { setIdleReleased(message.reason === 'IdleReleased'); setPhase('closed'); setEnded({reason: message.reason, ...message.detail === undefined ? {} : {detail: message.detail}}); break; }
           else if (message.kind === 'frame' && !bootstrap && isShown()) {
             const started = performance.now();
@@ -205,5 +217,6 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
   }, [visible, ended]);
 
   // The relay's `running` is a promise of frames: the view is live once the first one is on the canvas.
-  return {quality, idleReleased, capabilities, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
+  const retry = (url?: string) => { retryUrl.current = url; setRun(before => before + 1); };
+  return {loadError, retry, quality, idleReleased, capabilities, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
 }

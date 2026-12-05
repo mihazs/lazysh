@@ -12,9 +12,14 @@ export type RelayMessage =
   | {kind: 'page'; title: string; url: string}
   | {kind: 'quality'; rung: 'high' | 'balanced' | 'low' | 'minimal'; pinned: boolean}
   | {kind: 'refused'; reason: string; count: number}
+  | {kind: 'loadFailed'; reason: LoadFailure; url: string}
+  | {kind: 'loaded'}
   | {kind: 'closed'; reason: string; detail?: string}
   | {kind: 'frame'; sequence: number; width: number; height: number; scrollY: number; timestampMs: number; jpeg: Uint8Array};
 
+/** Why the shown page did not load: the relay's closed set, never the browser's own words. */
+export const LOAD_FAILURES = ['Unreachable', 'NameNotResolved', 'Refused', 'CertificateInvalid', 'TimedOut', 'Other'] as const;
+export type LoadFailure = typeof LOAD_FAILURES[number];
 const HEADER = 20;
 const MAX_TITLE = 512;
 const MAX_URL = 2048;
@@ -64,6 +69,13 @@ export function decodeRelayMessage(answer: ArrayBuffer | Uint8Array | number[]):
     case 'refused':
       if (typeof value.reason !== 'string' || !Number.isSafeInteger(value.count) || (value.count as number) < 1) throw invalid();
       return {kind: 'refused', reason: value.reason, count: value.count as number};
+    case 'loadFailed': {
+      // A reason this app does not know is `Other`: a later relay may name more.
+      const reason = (LOAD_FAILURES as readonly unknown[]).includes(value.reason) ? value.reason as LoadFailure : 'Other';
+      if (!text(value.url, MAX_URL)) throw invalid();
+      return {kind: 'loadFailed', reason, url: value.url as string};
+    }
+    case 'loaded': return {kind: 'loaded'};
     case 'closed':
       if (typeof value.reason !== 'string' || !/^[A-Za-z0-9]{1,64}$/.test(value.reason)
         || (value.detail !== undefined && !text(value.detail, MAX_DETAIL))) throw invalid();

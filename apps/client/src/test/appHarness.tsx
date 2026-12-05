@@ -123,9 +123,9 @@ vi.mock('../UsagePanel',()=>({default:({onShareAppleUsage}:{onShareAppleUsage?:(
 
 vi.mock('../HostBrowserPanel',async()=>{
   const {useEffect}=await import('react');
-  return {default:(props:{sessionId:string;visible?:boolean})=>{
+  return {default:(props:{sessionId:string;visible?:boolean;open?:{url:string;id:number}})=>{
     useEffect(()=>{mocks.hostBrowser('mount',props.sessionId);return()=>mocks.hostBrowser('unmount',props.sessionId);},[props.sessionId]);
-    return <div hidden={!props.visible}>Host browser for {props.sessionId}</div>;
+    return <div hidden={!props.visible}>Host browser for {props.sessionId}{props.open&&<a href={props.open.url}>{`open ${props.open.id} ${props.open.url}`}</a>}</div>;
   }};
 });
 vi.mock('../VoicePanel',()=>({default:(props:{sessionId:string;onDirectDictation:(request:import('../voiceDelivery').DirectDictation)=>Promise<void>})=>{mocks.voiceProps(props);return <div>Voice for {props.sessionId}</div>;}}));

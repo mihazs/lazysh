@@ -33,6 +33,8 @@ impl Item {
             Self::Control(Control::Refused { .. }) => 3,
             Self::Control(Control::Closed { .. }) => 4,
             Self::Control(Control::Quality { .. }) => 5,
+            // One slot: the newest word about loading is the one that is true.
+            Self::Control(Control::LoadFailed { .. } | Control::Loaded {}) => 6,
         }
     }
     fn is_closed(&self) -> bool {

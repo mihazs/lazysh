@@ -663,3 +663,44 @@ it('turns Control off at the relay when the view is hidden or its browser stops,
   expect(controlSwitch().getAttribute('aria-checked')).toBe('false');
   expect(controlSwitch().hasAttribute('disabled')).toBe(true);
 });
+
+it('starts on the address it was given, and without one on no address at all', async () => {
+  const bridge = relayBridge();
+  const view = render(<HostBrowserPanel sessionId="s1" open={{url: 'http://localhost:3000/app', id: 1}}/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  expect(bridge.calls('host_browser_start')).toEqual([{sessionId: 's1', viewport: {width: 390, height: 700, scale: 1}, url: 'http://localhost:3000/app'}]);
+  // The same request again changes nothing; a newer one loads its page by starting the browser again.
+  view.rerender(<HostBrowserPanel sessionId="s1" open={{url: 'http://localhost:3000/app', id: 1}}/>);
+  view.rerender(<HostBrowserPanel sessionId="s1" open={{url: 'https://example.com/next', id: 2}}/>);
+  await vi.waitFor(() => expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  expect(bridge.calls('host_browser_start')[1]).toMatchObject({url: 'https://example.com/next'});
+});
+
+it('says nothing is open instead of showing a silent blank page, until a page is', async () => {
+  const bridge = await live();
+  expect(screen.getByText(t('hostBrowserEmpty'))).toBeTruthy();
+  bridge.push(jsonBytes({type: 'page', title: 'Docs', url: 'https://example.com/'}));
+  await vi.waitFor(() => expect(screen.queryByText(t('hostBrowserEmpty'))).toBeNull());
+});
+
+it('names why a page did not load, shows its address as text, and starts again on that address when asked', async () => {
+  const bridge = await live();
+  bridge.push(jsonBytes({type: 'loadFailed', reason: 'Refused', url: 'http://127.0.0.1:9/<b>x</b>'}));
+  const card = await screen.findByRole('alert');
+  expect(within(card).getByText(t('hostBrowserLoadRefused'))).toBeTruthy();
+  expect(within(card).getByText('http://127.0.0.1:9/<b>x</b>')).toBeTruthy();
+  expect(card.querySelector('b')).toBeNull();
+  fireEvent.click(within(card).getByRole('button', {name: t('hostBrowserRetry')}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  expect(bridge.calls('host_browser_start')[1]).toMatchObject({url: 'http://127.0.0.1:9/<b>x</b>'});
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('takes the failure away when the page finishes loading after all', async () => {
+  const bridge = await live();
+  bridge.push(jsonBytes({type: 'loadFailed', reason: 'TimedOut', url: 'https://slow.test/'}));
+  expect(await screen.findByText(t('hostBrowserLoadTimedOut'))).toBeTruthy();
+  await vi.waitFor(() => expect(bridge.pulls()).toBeGreaterThanOrEqual(4));
+  bridge.push(jsonBytes({type: 'loaded'}));
+  await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});

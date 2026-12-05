@@ -37,6 +37,7 @@ import "./ToolbarRows.css";
 import "./TerminalGestures.css";
 import {webUrl as terminalWebUrl} from "./webPage";
 import { AuthSignInBanner } from "./AuthSignInBanner";
+import { requestHostBrowserOpen } from "./hostBrowser/openRequest";
 import { signIn } from "./authSignIn";
 import {rgbOf, trackSurfaceAnchor} from "./terminalSurfaceAnchor";
 import {mountScreenReaderMirror, needsScreenReaderMirror} from "./terminalScreenReader";
@@ -63,12 +64,14 @@ const alternateHold = 500;
 
 export {terminalWebUrl};
 
-export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, controlsTarget, onBackChange, notice, herdrNavigationOnly = false }: {
+export default function TerminalPane({ session, active, swiping = false, typingActivation = false, reportError, onOpenAttachments, controlsTarget, onBackChange, notice, herdrNavigationOnly = false, hostBrowserOffered = false }: {
   session: LiveSession;
   active: boolean;
   /** Shown beside the Agent view while a swipe moves between them, without becoming the active terminal. */
   swiping?: boolean;
   herdrNavigationOnly?: boolean;
+  /** The Host browser tool is on for this session: a link may open there. */
+  hostBrowserOffered?: boolean;
   /** Activated by the user opening this terminal to type, which may raise the soft keyboard; navigating to a terminal never does. */
   typingActivation?: boolean;
   reportError: (message: UiErrorCause) => void;
@@ -1314,7 +1317,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     {tabStripShown && tabStrip.strip && <MultiplexerTabStrip strip={tabStrip.strip} onSelect={tabStrip.select} onEdit={tabStrip.edit} />}
     {(fonts.selection.primary || fonts.selection.cjk) && fonts.warnings.map(warning => <div className="session-notice" role="note" key={fontWarningKey(warning)}>{fontWarningText(warning)}</div>)}
     {notice ?? (!session.connected && <div className="session-notice" role="status">{t("terminalEnded",{details:session.message ? ` · ${session.message}` : ""})}</div>)}
-    {!session.local && <AuthSignInBanner sessionId={session.id} />}
+    {!session.local && <AuthSignInBanner sessionId={session.id} hostBrowser={hostBrowserOffered} />}
     <div className="sr-only" role="status">{unappliedEdit ? t('terminalEditAnnouncement') : ""}</div>
     {unappliedEdit && <details ref={editReview} className="terminal-edit-review">
       <summary>{t('terminalEditNotSent')}</summary>
@@ -1333,7 +1336,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       <button onClick={() => { setClipboard(null); pendingClipboard.current = false; }}>{t('terminalDeny')}</button>
     </div>}
     {link && <div className="terminal-consent" role="region" aria-label={t('terminalLinkRegion')}>
-      <p>{link}</p><button disabled={openingLink} onClick={() => void openLink()}>{openingLink ? t('terminalOpening') : t('terminalOpenBrowser')}</button><button onClick={() => void copy(link)}>{t('terminalCopyUrl')}</button><button onClick={() => setLink(null)}>{t('terminalDismissLink')}</button>
+      <p>{link}</p><button disabled={openingLink} onClick={() => void openLink()}>{openingLink ? t('terminalOpening') : t('terminalOpenBrowser')}</button>{hostBrowserOffered && <button onClick={() => {if (requestHostBrowserOpen(session.id, link)) setLink(null);}}>{t('hostBrowserOpenInHost')}</button>}<button onClick={() => void copy(link)}>{t('terminalCopyUrl')}</button><button onClick={() => setLink(null)}>{t('terminalDismissLink')}</button>
     </div>}
     {hostPath && <HostPathSheet sessionId={session.id} path={hostPath.path} line={hostPath.line} onCopy={path => void copy(path)} onClose={() => setHostPath(null)}/>}
     {searching && <form className="terminal-search" onSubmit={event => {event.preventDefault(); search(1);}}>
