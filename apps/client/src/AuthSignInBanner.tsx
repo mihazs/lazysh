@@ -74,8 +74,8 @@ function Details({request, intro}: {request: SignInRequest; intro: boolean}) {
   </>;
 }
 
-type ButtonKey = 'authReview' | 'authTunnelAnyway' | 'authAllowOnce' | 'authOpenOnce' | 'authAlways' | 'authDeny' | 'authStop' | 'authRetry' | 'authDismiss';
-function Request({request}: {request: SignInRequest}) {
+type ButtonKey = 'hostBrowserOpenInHost' | 'authReview' | 'authTunnelAnyway' | 'authAllowOnce' | 'authOpenOnce' | 'authAlways' | 'authDeny' | 'authStop' | 'authRetry' | 'authDismiss';
+function Request({request, hostBrowser}: {request: SignInRequest; hostBrowser: boolean}) {
   const heading = useId();
   const [intro] = useState(() => request.phase === 'asking' && !authIntroSeen());
   const {key, phase, hint} = request;
@@ -98,6 +98,7 @@ function Request({request}: {request: SignInRequest}) {
       {asking && request.collapsed && button('authReview', () => signIn.expand(key))}
       {open && hint.sensitive && button('authTunnelAnyway', answered(() => signIn.allow(key, {confirmRisky: true})))}
       {open && !hint.sensitive && button(request.page ? 'authOpenOnce' : 'authAllowOnce', answered(() => signIn.allow(key)))}
+      {open && hostBrowser && request.page && hint.port === 0 && !hint.sensitive && button('hostBrowserOpenInHost', answered(() => signIn.openInHostBrowser(key)))}
       {open && !hint.sensitive && !request.otherUser && button('authAlways', answered(() => signIn.allow(key, {always: true})))}
       {asking && button('authDeny', answered(() => signIn.deny(key)))}
       {phase === 'active' && !request.callback && request.tunnelId && button('authStop', () => signIn.stop(key))}
@@ -108,9 +109,10 @@ function Request({request}: {request: SignInRequest}) {
 }
 
 /** Non-blocking notices for the sign-ins a session's host has started: ask, progress and result. Focus stays where it is. */
-export function AuthSignInBanner({sessionId}: {sessionId: string}) {
+/** `hostBrowser`: the Host browser tool is on for this session, so a page the host asked for may open there instead. */
+export function AuthSignInBanner({sessionId, hostBrowser = false}: {sessionId: string; hostBrowser?: boolean}) {
   useUi();
   const requests = useSignInRequests(sessionId);
   if (!requests.length) return null;
-  return <div className="auth-signin-stack">{requests.map(request => <Request key={request.key} request={request}/>)}</div>;
+  return <div className="auth-signin-stack">{requests.map(request => <Request key={request.key} request={request} hostBrowser={hostBrowser}/>)}</div>;
 }
