@@ -3,18 +3,11 @@ import {appendFile,mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {NativeGui} from './fixture';
 import {recordedPageCall} from '../../../tests/support/recordedCards';
-import {codexLines,codexRecords,recordedCompanionBytes} from '../../../tests/support/recordedConversation';
+import {codexLines,codexRecords,followThread as thread,followTurns as turn,recordedCompanionBytes} from '../../../tests/support/recordedConversation';
 import {recordedReader} from './recordedReader';
 import {challengeOwnedSsh,disconnectOwnedSsh,openOwnedSsh,ownedCompanionSsh,ownedSshGui,workspaceAction} from './sshUi';
 
 const fixture=ownedSshGui();
-const thread='22222222-2222-4222-8222-222222222222';
-const turn=[
-  {id:'follow-1',role:'user',text:'Synthetic followed question.'},
-  {id:'follow-2',role:'assistant',text:'Synthetic followed answer.'},
-  {id:'follow-3',role:'assistant',text:'Synthetic answer appended while Follow is on.'},
-  {id:'follow-4',role:'assistant',text:'Synthetic answer appended while Follow is off.'},
-];
 
 // The Follow checkbox re-reads the opened conversation two seconds after each read completes. The host appends
 // Codex records while the real app watches over SSH, so only that poll can show them: Refresh is never pressed
