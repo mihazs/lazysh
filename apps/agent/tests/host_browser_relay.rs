@@ -481,17 +481,27 @@ fn frames_flow_two_at_a_time_until_the_device_acknowledges() {
     let (second, _) = relay.next_frame();
     frames_wait_for_acknowledgements(&mut relay, first, second);
 
-    // The browser was started as specified: a pipe, no socket, no origin widening, the page as an argument.
+    // The browser was started as specified: a pipe, no socket, no origin widening. The first page is loaded through the
+    // protocol, so that a failure to load it is reported, and not as an argument.
     let args = fixture.recorded("args").unwrap();
     let args: Vec<_> = args.lines().collect();
     for expected in [
         "--remote-debugging-pipe",
         "--headless=new",
         "--no-first-run",
-        "http://127.0.0.1:3000/start",
     ] {
         assert!(args.contains(&expected), "missing {expected}: {args:?}");
     }
+    assert!(
+        !args.contains(&"http://127.0.0.1:3000/start"),
+        "the page is not an argument: {args:?}"
+    );
+    let commands = fixture.recorded("commands").unwrap();
+    assert!(
+        commands
+            .contains(r#""method":"Page.navigate","params":{"url":"http://127.0.0.1:3000/start"}"#),
+        "{commands}"
+    );
     assert!(
         !args
             .iter()

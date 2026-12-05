@@ -11,6 +11,7 @@ import type { LiveSession } from "./terminal";
 import type {TerminalAdapter} from "./terminalAdapter";
 import {XtermTerminalAdapter} from "./xtermTerminalAdapter";
 import {openNativeTerminalAdapter} from "./nativeTerminalAdapter";
+import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {createHeadlessCore} from "./xterm/nativeCoreHeadless";
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
 import {setGestureInsets,unknownInsets} from './gestureInsets';
@@ -60,8 +61,8 @@ beforeEach(() => {
   terminal = createMockTerminal();
 });
 afterEach(async () => {cleanup(); await uiI18n.changeLanguage("en"); vi.useRealTimers(); vi.unstubAllGlobals();});
-function mount() {
-  return render(<TerminalPane session={{id: "ssh", name: "Host", connected: true, terminal,adapter:adapterOf(terminal)} as unknown as LiveSession} active reportError={vi.fn()} />);
+function mount(props: {hostBrowserOffered?: boolean} = {}) {
+  return render(<TerminalPane session={{id: "ssh", name: "Host", connected: true, terminal,adapter:adapterOf(terminal)} as unknown as LiveSession} active reportError={vi.fn()} {...props} />);
 }
 it('mirrors a native session\'s rows for a screen reader while that preference is on, and declares accessibility only then',async()=>{
   // The shell answers the pane's surface commands.
@@ -1817,7 +1818,7 @@ describe("terminal interactions", () => {
     act(() => {mocks.link?.(new MouseEvent('click'), 'https://example.com/a');});
     await waitFor(() => expect(reportError).toHaveBeenCalledWith('No browser is installed.'));
   });
-  it("shows the full target in a menu for a held or right-clicked URL: Copy and Open, never Open on host yet, and nothing for a non-HTTP target", async () => {
+  it("shows the full target in a menu for a held or right-clicked URL: Copy and Open, Open on host only when the Host browser is on, and nothing for a non-HTTP target", async () => {
     mount();
     act(() => {mocks.menu?.('javascript:alert(1)', {x: 5, y: 5, pointer: 'mouse'});});
     expect(screen.queryByRole('menu')).toBeNull();
@@ -1832,6 +1833,19 @@ describe("terminal interactions", () => {
     fireEvent.click(screen.getByRole('menuitem', {name: 'Open'}));
     await waitFor(() => expect(mocks.openWebUrl).toHaveBeenCalledExactlyOnceWith('https://example.com/a'));
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+  it("offers Open on host in the link menu only when the Host browser is on, and a tap asks for exactly that link", () => {
+    const heard = vi.fn();
+    const off = onHostBrowserOpenRequest(heard);
+    mount({hostBrowserOffered: true});
+    act(() => {mocks.menu?.('https://example.com/a?x=1', {x: 5, y: 5, pointer: 'mouse'});});
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Copy', 'Open', 'Open on host']);
+    expect(heard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Open on host'}));
+    expect(heard).toHaveBeenCalledExactlyOnceWith({sessionId: 'ssh', url: 'https://example.com/a?x=1'});
+    expect(mocks.openWebUrl).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+    off();
   });
   it("rejects userinfo, ambiguous URLs and non-browser protocols before confirmation", () => {
     for (const uri of ['https://user:pass@example.com', 'https://@example.com', 'https:///example.com', 'https://example.com\\@evil.example', 'https://exa\nmple.com', 'https://example.com:99999', 'file:///tmp/file', 'javascript:alert(1)', 'mailto:user@example.com', `https://example.com/${'x'.repeat(4096)}`]) expect(terminalWebUrl(uri)).toBeUndefined();
