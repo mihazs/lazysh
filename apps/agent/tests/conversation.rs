@@ -733,6 +733,65 @@ fn codex_partial_keeps_new_messages_after_an_older_nine_mib_record() {
     assert_eq!(page.work.as_ref().unwrap().len(), 1);
 }
 #[test]
+fn codex_web_search_shows_only_the_query_in_both_history_modes() {
+    for mode in ["legacy", "paginated"] {
+        let record = if mode == "legacy" {
+            codex_event(
+                "web_search_end",
+                json!({"call_id":"search", "query":"owned query", "results":[{"secret":"PRIVATE RESULT"}]}),
+            )
+        } else {
+            codex_event(
+                "item_completed",
+                json!({"turn_id":"one", "item":{"type":"WebSearch", "id":"search", "query":"owned query", "results":[{"secret":"PRIVATE RESULT"}]}}),
+            )
+        };
+        let records = paginated(
+            vec![
+                codex_meta("11111111-1111-4111-8111-111111111111", mode),
+                codex_turn("one"),
+                codex_event(
+                    "item_started",
+                    json!({"turn_id":"one", "item":{"type":"WebSearch", "id":"search", "query":""}}),
+                ),
+                record,
+                codex_record(
+                    "response_item",
+                    json!({"type":"hidden", "text":"PRIVATE CONTEXT"}),
+                ),
+            ],
+            0,
+        );
+        let (_dir, path) = codex_file(&records);
+        let page = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
+        assert_eq!(page.messages.len(), 1, "{mode}");
+        let block = &page.messages[0]["blocks"][0];
+        assert_eq!(block["name"], "WebSearch");
+        assert_eq!(
+            serde_json::from_str::<Value>(block["text"].as_str().unwrap()).unwrap()["query"],
+            "owned query"
+        );
+        assert!(!serde_json::to_string(&page).unwrap().contains("PRIVATE"));
+    }
+    let records = paginated(
+        vec![
+            codex_meta("11111111-1111-4111-8111-111111111111", "paginated"),
+            codex_turn("one"),
+            codex_event(
+                "item_completed",
+                json!({"turn_id":"one", "item":{"type":"WebSearch", "id":"long", "query":"é".repeat(3000)}}),
+            ),
+        ],
+        0,
+    );
+    let (_dir, path) = codex_file(&records);
+    let page = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
+    let data: Value =
+        serde_json::from_str(page.messages[0]["blocks"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(data["query"].as_str().unwrap().chars().count(), 2000);
+}
+
+#[test]
 fn codex_paginated_upserts_canonical_items_and_ignores_compatibility_copies() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("recorded.jsonl");
