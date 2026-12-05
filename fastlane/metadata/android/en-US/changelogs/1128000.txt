@@ -1,0 +1,2 @@
+- show recorded Grok Build mode changes
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.128.0

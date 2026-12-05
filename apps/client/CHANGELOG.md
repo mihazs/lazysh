@@ -1,5 +1,9 @@
 # @lazysh/client
 
+## 1.128.0
+
+No changes in this release.
+
 ## 1.127.0
 
 ### Minor Changes

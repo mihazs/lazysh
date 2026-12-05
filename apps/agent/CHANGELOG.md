@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.128.0
+
+### Minor Changes
+
+- feat(agents): show recorded Grok Build mode changes ([#3529](https://github.com/mihazs/lazysh/pull/3529))
+
+  <details><summary>Details</summary>
+
+  The Agent view shows a known mode after Grok records it and leaves unreported modes unknown.
+
+  </details>
+
 ## 1.127.0
 
 No changes in this release.
