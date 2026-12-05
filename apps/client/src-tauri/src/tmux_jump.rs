@@ -938,8 +938,18 @@ pub(crate) async fn request(
     session_id: &str,
     target: Option<Target>,
 ) -> Result<Snapshot> {
+    let (binding, mut cancel) = resolve_binding(lease, state, local, session_id).await?;
+    binding.call(lease, &mut cancel, target).await
+}
+
+pub(crate) async fn resolve_binding(
+    lease: &AccessLease,
+    state: &AppState,
+    local: &crate::local::LocalState,
+    session_id: &str,
+) -> Result<(Binding, watch::Receiver<bool>)> {
     lease.check()?;
-    let (binding, mut cancel) = if session_id.starts_with("local:") {
+    let (binding, cancel) = if session_id.starts_with("local:") {
         crate::local::tmux_binding(local, session_id, lease).map_err(|_| unavailable())?
     } else {
         let session = state.session(session_id).await?;
@@ -955,7 +965,7 @@ pub(crate) async fn request(
             .ok_or_else(unavailable)?;
         (binding, session.cancel.subscribe())
     };
-    binding.call(lease, &mut cancel, target).await
+    Ok((binding, cancel))
 }
 impl Binding {
     /// Resolves once the actor has ended control mode and closed its channel.
