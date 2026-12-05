@@ -4,6 +4,7 @@ import {ChevronDown, ChevronRight} from 'lucide-react';
 import {deriveStatus, fromWork, runningOf, type StatusItem, type StatusKind} from './agentBackgroundWork';
 import type {WorkItem} from './agentWork';
 import AgentWorkflow from './AgentWorkflow';
+import AgentWorkflowStrip from './AgentWorkflowStrip';
 import AgentTaskStop from './AgentTaskStop';
 import type {TaskStopper} from './agentDialogAnswer';
 import {formatNumber, t} from './i18n/core';
@@ -15,9 +16,9 @@ const shown = 3;
 const kinds = {shell: 'agentStatusShells', monitor: 'agentStatusMonitors', agent: 'agentStatusAgents', workflow: 'agentStatusWorkflows'} as const;
 const states = {running: 'agentStatusRunning', done: 'agentStatusDone', failed: 'agentStatusFailed', stopped: 'agentStatusStopped', unknown: 'agentStatusUnknown'} as const;
 
-function Row({item, now, onOpen, stop}: {item: StatusItem; now: number; onOpen?: (item: StatusItem) => void; stop?: TaskStopper}) {
+function Row({item, now, onOpen, onExplore, stop}: {item: StatusItem; now: number; onOpen?: (item: StatusItem) => void; onExplore?: (item: StatusItem) => void; stop?: TaskStopper}) {
   const end = item.endedAt ?? now, elapsed = item.startedAt !== undefined && end >= item.startedAt ? formatCountdown(end - item.startedAt) : undefined;
-  if (item.workflow) return <li data-state={item.state}><AgentWorkflow item={item} onOpen={onOpen} /></li>;
+  if (item.workflow) return <li data-state={item.state}><AgentWorkflow item={item} onOpen={onOpen} onExplore={onExplore} /></li>;
   const head = <>
     <span className="agent-status-label">{item.label || t(kinds[item.kind], {count: 1})}</span>
     {item.type && <span className="agent-status-type">{item.type}</span>}
@@ -38,7 +39,7 @@ function Row({item, now, onOpen, stop}: {item: StatusItem; now: number; onOpen?:
 
 /** The area under the prompt in the Claude Code TUI: counters for background shells and monitors that open their list, and the
  * tree of sub-agents and workflows. Compact (one row) until opened; nothing while no background work runs. */
-export default function AgentStatusPanel({messages, work, onOpen, stop, modelChip}: {modelChip?: ReactNode; messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
+export default function AgentStatusPanel({messages, work, onOpen, onExplore, stop, modelChip}: {modelChip?: ReactNode; messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Opens a workflow's explorer. */ onExplore?: (item: StatusItem) => void; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
   // The companion reads the whole conversation; without it the loaded messages are all there is.
   const derived = useMemo(() => work ? fromWork(work) : deriveStatus(messages), [messages, work]);
   const live = derived.some(item => item.state === 'running' || item.state === 'unknown');
@@ -53,6 +54,7 @@ export default function AgentStatusPanel({messages, work, onOpen, stop, modelChi
   const rows = more ? tree : tree.slice(0, shown);
   const listed = items.filter(item => item.kind === viewer);
   return <section className="agent-status" aria-label={t('agentStatusTitle')}>
+    <AgentWorkflowStrip items={items} now={now} onExplore={onExplore} />
     <div className="agent-status-bar">
       {modelChip}
       {live && <><button type="button" className="agent-status-toggle" aria-expanded={open} aria-controls={treeId} onClick={() => setOpen(value => !value)}>
@@ -63,9 +65,9 @@ export default function AgentStatusPanel({messages, work, onOpen, stop, modelChi
         onClick={() => setViewer(current => current === kind ? undefined : kind)}>{t(kinds[kind], {count})}</button>)}</>}
     </div>
     <div id={treeId} hidden={!live || !open}>{live && open && <>
-      {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}
+      {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} onExplore={onExplore} stop={stop} />)}</ul>}
       {tree.length > shown && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: tree.length - shown})}</button>}
     </>}</div>
-    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: listed.length})}>{listed.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}</div>
+    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: listed.length})}>{listed.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} onExplore={onExplore} stop={stop} />)}</ul>}</div>
   </section>;
 }
