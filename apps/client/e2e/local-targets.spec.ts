@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
 import {workspaceControl} from './fixtures/workspaceControl';
+import {companionSettings} from '../src/test/agentBoardData';
 
 declare global { interface Window { localConnects:Record<string,unknown>[] } }
 const key='lazysh.workspace.v1';
@@ -17,7 +18,7 @@ const targets=[
 
 async function start(page:Page,saved?:unknown[],capabilityTargets=targets) {
   await installNativeBridge(page);
-  await page.addInitScript(({targets,saved,key})=>{
+  await page.addInitScript(({targets,saved,key,settings})=>{
     // Seed only the first launch; a reload keeps what the app itself saved.
     if(saved && !sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem(key,JSON.stringify(saved));}
     window.localConnects=[];
@@ -25,7 +26,10 @@ async function start(page:Page,saved?:unknown[],capabilityTargets=targets) {
       list_hosts:[],
       local_capability:{available:true,reason:'Synthetic local fixture; no shell runs.',targets},
       account_usage:{schemaVersion:1,state:'unavailable',source:null,report:null},
-      agent_snapshot:{schemaVersion:1,sessions:[]},
+      agent_snapshot:{schemaVersion:1,sessions:[{sessionId:'thread',agent:'Codex',project:'/work',state:'working',updatedAt:'2026-10-25T12:34:56.000Z',summary:'Working',paneId:null,eventCount:1}]},
+      agent_approvals:{schemaVersion:1,requests:[]},
+      get_companion_settings:settings,
+      board_keep_awake_status:{available:false,active:false,reason:'Synthetic',epoch:'0/11111111-1111-4111-8111-111111111111',ticket:1},
       apple_status_capability:{available:false,reason:'Synthetic local fixture'},
     };
     window.nativeFixtureInvoke=async(command,args={})=>{
@@ -34,7 +38,7 @@ async function start(page:Page,saved?:unknown[],capabilityTargets=targets) {
       if(command.startsWith('plugin:event|')||command.startsWith('local_'))return;
       throw new Error(`Unexpected local fixture command: ${command}`);
     };
-  },{targets:capabilityTargets,saved,key});
+  },{targets:capabilityTargets,saved,key,settings:companionSettings});
   await page.goto('/');
   if(test.info().project.name==='phone' && !saved)await page.getByRole('button',{name:'Open hosts',exact:true}).click();
 }
@@ -110,4 +114,14 @@ test('a saved target that is not a target id is discarded instead of reaching th
   await start(page,[{local:true,target:'C:\\Windows\\System32\\cmd.exe'},{local:true,target:'wsl:-d'},{local:true,extra:1}]);
   expect(await connects(page)).toEqual([]);
   await expect(page.getByRole('button',{name:'Restore previous workspace',exact:true})).toHaveCount(0);
+});
+
+ test('a restored WSL session uses its own companion and board identity',async({page})=>{
+  const withCompanion=targets.map(target=>target.id==='wsl:Ubuntu'?{...target,tools:{...target.tools,companion:true,companionSource:'managed'}}:target);
+  await start(page,[{local:true,target:'wsl:Ubuntu'}],withCompanion);
+  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).first().click();
+  await (await workspaceControl(page,'Agents')).click();
+  await expect(page.getByRole('region',{name:'work on This device · Ubuntu (WSL)',exact:true})).toContainText('Working');
+  await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await expect(page.locator('[data-companion-source="managed"]')).toBeVisible();
 });
