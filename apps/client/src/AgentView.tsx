@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
-import {Ellipsis,Search,TerminalSquare} from 'lucide-react';
+import {Ellipsis,MessageSquare,Search,TerminalSquare} from 'lucide-react';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {agentNames, storedImages} from './agentImagePreferences';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
@@ -198,6 +198,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const linkedKept=herdrSession?linkedRef.current:undefined;
   const linked=fresh?linkedKept:undefined;
   const selected=manual ?? (choosing ? undefined : linked);
+  // A Herdr pane whose Claude Code or Codex has not reported a session yet has an empty chat to wait in, not the list of agents.
+  const pending=!!herdrSession && !selected && !choosing && !!focus?.agent && !focus.agent.agent_session && (focus.agent.agent==='claude' || focus.agent.agent==='codex');
   const row = selected ? selected.row : (binding.kind === 'bound' || binding.kind === 'partial' ? binding.row : undefined);
   const conversation=selected?.conversation ?? (binding.kind==='bound'?binding.conversation:undefined);
   const reader=!!conversation;
@@ -286,6 +288,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const background = outranksPane(row, selected?.status);
   const state = background ? {tone: reportedTones.working, name: t('agentsWorkingBackground')}
     : selected?.status ? {tone: herdrTones[selected.status], name: t(selected.status === 'blocked' && waiting ? waitingKeys[waiting] : herdrStatusKeys[selected.status])}
+    : pending && focus?.agent ? {tone: herdrTones[focus.agent.agent_status], name: t(herdrStatusKeys[focus.agent.agent_status])}
     : row ? {tone: reportedTones[row.state], name: t(waiting ? waitingKeys[waiting] : reportedStateNames[row.state])} : undefined;
   const queue = waitingFirst(sessions);
   const waitingCount = queue.filter(session=>waitingKind(session)).length;
@@ -369,7 +372,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const paneHasAgent=binding.kind==='bound' || binding.kind==='partial' || !!focus?.agent;
   const focusedFolder=herdrSession ? navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.cwd ?? undefined : undefined;
   const viewFolder=selected ? selected.cwd ?? selected.row?.project : row?.project ?? focusedFolder;
-  const listing=!!herdrSession && !selected && (!reader || choosing);
+  const listing=!!herdrSession && !selected && !pending && (!reader || choosing);
   // A freshly started agent has no report and no transcript until its first dialog is answered (login, folder trust, an update), yet its pane shows that dialog:
   // the card reads the terminal's screen, for an agent the pane names itself or a report names without a conversation. Read-only until the host can prove the pane.
   const freshAgent = tmux && !herdrSession && !zellijSession && !selected && !reader && !records
@@ -394,8 +397,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <button type="button" className="icon-button" aria-label={t('agentViewTerminal')} title={t('agentViewTerminal')} onClick={onShowTerminal}><TerminalSquare size={18} aria-hidden="true"/></button>
     </header>
     {menu && <div id={menuId} className="agent-view-menu" role="group" aria-label={t('agentViewOptions')}>
-      {!selected && reader && !herdrSession && <button type="button" aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</button>}
-      {herdrSession && selected?.linked && <button type="button" onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</button>}
+      {!selected && !herdrSession && (reader || binding.kind==='partial') && <button type="button" aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</button>}
+      {herdrSession && (selected?.linked || pending) && <button type="button" onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</button>}
       {herdrSession && !selected && linked && <button type="button" onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</button>}
       {selected?.history && <button type="button" onClick={()=>{request.current++;setPicked(undefined);setHistory(selected.cwd);setMenu(false);}}>{t('agentHistoryBack')}</button>}
       {/* Resume runs the agent's own command in a new pane of the multiplexer once the commands are reviewed. Without a launcher it stages the command in the terminal composer, like Start, and is never offered over a running agent. */}
@@ -438,10 +441,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{multiplexer ? newAgent(false) : startFolder}</>}
       </div>
     </div>}
-    {!selected && !herdrSession && (!reader || choosing) && access.current() && sessions.length>0 && <section className="agent-view-picker" aria-label={t('agentViewSessions')}><h3>{t('agentViewSessions')}</h3>
+    {!selected && !herdrSession && (binding.kind==='none' || choosing) && access.current() && sessions.length>0 && <section className="agent-view-picker" aria-label={t('agentViewSessions')}><h3>{t('agentViewSessions')}</h3>
       {waitingCount>0 && <p role="status">{t('agentWaitingCount', {waiting: formatNumber(waitingCount)})}</p>}
       {unavailable && <p role="alert">{t('agentViewSessionUnavailable')}</p>}
       {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{(names[reportKey(session)] ?? session.title) && <>{names[reportKey(session)] ?? session.title} · </>}{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
+    {pending && focus?.agent && <div className="agent-empty" role="status">
+      <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshHint',{agent:agentNames[focus.agent.agent as 'claude'|'codex']})}</p>
+      <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
+    </div>}
     {listing && fresh && !choosing && focus && !empty && <p role="status">{focus.agent ? t('agentViewPaneNoConversation',{agent:focus.agent.agent ?? focus.agent.name ?? ''}) : t('agentViewPaneNoAgent')}</p>}
     {listing && empty && navigation.data && <section className="agent-view-fallback" aria-label={t('agentViewStartAgent')}>
       <p>{t('agentViewNoAgentRunning')}</p>
@@ -469,6 +476,6 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} />}
+    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} />}
   </section>;
 }

@@ -238,8 +238,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   destination must carry that pane and terminal. A conversation picked by hand keeps
   the explicit confirmation (tmux) or has no composer (Herdr). Enter sends on a hardware keyboard, Shift+Enter inserts a
   line, a coarse-pointer keyboard keeps Enter as a line break and sends with the button,
-  and Enter is ignored during IME composition. Drafts are kept per conversation
-  (agent session) for the lifetime of the page.
+  and Enter is ignored during IME composition. Drafts are kept on this device per
+  host and conversation (the agent's own session, not the connection), so a reload, an app restart or
+  a reconnect brings the text back and switching to another conversation and back recovers each one.
+  They are written shortly after typing and when the app goes to the background, never focus the
+  field or open the keyboard on restore, hold at most the 50 most recent drafts for 30 days, are not
+  shared between devices, and are removed when the message is sent or the field is emptied. An
+  uploaded file keeps its `[Image #n]` token with its host path; a host that cleans `/tmp` may no
+  longer have the file. A prompt recalled with Up or Down is not stored until it is edited.
   Send, and Stop while the agent works, are 44 px discs outside the message field, to
   its trailing side, as in WhatsApp; attach and the mode switch stay inside the field. A long draft grows the
   field upward and scrolls inside it while Send stays at its bottom corner, also with the on-screen keyboard open.
@@ -348,6 +354,8 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 | --- | --- |
 | No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **Show terminal**, **Start Claude Code** and **Start Codex**, which stage the command in the terminal composer, and **New agent** under tmux or Zellij (see [New agent](#new-agent)) or **Start in a folder** in a plain shell (see [Starting an agent from the empty state](#starting-an-agent-from-the-empty-state)); the last-reported list when other panes have agents. |
 | Herdr: the focused pane runs an agent with one reported conversation | That conversation, opened by itself and re-linked when focus or the agent changes. |
+| A tmux or Zellij pane whose agent has reported its session but has written no message yet (just started) | The normal chat: header with the state, the empty card ("No messages yet"), and the composer at the bottom. The first message appears in place when the agent writes its transcript. The list of last-reported sessions is not shown instead of the chat for a pane with a known agent; it stays under **Last-reported agent sessions** in the options. With the keyboard up the card shrinks to its title. The companion answers a read of a reported transcript that does not exist yet with an empty conversation; a companion that predates this shows the read error until the first message. |
+| Herdr: the focused pane runs Claude Code or Codex that has not reported a session yet | The same empty card with "Waiting for {agent} to start its session" and **Show terminal**, no list of agents and no composer (Herdr's guarded input needs the reported session as proof). The next 3 s read opens the linked conversation; **Choose another agent** in the options lists the live agents. |
 | Herdr: the focused pane runs no agent, others do | The live agents of the server, with the reason; a pick is marked **Not this pane** and dropped when focus moves. |
 | Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree** and **Show terminal**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
 | Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Answer in the terminal."), the agent's last reported hook state in the header, and **Show terminal**. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
@@ -432,11 +440,19 @@ states, on phone and desktop. It opens a dialog that follows the session's multi
 | --- | --- |
 | tmux | a new window of the attached session, running the agent (`tmux new-window -c <folder> -- <agent> [<prompt>]`), which becomes the session's current window |
 | Zellij | a new pane of the attached session, running the agent (`zellij run --cwd <folder> -- <agent> [<prompt>]`) |
-| Herdr (host companion with the launcher) | a new workspace plus `herdr agent start`, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses the new workspace |
+| Herdr (host companion with the launcher) | a new workspace (the default) or a new tab of an existing workspace, plus `herdr agent start` in its first pane, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses that workspace |
 | No multiplexer | not offered yet: **Start in a folder** stages `cd <folder> && <agent>` for review |
 
 The dialog asks for, in this order:
 
+0. **Herdr placement** (Herdr sessions only; tmux and Zellij do not show it). **New workspace** (the
+   default) starts the agent in the first pane of a new workspace, which is named by **Workspace name
+   (optional)** and falls back to the folder's name. **New tab in an existing workspace** lists the
+   session's workspaces in a **Workspace** picker (the focused one first, each with the folder it
+   reports); the agent starts in the first pane of a new tab of that workspace, named by **Tab label
+   (optional)**. Choosing a workspace fills the folder with that workspace's folder, which you can
+   change. The option is unavailable while the session reports no workspace. A request without a
+   placement is the default, so older clients are unaffected.
 1. **Agent.** Every supported agent is listed, with the ones whose executable `command -v` finds on the
    host selectable and the others marked "not installed". An optional initial prompt appears for
    Claude Code and Codex, the agents that take one; under tmux and Zellij it may span lines.
@@ -445,7 +461,7 @@ The dialog asks for, in this order:
    parents by `mkdir -p`; the path must be absolute without `.` or `..`) or **A new Git worktree**
    (a folder inside the repository, read with **Read the repository**; the branch, base revision
    and worktree path are suggested the way the Herdr dialog suggests them and stay editable).
-3. **Label (optional)** for a folder: the window, pane or workspace name; the folder's name by default.
+3. **Label (optional)** for a folder: the window, pane or workspace name; the folder's name by default. On Herdr it reads **Workspace name (optional)** or **Tab label (optional)**.
 
 The agent step also takes **Arguments** (optional) and offers **YOLO**, the same field and toggle as
 **Start in a folder** (same splitting, quoting and limits, and the same YOLO flags, listed there).

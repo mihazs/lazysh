@@ -9,6 +9,7 @@ import {authChoice, setHostAuthChoice} from './authPolicy';
 import {signIn} from './authSignIn';
 import {api, type AuthTunnelEvent, type AuthUrlInspection} from './bridge';
 import {browserWatches} from './browserWatch';
+import {onHostBrowserOpenRequest} from './hostBrowser/openRequest';
 import * as listeners from './authListeners';
 import {t, uiI18n} from './i18n/core';
 
@@ -180,6 +181,34 @@ it('asks before a page the host wants opened, says who asked, and opens it on th
   await within(banner()).findByText('Opened github.com on this device.', {selector: 'strong'});
   expect(open).toHaveBeenCalledWith('session-1', 'https://github.com/login/device', {tunnelId: undefined});
   expect(api.startAuthTunnel).not.toHaveBeenCalled();
+});
+
+it('offers a page the host asked for to the Host browser only when it is on, and only a tap sends it there', async () => {
+  vi.spyOn(api, 'inspectAuthUrl').mockResolvedValue(inspection());
+  const open = vi.spyOn(api, 'openAuthUrl').mockResolvedValue('opened');
+  const heard = vi.fn();
+  const off = onHostBrowserOpenRequest(heard);
+  const view = render(<AuthSignInBanner sessionId="session-1"/>);
+  await asked();
+  await screen.findByText('Build box wants to open a page on this device: github.com', {selector: 'strong'});
+  expect(within(banner()).queryByRole('button', {name: 'Open in host browser'})).toBeNull();
+  view.rerender(<AuthSignInBanner sessionId="session-1" hostBrowser/>);
+  expect(heard).not.toHaveBeenCalled();
+  fireEvent.click(within(banner()).getByRole('button', {name: 'Open in host browser'}));
+  expect(heard).toHaveBeenCalledExactlyOnceWith({sessionId: 'session-1', url: 'https://github.com/login/device'});
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.queryByRole('region')).toBeNull();
+  off();
+});
+
+it('keeps a page that returns to a port on this device, because the Host browser cannot reach it', async () => {
+  vi.spyOn(api, 'inspectAuthUrl').mockResolvedValue(inspection([8085]));
+  vi.spyOn(api, 'openAuthUrl').mockResolvedValue('opened');
+  render(<AuthSignInBanner sessionId="session-1" hostBrowser/>);
+  await act(async () => { signIn.hint(session, hint()); });
+  await asked('https://github.com/login/oauth?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fcb');
+  await screen.findByText(/wants to open a page on this device/, {selector: 'strong'});
+  expect(within(banner()).queryByRole('button', {name: 'Open in host browser'})).toBeNull();
 });
 
 it('says what the page returns to, and what looks wrong with it, before anything starts', async () => {

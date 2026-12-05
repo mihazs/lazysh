@@ -53,7 +53,13 @@ pub fn read_herdr_conversation_window_large(
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
-    read_in_large(&root, agent, id, limit, window, allow_large)
+    match read_in_large(&root, agent, id, limit, window, allow_large) {
+        // Not even the agent's session directory exists yet.
+        Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(TranscriptPage::empty_conversation(agent))
+        }
+        page => page,
+    }
 }
 
 /// The file `read_herdr_conversation` would read, for cheap change checks only.
@@ -243,7 +249,10 @@ fn read_in_large(
     allow_large: bool,
 ) -> Result<TranscriptPage> {
     let (home, root) = open_roots(root, agent)?;
-    let path = find(&root, agent, id)?;
+    let Some(path) = find_if_written(&root, agent, id)? else {
+        // A session Herdr reported whose first message is not written yet.
+        return Ok(TranscriptPage::empty_conversation(agent));
+    };
     let relative = path
         .strip_prefix(&root.path)
         .map_err(|_| Error::InvalidArgument)?;
@@ -327,6 +336,16 @@ fn find(
     agent: TranscriptAgent,
     id: &str,
 ) -> Result<PathBuf> {
+    find_if_written(root, agent, id)?.ok_or(Error::InvalidArgument)
+}
+
+/// The session file, or none while the agent has not written one yet.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn find_if_written(
+    root: &crate::managed_directory::Directory,
+    agent: TranscriptAgent,
+    id: &str,
+) -> Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
     let max_depth = if matches!(agent, TranscriptAgent::Claude) {
         1
@@ -377,7 +396,7 @@ fn find(
             return Err(Error::InvalidEvent);
         }
     }
-    found.ok_or(Error::InvalidArgument)
+    Ok(found)
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
@@ -523,7 +542,9 @@ mod tests {
         let page = read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail).unwrap();
         assert_eq!(page.view, "active_branch");
         assert_eq!(page.messages[0]["blocks"][0]["text"], "hello");
-        assert!(read_in(&root, TranscriptAgent::Claude, OTHER, 50, &Window::Tail).is_err());
+        // A session with no file yet is an empty conversation, never another session's messages.
+        let unwritten = read_in(&root, TranscriptAgent::Claude, OTHER, 50, &Window::Tail).unwrap();
+        assert!(unwritten.messages.is_empty());
         let mut conflicting = record.clone();
         conflicting["sessionId"] = json!(OTHER);
         fs::write(&file, format!("{conflicting}\n")).unwrap();

@@ -6,6 +6,7 @@ import {checkAuthListener, confirmHint, type ConfirmOptions, type ListenerVerdic
 import {authChoice, setHostAuthChoice, type AuthChoice} from './authPolicy';
 import {api, type AuthTunnelConsent, type AuthTunnelEndReason, type AuthTunnelEvent, type AuthTunnelHint, type AuthUrlInspection, type AuthUrlOutcome} from './bridge';
 import {LocalUiError} from './i18n/localError';
+import {requestHostBrowserOpen} from './hostBrowser/openRequest';
 
 /**
  * The consent and lifecycle of host sign-ins (#1514, ADR 0004). A hint the terminal scanner found becomes a request the
@@ -298,6 +299,17 @@ export function createSignIn(deps: SignInDeps) {
       if (always) for (const kind of request.page ? ['browser' as const, ...request.hint.port > 0 ? ['tunnel' as const] : []] : ['tunnel' as const]) setHostAuthChoice(request.hostId, kind, 'always');
       audited(key, always ? 'always' : 'allowed');
       void start(key, {kind: 'allow', confirmRisky: !!options.confirmRisky}, false);
+    },
+    /**
+     * "Open in host browser": the page goes to the Host browser tool, not to this device. A page that needs a callback port
+     * keeps opening here, because the loopback address it returns to must be this device's.
+     */
+    openInHostBrowser(key: string) {
+      const request = entries.get(key)?.request;
+      if (request?.phase !== 'asking' || !request.page || request.hint.port > 0 || request.hint.sensitive) return;
+      entries.get(key)?.check.abort();
+      audited(key, 'allowed'); finished(key, 'none'); remove(key);
+      requestHostBrowserOpen(request.sessionId, request.page.url);
     },
     deny(key: string) {
       if (entries.get(key)?.request.phase !== 'asking') return;
