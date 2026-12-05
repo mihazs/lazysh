@@ -1258,7 +1258,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const api = useMemo(() => bindProtectedApi(nativeApi, lease), [lease]);
   useClientAppearance();
   const preferencesState = usePreferences();
-  const {sessionLayout,usageItem='follow',usageProvider='',gestureChords} = preferencesState;
+  const {sessionLayout,defaultSessionView='terminal',usageItem='follow',usageProvider='',gestureChords} = preferencesState;
   const navigationKeys=navigationShortcutKeys(gestureChords);
   usePrivateKeyboard();
   const shell=useRef<HTMLDivElement>(null);
@@ -1411,7 +1411,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   },[]);
   function sessionViewOf(session:LiveSession):SessionView {
     if(session.local || !session.connected)return 'terminal';
-    const chosen=viewChoices[sessionViewKey(session)] ?? 'terminal';
+    const chosen=viewChoices[sessionViewKey(session)] ?? defaultSessionView;
     return chosen==='both' && !wideSession ? 'agent' : chosen;
   }
   const sessionViewOfRef=useRef(sessionViewOf);sessionViewOfRef.current=sessionViewOf;
@@ -1775,7 +1775,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     const from=active,target=sessionsRef.current.find(session=>session.id===id);
     setActiveId(id);setView('terminal');setSidebar(false);
     // Another session picked in the left menu while the Agent view is shown opens in the Agent view too.
-    if(from && target && sessionViewOf(from)!=='terminal' && sessionViewOf(target)==='terminal')chooseSessionView(target,'agent');
+    if(from && target && sessionViewOf(from)!=='terminal' && sessionViewOf(target)==='terminal' && viewChoices[sessionViewKey(target)]===undefined)chooseSessionView(target,'agent');
   }
   function tmuxJumped(sessionId: string, snapshot: import('./bridge').TmuxJumpSnapshot) {
     if (!mounted.current || currentView.current.activeId !== sessionId) return;

@@ -1,12 +1,9 @@
 import {expect,test,type Page} from '@playwright/test';
-import {conversationText,openSwipeWorkspace,touchscreen} from './fixtures/swipeHost';
+import {agentView,conversationText,emptyAgent,openSwipeWorkspace,terminal,touchscreen} from './fixtures/swipeHost';
 import {oneUi,reportGestureInsets} from './fixtures/gestureInsets';
 
 test.use({viewport:{width:415,height:900}});
 const switcher=(page:Page)=>page.getByRole('group',{name:'Session view',exact:true});
-const agentView=(page:Page)=>page.getByRole('region',{name:'Agent view',exact:true}).and(page.locator(':visible'));
-const terminal=(page:Page)=>page.locator('.terminal-pane:visible');
-const emptyAgent='No agent conversation for this terminal.';
 const stored=(page:Page)=>page.evaluate(()=>localStorage.getItem('lazysh-session-views'));
 /** The strip the swipes move: the whole session body, at a height away from the soft-key rows. */
 async function body(page:Page) {
