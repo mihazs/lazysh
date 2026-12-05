@@ -1912,3 +1912,5 @@ button svg {
   .session-view-switch > button { padding: 0; }
   .session-view-switch > button > span { display: none; }
 }
+
+.host-editor-page[hidden] { display: none; }

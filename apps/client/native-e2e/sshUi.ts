@@ -122,7 +122,9 @@ export async function saveOwnedSshHost(gui:NativeGui,ssh:SshFixture,transport:'s
     await (await (await editor.$('label*=Default multiplexer')).$('select')).selectByAttribute('value',entry.kind);
     await (await editor.$('input[maxlength="200"]')).setValue(entry.name);
   }
+  await (await editor.$('[data-testid=host-transport-open]')).click();
   await (await (await editor.$('label*=Preferred transport')).$('select')).selectByAttribute('value',transport);
+  await (await editor.$('[data-testid=host-transport-back]')).click();
   await (await editor.$('button=Save host')).click();await editor.waitForDisplayed({reverse:true});
 }
 /** The generated ID of a host saved through the editor, as the native app stored it. */
