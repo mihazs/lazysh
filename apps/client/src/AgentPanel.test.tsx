@@ -35,10 +35,15 @@ function SetupBoard(props:ComponentProps<typeof AgentPanel>) {
   const [opened,setOpened]=useState(false),[expanded,setExpanded]=useState(false),[target,setTarget]=useState<HTMLDivElement|null>(null);
   const initial=useRef(props.sessionId);
   useEffect(()=>{if(initial.current!==props.sessionId){initial.current=props.sessionId;setOpened(false);setExpanded(false);}},[props.sessionId]);
-  return <><AgentPanel {...props} settingsTarget={opened ? target : null} settingsActive={expanded} onOpenSetup={()=>{setOpened(true);setExpanded(value=>!value);}}/>
+  const open=()=>{setOpened(true);setExpanded(value=>!value);};
+  return <><button onClick={open}>{t('agentsSetupAction')}</button><AgentPanel {...props} settingsTarget={opened ? target : null} settingsActive={expanded} onOpenSetup={open}/>
     <div ref={setTarget} hidden={!expanded}/></>;
 }
 describe('agent activity', () => {
+  it('does not show a setup button on the Agents page', () => {
+    render(<AgentPanel sessionId="ssh-one" />);
+    expect(screen.queryByRole('button', {name: t('agentsSetupAction')})).toBeNull();
+  });
   it('accepts versioned snapshots and rejects malformed host data', () => {
     expect(parseSnapshot({ schemaVersion: 1, sessions: [session] })).toEqual([session]);
     for (const value of [null, { schemaVersion: 2, sessions: [] }, { schemaVersion: 1, sessions: [{ ...session, state: 'approved' }] }, { schemaVersion: 1, sessions: [{ ...session, eventCount: -1 }] }]) expect(() => parseSnapshot(value)).toThrow();
@@ -1141,8 +1146,8 @@ it('places activity configuration in Preferences while keeping the board usable'
   try {
     const view=render(<AgentPanel sessionId="settings-host" showHerdr={false} settingsTarget={null} onOpenSetup={open}/>);
     await screen.findByText('Permission requested');
-    fireEvent.click(screen.getByRole('button',{name:t('agentsSetupAction')}));
-    expect(open).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button',{name:t('agentsSetupAction')})).toBeNull();
+    expect(open).not.toHaveBeenCalled();
     expect(within(view.container).queryByRole('region',{name:'Host companion settings'})).toBeNull();
     view.rerender(<AgentPanel sessionId="settings-host" showHerdr={false} settingsTarget={preferences} settingsActive onOpenSetup={open}/>);
     expect(await within(preferences).findByRole('region',{name:'Host companion settings'})).toBeTruthy();
