@@ -48,7 +48,52 @@ This is the governing rule. Every slice must keep it and prove it in tests.
 6. **One writer, two inputs.** Input from either view reaches the same PTY through
    one ordered path. Keys typed in the terminal and actions taken in the Agent view
    are reflected in the other view: what the Agent view sends is visible in the
-   terminal, and turns started from the terminal appear in the Agent view.
+   terminal, and turns started from the terminal appear in the Agent view. The text
+   in the agent's own input box is mirrored into the composer draft (see
+   [Input box mirroring](#input-box-mirroring)).
+
+## Input box mirroring
+
+Text typed in the agent's own input box (Claude Code, Codex) is taken into the Agent
+view composer, so a message started in the terminal can be continued from the Agent
+view. This is the "input-box draft" the terminal screen is allowed to supply.
+
+**When it reads.** While the Agent view is shown, the pane screen is read when the view
+appears (the switch from the terminal; a Herdr or Zellij screen is read from the host
+again first) and again about 150 ms after output. It uses the same screen source as the
+dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
+`zellij_agent_screen` on Zellij.
+
+**Rules.**
+
+- The view the person last typed in wins. The box is taken into the composer only when
+  the composer is empty or still holds the text last taken from the box; a draft typed
+  in the Agent view since is never overwritten, and a line under the field says so.
+- A box that has not changed since the last read never overwrites the composer. The box
+  emptying (a send from the terminal) clears a composer that still holds the old text.
+- The caret lands at the end of the text taken. The text is ordinary editable text,
+  and a draft with attachment tokens is not replaced.
+- An IME composition pauses the mirror, and a dialog or a send in flight reads nothing.
+- A send from the composer remembers the sent text, so the box that still shows it for
+  a moment is not taken back.
+
+**Fail closed.** The box is read only as the one whole box between two rules with the
+agent's prompt mark, and the draft is left alone when a dialog is open, the box shows
+its placeholder (read as empty), a paste or an image appears as a token such as
+`[Pasted text #1 +20 lines]`, a wrapped box has wide characters, or the screen is
+unknown. A wrapped row is joined with one space when the next word would not have fitted
+on it, and a row that would have fitted is a typed new line. Trailing spaces are not on
+the screen, and the caret position inside the box is not either.
+
+| Backend | TUI to Agent view | Agent view to TUI |
+| --- | --- | --- |
+| tmux | Yes | Not yet |
+| Herdr | Yes | Not yet (needs the guarded insert of #3185) |
+| Zellij | Yes | Not yet (needs the guarded insert of #3185) |
+
+**Layout.** The line ("Mirrored from the terminal" or "Not mirrored") is a note under
+the field row, the same slot as the other composer notes. The field, Send and the
+keyboard-open layout do not move, and nothing takes focus.
 
 ## What exists today
 

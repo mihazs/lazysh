@@ -2694,6 +2694,8 @@ const translations = {
   agentComposerCommands: ["Comandos com barra", "Comandos con barra"],
   agentComposerFiles: ["Arquivos e pastas", "Archivos y carpetas"],
   agentComposerAnswerFirst: ["O agente espera a sua resposta. Responda primeiro: uma mensagem enviada agora iria para o diálogo dele.", "El agente espera tu respuesta. Responde primero: un mensaje enviado ahora iría a su diálogo."],
+  agentMirrorSynced: ["Espelhado do terminal. Continue digitando para seguir o texto.", "Reflejado desde la terminal. Sigue escribiendo para continuarlo."],
+  agentMirrorSkipped: ["Não espelhado: a caixa de mensagem do terminal tem outro texto além deste rascunho.", "No reflejado: el cuadro de mensaje de la terminal tiene otro texto además de este borrador."],
   agentComposerInsert: ["Inserir", "Insertar"],
   agentComposerChipCommands: ["Comandos", "Comandos"],
   agentComposerChipFiles: ["Arquivos", "Archivos"],

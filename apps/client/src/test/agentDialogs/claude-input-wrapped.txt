@@ -1,0 +1,5 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ and now a much longer line of typed text that will certainly wrap around the pane width of one
+  hundred columns wide okay
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
