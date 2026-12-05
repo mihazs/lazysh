@@ -1,0 +1,7 @@
+- tap a printed URL to open it, hold or right-click for Copy and Open
+- show a running workflow's progress bar and explore its phases and agents
+- configure Cloud dictation from Preferences without a session
+- choose whether sessions open in Terminal or Agent view
+- show a freshly started agent's first-run dialog in the Agent view instead of an empty view
+- open the file of a changed-file card in the Files view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.129.0

@@ -1,5 +1,70 @@
 # @lazysh/client
 
+## 1.129.0
+
+### Minor Changes
+
+- feat(terminal): tap a printed URL to open it, hold or right-click for Copy and Open ([#3738](https://github.com/mihazs/lazysh/pull/3738))
+
+  <details><summary>Details</summary>
+
+  A tap or click on an `http` or `https` address in the terminal (plain, wrapped over several rows, or an OSC 8 hyperlink) now opens it on your device at once. The confirmation bar with Open in browser, Copy URL and Dismiss is gone for terminal links. Touch and hold, or right-click, shows a menu with the full address and Copy and Open (a hold that is not over an address still selects a word, and a program that tracks the mouse keeps its right click unless Shift is held). On a phone the menu is a sheet above the soft keyboard that leaves the keyboard open. An Open on host item follows once the Host browser can load a first page. Links in the Agent view's transcript keep their own confirmation.
+
+  </details>
+- feat(agents): show a running workflow's progress bar and explore its phases and agents ([#3681](https://github.com/mihazs/lazysh/pull/3681))
+
+  <details><summary>Details</summary>
+
+  The Agent view shows a one-line progress strip above the composer while a Claude Code workflow runs: its name, running phase, a bar with one segment per phase, agents finished and elapsed time. Tapping it opens an explorer with All, Running and Failed filters, folded phases and each agent's state, tool calls, tokens and last line, with Open conversation and a way back.
+
+  </details>
+- feat(voice): configure Cloud dictation from Preferences without a session ([#3450](https://github.com/mihazs/lazysh/pull/3450))
+
+  <details><summary>Details</summary>
+
+  Cloud service enrollment and removal now live in Preferences. Active dictation and in-flight configuration remain mutually protected.
+
+  </details>
+- feat(settings): choose whether sessions open in Terminal or Agent view ([#3683](https://github.com/mihazs/lazysh/pull/3683))
+
+  <details><summary>Details</summary>
+
+  Preferences > Appearance and fonts has a new "Open sessions in" setting. Terminal stays the default. A session you switch to Terminal or Agent yourself keeps that choice.
+
+  </details>
+- feat(agents): show a freshly started agent's first-run dialog in the Agent view instead of an empty view ([#3697](https://github.com/mihazs/lazysh/pull/3697))
+
+  <details><summary>Details</summary>
+
+  The Agent view of a tmux pane whose Claude Code or Codex has not reported yet, and so has no conversation, now shows the dialog the agent is asking (Claude Code's text style page and approvals, Codex's sign-in pages and folder trust) as a card with large options, instead of "No agent conversation for this terminal". The card is read-only for now: answer in the terminal. Pages that take text, such as a login link or an API key, say the agent is waiting in the terminal. The card scrolls inside the view, so no option sits under the keyboard.
+
+  </details>
+- feat(agents): open the file of a changed-file card in the Files view ([#3089](https://github.com/mihazs/lazysh/pull/3089))
+
+  <details><summary>Details</summary>
+
+  A file update card in the Agent view now has an "Open <path> in Files" button when the path is absolute and the file was not deleted. It switches to Files, lists the file's folder and shows the file. Opening the change in the Diff view is not part of this change.
+
+  </details>
+
+### Patch Changes
+
+- fix(local): closing a local multiplexer terminal no longer types Enter and Ctrl-D into its pane ([#3742](https://github.com/mihazs/lazysh/pull/3742))
+
+  <details><summary>Details</summary>
+
+  Closing a desktop terminal attached to tmux or rmux used to write a newline and the EOF character into the client, which forwarded them to the shell of its pane; the shell could exit and take the session with it. Closing now sends nothing and still stops the client. No default changes.
+
+  </details>
+- feat(agents): scroll the Agent view header title and details sideways instead of up and down ([#3677](https://github.com/mihazs/lazysh/pull/3677))
+
+  <details><summary>Details</summary>
+
+  A long session title and the row of chips now stay on one line and scroll horizontally, in the same rest-and-advance loop (and the same Preferences switch). The header keeps its 44 px for any text, so the terminal below never moves.
+
+  </details>
+- fix(ci): use a verified Debian mirror for the pinned Mosh fixture ([#3279](https://github.com/mihazs/lazysh/pull/3279))
+
 ## 1.128.1
 
 ### Patch Changes
