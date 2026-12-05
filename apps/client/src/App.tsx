@@ -1333,6 +1333,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [sidebar, setSidebar] = useState(false);
   const [wideSidebar,setWideSidebar]=useState(()=>typeof window.matchMedia==='function'?!window.matchMedia('(max-width: 600px)').matches:true);
   const [navigation,setNavigation]=useState<Record<string,{mode:NavigationMode;agents:boolean}>>({});
+  const [filesTarget,setFilesTarget]=useState<{sessionId:string;path:string}>();
   const navigationOwner=useRef({sessionId:null as string|null,agents:false,activity:false});
   const historyNavigationIntent=useRef(0);
   const historyNavigationGeneration=historyNavigationIntent.current;
@@ -1686,6 +1687,12 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     return true;
   };
   const latestAgentViewToggle=useRef(toggleAgentView);latestAgentViewToggle.current=toggleAgentView;
+  // An Agent view file card asks for its file in the Files view; only a host whose Files tool is available can show it.
+  const latestOpenFile=useRef((_path:string)=>{});
+  latestOpenFile.current=path=>{
+    if(!active?.connected || (active.local && !localView(localCapability,'files',active.target)))return;
+    setFilesTarget({sessionId:active.id,path});visitView('files');
+  };
   useCapturedShortcut(agentViewShortcut,toggleAgentView);
   function showAgentSetup(source:LiveSession) {
     if(!mounted.current || !lease.current() || document.hidden || source.disposed || !source.connected || closingSessions.current.has(source.id)
@@ -2126,7 +2133,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     };
     window.addEventListener("keydown", keyboard);
     window.addEventListener('lazysh-terminal-action', terminalAction);
+    const openFile = (event: Event) => {const path = (event as CustomEvent<unknown>).detail; if (typeof path === 'string') latestOpenFile.current(path);};
+    window.addEventListener('lazysh-open-host-file', openFile);
     return () => {
+      window.removeEventListener('lazysh-open-host-file', openFile);
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener('lazysh-terminal-action', terminalAction);
     };
@@ -2806,7 +2816,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <HostBrowserPanel key={active.id} sessionId={active.id} visible={view === "hostBrowser"} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'files',active.target)) && view === "files" && (
-                  <FilesPanel key={active.id} sessionId={active.id} />
+                  <FilesPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'diff',active.target)) && view === "diff" && (
                   <RepositoryPanel key={active.id} sessionId={active.id} />
