@@ -1080,6 +1080,7 @@ const translations = {
   appOpeningLocalTerminal: ['Abrindo terminal local…', 'Abriendo terminal local…'],
   appOpenLocalTerminal: ['Abrir terminal local', 'Abrir terminal local'],
   homeSavedConnections: ['Conexões salvas', 'Conexiones guardadas'],
+  homeOpenSavedValue1: ['Abrir conexão salva {{value1}}', 'Abrir conexión guardada {{value1}}'],
   appHOSTS: ['SERVIDORES', 'SERVIDORES'],
   appAddHost: ['Adicionar servidor', 'Añadir servidor'],
   appLoadingHosts: ['Carregando servidores…', 'Cargando servidores…'],

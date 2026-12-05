@@ -206,8 +206,9 @@ export async function openConnection(onStep?:(stage:'render-app'|'open-host-dial
   const user = userEvent.setup();
   render(<App />);
   onStep?.('open-host-dialog');
-  const choices=await screen.findAllByRole("button", { name: "Connect to Home" });
-  await user.click(choices.find(button=>button.closest('.phone-home')) ?? choices[0]!);
+  await user.click(
+    await screen.findByRole("button", { name: "Connect to Home" }),
+  );
   onStep?.('type-password');
   await user.type(screen.getByLabelText("Password"), "temporary-secret");
   return user;

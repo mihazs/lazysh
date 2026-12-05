@@ -65,7 +65,7 @@ test('phone home shows loading, then a saved host and explicit connection and ad
   await expect(home.getByRole('status')).toHaveText('Loading hosts…');
   await expect(page.getByText('Good work doesn’t')).toHaveCount(0);
   await page.evaluate(()=>window.releaseHomeHosts());
-  const host=home.getByRole('button',{name:'Connect to A very long saved workstation name that must fit on a narrow phone'});
+  const host=home.getByRole('button',{name:'Open saved connection A very long saved workstation name that must fit on a narrow phone'});
   await expect(host).toBeVisible();await expect(host).toHaveAccessibleDescription('Mosh');
   expect(await home.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   const bounds=(await host.boundingBox())!;expect(bounds.height).toBeGreaterThanOrEqual(44);expect(bounds.x+bounds.width).toBeLessThanOrEqual(320);

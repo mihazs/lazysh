@@ -2877,7 +2877,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             <div className="phone-home-heading"><h1 id="phone-home-title">{t('homeSavedConnections')}</h1>
               <button type="button" className="subtle-button" disabled={!native} onClick={()=>setEditor('new')}><Plus size={16} aria-hidden="true"/>{t('appAddHost')}</button></div>
             {!loaded ? <p role="status">{t('appLoadingHosts')}</p> : <ul className="phone-home-hosts">{hosts.map(host=><li key={host.id}>
-              <button type="button" aria-label={t('appConnectToValue1',{value1:host.name})} aria-describedby={host.transport==='mosh' || host.transport==='et' ? `${hostListId}-${host.id}-home-transport` : undefined} onClick={()=>chooseHost(host)}>
+              <button type="button" aria-label={t('homeOpenSavedValue1',{value1:host.name})} aria-describedby={host.transport==='mosh' || host.transport==='et' ? `${hostListId}-${host.id}-home-transport` : undefined} onClick={()=>chooseHost(host)}>
                 <span className="host-symbol" data-tone={hostTone(host.name)} aria-hidden="true">{Array.from(host.name.trim())[0]?.toLocaleUpperCase() ?? <Server size={17}/>}</span>
                 <span className="phone-home-host-text"><strong>{host.name}</strong><small>{host.username}@{host.hostname}{host.port!==22 ? `:${host.port}` : ''}</small></span>
                 {(host.transport==='mosh' || host.transport==='et') && <span className="host-transport" id={`${hostListId}-${host.id}-home-transport`}>{host.transport==='mosh'?'Mosh':'ET'}</span>}

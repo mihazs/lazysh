@@ -1051,6 +1051,7 @@ export const english = {
   "appOpeningLocalTerminal": "Opening local terminal…",
   "appOpenLocalTerminal": "Open local terminal",
   homeSavedConnections: "Saved connections",
+  homeOpenSavedValue1: "Open saved connection {{value1}}",
   "appHOSTS": "HOSTS",
   "appAddHost": "Add host",
   "appLoadingHosts": "Loading hosts…",
