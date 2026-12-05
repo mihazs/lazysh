@@ -12,7 +12,7 @@ set -u
 attempts=${LAZYSH_RETRY_ATTEMPTS:-5} unit=${LAZYSH_RETRY_UNIT:-60}
 work=$(mktemp -d) || exit
 trap 'rm -rf "$work"' EXIT
-transient='Could not (find|resolve) [A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:|Could not parse POM|status code (429|502|503|504)|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Time-?out|Read timed out|Connection (reset|timed out)|Premature end of Content-Length|Remote host terminated the handshake'
+transient="Could not (find|resolve) [A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:|Could not parse POM|status code (429|502|503|504)|Too Many Requests|Bad Gateway|Service Unavailable|Gateway Time-?out|Read timed out|Connection (reset|timed out)|Premature end of Content-Length|Remote host terminated the handshake|Plugin Repositories \(could not resolve plugin artifact '[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+'\)"
 attempt=1
 while :; do
   { "$@" 2>&1; echo $? > "$work/status"; } | tee "$work/log"

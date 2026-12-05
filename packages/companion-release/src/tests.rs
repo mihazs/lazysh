@@ -1,6 +1,6 @@
 use crate::{
     error::{Detail, Error, Kind},
-    http::{allowed, recheck_body, recheck_reference, recheck_transport, Body},
+    http::{allowed, recheck_body, recheck_reference, recheck_transport, valid_etag, Body},
     metadata::{select, Selection, MAX_BINARY},
     version,
 };
@@ -349,4 +349,25 @@ fn tagged_lookup_refuses_a_different_published_version() {
     assert!(runtime.block_on(select()).is_err());
     assert_eq!(server.requests().len(), before + 1);
     assert_eq!(server.companion_downloads(), 0);
+}
+
+#[test]
+fn only_entity_tags_made_of_safe_characters_are_kept_and_sent() {
+    for good in ["\"abc123\"", "W/\"9f2c.4-b_e:1+x=/\""] {
+        assert!(valid_etag(good), "{good}");
+    }
+    let long = format!("\"{}\"", "a".repeat(127));
+    for bad in [
+        "",
+        "abc",
+        "\"\"",
+        "W/abc",
+        "\"a b\"",
+        "\"a\r\nX-Evil: 1\"",
+        "\"a\"b\"",
+        "w/\"abc\"",
+        long.as_str(),
+    ] {
+        assert!(!valid_etag(bad), "{bad:?}");
+    }
 }

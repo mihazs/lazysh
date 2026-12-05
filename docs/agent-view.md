@@ -70,6 +70,9 @@ The Agent view is built on these; it is not a parallel implementation.
 | Approvals | `ApprovalPanel.tsx`, `apps/agent/src/approvals.rs`, [Remote decisions](approvals.md) | Hash-bound allow/deny for the Claude Code and Codex `PermissionRequest` hooks and the Copilot CLI `permissionRequest` hook, plus the permission updates Claude suggests (each behind a confirmation showing the exact rule) and deny with a message. |
 | Mounting | `App.tsx` `View` union, `keptChat` | Every `TerminalPane` stays mounted; ChatPanel is kept alive behind other views. |
 
+Codex web-search history shows the recorded query as a tool card (up to 2,000
+characters). Search results and private model-context records are not included.
+
 ## Architecture
 
 ```text
@@ -511,6 +514,9 @@ Not covered yet: opening a plain terminal session in the folder when no multiple
 Git rename-only extended headers produce a rename card even when there are no
 changed lines; malformed or non-UTF-8 quoted paths are not guessed.
 
+Gemini CLI conversation history shows recorded info, warning and error notices
+as labelled text, with display text limited to 2,000 characters.
+
 Target capability once the slices ship. "Keys" means a send through the guarded
 input path, using the agent's profile, with read-back verification.
 
@@ -695,11 +701,14 @@ transcript, so it works for dialogs no hook or transcript record describes.
   and what it keeps, and **Back** sends nothing.
 - **Vendor redraws.** Claude Code and Codex update themselves and redraw their dialogs without notice, and a redraw turns a card into the banner.
   `bun run --cwd apps/client agent-dialogs:check` (`apps/client/src/test/agentDialogDrift.ts`) runs each installed agent in a private tmux pane in a
-  throwaway directory, opens the dialogs of `/model`, `/theme`, `/permissions`, `/review`, `/resume` and others (no model call), reads the pane
+  throwaway directory, opens the dialogs of `/model`, `/theme`, `/permissions`, `/review`, `/resume` and others, reads the pane
   with the same lifts as the card and prints the agent's version and one line per dialog, `ok` or `FAIL /model unliftable (expected dialog)`. It
   exits 1 when a dialog that must lift does not, or when the card sees a dialog not at all (`none`). `--agent claude|codex` limits it and
   `--record DIR` writes each screen, sanitized (working directory, home directory, user name and e-mail addresses replaced), as
-  `AGENT-VERSION-COMMAND.txt`: review one, then add it to `apps/client/src/test/agentDialogs` with the change to the profile. It starts the
+  `AGENT-VERSION-COMMAND.txt`: review one, then add it to `apps/client/src/test/agentDialogs` with the change to the profile. An unrecognized
+  screen, a missing Escape footer or an Escape footer still visible after three attempts stops the check before another command. A screen
+  after Escape is not proof that the prompt is ready, and the initial command is sent before the resulting screen can be checked. The checker
+  therefore does not yet prove that a changed CLI cannot treat a command as a model prompt. It starts the
   real agents with their accounts, so it runs on a development host and not in CI; its own test drives a fake agent in a real tmux pane (skipped
   where tmux is not installed).
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
@@ -734,7 +743,7 @@ conversation binds and the view used to say only "No agent conversation for this
 
 Use a systemd user timer on a Linux development host with a dedicated checkout and the
 Claude Code and Codex profiles you intend to exercise. Verify the manual check with those
-profiles first. It opens slash command dialogs without sending a model prompt.
+profiles first. Unattended scheduling remains unverified until the checker can prove that its first slash command cannot be submitted as a model prompt.
 
 Save this service as `~/.config/systemd/user/lazysh-agent-dialog-drift.service`. Set
 `WorkingDirectory` to the dedicated checkout. Set `PATH` to the directories containing

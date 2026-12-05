@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS relay_policy (
  capacity_failures INTEGER NOT NULL CHECK(capacity_failures>=0));
 CREATE TABLE IF NOT EXISTS relay_outbox (
  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, config TEXT NOT NULL,
- kind TEXT NOT NULL CHECK(kind IN ('working','needs_attention','done')),
+ kind TEXT NOT NULL CHECK(kind IN ('working','needs_attention','done','host_restarted')),
  created INTEGER NOT NULL, expires INTEGER NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('queued','sending','recorded','blocked','failed_unknown','expired','expired_unknown','cancelled','cancelled_unknown')),
  attempts INTEGER NOT NULL CHECK(attempts>=0 AND attempts<=3),
@@ -18,10 +18,28 @@ CREATE INDEX IF NOT EXISTS relay_due ON relay_outbox(state,next_attempt);
 CREATE TABLE IF NOT EXISTS relay_event_owner (
  event_id TEXT PRIMARY KEY, agent TEXT NOT NULL, session_id TEXT NOT NULL,
  pane_id TEXT, pane_server TEXT);
+CREATE TABLE IF NOT EXISTS relay_boot (
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+ revision INTEGER NOT NULL, installation TEXT NOT NULL, identity TEXT NOT NULL);
 
 ";
 pub(crate) fn initialize(connection: &Connection) -> Result<()> {
+    let old_outbox = connection
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='relay_outbox'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .is_some_and(|sql| !sql.contains("'host_restarted'"));
+    if old_outbox {
+        // The enclosing schema transaction preserves pending rows and their FIFO order.
+        connection.execute_batch("DROP INDEX IF EXISTS relay_due; ALTER TABLE relay_outbox RENAME TO relay_outbox_previous;")?;
+    }
     connection.execute_batch(SCHEMA)?;
+    if old_outbox {
+        connection.execute_batch("INSERT INTO relay_outbox SELECT * FROM relay_outbox_previous ORDER BY rowid; DROP TABLE relay_outbox_previous;")?;
+    }
     Ok(())
 }
 pub(super) fn policy(connection: &Connection) -> Result<Policy> {
@@ -141,32 +159,9 @@ pub(crate) fn admit_transition(
         "UPDATE relay_outbox SET state='cancelled' WHERE state='queued' AND kind='done' AND may_sent=0 AND next_attempt>created AND id IN (SELECT event_id FROM relay_event_owner WHERE agent=?1 AND session_id=?2)",
         params![event.agent, event.session_id],
     )?;
-    let pending: i64 = transaction.query_row(
-        "SELECT count(*) FROM relay_outbox WHERE state IN ('queued','sending')",
-        [],
-        |r| r.get(0),
-    )?;
-    if pending >= PENDING_LIMIT {
-        // Only this known capacity condition is nonfatal. SQL/disk errors roll back ingestion.
-        transaction.execute(
-            "UPDATE relay_policy SET capacity_failures=capacity_failures+1 WHERE singleton=1",
-            [],
-        )?;
+    let Some(event_id) = enqueue(transaction, policy.revision, &config, kind.as_str(), now)? else {
         return Ok(());
-    }
-    trim_terminal(transaction)?;
-    let event_id = uuid::Uuid::new_v4().to_string();
-    transaction.execute(
-        "INSERT INTO relay_outbox VALUES(?1,?2,?3,?4,?5,?6,'queued',0,0,0,NULL)",
-        params![
-            event_id,
-            policy.revision,
-            config,
-            kind.as_str(),
-            now,
-            now + TTL_SECONDS
-        ],
-    )?;
+    };
     transaction.execute(
         "INSERT INTO relay_event_owner VALUES (?1,?2,?3,?4,?5)",
         params![
@@ -177,6 +172,83 @@ pub(crate) fn admit_transition(
             event.pane_server
         ],
     )?;
+    Ok(())
+}
+
+fn enqueue(
+    transaction: &Transaction<'_>,
+    revision: i64,
+    config: &str,
+    kind: &str,
+    now: i64,
+) -> Result<Option<String>> {
+    let pending: i64 = transaction.query_row(
+        "SELECT count(*) FROM relay_outbox WHERE state IN ('queued','sending')",
+        [],
+        |r| r.get(0),
+    )?;
+    if pending >= PENDING_LIMIT {
+        transaction.execute(
+            "UPDATE relay_policy SET capacity_failures=capacity_failures+1 WHERE singleton=1",
+            [],
+        )?;
+        return Ok(None);
+    }
+    trim_terminal(transaction)?;
+    let event_id = uuid::Uuid::new_v4().to_string();
+    transaction.execute(
+        "INSERT INTO relay_outbox VALUES(?1,?2,?3,?4,?5,?6,'queued',0,0,0,NULL)",
+        params![event_id, revision, config, kind, now, now + TTL_SECONDS],
+    )?;
+    Ok(Some(event_id))
+}
+
+pub(super) fn observe_boot(
+    connection: &mut Connection,
+    installation: &str,
+    identity: &str,
+    now: i64,
+) -> Result<()> {
+    let needs_observation: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM relay_policy p WHERE p.enabled=1 AND NOT EXISTS(SELECT 1 FROM relay_boot b WHERE b.revision=p.revision AND b.installation=?1 AND b.identity=?2))",
+        params![installation, identity],
+        |r| r.get(0),
+    )?;
+    if !needs_observation {
+        return Ok(());
+    }
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let policy = policy(&transaction)?;
+    if policy.enabled {
+        let previous: Option<String> = transaction
+            .query_row(
+                "SELECT identity FROM relay_boot WHERE singleton=1 AND revision=?1 AND installation=?2",
+                params![policy.revision, installation],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if previous.as_deref() == Some(identity) {
+            return Ok(());
+        }
+        if previous.is_some()
+            && enqueue(
+                &transaction,
+                policy.revision,
+                policy.config.as_deref().ok_or_else(invalid)?,
+                HostKind::HostRestarted.as_str(),
+                now,
+            )?
+            .is_none()
+        {
+            transaction.commit()?;
+            return Ok(());
+        }
+        transaction.execute(
+            "INSERT INTO relay_boot VALUES(1,?1,?2,?3) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,installation=excluded.installation,identity=excluded.identity",
+            params![policy.revision, installation, identity],
+        )?;
+    }
+    transaction.commit()?;
     Ok(())
 }
 
@@ -298,9 +370,10 @@ pub(super) fn claim_with(
     }
     let config = Configuration::decode(&config)?;
     let kind = match kind.as_str() {
-        "working" => Kind::Working,
-        "needs_attention" => Kind::NeedsAttention,
-        "done" => Kind::Done,
+        "working" => JobKind::Agent(Kind::Working),
+        "needs_attention" => JobKind::Agent(Kind::NeedsAttention),
+        "done" => JobKind::Agent(Kind::Done),
+        "host_restarted" => JobKind::Host(HostKind::HostRestarted),
         _ => return Err(invalid()),
     };
     transaction.execute(
@@ -363,6 +436,7 @@ pub(super) enum Completion<'a> {
     Recorded(&'a str),
     Retry,
     Blocked,
+    Unsupported,
 }
 pub(super) fn finish(
     connection: &mut Connection,
@@ -375,6 +449,7 @@ pub(super) fn finish(
         Completion::Retry if job.attempts < RETRY_LIMIT => ("queued", None),
         Completion::Retry => ("failed_unknown", None),
         Completion::Blocked => ("blocked", None),
+        Completion::Unsupported => ("cancelled", None),
     };
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let changed=transaction.execute("UPDATE relay_outbox SET state=?1,next_attempt=?2,receipt=?3 WHERE id=?4 AND revision=?5 AND attempts=?6 AND state='sending'",params![state,now+2,receipt,job.id,job.revision,job.attempts])?;

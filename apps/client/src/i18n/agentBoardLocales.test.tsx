@@ -19,15 +19,14 @@ it('preserves reported rows, unsaved switches and all child ownership while tran
   vi.mocked(invoke).mockImplementation(async command=>command==='agent_snapshot'?{schemaVersion:1,sessions:[agentBoardRecord]}:command==='agent_approvals'?{schemaVersion:1,requests:[]}:command==='get_companion_settings'?companionSettings:command==='get_host_browser_settings'?hostBrowserSettings:command==='get_notification_policy'?notificationPolicy:inactiveBoardDisplay);
   const settings=document.createElement('div');
   document.body.append(settings);
-  const open=vi.fn();
-  const board=(active:boolean)=><AgentPanel sessionId={agentBoardSession} onOpenSetup={open} settingsTarget={active?settings:null} settingsActive={active}/>;
+  const board=(active:boolean)=><AgentPanel sessionId={agentBoardSession} settingsTarget={active?settings:null} settingsActive={active}/>;
   const view=render(board(false));
   try {
     await screen.findByText(agentBoardRecord.summary);
-    fireEvent.click(screen.getByRole('button',{name:t('agentsSetupAction')}));
-    expect(open).toHaveBeenCalledOnce();
     view.rerender(board(true));
-    const usage=await screen.findByLabelText(t('companionUsage'));fireEvent.click(usage);usage.focus();
+    const usage=await screen.findByLabelText(t('companionUsage'));
+  // Every child reads its host once on mount; wait for the last one so the call list is complete before it is compared.
+  await waitFor(()=>expect(vi.mocked(invoke).mock.calls.some(([command])=>command==='get_notification_policy')).toBe(true));fireEvent.click(usage);usage.focus();
     const card=view.container.querySelector('.agent-card');const keepAwake=screen.getByRole('region',{name:t('keepAwakeRegion')});
     await languagesKeep(()=>{
       expect(screen.getByLabelText(t('companionUsage'))).toBe(usage);expect(usage).toHaveProperty('checked',false);expect(document.activeElement).toBe(usage);
