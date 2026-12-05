@@ -410,10 +410,14 @@ jobs:
       - *playwright-chromium
       - name: Run browser clipboard and link tests over the real terminal core
         working-directory: apps/client
-        env:
+        env: &real-core-browser-env
           LAZYSH_CONTROL_STDIO: ${{ runner.temp }}/lazysh-herdr-native/target/debug/examples/control_stdio
           LAZYSH_E2E_TERMINAL_BACKEND: native
         run: bunx playwright test e2e/terminal-clipboard.spec.ts --workers 2
+      - name: Run app Mosh framing and keyboard cases over the real terminal core
+        working-directory: apps/client
+        env: *real-core-browser-env
+        run: bunx playwright test e2e/mosh-resize.spec.ts e2e/mosh-keyboard.spec.ts --grep @mosh-app --workers 2
 
       # The wgpu renderer has its own lock file and nested workspace. The runner has no GPU: its tests run
       # on Mesa's software Vulkan (lavapipe) or software OpenGL, which the test policy accepts and the
