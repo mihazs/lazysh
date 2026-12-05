@@ -26,6 +26,7 @@ use tokio::{
 };
 use wire::{Control, Decoder, Message, Viewport};
 
+mod input;
 mod outbox;
 #[cfg(test)]
 mod tests;
@@ -95,11 +96,19 @@ impl Exec for Remote {
     }
 }
 
+struct Command {
+    bytes: Vec<u8>,
+    generation: Option<u64>,
+}
+
 struct Browser {
     session_id: String,
     cancel: watch::Sender<bool>,
     outbox: Arc<Outbox>,
-    commands: mpsc::Sender<Vec<u8>>,
+    commands: mpsc::Sender<Command>,
+    generation: u64,
+    controlling: bool,
+    revoked: watch::Sender<u64>,
     done: watch::Receiver<bool>,
 }
 impl Browser {
@@ -146,6 +155,7 @@ impl HostBrowsers {
         let (cancel, cancelled) = watch::channel(false);
         let (done, finished) = watch::channel(false);
         let (commands, queued) = mpsc::channel(COMMANDS);
+        let (revoked, revocations) = watch::channel(0);
         let outbox = Arc::new(Outbox::default());
         access.check()?;
         access.with_current(|| {
@@ -156,6 +166,9 @@ impl HostBrowsers {
                     cancel,
                     outbox: outbox.clone(),
                     commands,
+                    generation: 0,
+                    controlling: false,
+                    revoked,
                     done: finished,
                 },
             );
@@ -164,7 +177,7 @@ impl HostBrowsers {
             run(
                 connect,
                 open,
-                queued,
+                (queued, revocations),
                 &outbox,
                 access,
                 cancelled,
@@ -180,7 +193,7 @@ impl HostBrowsers {
         &self,
         session_id: &str,
         id: &str,
-    ) -> Result<(Arc<Outbox>, mpsc::Sender<Vec<u8>>)> {
+    ) -> Result<(Arc<Outbox>, mpsc::Sender<Command>)> {
         self.0
             .lock()
             .await
@@ -193,8 +206,20 @@ impl HostBrowsers {
     /// Queues one client message for the relay.
     async fn tell(&self, session_id: &str, id: &str, message: Value) -> Result<Arc<Outbox>> {
         let (outbox, commands) = self.entry(session_id, id).await?;
+        Self::enqueue(&commands, message, None)?;
+        Ok(outbox)
+    }
+
+    fn enqueue(
+        commands: &mpsc::Sender<Command>,
+        message: Value,
+        generation: Option<u64>,
+    ) -> Result<()> {
         commands
-            .try_send(wire::encode(&message))
+            .try_send(Command {
+                bytes: wire::encode(&message),
+                generation,
+            })
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => {
                     SshError::new("busy", "The host browser is not keeping up")
@@ -202,8 +227,48 @@ impl HostBrowsers {
                 mpsc::error::TrySendError::Closed(_) => {
                     SshError::new("disconnected", "The host browser has ended")
                 }
-            })?;
-        Ok(outbox)
+            })
+    }
+
+    async fn control(&self, session_id: &str, id: &str, on: bool, generation: u64) -> Result<()> {
+        let mut browsers = self.0.lock().await;
+        let browser = browsers
+            .get_mut(id)
+            .filter(|browser| browser.session_id == session_id)
+            .ok_or_else(|| SshError::new("invalid_input", "Unknown host browser"))?;
+        if generation <= browser.generation {
+            return Ok(());
+        }
+        let was_controlling = browser.controlling;
+        browser.generation = generation;
+        browser.controlling = false;
+        if !on || was_controlling {
+            browser.revoked.send_replace(generation);
+        }
+        if on {
+            Self::enqueue(
+                &browser.commands,
+                json!({"type":"control","on":true}),
+                Some(generation),
+            )?;
+            browser.controlling = true;
+        }
+        Ok(())
+    }
+
+    async fn input(&self, session_id: &str, id: &str, input: Value, generation: u64) -> Result<()> {
+        let browsers = self.0.lock().await;
+        let browser = browsers
+            .get(id)
+            .filter(|browser| browser.session_id == session_id)
+            .ok_or_else(|| SshError::new("invalid_input", "Unknown host browser"))?;
+        if !browser.controlling || browser.generation != generation {
+            return Err(SshError::new(
+                "invalid_input",
+                "Host browser control is off",
+            ));
+        }
+        Self::enqueue(&browser.commands, input, Some(generation))
     }
 }
 
@@ -225,12 +290,13 @@ async fn interrupted(
 async fn run<E: Exec>(
     connect: impl Future<Output = Result<E>>,
     open: Vec<u8>,
-    mut commands: mpsc::Receiver<Vec<u8>>,
+    channels: (mpsc::Receiver<Command>, watch::Receiver<u64>),
     outbox: &Outbox,
     access: AccessLease,
     mut cancel: watch::Receiver<bool>,
     mut disconnected: watch::Receiver<bool>,
 ) {
+    let (mut commands, mut revoked) = channels;
     let mut interrupt = pin!(interrupted(&access, &mut cancel, &mut disconnected));
     let mut link = tokio::select! { biased;
         reason = &mut interrupt => {
@@ -247,7 +313,7 @@ async fn run<E: Exec>(
     };
     let ending = tokio::select! { biased;
         reason = &mut interrupt => reason,
-        ending = pump(&mut link, open, &mut commands, outbox) => ending,
+        ending = pump(&mut link, open, &mut commands, &mut revoked, outbox) => ending,
     };
     link.finish().await;
     // Ignored when the relay already said why.
@@ -259,7 +325,8 @@ async fn run<E: Exec>(
 async fn pump<E: Exec>(
     link: &mut E,
     open: Vec<u8>,
-    commands: &mut mpsc::Receiver<Vec<u8>>,
+    commands: &mut mpsc::Receiver<Command>,
+    revoked: &mut watch::Receiver<u64>,
     outbox: &Outbox,
 ) -> &'static str {
     if link.send(&open).await.is_err() {
@@ -277,8 +344,21 @@ async fn pump<E: Exec>(
     loop {
         let incoming = tokio::select! { biased;
             _ = &mut start, if !began => return "StartTimeout",
-            Some(bytes) = commands.recv() => {
-                if link.send(&bytes).await.is_err() {
+            changed = revoked.changed() => {
+                if changed.is_err() { return "Stopped"; }
+                revoked.borrow_and_update();
+                if !matches!(timeout(GRACE, link.send(&wire::encode(&json!({"type":"control","on":false})))).await, Ok(Ok(()))) {
+                    return "ChannelFailed";
+                }
+                continue;
+            }
+            Some(command) = commands.recv() => {
+                if command.generation.is_some_and(|generation| generation < *revoked.borrow()) { continue; }
+                let sent = tokio::select! { biased;
+                    _ = revoked.changed() => return "Stopped",
+                    sent = link.send(&command.bytes) => sent,
+                };
+                if sent.is_err() {
                     return "ChannelFailed";
                 }
                 continue;
@@ -497,6 +577,51 @@ pub async fn host_browser_resume(
                 .tell(&session_id, &browser_id, json!({"type": "resume"}))
                 .await
                 .map(drop)
+        })
+        .await
+}
+
+/// Control on or off. The relay starts with Control off, never turns it on and refuses input while it is off.
+#[tauri::command]
+pub async fn host_browser_control(
+    access: AccessLease,
+    browsers: State<'_, HostBrowsers>,
+    session_id: String,
+    browser_id: String,
+    on: bool,
+    generation: u64,
+) -> Protected<()> {
+    access
+        .run(async {
+            browsers
+                .control(&session_id, &browser_id, on, generation)
+                .await
+        })
+        .await
+}
+
+/// One touch, scroll, pinch, key or text of the phone, for the relay to refuse unless Control is on. A message
+/// outside the closed set or its bounds is an error here, and nothing is sent.
+#[tauri::command]
+pub async fn host_browser_input(
+    access: AccessLease,
+    browsers: State<'_, HostBrowsers>,
+    session_id: String,
+    browser_id: String,
+    input: Value,
+    generation: u64,
+) -> Protected<()> {
+    access
+        .run(async {
+            if !input::is_input(&input) {
+                return Err(SshError::new(
+                    "invalid_input",
+                    "The host browser input is not a message the relay takes",
+                ));
+            }
+            browsers
+                .input(&session_id, &browser_id, input, generation)
+                .await
         })
         .await
 }

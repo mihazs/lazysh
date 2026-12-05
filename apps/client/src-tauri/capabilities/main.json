@@ -55,6 +55,8 @@
     "allow-host-browser-quality",
     "allow-host-browser-pause",
     "allow-host-browser-resume",
+    "allow-host-browser-control",
+    "allow-host-browser-input",
     "allow-host-browser-stop",
     "allow-sync-status",
     "allow-sync-configure",

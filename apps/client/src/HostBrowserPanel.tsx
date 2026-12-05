@@ -2,6 +2,7 @@ import './HostBrowserPanel.css';
 import {useEffect, useId, useRef, useState} from 'react';
 import {t, useUi, type UiKey} from './i18n/core';
 import {uiErrorText} from './i18n/localError';
+import {HostBrowserInput} from './hostBrowser/HostBrowserInput';
 import {useHostBrowser, type HostBrowserPhase} from './hostBrowser/useHostBrowser';
 
 const phaseLabel = (phase: HostBrowserPhase) => ({
@@ -42,10 +43,11 @@ function useForeground() {
 export default function HostBrowserPanel({sessionId, visible = true}: {sessionId: string; visible?: boolean}) {
   useUi();
   const heading = useId();
-  const stage = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const foreground = useForeground();
-  const {phase, drawn, page, ended, quality, idleReleased, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: visible && foreground});
+  const live = visible && foreground;
+  const {phase, drawn, page, ended, quality, idleReleased, capabilities, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live});
   const over = phase === 'closed' || phase === 'failed';
   const reason = ended && ('error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
   const stopped = !!ended && 'reason' in ended && ['Stopped','IdleReleased'].includes(ended.reason);
@@ -63,9 +65,13 @@ export default function HostBrowserPanel({sessionId, visible = true}: {sessionId
       <dt>{t('hostBrowserPageTitle')}</dt><dd>{page.title || t('hostBrowserNoTitle')}</dd>
       <dt>{t('hostBrowserPageAddress')}</dt><dd>{page.url}</dd>
     </dl>}
-    <div ref={stage} className="host-browser-stage" data-phase={phase}>
-      <canvas ref={canvas} role="img" aria-label={t('hostBrowserCanvas')} hidden={over || !drawn} />
+    <div className="host-browser-stage" data-phase={phase}>
+      <HostBrowserInput active={live && phase === 'running'} frame={frame} send={send} onControl={control} viewRef={stage} pageZoom={capabilities?.pinch}>
+        <canvas ref={canvas} role="img" aria-label={t('hostBrowserCanvas')} hidden={over || !drawn} />
+      </HostBrowserInput>
     </div>
+    {capabilities?.pinch === false && <p>{t('hostBrowserNoPageZoom')}</p>}
+    {capabilities?.composition === false && <p>{t('hostBrowserNoComposition')}</p>}
     <p className="host-browser-note">{t('hostBrowserViewOnly')}</p>
   </section>;
 }
