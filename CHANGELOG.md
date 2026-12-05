@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.128.1] - 2026-12-05
+
+### Fixed
+
+- **agents:** preserve queued OpenCode questions and completions ([#3371](https://github.com/mihazs/lazysh/pull/3371))
+
+### Under the hood
+
+- **android:** record tmux prompt delivery when the packaged test fails ([#3309](https://github.com/mihazs/lazysh/pull/3309))
+
 ## [1.128.0] - 2026-12-05
 
 ### New

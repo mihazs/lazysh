@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 1.128.1
+
+### Patch Changes
+
+- test(android): record tmux prompt delivery when the packaged test fails ([#3309](https://github.com/mihazs/lazysh/pull/3309))
+
 ## 1.128.0
 
 No changes in this release.

@@ -1,0 +1,2 @@
+- preserve queued OpenCode questions and completions
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.128.1
