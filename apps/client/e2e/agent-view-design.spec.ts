@@ -160,7 +160,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     expect(await agent.evaluate(designAudit)).toEqual({borderedControls:[],cyan:[]});
   });
 
-  test('the composer is one rounded line that grows, with round 44 px controls and the slash and file chips while it has the focus',async({page})=>{
+  test('the composer is one rounded line that grows, with Send beside it and round 44 px controls and the slash and file chips while it has the focus',async({page})=>{
     const agent=await openWork(page,'forest');await settled(agent);
     const composer=agent.getByRole('region',{name:'Message composer'});
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
@@ -183,12 +183,12 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     await expect(field).toHaveValue('/');
     await expect(agent.getByRole('listbox',{name:'Slash commands'})).toBeVisible();
     await field.fill('');
-    // A text that needs a second line takes the tall layout: the field has the whole width and the controls move under it.
+    // A text that needs a second line makes the field taller; Send stays beside it at the trailing corner, nothing drops to a second row.
     await field.fill('Run the whole suite again and tell me which tests sleep, then update the contributor guide with the new key.');
-    const tall=await boxOf(composer),area=await boxOf(field),sendBox=await boxOf(send);
+    const tall=await boxOf(composer),pill=await boxOf(agent.locator('.agent-composer-field')),sendBox=await boxOf(send);
     expect(tall.height).toBeGreaterThan(one.height+40);
-    expect(area.width).toBeGreaterThan(tall.width-24);
-    expect(sendBox.y).toBeGreaterThan(area.y+area.height-1);
+    expect(sendBox.x).toBeGreaterThanOrEqual(pill.x+pill.width);
+    expect(sendBox.y+sendBox.height).toBeCloseTo(pill.y+pill.height,0);
     expect(await send.isEnabled()).toBe(true);
     // Back to nothing: the one-line layout returns.
     await field.fill('');
@@ -203,7 +203,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     const agent=await openWork(page,theme);
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
     await page.addStyleTag({content:'textarea:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }'});
-    const composer=agent.locator('.agent-composer');
+    const composer=agent.locator('.agent-composer-field');
     const idle=await composer.evaluate(node=>getComputedStyle(node).boxShadow);
     await field.focus();
     await expect(field).toBeFocused();
@@ -221,7 +221,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
     await field.focus();
     expect(await field.evaluate(node=>getComputedStyle(node).outlineStyle)).toBe('none');
-    const outline=await agent.locator('.agent-composer').evaluate(node=>{
+    const outline=await agent.locator('.agent-composer-field').evaluate(node=>{
       const style=getComputedStyle(node);
       return {style:style.outlineStyle,width:parseFloat(style.outlineWidth)};
     });
@@ -246,7 +246,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
     await field.focus();
     await agent.getByRole('button',{name:/Commands/}).click();
-    const selector='.agent-composer-send, .agent-composer-stop, .agent-composer-row > .icon-button, .agent-composer-row > textarea, .agent-composer-insert button, .agent-composer-palette button, .agent-composer-palette code';
+    const selector='.agent-composer-send, .agent-composer-stop, .agent-composer-field > .icon-button, .agent-composer-field > textarea, .agent-composer-insert button, .agent-composer-palette button, .agent-composer-palette code';
     // Buttons fade between fills; the ratio is read once they have settled.
     const lowest=async(only=selector)=>Math.min(...(await agent.locator('.agent-composer').evaluate(controlContrast,{selector:only})).map(row=>row.ratio));
     expect((await agent.locator('.agent-composer').evaluate(controlContrast,{selector})).length).toBeGreaterThan(6);
@@ -423,4 +423,30 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
       await page.reload();
     }
   });
+});
+
+for(const size of [{width:390,height:844},{width:390,height:500},{width:320,height:480}])test(`Send sits outside the message field, as in WhatsApp, at ${size.width}x${size.height}`,async({page})=>{
+  await page.setViewportSize(size);
+  const agent=await openWork(page,'forest');await settled(agent);
+  const field=agent.getByRole('textbox',{name:'Draft for this terminal'}),send=agent.getByRole('button',{name:'Send to the agent'}),stop=agent.getByRole('button',{name:'Request stop'});
+  const pill=agent.locator('.agent-composer-field');
+  const geometry=async()=>({pill:await boxOf(pill),send:await boxOf(send),field:await boxOf(field)});
+  await field.focus();
+  const one=await geometry();
+  // Beside the pill, not inside it: Stop (the agent works) and Send are 44 px discs, 6 px apart, centred on the first line.
+  const stopBox=await boxOf(stop);
+  expect(stopBox.x-(one.pill.x+one.pill.width)).toBeCloseTo(6,0);
+  expect(one.send.x-(stopBox.x+stopBox.width)).toBeCloseTo(6,0);
+  expect([one.send.width,one.send.height]).toEqual([44,44]);
+  expect(Math.abs(one.send.y+22-(one.field.y+22))).toBeLessThanOrEqual(1);
+  expect(one.pill.width).toBeGreaterThanOrEqual(120);
+  // A draft of several lines grows the pill upward; Send stays at the trailing bottom corner and the field keeps its place.
+  await field.fill('one\ntwo\nthree\nfour');
+  const many=await geometry();
+  expect(many.pill.height).toBeGreaterThan(one.pill.height+30);
+  expect(many.send.x).toBeGreaterThanOrEqual(many.pill.x+many.pill.width);
+  expect(many.send.y+many.send.height).toBeCloseTo(many.pill.y+many.pill.height,0);
+  expect(many.send.y+many.send.height).toBeCloseTo(one.send.y+one.send.height,0);
+  await expect(field).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
