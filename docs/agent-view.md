@@ -462,6 +462,19 @@ After a launch the Agent view stays where it is and follows the new agent as soo
 interval; under Herdr the new workspace is focused and linked). The terminal keeps running and is
 one tap away; the launcher never types into an existing pane.
 
+The flow shows its progress. While the plan is prepared (and the repository or the installed agents
+are read) and while the confirmed commands run, a spinner sits beside the status text, which is a live
+region, and **Create and start agent** shows a spinner and "Starting…" and stays disabled; the dialog
+cannot be dismissed until the commands finish. The spinner row is part of the dialog's scrolling body,
+above its buttons, so the phone keyboard does not cover it. When the launch succeeds the dialog closes
+and one row under the header says "Starting <agent>…" with a spinner and the folder, above the
+conversation, so the header and the composer keep their place and the row never takes focus. It goes
+away as soon as the view follows an agent in another pane than before the launch (the new agent's
+report under tmux and Zellij, the focused new workspace under Herdr), when you pick another agent, or
+after 45 seconds. Then it reads "<agent> has not reported yet" with **Show terminal** and **Dismiss**,
+since the terminal is where a startup question (a trust prompt, an update) would be waiting. A launch
+that fails shows the failure in the dialog as before and no row.
+
 The Linux native GUI acceptance `native-e2e/agentLaunch.spec.ts` launches a stand-in Codex into a real tmux window over owned SSH. It checks the reviewed command, literal prompt, original pane, and the launched pane, process, client and scrollback across the Terminal and Agent switch. The local run passed; hosted and physical-device coverage are separate.
 
 ### Resume in a new pane

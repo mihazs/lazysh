@@ -1324,6 +1324,8 @@ describe('earlier sessions',()=>{
       // The view leaves the read-only session for the live agent; nothing is typed into any pane.
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(within(options()).queryByText(/read-only/)).toBeNull();
+      // Until the new agent reports, the view says it is starting.
+      expect(screen.getByText('Starting Codex…')).toBeTruthy();
       expect(staged).not.toHaveBeenCalled();window.removeEventListener('lazysh-prompt-draft',staged);
       // Only reads and the composer's bind and release reach tmux: no key is sent to any pane.
       expect(calls('tmux_chat').map(args=>(args as {action:{kind:string}}).action.kind).filter(kind=>!['snapshot','bind','release'].includes(kind))).toEqual([]);
