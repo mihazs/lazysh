@@ -34,6 +34,7 @@ import {
   type ReactNode,
 } from "react";
 import { bindProtectedApi, bindProtectedInvoke, captureAccess, useProtectedInvoke, type AccessLease } from './access';
+import {connectionGuidanceKeys, connectionProblem, type ConnectionProblem} from './connectionGuidance';
 import AccessShell, { type SessionRegistry } from './AccessShell';
 import ThemeLinkPanel from './ThemeLinkPanel';
 import {isAndroidApp} from './isAndroidApp';
@@ -778,6 +779,7 @@ export function ConnectDialog({
   launch,
   recovery,
   reconnect,
+  editHost,
 }: {
   host: Host;
   hosts: Host[];
@@ -788,6 +790,7 @@ export function ConnectDialog({
   recovery?: {sessionId:string;current?:()=>boolean;restored:()=>void};
   /** The saved intent of a lost tab: its transport and multiplexer attachment come back after sign-in. */
   reconnect?: SessionIntent;
+  editHost?: (id: string) => void;
 }) {
   useUi();
   const [lease] = useState(() => launch?.lease ?? captureAccess());
@@ -808,6 +811,8 @@ export function ConnectDialog({
   const useSavedCredentials=savedCredentialChoice ?? savedCredentials;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiErrorCause>("");
+  const [failure, setFailure] = useState<{id: number; problem: ConnectionProblem; detail: string; fingerprint?: string; hostId?: string}>();
+  const failureSequence = useRef(0);
   const [trust, setTrust] = useState<string | null>(null);
   const [trustHostId, setTrustHostId] = useState(host.id);
   const [savedJump, setSavedJump] = useState(true);
@@ -897,6 +902,7 @@ export function ConnectDialog({
     connecting.current = true;
     setBusy(true);
     setError("");
+    setFailure(undefined);
     let session: LiveSession | undefined;
     try {
       if (accept && trust) {
@@ -970,11 +976,13 @@ export function ConnectDialog({
         setTrust(detail.fingerprint);
       } else {
         setTrust(null);
-        setError(
-          detail?.kind === "host_key_changed"
-            ? t("appHostKeyChanged")
-            : captureUiError(e),
-        );
+        const problem = connectionProblem(e);
+        const raw = typeof detail?.message === 'string' ? detail.message : typeof e === 'string' ? e : '';
+        const sensitive = useSavedCredentials || !!host.jumpHostId && savedJump || [password, privateKey, passphrase, jumpPassword, exportedIdentity].some(secret=>secret && raw.includes(secret));
+        if (problem) setFailure({id: ++failureSequence.current, problem, detail: sensitive ? '' : raw.slice(0, 4096),
+          ...(typeof detail.fingerprint === 'string' ? {fingerprint: detail.fingerprint.slice(0, 256)} : {}),
+          ...(typeof detail.hostId === 'string' ? {hostId: detail.hostId} : {})});
+        setError(detail?.kind === "host_key_changed" ? t("appHostKeyChanged") : !problem && sensitive && !(e instanceof LocalUiError) ? t("connectionUnknownTitle") : captureUiError(e));
       }
     } finally {
       connectingSessions.current.clear();
@@ -988,8 +996,9 @@ export function ConnectDialog({
     try {
       if(launch)await invoke('desktop_launch_cancel',{receipt:launch.receipt}).catch(error=>{throw captureLaunchError(error);});
       if(alive.current && lease.current())close();
-    } catch(error) { if(alive.current && lease.current())setError(captureUiError(error)); }
+    } catch(error) { if(alive.current && lease.current()){setFailure(undefined);setError(captureUiError(error));} }
   }
+  const failureHost = failure && hosts.find(item=>item.id===(failure.hostId ?? host.id));
   return (
     <Dialog
       mobilePresentation={trust ? "sheet" : "page"}
@@ -1130,7 +1139,7 @@ export function ConnectDialog({
                       setUseSavedCredentials(false);
                       setExportedIdentity("");
                     })
-                    .catch((e) => setError(errorMessage(e)));
+                    .catch((e) => {setFailure(undefined);setError(errorMessage(e));});
                 }}
               >{t("appForgetSavedCredentials")}</button>
             </div>
@@ -1143,6 +1152,7 @@ export function ConnectDialog({
                 onClick={() => {
                   setBusy(true);
                   setError("");
+                  setFailure(undefined);
                   const generation = ++exportGeneration.current;
                   void invoke<{ privateKey: string }>("export_saved_identity", {
                     hostId: host.id,
@@ -1246,13 +1256,16 @@ export function ConnectDialog({
           </>}
           {error && (
             <p className="inline-error" role="alert">
-              {uiErrorText(error)}
+              {failure && failure.problem !== 'hostKey' ? <><strong>{t(connectionGuidanceKeys[failure.problem][0])}</strong>{' '}{t(connectionGuidanceKeys[failure.problem][1])}</> : uiErrorText(error)}
             </p>
           )}
+          {failure?.problem === 'hostKey' && failure.fingerprint && <details key={`key-${failure.id}`}><summary>{t('connectionReviewKey')}</summary><p>{t('connectionReviewKeyHint')}</p>{failureHost?.fingerprint && <p>{t('connectionSavedKey')}: <code>{failureHost.fingerprint}</code></p>}<p>{t('connectionOfferedKey')}: <code>{failure.fingerprint}</code></p></details>}
+          {failure?.detail && <details key={`detail-${failure.id}`}><summary>{t('connectionTechnicalDetails')}</summary><code>{failure.detail}</code></details>}
           <div className="dialog-actions">
             <button type="button" className="subtle-button" onClick={()=>{void cancel();}}>{t("appCancel")}</button>
+            {failure && editHost && failureHost && <button type="button" className="subtle-button" disabled={busy} onClick={()=>editHost(failure.hostId ?? host.id)}>{t('appEditHost')}</button>}
             <button type="submit" className="primary-button" disabled={busy || (transport === 'auto' && !capabilitiesReady)}>
-              {busy ? t("appConnecting") : t(recovery ? "attachmentRestore" : "appConnect")}
+              {busy ? t("appConnecting") : t(failure ? "connectionRetry" : recovery ? "attachmentRestore" : "appConnect")}
               <ChevronRight size={16} />
             </button>
           </div>
@@ -2951,6 +2964,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           host={connectingHost}
           launch={hostLaunch}
           connected={(session,chooseSession)=>sessionConnected(session,hostLaunch,true,chooseSession)}
+          editHost={hostLaunch ? undefined : id=>{const target=hosts.find(item=>item.id===id);if(target){setConnectingHost(null);setEditor(target);}}}
           close={() => {setConnectingHost(null);setHostLaunch(undefined);}}
         />
       )}

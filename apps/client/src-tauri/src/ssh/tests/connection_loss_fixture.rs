@@ -306,6 +306,10 @@ async fn openssh_lost_connection_retries_until_sshd_returns_and_reattaches_tmux(
             .err()
             .unwrap();
         assert_eq!(refused.kind(), "ssh_error", "{refused:?}");
+        assert_eq!(
+            refused.connect_reason,
+            Some(super::super::ConnectReason::Refused)
+        );
 
         let _sshd = remote_host.start().await;
         let (events, _rx) = json_events();
