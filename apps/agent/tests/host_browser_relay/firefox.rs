@@ -1119,6 +1119,35 @@ fn wait_for_rung(relay: &Relay, rung: &str, pinned: bool) {
     );
 }
 
+#[test]
+fn accepted_input_keeps_static_firefox_capturing_at_interactive_pace() {
+    let (fixture, mut relay) = started("same", true);
+    std::thread::sleep(Duration::from_secs(3));
+    relay.send(session_input(false).remove(0));
+    assert_eq!(input_commands(&fixture, 1).len(), 1);
+    let before = captures(&fixture).len();
+    std::thread::sleep(Duration::from_millis(1400));
+    let count = captures(&fixture).len() - before;
+    std::thread::sleep(Duration::from_millis(1500));
+    let idle_before = captures(&fixture).len();
+    std::thread::sleep(Duration::from_secs(1));
+    let idle = captures(&fixture).len() - idle_before;
+    relay.send(json!({"type": "quality", "rung": "minimal"}));
+    wait_for_rung(&relay, "minimal", true);
+    relay.send(session_input(false).remove(0));
+    assert_eq!(input_commands(&fixture, 2).len(), 2);
+    let pinned_before = captures(&fixture).len();
+    std::thread::sleep(Duration::from_millis(1400));
+    let pinned = captures(&fixture).len() - pinned_before;
+    relay.stop();
+    assert!(count >= 16, "interactive capture stopped early: {count}");
+    assert!(
+        idle <= 6,
+        "interactive capture did not return to idle: {idle}"
+    );
+    assert!(pinned <= 15, "input overrode the pinned rung: {pinned}");
+}
+
 /// A pinned rung (Data saver) is what the browser is asked for: the JPEG quality of each capture, how often it is
 /// captured, and the frame size (the device pixel ratio), and `auto` gives the top rung back.
 #[test]
