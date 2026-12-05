@@ -4,7 +4,7 @@ import type {TerminalScrollAction, TerminalSize} from '../../src/terminalAdapter
 import {openStdioCore} from '../../src/test/stdioNativeCore';
 
 type Request =
-  | {kind:'snapshot'|'close'}
+  | {kind:'snapshot'|'canonical'|'close'}
   | {kind:'feed';bytes:number[]}
   | {kind:'scroll';action:TerminalScrollAction}
   | {kind:'resize';size:TerminalSize}
@@ -25,6 +25,7 @@ export async function installStdioBrowserTerminal(page:Page,binary:string) {
     let result:unknown;
     switch(request.kind) {
       case 'snapshot': result=await core.snapshot();break;
+      case 'canonical': result=await core.canonicalFrames!();break;
       case 'scroll': result=await core.scroll(request.action);break;
       case 'feed': result=await core.feed!(Uint8Array.from(request.bytes));break;
       case 'resize': result=await core.resize!(request.size);break;
