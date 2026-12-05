@@ -1,5 +1,5 @@
 import {setKeyboard} from './fixtures/softKeyboard';
-import {workspaceControl,openPreferenceCategory,closePreferences,openToolsPageWith} from './fixtures/workspaceControl';
+import {workspaceControl,openPreferenceCategory,closePreferences,openToolsPageWith,refreshAgents} from './fixtures/workspaceControl';
 import {controlContrast} from './fixtures/controlContrast';
 import {forgetKeyboardRequests,keyboardRequests,trackKeyboardRequests} from './fixtures/keyboardRequests';
 import {installNativeBridge} from './fixtures/nativeBridge';
@@ -390,11 +390,22 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await page.clock.runFor(200);
   const setup=board.getByRole('button',{name:'Setup',exact:true});
   await expect(board.getByRole('button',{name:'Install companion',exact:true})).toHaveCount(0);
+  // The Agents page has no Refresh button: pulling the list down reads again, and Settings > Agents has the same action.
+  await expect(board.getByRole('button',{name:'Refresh',exact:true})).toHaveCount(0);
+  const snapshots=()=>page.evaluate(()=>(window as unknown as {workspaceNavigationCalls:string[]}).workspaceNavigationCalls.filter(call=>call==='agent_snapshot').length);
+  const pull=(distance:number)=>page.locator('.workspace-navigation-scroll').evaluate((node,distance)=>{
+    const touch=(type:string,y:number)=>node.dispatchEvent(new TouchEvent(type,{bubbles:true,touches:type==='touchend'?[]:[new Touch({identifier:1,target:node,clientX:100,clientY:y})]}));
+    touch('touchstart',100);touch('touchmove',100+distance/2);touch('touchmove',100+distance);touch('touchend',100+distance);
+  },distance);
+  let reads=await snapshots();
+  await pull(20);expect(await snapshots()).toBe(reads);
+  await pull(120);await expect.poll(snapshots).toBe(reads+1);
   await setup.click();
   const preferences=page.getByRole('dialog',{name:'Preferences',exact:true});
   await expect(preferences.getByRole('button',{name:'Install companion',exact:true})).toBeVisible();
   await expect(preferences.getByText('Agent hook setup',{exact:true})).toBeVisible();
   await expect(preferences.getByRole('checkbox',{name:'Keep display awake while this board is open'})).toBeVisible();
+  reads=await snapshots();await preferences.getByRole('button',{name:'Refresh',exact:true}).click();await expect.poll(snapshots).toBe(reads+1);
   expect(await page.evaluate(()=>(window as unknown as {workspaceNavigationCalls:string[]}).workspaceNavigationCalls.filter(command=>command==='install_companion'))).toEqual([]);
   await preferences.getByRole('button',{name:'Install companion',exact:true}).click();
   await expect(preferences.getByText('Installed host companion 1.0.0.',{exact:true})).toBeVisible();
@@ -485,13 +496,13 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await page.screenshot({path:testInfo.outputPath('herdr-live-discovery.png')});
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{missing:boolean}}).workspaceNavigationState.missing=true;});
   await selectAgentSection(page,'activity');
-  await board.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   await expect(board.getByRole('alert')).toHaveText('Owned fixture companion unavailable');
   await selectAgentSection(page,'live');
   await expect(live.getByText('codex-builder',{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{missing:boolean}}).workspaceNavigationState.missing=false;});
   await selectAgentSection(page,'activity');
-  await board.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   await expect(board.getByText('Reported work',{exact:true})).toBeVisible();
   const search=board.getByRole('searchbox',{name:'Search reported agents',exact:true});await search.fill('/nav');
   await setup.click();
@@ -549,7 +560,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await expect(board).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{holdReport:boolean}}).workspaceNavigationState.holdReport=true;});
   await selectAgentSection(page,'activity');
-  await board.getByRole('button',{name:'Refresh',exact:true}).click();
+  await refreshAgents(page);
   await expect.poll(()=>page.evaluate(()=>typeof (window as unknown as {finishOldReport?:()=>void}).finishOldReport)).toBe('function');
   await modes.getByRole('button',{name:'Connections',exact:true}).click();
   await page.getByRole('button',{name:'Connect to Other navigation host',exact:true}).click();
@@ -1015,7 +1026,7 @@ for(const empty of [false,true])test(`Activity view reaches ${empty?'empty':'rep
   await expect(activity).toBeFocused();await expect(sidebar.getByRole('heading',{name:'Agents',exact:true})).toBeInViewport({ratio:0.9});
   await expect(board.getByRole('searchbox',{name:'Search reported agents',exact:true})).toBeInViewport({ratio:0.9});
   expect(await scroller.evaluate(node=>node.scrollTop)).toBe(0);
-  await expect(board.getByRole('button',{name:'Refresh',exact:true})).toBeEnabled();
+  await expect(board.getByRole('button',{name:'Refresh',exact:true})).toHaveCount(0);
   if(empty)await expect(board.getByRole('button',{name:'Agent hook setup',exact:true})).toHaveCount(1);
   else await expect(board.getByText('Reported work',{exact:true})).toHaveCount(1);
   expect(await page.evaluate(()=>({x:scrollX,y:scrollY}))).toEqual(windowScroll);expect(await calls()).toEqual(before);
