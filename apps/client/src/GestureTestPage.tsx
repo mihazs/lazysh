@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {formatNumber, t, useUi, type UiKey} from './i18n/core';
-import {bandBox, bottomClearance, edgeBand, handleBox, swipeRows, useGestureInsets, useGestureMode, useViewport, type Box, type GestureInsets, type GestureMode, type NavigationMode} from './gestureInsets';
+import {bandBox, bottomClearance, edgeBand, swipeRows, useGestureInsets, useGestureMode, useViewport, type Box, type GestureInsets, type GestureMode, type NavigationMode} from './gestureInsets';
 import {edgeGestureSettings, usePreferences} from './preferences';
 import './GestureTestPage.css';
 
@@ -77,7 +77,7 @@ const originLabels = {
 } as const satisfies Record<SwipeResult['from'], UiKey>;
 
 /** The screen drawn to scale (`scale` diagram px per CSS px) with the live bands of each kind. */
-function Diagram({width, height, bands}: {width: number; height: number; bands: {kind: 'system' | 'handle' | 'edge'; box: Box}[]}) {
+function Diagram({width, height, bands}: {width: number; height: number; bands: {kind: 'system' | 'edge'; box: Box}[]}) {
   const scale = Math.min(1, 220 / Math.max(width, 1));
   return <div className="gesture-test-screen" role="img" aria-label={t('gestureTestDiagram')} style={{width: width * scale, height: height * scale}}>
     {bands.map(({kind, box}, index) => <i key={index} data-kind={kind} style={{left: box.left * scale, top: box.top * scale, width: box.width * scale, height: box.height * scale}} />)}
@@ -93,12 +93,11 @@ export default function GestureTestPage() {
     {left: 0, top: view.height - bottomClearance(insets), width: view.width, height: bottomClearance(insets)},
   ] : []).filter(box => box.width > 0 && box.height > 0);
   const zone = edgeGestureSettings(usePreferences()).zoneWidth;
-  // Where a swipe may start: beside the handles, just beyond the system's zones, or at the edge itself.
+  // Where a swipe may start: just beyond the system's zones, or at the edge itself.
   const swipeBands = mode === 'off' ? [] : (['left', 'right', 'bottom'] as const).map(edge => bandBox(edge, edgeBand(edge, insets, zone, mode === 'handles'), insets, view, mode === 'handles'));
-  const bands: {kind: 'system' | 'handle' | 'edge'; box: Box}[] = [
+  const bands: {kind: 'system' | 'edge'; box: Box}[] = [
     ...system.map(box => ({kind: 'system' as const, box})),
     ...swipeBands.flatMap(box => box ? [{kind: 'edge' as const, box}] : []),
-    ...(mode === 'handles' ? (['left', 'right', 'bottom'] as const).flatMap(edge => handleBox(edge, insets, view) ?? []).map(box => ({kind: 'handle' as const, box})) : []),
   ];
   return <div className="gesture-test">
     <p>{t('gestureTestIntro')}</p>
@@ -110,7 +109,6 @@ export default function GestureTestPage() {
     <Diagram width={view.width} height={view.height} bands={bands} />
     <ul className="gesture-test-legend">
       <li data-kind="system">{t('gestureTestLegendSystem')}</li>
-      <li data-kind="handle">{t('gestureTestLegendHandle')}</li>
       <li data-kind="edge">{t('gestureTestLegendEdge')}</li>
     </ul>
     <h3 className="settings-group-title">{t('gestureTestResults')}</h3>

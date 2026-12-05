@@ -55,17 +55,17 @@ test.describe('phone, connected session',()=>{
     await page.addInitScript(()=>localStorage.setItem('lazysh.gestureTour.v1','999'));
   });
 
-  test('the connection list keeps the top bar; a session drops it and the hamburger',async({page})=>{
+  test('the connection list keeps the top bar; a session replaces it with visible navigation',async({page})=>{
     await page.goto('/');
     await expect(header(page)).toBeVisible();
     await expect(hamburger(page)).toBeVisible();
     await openSession(page);
     await expect(header(page)).toHaveCount(0);
-    await expect(hamburger(page)).toHaveCount(0);
+    await expect(hamburger(page)).toBeVisible();
     await expect(page.getByRole('button',{name:'Workspace tools',exact:true})).toHaveCount(0);
   });
 
-  test('the terminal gains the height of the top bar',async({page},testInfo)=>{
+  test('the action strip reserves its own height and resizes the terminal',async({page},testInfo)=>{
     await openSession(page);
     await showTopBar(page,true);
     await expect(header(page)).toBeVisible();
@@ -73,7 +73,7 @@ test.describe('phone, connected session',()=>{
       await new Promise(resolve=>setTimeout(resolve,400));
       const grid=document.querySelector('.terminal-canvas .xterm-screen')!.getBoundingClientRect();
       const {rows}=window.simpleShortcutResizes.at(-1)!;
-      return {rows,rowPx:grid.height/rows,body:document.querySelector('.session-body')!.getBoundingClientRect().height,bar:document.querySelector('.workspace-header')?.getBoundingClientRect().height??0};
+      return {rows,rowPx:grid.height/rows,body:document.querySelector('.session-body')!.getBoundingClientRect().height,bar:document.querySelector('.workspace-header')?.getBoundingClientRect().height??0,actions:document.querySelector('.gesture-action-chrome')?.getBoundingClientRect().height??0};
     });
     const withBar=await measure();
     await showTopBar(page,false);
@@ -83,9 +83,9 @@ test.describe('phone, connected session',()=>{
     testInfo.annotations.push({type:'rows',description:`${withBar.rows} -> ${without.rows} rows (+${gained}), top bar ${withBar.bar}px, body ${withBar.body} -> ${without.body}px at 415x900`});
     console.log(`terminal rows at 415x900: ${withBar.rows} with the top bar, ${without.rows} without it (+${gained}); top bar ${withBar.bar}px, session body ${withBar.body}px -> ${without.body}px`);
     expect(withBar.bar).toBeGreaterThan(40);
-    expect(Math.abs(without.body-withBar.body-withBar.bar)).toBeLessThanOrEqual(1);
-    expect(gained).toBeGreaterThanOrEqual(Math.floor(withBar.bar/withBar.rowPx));
-    expect(gained).toBeLessThanOrEqual(Math.ceil(withBar.bar/withBar.rowPx));
+    expect(without.actions).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(without.body-withBar.body-withBar.bar+without.actions)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gained)).toBeLessThanOrEqual(Math.ceil(Math.abs(withBar.bar-without.actions)/withBar.rowPx));
     // The PTY has the new size too, not only the screen.
     expect(await page.evaluate(()=>window.simpleShortcutResizes.at(-1)!.rows)).toBe(without.rows);
   });
@@ -118,23 +118,21 @@ test.describe('phone, connected session',()=>{
     expect(await body()).toEqual(before);
   });
 
-  test('on Android gesture navigation a handle inside the Back zone opens the page by drag and by tap, and the screen edge does not',async({page})=>{
+  test('on Android gesture navigation the inner band and visible action open the page, and the screen edge does not',async({page})=>{
     await connectRemote(page);
     await reportGestureInsets(page,oneUi);
-    const handle=page.locator('[data-gesture-handle="left"]');
-    await expect(handle).toBeVisible();
-    const grip=(await handle.boundingBox())!,y=grip.y+grip.height/2;
-    // The handle starts beyond the system's 32 dp Back zone, never inside it.
-    expect(grip.x).toBeGreaterThanOrEqual(32);
+    const action=page.locator('.gesture-action-chrome').getByRole('button',{name:'Open hosts'});
+    await expect(action).toBeVisible();
+    const y=700;
     await swipe(page,[2,y],[300,y+4]);
     await shut(page);
     await page.waitForTimeout(900);
-    await swipe(page,[grip.x+grip.width/2,y],[300,y+4]);
+    await swipe(page,[54,y],[300,y+4]);
     await open(page);
-    await expect(handle).toHaveCount(0);
+    await expect(page.locator('[data-gesture-handle="left"]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await shut(page);
-    await handle.tap();
+    await action.tap();
     await open(page);
   });
 
@@ -164,7 +162,7 @@ test.describe('phone, connected session',()=>{
     await shut(page);
   });
 
-  test('every control the top bar offered is reachable from the page',async({page},testInfo)=>{
+  test('every control the top bar offered is reachable from the page or action strip',async({page},testInfo)=>{
     await connectRemote(page);
     await showTopBar(page,true);
     const bar=await reachable(header(page));
@@ -174,8 +172,9 @@ test.describe('phone, connected session',()=>{
     await page.keyboard.press('Escape');
     await showTopBar(page,false);
     await expect(header(page)).toHaveCount(0);
+    const actions=await reachable(page.locator('.gesture-action-chrome'));
     await openBySwipe(page);
-    const here=[...await reachableInMenu(page)];
+    const here=[...actions,...await reachableInMenu(page)];
     const former=[...new Set([...bar,...tools])].filter(name=>!['Workspace tools','Close Workspace tools'].includes(name));
     testInfo.annotations.push({type:'inventory',description:former.join(' | ')});
     console.log(`former top bar controls (${former.length}): ${former.join(' | ')}`);

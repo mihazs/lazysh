@@ -128,25 +128,25 @@ test('on Android gesture navigation with the gesture lines hidden the tour draws
   const dialog=await connectToTour(page);
   await reportGestureInsets(page,oneUi);
   await expect(dialog.locator('.gt-copy')).toContainText('start each swipe in the strip just inside the system\'s zone');
-  await expect(dialog.locator('.gt-copy')).toContainText('Turn on Show gesture lines');
+  await expect(dialog.locator('.gt-copy')).toContainText('session action buttons');
   await expect(dialog.locator('.gt-copy')).toContainText('Each swipe starts in a strip 40 dp deep');
   await expect(dialog.locator('.gt-handle')).toHaveCount(0);
   await expect(dialog.locator('.gt-zone')).toHaveCount(0);
 });
 
-test('on Android gesture navigation with the gesture lines shown the tour draws the handle and says to start from it',async({page},testInfo)=>{
+test('a saved legacy line preference still shows the strip without drawing handles',async({page},testInfo)=>{
   test.skip(!phone(testInfo),'phones only');
   await seed(page,{'lazysh.preferences.v1':JSON.stringify({version:1,edgeGestures:{showLines:true}})});
   const dialog=await connectToTour(page);
   await expect(dialog.locator('.gt-handle')).toHaveCount(0);
   await reportGestureInsets(page,oneUi);
-  await expect(dialog.locator('.gt-handle')).toHaveCount(1);
+  await expect(dialog.locator('.gt-handle')).toHaveCount(0);
   await expect(dialog.locator('.gt-zone')).toHaveCount(0);
-  await expect(dialog.locator('.gt-copy')).toContainText('start each swipe from its small handle');
+  await expect(dialog.locator('.gt-copy')).toContainText('start each swipe in the strip just inside the system\'s zone');
   await expect(dialog.locator('.gt-copy')).toContainText('Each swipe starts in a strip 40 dp deep');
-  await page.screenshot({path:testInfo.outputPath('handles.png')});
+  await page.screenshot({path:testInfo.outputPath('legacy-no-lines.png')});
   await dialog.getByRole('button',{name:'Next',exact:true}).tap();
-  await expect(dialog.locator('.gt-handle')).toHaveCount(1);
+  await expect(dialog.locator('.gt-handle')).toHaveCount(0);
   await dialog.getByRole('button',{name:'Skip',exact:true}).tap();
 });
 
