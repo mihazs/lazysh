@@ -30,11 +30,12 @@ export async function openActivity(browser:Browser) {
   return panel;
 }
 export const cards=(browser:Browser)=>browser.execute((panel:string)=>document.querySelectorAll(`${panel} article.agent-card`).length,PANEL);
+/** Asks the mounted Agents readers to read again: the event a touch pull and Settings > Agents > Refresh send, now that the page has no Refresh button. */
+export const refreshAgents=(browser:Browser)=>browser.execute(()=>{window.dispatchEvent(new CustomEvent('lazysh-agents-refresh',{detail:false}));});
 /** Refreshes the shown board until `probe` holds; the panel is found anew each time because switching scope replaces its controls. */
 export async function settle(browser:Browser,what:string,probe:()=>Promise<boolean>) {
   await browser.waitUntil(async()=>{
-    const refresh=await browser.$(`${PANEL} button[title="Refresh"]`);
-    await refresh.waitForEnabled();await refresh.click();
+    await (await browser.$(PANEL)).waitForDisplayed();await refreshAgents(browser);
     return probe();
   },{timeout:30_000,interval:500,timeoutMsg:`Owned board did not show ${what}`});
 }
