@@ -207,6 +207,9 @@ async function openConnectedAgents(page:Page,phone:boolean){
   await (await workspaceControl(page,'Agents' )).click();
 }
 
+/** From 1100px wide, the Agents board covers the workspace, whose tabs and tools are inert until the board is closed. */
+const boardCoversWorkspace=(page:Page)=>(page.viewportSize()?.width??0)>=1100;
+
 async function selectAgentSection(page:Page,section:'live'|'activity') {
   await page.getByRole('navigation',{name:'Agent sections',exact:true}).getByRole('button',{name:section==='live'?'Live Herdr agents':'Reported agent activity',exact:true}).click();
 }
@@ -564,8 +567,9 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await expect(live.locator('details').getByText('/nav/project',{exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {workspaceNavigationCalls:string[]}).workspaceNavigationCalls.filter(command=>['herdr_chat','write_stdin'].includes(command)))).toEqual([]);
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{holdTree:boolean}}).workspaceNavigationState.holdTree=true;delete (window as unknown as {finishHerdrRead?:()=>void}).finishHerdrRead;});
+  // From 1100px wide the Agents board covers the inert session tabs, as the phone drawer does: return to the terminal first.
+  if(phone||boardCoversWorkspace(page))await page.getByRole('button',{name:'Return to terminal',exact:true}).click();
   if(phone){
-    await page.getByRole('button',{name:'Return to terminal',exact:true}).click();
     await page.getByRole('button',{name:'Switch terminal session',exact:true}).click();
     await page.getByRole('dialog',{name:'Switch terminal session',exact:true}).locator('.session-choice').filter({has:page.getByText('Navigation host',{exact:true})}).click();
   }else await page.getByRole('tab',{name:'Navigation host',exact:true}).click();
@@ -1659,7 +1663,7 @@ test('Preferences search opens host agent settings before Activity has loaded',a
   await openClockedNavigation(page);
   await openConnectedAgents(page,testInfo.project.name==='phone');
   await page.evaluate(()=>{Object.assign((window as unknown as {workspaceNavigationState:object}).workspaceNavigationState,{missing:false,installed:true});});
-  if(testInfo.project.name==='phone')await page.getByRole('button',{name:'Return to terminal',exact:true}).click();
+  if(testInfo.project.name==='phone'||boardCoversWorkspace(page))await page.getByRole('button',{name:'Return to terminal',exact:true}).click();
   await (await workspaceControl(page,'Preferences')).click();
   const preferences=page.getByRole('dialog',{name:'Preferences',exact:true});
   await preferences.getByRole('searchbox',{name:'Search settings',exact:true}).fill('Recorded usage inspection');
