@@ -270,6 +270,9 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   what must fit the send limit below; Send is disabled while an upload runs. Pasting
   text is unchanged. On desktop builds the webview must deliver HTML drops: where the shell
   swallows file drops, use the paperclip.
+- A **Terminal** button beside the paperclip runs one command in a new terminal tab (see
+  [Run a command in a new terminal tab](#run-a-command-in-a-new-terminal-tab)). Its panel takes
+  the attachment panel's slot, so opening one closes the other, and it never reads or writes the draft.
 - A message may be longer than a screen. Up to 4,096 bytes it is sent as before; on tmux a
   longer one (up to 65,536 bytes) goes as one guarded paste and one Enter, so it is one
   message and never several turns. Past the bound, or on a guarded Herdr pane (4,096
@@ -474,6 +477,41 @@ read-only session and follows the new agent like any other (see above); the pane
 never touched, so Resume is also offered over a pane that already runs an agent. Without a launcher
 (a plain shell, or a Herdr without it) **Resume in the terminal** keeps staging the command in the
 terminal composer for review, and is still not offered over a running agent.
+
+### Run a command in a new terminal tab
+
+The **Terminal** button beside the paperclip opens a panel above the field with one **Command** line, the
+**Folder** it starts in (the agent's folder; the editable path is behind a collapsed disclosure so only the
+field and one full-width **Run in new tab** button show while the keyboard is open) and the button. The
+button shows a spinner and is disabled while the host works, so a second tap cannot start the command twice.
+Success closes the panel and shows **Started in tab _name_** with **Show terminal**, which selects that tab
+and switches to the terminal. A failure stays in the panel and says whether the tab was not created, or was
+created and the command did not start (the tab is kept: nothing is removed). The tab is named after the
+command's first word (at most 40 characters), else the folder. Escape closes the panel. The message draft
+and its caret are never touched, and nothing else in the Agent view moves.
+
+The host creates the tab in the multiplexer session the terminal is attached to, in the folder, in the
+background, and never types into the agent's pane. The command is the only user-typed shell text and
+reaches the host as one literal argument:
+
+| Multiplexer | What runs |
+| --- | --- |
+| tmux | `tmux new-window -d -P -F '#{window_id}' -c <folder> -n <name> -- sh -c 'eval "$1"; exec "${SHELL:-sh}"' sh <command>`; the window stays after the command ends, and **Show terminal** runs `select-window` |
+| Herdr | `herdr tab create --no-focus --workspace <workspace of the followed pane> --cwd <folder> --label <name>`, then `herdr pane run <root pane of the new tab> <command>`; **Show terminal** runs `tab focus` |
+| Zellij | `zellij action new-tab --name <name> --cwd <folder> -- sh -c 'eval "$1"; exec "${SHELL:-sh}"' sh <command>` (verified against the `new-tab` help of Zellij 0.46.0). Zellij focuses a new tab itself |
+
+tmux and Zellij start the command as the first process of the tab rather than typing it, because keys typed
+before a slow shell has started are lost. The command therefore does not appear in the shell's history.
+Herdr has no such start, so its `pane run` is the one step that can fail after the tab exists.
+
+The button is not offered without a multiplexer (a plain shell), for a session that can neither take input
+nor be staged, or while access is locked, and a Herdr view without a workspace for the followed or focused
+pane has none either. The host refuses before anything runs: an empty command, one with a line break or any
+other control character (NUL included), one over 4,096 bytes, one starting with `-`, a folder that is not an
+absolute path without `.` or `..`, and a name with a backslash. Not covered: plain shell sessions, command
+history, multi-line scripts, streaming the output into the Agent view, and a real Zellij and Herdr
+acceptance run on a device (the host steps are unit-tested against a scripted host; tmux and Herdr were also
+run by hand against real servers).
 
 Not covered yet: opening a plain terminal session in the folder when no multiplexer runs, rmux ([#1679](https://github.com/mihazs/lazysh/issues/1679)), local sessions
 ([#1133](https://github.com/mihazs/lazysh/issues/1133)) and an Android runtime case.
