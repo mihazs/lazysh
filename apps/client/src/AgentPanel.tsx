@@ -57,7 +57,7 @@ export function parseReportedHistory<K extends Locator='path'>(value:unknown, ag
   return row as ReportedHistory<K>;
 }
 
-export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
+export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,installRequest }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;installRequest?:{sessionId:string;sequence:number};onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
   useUi();
   const panelOrSettingsVisible=panelVisible || settingsActive;
   const visibility=useRef(panelOrSettingsVisible);visibility.current=panelOrSettingsVisible;
@@ -238,13 +238,15 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   },[selected,panelVisible,activityVisible,sessionId,mobile]);
   const approvals=<ApprovalPanel sessionId={sessionId} visible={panelVisible} compactEmpty />;
   const settingsVisible=settingsActive;
+  const [installReveal,setInstallReveal]=useState(0);
+  useEffect(()=>{if(settingsActive && installRequest?.sessionId===sessionId)setInstallReveal(value=>value+1);},[settingsActive,installRequest,sessionId]);
   const configuration=<section className="agent-configuration" aria-label={t('agentsSetupAction')}>
     <h3>{t('agentsSetupAction')}</h3>
     <p className="agent-note">{t('agentsReportedHint')}</p>
     <CompanionConsentSetting host={archiveHost}/>
-    {local?<p className="agent-note" data-companion-source={companionSource}>{companionSource?t('companionLocalSource',{source:t(companionSourceLabels[companionSource])}):t('companionLocalNote')}</p>:<CompanionInstallPanel sessionId={sessionId} visible={settingsVisible} ready={ready && !error} onInstalled={()=>{request.current++;snapshotFlight.current=null;void refresh();}}/>}
+    {local?<p className="agent-note" data-companion-source={companionSource}>{companionSource?t('companionLocalSource',{source:t(companionSourceLabels[companionSource])}):t('companionLocalNote')}</p>:<CompanionInstallPanel reveal={installReveal} sessionId={sessionId} visible={settingsVisible} ready={ready && !error} onInstalled={()=>{window.dispatchEvent(new CustomEvent(companionUpdatedEvent));request.current++;snapshotFlight.current=null;void refresh();}}/>}
     <CompanionHooksPanel sessionId={sessionId} visible={settingsVisible} reveal={hookSetupRequest}/>
-    {ready && <CompanionSettingsPanel key={sessionId} sessionId={sessionId} hostKey={archiveHost} visible={settingsVisible && !error} />}
+    {ready && <CompanionSettingsPanel onOpenInstall={local?undefined:()=>setInstallReveal(value=>value+1)} key={sessionId} sessionId={sessionId} hostKey={archiveHost} visible={settingsVisible && !error} />}
   </section>;
   const panel=<section className="tool-panel agent-panel" data-activity-detail={!!selected || undefined} hidden={!panelVisible} aria-label={t('agentsTitle')}>
     {!renderNavigation&&approvals}
