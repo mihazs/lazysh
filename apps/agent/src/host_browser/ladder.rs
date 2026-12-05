@@ -131,7 +131,7 @@ impl Ladder {
     fn wanted(&self, now: Instant) -> Screencast {
         let screencast = self.rung().0.screencast();
         // A pinned rung is the user's choice to save data: input does not raise the rate.
-        if self.pinned.is_none() && self.boost_until.is_some_and(|until| now < until) {
+        if self.boosting(now) {
             return Screencast {
                 every_nth: 1,
                 ..screencast
@@ -164,6 +164,9 @@ impl Ladder {
     /// Accepted input: full frame rate for [`BOOST`].
     pub fn input(&mut self, now: Instant) {
         self.boost_until = Some(now + BOOST);
+    }
+    pub fn boosting(&self, now: Instant) -> bool {
+        self.pinned.is_none() && self.boost_until.is_some_and(|until| now < until)
     }
     pub fn choose(&mut self, choice: Choice, now: Instant) {
         if self.pinned == choice.rung() {
