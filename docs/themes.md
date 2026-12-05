@@ -131,3 +131,5 @@ A test-only proposed character joiner exercises joined cells; the application
 keeps proposed APIs disabled. Native Cargo tests cover settings import validation.
 Browser checks do not establish physical mobile WebView, clipboard or native
 system-bar behavior or the reference client's mobile rendering.
+
+Choose **App theme** in Appearance to open the theme sheet. Selecting a theme saves it immediately and previews it behind the sheet; close the sheet to return to settings. Terminal theme remains a separate choice.
