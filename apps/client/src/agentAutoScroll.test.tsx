@@ -8,29 +8,29 @@ import {agentAutoScrollKey,setAgentAutoScroll,useAgentAutoScroll} from './agentA
 import {act,renderHook} from '@testing-library/react';
 
 describe('scrollPlan',()=>{
-  it('pages by whole lines and lands exactly on the end',()=>{
-    expect(scrollPlan(126,36,18)).toEqual([0,36,72,90]);
-    expect(scrollPlan(54,36,18)).toEqual([0,18]);
-    expect(scrollPlan(40,18,18)).toEqual([0,18,22]);
+  it('pages by the whole visible width and lands exactly on the end',()=>{
+    expect(scrollPlan(126,36)).toEqual([0,36,72,90]);
+    expect(scrollPlan(54,36)).toEqual([0,18]);
+    expect(scrollPlan(80,36)).toEqual([0,36,44]);
   });
-  it('has nothing to scroll when the text fits, and survives an unknown line height',()=>{
-    expect(scrollPlan(36,36,18)).toEqual([0]);
-    expect(scrollPlan(0,0,Number.NaN)).toEqual([0]);
-    expect(scrollPlan(90,30,Number.NaN)).toEqual([0,30,60]);
+  it('has nothing to scroll when the text fits, and survives an unknown width',()=>{
+    expect(scrollPlan(36,36)).toEqual([0]);
+    expect(scrollPlan(0,0)).toEqual([0]);
+    expect(scrollPlan(3,0)).toEqual([0,1,2,3]);
   });
 });
 
 let reduced=false;
 let reduceListeners:(()=>void)[]=[];
-/** jsdom has no layout: the region's heights are what the test says. */
-function region(heights:{scrollHeight:number;clientHeight:number}){
+/** jsdom has no layout: the region's sizes are what the test says. Taller-than-wide text (the old vertical axis) must never move it. */
+function region(sizes:{scrollWidth:number;clientWidth:number;scrollHeight?:number;clientHeight?:number},direction?:'rtl'){
   const node=document.createElement('strong');
-  node.style.lineHeight='18px';
-  for(const [key,value] of Object.entries(heights)) Object.defineProperty(node,key,{configurable:true,get:()=>value});
+  if(direction) node.style.direction=direction;
+  for(const [key,value] of Object.entries(sizes)) Object.defineProperty(node,key,{configurable:true,get:()=>value});
   document.body.append(node);
   return node;
 }
-const at=(node:HTMLElement)=>Math.round(node.scrollTop);
+const at=(node:HTMLElement)=>Math.abs(Math.round(node.scrollLeft));
 
 beforeEach(()=>{
   vi.useFakeTimers({toFake:['setTimeout','clearTimeout','requestAnimationFrame','cancelAnimationFrame','performance','Date']});
@@ -44,9 +44,9 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();document.body.replaceChildren();vi.useRealTimers();vi.unstubAllGlobals();});
 
 describe('the header auto-scroll loop',()=>{
-  const long={scrollHeight:126,clientHeight:36};
+  const long={scrollWidth:126,clientWidth:36};
 
-  it('rests, advances a page every dwell, rests at the end, returns to the top and repeats',()=>{
+  it('rests, advances a page every dwell, rests at the end, returns to the start and repeats',()=>{
     const node=region(long);
     const watch=watchRegion(node,'Title',true);
     vi.advanceTimersByTime(DWELL_MS-100);
@@ -55,11 +55,29 @@ describe('the header auto-scroll loop',()=>{
     expect(at(node)).toBe(36);
     vi.advanceTimersByTime(DWELL_MS+TWEEN_MS+50);expect(at(node)).toBe(72);
     vi.advanceTimersByTime(DWELL_MS+TWEEN_MS+50);expect(at(node)).toBe(90);
-    // Resting at the end for a dwell, then back to the top, then the first rest again.
+    // Resting at the end for a dwell, then back to the start, then the first rest again.
     vi.advanceTimersByTime(DWELL_MS-500);expect(at(node)).toBe(90);
     vi.advanceTimersByTime(500+TWEEN_MS+50);expect(at(node)).toBe(0);
     vi.advanceTimersByTime(DWELL_MS-500);expect(at(node)).toBe(0);
     vi.advanceTimersByTime(500+TWEEN_MS+50);expect(at(node)).toBe(36);
+    watch.destroy();
+  });
+
+  it('walks right-to-left text toward negative offsets and returns to the start',()=>{
+    const node=region(long,'rtl');
+    const watch=watchRegion(node,'Title',true);
+    vi.advanceTimersByTime(DWELL_MS+TWEEN_MS+50);expect(node.scrollLeft).toBe(-36);
+    vi.advanceTimersByTime(DWELL_MS+TWEEN_MS+50);expect(node.scrollLeft).toBe(-72);
+    vi.advanceTimersByTime(DWELL_MS+TWEEN_MS+50);expect(node.scrollLeft).toBe(-90);
+    vi.advanceTimersByTime(DWELL_MS+TWEEN_MS+50);expect(at(node)).toBe(0);
+    watch.destroy();
+  });
+
+  it('ignores text that overflows only vertically: no focus stop, no movement',()=>{
+    const node=region({scrollWidth:36,clientWidth:36,scrollHeight:126,clientHeight:36});
+    const watch=watchRegion(node,'Title',true);
+    vi.advanceTimersByTime(60_000);expect(at(node)).toBe(0);expect(node.scrollTop).toBe(0);
+    expect(node.hasAttribute('tabindex')).toBe(false);
     watch.destroy();
   });
 
@@ -98,14 +116,14 @@ describe('the header auto-scroll loop',()=>{
   });
 
   it('leaves text that fits alone: no focus stop, no name, no movement',()=>{
-    const node=region({scrollHeight:18,clientHeight:18});
+    const node=region({scrollWidth:36,clientWidth:36});
     const watch=watchRegion(node,'Title',true);
     vi.advanceTimersByTime(60_000);expect(at(node)).toBe(0);
     expect(node.hasAttribute('tabindex')).toBe(false);expect(node.hasAttribute('aria-label')).toBe(false);
     watch.destroy();
   });
 
-  it('a text-only update keeps the rest running, a new title starts again at the top',()=>{
+  it('a text-only update keeps the rest running, a new title starts again at the start',()=>{
     const node=region(long);
     node.textContent='a';
     const watch=watchRegion(node,'Title',true);
@@ -123,14 +141,14 @@ describe('the header auto-scroll loop',()=>{
 
 describe('AgentHeaderRegion',()=>{
   it('commits once however long the loop runs',()=>{
-    for(const [key,value] of Object.entries({scrollHeight:126,clientHeight:36})) Object.defineProperty(HTMLElement.prototype,key,{configurable:true,get:()=>value});
+    for(const [key,value] of Object.entries({scrollWidth:126,clientWidth:36})) Object.defineProperty(HTMLElement.prototype,key,{configurable:true,get:()=>value});
     const commits=vi.fn();
     render(<Profiler id="header" onRender={commits}><AgentHeaderRegion as="strong" label="Title" resetKey="a">A long title</AgentHeaderRegion></Profiler>);
     const first=commits.mock.calls.length;
     vi.advanceTimersByTime(60_000);
     expect(commits.mock.calls.length).toBe(first);
-    expect(document.querySelector('strong')!.scrollTop).toBeGreaterThan(0);
-    Reflect.deleteProperty(HTMLElement.prototype,'scrollHeight');Reflect.deleteProperty(HTMLElement.prototype,'clientHeight');
+    expect(document.querySelector('strong')!.scrollLeft).toBeGreaterThan(0);
+    Reflect.deleteProperty(HTMLElement.prototype,'scrollWidth');Reflect.deleteProperty(HTMLElement.prototype,'clientWidth');
   });
 });
 
