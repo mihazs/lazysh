@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import {canvas,mountNativeSurface as mount} from './fixtures/nativeSurfacePage';
 import {swipe} from './fixtures/touchSwipe';
+import {openShortcutPalette} from './fixtures/shortcutPalette';
 
 test.afterEach(async({page})=>{await page.evaluate(()=>window.nativeSurface?.dispose());});
 
@@ -106,7 +107,7 @@ test.describe('overlays and input',()=>{
   test('the shortcut palette paints and accepts input over the native surface without resizing it',async({page})=>{
     await mount(page,'native');
     const before=await rectOf(page);
-    await page.getByRole('button',{name:'Shortcut palette',exact:true}).click();
+    await openShortcutPalette(page);
     const palette=page.getByRole('dialog',{name:'Shortcut palette',exact:true});
     await expect(palette).toBeVisible();
     expect(await rectOf(page)).toEqual(before);

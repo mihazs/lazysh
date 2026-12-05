@@ -1788,8 +1788,7 @@ button svg {
   .workspace-terminal-focus .header-right { flex: 0 0 auto; }
 }
 
-/* Terminal and Agent switch, three or more terminal actions and the tools button leave a session title under 44px below 434px: stack the controls under it. */
-@media (max-width: 480px) {
+@media (max-width: 380px) {
   .workspace-terminal-focus > .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

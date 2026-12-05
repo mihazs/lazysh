@@ -1,17 +1,19 @@
 import {expect,test} from '@playwright/test';
 import {openToolbarTerminal} from './fixtures/localTerminal';
+import {openShortcutPalette} from './fixtures/shortcutPalette';
 
 test('palette overlays the terminal, keeps its draft and routes shortcuts without opening a connection',async({page},testInfo)=>{
   if(testInfo.project.name==='phone')await page.setViewportSize({width:320,height:700});
   await openToolbarTerminal(page,testInfo,{snippets:[{label:'Greet',text:'hello'}],chords:[{label:'Mark',keys:'text:PALETTE_MARK'}]});
+  const phone=testInfo.project.name==='phone';
   const opener=page.getByRole('button',{name:'Shortcut palette',exact:true});
-  await expect(opener).toBeVisible();
+  if(phone)await expect(opener).toHaveCount(0);else await expect(opener).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>window.simpleShortcutResizes.length)).toBeGreaterThan(0);
   const canvas=page.locator('.terminal-canvas:visible');
   const before=await canvas.boundingBox();
   const sizes=await page.evaluate(()=>window.simpleShortcutResizes.length);
   const writes=await page.evaluate(()=>window.simpleShortcutWrites.length);
-  await opener.click();
+  await openShortcutPalette(page);
   const palette=page.getByRole('dialog',{name:'Shortcut palette',exact:true});
   await expect(palette.getByRole('button',{name:'Close shortcut palette'})).toBeFocused();
   expect(await palette.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
@@ -21,26 +23,26 @@ test('palette overlays the terminal, keeps its draft and routes shortcuts withou
   expect(await page.evaluate(()=>window.simpleShortcutResizes.length)).toBe(sizes);
   expect(await page.evaluate(()=>window.simpleShortcutWrites.length)).toBe(writes);
   await page.keyboard.press('Escape');
-  await expect(palette).toBeHidden();await expect(opener).toBeFocused();
-  await opener.click();
+  await expect(palette).toBeHidden();if(!phone)await expect(opener).toBeFocused();
+  await openShortcutPalette(page);
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
   await expect(palette).toBeHidden();
   await page.evaluate(()=>{Reflect.deleteProperty(document,'hidden');document.dispatchEvent(new Event('visibilitychange'));});
-  await opener.click();
+  await openShortcutPalette(page);
   await palette.getByRole('button',{name:'Greet',exact:true}).click();
   const draft=page.getByRole('textbox',{name:'Compose text',exact:true});
   await expect(draft).toHaveValue('hello');
   await page.getByRole('button',{name:'Close composer',exact:true}).click();
-  await opener.click();
+  await openShortcutPalette(page);
   await palette.getByLabel('Choose an agent').selectOption('codex');
   await palette.getByRole('button',{name:'/status',exact:true}).click();
   await expect(draft).toHaveValue('hello/status ');
   expect(await page.evaluate(()=>window.simpleShortcutWrites.length)).toBe(writes);
   await page.getByRole('button',{name:'Close composer',exact:true}).click();
-  await opener.click();
+  await openShortcutPalette(page);
   await palette.getByRole('button',{name:'Mark',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.simpleShortcutWrites.join(''))).toContain('PALETTE_MARK');
-  await opener.click();
+  await openShortcutPalette(page);
   await palette.getByRole('region',{name:'Terminal keys'}).getByRole('button',{name:'tab',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.simpleShortcutWrites.join(''))).toContain('\t');
   await palette.getByRole('button',{name:'Add shortcut',exact:true}).click();
@@ -50,7 +52,7 @@ test('palette overlays the terminal, keeps its draft and routes shortcuts withou
 test('palette attachment follows the existing draft upload path',async({page})=>{
   const {connectAttachmentTerminal}=await import('./fixtures/attachmentTerminal');
   await connectAttachmentTerminal(page,{nonce:'c'.repeat(64),ready:'palette-attachment-ready'});
-  await page.getByRole('button',{name:'Shortcut palette',exact:true}).click();
+  await openShortcutPalette(page);
   await page.getByRole('dialog',{name:'Shortcut palette'}).getByRole('button',{name:'Attach',exact:true}).click();
   await page.getByLabel('Choose attachment',{exact:true}).setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('owned fixture')});
   await page.getByRole('button',{name:'Upload attachment',exact:true}).click();

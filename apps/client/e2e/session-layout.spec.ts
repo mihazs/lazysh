@@ -1,6 +1,7 @@
 import {workspaceControl,openPreferenceCategory,closePreferences} from './fixtures/workspaceControl';
 import { installNativeBridge } from './fixtures/nativeBridge';
 import { expect, test, type Page } from '@playwright/test';
+import {openShortcutPalette} from './fixtures/shortcutPalette';
 
 function expectInViewport(bounds:{x:number;y:number;width:number;height:number},width:number,height:number) {
   expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -298,7 +299,7 @@ test('the shortcut palette closes when switching connected sessions',async({page
   await page.goto('/');
   const switcher=await openSessions(page);
   await switcher.locator('.session-choice').first().click();
-  await page.getByRole('button',{name:'Shortcut palette',exact:true}).click();
+  await openShortcutPalette(page);
   await expect(page.getByRole('dialog',{name:'Shortcut palette'})).toBeVisible();
   await page.getByRole('button',{name:'Switch terminal session',exact:true}).click();
   await page.getByRole('dialog',{name:'Switch terminal session'}).locator('.session-choice').nth(1).click();
