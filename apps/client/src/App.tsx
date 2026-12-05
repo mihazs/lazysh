@@ -1,4 +1,5 @@
 import './WorkspaceHierarchy.css';
+import type {DeviceOpen} from './hostBrowser/address';
 import {rememberedToolsPage, rememberToolsPage, WorkspaceToolsCarousel, type WorkspaceToolPage} from './WorkspaceToolsCarousel';
 import {cycleFocus, focusableWithin} from './focus';
 import {announceAuthHint, onAuthHint, type AuthHint} from './authHints';
@@ -1263,6 +1264,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   usePrivateKeyboard();
   const shell=useRef<HTMLDivElement>(null);
   const [hosts, setHosts] = useState<Host[]>([]);
+  const [browserPreview, setBrowserPreview] = useState<{sessionId:string; target:Extract<DeviceOpen,{kind:'preview'}>} | null>(null);
   const [localCapability, setLocalCapability] = useState<LocalCapability>({available:false,reason:t("appCheckingLocalTerminalSupport")});
   const [localTarget, setLocalTarget] = useState('default');
   const [openingLocal, setOpeningLocal] = useState(false);
@@ -1538,6 +1540,9 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     else sessionConnected(fresh);
   }
   const active = sessions.find((session) => session.id === activeId);
+  useEffect(() => {
+    if (browserPreview && (browserPreview.sessionId !== active?.id || view !== 'preview' || !active.connected)) setBrowserPreview(null);
+  }, [browserPreview, active?.id, active?.connected, view]);
   /** Sessions, Jump To and the multiplexer tools: every connected SSH session, and a local one whose target reports a multiplexer. */
   const hostMultiplexers=!!active?.connected && (!active.local || localMultiplexers(localCapability,active.target) || (view==='sessions' && muxLaunch?.sessionId===active.id));
   useEffect(()=>{
@@ -1731,6 +1736,11 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     const context=trail.current.at(-1);
     if(capture && top!==undefined && context)agentDrawerOffset.current={source:active,mode:navigationEntry.mode,entry:navigationEntry,context,returning:false,server:receipt.server,receipt:receipt.identity,top};
     setView(next);setSidebar(false);
+  }
+  function openHostBrowserOnDevice(target: DeviceOpen) {
+    if (!active || !lease.current()) return;
+    if (target.kind === 'external') void api.openWebUrl(target.url).catch(error => setError(captureUiError(error)));
+    else if (target.kind === 'preview') { setBrowserPreview({sessionId:active.id, target}); visitView('preview'); }
   }
   function returnToContext(terminal=false) {
     if(!lease.current() || pendingMuxRequest)return;
@@ -2774,7 +2784,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'preview',active.target)) && view === "preview" && (
-                  <PreviewPanel key={active.id} sessionId={active.id} hostKey={active.hostId} />
+                  <PreviewPanel key={active.id} sessionId={active.id} hostKey={active.hostId} initialTarget={browserPreview?.sessionId === active.id ? browserPreview.target : undefined} onConsumeTarget={() => setBrowserPreview(null)} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'attachments',active.target)) && view === "attachments" && (
                   <AttachmentPanel key={active.id} sessionId={active.id} onPastePath={pasteAttachmentPath} {...composerAttachment===active.id ? {onAttach:addComposerAttachment,attachTarget:'composer' as const} : {}} onRestoreFileTransfer={active.mosh && hosts.some(host=>host.id===active.hostId) ? restored=>{const host=hosts.find(host=>host.id===active.hostId);if(host)setFileRecovery({sessionId:active.id,host,restored});}:undefined} />
@@ -2786,7 +2796,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <DevicePanel key={active.id} sessionId={active.id} />
                 )}
                 {remoteActive && hostBrowserOffered && hostBrowserKept === active.id && (
-                  <HostBrowserPanel key={active.id} sessionId={active.id} visible={view === "hostBrowser"} />
+                  <HostBrowserPanel key={`host-browser-${active.id}`} sessionId={active.id} visible={view === "hostBrowser"} onOpenOnDevice={openHostBrowserOnDevice} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'files',active.target)) && view === "files" && (
                   <FilesPanel key={active.id} sessionId={active.id} />

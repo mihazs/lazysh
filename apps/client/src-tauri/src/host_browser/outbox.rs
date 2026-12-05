@@ -1,7 +1,7 @@
 //! What the relay has said that the renderer has not read yet.
 //!
 //! The renderer pulls one message at a time, so a slow webview slows nothing but itself: the queue keeps the
-//! newest frame and the newest message of each other kind (state, page, quality, refused, closed), so it never grows,
+//! newest frame and the newest message of each other kind (state, page, quality, tabs, dialog, notices, refused, closed), so it never grows,
 //! and the relay's own pacing (two unacknowledged frames at most) stops it from sending more than the
 //! renderer decoded.
 use super::wire::{self, Control};
@@ -33,6 +33,16 @@ impl Item {
             Self::Control(Control::Refused { .. }) => 3,
             Self::Control(Control::Closed { .. }) => 4,
             Self::Control(Control::Quality { .. }) => 5,
+            Self::Control(Control::Tabs { .. }) => 6,
+            Self::Control(Control::Dialog { .. } | Control::DialogClosed { .. }) => 7,
+            Self::Control(Control::Notice {
+                kind: wire::NoticeKind::Download,
+                ..
+            }) => 8,
+            Self::Control(Control::Notice {
+                kind: wire::NoticeKind::FileChooser,
+                ..
+            }) => 9,
         }
     }
     fn is_closed(&self) -> bool {
@@ -148,5 +158,37 @@ struct Released<'a>(&'a AtomicBool);
 impl Drop for Released<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    #[tokio::test]
+    async fn notices_remain_distinct_and_a_closed_dialog_replaces_its_open() {
+        let outbox = Outbox::default();
+        for value in [
+            json!({"type":"notice","kind":"download","count":1}),
+            json!({"type":"notice","kind":"fileChooser","count":1}),
+            json!({"type":"dialog","kind":"alert","message":"x","defaultPrompt":""}),
+            json!({"type":"dialogClosed"}),
+        ] {
+            outbox.control(serde_json::from_value(value).unwrap());
+        }
+        let mut received = Vec::<Value>::new();
+        for _ in 0..3 {
+            let bytes = outbox.pull(Duration::from_secs(1)).await.unwrap();
+            received.push(serde_json::from_slice(&bytes[1..]).unwrap());
+        }
+        assert_eq!(
+            received,
+            vec![
+                json!({"type":"notice","kind":"download","count":1}),
+                json!({"type":"notice","kind":"fileChooser","count":1}),
+                json!({"type":"dialogClosed"})
+            ]
+        );
     }
 }

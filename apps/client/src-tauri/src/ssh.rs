@@ -8075,6 +8075,7 @@ mod tests {
             "get_notification_policy",
             "update_notification_policy",
             "host_browser_clear_data",
+            "host_browser_navigate",
         ] {
             let policy = context.runtime_authority_mut();
             assert!(policy.resolve_access(command, "main", "main", &tauri::ipc::Origin::Local).is_some(), "the documented command must be admitted by the generated local-main policy: {command}");

@@ -4,6 +4,8 @@ import {t, useUi, type UiKey} from './i18n/core';
 import {uiErrorText} from './i18n/localError';
 import {HostBrowserInput} from './hostBrowser/HostBrowserInput';
 import {useHostBrowser, type HostBrowserPhase} from './hostBrowser/useHostBrowser';
+import {HostBrowserControls} from './hostBrowser/HostBrowserControls';
+import type {DeviceOpen} from './hostBrowser/address';
 
 const phaseLabel = (phase: HostBrowserPhase) => ({
   connecting: t('hostBrowserConnecting'), running: t('hostBrowserRunning'), paused: t('hostBrowserPaused'), closed: t('hostBrowserClosed'), failed: t('hostBrowserFailed'),
@@ -36,18 +38,18 @@ function useForeground() {
 }
 
 /**
- * The Host browser tool: a view-only live picture of one page of a browser on the host (docs/host-browser.md).
+ * The Host browser tool: a live picture and navigation for a browser on the host (docs/host-browser.md).
  * The page's title and address are untrusted and are only ever text. The relay is paused while `visible` is false,
  * the app is in the background or the screen is off.
  */
-export default function HostBrowserPanel({sessionId, visible = true}: {sessionId: string; visible?: boolean}) {
+export default function HostBrowserPanel({sessionId, visible = true, onOpenOnDevice}: {sessionId: string; visible?: boolean; onOpenOnDevice?: (target: DeviceOpen) => void}) {
   useUi();
   const heading = useId();
   const stage = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const foreground = useForeground();
   const live = visible && foreground;
-  const {phase, drawn, page, ended, quality, idleReleased, capabilities, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live});
+  const {phase, drawn, page, ended, quality, idleReleased, capabilities, view, dialog, blocked, navigation, dismiss, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live});
   const over = phase === 'closed' || phase === 'failed';
   const reason = ended && ('error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
   const stopped = !!ended && 'reason' in ended && ['Stopped','IdleReleased'].includes(ended.reason);
@@ -61,6 +63,7 @@ export default function HostBrowserPanel({sessionId, visible = true}: {sessionId
     </div>
     {over && reason && <p className="host-browser-reason" role={stopped ? undefined : 'alert'}>{reason}</p>}
     {!over && idleReleased && <p className="host-browser-reason">{t('hostBrowserReasonIdle')}</p>}
+    {!over && view && <HostBrowserControls view={view} dialog={dialog} blocked={blocked} navigation={navigation} onDismiss={dismiss} onOpenOnDevice={onOpenOnDevice} />}
     {page && !over && <dl className="host-browser-page">
       <dt>{t('hostBrowserPageTitle')}</dt><dd>{page.title || t('hostBrowserNoTitle')}</dd>
       <dt>{t('hostBrowserPageAddress')}</dt><dd>{page.url}</dd>

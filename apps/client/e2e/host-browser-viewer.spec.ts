@@ -125,6 +125,7 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
         if (tally.exitCode !== undefined) throw new Error('The host browser ended');
         return {base64: Buffer.from([0]).toString('base64')};
       }
+      if (command === 'host_browser_navigate') await send((args as {action: object}).action);
       if (command === 'host_browser_ack') {const ack=()=>{tally.acks++;void send({type: 'ack', sequence: (args as {sequence: number}).sequence, decodeMs: (args as {decodeMs?: number}).decodeMs}).catch(()=>{});};if(link)later(ack,link.roundTripMs/2);else ack();}
       // A frame queued before a pause is dropped, as the bridge does.
       if (command === 'host_browser_pause') { tally.commands.push('pause'); await send({type: 'pause'}); queue.splice(0, queue.length, ...queue.filter(answer => answer[0] !== 2)); }
@@ -179,7 +180,7 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, da
   }
 }
 
-const viewState = (page: Page) => page.locator('.host-browser-fixture').getByRole('status');
+const viewState = (page: Page) => page.locator('.host-browser-fixture .host-browser-state');
 const profiles = (state: string) => readdirSync(join(state, 'host-browser'), {withFileTypes: true}).filter(entry => entry.isDirectory()).map(entry => join(state, 'host-browser', entry.name));
 const browserRunning = (profile: string) => spawnSync('pgrep', ['-f', profile]).status === 0;
 type Rgb = {r: number; g: number; b: number};
@@ -199,8 +200,8 @@ test('shows the fixture page through the real relay and leaves no browser or pro
     // A blank canvas is transparent black: the fixture's red or green top and blue bottom are what it must show.
     await expect.poll(async () => isTopHalf(await colorAt(page, 0.5, 0.2)) && isBlue(await colorAt(page, 0.5, 0.8)), {timeout: 15_000, message: 'the fixture page is drawn'}).toBe(true);
     // The page's title and address are the relay's, drawn as text and never as markup.
-    await expect(page.getByText('Fixture <b>page</b>')).toBeVisible();
-    await expect(page.getByText(fixtureUrl)).toBeVisible();
+    await expect(page.locator('.host-browser-page').getByText('Fixture <b>page</b>')).toBeVisible();
+    await expect(page.locator('.host-browser-page').getByText(fixtureUrl)).toBeVisible();
     expect(await page.locator('.host-browser-page b').count()).toBe(0);
     // The picture fits the tool whatever the layout: no sideways scroll, and the canvas inside the viewport.
     const canvas = (await page.locator('canvas').boundingBox())!;
@@ -465,4 +466,24 @@ test('Control is off at the start and a tap does nothing; with Control on the re
     await page.waitForTimeout(300);
     expect(bridge.tally.inputs).toBe(sent);
   }, false, undefined, inputFixture);
+});
+
+test('navigates and switches tabs through the real relay', async ({page}) => {
+  test.setTimeout(120_000);
+  await withHostBrowser(page, async ({page, fixtureUrl}) => {
+    await expect(viewState(page)).toHaveText('Live', {timeout:30_000});
+    const controls=page.getByRole('region',{name:'Browser navigation'});
+    const address=controls.getByRole('textbox',{name:'Address'});
+    await expect(address).toHaveValue(fixtureUrl);
+    await address.fill(`${fixtureUrl}next`); await address.press('Enter');
+    await expect(address).toHaveValue(`${fixtureUrl}next`);
+    await controls.getByRole('button',{name:'Back',exact:true}).click();
+    await expect(address).toHaveValue(fixtureUrl);
+    await controls.getByRole('button',{name:'Reload',exact:true}).click();
+    await expect(address).toHaveValue(fixtureUrl);
+    await controls.getByRole('button',{name:'New tab'}).click();
+    await expect(address).toHaveValue('about:blank');
+    await controls.getByRole('button',{name:/Fixture/}).first().click();
+    await expect(address).toHaveValue(fixtureUrl);
+  });
 });

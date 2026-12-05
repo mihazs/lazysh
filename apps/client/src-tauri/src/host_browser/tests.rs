@@ -1054,3 +1054,67 @@ mod privacy {
         }
     }
 }
+
+#[tokio::test]
+async fn navigation_is_closed_bounded_and_owned_by_the_session() {
+    let h = Harness::new();
+    let (gone, _) = watch::channel(false);
+    let (id, mut relay) = h.start("s", &gone).await.unwrap();
+    assert_eq!(relay.heard().await["type"], "open");
+    for value in [
+        json!({"type":"navigate","url":"https://example.com/"}),
+        json!({"type":"newTab"}),
+        json!({"type":"activateTab","id":"two"}),
+        json!({"type":"back"}),
+        json!({"type":"reload"}),
+    ] {
+        let action = serde_json::from_value(value.clone()).unwrap();
+        host_browser_navigate(
+            h.access.clone(),
+            h.app.state(),
+            "s".into(),
+            id.clone(),
+            action,
+        )
+        .await
+        .unwrap();
+        assert_eq!(relay.heard().await, value);
+    }
+    relay.json(json!({"type":"tabs","tabs":[{"id":"one","title":"First","url":"https://example.com/"}],"activeId":"one","canGoBack":true,"canGoForward":false,"loading":false}));
+    assert_eq!(h.json("s", &id).await["activeId"], "one");
+    relay.json(json!({"type":"notice","kind":"download","count":1}));
+    assert_eq!(
+        h.json("s", &id).await,
+        json!({"type":"notice","kind":"download","count":1})
+    );
+
+    let other: Navigation = serde_json::from_value(json!({"type":"back"})).unwrap();
+    assert!(host_browser_navigate(
+        h.access.clone(),
+        h.app.state(),
+        "other".into(),
+        id.clone(),
+        other
+    )
+    .await
+    .is_err());
+    let bad: Navigation =
+        serde_json::from_value(json!({"type":"navigate","url":"file:///private"})).unwrap();
+    assert!(
+        host_browser_navigate(h.access.clone(), h.app.state(), "s".into(), id.clone(), bad)
+            .await
+            .is_err()
+    );
+    for value in [
+        json!({"type":"navigate","url":format!("https://x/{}", "x".repeat(2048))}),
+        json!({"type":"activateTab","id":"x".repeat(65)}),
+        json!({"type":"closeTab","id":""}),
+        json!({"type":"answerDialog","accept":true,"text":"x".repeat(4097)}),
+    ] {
+        assert!(!serde_json::from_value::<Navigation>(value).unwrap().valid());
+    }
+    assert!(serde_json::from_value::<Navigation>(json!({"type":"control","on":true})).is_err());
+    assert!(serde_json::from_value::<Navigation>(json!({"type":"back","extra":true})).is_err());
+    assert!(relay.nothing_more_heard());
+    h.stop("s", &id).await.unwrap();
+}

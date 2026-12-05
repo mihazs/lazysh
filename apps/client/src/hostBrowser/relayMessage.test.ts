@@ -32,7 +32,7 @@ it('reads the same bytes whether the bridge gives an ArrayBuffer, a typed array 
 });
 
 it('skips a message type it does not know and refuses anything that breaks the format', () => {
-  expect(decodeRelayMessage(jsonBytes({type: 'tabs', tabs: []}))).toEqual({kind: 'idle'});
+  expect(decodeRelayMessage(jsonBytes({type: 'futureMessage'}))).toEqual({kind: 'idle'});
   const bad: (Uint8Array | number[])[] = [
     new Uint8Array([]), new Uint8Array([0, 0]), new Uint8Array([3, 1, 2]), new Uint8Array([1, 0xff, 0xfe]), new Uint8Array([1, ...new TextEncoder().encode('[]')]),
     jsonBytes({type: 'state', state: 'exploding'}), jsonBytes({type: 'page', title: 7, url: 'x'}), jsonBytes({type: 'page', title: 'x'.repeat(513), url: 'x'}),
@@ -41,4 +41,13 @@ it('skips a message type it does not know and refuses anything that breaks the f
     frameBytes({width: 0}), frameBytes({height: 0}), new Uint8Array([2, ...new Uint8Array(20)]),
   ];
   for (const message of bad) expect(() => decodeRelayMessage(message), String(message.slice(0, 12))).toThrow(LocalUiError);
+});
+
+it('admits bounded navigation state, dialog and notices and rejects malformed fields', () => {
+  const tabs = {type:'tabs',tabs:[{id:'a',title:'A',url:'https://example.test/'}],activeId:'a',canGoBack:true,canGoForward:false,loading:false};
+  expect(decodeRelayMessage(jsonBytes(tabs))).toEqual({kind:'tabs',view:{tabs:tabs.tabs,activeId:'a',canGoBack:true,canGoForward:false,loading:false}});
+  expect(decodeRelayMessage(jsonBytes({type:'dialog',kind:'prompt',message:'Question',defaultPrompt:''}))).toEqual({kind:'dialog',dialog:{kind:'prompt',message:'Question',defaultPrompt:''}});
+  expect(decodeRelayMessage(jsonBytes({type:'dialogClosed'}))).toEqual({kind:'dialogClosed'});
+  expect(decodeRelayMessage(jsonBytes({type:'notice',kind:'download',count:1}))).toEqual({kind:'notice',notice:'download'});
+  for (const bad of [{...tabs,tabs:Array(17).fill(tabs.tabs[0])},{...tabs,tabs:[{...tabs.tabs[0],url:'https://bad\u202etest/'}]},{type:'notice',kind:'download',count:0},{type:'dialog',kind:'other',message:'',defaultPrompt:''}]) expect(() => decodeRelayMessage(jsonBytes(bad))).toThrow(LocalUiError);
 });
