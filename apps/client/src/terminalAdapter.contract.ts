@@ -168,7 +168,8 @@ export function runTerminalAdapterContract(name: string, harness: ContractHarnes
       const {adapter, write} = await open();
       await write('abcdefghijklmnopqrstuvwxy\r\n');
       adapter.select({start: {x: 15, y: 0}, end: {x: 2, y: 1}});
-      // Whether the soft wrap reads as a newline is the backend's (the window of rows has no wrap flags); it must not change.
+      // Whether the soft wrap reads as a newline is the backend's (the window of rows has no wrap flags): let it answer first, then it must not change.
+      await sleep(0);
       const chosen = adapter.selectedText();
       expect(chosen.replace('\n', '')).toBe('pqrstuvw');
       adapter.requestSize({columns: 10, rows: 5});
