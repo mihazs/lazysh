@@ -21,14 +21,14 @@ export function AgentRow({agent, onOpen, title}: {agent: WorkflowAgent; onOpen?:
 }
 
 /** A dynamic workflow as the agent's own screen draws it: phases as a stepper, each agent under its phase, and the totals. */
-export default function AgentWorkflow({item, onOpen, onExplore}: {item: StatusItem; onOpen?: (item: StatusItem) => void; onExplore?: (item: StatusItem) => void}) {
+export default function AgentWorkflow({item, elapsed, onOpen, onExplore}: {item: StatusItem; /** Time since the workflow's own start (frozen at its end), not the session's. */ elapsed?: string; onOpen?: (item: StatusItem) => void; onExplore?: (item: StatusItem) => void}) {
   const tree = item.workflow;
   if (!tree) return null;
   const title = tree.name ?? item.label;
   const phases = tree.phases.map(phase => ({...phase, agents: tree.agents.filter(agent => agent.phase === phase.title)}));
   const loose = tree.agents.filter(agent => !tree.phases.some(phase => phase.title === agent.phase));
   return <section className="agent-workflow" aria-label={t('agentWorkflowTitle', {name: title})}>
-    <h5>{title} <span className="agent-status-state" data-state={item.state}>{t(stateText[item.state])}</span></h5>
+    <h5>{title} <span className="agent-status-state" data-state={item.state}>{t(stateText[item.state])}</span>{elapsed && <span className="agent-status-meta"> {elapsed}</span>}</h5>
     {tree.agents.length > 0 && onExplore && <button type="button" className="subtle-button agent-status-open" onClick={() => onExplore(item)}>{t('agentWorkflowExplore')}</button>}
     <p className="agent-workflow-totals">{t('agentWorkflowTotals', {agents: tree.totals.agents, tools: tree.totals.toolCalls, tokens: formatNumber(tree.totals.tokens)})}</p>
     <ol className="agent-workflow-phases">
