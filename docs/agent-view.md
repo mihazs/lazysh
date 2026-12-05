@@ -234,8 +234,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   destination must carry that pane and terminal. A conversation picked by hand keeps
   the explicit confirmation (tmux) or has no composer (Herdr). Enter sends on a hardware keyboard, Shift+Enter inserts a
   line, a coarse-pointer keyboard keeps Enter as a line break and sends with the button,
-  and Enter is ignored during IME composition. Drafts are kept per conversation
-  (agent session) for the lifetime of the page.
+  and Enter is ignored during IME composition. Drafts are kept on this device per
+  host and conversation (the agent's own session, not the connection), so a reload, an app restart or
+  a reconnect brings the text back and switching to another conversation and back recovers each one.
+  They are written shortly after typing and when the app goes to the background, never focus the
+  field or open the keyboard on restore, hold at most the 50 most recent drafts for 30 days, are not
+  shared between devices, and are removed when the message is sent or the field is emptied. An
+  uploaded file keeps its `[Image #n]` token with its host path; a host that cleans `/tmp` may no
+  longer have the file. A prompt recalled with Up or Down is not stored until it is edited.
 - The composer helps without adding a way to send anything the guarded input would refuse.
   Typing `/` as the first word opens a palette of the agent's common slash commands
   (`agentSlashCommands.ts`; the agent's own `/help` stays the authority). Choosing one
