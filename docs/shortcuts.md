@@ -36,6 +36,8 @@ only printable ASCII use terminal Backspace edits. Complex non-ASCII erasures
 keep upstream handling because remote line editors disagree about erasing
 combining marks and emoji; this compatibility gap is tracked in [#602](https://github.com/mihazs/lazysh/issues/602).
 
+Tapping a snippet on the toolbar's Snippets page pastes its text into the terminal without Enter; it does not open the composer.
+
 Custom keyboard chords and text snippets have no purchased slots or fixed entry-count
 cap. Valid entries beyond twelve survive save and reload. Individual name/text/binding
 validation still applies; device storage can refuse a save, which leaves the saved

@@ -1307,7 +1307,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       <button type="button" onPointerDown={hold} onClick={() => {const text = session.adapter.selectedText(); if (text) void copy(text); else reportError(new LocalUiError('terminalSelectFirst'));}}>{t('terminalCopy')}</button>
     </div>}];
     if (preferences.snippets.length || preferences.chords.length) pages.push({id: "snippets", content: <div className="terminal-keys-list">
-      {preferences.snippets.map((snippet, index) => <button key={`snippet-${index}`} type="button" disabled={!session.connected} onPointerDown={hold} onClick={() => {setDraft(snippet.text); setDraftAttachments([]); setComposing(true);}}>{snippet.label}</button>)}
+      {preferences.snippets.map((snippet, index) => <button key={`snippet-${index}`} type="button" disabled={!session.connected} onPointerDown={hold} onClick={() => void pasteLiteral(snippet.text).then(ok => {if (ok && mounted.current) focusTerminal();})}>{snippet.label}</button>)}
       {preferences.chords.map((chord, index) => <button key={`chord-${index}`} type="button" title={chord.keys} disabled={!session.connected} onPointerDown={hold} onClick={() => {if (sendChord(chord.keys)) focusTerminal();}}>{chord.label}</button>)}
     </div>});
     return pages;
