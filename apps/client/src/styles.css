@@ -1788,8 +1788,9 @@ button svg {
   .workspace-terminal-focus .header-right { flex: 0 0 auto; }
 }
 
-@media (max-width: 380px) {
-  .workspace-terminal-focus > .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) {
+/* Terminal and Agent switch, three or more terminal actions and the tools button leave a session title under 44px below 434px: stack the controls under it. */
+@media (max-width: 480px) {
+  .workspace-terminal-focus > .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     height: auto;
@@ -1797,16 +1798,16 @@ button svg {
     column-gap: 0;
     row-gap: 0;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) > .header-right {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) > .header-right {
     display: contents;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) .session-view-switch {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .session-view-switch {
     grid-area: 2 / 1;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) .workspace-terminal-controls {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .workspace-terminal-controls {
     grid-area: 2 / 2 / 3 / 4;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) .workspace-tools-trigger {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .workspace-tools-trigger {
     grid-area: 1 / 3;
   }
 }
