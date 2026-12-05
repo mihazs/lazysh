@@ -35,6 +35,16 @@ it("shows the update policy only for a companion that has one, and saves a chang
   answer({get_companion_settings:[settings]});render(<CompanionSettingsPanel sessionId="old-companion"/>);
   await screen.findByLabelText("Device tools");expect(screen.queryByLabelText("Never")).toBeNull();
 });
+it('shows the recorded host update beside its policy and opens installation',async()=>{
+  const open=vi.fn();
+  answer({get_companion_settings:[{...settings,autoUpdate:{revision:2,policy:'notify'}}],companion_update_notice:[{version:'1.2.3',available:'1.3.0'}]});
+  render(<CompanionSettingsPanel sessionId="host-a" onOpenInstall={open}/>);
+  const group=await screen.findByRole('group',{name:'Companion updates'});
+  await screen.findByText('Companion 1.2.3');
+  expect(group.textContent).toContain('Companion 1.2.3');
+  fireEvent.click(await screen.findByRole('button',{name:'Update available: 1.3.0'}));
+  expect(open).toHaveBeenCalledOnce();
+});
 it("does not show actionable switches for an unsupported host companion",async()=>{
   answer({get_companion_settings:[()=>Promise.reject({message:"unknown subcommand settings"})],get_host_browser_settings:[()=>Promise.reject({kind:"host_browser_companion_required",message:"Update the host companion"})]});render(<CompanionSettingsPanel sessionId="old"/>);
   await screen.findByRole("alert");await screen.findByText(/cannot change the host browser setting/);
