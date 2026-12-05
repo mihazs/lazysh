@@ -7121,7 +7121,7 @@ class NativeWorkspaceTest {
 
     /**
      * What a remote shell can ask of the device, observed at the operating system: an OSC 52 write reaches the system
-     * clipboard only after the Allow tap, and Open on a terminal link starts an ACTION_VIEW intent for exactly that URL.
+     * clipboard only after the Allow tap, and a tap on a terminal link starts an ACTION_VIEW intent for exactly that URL.
      */
     @Test fun ownedSshClipboardAndLinksReachTheSystemThroughRealUi() {
         val name = "Parity clipboard links"
@@ -7136,33 +7136,24 @@ class NativeWorkspaceTest {
             val url = "https://example.invalid/l/${parity.nonce.take(8)}"
             sendOwnedCommand(scenario, "printf '%s\\n' $url", parity.label)
             awaitDocument(scenario, "owned terminal link row", rowShows(url))
-            var offered = false
-            for (attempt in 1..4) {
-                if (offered) break
-                tapCss { terminalTextCenter(scenario, url, url) }
-                // A second tap could dismiss the prompt the first one is still opening, so give each tap time.
-                val offerDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-                while (!offered && System.nanoTime() < offerDeadline) {
-                    offered = evaluate(scenario, regionShows("Terminal link", url)) == "true"
-                    if (!offered) Thread.sleep(100)
-                }
-            }
-            assertTrue("Tapping the terminal link did not offer it", offered)
             val view = IntentFilter(Intent.ACTION_VIEW).apply {
                 addDataScheme("https"); addDataAuthority("example.invalid", null); addDataPath("/l/${parity.nonce.take(8)}", PatternMatcher.PATTERN_LITERAL)
             }
             // A blocking monitor stands in for the browser, so the intent is observed without any handler installed.
             val monitor = instrumentation.addMonitor(view, Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true)
             try {
-                tapCss { buttonCenter(scenario, "Open in browser") }
-                val openDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-                while (monitor.hits < 1) {
-                    assertTrue("Open in browser did not start an ACTION_VIEW intent for $url", System.nanoTime() < openDeadline)
-                    Thread.sleep(50)
+                // A tap on a printed URL opens it on this device at once, with no confirmation; a tap that arrived before xterm saw the pointer over the link is repeated.
+                for (attempt in 1..4) {
+                    if (monitor.hits > 0) break
+                    tapCss { terminalTextCenter(scenario, url, url) }
+                    val openDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                    while (monitor.hits < 1 && System.nanoTime() < openDeadline) Thread.sleep(50)
                 }
-                assertEquals("Open in browser must start exactly one ACTION_VIEW intent", 1, monitor.hits)
+                assertTrue("Tapping the terminal link did not start an ACTION_VIEW intent for $url", monitor.hits >= 1)
+                Thread.sleep(500)
+                assertEquals("Tapping the terminal link must start exactly one ACTION_VIEW intent", 1, monitor.hits)
             } finally { instrumentation.removeMonitor(monitor) }
-            println("lazysh parity: OSC 52 Allow wrote the system clipboard and Open in browser started an ACTION_VIEW intent for the terminal link")
+            println("lazysh parity: OSC 52 Allow wrote the system clipboard and a tap on the terminal link started an ACTION_VIEW intent for it")
         }
     }
 

@@ -81,6 +81,54 @@ describe('with a real xterm buffer',()=>{
       expect(opened).toEqual(['~/notes/todo.txt']);
       terminal.dispose();
     });
+    describe('the link menu',()=>{
+      const target='https://ex.invalid/o?x=1&y=(2)';
+      // Row 0 is "visit <url>, ok": the URL covers columns 6 to 34, the comma and prose after it are not part of it.
+      const text=`visit ${target}, ok\r\n\x1b]8;;https://owned.invalid/real\x1b\\https://shown.invalid/label\x1b]8;;\x1b\\\r\n`;
+      const rightClick=(terminal:import('@xterm/xterm').Terminal,column:number,row:number,init:MouseEventInit={})=>{
+        const event=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:column*CELL.width+3,clientY:row*CELL.height+3,...init});
+        terminal.element!.dispatchEvent(event);
+        return event;
+      };
+      it('finds the whole address under a cell, trailing punctuation left out, and the target of a hyperlink rather than its text',async()=>{
+        const {urlAt}=await import('./links');
+        const terminal=await openedTerminal(text);
+        expect(urlAt(terminal,{x:10,y:0})).toBe(target);
+        expect(urlAt(terminal,{x:1,y:0})).toBeUndefined();
+        expect(urlAt(terminal,{x:target.length+6,y:0})).toBeUndefined();
+        expect(urlAt(terminal,{x:3,y:1})).toBe('https://owned.invalid/real');
+        terminal.dispose();
+      });
+      it('shows the menu for a right click over a URL, never opens it, and leaves a click elsewhere or a program that owns the mouse alone',async()=>{
+        const {installTerminalLinks}=await import('./links');
+        const terminal=await openedTerminal(text);
+        const opened:string[]=[],menus:unknown[][]=[];
+        installTerminalLinks(terminal,url=>opened.push(url),undefined,(...args)=>menus.push(args));
+        const over=rightClick(terminal,10,0);
+        expect(over.defaultPrevented).toBe(true);
+        expect(menus).toEqual([[target,{x:10*CELL.width+3,y:3,pointer:'mouse'}]]);
+        expect(rightClick(terminal,1,0).defaultPrevented).toBe(false);
+        expect(rightClick(terminal,3,1,{}).defaultPrevented).toBe(true);
+        expect(menus.at(-1)?.[0]).toBe('https://owned.invalid/real');
+        await new Promise<void>(resolve=>terminal.write('\x1b[?1000h',resolve));
+        expect(rightClick(terminal,10,0).defaultPrevented).toBe(false);
+        expect(rightClick(terminal,10,0,{shiftKey:true}).defaultPrevented).toBe(true);
+        expect(menus).toHaveLength(3);
+        expect(opened).toEqual([]);
+        terminal.dispose();
+      });
+      it('opens a URL only for the primary button',async()=>{
+        const {installTerminalLinks}=await import('./links');
+        const terminal=await openedTerminal(text);
+        const opened:string[]=[];
+        installTerminalLinks(terminal,url=>opened.push(url),undefined,()=>{});
+        terminal.options.linkHandler?.activate(new MouseEvent('mouseup',{button:2}),'https://owned.invalid/real',{start:{x:1,y:2},end:{x:2,y:2}});
+        expect(opened).toEqual([]);
+        terminal.options.linkHandler?.activate(new MouseEvent('mouseup',{button:0}),'https://owned.invalid/real',{start:{x:1,y:2},end:{x:2,y:2}});
+        expect(opened).toEqual(['https://owned.invalid/real']);
+        terminal.dispose();
+      });
+    });
     it('opens nothing for a tap beside the path, a path the host does not have, a mouse click or after the links are disposed',async()=>{
       const {installTerminalLinks}=await import('./links');
       const terminal=await openedTerminal(output);

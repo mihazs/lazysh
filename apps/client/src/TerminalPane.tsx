@@ -16,6 +16,7 @@ import { useSoftKeyboard } from "./useSoftKeyboard";
 import {observeHerdrHistory, scrollHerdrHistory} from './herdrTouchHistory';
 import TerminalComposer, {composerDraftReady} from './TerminalComposer';
 import BottomMenu, {usePhone} from './BottomMenu';
+import TerminalLinkMenu from './TerminalLinkMenu';
 import MultiplexerTabStrip from './MultiplexerTabStrip';
 import {useMultiplexerStrip} from './useMultiplexerStrip';
 import {expandComposerDraft,insertComposerToken,liveComposerAttachments,nextComposerAttachmentNumber,onComposerAttachment,type ComposerAttachment} from './composerTokens';
@@ -230,9 +231,9 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     });
   }
   useEffect(() => () => { pasteRead.current?.abort(); }, [session.id, session.adapter, session.connected, active]);
-  const [link, setLink] = useState<string | null>(null);
+  // The menu of a URL that was held or right-clicked; a plain tap opens the URL without one.
+  const [linkMenu, setLinkMenu] = useState<{url: string; x: number; y: number} | null>(null);
   const [hostPath, setHostPath] = useState<{path: string; line?: number} | null>(null);
-  const [openingLink, setOpeningLink] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const searchLine = useRef(-1);
@@ -272,15 +273,18 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   }, [active, session.adapter]);
   // Selection handles appear after a touch long-press; actions also after a mouse selection.
   const [selectionTools, setSelectionTools] = useState<{handles: boolean} | null>(null);
-  useEffect(() => {setSelectionTools(null); setHostPath(null);}, [session.id, session.adapter]);
+  useEffect(() => {setSelectionTools(null); setHostPath(null); setLinkMenu(null);}, [session.id, session.adapter]);
+  useEffect(() => {if (!active) setLinkMenu(null);}, [active]);
+  // The menu replaces a selection and its tools, which would otherwise cover it.
+  useEffect(() => {if (linkMenu) session.adapter.clearSelection();}, [linkMenu, session.adapter]);
   useEffect(()=>{
-    const available=active && (menuOpen || composing || searching || clipboard!==null || link!==null || hostPath!==null || dpadOpen || selectionTools!==null);
+    const available=active && (menuOpen || composing || searching || clipboard!==null || linkMenu!==null || hostPath!==null || dpadOpen || selectionTools!==null);
     onBackChange?.(session.id,available?()=>{
       if(!activeRef.current || !mounted.current || !access.current())return false;
       if(menuOpen)setMenuOpen(false);
       else if(selectionTools!==null)session.adapter.clearSelection();
       else if(clipboard!==null){setClipboard(null);pendingClipboard.current=false;}
-      else if(link!==null)setLink(null);
+      else if(linkMenu!==null)setLinkMenu(null);
       else if(hostPath!==null)setHostPath(null);
       else if(searching)setSearching(false);
       else if(composing)setComposing(false);
@@ -288,7 +292,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       return true;
     }:null);
     return()=>onBackChange?.(session.id,null);
-  },[active,menuOpen,composing,searching,clipboard,link,hostPath,dpadOpen,selectionTools,session.id,onBackChange]);
+  },[active,menuOpen,composing,searching,clipboard,linkMenu,hostPath,dpadOpen,selectionTools,session.id,onBackChange]);
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -504,7 +508,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const retireDismiss=()=>{if(scroll)scroll.dismiss=null;};
     // A finger held still and lifted selects the word beneath it; a later
     // long-press elsewhere extends that selection. Moving first always scrolls.
-    let hold: {x: number; y: number; timer?: ReturnType<typeof setTimeout>; ready?: true} | null = null;
+    let hold: {x: number; y: number; timer?: ReturnType<typeof setTimeout>; ready?: true; url?: string} | null = null;
     let touched: TouchSelection | null = null;
     const release = () => {if (hold?.timer) clearTimeout(hold.timer); hold = null;};
     const cancel = () => {historyGesture.cancelled = true; scroll = null; remainder = null; release();};
@@ -515,23 +519,40 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       scroll = {x: point.clientX, y: point.clientY, lastY: point.clientY, pending: 0, direction: 0, mode: null, height: 0, active: false, dismiss:preferences.dismissKeyboardOnOverscroll&&Number.isFinite(point.clientX)&&Number.isFinite(point.clientY)&&safeDismiss(inputOwner.current)?inputOwner.current:null};
       release();
       const pending: NonNullable<typeof hold> = {x: point.clientX, y: point.clientY};
-      pending.timer = setTimeout(() => {pending.timer = undefined; pending.ready = true;}, TOUCH_SELECTION_DELAY);
+      pending.timer = setTimeout(() => {
+        pending.timer = undefined; pending.ready = true;
+        // A URL under a still finger gets its menu on lift instead of a word selection.
+        const cell = session.adapter.urlAt && session.adapter.cellAt(pending.x, pending.y);
+        if (cell) void session.adapter.urlAt!(cell).then(uri => { if (uri && hold === pending) pending.url = uri; }, () => {});
+      }, TOUCH_SELECTION_DELAY);
       hold = pending;
     };
     // The platform's long-press menu would otherwise compete with terminal selection.
     const menu = (event: Event) => {if (hold) event.preventDefault();};
+    const consumeHold = () => {press.current = null; gesture.current = null; pointers.current.clear(); cancelTaps();};
+    const holding = () => hold?.ready && !scroll?.active && !composingIme() && activeRef.current ? hold : undefined;
+    const menuHeld = () => {
+      const held = holding();
+      if (!held?.url) return false;
+      const url = terminalWebUrl(held.url);
+      if (!url) return false;
+      setLinkMenu({url, x: held.x, y: held.y});
+      consumeHold();
+      return true;
+    };
     const selectHeld = () => {
-      const cell = hold?.ready && !scroll?.active && !composingIme() && activeRef.current ? session.adapter.cellAt(hold.x, hold.y) : undefined;
+      const held = holding();
+      const cell = held ? session.adapter.cellAt(held.x, held.y) : undefined;
       if (!cell) return false;
       touched = nextTouchSelection(touched && session.adapter.hasSelection() ? touched : null, session.adapter.selectWordAt(cell));
       session.adapter.select(touched.range);
       setSelectionTools({handles: true});
-      press.current = null; gesture.current = null; pointers.current.clear(); cancelTaps();
+      consumeHold();
       return true;
     };
     const end = (event: TouchEvent) => {
-      if (selectHeld()) {
-        // Without the follow-up compatibility click, xterm keeps the new selection.
+      if (menuHeld() || selectHeld()) {
+        // Without the follow-up compatibility click, xterm keeps the new selection and a held URL is not also opened.
         if (event.cancelable) event.preventDefault();
         cancel(); return;
       }
@@ -763,7 +784,11 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const links = adapter.registerLinks({
       openUrl: uri => {
         const url = terminalWebUrl(uri);
-        if (url) setLink(url);
+        if (url && mounted.current && access.current() && activeRef.current) void openLinkRef.current(url);
+      },
+      menuUrl: (uri, at) => {
+        const url = terminalWebUrl(uri);
+        if (url && mounted.current && access.current() && activeRef.current) setLinkMenu({url, x: at.x, y: at.y});
       },
       hostPaths: {
         exists(link) {
@@ -1019,14 +1044,13 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     try { await navigator.clipboard.writeText(text); }
     catch { if (mounted.current && access.current()) reportError(new LocalUiError('terminalCopyUnavailable')); }
   }
-  async function openLink() {
-    if (!link || openingLink) return;
-    const selected = link;
-    setOpeningLink(true);
-    try { await signIn.openLink(session.id, selected); setLink(current => current === selected ? null : current); }
-    catch (error) { reportError(typeof error === 'string' ? error : new LocalUiError('terminalBrowserUnavailable')); }
-    finally { setOpeningLink(false); }
+  /** Opens `url` on this device (the guest), through the sign-in checks: a sign-in link waits for its tunnel. */
+  async function openLink(url: string) {
+    try { await signIn.openLink(session.id, url); }
+    catch (error) { if (mounted.current) reportError(typeof error === 'string' ? error : new LocalUiError('terminalBrowserUnavailable')); }
   }
+  const openLinkRef = useRef(openLink);
+  openLinkRef.current = openLink;
   async function paste() {
     if (!active || !session.connected || !mounted.current || !access.current() || pasteRead.current) return;
     const read = new AbortController(); pasteRead.current = read;
@@ -1334,9 +1358,6 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       <button onClick={() => { void copy(clipboard); setClipboard(null); pendingClipboard.current = false; }}>{t('terminalAllowCopy')}</button>
       <button onClick={() => { setClipboard(null); pendingClipboard.current = false; }}>{t('terminalDeny')}</button>
     </div>}
-    {link && <div className="terminal-consent" role="region" aria-label={t('terminalLinkRegion')}>
-      <p>{link}</p><button disabled={openingLink} onClick={() => void openLink()}>{openingLink ? t('terminalOpening') : t('terminalOpenBrowser')}</button><button onClick={() => void copy(link)}>{t('terminalCopyUrl')}</button><button onClick={() => setLink(null)}>{t('terminalDismissLink')}</button>
-    </div>}
     {hostPath && <HostPathSheet sessionId={session.id} path={hostPath.path} line={hostPath.line} onCopy={path => void copy(path)} onClose={() => setHostPath(null)}/>}
     {searching && <form className="terminal-search" onSubmit={event => {event.preventDefault(); search(1);}}>
       <input ref={searchInput} aria-label={t('terminalSearch')} maxLength={256} value={query} onChange={event => {setQuery(event.target.value); searchLine.current = -1; setSearchStatus(null);}} />
@@ -1370,5 +1391,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       <ToolbarPages repeats={repeatStarts} pages={[{id: "keys", content: keyRows.map((row, rowIndex) => <div key={rowIndex} className="terminal-keys-row">{row.map((key, column) => key === "gap" ? <span key={`gap-${column}`} aria-hidden="true" /> : toolbarKey(key))}</div>)}, ...toolbarExtraPages()]} />
     </div>}
     {menuEnabled && <BottomMenu open={menuOpen} onOpenChange={setMenuOpen} composing={composing} onToggleComposer={() => setComposing(!composing)} toolbarVisible={toolbarVisible} onToggleToolbar={() => setToolbarShown(!toolbarVisible)} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, onToggle: toggleKeyboard}} />}
+    {linkMenu && active && <TerminalLinkMenu url={linkMenu.url} x={linkMenu.x} y={linkMenu.y} sheet={phone}
+      onCopy={() => void copy(linkMenu.url)} onOpen={() => void openLink(linkMenu.url)} onClose={restoreFocus => {setLinkMenu(null); if (restoreFocus) focusTerminal();}} />}
   </div>;
 }

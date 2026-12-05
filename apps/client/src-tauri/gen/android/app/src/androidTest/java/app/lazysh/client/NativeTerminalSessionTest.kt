@@ -347,13 +347,13 @@ class NativeTerminalSessionTest {
 
             val url = "https://example.com/lazysh"
             val (linkX, linkY) = printAtTop(url)
-            assertEquals("the screen received the terminal link tap", true, device.click(linkX, linkY))
-            val link = "[aria-label='Terminal link']"
-            until("the terminal link confirmation", 15, "document.querySelector(${quoted("$link p")})?.textContent === ${quoted(url)}")
-            tap("$link button", "Copy URL")
+            // Holding a URL asks for the link menu; a tap would open it at once.
+            assertEquals("the long press reached the native pane over the link", true, device.swipe(linkX, linkY, linkX, linkY, 150))
+            val link = "[role='menu']"
+            until("the terminal link menu", 15, "document.querySelector('.terminal-link-url')?.textContent === ${quoted(url)}")
+            tap("$link [role='menuitem']", "Copy")
             expectCopy(url)
             evidence.put("nativeLinkCopy", true)
-            tap("$link button", "Dismiss link")
 
             val remote = "lazyshclipboard"
             val encoded = android.util.Base64.encodeToString(remote.toByteArray(), android.util.Base64.NO_WRAP)

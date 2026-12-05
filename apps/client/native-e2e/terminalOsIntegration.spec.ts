@@ -56,23 +56,25 @@ it('an OSC 52 request from the remote shell writes the real X clipboard only aft
   await browser.waitUntil(async()=>await gui.readClipboard()===text,{timeout:10_000,timeoutMsg:'Allow did not reach the X clipboard'});
 });
 
-it('Open in browser hands a terminal link to the desktop URL opener',async()=>{
+it('a click on a terminal link hands it to the desktop URL opener, and a right click offers Copy and Open first',async()=>{
   const {gui,browser,terminal}=await ownedTerminal();
   const opened=await gui.stubUrlOpener();
   const url=`https://example.invalid/lazysh/${nonce()}?q=1`,row=`see ${url} here`;
   await run(browser,terminal,`printf 'see %s here\\n' ${url}`);
   gui.stage='owned terminal link';
-  const prompt=await browser.$(region('Terminal link'));
+  const menu=await browser.$('[role="menu"]');
   await browser.waitUntil(async()=>{
     const at=await pointOn(browser,terminal,row,url);
     if(!at)return false;
     await browser.action('pointer').move({x:at.x,y:at.y}).move({x:at.x+1,y:at.y}).down().up().perform();
-    return prompt.isDisplayed();
-  },{timeout:20_000,timeoutMsg:'Terminal link prompt was not shown'});
-  expect(await prompt.getText()).toContain(url);
-  expect(await opened()).toEqual([]);
-  await (await prompt.$('button=Open in browser')).click();
-  await browser.waitUntil(async()=>(await opened()).length>0,{timeout:10_000,timeoutMsg:'The desktop URL opener was not run'});
+    return (await opened()).length>0;
+  },{timeout:20_000,timeoutMsg:'The desktop URL opener was not run by a click'});
+  expect(await opened()).toEqual([url]);
+  expect(await menu.isDisplayed()).toBe(false);
+  const at=await pointOn(browser,terminal,row,url);
+  await browser.action('pointer',{parameters:{pointerType:'mouse'}}).move({x:at!.x,y:at!.y}).down({button:2}).up({button:2}).perform();
+  await menu.waitForDisplayed({timeout:10_000,timeoutMsg:'The link menu was not shown by a right click'});
+  expect(await (await browser.$('.terminal-link-url')).getText()).toBe(url);
   expect(await opened()).toEqual([url]);
 });
 

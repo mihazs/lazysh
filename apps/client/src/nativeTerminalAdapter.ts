@@ -517,6 +517,10 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     if (this.disposed || !this.bridge.query) return undefined;
     return await this.ask({kind: 'linkAt', cell}) ?? undefined;
   }
+  async urlAt(cell: TerminalCell) {
+    const link = await this.linkAt(cell);
+    return link?.kind === 'url' ? link.uri : undefined;
+  }
   focus() { this.capture?.focus(); }
   blur() { this.capture?.blur(); }
   dismissKeyboardIfIdle() {
