@@ -173,7 +173,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - The session header shows a two-segment **Terminal | Agent** switch. The terminal
   toolbar and gestures belong to the terminal view only.
 - The Agent view is full screen: a header strip (agent, model, mode, state dot and
-  word, elapsed time, **Terminal** shortcut), the timeline, a dock for the pending
+  word, elapsed time, and its buttons: New agent, Search, Options and **Terminal**, which touch each other
+  as one group of 44 px targets with 22 px icons), the timeline, a dock for the pending
   interaction, a pinned plan chip, and the composer.
 - A turn that ended is not a finished session. When the companion's report says the session still runs
   background work (`background` on its snapshot row: sub-agents, workflows, shell commands and monitors), the
@@ -182,7 +183,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   does not outrank it. A companion that sends no `background` changes nothing.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
-  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name. A workflow's row header shows the time since that workflow's own start (not the
+  session's): it counts up while the run is running and stays at its end time once the run is done, failed or stopped.
   While a workflow runs, a one-line **progress strip** sits above the composer, outside the background-work list: its
   name, the running phase ("Review 2 of 4"), a bar with one segment per phase (each filled by the share of that phase's
   agents that finished), agents finished of known, and the run's own elapsed time. With several running workflows it
@@ -481,6 +483,10 @@ since the terminal is where a startup question (a trust prompt, an update) would
 that fails shows the failure in the dialog as before and no row.
 
 The Linux native GUI acceptance `native-e2e/agentLaunch.spec.ts` launches a stand-in Codex into a real tmux window over owned SSH. It checks the reviewed command, literal prompt, original pane, and the launched pane, process, client and scrollback across the Terminal and Agent switch. The local run passed; hosted and physical-device coverage are separate.
+
+The Android Appium journey checks this flow over owned SSH and tmux with a reporting stand-in: it reviews and creates a
+folder and a worktree, checks the exact host-side prompt and location, follows each report in the Agent view, and returns to
+the terminal. It has passed on an API 36 x86_64 emulator; it does not exercise a real provider or a physical device.
 
 ### Resume in a new pane
 

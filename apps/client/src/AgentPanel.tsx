@@ -5,6 +5,7 @@ import {bindProtectedInvoke,captureAccess,type AccessLease} from './access';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { Archive, ArchiveRestore, ArrowLeft, Bot, RefreshCw, Settings2 } from 'lucide-react';
+import {onAgentsRefresh,refreshAgents} from './agentsRefresh';
 import {pathBasename,useNow} from './relativeTime';
 import {companionSourceLabels,type CompanionSource} from './localHost';
 import ApprovalPanel from './ApprovalPanel';
@@ -57,7 +58,7 @@ export function parseReportedHistory<K extends Locator='path'>(value:unknown, ag
   return row as ReportedHistory<K>;
 }
 
-export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
+export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,installRequest }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;installRequest?:{sessionId:string;sequence:number};onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
   useUi();
   const panelOrSettingsVisible=panelVisible || settingsActive;
   const visibility=useRef(panelOrSettingsVisible);visibility.current=panelOrSettingsVisible;
@@ -189,6 +190,8 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     return()=>{window.removeEventListener('lazysh-host-tools-restored',recovered);window.clearInterval(interval);request.current++;snapshotFlight.current=null;recoveryRefresh.current=undefined;historyRequest.current++;historyFlight.current=null;historyOwner.current=null;};
   },[sessionId,panelOrSettingsVisible]);
 
+  useEffect(()=>onAgentsRefresh(force=>{if(force){request.current++;snapshotFlight.current=null;}void refresh();}),[sessionId,panelOrSettingsVisible]);
+
   const wasPanelVisible=useRef(panelVisible);
   useEffect(()=>{
     if(panelVisible && !wasPanelVisible.current && settingsActive && !document.hidden)void refresh();
@@ -238,19 +241,22 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   },[selected,panelVisible,activityVisible,sessionId,mobile]);
   const approvals=<ApprovalPanel sessionId={sessionId} visible={panelVisible} compactEmpty />;
   const settingsVisible=settingsActive;
+  const [installReveal,setInstallReveal]=useState(0);
+  useEffect(()=>{if(settingsActive && installRequest?.sessionId===sessionId)setInstallReveal(value=>value+1);},[settingsActive,installRequest,sessionId]);
   const configuration=<section className="agent-configuration" aria-label={t('agentsSetupAction')}>
     <h3>{t('agentsSetupAction')}</h3>
     <p className="agent-note">{t('agentsReportedHint')}</p>
+    <button type="button" className="subtle-button" disabled={busy} aria-busy={busy} onClick={()=>refreshAgents()}><RefreshCw size={15} aria-hidden="true"/>{t('agentsRefresh')}</button>
     <CompanionConsentSetting host={archiveHost}/>
-    {local?<p className="agent-note" data-companion-source={companionSource}>{companionSource?t('companionLocalSource',{source:t(companionSourceLabels[companionSource])}):t('companionLocalNote')}</p>:<CompanionInstallPanel sessionId={sessionId} visible={settingsVisible} ready={ready && !error} onInstalled={()=>{request.current++;snapshotFlight.current=null;void refresh();}}/>}
+    {local?<p className="agent-note" data-companion-source={companionSource}>{companionSource?t('companionLocalSource',{source:t(companionSourceLabels[companionSource])}):t('companionLocalNote')}</p>:<CompanionInstallPanel reveal={installReveal} sessionId={sessionId} visible={settingsVisible} ready={ready && !error} onInstalled={()=>{window.dispatchEvent(new CustomEvent(companionUpdatedEvent));request.current++;snapshotFlight.current=null;void refresh();}}/>}
     <CompanionHooksPanel sessionId={sessionId} visible={settingsVisible} reveal={hookSetupRequest}/>
-    {ready && <CompanionSettingsPanel key={sessionId} sessionId={sessionId} hostKey={archiveHost} visible={settingsVisible && !error} />}
+    {ready && <CompanionSettingsPanel onOpenInstall={local?undefined:()=>setInstallReveal(value=>value+1)} key={sessionId} sessionId={sessionId} hostKey={archiveHost} visible={settingsVisible && !error} />}
   </section>;
   const panel=<section className="tool-panel agent-panel" data-activity-detail={!!selected || undefined} hidden={!panelVisible} aria-label={t('agentsTitle')}>
     {!renderNavigation&&approvals}
     {peers.length>1 && <div className="agent-scope" role="group" aria-label={t('agentsScope')}>{(['host','all'] as const).map(value=><button type="button" className="filter-chip" key={value} aria-pressed={merged===(value==='all')} onClick={()=>setScope(value)}>{t(value==='host'?'agentsScopeHost':'agentsScopeAll')}</button>)}</div>}
     {merged ? <AllHostsBoard hosts={peers} visible={panelVisible && activityVisible} onOpen={()=>setScope('host')}/> : <>
-    <div className="tool-bar"><h3>{t('agentsTitle')}</h3><SearchField query={query} onChange={setQuery}/><button type="button" className="icon-button agent-tool" title={t('agentsSetupAction')} aria-haspopup="dialog" onClick={onOpenSetup}><Settings2 size={18} aria-hidden="true"/><span className="sr-only">{t('agentsSetupAction')}</span></button><button className="icon-button agent-tool" title={t('agentsRefresh')} disabled={busy} aria-busy={busy} onClick={() => void refresh()}><RefreshCw size={18} aria-hidden="true"/><span className="sr-only">{t('agentsRefresh')}</span></button></div>
+    <div className="tool-bar"><h3>{t('agentsTitle')}</h3><SearchField query={query} onChange={setQuery}/><button type="button" className="icon-button agent-tool" title={t('agentsSetupAction')} aria-haspopup="dialog" onClick={onOpenSetup}><Settings2 size={18} aria-hidden="true"/><span className="sr-only">{t('agentsSetupAction')}</span></button></div>
     {ready && !error && companionUpdate && <CompanionUpdateRow update={companionUpdate}/>}
     <CompanionUpdateConsent sessionId={sessionId} host={archiveHost} ready={ready && !error && !local} companionReplied={!!companionUpdate} onInstalled={()=>{request.current++;snapshotFlight.current=null;void refresh();}}/>
     {error && <div className="agent-setup"><p className="inline-error" role="alert">{uiErrorText(error)}</p><h3>{t('agentsConnect')}</h3><p>{t(local?'agentsSetupLocal':'agentsSetup')}</p><p>{t('agentsSetupDocs',{path:'docs/companion.md'})}</p></div>}

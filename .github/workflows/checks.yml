@@ -50,6 +50,7 @@ jobs:
       terminal_bridge: ${{ steps.paths.outputs.terminal_bridge }}
       terminal_windows: ${{ steps.paths.outputs.terminal_windows }}
       linux: ${{ steps.paths.outputs.linux }}
+      rust_light: ${{ steps.paths.outputs.rust_light }}
       linux_runtimes: ${{ steps.paths.outputs.linux_runtimes }}
       desktop: ${{ steps.paths.outputs.desktop }}
       android: ${{ steps.paths.outputs.android }}
@@ -410,10 +411,14 @@ jobs:
       - *playwright-chromium
       - name: Run browser clipboard and link tests over the real terminal core
         working-directory: apps/client
-        env:
+        env: &real-core-browser-env
           LAZYSH_CONTROL_STDIO: ${{ runner.temp }}/lazysh-herdr-native/target/debug/examples/control_stdio
           LAZYSH_E2E_TERMINAL_BACKEND: native
         run: bunx playwright test e2e/terminal-clipboard.spec.ts --workers 2
+      - name: Run app Mosh framing and keyboard cases over the real terminal core
+        working-directory: apps/client
+        env: *real-core-browser-env
+        run: bunx playwright test e2e/mosh-resize.spec.ts e2e/mosh-keyboard.spec.ts --grep @mosh-app --workers 2
 
       # The wgpu renderer has its own lock file and nested workspace. The runner has no GPU: its tests run
       # on Mesa's software Vulkan (lavapipe) or software OpenGL, which the test policy accepts and the
@@ -798,11 +803,20 @@ jobs:
           LAZYSH_PLATFORM_KEYS_FIXTURES: ${{ runner.temp }}/lazysh-terminal-windows/platform-keys
         run: cargo +1.96.1 test --locked
       - name: Test the wgpu renderer on Direct3D 12 and WARP against the runtime and the reference renderer
+        id: windows-renderer-tests
         working-directory: ${{ runner.temp }}/lazysh-terminal-windows/terminal-renderer-wgpu
         run: |
           cargo +1.96.1 test --locked
           # Name the adapter the tests drew on in the log: Direct3D 12 on a hosted runner is WARP.
           cargo +1.96.1 test --locked --test frames windows_draws_on_direct3d_12 -- --nocapture
+      # Preserve the original failure; serial output can name a reproducible text case, but may miss a concurrency-only crash.
+      - name: Diagnose a Windows renderer test failure
+        if: ${{ failure() && steps.windows-renderer-tests.outcome == 'failure' }}
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}/lazysh-terminal-windows/terminal-renderer-wgpu
+        env:
+          RUST_BACKTRACE: '1'
+        run: cargo +1.96.1 test --locked --test text -- --nocapture --test-threads=1
   # The terminal core on iOS (#1330). herdr-native builds libghostty-vt for Linux and Android only: the Apple SDK
   # package of Ghostty's build needs a macOS host with Xcode. Here Zig builds it against the runner's iPhoneOS and
   # iPhoneSimulator SDKs and the runtime crate is built for aarch64-apple-ios (linked, never run: no device) and
@@ -1066,6 +1080,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: bun install --frozen-lockfile
       - run: bunx moon run client:build client-native:verify-native
+      # The opt-in --no-default-features build (no Whisper, no Parakeet) must keep compiling; the cache above holds all but those two.
+      - if: needs.changes.outputs.rust_light == 'true'
+        run: |
+          TIMEFORMAT='Lightweight check: wall %R s, user %U s, system %S s'
+          time bunx moon run client-native:check-rust-light
       # A skipped or failed producer publishes no ID; fail before the download guesses one.
       - name: Validate producer artifact ID
         env:
@@ -1584,6 +1603,9 @@ jobs:
       - name: Exercise managed hook setup against native macOS ACLs, links and replacement races
         if: runner.os == 'macOS'
         run: cargo test --locked -p lazysh-agent --test hook_setup
+      - name: Measure hook fixture setup on macOS
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        run: cargo test --locked -p lazysh-agent --test hook_setup measure_hook_fixture_copy_strip_and_admission -- --ignored --nocapture
       - name: Exercise managed hook setup against native Windows ACLs, links, streams and the commit boundary
         if: runner.os == 'Windows'
         run: cargo test --locked -p lazysh-agent --test hook_setup_windows
@@ -2472,6 +2494,13 @@ jobs:
       - *stock-herdr-verify
       - *android-owned-host-dependencies
       - *android-owned-namespace
+      - name: Install dependencies for the owned New agent tmux fixture
+        if: github.event_name != 'pull_request'
+        run: sudo sh .github/scripts/apt-install.sh --no-update tmux libevent-dev bison
+      - name: Build pinned tmux for the owned New agent journey
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 10
+        run: *pinned-tmux-build
       - *android-cache-identity
       - *android-owned-cache
       - *android-owned-companion

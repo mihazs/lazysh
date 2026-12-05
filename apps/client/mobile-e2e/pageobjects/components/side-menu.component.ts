@@ -12,8 +12,10 @@ class SideMenuComponent extends Page {
   get workspacesSection() { return $('aria/Workspaces'); }
   get connectionsSection() { return $('aria/Connections'); }
   get returnToTerminal() { return $('aria/Return to terminal'); }
+  get sessionManager() { return $('aria/Open session manager'); }
   get terminalView() { return $('[data-testid="session-view-terminal"]'); }
   get agentView() { return $('[data-testid="session-view-agent"]'); }
+  get usageShortcut() { return $('aria/Open usage from navigation'); }
   endConnection(host: string) { return $(`aria/End ${host} connection`); }
 
   /**
@@ -28,11 +30,17 @@ class SideMenuComponent extends Page {
     }, {timeout: 20_000, timeoutMsg: 'The side menu did not open from the left-edge swipe'});
   }
   async showConnections() { await this.tap(() => this.connectionsSection); }
+  async showWorkspaces() { await this.tap(() => this.workspacesSection); }
+  async openSessionManager() { await this.tap(() => this.sessionManager); }
   async close() { await this.tap(() => this.returnToTerminal); }
   /** Choosing a view ends the visit: the menu closes over the view it chose. */
   async chooseTerminalView() { await this.tap(() => this.terminalView); }
   async chooseAgentView() { await this.tap(() => this.agentView); }
+  /** The Usage view of the menu header: it shows the status bar, which the terminal view hides on a phone window this short. */
+  async openUsage() { await this.tap(() => this.usageShortcut); }
   async endConnectionOf(host: string) { await this.tap(() => this.endConnection(host)); }
+  /** A tab of the Workspaces section, which is how a pane with no agent is reached. */
+  async openHerdrTab(tab: string) { await this.tap(() => this.workspacesSection); await this.tap(() => $(`button*=${tab}`), 30_000); }
   /** Opens the pane of the agent whose tab has this label: each row names its agent and the tab it runs in, and Herdr reads its workspaces first, which can take a few seconds. */
   async openHerdrAgentIn(tab: string) { await this.tap(() => $(`button*=${tab}`), 30_000); }
 }

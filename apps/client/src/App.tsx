@@ -34,6 +34,7 @@ import {
   type ReactNode,
 } from "react";
 import { bindProtectedApi, bindProtectedInvoke, captureAccess, useProtectedInvoke, type AccessLease } from './access';
+import {connectionGuidanceKeys, connectionProblem, type ConnectionProblem} from './connectionGuidance';
 import AccessShell, { type SessionRegistry } from './AccessShell';
 import ThemeLinkPanel from './ThemeLinkPanel';
 import {isAndroidApp} from './isAndroidApp';
@@ -102,6 +103,7 @@ import { FilesPanel, MuxPanel, errorMessage } from "./SessionTools";
 import HerdrNavigation,{type HerdrContentReceipt} from "./HerdrNavigation";
 import type {HerdrTree} from "./useHerdrNavigation";
 import {herdrFocusAction} from "./multiplexerTabs";
+import PullToRefresh from './PullToRefresh';
 import AgentPanel, {type ReportedHistorySource} from "./AgentPanel";
 import PreferencesPanel from "./PreferencesPanel";
 import TerminalEngineNotice from "./TerminalEngineNotice";
@@ -554,6 +556,12 @@ function HostEditor({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [transportOpen, setTransportOpen] = useState(false);
+  const [transportError, setTransportError] = useState("");
+  const transportButton = useRef<HTMLButtonElement>(null);
+  const transportSelect = useRef<HTMLSelectElement>(null);
+  function showTransport() { setTransportOpen(true); requestAnimationFrame(()=>transportSelect.current?.focus()); }
+  function backFromTransport() { setTransportOpen(false); requestAnimationFrame(()=>transportButton.current?.focus()); }
   const [protection, setProtection] = useState({
     available: false,
     reason: t("appCheckingDeviceSupport"),
@@ -605,12 +613,13 @@ function HostEditor({
   return (
     <Dialog
       mobilePresentation="page"
-      title={initial ? t("appEditHost") : t("appAddAHost")}
+      title={transportOpen ? t("appTransport") : initial ? t("appEditHost") : t("appAddAHost")}
       close={() => {
-        if (!busy) close();
+        if (!busy) { if (transportOpen) backFromTransport(); else close(); }
       }}
     >
-      <form onSubmit={(event) => void submit(event)} className="form-stack">
+      <form onSubmit={(event) => { if (transportOpen) event.preventDefault(); else void submit(event); }} className="form-stack">
+        <div className="form-stack host-editor-page" hidden={transportOpen}>
         <p className="muted">{t("appConnectDirectlyToAMachineYouControlNoRelay")}</p>
         {initial && <><label>{t('desktopLaunchHostId')}<input readOnly value={initial.id}/></label>
           <button type="button" className="subtle-button" onClick={()=>{void copyHostId();}}>{t('desktopLaunchCopyHostId')}</button>
@@ -667,14 +676,7 @@ function HostEditor({
           <label>{t('defaultMuxName')}<input required maxLength={200} value={host.defaultMultiplexer.name} disabled={busy} onChange={event=>setHost({...host,defaultMultiplexer:{...host.defaultMultiplexer!,name:event.target.value}})} autoCapitalize="none" autoCorrect="off" spellCheck={false}/></label>
           <p className="security-note">{t('defaultMuxSsh')}</p><p className="muted">{t('defaultMuxCreate')}</p>
         </>}
-        <label>{t("appPreferredTransport")}<select data-testid="host-transport" value={host.transport ?? 'ssh'} disabled={busy} onChange={event=>setHost({...host, transport:event.target.value as TransportMode})}>
-            <option value="auto">{t("appAutoMoshThenETThenSSH")}</option>
-            <option value="ssh">SSH</option><option value="mosh">{t("appMoshForced")}</option><option value="et">{t("appEternalTerminalForced")}</option>
-          </select>
-        </label>
-        <TransportOptions mode={host.transport ?? 'ssh'} busy={busy}
-          options={{mosh:host.mosh ?? defaultMosh, et:host.et ?? defaultEt}}
-          change={options=>setHost({...host,...options})} />
+        <button ref={transportButton} type="button" data-testid="host-transport-open" className="subtle-button" onClick={showTransport}>{t('appTransport')}: {host.transport === 'auto' ? t('appAutoMoshThenETThenSSH') : host.transport === 'mosh' ? t('appMoshForced') : host.transport === 'et' ? t('appEternalTerminalForced') : 'SSH'}</button>
         {initial?.fingerprint && (
           <p className="security-note">
             <ShieldCheck size={15} />{" "}{t("appHostKeyIsPinnedChangingTheDestinationRequiresVerification")}</p>
@@ -744,6 +746,25 @@ function HostEditor({
             {busy ? t("appSaving") : t("appSaveHost")}
           </button>
         </div>
+        </div>
+        <div className="form-stack host-editor-page" hidden={!transportOpen} onInvalidCapture={event=>{
+          event.preventDefault();
+          const invalid=event.target as HTMLInputElement;
+          setTransportOpen(true);
+          setTransportError(invalid.validationMessage);
+          requestAnimationFrame(()=>invalid.focus());
+        }}>
+          <button type="button" data-testid="host-transport-back" className="subtle-button" onClick={backFromTransport}>{t('navigationBack')}</button>
+          {transportError && <p className="inline-error" role="alert">{transportError}</p>}
+        <label>{t("appPreferredTransport")}<select ref={transportSelect} data-testid="host-transport" value={host.transport ?? 'ssh'} disabled={busy} onChange={event=>{setTransportError("");setHost({...host, transport:event.target.value as TransportMode});}}>
+            <option value="auto">{t("appAutoMoshThenETThenSSH")}</option>
+            <option value="ssh">SSH</option><option value="mosh">{t("appMoshForced")}</option><option value="et">{t("appEternalTerminalForced")}</option>
+          </select>
+        </label>
+        <TransportOptions mode={host.transport ?? 'ssh'} busy={busy}
+          options={{mosh:host.mosh ?? defaultMosh, et:host.et ?? defaultEt}}
+          change={options=>{setTransportError("");setHost({...host,...options});}} />
+        </div>
       </form>
     </Dialog>
   );
@@ -757,6 +778,7 @@ export function ConnectDialog({
   launch,
   recovery,
   reconnect,
+  editHost,
 }: {
   host: Host;
   hosts: Host[];
@@ -767,6 +789,7 @@ export function ConnectDialog({
   recovery?: {sessionId:string;current?:()=>boolean;restored:()=>void};
   /** The saved intent of a lost tab: its transport and multiplexer attachment come back after sign-in. */
   reconnect?: SessionIntent;
+  editHost?: (id: string) => void;
 }) {
   useUi();
   const [lease] = useState(() => launch?.lease ?? captureAccess());
@@ -787,6 +810,8 @@ export function ConnectDialog({
   const useSavedCredentials=savedCredentialChoice ?? savedCredentials;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiErrorCause>("");
+  const [failure, setFailure] = useState<{id: number; problem: ConnectionProblem; detail: string; fingerprint?: string; hostId?: string}>();
+  const failureSequence = useRef(0);
   const [trust, setTrust] = useState<string | null>(null);
   const [trustHostId, setTrustHostId] = useState(host.id);
   const [savedJump, setSavedJump] = useState(true);
@@ -876,6 +901,7 @@ export function ConnectDialog({
     connecting.current = true;
     setBusy(true);
     setError("");
+    setFailure(undefined);
     let session: LiveSession | undefined;
     try {
       if (accept && trust) {
@@ -949,11 +975,13 @@ export function ConnectDialog({
         setTrust(detail.fingerprint);
       } else {
         setTrust(null);
-        setError(
-          detail?.kind === "host_key_changed"
-            ? t("appHostKeyChanged")
-            : captureUiError(e),
-        );
+        const problem = connectionProblem(e);
+        const raw = typeof detail?.message === 'string' ? detail.message : typeof e === 'string' ? e : '';
+        const sensitive = useSavedCredentials || !!host.jumpHostId && savedJump || [password, privateKey, passphrase, jumpPassword, exportedIdentity].some(secret=>secret && raw.includes(secret));
+        if (problem) setFailure({id: ++failureSequence.current, problem, detail: sensitive ? '' : raw.slice(0, 4096),
+          ...(typeof detail.fingerprint === 'string' ? {fingerprint: detail.fingerprint.slice(0, 256)} : {}),
+          ...(typeof detail.hostId === 'string' ? {hostId: detail.hostId} : {})});
+        setError(detail?.kind === "host_key_changed" ? t("appHostKeyChanged") : !problem && sensitive && !(e instanceof LocalUiError) ? t("connectionUnknownTitle") : captureUiError(e));
       }
     } finally {
       connectingSessions.current.clear();
@@ -967,8 +995,9 @@ export function ConnectDialog({
     try {
       if(launch)await invoke('desktop_launch_cancel',{receipt:launch.receipt}).catch(error=>{throw captureLaunchError(error);});
       if(alive.current && lease.current())close();
-    } catch(error) { if(alive.current && lease.current())setError(captureUiError(error)); }
+    } catch(error) { if(alive.current && lease.current()){setFailure(undefined);setError(captureUiError(error));} }
   }
+  const failureHost = failure && hosts.find(item=>item.id===(failure.hostId ?? host.id));
   return (
     <Dialog
       mobilePresentation={trust ? "sheet" : "page"}
@@ -1109,7 +1138,7 @@ export function ConnectDialog({
                       setUseSavedCredentials(false);
                       setExportedIdentity("");
                     })
-                    .catch((e) => setError(errorMessage(e)));
+                    .catch((e) => {setFailure(undefined);setError(errorMessage(e));});
                 }}
               >{t("appForgetSavedCredentials")}</button>
             </div>
@@ -1122,6 +1151,7 @@ export function ConnectDialog({
                 onClick={() => {
                   setBusy(true);
                   setError("");
+                  setFailure(undefined);
                   const generation = ++exportGeneration.current;
                   void invoke<{ privateKey: string }>("export_saved_identity", {
                     hostId: host.id,
@@ -1225,13 +1255,16 @@ export function ConnectDialog({
           </>}
           {error && (
             <p className="inline-error" role="alert">
-              {uiErrorText(error)}
+              {failure && failure.problem !== 'hostKey' ? <><strong>{t(connectionGuidanceKeys[failure.problem][0])}</strong>{' '}{t(connectionGuidanceKeys[failure.problem][1])}</> : uiErrorText(error)}
             </p>
           )}
+          {failure?.problem === 'hostKey' && failure.fingerprint && <details key={`key-${failure.id}`}><summary>{t('connectionReviewKey')}</summary><p>{t('connectionReviewKeyHint')}</p>{failureHost?.fingerprint && <p>{t('connectionSavedKey')}: <code>{failureHost.fingerprint}</code></p>}<p>{t('connectionOfferedKey')}: <code>{failure.fingerprint}</code></p></details>}
+          {failure?.detail && <details key={`detail-${failure.id}`}><summary>{t('connectionTechnicalDetails')}</summary><code>{failure.detail}</code></details>}
           <div className="dialog-actions">
             <button type="button" className="subtle-button" onClick={()=>{void cancel();}}>{t("appCancel")}</button>
+            {failure && editHost && failureHost && <button type="button" className="subtle-button" disabled={busy} onClick={()=>editHost(failure.hostId ?? host.id)}>{t('appEditHost')}</button>}
             <button type="submit" className="primary-button" disabled={busy || (transport === 'auto' && !capabilitiesReady)}>
-              {busy ? t("appConnecting") : t(recovery ? "attachmentRestore" : "appConnect")}
+              {busy ? t("appConnecting") : t(failure ? "connectionRetry" : recovery ? "attachmentRestore" : "appConnect")}
               <ChevronRight size={16} />
             </button>
           </div>
@@ -1312,7 +1345,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [voiceBusy,setVoiceBusy] = useState(false);
   const [cloudSettingsBusy,setCloudSettingsBusy] = useState(false);
   const [preferencesInitialPage,setPreferencesInitialPage]=useState<string>();
-  function setPreferences(open:boolean) {if(!open){setPreferencesInitialPage(undefined);setAgentSettingsActive(false);}setPreferencesOpen(open);}
+  const [companionInstallRequest,setCompanionInstallRequest]=useState<{sessionId:string;sequence:number}>();
+  function setPreferences(open:boolean) {if(!open){setPreferencesInitialPage(undefined);setCompanionInstallRequest(undefined);setAgentSettingsActive(false);}setPreferencesOpen(open);}
   const [agentSettingsTarget]=useState(()=>document.createElement('div'));
   const setAgentSettingsTarget=useCallback((parent:HTMLDivElement|null)=>{if(parent)parent.appendChild(agentSettingsTarget);else agentSettingsTarget.remove();},[agentSettingsTarget]);
   const [agentSettingsActive,setAgentSettingsActive]=useState(false);
@@ -1703,9 +1737,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     setFilesTarget({sessionId:active.id,path});visitView('files');
   };
   useCapturedShortcut(agentViewShortcut,toggleAgentView);
-  function showAgentSetup(source:LiveSession) {
+  function showAgentSetup(source:LiveSession, install=false) {
     if(!mounted.current || !lease.current() || document.hidden || source.disposed || !source.connected || closingSessions.current.has(source.id)
       || sessionsRef.current.find(session=>session.id===currentView.current.activeId)!==source)return;
+    if(install)setCompanionInstallRequest(previous=>({sessionId:source.id,sequence:(previous?.sequence??0)+1}));
     setPreferencesInitialPage('agents');
     setPreferences(true);
   }
@@ -2567,8 +2602,9 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           <button type="button" className="subtle-button" aria-label={t('agentsReportedActivity')} aria-controls={`${agentContentId}-activity`} aria-pressed={agentSection==='activity'} onClick={()=>jumpAgentContent('activity')}>{t('agentsJumpActivity')}</button>
         </nav>
         <div ref={agentScroll} className="workspace-navigation-scroll" hidden={navigationEntry.mode==='connections'}>
+        <PullToRefresh scroller={agentScroll} enabled={agentsVisible}/>
         <WorkspaceSessions sessions={sessions} activeId={activeId} compact={!wideSidebar} visible={navigationEntry.mode==='workspaces'} busy={pendingMuxRequest} onChoose={chooseLiveSession}/>{hostMultiplexers && active?.attached && !muxTools[active.id] && <p role="status">{t('muxVersionUnknown')}</p>}
-        {companionActive && active && <AgentPanel key={active.id} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel():hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:reports=><div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
+        {companionActive && active && <AgentPanel key={active.id} installRequest={companionInstallRequest} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel():hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:reports=><div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
         {navigationEntry.mode==='workspaces' && <div className="workspace-navigation-content">
           {hostMultiplexers && <>
             <button className="subtle-button" disabled={pendingMuxRequest} onClick={()=>visitView('sessions')}>{t('navigationManageSessions')}</button>
@@ -2785,7 +2821,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <Suspense key={session.id} fallback={null}>
                   <AgentView images={agentImages} sessionId={session.id} hostKey={session.hostId} full={fullAgent} onToggleFull={toggleAgentFull} shown={activeId === session.id && view === "terminal" && (sessionViewOf(session) !== "terminal" || swipeFrom!==null)}
                     tmux={native && session.attached?.kind==='tmux'} paneServer={attachedPaneServer(session.attached)} tmuxSession={native && session.attached?.kind==='tmux' ? session.attached.name : undefined} zellijSession={native && session.attached?.kind==='zellij' ? session.attached.name : undefined} herdrSession={native && session.attached?.kind==='herdr' ? session.attached.name : undefined} herdrLaunch={!!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} terminalInput={terminalInputFor(session,muxTools[session.id],true)} terminal={session.adapter} onShowTerminal={()=>chooseSessionView(session,'terminal')}
-                    onEnterHerdr={(name,target,owner,current)=>openHerdrTarget(session,name,target,owner,current,true)} onOpenCompanion={()=>showAgentSetup(session)} />
+                    onEnterHerdr={(name,target,owner,current)=>openHerdrTarget(session,name,target,owner,current,true)} onOpenCompanion={()=>showAgentSetup(session)} onOpenCompanionUpdate={session.local?undefined:()=>showAgentSetup(session,true)} />
                   </Suspense>
                 ))}
                 {active.connected && view === "usage" && (
@@ -2913,6 +2949,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           host={connectingHost}
           launch={hostLaunch}
           connected={(session,chooseSession)=>sessionConnected(session,hostLaunch,true,chooseSession)}
+          editHost={hostLaunch ? undefined : id=>{const target=hosts.find(item=>item.id===id);if(target){setConnectingHost(null);setEditor(target);}}}
           close={() => {setConnectingHost(null);setHostLaunch(undefined);}}
         />
       )}
