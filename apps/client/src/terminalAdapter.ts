@@ -203,7 +203,7 @@ export interface TerminalAdapter {
   hasSelection(): boolean;
   /** The selected cells without their text, so selection handles can follow a large selection cheaply. */
   selectionRange(): TerminalRange | undefined;
-  /** The selected text, or '' when nothing is selected. */
+  /** The selected text, or '' when nothing is selected. It is the text as it was when the user chose it: scrolling, output, a resize or a program redrawing the rows under the cells never change it. */
   selectedText(): string;
   select(range: TerminalRange): void;
   selectWordAt(cell: TerminalCell): TerminalRange;
