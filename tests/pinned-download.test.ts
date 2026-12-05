@@ -130,6 +130,20 @@ test('the tmux fixture retries on Ubuntu and rejects a corrupt fallback archive'
   }
 });
 
+test('the Mosh fixture falls back after a release download failure and still checks the pin', async () => {
+  const checks = await document('.github/workflows/checks.yml');
+  const step = checks.jobs['native-android-runtime'].steps.find((entry: any) => entry.name === 'Build the pinned official Mosh fixture outside the checkout');
+  const download = step.run.split('\ntar --extract')[0].replaceAll('872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd', sha);
+  for (const [unavailable, served, exit] of [[true, pinned, 0], [true, 'wrong bytes', 1], [false, pinned, 0]] as const) {
+    const { directory, run } = await fakeCurl();
+    const result = await run(['bash', '-e', '-c', download], { UNAVAILABLE_URL: unavailable ? 'https://github.com/mobile-shell/mosh/' : '', RUNNER_TEMP: directory }, { served });
+    expect(result.calls).toHaveLength(unavailable ? 2 : 1);
+    expect(result.calls[0]).toContain('https://github.com/mobile-shell/mosh/releases/download/');
+    if (unavailable) expect(result.calls[1]).toContain('https://deb.debian.org/debian/pool/main/m/mosh/mosh_1.4.0.orig.tar.gz');
+    expect(result.exit).toBe(exit);
+  }
+});
+
 test('both Zig downloads allow slow progress and still verify the archive before extraction', async () => {
   const linux = (await document('.github/actions/ghostty-zig/action.yml')).runs.steps;
   const windows = await readFile(join(project, '.github/scripts/windows-terminal-zig.sh'), 'utf8');
