@@ -52,19 +52,7 @@ fn identify_in(procfs: &Path, pid: u32, socket: &Path) -> Option<String> {
         (value.file_type().is_socket() && value.uid() == owner)
             .then_some((value.dev(), value.ino()))
     };
-    let boot = fs::read_to_string(procfs.join("sys/kernel/random/boot_id")).ok()?;
-    let boot = boot.trim();
-    if boot.len() != 36
-        || !boot.bytes().enumerate().all(|(i, c)| {
-            if [8, 13, 18, 23].contains(&i) {
-                c == b'-'
-            } else {
-                c.is_ascii_hexdigit()
-            }
-        })
-    {
-        return None;
-    }
+    let boot = crate::boot_identity::read_linux(procfs)?;
     let namespace = fs::metadata(process.join("ns/pid")).ok()?;
     let first = start()?;
     let sock = socket_identity()?;
