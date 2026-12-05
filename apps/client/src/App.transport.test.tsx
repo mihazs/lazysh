@@ -276,7 +276,7 @@ it('waits for native capabilities before starting Auto discovery',async()=>{
 
 it('installs canonical Mosh rendering before early output and preserves exact pending byte acknowledgements',async()=>{
   verifiedMoshControl();
-  const terminals=Array.from({length:2},()=>({write:vi.fn((_data:Uint8Array,done?:()=>void)=>done?.()),dispose:vi.fn()}));
+  const terminals=Array.from({length:2},()=>({write:vi.fn((_data:Uint8Array,done?:()=>void)=>done?.()),dispose:vi.fn(),onSelectionChange:()=>({dispose(){}})}));
   let index=0;mocks.createTerminal.mockImplementation(()=>terminals[index++]);
   mocks.api.connectMosh.mockImplementation(async(_id,_options,onEvent)=>{
     expect(mocks.installMoshResize).toHaveBeenCalledExactlyOnceWith(terminals[1]);
