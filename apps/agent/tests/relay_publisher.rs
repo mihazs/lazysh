@@ -54,6 +54,7 @@ struct BoundTap {
     posts: Arc<Mutex<Vec<Value>>>,
     hold_next: Arc<AtomicBool>,
     reject_posts: Arc<AtomicBool>,
+    reject_host_posts: Arc<AtomicBool>,
     retry_posts: Arc<AtomicBool>,
     observed: Arc<Semaphore>,
     failed: Arc<Semaphore>,
@@ -67,6 +68,7 @@ impl BoundTap {
             posts: Arc::default(),
             hold_next: Arc::new(AtomicBool::new(false)),
             reject_posts: Arc::new(AtomicBool::new(false)),
+            reject_host_posts: Arc::new(AtomicBool::new(false)),
             retry_posts: Arc::new(AtomicBool::new(false)),
             observed: Arc::new(Semaphore::new(0)),
             failed: Arc::new(Semaphore::new(0)),
@@ -87,6 +89,12 @@ impl BoundTap {
         mut request: axum::extract::Request,
         next: axum::middleware::Next,
     ) -> axum::response::Response {
+        if request.uri().path() == "/v1/bound-host-events"
+            && request.method() == axum::http::Method::POST
+            && self.reject_host_posts.load(Ordering::SeqCst)
+        {
+            return axum::response::IntoResponse::into_response(StatusCode::NOT_IMPLEMENTED);
+        }
         let bound = request.uri().path() == "/v1/bound-events"
             && request.method() == axum::http::Method::POST;
         if bound {
@@ -1320,4 +1328,89 @@ async fn concurrent_actual_hooks_keep_their_existing_storage_budget_while_sender
         .map(|p| p["eventId"].as_str().unwrap())
         .collect();
     assert_eq!(ids.len(), 17);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconnect_after_a_host_boot_change_delivers_one_private_restart_over_tls() {
+    let fixture = Fixture::new().await;
+    fixture.remote_enable().await;
+    assert_eq!(fixture.configure("0").await["revision"], 1);
+    fixture.run(&["snapshot"], None).await;
+    fixture.run(&["snapshot"], None).await;
+    assert_eq!(fixture.status().await["pending"], 0);
+
+    let db = rusqlite::Connection::open(fixture.state.join("events.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE relay_boot SET installation=?1,identity=?1",
+            ["copied-from-another-installation"],
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    fixture.run(&["snapshot"], None).await;
+    assert_eq!(fixture.status().await["pending"], 0);
+
+    let previous = previous_boot(&fixture);
+    fixture.run(&["snapshot"], None).await;
+    fixture.run(&["snapshot"], None).await;
+    assert_eq!(fixture.status().await["pending"], 1);
+    let (shutdown, worker) = fixture.delivery_worker().await;
+    assert_eq!(
+        fixture.run(&["relay", "flush"], None).await["relayRecorded"],
+        1
+    );
+    wait_delivery(&fixture.delivery, 1).await;
+    fixture.run(&["snapshot"], None).await;
+    assert_eq!(fixture.status().await["pending"], 0);
+    assert_eq!(fixture.remote_count(), 1);
+
+    let bodies = fixture.delivery.bodies.lock().await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["kind"], "host_restarted");
+    assert_eq!(bodies[0].as_object().unwrap().len(), 5);
+    assert!(!bodies[0].to_string().contains(&previous));
+    drop(bodies);
+    shutdown_delivery(shutdown, worker).await;
+}
+
+#[cfg(target_os = "linux")]
+fn previous_boot(fixture: &Fixture) -> String {
+    // Change only the owned database baseline; the next snapshot reads the real kernel ID.
+    let previous = "0".repeat(64);
+    assert_ne!(
+        lazysh_common::boot_identity::current(),
+        Some(previous.clone())
+    );
+    let db = rusqlite::Connection::open(fixture.state.join("events.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute("UPDATE relay_boot SET identity=?1", [&previous])
+            .unwrap(),
+        1
+    );
+    drop(db);
+    previous
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupported_host_events_do_not_block_existing_agent_delivery() {
+    let fixture = Fixture::new().await;
+    fixture.remote_enable().await;
+    fixture.configure("0").await;
+    fixture.run(&["snapshot"], None).await;
+    previous_boot(&fixture);
+    fixture.run(&["snapshot"], None).await;
+    fixture.ingest("needs_attention").await;
+    fixture.tap.reject_host_posts.store(true, Ordering::SeqCst);
+    assert_eq!(fixture.status().await["pending"], 2);
+
+    let report = fixture.run(&["relay", "flush"], None).await;
+    assert_eq!(report["attempted"], 2);
+    assert_eq!(report["blocked"], 0);
+    assert_eq!(report["relayRecorded"], 1);
+    assert_eq!(fixture.remote_count(), 1);
+    assert_eq!(fixture.status().await["pending"], 0);
 }
