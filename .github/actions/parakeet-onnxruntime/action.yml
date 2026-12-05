@@ -1,5 +1,5 @@
-name: Provide the pinned Parakeet ONNX Runtime archive
-description: Restore or download the pinned Linux x64 static ORT archive, verify it and point the Parakeet build at it
+name: Provide pinned Parakeet build archives
+description: Restore or download pinned Linux x64 static ORT and Eigen archives and pass verified copies to Parakeet
 inputs:
   seed:
     description: On a main push only, save a verified archive after an exact cache miss
@@ -14,7 +14,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ runner.temp }}/lazysh-parakeet-onnxruntime-cache
-        key: lazysh-parakeet-onnxruntime-v1-2dada92465b40a16fb5011956d93eaf90e3091cf621a953e5371a5e6a687794e
+        key: lazysh-parakeet-v2-2dada92465b40a16fb5011956d93eaf90e3091cf621a953e5371a5e6a687794e-e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec
     - shell: bash
       env:
         # Upstream pin: cmake/onnxruntime-linux-x86_64-static.cmake of the sherpa-onnx revision in
@@ -30,6 +30,21 @@ runs:
         test "$(stat -c%s "$archive")" -eq "$ORT_SIZE"
         printf '%s  %s\n' "$ORT_SHA256" "$archive" | sha256sum --check --strict
         echo "LAZYSH_PARAKEET_ORT_ARCHIVE=$archive" >> "$GITHUB_ENV"
+    - id: eigen
+      shell: bash
+      env:
+        EIGEN_NAME: eigen-5.0.1.tar.gz
+        EIGEN_SHA256: e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec
+        EIGEN_SIZE: '2967272'
+        EIGEN_URL: https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz
+      run: |
+        archive="$RUNNER_TEMP/lazysh-parakeet-onnxruntime/$EIGEN_NAME"
+        mkdir -p "${archive%/*}"
+        # CMake's hosted HTTP/2 transfer failed before it could verify the archive.
+        LAZYSH_PINNED_DOWNLOADS="$RUNNER_TEMP/lazysh-parakeet-onnxruntime-cache" sh .github/scripts/pinned-download.sh "$EIGEN_SHA256" "$archive" --http1.1 --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 --max-filesize "$EIGEN_SIZE" --retry 3 --retry-delay 5 --retry-all-errors "$EIGEN_URL"
+        test "$(stat -c%s "$archive")" -eq "$EIGEN_SIZE"
+        printf '%s  %s\n' "$EIGEN_SHA256" "$archive" | sha256sum --check --strict
+        echo "LAZYSH_PARAKEET_EIGEN_ARCHIVE=$archive" >> "$GITHUB_ENV"
     - if: inputs.seed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
