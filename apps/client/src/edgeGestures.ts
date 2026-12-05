@@ -230,12 +230,10 @@ const openSwipe: Record<Edge, Omit<Swipe, 'travel'>> = {left: {axis: 'x', sign: 
 const closeSwipe: Record<CloseDirection, Omit<Swipe, 'travel'>> = {left: {axis: 'x', sign: -1}, right: {axis: 'x', sign: 1}, down: {axis: 'y', sign: 1}};
 
 /**
- * Whether a touch at (x, y) begins `edge`'s swipe: on a `data-edge-gestures-handle` element for it, or in its band of `rect` (see
- * `edgeBand`). On gesture navigation the side bands keep to the handle rows, clear of the toolbar, and the edge-swipe mode's band,
+ * Whether a touch at (x, y) begins `edge`'s swipe in its band of `rect` (see `edgeBand`). On gesture navigation the side bands keep to the lower rows, clear of the toolbar, and the edge-swipe mode's band,
  * which starts at the screen edge, shrinks to where an app touch arrives.
  */
-function inZone(edge: Edge, x: number, y: number, rect: DOMRect, zone: number, over: EventTarget | null, reach: GestureInsets, past: boolean) {
-  if (over instanceof Element && over.closest(`[data-edge-gestures-handle="${edge}"]`)) return true;
+function inZone(edge: Edge, x: number, y: number, rect: DOMRect, zone: number, reach: GestureInsets, past: boolean) {
   const row = edge === 'bottom' ? undefined : swipeRows(reach, viewport(), past);
   if (row === null || (row && (y < row.top || y > row.bottom))) return false;
   const {from, to} = edgeBand(edge, reach, zone, past);
@@ -275,15 +273,15 @@ export function useEdgeGestures({enabled, edges, target, handlers, zones, travel
     if (!element || !active.length) return;
     // The handle mode watches the whole page, which is not the viewport whose edges the system's zones are measured from.
     const frame = (rect: DOMRect) => past ? new DOMRect(0, 0, viewport().width, viewport().height) : rect;
-    const inside = (x: number, y: number, close: Swipe, over: EventTarget | null) => {
+    const inside = (x: number, y: number, close: Swipe, _over: EventTarget | null) => {
       const rect = frame(element.getBoundingClientRect());
-      return active.some(edge => openSwipe[edge].axis === close.axis && openSwipe[edge].sign === close.sign && inZone(edge, x, y, rect, size(edge), over, live.current.insets, past));
+      return active.some(edge => openSwipe[edge].axis === close.axis && openSwipe[edge].sign === close.sign && inZone(edge, x, y, rect, size(edge), live.current.insets, past));
     };
     claimedZones.add(inside);
     const releaseSystem = exclude ? claimSystemEdges({left: active.includes('left'), right: active.includes('right'), zone: Math.max(size('left'), size('right'))}) : () => {};
     const detach = attach(element, {
       shouldStart: touch => live.current.shouldStart?.(touch) ?? true,
-      candidates: (x, y, over, rect) => active.filter(edge => inZone(edge, x, y, frame(rect), size(edge), over, live.current.insets, past)).map(edge => ({
+      candidates: (x, y, _over, rect) => active.filter(edge => inZone(edge, x, y, frame(rect), size(edge), live.current.insets, past)).map(edge => ({
         edge,
         swipe: {...openSwipe[edge], travel: travel?.[edge] ?? defaultTravel(edge, past ? viewport() : rect)},
         onStart: () => live.current.handlers.onStart?.(edge),

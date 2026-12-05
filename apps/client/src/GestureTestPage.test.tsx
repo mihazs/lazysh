@@ -54,9 +54,9 @@ describe('the gesture test page', () => {
     expect(screen.getByText(t('gestureTestNavigationGesture'))).toBeTruthy();
     expect(screen.getByTestId('gesture-test-insets').textContent).toBe(t('gestureTestInsetsValue', {left: '40', right: '40', bottom: '12', home: '24'}));
     expect(screen.getByText(t('gestureModeHandles'), {selector: 'dd'})).toBeTruthy();
-    // The system bands and the three handles are drawn.
+    // The system and swipe bands are drawn, with no obsolete handle markers.
     expect(screen.getByRole('img').querySelectorAll('i[data-kind="system"]')).toHaveLength(3);
-    expect(screen.getByRole('img').querySelectorAll('i[data-kind="handle"]')).toHaveLength(3);
+    expect(screen.getByRole('img').querySelectorAll('i[data-kind="handle"]')).toHaveLength(0);
     // Beside each handle, past the system zone, there is the band a swipe may start in.
     expect(screen.getByRole('img').querySelectorAll('i[data-kind="edge"]')).toHaveLength(3);
     act(() => savePreferences({...defaults, edgeGestures: {leftMenu: true, bottomMenu: true, viewSwitch: true, zoneWidth: 24, mode: 'edges'}}));

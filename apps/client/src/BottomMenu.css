@@ -16,12 +16,8 @@
 .terminal-pane > .bottom-menu:not([data-open="true"]):not([data-dragging]) { visibility: hidden; }
 .terminal-pane > .bottom-menu[data-dragging] { transition: none; }
 .bottom-menu-grip {
-  display: flex; align-items: center; justify-content: center; align-self: stretch; min-height: 28px; margin: 0; padding: 0;
-  border: 0; background: transparent;
-}
-.bottom-menu-grip > span {
-  display: block; width: 40px; height: 4px; border-radius: 2px;
-  background: color-mix(in srgb, var(--theme-text, var(--text)) 38%, transparent);
+  display: flex; align-items: center; justify-content: center; align-self: stretch; min-height: 44px; margin: 0; padding: 0;
+  border: 0; background: transparent; color: inherit;
 }
 .bottom-menu-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
 .bottom-menu-item {

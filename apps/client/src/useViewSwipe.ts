@@ -12,7 +12,7 @@ const stripPosition = (from: SwipePage, travelled: number) => from === 'terminal
  * that follows the finger (--view-pos on the body) and, once the finger lifts, settles on the page the swipe chose.
  * Returns the page being swiped away from, or null, so the caller keeps both pages shown meanwhile.
  * The engine's guard already refuses typing, text editing and touches that begin in horizontally scrollable content. */
-export function useViewSwipe({enabled, scope, page, body, onSwitch}: {enabled: boolean; scope: string; page: SwipePage; body: RefObject<HTMLElement | null>; onSwitch: (page: SwipePage) => void}) {
+export function useViewSwipe({enabled, scope, page, body, target = body, onSwitch}: {enabled: boolean; scope: string; page: SwipePage; body: RefObject<HTMLElement | null>; target?: RefObject<HTMLElement | null>; onSwitch: (page: SwipePage) => void}) {
   const [from, setFrom] = useState<SwipePage | null>(null);
   const settling = useRef<{timer: number; switchTo?: SwipePage}>(undefined);
   const latest = useRef(onSwitch);latest.current = onSwitch;
@@ -44,10 +44,10 @@ export function useViewSwipe({enabled, scope, page, body, onSwitch}: {enabled: b
   useEffect(() => {if (!enabled) finish();}, [enabled, finish]);
   // A swipe that began in another session must not switch this one.
   useEffect(() => () => finish(false), [scope, finish]);
-  useEdgeGestures({enabled: enabled && page === 'terminal', edges: ['right'], target: body, handlers: {
+  useEdgeGestures({enabled: enabled && page === 'terminal', edges: ['right'], target, handlers: {
     onProgress: (_edge, _progress, dx) => move(dx), onCommit: () => release(true), onCancel: () => release(false),
   }});
-  useSwipeToClose({enabled: enabled && page === 'agent', direction: 'right', target: body,
+  useSwipeToClose({enabled: enabled && page === 'agent', direction: 'right', target,
     onProgress: (_progress, dx) => move(dx), onCommit: () => release(true), onCancel: () => release(false)});
   return from;
 }

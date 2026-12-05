@@ -9786,7 +9786,7 @@ class NativeWorkspaceTest {
                           hit.contains(area)?'ancestor':hit.closest('.dialog-backdrop')?'dialog':
                           hit.closest('.sidebar, .sidebar-scrim')?'sidebar':hit.closest('.chat-panel')?'chat':
                           hit.closest('.gesture-handle')?'gesture-handle':hit.closest('.bottom-menu, .bottom-menu-scrim')?'bottom-menu':
-                          hit.closest('.terminal-keys, .session-toolbar')?'keys':hit.closest('.workspace-header, .workspace-footer')?'workspace-bar':hit.closest('.terminal-canvas')?'terminal':hit.closest('.session-body')?'session':'other',
+                          hit.closest('.terminal-keys, .session-toolbar')?'keys':hit.closest('.workspace-header, .workspace-footer, .gesture-action-chrome')?'workspace-bar':hit.closest('.terminal-canvas')?'terminal':hit.closest('.session-body')?'session':'other',
                         rect:[rect.left,rect.top,rect.width,rect.height].map(bounded),viewport:[innerWidth,innerHeight].map(bounded)}};})()
                 """))
                 assertTrue("Owned Chat composer hit target required [${target.getJSONObject("diagnostic")}]", target.getBoolean("ok"))
