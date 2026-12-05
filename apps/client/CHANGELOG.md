@@ -1,5 +1,79 @@
 # @lazysh/client
 
+## 1.126.0
+
+### Minor Changes
+
+- feat(browser): control the host's browser from the Host browser tool with taps, scrolling, text and keys ([#3143](https://github.com/mihazs/lazysh/pull/3143))
+
+  <details><summary>Details</summary>
+
+  The Host browser tool now has a **Control** switch, off at every start and whenever the view stops being live. While it is on, a tap, a long press, a drag and the phone keyboard reach the host's browser; while it is off nothing is sent. The tool hides **Zoom page** and explains the page-zoom and text-composition limits when Firefox reports them. Local frame zoom remains available.
+
+  Device clipboard paste stays off.
+
+  If browser input or a pause change cannot be delivered, the session ends and shows an error. An interrupted control change may also end the session.
+
+  </details>
+
+### Patch Changes
+
+- test(herdr): retry the guarded Mosh prepare while the guard repaints ([#3652](https://github.com/mihazs/lazysh/pull/3652))
+- fix(agent): report why Windows refuses to create the auto-update scheduled task ([#3654](https://github.com/mihazs/lazysh/pull/3654))
+
+  <details><summary>Details</summary>
+
+  When `auto-update enable` fails on Windows, the companion now prints the exit code and message of `schtasks /Create` before `timerFailed`, and releases the temporary task file before `schtasks` reads it. Exit codes and the task definition are unchanged.
+
+  </details>
+- fix(ci): wait for focus restoration in the browser-data confirmation test ([#3458](https://github.com/mihazs/lazysh/pull/3458))
+- fix(ci): back off inside Gradle when Maven Central answers 429 in Android builds ([#3650](https://github.com/mihazs/lazysh/pull/3650))
+
+  <details><summary>Details</summary>
+
+  Android CI, release and F-Droid Gradle builds now retry a throttled repository response up to 8 times with a 2 second exponential initial backoff, instead of the Gradle defaults of 3 tentatives and 125 ms. No default for users changes; the Gradle cache key changes once because it hashes `gradle.properties`.
+
+  </details>
+- test(herdr): stop the managed remote build guard test timing out on busy CI runners ([#3709](https://github.com/mihazs/lazysh/pull/3709))
+
+  <details><summary>Details</summary>
+
+  The Herdr source tests now allow 60 seconds instead of bun's 5 second default; no assertion changed.
+
+  </details>
+- fix(test): find managed Herdr history sockets in Android fixtures ([#3456](https://github.com/mihazs/lazysh/pull/3456))
+- test(host-browser): wait for the relay to go quiet instead of fixed sleeps ([#3651](https://github.com/mihazs/lazysh/pull/3651))
+- fix(test): tap the terminal before the Appium typing spec starts typing ([#3715](https://github.com/mihazs/lazysh/pull/3715))
+
+  <details><summary>Details</summary>
+
+  The Android Appium typing and Backspace spec (#1208) now focuses the terminal with a tap, as the other keyboard specs do, instead of relying on the soft keyboard still being carried over from the host-key dialog, which made it fail on slow emulators. Test-only; no app behavior changes.
+
+  </details>
+- fix(gestures): replace gesture lines and invisible handles with visible actions ([#3441](https://github.com/mihazs/lazysh/pull/3441))
+
+  <details><summary>Details</summary>
+
+  Connected phone sessions with the top bar hidden now reserve a 44-pixel action strip for navigation, view switching, and the bottom menu. With the top bar visible, open the bottom menu from Workspace tools. The old gesture-line setting is retired; other gesture preferences are preserved.
+
+  </details>
+- fix(terminal): answer the native handback even when the terminal core is busy ([#3653](https://github.com/mihazs/lazysh/pull/3653))
+
+  <details><summary>Details</summary>
+
+  Switching a native terminal to xterm.js no longer waits on the core's screen lock, so the switch completes instead of leaving the native surface in place.
+
+  </details>
+- test(sessions): verify desktop Herdr workspace restore ([#3471](https://github.com/mihazs/lazysh/pull/3471))
+- fix(test): keep Appium on the configured ADB server ([#3455](https://github.com/mihazs/lazysh/pull/3455))
+
+  <details><summary>Details</summary>
+
+  Custom ADB_SERVER_SOCKET endpoints are rejected; use ANDROID_ADB_SERVER_PORT for a private server.
+
+  </details>
+- fix(android): recover from malformed emulator SDK archives in CI ([#3460](https://github.com/mihazs/lazysh/pull/3460))
+
 ## 1.125.2
 
 ### Patch Changes
