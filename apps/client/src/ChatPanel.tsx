@@ -32,6 +32,7 @@ import AgentQueued,{parseQueued,type Queued} from './AgentQueued';
 import {placePage,windowArguments,WINDOW_CAP,type WindowRequest} from './historyWindow';
 import ChatHistoryEdge,{useSelectionIn} from './ChatHistoryEdge';
 import AgentStatusPanel from './AgentStatusPanel';
+import AgentWorkflowExplorer from './AgentWorkflowExplorer';
 import AgentModelChip from './AgentModelChip';
 import AgentPlanChip from './AgentPlanChip';
 import AgentToolCard from './AgentToolCard';
@@ -712,21 +713,24 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text)), [onPrompts, promptTexts, queued]);
   // A sub-agent's own conversation opens in place of this one; Back restores the reader where it was.
   const [child, setChild] = useState<{path: string; title: string}>();
+  // A workflow opens its explorer the same way (by id, so it follows the live list); an agent opened from it returns to it.
+  const [explorer, setExplorer] = useState<string>();
   const parentView = useRef<{outer: ScrollPosition; list: number} | undefined>(undefined);
+  const holdView = () => {parentView.current ??= {outer: captureScrollPosition(chatRoot.current), list: messageList.current?.scrollTop ?? 0};};
   function openChild({childPath, label}: StatusItem) {
     if (!childPath || !access.current()) return;
-    parentView.current = {outer: captureScrollPosition(chatRoot.current), list: messageList.current?.scrollTop ?? 0};
+    holdView();
     setChild({path: childPath, title: label});
   }
   useLayoutEffect(() => {
     const saved = parentView.current;
-    if (child || !saved) return;
+    if (child || explorer || !saved) return;
     parentView.current = undefined;
     restoreScrollPosition(saved.outer);
     if (messageList.current) messageList.current.scrollTop = saved.list;
-  }, [child]);
+  }, [child, explorer]);
   // Same rule as the preview reset above.
-  useEffect(() => {if(child)setChild(undefined);}, [sessionId, path]);
+  useEffect(() => {if(child)setChild(undefined); if(explorer)setExplorer(undefined);}, [sessionId, path]);
   // The counters of the latest response go to the caller's details instead of under every answer.
   const latestUsage = useMemo(() => messages.filter(message => message.usage).at(-1)?.usage, [messages]);
   useEffect(() => onUsage?.(latestUsage), [onUsage, latestUsage]);
@@ -813,9 +817,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     {allowStage && <button type="button" className="icon-button" aria-expanded={draftHelpOpen} aria-controls={draftHelpId} aria-label={t('chatDraftHelp')} title={t('chatDraftHelp')} onClick={()=>setDraftHelpOpen(value=>!value)}><Info size={18} aria-hidden="true"/></button>}
   </div>;
   return (
-    <section ref={chatRoot} className="tool-panel chat-panel" hidden={!shown} data-bound={bound ? "" : undefined} data-watch={watchTarget && following ? watch.state : undefined} data-attachment-open={attachmentOpen || undefined} data-child-open={child ? "" : undefined} aria-label={t("chatTitle")}>
+    <section ref={chatRoot} className="tool-panel chat-panel" hidden={!shown} data-bound={bound ? "" : undefined} data-watch={watchTarget && following ? watch.state : undefined} data-attachment-open={attachmentOpen || undefined} data-child-open={child || explorer ? "" : undefined} aria-label={t("chatTitle")}>
+      {explorer && <AgentWorkflowExplorer work={work ?? []} id={explorer} hidden={!!child} onBack={() => setExplorer(undefined)} onOpen={openChild} />}
       {child && <div className="agent-child">
-        <header><button type="button" className="subtle-button" onClick={() => setChild(undefined)}><ArrowLeft size={18} aria-hidden="true"/>{t('agentStatusBack')}</button><strong title={child.title}>{child.title}</strong></header>
+        <header><button type="button" className="subtle-button" onClick={() => setChild(undefined)}><ArrowLeft size={18} aria-hidden="true"/>{t(explorer ? 'agentWorkflowBack' : 'agentStatusBack')}</button><strong title={child.title}>{child.title}</strong></header>
         <ChatPanel sessionId={sessionId} bound={{agent: 'claude', path: child.path}} timeline allowStage={false} />
       </div>}
       {!bound && <>
@@ -990,7 +995,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {lagging && <p className="chat-watch-note" role="status" data-watch={watch.state}>{now - updated > 6000 ? t('chatWatchStale',{time:formatRelativeTime(updated,now)}) : t('chatWatchDelayed')}</p>}
       {watchTarget && following && watch.state === 'unsupported' && <p className="chat-watch-note" role="status" data-watch="unsupported">{t('chatWatchCompanion')} {onOpenCompanion && <button type="button" className="subtle-button" onClick={onOpenCompanion}>{t('companionInstallTitle')}</button>}</p>}
       {preview && preview.source===previewSource && access.current() && previewRetained && <RecordedImagePreview key={preview.attempt} image={preview.image} access={access} onBusy={updatePreviewBusy} onClose={()=>setPreview(undefined)} />}
-      {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} stop={agent === 'claude' ? stopper : undefined}
+      {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} onExplore={item => {holdView(); setExplorer(item.id);}} stop={agent === 'claude' ? stopper : undefined}
         modelChip={sourceMatches && session && !isRecordsAgent(bound.agent) && <AgentModelChip session={session} action={modelAction} disabled={modelBusy} />} />}
       {timeline && bound && <AgentPlanChip messages={flow} />}
       {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
