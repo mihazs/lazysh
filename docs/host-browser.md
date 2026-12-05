@@ -25,6 +25,7 @@ Functional:
 2. **Control.** Tap, long press, scroll, pinch and the phone keyboard act on the page. Control is a separate
    switch, off until the user turns it on.
 3. **Navigate.** Address bar, tab list, back, forward, reload, and an **Open on this device** action.
+   A URL printed in the terminal also reaches it: the terminal's link menu (touch and hold, or right-click) is where **Open on host** belongs, and a plain tap opens the URL on the device instead. See [Links printed in the terminal](shortcuts.md#links-printed-in-the-terminal).
 4. **Both families.** Chrome and Chromium first, Firefox second, behind one client contract with a capability
    record so the client hides what an adapter cannot do and says why.
 5. **Fit the network.** Adaptive frame rate and quality, and no frames while the view is hidden.

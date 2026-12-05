@@ -14,14 +14,14 @@ import {openNativeTerminalAdapter} from "./nativeTerminalAdapter";
 import {createHeadlessCore} from "./xterm/nativeCoreHeadless";
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
 import {setGestureInsets,unknownInsets} from './gestureInsets';
-const mocks = vi.hoisted(() => ({write: vi.fn(), writeSequence:vi.fn(), resize: vi.fn(), fit:vi.fn(), propose:vi.fn(), zellijNavigate: vi.fn(), invoke: vi.fn(), openWebUrl: vi.fn(), clipboardIsAndroid:vi.fn(),clipboardRead:vi.fn(),clipboardCancel:vi.fn(), link: undefined as undefined | ((event: MouseEvent, uri: string) => void)}));
+const mocks = vi.hoisted(() => ({write: vi.fn(), writeSequence:vi.fn(), resize: vi.fn(), fit:vi.fn(), propose:vi.fn(), zellijNavigate: vi.fn(), invoke: vi.fn(), openWebUrl: vi.fn(), clipboardIsAndroid:vi.fn(),clipboardRead:vi.fn(),clipboardCancel:vi.fn(), link: undefined as undefined | ((event: MouseEvent, uri: string) => void), menu: undefined as undefined | ((uri: string, at: {x: number; y: number; pointer: 'mouse' | 'touch'}) => void)}));
 const reader = vi.hoisted(() => ({ios: false, listen: vi.fn()}));
 vi.mock('./isIosApp', () => ({isIosApp: () => reader.ios}));
 vi.mock('@tauri-apps/api/event', async importOriginal => ({...await importOriginal<typeof import('@tauri-apps/api/event')>(), listen: reader.listen}));
 vi.mock("@tauri-apps/api/core", async importOriginal => ({...await importOriginal<typeof import("@tauri-apps/api/core")>(), invoke:mocks.invoke}));
 vi.mock("./bridge", () => ({api: mocks}));
 vi.mock("@xterm/addon-fit", () => ({FitAddon: class {fit() {mocks.fit();} proposeDimensions(){return mocks.propose();} dispose() {}}}));
-vi.mock("./xterm/links", () => ({installTerminalLinks: (_terminal: unknown, open: (uri: string) => void) => {mocks.link = (_event, uri) => open(uri); return {dispose() {}};}}));
+vi.mock("./xterm/links", () => ({installTerminalLinks: (_terminal: unknown, open: (uri: string) => void, _paths: unknown, menu: typeof mocks.menu) => {mocks.link = (_event, uri) => open(uri); mocks.menu = menu; return {dispose() {}};}}));
 const adapters = new WeakMap<object, XtermTerminalAdapter>();
 /** The real xterm backend over a mock terminal, one per terminal like a session's adapter. */
 function adapterOf(mock: unknown) {
@@ -32,7 +32,7 @@ function adapterOf(mock: unknown) {
 let osc: (data: string) => boolean;
 let terminal: ReturnType<typeof createMockTerminal>;
 function createMockTerminal() {
-  return {_core: {coreService: {onUserInput: (_listener:()=>void) => ({dispose() {}})}}, options: {}, modes:{mouseTrackingMode:'none'}, rows:24, hasSelection: vi.fn(() => false), loadAddon: vi.fn(), parser: {registerOscHandler: vi.fn((code: number, handler: typeof osc) => {if (code === 52) osc = handler; return {dispose() {}};})}, attachCustomKeyEventHandler: vi.fn(), open: vi.fn(), onData: (_callback: (data:string)=>void) => ({dispose() {}}), onResize: (_listener:(size:{cols:number;rows:number})=>void) => ({dispose() {}}), onRender: (_listener:()=>void) => ({dispose() {}}), onScroll: (_listener:()=>void) => ({dispose() {}}), onSelectionChange: (_listener:()=>void) => ({dispose() {}}), onTitleChange: (_listener:(title:string)=>void) => ({dispose() {}}), onBell: (_listener:()=>void) => ({dispose() {}}), onWriteParsed: (_listener:()=>void) => ({dispose() {}}), focus: vi.fn(), blur: vi.fn(), paste: vi.fn(), getSelection: () => "selected", buffer: {onBufferChange: (_listener:()=>void) => ({dispose() {}}), active: {length: 2, getLine: (index: number) => ({translateToString: () => ["hello", "world"][index]})}}, scrollToLine: vi.fn(), scrollToBottom: vi.fn(), select: vi.fn()};
+  return {_core: {coreService: {onUserInput: (_listener:()=>void) => ({dispose() {}})}}, options: {}, modes:{mouseTrackingMode:'none'}, rows:24, hasSelection: vi.fn(() => false), clearSelection: vi.fn(), loadAddon: vi.fn(), parser: {registerOscHandler: vi.fn((code: number, handler: typeof osc) => {if (code === 52) osc = handler; return {dispose() {}};})}, attachCustomKeyEventHandler: vi.fn(), open: vi.fn(), onData: (_callback: (data:string)=>void) => ({dispose() {}}), onResize: (_listener:(size:{cols:number;rows:number})=>void) => ({dispose() {}}), onRender: (_listener:()=>void) => ({dispose() {}}), onScroll: (_listener:()=>void) => ({dispose() {}}), onSelectionChange: (_listener:()=>void) => ({dispose() {}}), onTitleChange: (_listener:(title:string)=>void) => ({dispose() {}}), onBell: (_listener:()=>void) => ({dispose() {}}), onWriteParsed: (_listener:()=>void) => ({dispose() {}}), focus: vi.fn(), blur: vi.fn(), paste: vi.fn(), getSelection: () => "selected", buffer: {onBufferChange: (_listener:()=>void) => ({dispose() {}}), active: {length: 2, getLine: (index: number) => ({translateToString: () => ["hello", "world"][index]})}}, scrollToLine: vi.fn(), scrollToBottom: vi.fn(), select: vi.fn()};
 }
 /** The same session over another terminal and its adapter. */
 function withTerminal(session: LiveSession, mock: unknown): LiveSession {
@@ -1799,38 +1799,39 @@ describe("terminal interactions", () => {
     fireEvent.click(screen.getByRole("button", {name: "Deny"}));
     expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
   });
-  it("requires clicking a URL before offering copy and rejects non-HTTP links", () => {
+  it("opens a tapped http(s) URL at once, with no confirmation, and never a non-HTTP one", async () => {
     mount();
     act(() => {mocks.link?.(new MouseEvent("click"), "javascript:alert(1)");});
-    expect(screen.queryByRole("region", {name: "Terminal link"})).toBeNull();
-    act(() => {mocks.link?.(new MouseEvent("click"), "https://example.com/a");});
-    fireEvent.click(screen.getByRole("button", {name: "Copy URL"}));
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("https://example.com/a");
-  });
-  it("opens only the confirmed HTTP URL and preserves a later selected link", async () => {
-    let finish: (() => void) | undefined;
-    mocks.openWebUrl.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
-    mount();
-    act(() => {mocks.link?.(new MouseEvent('click'), 'HTTPS://Example.COM');});
-    expect(screen.getByText('https://example.com/')).toBeTruthy();
+    act(() => {mocks.link?.(new MouseEvent("click"), "file:///etc/passwd");});
     expect(mocks.openWebUrl).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+    act(() => {mocks.link?.(new MouseEvent('click'), 'HTTPS://Example.COM');});
     // The link is checked for a sign-in redirect first, so the opener runs a moment after the tap.
-    await waitFor(() => expect(mocks.openWebUrl).toHaveBeenCalledOnce());
-    expect(mocks.openWebUrl).toHaveBeenCalledWith('https://example.com/');
-    act(() => {mocks.link?.(new MouseEvent('click'), 'https://second.example/');});
-    await act(async () => {finish?.();});
-    expect(screen.getByText('https://second.example/')).toBeTruthy();
+    await waitFor(() => expect(mocks.openWebUrl).toHaveBeenCalledExactlyOnceWith('https://example.com/'));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(mocks.write).not.toHaveBeenCalled(); expect(mocks.writeSequence).not.toHaveBeenCalled();
   });
-  it("keeps the confirmation available when the OS browser cannot open the link", async () => {
+  it("reports a link the OS browser cannot open", async () => {
     mocks.openWebUrl.mockRejectedValue('No browser is installed.');
     const reportError = vi.fn();
     render(<TerminalPane session={{id: 'ssh', name: 'Host', connected: true, terminal,adapter:adapterOf(terminal)} as unknown as LiveSession} active reportError={reportError} />);
     act(() => {mocks.link?.(new MouseEvent('click'), 'https://example.com/a');});
-    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
     await waitFor(() => expect(reportError).toHaveBeenCalledWith('No browser is installed.'));
-    expect(screen.getByRole('button', { name: 'Copy URL' })).toBeTruthy();
+  });
+  it("shows the full target in a menu for a held or right-clicked URL: Copy and Open, never Open on host yet, and nothing for a non-HTTP target", async () => {
+    mount();
+    act(() => {mocks.menu?.('javascript:alert(1)', {x: 5, y: 5, pointer: 'mouse'});});
+    expect(screen.queryByRole('menu')).toBeNull();
+    act(() => {mocks.menu?.('https://example.com/a?q=1#frag', {x: 5, y: 5, pointer: 'mouse'});});
+    expect(screen.getByRole('menu', {name: 'https://example.com/a?q=1#frag'})).toBeTruthy();
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Copy', 'Open']);
+    expect(mocks.openWebUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Copy'}));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('https://example.com/a?q=1#frag');
+    expect(screen.queryByRole('menu')).toBeNull();
+    act(() => {mocks.menu?.('https://example.com/a', {x: 5, y: 5, pointer: 'mouse'});});
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Open'}));
+    await waitFor(() => expect(mocks.openWebUrl).toHaveBeenCalledExactlyOnceWith('https://example.com/a'));
+    expect(screen.queryByRole('menu')).toBeNull();
   });
   it("rejects userinfo, ambiguous URLs and non-browser protocols before confirmation", () => {
     for (const uri of ['https://user:pass@example.com', 'https://@example.com', 'https:///example.com', 'https://example.com\\@evil.example', 'https://exa\nmple.com', 'https://example.com:99999', 'file:///tmp/file', 'javascript:alert(1)', 'mailto:user@example.com', `https://example.com/${'x'.repeat(4096)}`]) expect(terminalWebUrl(uri)).toBeUndefined();
@@ -1957,7 +1958,7 @@ it('keeps one explicit OSC copy through a held write and retranslates only its l
   expect(terminal.parser.registerOscHandler.mock.calls.filter(([code])=>code===52)).toHaveLength(1);
   expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
 });
-it('retains a held paste and the same link operation without translating raw diagnostics',async()=>{
+it('retains a held paste and a failed link open without translating raw diagnostics',async()=>{
   let resolve!:(text:string)=>void;
   vi.mocked(navigator.clipboard.readText).mockImplementationOnce(()=>new Promise<string>(done=>{resolve=done;}));
   render(<LocaleTerminal/>);
@@ -1969,10 +1970,8 @@ it('retains a held paste and the same link operation without translating raw dia
   let reject!:(error:string)=>void;
   mocks.openWebUrl.mockImplementationOnce(()=>new Promise<void>((_resolve,fail)=>{reject=fail;}));
   act(()=>{mocks.link!(new MouseEvent('click'),'https://example.com/raw');});
-  fireEvent.click(screen.getByRole('button',{name:'Abrir no navegador'}));
-  const opening=screen.getByRole('button',{name:'Abrindo…'});
+  await waitFor(()=>expect(mocks.openWebUrl).toHaveBeenCalledTimes(1));
   await act(async()=>{await uiI18n.changeLanguage('es');});
-  expect(screen.getByRole('button',{name:'Abriendo…'})).toBe(opening);
   expect(mocks.openWebUrl).toHaveBeenCalledTimes(1);expect(mocks.openWebUrl).toHaveBeenCalledWith('https://example.com/raw');
   const raw='RAW denied <native> {{token}} 中文';await act(async()=>{reject(raw);});
   expect(screen.getByRole('alert').textContent).toBe(raw);
