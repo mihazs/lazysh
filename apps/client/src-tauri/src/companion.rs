@@ -12,7 +12,7 @@ pub(crate) mod install;
 pub(crate) mod local;
 mod powershell;
 mod release;
-mod resolve;
+pub(crate) mod resolve;
 mod transfer;
 /// A connection's host probe result (see `resolve::detect`), shared by every companion command on it.
 #[derive(Default)]
@@ -97,7 +97,7 @@ pub(crate) async fn required_command_with_diagnostics(
 }
 /// A command line made only of bare safe words and `ssh::quote`d text, the form every companion
 /// builder writes, as the words it stands for. Anything a shell would interpret is refused.
-fn words(line: &str) -> Result<Vec<String>> {
+pub(crate) fn words(line: &str) -> Result<Vec<String>> {
     let (mut words, mut word, mut started, mut quoted) = (Vec::new(), String::new(), false, false);
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
