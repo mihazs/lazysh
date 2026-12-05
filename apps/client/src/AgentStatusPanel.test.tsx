@@ -144,7 +144,7 @@ describe('AgentStatusPanel from the companion work list', () => {
       workflow: {phases: [], agents: [{agentId: 'worker1', label: 'reviewer', state: 'running'}], totals: {agents: 1, tokens: 0, toolCalls: 0}}}]);
     render(<AgentStatusPanel messages={[]} work={work} />);
     fireEvent.click(screen.getByRole('button', {name: '1 running'}));
-    expect(screen.getByText('child review')).toBeTruthy();
+    expect(screen.getByRole('region', {name: 'Workflow child review'})).toBeTruthy();
     expect(screen.getByText('reviewer')).toBeTruthy();
   });
   it('renders the recorded stopped workflow with its phases and outcomes', () => {
