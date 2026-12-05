@@ -2767,6 +2767,7 @@ const translations = {
   agentThinking: ["Pensando", "Pensando"],
   agentThoughtFor: ["Pensou por {{time}}", "Pensó durante {{time}}"],
   agentViewActivity: ["Atividade ({{count}})", "Actividad ({{count}})"],
+  chatCachedStale: ["Mostrando as últimas mensagens conhecidas; elas podem estar desatualizadas.", "Se muestran los últimos mensajes conocidos; pueden estar desactualizados."],
   chatWatchDelayed: ["As atualizações ao vivo não estão disponíveis; esta visão atualiza a cada 2 segundos e pode atrasar.", "Las actualizaciones en vivo no están disponibles; esta vista se actualiza cada 2 segundos y puede retrasarse."],
   chatWatchStale: ["Conexão perdida. Mostrando a última atualização de {{time}}; reconectando.", "Conexión perdida. Se muestra la última actualización de {{time}}; reconectando."],
   chatWatchCompanion: ["As atualizações ao vivo exigem um companion mais novo no host. Atualize-o para ver as mudanças em tempo real.", "Las actualizaciones en vivo requieren un companion más nuevo en el host. Actualízalo para ver los cambios al instante."],

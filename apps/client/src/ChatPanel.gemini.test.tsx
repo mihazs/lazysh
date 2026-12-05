@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {forgetConversations} from './agentConversationCache';
 import {invoke} from '@tauri-apps/api/core';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
@@ -27,7 +28,7 @@ const work=[
 const page=(extra:object={})=>({schemaVersion:1,agent:'gemini',view:'active_branch',messages,nextOffset:0,hasMore:false,truncated:false,activity:'idle',session:{model:'gemini-3-pro',usage:{usedTokens:1200}},...extra});
 let reply:unknown;
 beforeEach(()=>{
-  vi.useFakeTimers();vi.mocked(invoke).mockReset();access();reply=page({work});
+  vi.useFakeTimers();vi.mocked(invoke).mockReset();access();forgetConversations();reply=page({work});
   Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
   vi.mocked(invoke).mockImplementation(async command=>{
     if(command==='agent_transcript')return reply;
