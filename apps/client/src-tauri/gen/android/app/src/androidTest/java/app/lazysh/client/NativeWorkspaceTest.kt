@@ -5852,6 +5852,72 @@ class NativeWorkspaceTest {
                     awaitPage("exact synthetic recorded source $index", "messages", messages)
                     owner()
                 }
+                val imagePath = recorded.getString("imagePath")
+                require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-conversations/recorded-image[.]jsonl").matches(imagePath))
+                selectOwnedOption(".chat-panel select:has(option[value='codex'])", "codex")
+                selectOwnedOption(".chat-panel select:has(option[value='records'])", "records")
+                replaceNativeText(scenario, path, imagePath);closeSoftKeyboard()
+                val imageControl = "Array.from(document.querySelectorAll('.chat-panel label')).find(x=>x.textContent.trim()==='Include recorded images')?.querySelector('input')"
+                awaitDocument(scenario, "recorded images default off", "$imageControl?.checked===false")
+                clickButton("Open transcript")
+                awaitDocument(scenario, "recorded image omitted by default", "document.querySelectorAll('.chat-panel .chat-message details').length===1 && !Array.from(document.querySelectorAll('.chat-panel button')).some(x=>x.textContent.trim()==='View recorded image')")
+                onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'chat-panel')]//label[normalize-space(.)='Include recorded images']/input")).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "recorded images opted in", "$imageControl?.checked===true")
+                clickButton("Open transcript")
+                awaitDocument(scenario, "recorded image available after explicit inclusion", "Array.from(document.querySelectorAll('.chat-panel .chat-message details button')).some(x=>x.textContent.trim()==='View recorded image') && !document.querySelector('[aria-label=\"Recorded image preview\"]')")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".chat-panel .chat-message details:has(button) > summary")).perform(webScrollIntoView()).perform(webClick())
+                clickButton("View recorded image")
+                awaitDocument(scenario, "recorded image decoded with its original pixels", """
+                    (()=>{const c=document.querySelector('canvas[aria-label="Recorded image preview"]');
+                      if(!c || c.hidden || c.width!==32 || c.height!==16)return false;
+                      const ctx=c.getContext('2d'),red=ctx.getImageData(4,8,1,1).data,blue=ctx.getImageData(28,8,1,1).data;
+                      return red[0]>240 && red[2]<15 && blue[2]>240 && blue[0]<15;})()
+                """)
+                clickButton("Close image preview")
+                awaitDocument(scenario, "recorded image preview closed", "!document.querySelector('[aria-label=\"Recorded image preview\"]')")
+                onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'chat-panel')]//label[normalize-space(.)='Include recorded images']/input")).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "recorded images disabled again", "$imageControl?.checked===false")
+                owner()
+                val follow = recorded.getJSONObject("follow")
+                val followPath = follow.getString("path")
+                require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-follow/follow[.]jsonl").matches(followPath))
+                val allFollowMessages = follow.getJSONArray("messages")
+                require(allFollowMessages.length() == 4)
+                fun followMessages(count: Int) = JSONArray().also { result ->
+                    for (index in 0 until count) result.put(allFollowMessages.getJSONObject(index))
+                }
+                fun appendFollow(step: Int) {
+                    val port = follow.getInt("port")
+                    require(port in 1..65535 && step in 1..2)
+                    java.net.Socket().use { socket ->
+                        socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 5000)
+                        socket.soTimeout = 5000
+                        socket.getOutputStream().write("$nonce:$step\n".toByteArray(Charsets.UTF_8))
+                        assertEquals("Owned follow append acknowledged", "ok", socket.getInputStream().bufferedReader().readLine())
+                    }
+                }
+                selectOwnedOption(".chat-panel select:has(option[value='codex'])", "codex")
+                selectOwnedOption(".chat-panel select:has(option[value='conversation'])", "conversation")
+                replaceNativeText(scenario, path, followPath);closeSoftKeyboard();clickButton("Open transcript")
+                messages = followMessages(2)
+                awaitPage("initial owned follow source", "messages", messages)
+                val followBox = ".chat-panel .chat-follow-controls input[type=checkbox]"
+                awaitDocument(scenario, "follow control available", "document.querySelector('$followBox:not(:disabled)')?.checked===false")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, followBox)).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "follow enabled", "document.visibilityState==='visible' && document.querySelector('$followBox')?.checked===true && Boolean(document.querySelector('.chat-follow-controls [role=status]'))")
+                appendFollow(1)
+                messages = followMessages(3)
+                awaitPage("Follow displays appended message without Refresh", "messages", messages)
+                owner()
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, followBox)).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "follow disabled", "document.querySelector('$followBox')?.checked===false && !document.querySelector('.chat-follow-controls [role=status]')")
+                appendFollow(2)
+                Thread.sleep(7000)
+                assertEquals("Disabled Follow does not display the new message", "true", evaluate(scenario, exactMessages()))
+                clickButton("Refresh new messages")
+                messages = followMessages(4)
+                awaitPage("Refresh displays message appended while Follow was disabled", "messages", messages)
+                owner()
                 val draft = "Owned unsent Android recorded Conversation draft"
                 pasteOwnedText(scenario, "form.chat-composer textarea", draft, label);closeSoftKeyboard()
                 val region = ".chat-conversation-messages"
