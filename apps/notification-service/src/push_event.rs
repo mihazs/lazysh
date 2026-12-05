@@ -42,6 +42,26 @@ pub(crate) fn capture(
     event_expires: i64,
     binding: Option<(Uuid, Uuid)>,
 ) -> Result<String, ApiError> {
+    capture_for(
+        config,
+        config.slot_id(),
+        active,
+        generation,
+        at,
+        event_expires,
+        binding,
+    )
+}
+
+pub(crate) fn capture_for(
+    config: &PushConfig,
+    slot: Uuid,
+    active: String,
+    generation: i64,
+    at: i64,
+    event_expires: i64,
+    binding: Option<(Uuid, Uuid)>,
+) -> Result<String, ApiError> {
     if config.event_format() == EventFormat::Legacy {
         return Ok(active);
     }
@@ -53,7 +73,7 @@ pub(crate) fn capture(
     let snapshot = Snapshot {
         schema_version: if binding.is_some() { 3 } else { 2 },
         subscription: serde_json::from_str(&active).map_err(|_| ApiError::storage())?,
-        device_id: config.slot_id(),
+        device_id: slot,
         generation,
         issued_at: at,
         expires_at: at
@@ -63,11 +83,11 @@ pub(crate) fn capture(
         account_id: binding.map(|value| value.0),
         source_id: binding.map(|value| value.1),
     };
-    validate(config, &snapshot)?;
+    validate(config, slot, &snapshot)?;
     serde_json::to_string(&snapshot).map_err(|_| ApiError::storage())
 }
 
-fn validate(config: &PushConfig, snapshot: &Snapshot) -> Result<(), ApiError> {
+fn validate(config: &PushConfig, slot: Uuid, snapshot: &Snapshot) -> Result<(), ApiError> {
     let bound = match config.event_format() {
         EventFormat::BoundV2 => {
             snapshot.schema_version == 2
@@ -82,7 +102,7 @@ fn validate(config: &PushConfig, snapshot: &Snapshot) -> Result<(), ApiError> {
         EventFormat::Legacy => false,
     };
     if !bound
-        || snapshot.device_id != config.slot_id()
+        || snapshot.device_id != slot
         || snapshot.generation < 0
         || snapshot.issued_at < 0
         || snapshot.expires_at <= snapshot.issued_at
@@ -103,6 +123,26 @@ pub(crate) fn encrypted(
     at: i64,
     binding: Option<(Uuid, Uuid)>,
 ) -> Result<Option<EncryptedPush>, ApiError> {
+    encrypted_for(
+        config,
+        config.slot_id(),
+        None,
+        snapshot,
+        receipt,
+        at,
+        binding,
+    )
+}
+
+pub(crate) fn encrypted_for(
+    config: &PushConfig,
+    slot: Uuid,
+    generation: Option<i64>,
+    snapshot: &str,
+    receipt: &Receipt,
+    at: i64,
+    binding: Option<(Uuid, Uuid)>,
+) -> Result<Option<EncryptedPush>, ApiError> {
     let (subscription, body, ttl) = match config.event_format() {
         EventFormat::Legacy => (
             serde_json::from_str(snapshot).map_err(|_| ApiError::storage())?,
@@ -112,7 +152,10 @@ pub(crate) fn encrypted(
         EventFormat::BoundV2 | EventFormat::BoundV3 => {
             let snapshot: Snapshot =
                 serde_json::from_str(snapshot).map_err(|_| ApiError::storage())?;
-            validate(config, &snapshot)?;
+            validate(config, slot, &snapshot)?;
+            if generation.is_some_and(|expected| expected != snapshot.generation) {
+                return Err(ApiError::storage());
+            }
             if config.event_format() == EventFormat::BoundV3
                 && binding != snapshot.account_id.zip(snapshot.source_id)
             {
