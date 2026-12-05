@@ -220,7 +220,7 @@ header (sequence, width, height, scroll offset, timestamp), so the client never 
 | client to relay | `quality {rung}`, `pause`, `resume` | `rung` is `auto`, `high`, `balanced`, `low` or `minimal`: a named rung holds it (Data saver sends `minimal`), `auto` lets the relay choose. Pause when hidden. |
 | client to relay | `control {on}` | Turns Control on or off for the session. Off when a session starts. |
 | client to relay | `pointer {kind, x, y, button, clickCount}`, `wheel {x, y, deltaX, deltaY}`, `pinch {scale}`, `key {key, modifiers}`, `text {text}` | Accepted only while Control is on; see "Relay wire format". |
-| relay to client | `frame`, `state`, `quality {rung, pinned}`, `tabs`, `dialog {kind, message, defaultPrompt}`, `dialogClosed`, `notice {kind, count}`, `closed {reason}` | Page strings are untrusted text. |
+| relay to client | `frame`, `state`, `quality {rung, pinned}`, `tabs`, `dialog {kind, message, defaultPrompt}`, `dialogClosed`, `notice {kind, count}`, `loadFailed {reason, url}`, `loaded`, `closed {reason}` | Page strings are untrusted text. |
 
 Everything else is dropped with a counter, and the browser's protocol is not otherwise reachable.
 
@@ -580,8 +580,61 @@ except the user's own stop and `IdleReleased`. A browser released while hidden r
 so keyboard focus stays on it. On a phone (390 by 844) and on a desktop (1280 by 800) the picture keeps its shape inside the
 tool; there is no sideways scroll.
 
-Not in this slice: the browser opens `about:blank` (an address bar is [#1256](https://github.com/mihazs/lazysh/issues/1256)),
-the size is fixed when the browser starts, and `refused` counts and the relay's capabilities are read but not shown.
+The size is fixed when the browser starts, and `refused` counts are read but not shown.
+
+### First page, load failures and Open in host browser
+
+Status: the first page, the failure card and Open in host browser are in the app, next to the address bar, tabs and
+history of the Controls ([#3401](https://github.com/mihazs/lazysh/pull/3401)). **Try again** starts the browser again
+on the page that failed. A page loaded through the address bar, **Open in host browser** or a `navigate` command is
+loaded with `Page.navigate` and reported with `loadFailed` and `loaded` like the first page; going back or forward, to
+another tab or to a new one ends a failure card the app is still showing.
+
+**First page.** `host_browser_start` carries the address as `url`, checked with the relay's rule (`http`, `https` or
+`about:blank`). The relay opens `about:blank` and then loads the address with `Page.navigate`, not as a command-line
+argument, so that a failure to load it is reported like any other. That `about:blank` stays in the browser's history but is
+not a page to go back to: `canGoBack` is false on the first page. Without an address the tool shows a centered card,
+"No page is open. Tap a web address in the terminal and choose Open in host browser", instead of a silent blank view.
+
+**Load failures.** The relay reads the `errorText` of `Page.navigate` and the browser's own error page (a link the page
+followed, which no answer reports) and sends `loadFailed {reason, url}`, then `loaded` when the page stops loading.
+`reason` is a closed set that the relay derives from Chromium's `net::ERR_*` text, which is never forwarded; the app
+shows words that say what to do, in en, pt-BR and es, as an alert card over the stage (no extra row, so nothing above or
+below it moves) with **Try again**:
+
+| `reason` | From | Shown |
+| --- | --- | --- |
+| `NameNotResolved` | `NAME_NOT_RESOLVED` | The address could not be found; check how it is spelled. |
+| `Refused` | `CONNECTION_REFUSED`, `CONNECTION_RESET`, `CONNECTION_CLOSED`, `EMPTY_RESPONSE` | Nothing answered, or it refused the connection. |
+| `Unreachable` | `ADDRESS_UNREACHABLE`, `INTERNET_DISCONNECTED`, `NETWORK_CHANGED`, `CONNECTION_FAILED` | The host could not reach the address. |
+| `CertificateInvalid` | `CERT_*`, `SSL_*` | The security certificate is not valid; the page is not opened. |
+| `TimedOut` | `CONNECTION_TIMED_OUT`, `TIMED_OUT`, or a navigation still loading after 15 seconds | The page is taking too long. A slow page that finishes gets `loaded` and the card goes away. |
+| `Other` | everything else, and any reason the app does not know | The page could not be loaded. |
+
+`url` is the address that was asked for, at most 2048 characters, shown as text only. The app's native bridge passes
+exactly these two messages and drops any other field. An address that is not `http`, `https` or `about:blank` never
+reaches the page: the relay closes the session with `AddressRefused`. Not done: the Firefox adapter does not report
+load failures (its own error page is what the view shows).
+
+**Open in host browser.** When the Host browser is on for the session, a tap on a web address in the terminal (a plain
+address or an OSC 8 hyperlink) shows the link bar with **Open in browser**, **Open in host browser**, **Copy URL** and
+**Dismiss**. **Open in host browser** shows the Host browser tool and loads that page: it starts the browser on that
+address, or, when one is running, loads it there with the `navigate` command, so its tabs and history stay. A page a program on the host asked for through the companion's
+browser shim (`xdg-open`, `BROWSER`, see [Companion](companion.md#open-host-browser-requests-on-your-device-browser-shim))
+gets the same button on the request banner, **Open in host browser**, next to **Open once**.
+
+Rules:
+
+- Only `http` and `https`, at most 4096 bytes, no credentials and no control characters (the same check as **Open in
+  browser**); anything else is refused in the app, again by the native command and again by the relay.
+- Nothing opens without a tap. The host's policy for browser requests (Ask, Always, Never) keeps its meaning and still
+  opens on this device; a setting to open requests in the Host browser automatically is not built.
+- A request whose sign-in returns to a port on the host (its address carries a loopback `redirect_uri`) keeps opening on
+  this device and does not offer the Host browser: the loopback callback has to reach this device through the tunnel.
+- The link bar and the banner are the elements that already exist; the new button adds no row and takes no focus, so the
+  terminal's top edge and keyboard do not move.
+- A program that starts a browser binary directly, without `xdg-open`, `open` or `BROWSER`, is not seen by the shim; its
+  address is only offered when it is printed in the terminal.
 
 ## Input mapping for a phone
 

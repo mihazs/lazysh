@@ -383,6 +383,21 @@ it.each([['confirmed on this device and on in the host\'s settings',true,true,tr
   await waitFor(()=>expect(within(within(dialog).getByRole('tabpanel')).queryByRole('button',{name:'Host browser'})!==null).toBe(offered));
   expect(mocks.invoke.mock.calls.some(([command])=>command==='get_host_browser_settings')).toBe(confirmed);
 });
+it('shows the Host browser on a page asked for by a tap, and ignores a request when the tool is not offered',async()=>{
+  hostBrowserSwitch(true,()=>true);
+  const {requestHostBrowserOpen}=await import('./hostBrowser/openRequest');
+  await connectForNavigation('browser-host');
+  await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('get_host_browser_settings',{sessionId:'browser-host'},expect.anything()));
+  expect(mocks.hostBrowser).not.toHaveBeenCalled();
+  act(()=>{requestHostBrowserOpen('another-session','https://other.example/');});
+  expect(mocks.hostBrowser).not.toHaveBeenCalled();
+  act(()=>{requestHostBrowserOpen('browser-host','https://example.com/docs');});
+  const link=await screen.findByRole('link',{name:'open 1 https://example.com/docs'});
+  expect((link.parentElement as HTMLElement).hidden).toBe(false);
+  act(()=>{requestHostBrowserOpen('browser-host','https://example.com/next');});
+  await screen.findByRole('link',{name:'open 2 https://example.com/next'});
+  expect(mocks.hostBrowser.mock.calls).toEqual([['mount','browser-host']]);
+});
 it('keeps an opened Host browser running while another tool shows, and ends it when the switch is turned off',async()=>{
   let enabled=true;
   hostBrowserSwitch(true,()=>enabled);
