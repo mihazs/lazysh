@@ -6710,7 +6710,8 @@ class NativeWorkspaceTest {
             typeInto(scenario, parityPassword, wrong)
             submitOwnedConnect(scenario)
             trustOwnedHostKey(scenario, parity.fingerprint("primary"), "127.0.0.1:${parity.port("primary")}")
-            val refusal = "Authentication rejected by the server"
+            // The dialog names the problem and its remedy; the server's own wording moves to the technical details.
+            val refusal = "Authentication rejected Check the username and credentials, then try again."
             awaitOwnedRefusal(scenario, "wrong password", refusal)
             var facts = parity.observe("primary")
             assertEquals("A wrong password must reach sshd once and be rejected: $facts", 1, parityCount(facts, "failedPassword"))

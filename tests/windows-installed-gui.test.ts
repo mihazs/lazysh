@@ -568,7 +568,7 @@ actual('actual Windows installed GUI refuses a key the owned server rejects and,
       const connect = await connectWithKey(browser, (await server!.unauthorizedKey()).privateKey);
       await trustHostKey(browser, fingerprint);
       const rejected = await refusal(browser);
-      expect(rejected).toContain('Authentication rejected by the server');
+      expect(rejected).toContain('Authentication rejected Check the username and credentials, then try again.');
       // The server saw the attempt and refused it: the log names the failed key for the job user.
       const rejectedLog = server!.output();
       expect(rejectedLog).toContain(`Failed publickey for ${server!.username}`);
