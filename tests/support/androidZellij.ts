@@ -9,10 +9,13 @@ const tabNames=['alpha','beta'] as const;
 export function zellijActiveTab(text:string):ActiveTab {
   let tabs:unknown;
   try{tabs=JSON.parse(text);}catch{throw new Error(`Owned Zellij topology changed (unreadable, ${text.length} bytes)`);}
-  if(text.length>16384 || !Array.isArray(tabs) || tabs.length!==2 || tabs.some((tab,index)=>tab?.position!==index || tab.name!==tabNames[index] || typeof tab.active!=='boolean'))
-    throw new Error('Owned Zellij topology changed');
+  if(text.length>16384)throw new Error('Owned Zellij topology changed (readback too large)');
+  if(!Array.isArray(tabs) || tabs.length!==2)throw new Error('Owned Zellij topology changed (expected two tabs)');
+  if(tabs.some((tab,index)=>tab?.position!==index))throw new Error('Owned Zellij topology changed (unexpected tab positions)');
+  if(tabs.some((tab,index)=>tab.name!==tabNames[index]))throw new Error('Owned Zellij topology changed (unexpected tab names)');
+  if(tabs.some(tab=>typeof tab.active!=='boolean'))throw new Error('Owned Zellij topology changed (invalid active flags)');
   const active=tabs.filter(tab=>tab.active);
-  if(active.length>1)throw new Error('Owned Zellij topology changed');
+  if(active.length>1)throw new Error('Owned Zellij topology changed (multiple active tabs)');
   return active.length?active[0].position:null;
 }
 /** A busy session can answer one readback with nothing readable, or with a failed command; only an answer or failure that stays across several samples counts. */
