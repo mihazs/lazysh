@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.128.0] - 2026-12-05
+
+### New
+
+- **agents:** show recorded Grok Build mode changes ([#3529](https://github.com/mihazs/lazysh/pull/3529))
+
 ## [1.127.0] - 2026-12-05
 
 ### New
