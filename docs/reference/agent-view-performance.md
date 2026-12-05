@@ -231,6 +231,28 @@ Chromium with a 4x CPU throttle, the `typical` 100-message page unless noted, me
 The longest task is still above 50 ms at a 4x throttle: one React commit of the message list. A time-sliced render of the newest turns
 first would split it; not done. The Agent view's own search (`AgentSearch`) matches on the messages, and the folds that hold a match draw their rows (`reveal`), so it still finds and opens text inside a fold; the browser's find in page does not see text in a fold that was never opened.
 
+### Last known messages shown at once (coming back to a conversation)
+
+`agentConversationCache.ts` keeps the newest 100 messages of up to 8 read conversations in memory for the life of the page and
+`ChatPanel` paints them while the host is asked again (`data-stale` until the host answers). Memory only, never storage: a conversation
+can hold secrets, as the composer history does (`agentComposerHistory.ts` is also page-lifetime), and the cache is dropped when the app
+locks. A cold start, a new connection and another conversation are not helped. Tests: `ChatPanel.cache.test.tsx` (shown before the
+host answers and replaced by its answer, kept with the error when the host cannot answer, never shown for another conversation or
+session, gone after a lock). The benchmark opens the view once on a fast link, then measures opening it again with the modelled link and
+a warm connection (`revisit`); that remounts the whole Agent view, which has to bind the conversation again before it can show it, so it is
+a conservative case for switching between Herdr agents, where the binding is already known:
+
+| Scenario (revisit) | First open, no cache | Revisit |
+| --- | ---: | ---: |
+| tmux, LAN | 503 ms | **222 ms** |
+| Herdr, mobile | 1,009 ms | **212 ms** |
+| Herdr, mobile, 4x CPU | 1,194 ms | 313 ms |
+
+The revisit time is the bind step (the Agent view still checks that the conversation belongs to the pane) plus one render, so it grows
+with the link only by that step.
+
+A 2026-12-03 rerun used one access epoch for both opens after the cache was changed to clear on every epoch change. On a Ryzen 9 5900X with concurrent host activity and low CPU/I/O priority, the five-run desktop medians were 263 ms (tmux LAN), 579 ms (Herdr mobile-link model) and 754 ms (Herdr mobile-link model, 4x CPU throttle). A separate run asserted that cached messages appeared first in each scenario. The earlier measurement changed access epoch between opens and relied on the cache incorrectly surviving that change. These runs are not a controlled comparison, and neither measures a phone.
+
 ### Not measured
 
 - A real phone, the Android WebView, and the radio: needs a device number.
