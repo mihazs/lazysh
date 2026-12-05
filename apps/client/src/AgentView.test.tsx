@@ -1448,6 +1448,18 @@ describe('answering the open question of the agent',()=>{
       expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getByText(/Answer in the terminal/)).toBeTruthy();
     });
   });
+  // Regression: the dock under the conversation sent a person to the terminal for a question the conversation already shows as a card with its options.
+  it('answers the question from its card without the dock sending the person to the terminal',async()=>{
+    host('claude',[{...row('Claude Code','%3','needs_attention'),summary:'AskUserQuestion'}],'available',[[]]);
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='agent_reported_conversation'?{...page('claude',question([single])),activity:'waiting'}:fallback(command,args,options));
+    const asked=fakeTerminal(onTmux(dialogScreen('ask-single')));
+    render(<AgentView sessionId="ssh" shown tmux terminal={asked.terminal} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await bind();await advance(400);
+    expect(within(card()).getByRole('button',{name:'Blue'})).toBeTruthy();
+    expect(screen.queryByText('The agent is waiting for you in the terminal.')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  });
   it('shows no answer controls for a question the agent already got an answer to',async()=>{
     await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'answered'}]}]);await bind();await advance(400);
     await openFolds();
