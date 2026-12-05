@@ -501,6 +501,8 @@ pub enum Reply {
         session_name: String,
         window_name: String,
         pane_index: u32,
+        /// The program the pane runs (`#{pane_current_command}`), which names the agent of a pane that has not reported yet.
+        pane_command: String,
     },
     Bound {
         receipt: String,
@@ -655,7 +657,7 @@ impl Control {
         let rows = self
             .command(
                 &format!(
-                    "display-message -p -t {} '#{{pane_index}}'",
+                    "display-message -p -t {} '#{{pane_index}}|#{{pane_current_command}}'",
                     destination.pane_id
                 ),
                 budget,
@@ -664,12 +666,20 @@ impl Control {
         if rows.len() != 1 {
             return Err(protocol());
         }
-        let pane_index = rows[0].parse::<u32>().map_err(|_| protocol())?;
+        let (index, command) = rows[0].split_once('|').ok_or_else(protocol)?;
+        let pane_index = index.parse::<u32>().map_err(|_| protocol())?;
+        // A label for display and for naming the agent: bounded, and empty when it holds anything else than printable text.
+        let pane_command = if command.len() <= 256 && !command.chars().any(char::is_control) {
+            command.to_string()
+        } else {
+            String::new()
+        };
         Ok(Reply::Destination {
             destination,
             session_name: session.name.clone(),
             window_name: window.name.clone(),
             pane_index,
+            pane_command,
         })
     }
     async fn chat_ready(&mut self, target: &Destination, budget: &mut usize) -> Result<()> {

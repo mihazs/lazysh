@@ -72,8 +72,12 @@ it('keeps old-companion and key-shaped raw errors literal with manual fallback',
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));expect(await screen.findByRole('alert')).toHaveProperty('textContent','old companion: tmux_chat unavailable');
   expect(screen.getByText(t('chatTerminalFallback'))).toBeTruthy();expect(actions()).toEqual([{kind:'snapshot'}]);
 });
+it('reads the program the pane runs when the host names it, and a host that predates it',()=>{
+  expect(parseTerminalSnapshot({...snapshot,paneCommand:'claude'}).paneCommand).toBe('claude');
+  expect(parseTerminalSnapshot(snapshot).paneCommand).toBeUndefined();
+});
 it('rejects malformed/forged destination, receipt, source and operation shapes',()=>{
-  for(const value of [null,{...snapshot,extra:true},{...snapshot,paneIndex:-1},{...snapshot,paneIndex:0x100000000},{...snapshot,sessionName:'x'.repeat(1025)},
+  for(const value of [null,{...snapshot,extra:true},{...snapshot,paneIndex:-1},{...snapshot,paneIndex:0x100000000},{...snapshot,paneCommand:'cla\nude'},{...snapshot,paneCommand:7},{...snapshot,paneCommand:'x'.repeat(257)},{...snapshot,sessionName:'x'.repeat(1025)},
     {...snapshot,destination:{...target,paneId:'%1\n'}},{...snapshot,destination:{...target,sessionId:['$1']}},{...snapshot,destination:{...target,generation:'NOT-A-UUID'}}])expect(()=>parseTerminalSnapshot(value)).toThrow();
   for(const value of [{...bound,receipt:'forged'},{...bound,nextOperation:2},{...bound,destination:{...target,paneId:'%4'}},{...bound,unexpected:0}])expect(()=>parseTerminalBinding(value,target)).toThrow();
   for(const nextOperation of [0,1,3,-1,0x100000000])expect(()=>parseTerminalDelivered({kind:'delivered',nextOperation},1)).toThrow();
