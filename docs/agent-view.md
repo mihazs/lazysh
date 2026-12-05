@@ -176,7 +176,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   does not outrank it. A companion that sends no `background` changes nothing.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
-  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name. A workflow's header shows the time since that workflow's own start (not the
+  session's): it counts up while the run is running and stays at its end time once the run is done, failed or stopped.
   In path-selected and reported-history Claude conversations, workflows in uniquely bound sub-agents' active transcripts,
   including nested agents, also appear there; ambiguous bindings are omitted. Session-ID reads on Linux and macOS also
   include uniquely bound sub-agent workflows and live progress without exposing child paths. Child reads share a
