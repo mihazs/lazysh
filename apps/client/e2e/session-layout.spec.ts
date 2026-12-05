@@ -293,3 +293,17 @@ test('desktop session shortcuts switch, open, create and close sessions, and a f
   expect(calls.filter(call => call.command === 'local_write').map(call => call.args.data)).toEqual(['\x0f', '\x17']);
   expect(calls.filter(call => call.command === 'local_disconnect').map(call => call.args.sessionId)).toEqual(['local:fixture-1']);
 });
+
+test('the shortcut palette closes when switching connected sessions',async({page})=>{
+  await page.goto('/');
+  const switcher=await openSessions(page);
+  await switcher.locator('.session-choice').first().click();
+  await page.getByRole('button',{name:'Shortcut palette',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Shortcut palette'})).toBeVisible();
+  await page.getByRole('button',{name:'Switch terminal session',exact:true}).click();
+  await page.getByRole('dialog',{name:'Switch terminal session'}).locator('.session-choice').nth(1).click();
+  await expect(page.getByRole('dialog',{name:'Shortcut palette'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Switch terminal session',exact:true}).click();
+  await page.getByRole('dialog',{name:'Switch terminal session'}).locator('.session-choice').first().click();
+  await expect(page.getByRole('dialog',{name:'Shortcut palette'})).toHaveCount(0);
+});
