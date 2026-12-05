@@ -8,6 +8,7 @@ import {installTerminalLinks, urlAt} from './xterm/links';
 import {applyXtermPreferences} from './xterm/terminalBold';
 import {createTerminal, keepViewportScrolls, observeTerminalInput, syncTerminalViewport} from './xterm/terminal';
 import {inclusiveEnd} from './terminalTouchSelection';
+import {cellsBetween, logicalOffset, reflowedCell} from './terminalSelectionAnchor';
 import {TerminalEvents} from './terminalEvents';
 import {cwdFromOsc7, searchRows} from './terminalText';
 import {selectedTerminalText, selectTerminalRange, terminalCellAt, terminalWordAt} from './xterm/selection';
@@ -40,8 +41,32 @@ export class XtermTerminalAdapter implements TerminalAdapter {
   private disposed: Promise<void> | undefined;
   private active = true;
 
+  /**
+   * The text the user selected, read when the selection last changed. xterm.js reads a selection live from the rows
+   * under its cells, so a TUI that redraws those rows (scrolling an alternate screen) would change what Copy returns.
+   * shortcut: the text is rebuilt on every change, a drag over a very large selection pays for it on each move.
+   */
+  private pinned: string | undefined;
+  /** Set while a resize moves the selection over the same text, which stays pinned. */
+  private quiet = false;
+  private pins = 0;
+
   /** `xterm` is the one terminal of this session; the adapter takes ownership and disposes it. */
-  constructor(private readonly xterm: Terminal) {}
+  constructor(private readonly xterm: Terminal) {
+    xterm.onSelectionChange(() => { if (!this.quiet) this.pin(); });
+  }
+
+  private pin() { this.pins++; this.pinned = this.xterm.hasSelection() ? selectedTerminalText(this.xterm) : undefined; }
+  private quietly(change: () => void) {
+    this.quiet = true;
+    try { change(); } finally { this.quiet = false; }
+  }
+  /** xterm.js announces a selection that differs from the last one it announced, so a change that went unannounced is pinned here. */
+  private pinning(change: () => void) {
+    const before = this.pins;
+    change();
+    if (this.pins === before) this.pin();
+  }
 
   /** The mounted view's seams (viewport clamp guard, scroll repair), undone on detach. */
   private unmount: (() => void) | undefined;
@@ -141,7 +166,30 @@ export class XtermTerminalAdapter implements TerminalAdapter {
 
   requestSize(size: TerminalSize) {
     // With canonical resize enabled, `resize` is the controller's request: an intent, not a geometry change.
-    this.xterm.resize(size.columns, size.rows);
+    this.keepSelection(() => this.xterm.resize(size.columns, size.rows));
+  }
+
+  /**
+   * A resize that changes the width re-wraps the normal screen, which xterm.js does not follow with its selection.
+   * Each endpoint is tracked by a marker on the start of its logical line and moved to the same character afterwards.
+   * The alternate screen does not wrap, and Mosh's controller keeps its own selection, so both pass through.
+   */
+  private keepSelection(resize: () => void) {
+    const terminal = this.xterm, buffer = terminal.buffer.active, position = terminal.hasSelection() ? terminal.getSelectionPosition() : undefined;
+    if (!position || this.canonical || buffer.type !== 'normal') return resize();
+    const columns = terminal.cols;
+    const anchors = [position.start, position.end].map(cell => {
+      let first = cell.y;
+      while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+      return {marker: terminal.registerMarker(first - buffer.baseY - buffer.cursorY), offset: logicalOffset(cell, first, columns)};
+    });
+    try {
+      resize();
+      const [start, end] = anchors.map(({marker, offset}) => marker && !marker.isDisposed ? reflowedCell(offset, marker.line, terminal.cols) : undefined);
+      if (terminal.buffer.active !== buffer || !start || !end) return terminal.clearSelection();
+      // The new cells hold the same text, so the pinned text stays; reselecting would otherwise read it again.
+      this.quietly(() => terminal.select(start.x, start.y, cellsBetween(start, end, terminal.cols)));
+    } finally { anchors.forEach(({marker}) => marker?.dispose()); }
   }
 
   size() { return {columns: this.xterm.cols, rows: this.xterm.rows}; }
@@ -194,7 +242,7 @@ export class XtermTerminalAdapter implements TerminalAdapter {
 
   getSelection(): TerminalSelection | undefined {
     const range = this.selectionRange();
-    return range && {range, text: selectedTerminalText(this.xterm)};
+    return range && {range, text: this.selectedText()};
   }
 
   selectionRange(): TerminalRange | undefined {
@@ -203,12 +251,12 @@ export class XtermTerminalAdapter implements TerminalAdapter {
   }
 
   hasSelection() { return this.xterm.hasSelection(); }
-  selectedText() { return selectedTerminalText(this.xterm); }
+  selectedText() { return this.pinned ?? selectedTerminalText(this.xterm); }
 
-  select(range: TerminalRange) { selectTerminalRange(this.xterm, range); }
+  select(range: TerminalRange) { this.pinning(() => selectTerminalRange(this.xterm, range)); }
   selectWordAt(cell: TerminalCell) { return terminalWordAt(this.xterm, cell); }
-  selectAll() { this.xterm.selectAll(); }
-  clearSelection() { this.xterm.clearSelection(); }
+  selectAll() { this.pinning(() => this.xterm.selectAll()); }
+  clearSelection() { this.pinning(() => this.xterm.clearSelection()); }
 
   readRows(first: number, count: number, columns?: {start: number; end: number}) {
     const buffer = this.xterm.buffer.active;
@@ -256,7 +304,7 @@ export class XtermTerminalAdapter implements TerminalAdapter {
     if (history && addon.proposeDimensions()?.cols !== terminal.cols) while (top > 0 && buffer.getLine(top)?.isWrapped) top--;
     const anchor = history ? terminal.registerMarker(top - buffer.baseY - buffer.cursorY) : undefined;
     try {
-      addon.fit();
+      this.keepSelection(() => addon.fit());
       if (anchor && !anchor.isDisposed && terminal.buffer.active === buffer) terminal.scrollToLine(anchor.line);
     } finally { anchor?.dispose(); }
   }
