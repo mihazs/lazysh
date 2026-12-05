@@ -1,6 +1,6 @@
 import {$, browser} from '@wdio/globals';
 import Page from '../page';
-import {screenSize, swipe} from '../../support/gestures';
+import {screenBox, screenSize, swipe} from '../../support/gestures';
 
 /** The side menu: the full-screen page of the connected session, its Agents, Workspaces and Connections. Phone layout only. */
 class SideMenuComponent extends Page {
@@ -21,9 +21,11 @@ class SideMenuComponent extends Page {
    * (the connect flow ends with one), so, as a person would, the swipe is repeated until the menu is in view.
    */
   async openByEdgeSwipe() {
-    const {width, height} = await screenSize();
+    const {width} = await screenSize();
+    const content = await screenBox(() => $('.terminal-pane[style*="display: flex"] .terminal-canvas, .agent-view:not([hidden])'));
+    const y = content.y + content.height / 2;
     await browser.waitUntil(async () => {
-      await swipe({x: 2, y: height / 2}, {x: width * 0.7, y: height / 2});
+      await swipe({x: 2, y}, {x: width * 0.7, y});
       return this.in(() => this.root.waitForDisplayed({withinViewport: true, timeout: 1500}).then(() => true, () => false));
     }, {timeout: 20_000, timeoutMsg: 'The side menu did not open from the left-edge swipe'});
   }
