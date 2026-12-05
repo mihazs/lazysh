@@ -1633,9 +1633,17 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useSideMenuGestures({shell,menu:navigationRef,enabled:sideMenuMode && !navigationCovered,open:sidebar,onOpen:openNavigation,onClose:()=>setSidebar(false)});
   const agentSection=agentSections[activeId??'']??'live';
   const agentsVisible=sidebarShown && !navigationCovered && companionActive && navigationEntry.mode==='agents';
+  const boardFocusReturn=useRef<HTMLElement|null>(null);
   useEffect(()=>{
-    if(wideBoard && agentsVisible && view==='terminal' && shell.current?.querySelector('main')?.contains(document.activeElement))
-      navigationRef.current?.querySelector<HTMLButtonElement>('[data-workspace-mode=agents]')?.focus();
+    const agentsMode=navigationRef.current?.querySelector<HTMLButtonElement>('[data-workspace-mode=agents]');
+    if(wideBoard && agentsVisible && view==='terminal'){
+      const focused=document.activeElement;
+      if(shell.current?.querySelector('main')?.contains(focused)){boardFocusReturn.current=focused as HTMLElement;agentsMode?.focus();}
+      return;
+    }
+    // A toggle (chord, swipe) leaves focus on the Agents button the board took it to: hand it back to the terminal.
+    const previous=boardFocusReturn.current;boardFocusReturn.current=null;
+    if(previous?.isConnected && agentsMode && document.activeElement===agentsMode)previous.focus();
   },[wideBoard,agentsVisible,view]);
   const herdrNavigationVisible=sidebarShown && !navigationCovered && remoteActive && navigationEntry.mode!=='connections' && !pendingMuxRequest;
   const savedAgentOffset=agentDrawerOffset.current;

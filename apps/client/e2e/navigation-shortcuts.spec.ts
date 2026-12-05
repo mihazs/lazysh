@@ -49,6 +49,9 @@ async function expectOpen(page:Page,phone:boolean,name:'Agents'|'Workspaces') {
   await expect(mode(page,name==='Agents'?'Agents navigation':'Workspaces')).toHaveAttribute('aria-current','page');
   if(phone)await expect(page.locator('.sidebar')).toHaveClass(/sidebar-open/);
 }
+/** From 1100px wide, the Agents board covers the inert terminal, so its swipe and toolbar key are out of reach: the heading's return control closes it. */
+const boardCoversTerminal=(page:Page,name:'Agents'|'Workspaces')=>name==='Agents'&&(page.viewportSize()?.width??0)>=1100;
+const returnControl=(page:Page)=>page.locator('.workspace-destination-heading').getByRole('button',{name:'Return to terminal',exact:true});
 /** Vertical two-finger swipes across the visible terminal, through real touch input. */
 async function twoFingerSwipes(page:Page,phone:boolean) {
   const cdp=await page.context().newCDPSession(page);
@@ -152,7 +155,8 @@ test('two-finger swipes up and down in a plain terminal open Agents and Workspac
     await swipe(dy);
     await expectOpen(page,phone,name);
     // The phone drawer covers the terminal, so its back control returns; on a wide screen the same swipe does.
-    if(phone)await page.locator('.workspace-destination-heading').getByRole('button',{name:'Return to terminal',exact:true}).tap();
+    if(phone)await returnControl(page).tap();
+    else if(boardCoversTerminal(page,name))await returnControl(page).click();
     else await swipe(dy);
     await expectTerminal(page,phone);
   }
@@ -167,7 +171,7 @@ test('Agents and Workspaces toolbar keys open their views and return',async({pag
   for(const name of ['Agents','Workspaces'] as const){
     await keys.getByRole('button',{name,exact:true}).click();
     await expectOpen(page,phone,name);
-    if(phone)await page.locator('.workspace-destination-heading').getByRole('button',{name:'Return to terminal',exact:true}).click();
+    if(phone||boardCoversTerminal(page,name))await returnControl(page).click();
     else await keys.getByRole('button',{name,exact:true}).click();
     await expectTerminal(page,phone);
   }
