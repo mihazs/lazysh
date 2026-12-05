@@ -689,6 +689,61 @@ fn rollback_refuses_a_missing_unrecorded_swapped_or_broken_previous_copy() {
 }
 
 #[test]
+fn rollback_with_an_expected_previous_digest_refuses_a_kept_copy_that_changed() {
+    let fixture = host();
+    let (old, new) = (companion(OLD), companion(NEW));
+    assert_eq!(fixture.run(&["--yes"]).code, 0);
+    let looked_at = sha(&old);
+    let wrong = "a".repeat(64);
+
+    // Another digest than the one on disk: refused (exit 31) and nothing moves.
+    let refused = fixture.run(&[
+        "--rollback",
+        "--yes",
+        "--json",
+        "--expect-previous-sha256",
+        &wrong,
+    ]);
+    assert_eq!(refused.code, 31, "{}{}", refused.stdout, refused.stderr);
+    assert_eq!(refused.result()["error"]["kind"], "previousChanged");
+    assert_eq!(
+        (fixture.installed(), fixture.previous().unwrap()),
+        (new.clone(), old.clone())
+    );
+
+    // The digest the caller looked at restores it.
+    let args = [
+        "--rollback",
+        "--yes",
+        "--json",
+        "--expect-previous-sha256",
+        &looked_at,
+    ];
+    assert_eq!(fixture.run(&args).code, 0);
+    assert_eq!(
+        (fixture.installed(), fixture.previous().unwrap()),
+        (old, new)
+    );
+
+    // The same request again (a second click on a stale panel) would undo the rollback; the kept copy is another one now.
+    let stale = fixture.run(&args);
+    assert_eq!(stale.code, 31, "{}{}", stale.stdout, stale.stderr);
+    assert_eq!(fixture.installed(), companion(OLD));
+    assert_eq!(
+        locked(&fixture),
+        ["installation.lock", "lazysh-agent", "lazysh-agent.previous"]
+    );
+
+    // The digest means nothing without a rollback.
+    assert_eq!(
+        fixture
+            .run(&["--yes", "--expect-previous-sha256", &looked_at])
+            .code,
+        2
+    );
+}
+
+#[test]
 fn a_second_run_while_the_lock_is_held_is_busy_and_changes_nothing() {
     let fixture = host();
     let lock = fs::File::create(fixture.managed().join("installation.lock")).unwrap();
