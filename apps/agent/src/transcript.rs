@@ -218,6 +218,28 @@ pub struct TranscriptPage {
     pub session: Option<Value>,
 }
 
+impl TranscriptPage {
+    /// The conversation of a session that has not written its first message yet.
+    pub fn empty_conversation(agent: TranscriptAgent) -> Self {
+        Self {
+            schema_version: 1,
+            view: "active_branch",
+            agent,
+            messages: Vec::new(),
+            next_offset: 0,
+            has_more: false,
+            branch_id: None,
+            truncated: false,
+            has_newer: false,
+            checkpoint: None,
+            activity: None,
+            queued: Vec::new(),
+            work: None,
+            session: None,
+        }
+    }
+}
+
 /// Read record boundaries from an explicitly selected file; never follow image/tool paths.
 pub fn read_page(
     path: &Path,
