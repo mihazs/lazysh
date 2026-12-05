@@ -2048,7 +2048,7 @@ jobs:
             capture start-load adb shell "date -u; cat /proc/uptime /proc/loadavg /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory";
             sh .github/scripts/android-dismiss-error-dialogs.sh;
             case "$LAZYSH_ANDROID_RUNTIME_OWNER" in
-            herdr-navigation) bun run test:android-herdr-navigation; exit $? ;;
+            herdr-navigation) if [[ "${LAZYSH_ANDROID_UI_NATIVE_HERDR:-0}" == 1 ]]; then bun run test:android-native-herdr-navigation; else bun run test:android-herdr-navigation; fi; exit $? ;;
             tmux) if [[ "${LAZYSH_ANDROID_UI_NATIVE_TMUX:-0}" == 1 ]]; then bun run test:android-native-tmux; else bun run test:android-tmux; fi; exit $? ;;
             zellij) if [[ "${LAZYSH_ANDROID_UI_NATIVE_ZELLIJ:-0}" == 1 ]]; then bun run test:android-native-zellij; else bun run test:android-zellij; fi; exit $? ;;
             rmux) bun run test:android-native-rmux; exit $? ;;
@@ -2112,11 +2112,20 @@ jobs:
       ANDROID_SERIAL: emulator-5580
       CARGO_BUILD_JOBS: '2'
       LAZYSH_ANDROID_RUNTIME_OWNER: herdr-navigation
-    steps:
+      LAZYSH_ANDROID_HERDR_ARTIFACT: lazysh-android-herdr-navigation-results
+    steps: &android-herdr-navigation-steps
       - *source-checkout
       - *source-bun
       - *android-toolchains
       - *android-owned-rust
+      - *pinned-download-cache
+      - uses: ./.github/actions/ghostty-zig
+        if: env.LAZYSH_ANDROID_UI_NATIVE_HERDR == '1'
+        with:
+          link-source: 'true'
+      - name: Give the native Herdr navigation APK the pinned NDK
+        if: env.LAZYSH_ANDROID_UI_NATIVE_HERDR == '1'
+        run: echo "ANDROID_NDK_HOME=$NDK_HOME" >> "$GITHUB_ENV"
       - *android-owned-host-dependencies
       - *android-owned-namespace
       - *android-cache-identity
@@ -2131,10 +2140,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lazysh-android-herdr-navigation-results
+          name: ${{ env.LAZYSH_ANDROID_HERDR_ARTIFACT }}
           path: *android-runtime-result-paths
           if-no-files-found: warn
           retention-days: 3
+
+  # The Herdr navigation case on the native engine, separate from the xterm.js lane (#2500).
+  native-android-terminal-herdr-navigation:
+    env:
+      LAZYSH_ANDROID_UI_NATIVE_HERDR: '1'
+      LAZYSH_ANDROID_HERDR_ARTIFACT: lazysh-android-native-herdr-navigation-results
+      LAZYSH_ANDROID_RUNTIME_OWNER: herdr-navigation
+      CARGO_BUILD_JOBS: '2'
+      ANDROID_SERIAL: emulator-5580
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    needs: [changes, herdr-native]
+    if: needs.changes.outputs.android_herdr == 'true'
+    permissions:
+      actions: read
+      contents: read
+    steps: *android-herdr-navigation-steps
 
   # The real terminal core inside the packaged app (#2145): the app built with the optional native-terminal feature for arm64
   # (compiled and linked, never run) and x86_64, and the NativeTerminalCoreTest case, which opens a core through the renderer's IPC
