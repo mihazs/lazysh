@@ -35,7 +35,7 @@ export const agentsFixture={
   blockedSession:'33333333-3333-4333-8333-333333333333',blockedTab:'E2E_BLOCKED',shellTab:'E2E_SHELL',blockedReceiver:'blocked',
   // The host default is a third account, so a bar that shows Claude or Codex followed the pane and not the default.
   usage:()=>({schema_version:1,primary:'copilot',entries:[['anthropic','Claude','cld',100],['openai','Codex','gpt',35],['copilot','GitHub Copilot','ghc',7]].map(([id,name,short,used])=>({id,display_name:name,short_name:short,plan:'Pro',status:'ready',stale:false,
-    fetched_at:new Date().toISOString(),sections:[{type:'metric',label:'Weekly',value:`${used}%`,percent:used,headline:'percent',reading:'used'}]}))}),
+    fetched_at:'@NOW@',sections:[{type:'metric',label:'Weekly',value:`${used}%`,percent:used,headline:'percent',reading:'used'}]}))}),
 };
 export function ownedHerdrContext(snapshot:{workspaces:Record<string,unknown>[];tabs:Record<string,unknown>[]},agent:ReportedAgent,cwd:unknown,directory:string) {
   const workspaces=snapshot.workspaces.filter(value=>value.workspace_id===agent.workspaceId);
@@ -306,7 +306,7 @@ export class HerdrFixture {
     await startPane('codex',agentsFixture.codexSession,agentsFixture.codexTab,true,receiver(agentsFixture.receiver));
     const config=join(ssh.environment!.XDG_CONFIG_HOME!,'lazysh');await mkdir(config,{recursive:true,mode:0o700});
     await writeFile(join(config,'account-usage.toml'),'# The companion asks the stand-in ai-usagebar, which prints a recorded report, instead of the providers.\n[context]\nenabled = false\n[notifications]\nenabled = false\n',{mode:0o600});
-    await writeFile(join(bin,'ai-usagebar'),`#!/bin/sh\ncat <<'REPORT'\n${JSON.stringify(agentsFixture.usage())}\nREPORT\n`,{mode:0o700});
+    await writeFile(join(bin,'ai-usagebar'),`#!/bin/sh\n# A report older than ten minutes is stale and the bar adds "stale" to it, so it is stamped when the companion asks, not when the host was set up.\nsed "s/@NOW@/$(date -u +%Y-%m-%dT%H:%M:%SZ)/g" <<'REPORT'\n${JSON.stringify(agentsFixture.usage())}\nREPORT\n`,{mode:0o700});
   }
   async expectNavigationBytes() {
     if(!this.navigation)throw new Error('Owned navigation topology required');
