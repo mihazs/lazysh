@@ -10,6 +10,24 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.130.1] - 2026-12-05
+
+### New
+
+- **agents:** show progress while New agent starts an agent ([#3685](https://github.com/mihazs/lazysh/pull/3685))
+- **terminal:** type a tapped snippet straight into the terminal instead of opening the composer ([#3684](https://github.com/mihazs/lazysh/pull/3684))
+
+### Fixed
+
+- **agents:** answer multi-page questions in the Agent view and show the answers given ([#3711](https://github.com/mihazs/lazysh/pull/3711))
+- **terminal:** keep a text selection through scroll and resize ([#3686](https://github.com/mihazs/lazysh/pull/3686))
+- **agents:** count only active monitors in the Agent view and list them first ([#3682](https://github.com/mihazs/lazysh/pull/3682))
+- **browser:** opening Preview or another tool after the Host browser no longer freezes the app ([#3732](https://github.com/mihazs/lazysh/pull/3732))
+
+### Under the hood
+
+- **android:** stabilize native surface touch acceptance ([#3689](https://github.com/mihazs/lazysh/pull/3689))
+
 ## [1.130.0] - 2026-12-05
 
 ### New

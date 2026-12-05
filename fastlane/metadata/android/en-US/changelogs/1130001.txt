@@ -1,0 +1,7 @@
+- answer multi-page questions in the Agent view and show the answers given
+- keep a text selection through scroll and resize
+- count only active monitors in the Agent view and list them first
+- show progress while New agent starts an agent
+- type a tapped snippet straight into the terminal instead of opening the composer
+- opening Preview or another tool after the Host browser no longer freezes the app
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.130.1

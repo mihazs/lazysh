@@ -1,5 +1,59 @@
 # @lazysh/client
 
+## 1.130.1
+
+### Patch Changes
+
+- fix(agents): answer multi-page questions in the Agent view and show the answers given ([#3711](https://github.com/mihazs/lazysh/pull/3711))
+
+  <details><summary>Details</summary>
+
+  The question card in the Agent view no longer lists the options twice or sends you to the terminal: each option is one tappable button, a call with several questions shows one page at a time, and the answer the agent recorded (a typed one included) appears on the card. The terminal button only shows when the card cannot answer the question.
+
+  </details>
+- fix(terminal): keep a text selection through scroll and resize ([#3686](https://github.com/mihazs/lazysh/pull/3686))
+
+  <details><summary>Details</summary>
+
+  A selection now keeps the text you chose when the terminal scrolls, rotates, resizes (the keyboard opening or closing) or a full-screen program redraws the rows under it, and Copy returns that text. A quick tap anywhere outside the selected cells and the selection's own actions now clears the selection.
+
+  </details>
+- fix(agents): count only active monitors in the Agent view and list them first ([#3682](https://github.com/mihazs/lazysh/pull/3682))
+
+  <details><summary>Details</summary>
+
+  The background-work panel counts the monitors that still run instead of every monitor the conversation started, lists them before the ended ones and folds the history behind "N more". A monitor that reached its deadline now ends as done, and one that reported an event no longer ends with it.
+
+  </details>
+- feat(agents): show progress while New agent starts an agent ([#3685](https://github.com/mihazs/lazysh/pull/3685))
+
+  <details><summary>Details</summary>
+
+  The New agent dialog shows a spinner while it prepares and runs the commands, and the Agent view shows "Starting <agent>..." under its header until the new agent reports, with Show terminal and Dismiss after 45 seconds.
+
+  </details>
+- feat(terminal): type a tapped snippet straight into the terminal instead of opening the composer ([#3684](https://github.com/mihazs/lazysh/pull/3684))
+
+  <details><summary>Details</summary>
+
+  Tapping a snippet on the toolbar's Snippets page now pastes its text into the terminal without pressing Enter, so the soft keyboard and the toolbar page stay as they are. Snippets are no longer edited before sending; Compose still works for text you want to review first, and an open Compose draft is never overwritten.
+
+  </details>
+- fix(browser): opening Preview or another tool after the Host browser no longer freezes the app ([#3732](https://github.com/mihazs/lazysh/pull/3732))
+
+  <details><summary>Details</summary>
+
+  Once the Host browser had been opened in a session, choosing Preview, Files or Diff made the screen glitch until the app was restarted, because the kept Host browser and the tool shared one React key and each render replaced the other. The Host browser now has its own key, stays running while the other tool shows, and is not restarted.
+
+  </details>
+- test(android): stabilize native surface touch acceptance ([#3689](https://github.com/mihazs/lazysh/pull/3689))
+
+  <details><summary>Details</summary>
+
+  Wait for the owned window to accept input before checking both surface stacking orders.
+
+  </details>
+
 ## 1.130.0
 
 ### Minor Changes
