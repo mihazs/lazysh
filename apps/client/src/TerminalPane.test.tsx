@@ -2145,7 +2145,7 @@ it("portals only the active terminal controls into the existing header and retai
   const windowFocus=vi.spyOn(document,'hasFocus').mockReturnValue(true);
   const reportError=vi.fn(); const view=render(<TerminalPane session={session} active reportError={reportError} controlsTarget={target} />);
   try {
-    expect(within(target).getAllByRole('button')).toHaveLength(2);
+    expect(within(target).getAllByRole('button')).toHaveLength(3);
     fireEvent.click(within(target).getByRole('button',{name:'Compose'}));
     fireEvent.change(screen.getByLabelText('Compose text'),{target:{value:'c'}});
     const send=screen.getByRole('button',{name:'Send'});
@@ -2158,7 +2158,7 @@ it("portals only the active terminal controls into the existing header and retai
     view.rerender(<TerminalPane session={session} active={false} reportError={reportError} controlsTarget={target} />);
     expect(target.childElementCount).toBe(0);
     view.rerender(<TerminalPane session={session} active reportError={reportError} controlsTarget={target} />);
-    expect(within(target).getAllByRole('button')).toHaveLength(2);
+    expect(within(target).getAllByRole('button')).toHaveLength(3);
     view.unmount(); expect(target.childElementCount).toBe(0);
   } finally {windowFocus.mockRestore();target.remove();}
 });
