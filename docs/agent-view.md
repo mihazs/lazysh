@@ -331,6 +331,7 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 | Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree** and **Show terminal**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
 | Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Answer in the terminal."), the agent's last reported hook state in the header, and **Show terminal**. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
 | Agent detected, no reader in this view (Grok Build, every other records-only adapter, hook-only agents) | The agent's name and last reported hook state, labelled as state only ("This view shows only the last reported state of Pi. Its conversation stays in the terminal."), with **Show terminal**, no composer and no transcript read. An agent the view can read whose history is not reported says to turn on reported history in the companion instead. Records of an adapter not named above stay in the Chat tool view. |
+| A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", read-only (**Answer this one in the terminal**) with **Show terminal**: the options as large full-width rows, scrolling inside the card, so none sits under a keyboard. A page that takes text (a login link, an API key field), a multi-select (project MCP approval) or a list it cannot read exactly shows **The agent is waiting for you in the terminal**. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
 | A TUI dialog is open that no source can lift | A banner "The agent is waiting for you in the terminal" with **Show terminal**. The view does not switch by itself. |
 | Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, rmux until #1675, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | Read-only Agent view; the composer offers **Stage in terminal**. |
 | Zellij 0.45.1 or newer, the agent's pane named by its own hook report | One report of the attached session binds by itself; with several, the list asks which, and the pick takes input to its own pane. See [Zellij input](#zellij-input). |
@@ -645,7 +646,32 @@ transcript, so it works for dialogs no hook or transcript record describes.
   real agents with their accounts, so it runs on a development host and not in CI; its own test drives a fake agent in a real tmux pane (skipped
   where tmux is not installed).
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
-  the card says **The agent is waiting for you in the terminal**. Dialogs that read text (login codes, the "Tell Claude what to change" field) stay in the terminal.
+  the card says **The agent is waiting for you in the terminal**. Dialogs that read text (login codes, the "Tell Claude what to change" field) stay in the terminal. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
+
+### First-run dialogs
+
+A freshly started agent has no hook report and no transcript until its first dialog is answered (Claude Code's theme page, login, folder trust,
+the approval of a custom API key or of Bypass Permissions, the approval of a project's MCP servers; Codex's sign-in pages and folder trust), so no
+conversation binds and the view used to say only "No agent conversation for this terminal" while the dialog waited in the terminal.
+
+- **Which pane.** Under tmux, the host names the program the pane runs (`paneCommand` in the destination snapshot, tmux's `#{pane_current_command}`: `claude` or `codex`)
+  and the card reads the terminal screen for that agent's profile. A pane running another program, or a host that predates the field, shows the
+  text as before. A report that names an agent but no conversation reads the same way.
+- **Layout.** The card is the content of the conversation area: the title, the text under it in a scroll area of at most 40% of the height, the options as
+  stacked full-width rows of at least 48 px (the highlighted one marked), and **Cancel the dialog** and **Show terminal** at the bottom. When the
+  keyboard is open the card is at most as tall as the view and scrolls inside itself; it is not part of the terminal, so the terminal's top edge and focus do not
+  change. The view has no composer in this state and never opens the keyboard.
+- **Cancel only where Esc leaves.** A page where Esc has nowhere to go (Claude Code's theme page, Codex's first sign-in list, which end in Enter only) lifts with
+  `noCancel` and shows no **Cancel the dialog**, as a question of Codex does. A page that says how to go back (`Press esc to go back`) does.
+- **First-run shapes.** Claude Code's theme page has no rule and no footer: its title (which a narrow terminal wraps), the rows under it and a list of unnumbered rows
+  (`❯` before the highlighted one, `✔` before the saved one) are data in `agentDialogLift.ts`. Codex's sign-in pages (`Welcome to Codex ...`, options drawn as `> 1. Sign in with ChatGPT` with a
+  description row and a blank row between them, footer `Press enter to continue`) and folder trust (`enter continue · esc back · ^c quit`) are data in `agentDialogLiftCodex.ts`.
+  Captured from Claude Code 2.1.326 and Codex 0.174.0 in a throwaway home (`src/test/agentDialogs/*firstrun*`, `codex-0.174.0-*`). The Claude login list has no footer, the project MCP approval is
+  a multi-select, and Codex's browser link and API key pages take text: all stay **The agent is waiting for you in the terminal**. A dialog of Codex that reviews hooks and Claude Code's update
+  prompt were not captured and show the banner when their footer is not one of those above.
+- **Read-only for now.** The card answers only when a bound input exists, and a fresh pane has none: the host's `tmux_chat` binds to a transcript source. The options are
+  not buttons, and the card says to answer in the terminal. Answering a fresh pane (a dialog-only binding that allows only `pick` and `dismiss`) is the next step of
+  [#3670](https://github.com/mihazs/lazysh/issues/3670). Herdr and Zellij read the agent pane through the host and need a pane without a session id first.
 
 ## Schedule the dialog drift check on a development host
 

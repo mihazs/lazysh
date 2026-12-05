@@ -15,7 +15,7 @@ import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
-import {publishAnswerGuard, publishTaskGuard, useComposerControl} from './agentDialogAnswer';
+import {publishAnswerGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {useNames} from './agentSessionNames';
@@ -56,6 +56,8 @@ function StartButtons({sessionId}:{sessionId:string}) {
 }
 /** `partial` is an agent the view names but cannot follow as a conversation; `records` is what a records-only adapter wrote for that session, shown read-only. */
 type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords} | {kind: 'bound'; row: AgentSession; conversation: BoundConversation};
+/** The program a tmux pane runs while its agent has not reported yet (`#{pane_current_command}`, as the host reads it), by the agent whose dialogs the card reads. */
+const paneAgents: Readonly<Record<string, string>> = {claude: 'Claude Code', codex: 'Codex'};
 const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId;
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
@@ -70,6 +72,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [access] = useState(captureAccess);
   const invoke = useMemo(() => bindProtectedInvoke(access), [access]);
   const [binding, setBinding] = useState<Binding>({kind: 'finding'});
+  const [paneCommand, setPaneCommand] = useState<string>();
   const [sessions,setSessions] = useState<AgentSession[]>([]);
   const [picked,setPicked] = useState<Selection>();
   const [selecting,setSelecting] = useState(false);
@@ -134,7 +137,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         setSessions(reports.filter(row=>row.agent in conversationAgents && reports.filter(other=>other.sessionId===row.sessionId).length===1));
         // Pane identity is the evidence: TMUX_PANE ties a hook report to this tmux terminal; in a Zellij session, the one report that names a pane of it.
         const own = zellijSession ? reports.filter(row => zellijPane(row.paneId)?.session === zellijSession) : [];
-        const pane = tmux ? parseTerminalSnapshot(terminal).destination.paneId : own.length === 1 ? own[0].paneId ?? undefined : undefined;
+        const destination = tmux ? parseTerminalSnapshot(terminal) : undefined;
+        const pane = destination ? destination.destination.paneId : own.length === 1 ? own[0].paneId ?? undefined : undefined;
         const matching = pane === undefined ? [] : reports.filter(row => row.paneId === pane);
         const row = matching.length===1 ? matching[0] : undefined;
         const agent = row && conversationAgents[row.agent as keyof typeof conversationAgents];
@@ -150,12 +154,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
             }
           } catch { /* A detected agent remains visible when its history is unavailable. */ }
         }
+        if (alive && access.current()) setPaneCommand(destination?.paneCommand);
         if (alive && access.current()) setBinding(previous => !row ? {kind: 'none'}
           : records ? {kind: 'partial', row, records: previous.kind === 'partial' && sameSource(previous.records, records) ? previous.records : records}
           : !conversation ? {kind: 'partial', row}
           : {kind: 'bound', row, conversation: previous.kind === 'bound' && sameSource(previous.conversation, conversation) ? previous.conversation : conversation});
       } catch {
-        if (alive && access.current()) {setSessions([]);setBinding({kind:'none'});}
+        if (alive && access.current()) {setSessions([]);setBinding({kind:'none'});setPaneCommand(undefined);}
       } finally { flight = false; }
     }
     void bind();
@@ -353,6 +358,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const focusedFolder=herdrSession ? navigation.data?.snapshot?.panes.find(pane=>pane.focused)?.cwd ?? undefined : undefined;
   const viewFolder=selected ? selected.cwd ?? selected.row?.project : row?.project ?? focusedFolder;
   const listing=!!herdrSession && !selected && (!reader || choosing);
+  // A freshly started agent has no report and no transcript until its first dialog is answered (login, folder trust, an update), yet its pane shows that dialog:
+  // the card reads the terminal's screen, for an agent the pane names itself or a report names without a conversation. Read-only until the host can prove the pane.
+  const freshAgent = tmux && !herdrSession && !zellijSession && !selected && !reader && !records
+    ? binding.kind === 'partial' ? (hasDialogProfile(binding.row.agent) ? binding.row.agent : undefined) : binding.kind === 'none' && paneCommand ? paneAgents[paneCommand] : undefined : undefined;
+  const freshDialog = useDialogOpen(sessionId) && !!freshAgent;
   return <section className="agent-view" data-testid="agent-view" data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
     <header className="agent-view-header">
       {state && !canSwitch && <StatusRing tone={state.tone} />}
@@ -408,7 +418,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)} onShowTerminal={onShowTerminal}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && <p role="status">{t('agentViewFinding')}</p>}
-    {!reader && !herdrSession && binding.kind !== 'finding' && <div className="agent-view-fallback">
+    {!reader && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
@@ -438,6 +448,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && (selected?.status !== 'working' || (herdrReport?.sessionId === herdrAgent.agentSessionId && waitingKind(herdrReport) === 'question'))} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && row.state !== 'working'} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
+    {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={false} guard={paneGuard} fresh onShowTerminal={onShowTerminal} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && reader && fresh}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo}
       modelAction={shown && fresh && tmux && !selected && kept.agent === 'claude' && composerControl?.ready ? askModel : undefined}

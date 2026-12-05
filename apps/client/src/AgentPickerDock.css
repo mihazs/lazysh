@@ -15,3 +15,13 @@
 .agent-picker-screen { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-picker-confirm { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--theme-warning, #ead397) 45%, var(--border)); border-radius: 8px; }
 .agent-picker-confirm p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+/* A freshly started agent has no conversation: its first dialog is the content of the view. The body scrolls within 40% of the card, the options
+ * are large full-width buttons that scroll inside the card (never under a keyboard that shrank the view), and the two exits stay pinned at the bottom. */
+.agent-picker[data-fresh] { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-height: 100%; margin: 8px; padding: 12px; overflow: hidden; }
+.agent-picker[data-fresh] > h4 { flex: none; }
+.agent-picker[data-fresh] > .agent-picker-body { flex: none; max-height: 40%; }
+.agent-picker[data-fresh] > .agent-picker-options { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; align-content: start; }
+.agent-picker[data-fresh] > .agent-picker-screen { flex: 1 1 auto; min-height: 0; }
+.agent-picker[data-fresh] .agent-picker-options :is(button, p) { min-height: 48px; }
+.agent-picker[data-fresh] > :is(.button-row, p, section) { flex: none; }
+.agent-picker[data-fresh] > .button-row button { flex: 1 1 8rem; min-height: 48px; }

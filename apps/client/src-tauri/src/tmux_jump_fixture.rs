@@ -2782,6 +2782,8 @@ async fn chat_input_probe() {
     assert_eq!(shown["sessionName"], "recorded");
     assert_eq!(shown["windowName"], "Selected history | 界");
     assert_eq!(shown["paneIndex"], 0);
+    // The program the pane runs, which names an agent that has not reported yet.
+    assert_eq!(shown["paneCommand"], "cat");
     let original_process = servers.direct(
         "chat-a",
         &["display-message", "-p", "-t", "%0", "#{pane_pid}"],

@@ -64,12 +64,13 @@ const phaseNote = (phase: Exclude<Phase, 'idle' | 'sending'>) => ({stale: t('age
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
  * A dialog it cannot read exactly, or one the composer is not bound to answer, says so and offers the terminal. */
-export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable, guard, waiting, onShowTerminal}: {
+export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable, guard, waiting, fresh, onShowTerminal}: {
   sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
   /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
   /** The type of interaction reported by the agent, when available. */
-  waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown'; onShowTerminal: () => void;
+  waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
+  /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean; onShowTerminal: () => void;
 }) {
   const {lift, rows: screenRows} = useScreenLift(terminal, shown, agent);
   // A Claude approval has its own card. Question cards can be absent or read-only,
@@ -146,7 +147,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     return () => window.removeEventListener('keydown', key);
   });
 
-  if (dialog) return <section className="agent-picker" aria-label={t('agentPickerTitle')} data-readonly={!live || undefined}>
+  if (dialog) return <section className="agent-picker" aria-label={t('agentPickerTitle')} data-readonly={!live || undefined} data-fresh={fresh || undefined}>
     <h4>{dialog.title}</h4>
     {dialog.body.length > 0 && <div className="agent-picker-body">{dialog.body.map((line, index) => <p key={index}>{line}</p>)}</div>}
     <ol className="agent-picker-options">{dialog.options.map((option, index) => <li key={index}>
@@ -167,7 +168,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     {!live && <p role="note">{t('agentPickerTerminalOnly')}</p>}
     {phase !== 'idle' && phase !== 'sending' && <p role="alert">{phaseNote(phase)}</p>}
     <div className="button-row">
-      {live && !dialog.interrupts && <button type="button" disabled={busy} onClick={() => void answer()}>{t('agentPickerCancel')}</button>}
+      {live && !dialog.noCancel && <button type="button" disabled={busy} onClick={() => void answer()}>{t('agentPickerCancel')}</button>}
       <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
     </div>
   </section>;
@@ -176,7 +177,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const unreadable = !hasDialogProfile(agent) && (waiting === 'approval' || waiting === 'plan');
   // A question is shown as it is drawn; any other dialog the profile cannot read exactly shows its own rows, read-only.
   const question = questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
-  if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <section className="agent-picker" aria-label={t('agentPickerTitle')}>
+  if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <section className="agent-picker" aria-label={t('agentPickerTitle')} data-fresh={fresh || undefined}>
     {question && <pre className="agent-picker-screen">{question}</pre>}
     <p role="status">{t('agentWaitingInTerminal')}</p>
     <div className="button-row"><button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button></div>

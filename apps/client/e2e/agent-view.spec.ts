@@ -580,6 +580,47 @@ test('answers a question Codex asks with the keys a person presses and offers no
   expect(sent).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
 
+/** A tmux pane that no agent has reported from, which runs `claude` and draws the page Claude Code 2.1.326 shows on a first start. */
+test('shows the first-run page of a freshly started agent as a card that fits the screen, also with the keyboard open, and leaves the terminal alone',async({page})=>{
+  await open(page);
+  await page.evaluate(()=>{
+    const base=window.nativeFixtureInvoke!;
+    window.nativeFixtureInvoke=async(command,args)=>{
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
+      const result=await base(command,args);
+      return command==='tmux_chat' && (args.action as {kind:string}).kind==='snapshot' ? {...(result as object),paneCommand:'claude'} : result;
+    };
+  });
+  // The page without its welcome art and the code preview under the list, which a phone's short screen would scroll off.
+  const rows=readFileSync(new URL('../src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt',import.meta.url),'utf8').split('\n').filter(row=>!/^[. *█▓░▄]+$|^ ?╌|^ {1,2}\d |Syntax theme|^$/.test(row)||row==='');
+  await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
+  const terminal=page.locator('.terminal-pane:visible');
+  const edge=async()=>(await terminal.boundingBox())!.y;
+  const top=await edge();
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(card.getByRole('heading',{name:/^Choose the text style/})).toBeVisible({timeout:8000});
+  await expect(agentView(page).getByText('No agent conversation for this terminal.')).toHaveCount(0);
+  await expect(card.getByText('Dark mode',{exact:true})).toBeVisible();
+  // Nothing proves the pane to the host yet, so the card only shows the page and sends the way to the terminal.
+  await expect(card.getByRole('note')).toHaveText('Answer this one in the terminal.');
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+  // The keyboard of a phone shrinks the screen: the card keeps inside it, and its exit is still within reach.
+  const size=page.viewportSize()!;
+  await page.setViewportSize({width:size.width,height:Math.round(size.height*0.5)});
+  const show=card.getByRole('button',{name:'Show terminal',exact:true});
+  await expect(show).toBeVisible();
+  const [cardBox,showBox]=await Promise.all([card.boundingBox(),show.boundingBox()]);
+  expect(cardBox!.y+cardBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
+  expect(showBox!.y+showBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
+  expect(showBox!.height).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize(size);
+  await show.click();
+  await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
+  // The card is not part of the terminal: its top edge is where it was.
+  expect(await edge()).toBe(top);
+});
+
 /** A tmux session whose Claude conversation lists one running background shell. */
 async function openWithShell(page:Page) {
   await open(page);await asClaude(page);
