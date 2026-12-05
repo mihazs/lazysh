@@ -2111,12 +2111,22 @@ class NativeWorkspaceTest {
         else workspaceMenuAction(scenario, "Preferences")
     }
 
+    /** A phone's open side menu covers the More button, so the board is left for the terminal first; [closeAgentPreferences] brings it back. */
     private fun openAgentPreferences(scenario: ActivityScenario<MainActivity>) {
         val back = ".sidebar button[aria-label='Return to terminal']"
-        if (evaluate(scenario, workspaceElementVisible(back)) == "true")
+        if (evaluate(scenario, workspaceElementVisible(back)) == "true") {
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, back)).perform(webClick())
+            awaitDocument(scenario, "side menu closed before Preferences", "!" + workspaceElementVisible(back))
+        }
         openPreferences(scenario)
-        preferencesCategory(scenario, "agents")
+        preferencesCategory(scenario, "agents", diagnoseClick = true)
+    }
+
+    /** Closes Preferences and shows the Agents board again, which opening Preferences from the terminal left. */
+    private fun closeAgentPreferences(scenario: ActivityScenario<MainActivity>) {
+        closePreferences()
+        awaitDocument(scenario, "agent settings closed", "!document.querySelector(\"button[aria-label='Close Preferences']\")")
+        sessionView(scenario, "Agents")
     }
 
     /** An open hosts drawer makes the workspace inert, and an earlier case on the shared activity can leave it open. */
@@ -2261,7 +2271,6 @@ class NativeWorkspaceTest {
     private fun verifyBoardKeepAwake(scenario: ActivityScenario<MainActivity>, herdr: JSONObject? = null) {
         // The switch is in the document only while Preferences > Agents is open.
         val checkbox = "[data-settings-page=agents]:not([hidden]) .keep-awake-control input[type=checkbox]"
-        val preferencesClosed = "!document.querySelector(\"button[aria-label='Close Preferences']\")"
         val off = "Keep awake is off."
         val paused = "Keep awake is paused until this board is visible and focused."
         var observedActivity: MainActivity? = null
@@ -2293,11 +2302,7 @@ class NativeWorkspaceTest {
                 "//nav[contains(@class,'workspace-navigation-modes')]/button[normalize-space(.)='$name']"))
                 .perform(webScrollIntoView()).perform(webClick())
         }
-        fun closeSettings() {
-            closePreferences()
-            awaitDocument(scenario, "agent settings closed", preferencesClosed)
-            sessionView(scenario, "Agents")
-        }
+        fun closeSettings() = closeAgentPreferences(scenario)
         fun recordReadiness(failure: Throwable, stage: String) {
             runCatching {
                 val sample = BoardReadinessObservation.collect(observedActivity, ::webView)
@@ -2315,10 +2320,11 @@ class NativeWorkspaceTest {
                 block()
             } catch (failure: Throwable) {
                 recordReadiness(failure, "before closing Preferences")
+                runCatching { closePreferences() }
                 throw failure
-            } finally {
-                runCatching { closeSettings() }
             }
+            // Not swallowed: a Preferences page or board that stays closed would otherwise surface as an unrelated display-flag timeout.
+            closeSettings()
         }
         // Flips the switch in Preferences, lets `settle` observe the result there, and returns to the board.
         fun toggle(settle: () -> Unit) = inSettings {
@@ -6332,7 +6338,7 @@ class NativeWorkspaceTest {
                     proof.getBoolean("textMatches") && proof.getBoolean("pathMatches") && proof.getBoolean("residueAbsent"))
                 assertEquals("Owned companion must keep the packaged native process", originalProcess, android.os.Process.myPid())
             }
-            onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button[aria-label='Close Preferences']")).perform(webClick())
+            closeAgentPreferences(scenario)
             returnToTerminal()
             terminalProof(true)
             println("lazysh packaged companion: actual Install and Update reused results, public version/path, original terminal shell and cleanup completed")
