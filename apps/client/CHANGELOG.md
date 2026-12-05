@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.127.0
+
+### Minor Changes
+
+- feat(browser): navigate host browser tabs and open pages on this device ([#3401](https://github.com/mihazs/lazysh/pull/3401))
+
+  <details><summary>Details</summary>
+
+  Loopback HTTP pages open through Preview; external pages ask for confirmation before opening on this device. The host browser stays mounted when Preview opens.
+
+  </details>
+
 ## 1.126.0
 
 ### Minor Changes
