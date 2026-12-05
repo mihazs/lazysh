@@ -4,6 +4,7 @@ import {installNativeBridge} from './fixtures/nativeBridge';
 import {workspaceControl} from './fixtures/workspaceControl';
 import {connectHost} from './fixtures/connectHost';
 import {fitsWidth} from './fixtures/dialogFit';
+import {onAdapter} from './fixtures/terminalState';
 import {tmuxChatBound,tmuxChatSnapshot} from '../src/test/tmuxChat';
 import {preview} from './fixtures/recorded-images/browser';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '../src/test/opencodeRecorded';
@@ -166,6 +167,25 @@ async function showAgent(page:Page) {
   return agent;
 }
 const fixture=(page:Page)=>page.evaluate(()=>({...window.agentView,channels:undefined,watch:undefined,emit:undefined,messages:undefined,holdEarlier:undefined}));
+
+test('Transcript returns to the same xterm history position without input or reconnect',async({page})=>{
+  await open(page);
+  await page.locator('.terminal-pane:visible .xterm').evaluate(node=>node.setAttribute('data-chat-origin',''));
+  expect(await onAdapter(page,adapter=>adapter.backend)).toBe('xterm');
+  await onAdapter(page,adapter=>adapter.scroll({kind:'lines',delta:-5}));
+  const before=await onAdapter(page,adapter=>{const viewport=adapter.viewport();return {viewport,top:adapter.readRows!(viewport.top,1)};});
+  expect(before.viewport.following).toBe(false);
+  const commands=await fixture(page);
+  await (await workspaceControl(page,'Transcript')).click();
+  await expect(page.locator('.terminal-pane:visible')).toHaveCount(0);
+  await page.getByRole('navigation',{name:'Tool navigation'}).getByRole('button',{name:'Return to terminal',exact:true}).click();
+  await expect(page.locator('.terminal-pane:visible .xterm[data-chat-origin]')).toHaveCount(1);
+  const after=await onAdapter(page,adapter=>{const viewport=adapter.viewport();return {viewport,top:adapter.readRows!(viewport.top,1)};});
+  expect(after).toEqual(before);
+  const returned=await fixture(page);
+  expect({attachments:returned.attachments,stdin:returned.stdin}).toEqual({attachments:commands.attachments,stdin:[]});
+  expect(returned.inputs.filter(input=>input.kind==='input')).toEqual([]);
+});
 
 test('switches the same tmux session between Terminal and Agent mid-turn without touching the terminal, and both inputs reach both views',async({page})=>{
   await open(page);
