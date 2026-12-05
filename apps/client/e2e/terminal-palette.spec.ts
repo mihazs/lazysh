@@ -3,8 +3,8 @@ import {openToolbarTerminal} from './fixtures/localTerminal';
 
 test('palette overlays the terminal, keeps its draft and routes shortcuts without opening a connection',async({page},testInfo)=>{
   if(testInfo.project.name==='phone')await page.setViewportSize({width:320,height:700});
-  const keys=await openToolbarTerminal(page,testInfo,{snippets:[{label:'Greet',text:'hello'}],chords:[{label:'Mark',keys:'text:PALETTE_MARK'}]});
-  const opener=keys.getByRole('button',{name:'Shortcut palette',exact:true});
+  await openToolbarTerminal(page,testInfo,{snippets:[{label:'Greet',text:'hello'}],chords:[{label:'Mark',keys:'text:PALETTE_MARK'}]});
+  const opener=page.getByRole('button',{name:'Shortcut palette',exact:true});
   await expect(opener).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>window.simpleShortcutResizes.length)).toBeGreaterThan(0);
   const canvas=page.locator('.terminal-canvas:visible');

@@ -228,7 +228,7 @@ actions. Real multiplexers and physical touch are separate acceptance gates.
 
 ## Floating shortcut palette
 
-The ellipsis at the start of the terminal key strip opens a palette over the
+The shortcut palette button in the terminal header opens a palette over the
 terminal without resizing it. Favorites use the saved snippets and chords;
 **Add shortcut** opens snippet settings. Terminal keys use the same controls as
 the strip. Choose an agent to stage one of its common slash commands in the

@@ -10,7 +10,7 @@ import { createPortal } from "react-dom";
 import type {PathLink} from "./terminalLinks";
 import {resolveTerminalPath} from "./hostPath";
 import HostPathSheet from "./HostPathSheet";
-import { ChevronsUp, Keyboard, KeyboardOff, Layers, Lock, PanelBottomClose, PanelBottomOpen, SquarePen } from "lucide-react";
+import { ChevronsUp, Command, Keyboard, KeyboardOff, Layers, Lock, PanelBottomClose, PanelBottomOpen, SquarePen } from "lucide-react";
 import { toolbarIcons } from "./toolbarIcons";
 import {slashCommands,slashText} from './agentSlashCommands';
 import { useSoftKeyboard } from "./useSoftKeyboard";
@@ -330,7 +330,6 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const gesture = useRef<{x: number; y: number; distance: number; fontSize: number; zoomed: boolean; moved: Set<number>} | null>(null);
   // A phone remembers the last choice on this device; a desktop window starts from its auto-hide setting every time.
   const toolbarVisible = toolbarOverride ?? (phone && preferences.toolbarHidden !== undefined ? !preferences.toolbarHidden : !(preferences.autoHideToolbar && desktopPointer));
-  useEffect(()=>{if(!toolbarVisible)setPaletteOpen(false);},[toolbarVisible]);
   function setToolbarShown(shown: boolean) {
     if (!phone) {setToolbarOverride(shown); return;}
     try {savePreferences({...preferences, toolbarHidden: !shown}); setToolbarOverride(null);} catch {setToolbarOverride(shown);}
@@ -1351,6 +1350,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     <button type="button" className="icon-button" title={t('terminalCompose')} aria-label={t('terminalCompose')} aria-pressed={composing} onClick={() => setComposing(!composing)}><SquarePen size={18} aria-hidden="true" /></button>
     {softKeyboard.open !== null && !keyboardKeyReachable && <button type="button" className="icon-button" data-keyboard={softKeyboard.open ? "open" : "closed"} title={softKeyboard.open ? t("terminalHideKeyboard") : t("terminalShowKeyboard")} aria-label={softKeyboard.open ? t("terminalHideKeyboard") : t("terminalShowKeyboard")} disabled={!session.connected} onPointerDown={event => event.preventDefault()} onClick={toggleKeyboard}>{softKeyboard.open ? <KeyboardOff size={18} aria-hidden="true" /> : <Keyboard size={18} aria-hidden="true" />}</button>}
     <button type="button" className="icon-button" title={toolbarVisible ? t("terminalHideKeys") : t("terminalShowKeys")} aria-label={toolbarVisible ? t("terminalHideKeys") : t("terminalShowKeys")} onClick={() => setToolbarShown(!toolbarVisible)} aria-expanded={toolbarVisible}>{toolbarVisible ? <PanelBottomClose size={18} aria-hidden="true" /> : <PanelBottomOpen size={18} aria-hidden="true" />}</button>
+    <button ref={paletteTrigger} type="button" className="icon-button" title={t('terminalPalette')} aria-label={t('terminalPalette')} aria-expanded={paletteOpen} aria-controls={paletteOpen?paletteId:undefined} disabled={!session.connected} onClick={()=>{if(activeRef.current && access.current() && !document.hidden)setPaletteOpen(value=>!value);}}><Command size={18} aria-hidden="true" /></button>
     {!controlsTarget && !bottomMenuTarget && bottomMenuAction}
   </div>;
   return <div ref={pane} className={swiping ? "terminal-pane terminal-pane-swiping" : "terminal-pane"} style={{display: active || swiping ? "flex" : "none"}} onFocus={() => {typing.current = false;}}>
@@ -1416,8 +1416,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       {preferences.dpadCorners.right === "none" ? <span /> : <button disabled={!session.connected} aria-label={t('terminalDpadRightCorner')} title={preferences.gestureChords.cornerRight ?? t(gestureLabelKeys[preferences.dpadCorners.right])} onClick={() => runGesture(preferences.dpadCorners.right, "cornerRight")}>{preferences.dpadCorners.right === "backspace" ? "⌫" : preferences.dpadCorners.right === "interrupt" ? "^C" : "2"}</button>}
       {(['left','down','right'] as const).map(dpadArrow)}
     </div>}
-    {toolbarVisible && <div className="terminal-keys" aria-label={t('terminalKeys')} data-rows="" style={{"--toolbar-columns": toolbarColumns(keyRows)+1, "--toolbar-rows": keyRows.length, "--terminal-key-height": `${preferences.toolbarKeyHeight ?? toolbarKeyHeights.default}px`} as CSSProperties}>
-      <ToolbarPages repeats={repeatStarts} pages={[{id: "keys", content: keyRows.map((row, rowIndex) => <div key={rowIndex} className="terminal-keys-row">{rowIndex===0 && <button ref={paletteTrigger} type="button" aria-label={t('terminalPalette')} aria-expanded={paletteOpen} aria-controls={paletteOpen?paletteId:undefined} disabled={!session.connected} onClick={()=>{if(activeRef.current && access.current() && !document.hidden)setPaletteOpen(value=>!value);}}>⋯</button>}{row.map((key, column) => key === "gap" ? <span key={`gap-${column}`} aria-hidden="true" /> : toolbarKey(key))}</div>)}, ...toolbarExtraPages()]} />
+    {toolbarVisible && <div className="terminal-keys" aria-label={t('terminalKeys')} data-rows="" style={{"--toolbar-columns": toolbarColumns(keyRows), "--toolbar-rows": keyRows.length, "--terminal-key-height": `${preferences.toolbarKeyHeight ?? toolbarKeyHeights.default}px`} as CSSProperties}>
+      <ToolbarPages repeats={repeatStarts} pages={[{id: "keys", content: keyRows.map((row, rowIndex) => <div key={rowIndex} className="terminal-keys-row">{row.map((key, column) => key === "gap" ? <span key={`gap-${column}`} aria-hidden="true" /> : toolbarKey(key))}</div>)}, ...toolbarExtraPages()]} />
     </div>}
     {menuEnabled && <BottomMenu open={menuOpen} onOpenChange={setMenuOpen} composing={composing} onToggleComposer={() => setComposing(!composing)} toolbarVisible={toolbarVisible} onToggleToolbar={() => setToolbarShown(!toolbarVisible)} keyboard={softKeyboard.open === null ? undefined : {open: softKeyboard.open, onToggle: toggleKeyboard}} />}
     {linkMenu && active && <TerminalLinkMenu url={linkMenu.url} x={linkMenu.x} y={linkMenu.y} sheet={phone}

@@ -1789,7 +1789,7 @@ button svg {
 }
 
 @media (max-width: 380px) {
-  .workspace-terminal-focus > .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) {
+  .workspace-terminal-focus > .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     height: auto;
@@ -1797,16 +1797,16 @@ button svg {
     column-gap: 0;
     row-gap: 0;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) > .header-right {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) > .header-right {
     display: contents;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .session-view-switch {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) .session-view-switch {
     grid-area: 2 / 1;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .workspace-terminal-controls {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) .workspace-terminal-controls {
     grid-area: 2 / 2 / 3 / 4;
   }
-  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .workspace-tools-trigger {
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(4)) .workspace-tools-trigger {
     grid-area: 1 / 3;
   }
 }
