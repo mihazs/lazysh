@@ -32,7 +32,9 @@ export function runTerminalAdapterContract(name: string, harness: ContractHarnes
       adapter.subscribe(event => events.push(event));
       const write = (data: string | Uint8Array) => adapter.write!(typeof data === 'string' ? text(data) : data);
       const screen = (rows = 5) => adapter.readRows!(adapter.viewport().top, rows);
-      return {adapter, events, write, screen};
+      /** Resolves once every command issued before it has been answered: a backend that asks its core (the native one) has the core's answer to a selection by then. */
+      const settled = () => write('\x1b[0m');
+      return {adapter, events, write, screen, settled};
     }
 
     it('claims only what it provides', async () => {
@@ -165,18 +167,18 @@ export function runTerminalAdapterContract(name: string, harness: ContractHarnes
     });
 
     it('keeps a selection across a wrapped line through a change of width', async () => {
-      const {adapter, write} = await open();
+      const {adapter, write, settled} = await open();
       await write('abcdefghijklmnopqrstuvwxy\r\n');
       adapter.select({start: {x: 15, y: 0}, end: {x: 2, y: 1}});
       // Whether the soft wrap reads as a newline is the backend's (the window of rows has no wrap flags): let it answer first, then it must not change.
-      await sleep(0);
+      await settled();
       const chosen = adapter.selectedText();
       expect(chosen.replace('\n', '')).toBe('pqrstuvw');
       adapter.requestSize({columns: 10, rows: 5});
-      await sleep(0);
+      await settled();
       expect(adapter.selectedText()).toBe(chosen);
       adapter.requestSize({columns: 30, rows: 5});
-      await sleep(0);
+      await settled();
       expect(adapter.selectedText()).toBe(chosen);
     });
 
