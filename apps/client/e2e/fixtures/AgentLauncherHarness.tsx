@@ -6,12 +6,12 @@ import {tmuxChatBound,tmuxChatReply,tmuxChatSnapshot} from '../../src/test/tmuxC
 import {herdrNavigationTree} from '../../src/test/herdrNavigation';
 
 export type Kind='tmux'|'zellij'|'herdr';
-type Request={target:Record<string,unknown>;agent?:{kind:string;name:string;prompt?:string;args?:string[]}};
+type Request={target:Record<string,unknown>;placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;args?:string[]}};
 const quote=(value:string)=>`'${value.replaceAll("'","'\\''")}'`;
 const step=(stage:string,argv:string[])=>({stage,argv,command:argv.map(quote).join(' ')});
 const session={tmux:'work',zellij:'main',herdr:'default'} as const;
 /** A stand-in for the native plan, with the argv the Rust plan builders produce (their exact words are asserted against real tmux, Zellij and Herdr by the cargo tests): the dialog must show what it returns. */
-function plan(kind:Kind,{target,agent}:Request) {
+function plan(kind:Kind,{target,agent,placement}:Request) {
   const worktree=target.type==='worktree';
   const directory=String(worktree?target.path:target.directory),label=String(worktree?target.branch:target.label);
   const steps=[step('agentCheck',['command','-v','--',agent!.kind])];
@@ -22,7 +22,7 @@ function plan(kind:Kind,{target,agent}:Request) {
   const launch=[agent!.kind,...trailing];
   if(kind==='tmux')steps.push(step('window',['tmux','-u','-L','default','new-window','-P','-F','#{pane_id}','-t','=work:','-n',label,'-c',directory,'--',...launch]));
   else if(kind==='zellij')steps.push(step('pane',['zellij','--session=main','run',`--cwd=${directory}`,`--name=${label}`,'--',...launch]));
-  else steps.push(step('workspace',['herdr','--session','default','workspace','create','--no-focus','--label',label,'--cwd',directory]),step('agent',['herdr','--session','default','agent','start',agent!.name,'--kind',agent!.kind,'--pane','<new-workspace-pane>','--timeout','60000',...(trailing.length?['--',...trailing]:[])]));
+  else steps.push(placement?step('tab',['herdr','--session','default','tab','create','--no-focus','--workspace',placement.workspace,'--label',label,'--cwd',directory]):step('workspace',['herdr','--session','default','workspace','create','--no-focus','--label',label,'--cwd',directory]),step('agent',['herdr','--session','default','agent','start',agent!.name,'--kind',agent!.kind,'--pane','<new-workspace-pane>','--timeout','60000',...(trailing.length?['--',...trailing]:[])]));
   return {steps};
 }
 const page={schemaVersion:1,agent:'codex',view:'active_branch',nextOffset:0,hasMore:false,messages:[
@@ -70,7 +70,7 @@ export function mountAgentLauncher(kind:Kind) {
         const target=request!.target;
         if(gate.launch)await new Promise<void>(resolve=>{gate.release=resolve;});
         launched={directory:String(target.type==='worktree'?target.path:target.directory)};
-        return kind==='herdr'?{workspaceId:'wNEW',paneId:pane}:{paneId:kind==='tmux'?pane:'terminal_4',...(target.type==='worktree'?{worktree:launched.directory}:{}),...(target.create?{folder:launched.directory}:{})};
+        return kind==='herdr'?{workspaceId:request!.placement?.workspace??'wNEW',...(request!.placement?{tabId:`${request!.placement.workspace}:t9`}:{}),paneId:pane}:{paneId:kind==='tmux'?pane:'terminal_4',...(target.type==='worktree'?{worktree:launched.directory}:{}),...(target.create?{folder:launched.directory}:{})};
       }
       default:throw new Error(`Unexpected launcher fixture command: ${command}`);
     }
