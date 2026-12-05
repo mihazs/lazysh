@@ -57,7 +57,7 @@ export function parseReportedHistory<K extends Locator='path'>(value:unknown, ag
   return row as ReportedHistory<K>;
 }
 
-export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
+export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,onCompanionReady }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onCompanionReady?:(sessionId:string)=>void;onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
   useUi();
   const panelOrSettingsVisible=panelVisible || settingsActive;
   const visibility=useRef(panelOrSettingsVisible);visibility.current=panelOrSettingsVisible;
@@ -167,7 +167,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     try {
       const value = await invoke<unknown>('agent_snapshot', { sessionId });
       const rows = parseReports(value);
-      if (visibility.current && selectedSource.current===source && current === request.current) { noteCompanionUpdate(parseCompanionUpdate(value),source);setSessions(rows); setLoaded(true); setLoadedSessionId(sessionId); setError(''); updateArchive(previous=>reconcileArchive(previous,rows)); }
+      if (visibility.current && access.current() && selectedSource.current===source && current === request.current) { onCompanionReady?.(source);noteCompanionUpdate(parseCompanionUpdate(value),source);setSessions(rows); setLoaded(true); setLoadedSessionId(sessionId); setError(''); updateArchive(previous=>reconcileArchive(previous,rows)); }
     } catch (e) {
       if (visibility.current && selectedSource.current===source && current === request.current) setError(captureUiError(e));
     } finally {

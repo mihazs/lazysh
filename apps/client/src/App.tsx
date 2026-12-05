@@ -120,6 +120,7 @@ import { ConnectionRecoveryBanner, NetworkOfflineNotice } from "./ConnectionBann
 import NotificationPanel, { NotificationMonitor } from "./NotificationPanel";
 import RemoteTapMonitor from "./RemoteTapMonitor";
 import { focusInboxPane } from "./notificationStore";
+import FirstRunGate from "./FirstRunGate";
 import { attachedPaneServer } from "./agentPaneIdentity";
 import {agentViewShortcut, appShortcut, navigationShortcut, shiftedChordHint, useCapturedShortcut} from './keyboard';
 import {navigationShortcutKeys, type NavigationShortcut} from './navigationShortcuts';
@@ -1265,6 +1266,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const shell=useRef<HTMLDivElement>(null);
   const [hosts, setHosts] = useState<Host[]>([]);
   const [browserPreview, setBrowserPreview] = useState<{sessionId:string; target:Extract<DeviceOpen,{kind:'preview'}>} | null>(null);
+  const [firstRun,setFirstRun]=useState<"new"|"active"|"done">(()=>{try {const saved=localStorage.getItem("lazysh:first-run");return saved==="active" || saved==="done" ? saved : "new";} catch {return "new";}});
+  const [firstRunHost,setFirstRunHost]=useState<string>();
   const [localCapability, setLocalCapability] = useState<LocalCapability>({available:false,reason:t("appCheckingLocalTerminalSupport")});
   const [localTarget, setLocalTarget] = useState('default');
   const [openingLocal, setOpeningLocal] = useState(false);
@@ -1549,6 +1552,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useEffect(() => {
     if (browserPreview && (browserPreview.sessionId !== active?.id || view !== 'preview' || !active.connected)) setBrowserPreview(null);
   }, [browserPreview, active?.id, active?.connected, view]);
+  const saveFirstRun=useCallback((next:"active"|"done")=>{setFirstRun(next);try {localStorage.setItem("lazysh:first-run",next);} catch { /* Keep progress for this session. */ }},[]);
+  useEffect(()=>{if(native && loaded && firstRun==="new" && hosts.length===0)saveFirstRun("active");},[native,loaded,hosts.length,firstRun,saveFirstRun]);
+  const finishFirstRun=useCallback(()=>saveFirstRun("done"),[saveFirstRun]);
+  const firstRunCard=firstRun==="active" && <FirstRunGate hosts={hosts} companionHostId={firstRunHost} connected={!!active?.connected && !active.local} native={native} done={finishFirstRun} addHost={()=>setEditor("new")} connectHost={()=>setPalette(true)} openCompanion={()=>{if(active)showAgentSetup(active);}} openInbox={()=>setInbox(true)}/>;
   /** Sessions, Jump To and the multiplexer tools: every connected SSH session, and a local one whose target reports a multiplexer. */
   const hostMultiplexers=!!active?.connected && (!active.local || localMultiplexers(localCapability,active.target) || (view==='sessions' && muxLaunch?.sessionId===active.id));
   useEffect(()=>{
@@ -2471,6 +2478,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           {(agentsFirst?['agents','workspaces','connections'] as const:['connections','workspaces','agents'] as const).map(mode=><button key={mode} data-workspace-mode={mode} className="subtle-button" aria-current={navigationEntry.mode===mode?'page':undefined} aria-label={mode==='agents'?t('navigationAgents'):undefined} disabled={mode==='agents'?agentsNavigationUnavailable:mode==='workspaces'&&pendingMuxRequest} onClick={()=>showNavigation(mode)}>{mode==='connections'?<Server size={18} aria-hidden="true"/>:mode==='workspaces'?<Layers size={18} aria-hidden="true"/>:<Bot size={18} aria-hidden="true"/>}<span>{t(mode==='connections'?'navigationConnections':mode==='workspaces'?'navigationWorkspaces':'appAgents')}</span></button>)}
         </nav>
         <div className="navigation-connections" hidden={navigationEntry.mode!=='connections'}>
+        {active && firstRunCard}
         <button className="search-button" onClick={() => setPalette(true)}>
           <Search size={15} />
           <span>{t("appJumpToAHost")}</span>
@@ -2568,7 +2576,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         </nav>
         <div ref={agentScroll} className="workspace-navigation-scroll" hidden={navigationEntry.mode==='connections'}>
         <WorkspaceSessions sessions={sessions} activeId={activeId} compact={!wideSidebar} visible={navigationEntry.mode==='workspaces'} busy={pendingMuxRequest} onChoose={chooseLiveSession}/>{hostMultiplexers && active?.attached && !muxTools[active.id] && <p role="status">{t('muxVersionUnknown')}</p>}
-        {companionActive && active && <AgentPanel key={active.id} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel():hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:reports=><div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
+        {companionActive && active && <AgentPanel key={active.id} onCompanionReady={source=>{const session=sessionsRef.current.find(item=>item.id===source);if(mounted.current && lease.current() && session?.connected && !session.local && !session.disposed && currentView.current.activeId===source && !closingSessions.current.has(source))setFirstRunHost(session.hostId);}} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel():hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:reports=><div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
         {navigationEntry.mode==='workspaces' && <div className="workspace-navigation-content">
           {hostMultiplexers && <>
             <button className="subtle-button" disabled={pendingMuxRequest} onClick={()=>visitView('sessions')}>{t('navigationManageSessions')}</button>
@@ -2860,9 +2868,24 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                 <i />{t("appUTF8")}<i />{terminalEngineName(active.selection.id)}<i />{t("appXterm256color")}</span>
             </footer>
           </>
+        ) : !wideSidebar && (!loaded || hosts.length>0) ? (
+          <section className="phone-home" aria-labelledby="phone-home-title" hidden={sidebar}>
+            {firstRunCard}
+            <div className="phone-home-heading"><h1 id="phone-home-title">{t('homeSavedConnections')}</h1>
+              <button type="button" className="subtle-button" disabled={!native} onClick={()=>setEditor('new')}><Plus size={16} aria-hidden="true"/>{t('appAddHost')}</button></div>
+            {!loaded ? <p role="status">{t('appLoadingHosts')}</p> : <ul className="phone-home-hosts">{hosts.map(host=><li key={host.id}>
+              <button type="button" aria-label={t('homeOpenSavedValue1',{value1:host.name})} aria-describedby={host.transport==='mosh' || host.transport==='et' ? `${hostListId}-${host.id}-home-transport` : undefined} onClick={()=>chooseHost(host)}>
+                <span className="host-symbol" data-tone={hostTone(host.name)} aria-hidden="true">{Array.from(host.name.trim())[0]?.toLocaleUpperCase() ?? <Server size={17}/>}</span>
+                <span className="phone-home-host-text"><strong>{host.name}</strong><small>{host.username}@{host.hostname}{host.port!==22 ? `:${host.port}` : ''}</small></span>
+                {(host.transport==='mosh' || host.transport==='et') && <span className="host-transport" id={`${hostListId}-${host.id}-home-transport`}>{host.transport==='mosh'?'Mosh':'ET'}</span>}
+                <ChevronRight size={17} aria-hidden="true"/>
+              </button>
+            </li>)}</ul>}
+          </section>
         ) : (
           <div className="welcome">
             <div className="welcome-content">
+              {firstRunCard}
               <img className="welcome-brand-mark" src={bedModeMark} alt="lazysh" width={112} height={112}/>
               <p className="welcome-kicker">{t("appALittleCloserToYourMachines")}</p>
               <h1>{t("appGoodWorkDoesnT")}<br />{t("appNeedADesk")}</h1>
