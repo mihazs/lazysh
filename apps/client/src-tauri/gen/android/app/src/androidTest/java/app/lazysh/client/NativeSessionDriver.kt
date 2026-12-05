@@ -156,7 +156,10 @@ internal class NativeSessionDriver {
         set("input[placeholder='workstation.local']", if (mosh) "10.0.2.2" else "127.0.0.1")
         set("input[placeholder='Your SSH username']", fixture.getString("username"))
         set(".port-field input", fixture.getInt("port").toString())
-        set("[role=dialog] select:has(option[value='ssh'])", if (mosh) "mosh" else "ssh")
+        // The editor keeps the transport on its own page, which hides the select until it is opened.
+        click("[data-testid='host-transport-open']")
+        set("[data-testid='host-transport']", if (mosh) "mosh" else "ssh")
+        click("[data-testid='host-transport-back']")
         click("button", "Save host")
         savingHost = true
         connectSavedHost(trustNewKey = true, ready = ready)
