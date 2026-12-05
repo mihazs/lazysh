@@ -299,7 +299,7 @@ Other schemes are never links.
 | Gesture | Result |
 | --- | --- |
 | Tap, or click with a mouse | Opens the address on this device (the guest), in an in-app tab on Android and iOS and in your default browser on a desktop. There is no confirmation, and a sign-in link still waits for its tunnel as in [Sign in on a host from your device](how-to/sign-in-on-a-host-from-your-device.md). |
-| Touch and hold, or right-click | A menu that shows the whole address, then **Copy** and **Open**. **Open on host**, which opens the address in the [Host browser](host-browser.md), joins them once that tool can load a first page. |
+| Touch and hold, or right-click | A menu that shows the whole address, then **Copy** and **Open**. **Open on host**, which opens the address in the [Host browser](host-browser.md#first-page-load-failures-and-open-in-host-browser), joins them while that tool is on for the session. |
 
 On a phone the menu is a sheet over the bottom edge of the visible screen, above an open soft keyboard. It never
 takes focus from the terminal, so the keyboard stays and the terminal does not move. On a desktop it is a popover

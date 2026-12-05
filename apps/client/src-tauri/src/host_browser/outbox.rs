@@ -43,6 +43,8 @@ impl Item {
                 kind: wire::NoticeKind::FileChooser,
                 ..
             }) => 9,
+            // One slot: the newest word about loading is the one that is true.
+            Self::Control(Control::LoadFailed { .. } | Control::Loaded {}) => 10,
         }
     }
     fn is_closed(&self) -> bool {
