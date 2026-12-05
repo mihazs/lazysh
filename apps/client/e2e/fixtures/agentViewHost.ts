@@ -19,7 +19,7 @@ export type AgentViewOptions={
   /** Messages the agent has not taken yet. */
   queued?:{text:string;timestamp?:string}[];
 };
-declare global {interface Window {agentViewDesign:{inputs:{kind:string}[];/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void}}}
+declare global {interface Window {agentViewDesign:{inputs:{kind:string}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -27,7 +27,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
   await installNativeBridge(page);
   await page.addInitScript(({snapshot,bound,reference,options})=>{
     const claude=(options.agent??'claude')==='claude';
-    window.agentViewDesign={inputs:[],emit:()=>{throw new Error('The live stream is not open yet');}};
+    window.agentViewDesign={inputs:[],tabCalls:[],finishTab:()=>{},emit:()=>{throw new Error('The live stream is not open yet');}};
     let connections=0;
     // Keep the top bar so the same header shows on a phone and on the desktop project.
     localStorage.setItem('lazysh.show-top-bar.v1','true');
@@ -56,6 +56,8 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
         case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:'design-thread',agent:claude?'Claude Code':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
         case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'design-thread',status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'};
         case 'agent_reported_conversation':return {schemaVersion:1,agent:claude?'claude':'codex',view:'active_branch',nextOffset:0,hasMore:false,session:options.session,...(options.activity?{activity:options.activity}:{}),...(options.work?{work:options.work}:{}),...(options.queued?.length?{queued:options.queued}:{}),messages:options.messages};
+        case 'terminal_tab_run':window.agentViewDesign.tabCalls.push({command,args});await new Promise<void>(resolve=>{window.agentViewDesign.finishTab=resolve;});return {tab:'@4'};
+        case 'terminal_tab_focus':window.agentViewDesign.tabCalls.push({command,args});return undefined;
         case 'list_directory':return [{name:'src',isDir:true,size:0},{name:'README.md',isDir:false,size:12},{name:'package.json',isDir:false,size:80}];
         case 'agent_approvals':return {schemaVersion:1,requests:[]};
         case 'agent_watch_start':{

@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
-import {Camera,FilePlus2,LoaderCircle,Paperclip,SendHorizontal,Square} from 'lucide-react';
+import {Camera,FilePlus2,LoaderCircle,Paperclip,SendHorizontal,Square,Terminal} from 'lucide-react';
 import {publishComposerControl,useDialogOpen} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
@@ -7,6 +7,8 @@ import {captureUiError,type UiErrorCause} from './i18n/localError';
 import AgentComposerChips from './AgentComposerChips';
 import AgentComposerInsert from './AgentComposerInsert';
 import AgentComposerNotice from './AgentComposerNotice';
+import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTerminal';
+import type {QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
@@ -39,7 +41,7 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
-export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,onOpenTerminal}:{
+export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,onOpenTerminal,quickTerminal}:{
   sessionId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
@@ -52,6 +54,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   cwd?:string;
   /** Switches to the terminal view, for a failure that is best looked at there. */
   onOpenTerminal?:()=>void;
+  /** Where a new terminal tab can be made from here: the multiplexer the terminal is attached to. Without it the Terminal button is not offered. */
+  quickTerminal?:QuickTerminalTarget;
 }) {
   useUi();
   // The agent's own session names the conversation, so a transcript that moves to a new file keeps its draft.
@@ -60,6 +64,9 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const revision=useRef(0),composing=useRef(false),current=useRef(key);
   const [compositionActive,setCompositionActive]=useState(false);
   const [attachmentOpen,setAttachmentOpen]=useState(false);
+  const [terminalOpen,setTerminalOpen]=useState(false);
+  const [started,setStarted]=useState<{name:string;tab?:string}>();
+  const terminalButton=useRef<HTMLButtonElement>(null);
   const [attachmentOptions,setAttachmentOptions]=useState(false);
   const [clipboardError,setClipboardError]=useState<UiErrorCause>('');
   const [clipboardBusy,setClipboardBusy]=useState(false);
@@ -150,7 +157,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     element.style.height='auto';
     if(!draft)tall.current=false;else if(!tall.current && element.scrollHeight>TALL)tall.current=true;
     box.current.toggleAttribute('data-multiline',tall.current);
-    element.style.height='auto';element.style.height=`${element.scrollHeight}px`;
+    // An empty field keeps its one-line height: a placeholder that wraps in a narrow field must not make it taller.
+    element.style.height='auto';element.style.height=draft?`${element.scrollHeight}px`:'';
   },[draft,labels,stage]);
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
@@ -196,7 +204,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   // A conversation that can neither take input nor be staged has nothing to compose; the options menu says why.
   if(!labels && !stage)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
-  return <section ref={box} className="agent-composer" data-attachment-open={attachmentOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
+  return <section ref={box} className="agent-composer" data-attachment-open={attachmentOpen || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
     onDragOver={event=>{if(dropping(event))event.preventDefault();}} onDrop={event=>{if(!dropping(event))return;event.preventDefault();void attach.upload([...event.dataTransfer.files]);}}>
     {attachmentOpen && access.current() && <div className="agent-composer-attach" role="group" aria-label={t('chatAddAttachment')}>
       <label><FilePlus2 size={18} aria-hidden="true"/>{t('attachmentChoose')}<input aria-label={t('attachmentChooseLabel')} type="file" multiple disabled={attach.busy || clipboardBusy} onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files).then(ok=>{if(ok)setAttachmentOpen(false);});}} /></label>
@@ -214,10 +222,12 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
         }}/> }
       </details>
     </div>}
+    {terminalOpen && quickTerminal && access.current() && <AgentComposerTerminal sessionId={sessionId} invoke={invoke} access={access} cwd={cwd} target={quickTerminal}
+      onStarted={result=>{setStarted(result);setTerminalOpen(false);}} onClose={()=>{setTerminalOpen(false);terminalButton.current?.focus({preventScroll:true});}}/>}
     {popup && <AgentComposerPalette id={paletteId} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
     {mode && <span className="agent-composer-mode" data-mode={mode}>{t(mode==='bash'?'agentModeBash':'agentModeMemory')}</span>}
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
-    {ready && !popup && !attachmentOpen && <AgentComposerInsert commands={!draft} files={!!cwd && !mention}
+    {ready && !popup && !attachmentOpen && !terminalOpen && <AgentComposerInsert commands={!draft} files={!!cwd && !mention}
       onCommand={()=>insert('/',0)} onFile={()=>insert(draft.slice(0,caret).match(/(^|\s)$/)?'@':' @',caret)}/>}
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <textarea ref={field} rows={1} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
@@ -242,7 +252,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
           }
           if(event.key==='Enter' && !event.shiftKey && (event.metaKey || event.ctrlKey || !coarse())){event.preventDefault();submit();}
         }}/>
-      <button type="button" className="icon-button" disabled={!access.current()} aria-expanded={attachmentOpen} aria-label={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} title={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} onClick={()=>{setAttachmentOpen(open=>!open);setAttachmentOptions(false);}}><Paperclip size={18} aria-hidden="true"/></button>
+      <button type="button" className="icon-button" disabled={!access.current()} aria-expanded={attachmentOpen} aria-label={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} title={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} onClick={()=>{setAttachmentOpen(open=>!open);setAttachmentOptions(false);setTerminalOpen(false);}}><Paperclip size={18} aria-hidden="true"/></button>
+      {quickTerminal && <button ref={terminalButton} type="button" className="icon-button" disabled={!access.current()} aria-expanded={terminalOpen} aria-label={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} title={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} onClick={()=>{setTerminalOpen(open=>!open);setStarted(undefined);setAttachmentOpen(false);setAttachmentOptions(false);}}><Terminal size={18} aria-hidden="true"/></button>}
       {modeSwitch.button}
       {stoppable && <button type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}
       {(automatic || staging) && <button type="submit" className="primary-button agent-composer-send" disabled={!canSubmit || !access.current()} aria-label={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')} title={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
@@ -257,6 +268,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
         onSubmitted?.();
       }}
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
+    {started && quickTerminal && <QuickTerminalStarted sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
     {picker && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} canStage={stageable} onRetry={retry} onOpenTerminal={onOpenTerminal}
       onStage={()=>{stageDraft();setDismissed(problem);}} onDismiss={()=>setDismissed(problem)}/>}
