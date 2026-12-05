@@ -210,7 +210,9 @@ fn notice(tasks: &mut [Task], index: &HashMap<String, usize>, body: &str, at: Op
 }
 
 fn settle(task: &mut Task, body: &str, at: Option<&str>) {
+    let mut expired = false;
     if let Some(event) = tag(body, "event") {
+        expired = task.kind == "monitor" && event.starts_with("[Monitor expired");
         task.last = event.lines().last().and_then(first_line);
         task.events.push(clip(&event, MAX_TEXT));
         if task.events.len() > MAX_EVENTS {
@@ -222,6 +224,8 @@ fn settle(task: &mut Task, body: &str, at: Option<&str>) {
         Some("failed") => "failed",
         Some("killed" | "stopped" | "cancelled") => "stopped",
         Some(_) => "unknown",
+        // A monitor ends at its deadline with an event and no status.
+        None if expired => "done",
         None => return,
     };
     finish(task, state, at);
@@ -327,6 +331,10 @@ fn result(
     {
         task.run_id = Some(run);
     }
+    // The launch result names the deadline Claude Code applied, which the call's input does not when it is the default.
+    if task.kind == "monitor" {
+        task.timeout_ms = expires_in(&body).or(task.timeout_ms);
+    }
     if failed {
         finish(task, "failed", at);
         task.last = first_line(&body);
@@ -334,6 +342,28 @@ fn result(
         finish(task, "done", at);
         task.last = first_line(&body);
     }
+}
+
+/// `expires in 1h 5m 3s` of a monitor's launch result, in milliseconds.
+fn expires_in(body: &str) -> Option<u64> {
+    let rest = &body[body.find("expires in ")? + "expires in ".len()..];
+    let mut total = 0u64;
+    let mut seen = false;
+    for word in rest.split_whitespace() {
+        let word = word.trim_end_matches([',', '.', ')']);
+        let unit = match word.chars().last() {
+            Some('h') => 3_600_000,
+            Some('m') => 60_000,
+            Some('s') => 1_000,
+            _ => break,
+        };
+        let Ok(count) = word[..word.len() - 1].parse::<u64>() else {
+            break;
+        };
+        total = total.saturating_add(count.saturating_mul(unit));
+        seen = true;
+    }
+    seen.then_some(total)
 }
 
 fn render(task: Task) -> Value {

@@ -198,6 +198,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   was; an agent opened from the explorer returns to the explorer with its place kept. The strip has a fixed height, so
   the keyboard opening does not move it and neither the strip nor the explorer takes focus from the terminal input.
   Prompt, result and error per agent, and stopping a workflow, are not here yet.
+  The shell and monitor counters count the tasks that still run (a launch that is not confirmed is not counted, and a
+  kind with nothing running has no counter). Their list shows running tasks first, then the unconfirmed ones, then the
+  ended ones newest first; the ended ones beyond three fold behind **N more**. A monitor ends as done at the notice
+  Claude Code writes at its deadline, not at an event it reported ([#3666](https://github.com/mihazs/lazysh/issues/3666)).
   In path-selected and reported-history Claude conversations, workflows in uniquely bound sub-agents' active transcripts,
   including nested agents, also appear there; ambiguous bindings are omitted. Session-ID reads on Linux and macOS also
   include uniquely bound sub-agent workflows and live progress without exposing child paths. Child reads share a
