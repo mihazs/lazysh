@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.128.1
+
+### Patch Changes
+
+- fix(agents): preserve queued OpenCode questions and completions ([#3371](https://github.com/mihazs/lazysh/pull/3371))
+
+  <details><summary>Details</summary>
+
+  Keep actionable lifecycle reports ordered while the companion processes earlier events. The plugin still bounds its in-memory queue and may drop reports during overload or shutdown.
+
+  </details>
+
 ## 1.128.0
 
 ### Minor Changes
