@@ -1572,6 +1572,9 @@ jobs:
       - name: Exercise managed hook setup against native macOS ACLs, links and replacement races
         if: runner.os == 'macOS'
         run: cargo test --locked -p lazysh-agent --test hook_setup
+      - name: Measure hook fixture setup on macOS
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        run: cargo test --locked -p lazysh-agent --test hook_setup measure_hook_fixture_copy_strip_and_admission -- --ignored --nocapture
       - name: Exercise managed hook setup against native Windows ACLs, links, streams and the commit boundary
         if: runner.os == 'Windows'
         run: cargo test --locked -p lazysh-agent --test hook_setup_windows
