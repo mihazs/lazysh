@@ -1,3 +1,4 @@
+import {refreshAgents} from './agentBoardUi';
 import {afterEach,expect,it} from 'vitest';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -39,12 +40,11 @@ it('shows a hook event of a local agent on the Agents board under This device an
   expect(await line.getText()).toContain('Source: Managed copy.');
   await (await browser.$('button[aria-label="Close Preferences"]')).click();
   await panel.waitForDisplayed({timeout:20_000});
-  const refresh=await panel.$('button.agent-tool[title="Refresh"]');
 
   gui.stage='local lifecycle report on the Agents board';
   await gui.finishHook(gui.hook(['ingest','--agent','claude'],{hook_event_name:'UserPromptSubmit',session_id:'native-local-agent',cwd:project,prompt:'hello'}),'local lifecycle report',10_000);
   const group=await panel.$('section.agent-project-group[aria-label="local-agent on This device"]');
-  await browser.waitUntil(async()=>{await refresh.click();return group.isDisplayed();},{timeout:30_000,interval:1000,timeoutMsg:'The local agent was not listed under This device'});
+  await browser.waitUntil(async()=>{await refreshAgents(browser);return group.isDisplayed();},{timeout:30_000,interval:1000,timeoutMsg:'The local agent was not listed under This device'});
   // WebKitWebDriver reports an `overflow:hidden` element (the ellipsized host label and row tags) as empty and not displayed, so read the DOM and check the label is neither collapsed nor clipped.
   const board=await browser.execute(root=>{const host=root.querySelector<HTMLElement>('.agent-project-host');
     return {host:host?.textContent,width:host?.getBoundingClientRect().width??0,clipped:!host||host.scrollWidth>host.clientWidth,text:root.textContent};},group);
