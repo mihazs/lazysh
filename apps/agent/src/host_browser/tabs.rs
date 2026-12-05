@@ -87,8 +87,14 @@ impl Reach {
         let entries = history["entries"].as_array().map_or(&[][..], Vec::as_slice);
         let entry = |at: Option<usize>| entries.get(at?)?["id"].as_i64();
         let current = history["currentIndex"].as_u64().map(|at| at as usize);
+        // The blank page the browser opened on, before the first address was loaded in it, is not a page to go back to.
+        let first_blank = |at: &usize| *at > 0 || entries[0]["url"] != "about:blank";
         Self {
-            back: entry(current.and_then(|at| at.checked_sub(1))),
+            back: entry(
+                current
+                    .and_then(|at| at.checked_sub(1))
+                    .filter(|at| entries.get(*at).is_none() || first_blank(at)),
+            ),
             forward: entry(current.map(|at| at + 1)),
         }
     }
@@ -205,6 +211,11 @@ mod tests {
         assert_eq!(Reach::of(&history(0, &[10, 20])), reach(None, Some(20)));
         assert_eq!(Reach::of(&history(1, &[10, 20])), reach(Some(10), None));
         assert_eq!(Reach::of(&history(0, &[10])), reach(None, None));
+        // The blank page the browser opened on is not a page to go back to, but one that was visited later is.
+        let page = |url: &str, id: i64| json!({"id": id, "url": url});
+        let blank_first = |current| json!({"currentIndex": current, "entries": [page("about:blank", 10), page("http://a.test/", 20), page("about:blank", 30)]});
+        assert_eq!(Reach::of(&blank_first(1)), reach(None, Some(30)));
+        assert_eq!(Reach::of(&blank_first(2)), reach(Some(20), None));
         for nothing in [
             json!({}),
             json!({"entries": []}),

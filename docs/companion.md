@@ -1402,6 +1402,8 @@ Add `--json` for the report the app reads (`schemaVersion`, `action`, `complete`
 
 Behaviour change to expect with the shim installed: a tool that falls back to a device code when the host has no browser launcher now finds one and starts its browser flow. `az login` is the measured example; it then listens on a localhost port for the redirect. Pair it with the tunnel work in #1504 or uninstall the shim.
 
+A page request can also open in the app's Host browser instead of on the device: see [Open in host browser](host-browser.md#first-page-load-failures-and-open-in-host-browser).
+
 ### What a launcher does
 
 The wrapper takes the last `http` or `https` argument (launchers receive more, such as `--new-window URL`; macOS `open` only counts a lone URL, because it also opens files and applications). The URL must be at most 4096 bytes of printable ASCII, with no credentials, spaces, control characters or backslashes, the same rule as the app's own link opener. Anything else (a file, `mailto:`, an app scheme, an invalid URL) goes to the real opener unchanged.
