@@ -80,6 +80,8 @@
   .agent-view .agent-turn { margin-block: 8px; gap: 10px; }
   .agent-view > .chat-panel[data-bound] > .chat-messages { padding-block: 4px 12px; }
   .agent-working-row { min-height: 20px; }
+  .agent-view .agent-empty { margin-block: 2vh; padding-block: 8px; }
+  .agent-view .agent-empty > svg, .agent-view .agent-empty > p { display: none; }
   .agent-view .agent-composer { margin: 4px 8px 6px; padding: 3px; border-radius: 22px; }
   .agent-view .agent-composer:focus-within .agent-composer-insert { display: none; }
   .agent-view .agent-composer-row > textarea { min-height: 40px; padding-block: 9px; }
