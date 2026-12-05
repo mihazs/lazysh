@@ -676,7 +676,7 @@ mod desktop {
             })
         }
     }
-    struct Process {
+    pub(super) struct Process {
         // Fields drop after Process::drop finishes reaping; never release capacity first.
         _slot: Option<OwnedSemaphorePermit>,
         child: Option<Box<dyn Child + Send + Sync>>,
@@ -771,7 +771,11 @@ mod desktop {
             }
         }
     }
-    fn launch(command: CommandBuilder, cols: u32, rows: u32) -> Result<PtyParts, String> {
+    pub(super) fn launch(
+        command: CommandBuilder,
+        cols: u32,
+        rows: u32,
+    ) -> Result<PtyParts, String> {
         let pair = native_pty_system()
             .openpty(size(cols, rows)?)
             .map_err(|e| format!("Could not open local PTY: {e}"))?;
@@ -809,6 +813,25 @@ mod desktop {
             }
         }
         let reader = master.try_clone_reader().map_err(|e| e.to_string())?;
+        // `take_writer` types a newline and the EOF character when it is dropped. A multiplexer
+        // client forwards both to the pane's shell, which exits and ends the session the user
+        // meant to leave running, so the unix writer is a plain duplicate of the master.
+        #[cfg(unix)]
+        let writer: Box<dyn Write + Send> = {
+            use std::os::fd::FromRawFd;
+            let fd = master
+                .as_raw_fd()
+                .ok_or("Local PTY descriptor unavailable")?;
+            let duplicate = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+            if duplicate < 0 {
+                return Err(format!(
+                    "Could not duplicate the local PTY: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            Box::new(unsafe { std::fs::File::from_raw_fd(duplicate) })
+        };
+        #[cfg(not(unix))]
         let writer = master.take_writer().map_err(|e| e.to_string())?;
         Ok((process, reader, writer))
     }
@@ -2990,6 +3013,23 @@ mod tests {
             "state drop returned before owned child was reaped"
         );
         closed(&mut rx).await;
+    }
+    /// Leaving a terminal must not type into whatever runs in it: a multiplexer client forwards
+    /// the keys to the shell of its pane, and the session ends with that shell.
+    #[cfg(unix)]
+    #[test]
+    fn closing_the_input_types_nothing_into_the_terminal() {
+        let directory = tempfile::tempdir().unwrap();
+        let typed = directory.path().join("typed");
+        let (_process, _reader, writer) = desktop::launch(
+            shell(&format!("exec head -c 1 > '{}'", typed.display())),
+            80,
+            24,
+        )
+        .unwrap();
+        drop(writer);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(std::fs::read(&typed).unwrap_or_default(), b"");
     }
     #[cfg(unix)]
     #[tokio::test]

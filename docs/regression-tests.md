@@ -15,6 +15,7 @@ or `n/a` with a reason. Rows below were read from the fixing commits; a test not
 
 | Bug | Symptom | Fix | Layers and tests | Appium |
 | --- | --- | --- | --- | --- |
+| [#3741](https://github.com/mihazs/lazysh/issues/3741) | Closing a local tmux or rmux terminal could end the attached session (`real_local_rmux_creates_and_reattaches_a_literal_session` flaked) | Use a plain duplicate of the PTY master as the writer so no newline and EOF are typed on close | Rust `local::tests::closing_the_input_types_nothing_into_the_terminal`; real rmux `local::attach_tests::runtime::real_local_rmux_creates_and_reattaches_a_literal_session` | n/a (desktop PTY teardown; no device layer) |
 | [#3440](https://github.com/mihazs/lazysh/issues/3440) | GitHub returned HTTP 403 for the Gotify and ntfy archives before Linux TLS tests | Retry through the public asset API and verify the existing pin | Bun pinned download tests | n/a (CI download fixture) |
 | [#3359](https://github.com/mihazs/lazysh/issues/3359) | The owned image was staged but DocumentsUI's Recent view stayed empty | Navigate to the owned Pictures folder within the existing picker deadline | Android instrumentation `OwnedFileChooserTest.findsNewFixtureWhenRecentIsStale` | n/a (system picker fixture) |
 | [#3566](https://github.com/mihazs/lazysh/issues/3566) | A null entry in recorded multi-edit input could crash the Agent view | Ignore malformed edit entries and retain valid replacements | unit `agentToolCall.test.ts` malformed edit entries | n/a (pure parser) |
