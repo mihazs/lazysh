@@ -44,14 +44,20 @@ export default function AgentStatusPanel({messages, work, onOpen, stop, modelChi
   const live = derived.some(item => item.state === 'running' || item.state === 'unknown');
   const now = useNow(1000, live);
   const items = useMemo(() => work ? fromWork(work, now) : derived, [work, derived, now]);
-  const [open, setOpen] = useState(false), [more, setMore] = useState(false), [viewer, setViewer] = useState<StatusKind>();
+  const [open, setOpen] = useState(false), [more, setMore] = useState(false), [endedMore, setEndedMore] = useState(false), [chosen, setViewer] = useState<StatusKind>();
   const treeId = useId(), viewerId = useId();
   const running = items.filter(item => item.state === 'running').length;
   if (!live && !modelChip) return null;
   const counters = (['shell', 'monitor'] as const).map(kind => [kind, runningOf(items, kind)] as const).filter(([, count]) => count > 0);
   const tree = items.filter(item => item.kind === 'agent' || item.kind === 'workflow').sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || (b.startedAt ?? 0) - (a.startedAt ?? 0));
   const rows = more ? tree : tree.slice(0, shown);
-  const listed = items.filter(item => item.kind === viewer);
+  // What still runs comes first, then what is not confirmed, then the history, newest end first; the history folds behind a button.
+  // A kind with nothing running has no counter, so its list closes with it.
+  const viewer = counters.some(([kind]) => kind === chosen) ? chosen : undefined;
+  const rank = (item: StatusItem) => item.state === 'running' ? 0 : item.state === 'unknown' ? 1 : 2;
+  const listed = items.filter(item => item.kind === viewer).sort((a, b) => rank(a) - rank(b) || (b.endedAt ?? b.startedAt ?? 0) - (a.endedAt ?? a.startedAt ?? 0));
+  const active = listed.filter(item => rank(item) < 2), ended = listed.filter(item => rank(item) === 2);
+  const endedRows = endedMore ? ended : ended.slice(0, shown);
   return <section className="agent-status" aria-label={t('agentStatusTitle')}>
     <div className="agent-status-bar">
       {modelChip}
@@ -66,6 +72,7 @@ export default function AgentStatusPanel({messages, work, onOpen, stop, modelChi
       {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}
       {tree.length > shown && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: tree.length - shown})}</button>}
     </>}</div>
-    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: listed.length})}>{listed.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}</div>
+    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: runningOf(items, viewer)})}>{[...active, ...endedRows].map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} stop={stop} />)}</ul>}
+      {live && viewer && ended.length > shown && <button type="button" className="subtle-button" onClick={() => setEndedMore(value => !value)}>{endedMore ? t('agentStatusFewer') : t('agentStatusMore', {count: ended.length - shown})}</button>}</div>
   </section>;
 }

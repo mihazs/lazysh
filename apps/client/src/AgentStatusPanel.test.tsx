@@ -51,7 +51,7 @@ describe('AgentStatusPanel', () => {
     expect(within(panel).getByText('4 running')).toBeTruthy();
     // sh1 finished; sh2 and the monitor still run.
     fireEvent.click(within(panel).getByRole('button', {name: '1 shell'}));
-    const list = within(panel).getByRole('list', {name: '2 shells'});
+    const list = within(panel).getByRole('list', {name: '1 shell'});
     expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Watch CI'), expect.stringContaining('Done')]));
     fireEvent.click(within(panel).getByRole('button', {name: '1 monitor'}));
     expect(within(panel).getByText('Wait for tests')).toBeTruthy();
@@ -73,6 +73,56 @@ describe('AgentStatusPanel', () => {
   });
 });
 
+describe('active monitors', () => {
+  afterEach(() => {cleanup(); vi.useRealTimers();});
+  const clock = Date.parse(at(7200));
+  const agoIso = (ms: number) => new Date(clock - ms).toISOString();
+  const monitor = (id: string, title: string, extra: Partial<WorkItem> = {}): WorkItem => ({id, kind: 'monitor', title, state: 'running', startedAt: agoIso(600_000), events: [], ...extra});
+  const expiry = '[Monitor expired after 30m with no events delivered]';
+  it('counts and lists the running monitors first and folds the history behind "N more"', () => {
+    vi.useFakeTimers({now: clock});
+    render(<AgentStatusPanel messages={[]} work={[
+      monitor('gone-1', 'Gone 1', {state: 'stopped', endedAt: agoIso(500_000)}), monitor('gone-2', 'Gone 2', {state: 'done', endedAt: agoIso(400_000)}),
+      monitor('gone-3', 'Gone 3', {state: 'failed', endedAt: agoIso(300_000)}), monitor('gone-4', 'Gone 4', {state: 'done', endedAt: agoIso(200_000)}),
+      monitor('timed-out', 'Timed out', {events: ['lint: pass', expiry]}), monitor('lost', 'Lost', {startedAt: agoIso(13 * 3600_000)}),
+      monitor('live', 'Live', {startedAt: agoIso(60_000), timeoutMs: 1_800_000, events: ['lint: pass']})]} />);
+    fireEvent.click(screen.getByRole('button', {name: '1 monitor'}));
+    const list = screen.getByRole('list', {name: '1 monitor'});
+    const titles = () => within(list).getAllByRole('listitem').map(row => row.querySelector('.agent-status-label')!.textContent);
+    // Running, then not confirmed, then the history newest end first; the oldest are folded, and a monitor past its deadline is history.
+    expect(titles()).toEqual(['Live', 'Lost', 'Gone 4', 'Gone 3', 'Gone 2']);
+    fireEvent.click(screen.getByRole('button', {name: '2 more'}));
+    expect(titles().slice(-2)).toEqual(['Gone 1', 'Timed out']);
+    expect(screen.getByRole('button', {name: 'Show fewer'})).toBeTruthy();
+  });
+  it('has no monitor counter when none runs, and does not count a launch that is not confirmed', () => {
+    vi.useFakeTimers({now: clock});
+    render(<AgentStatusPanel messages={[]} work={[monitor('lost', 'Lost', {startedAt: agoIso(13 * 3600_000)}), monitor('shell', 'Server', {kind: 'shell', state: 'unknown'}),
+      monitor('a', 'Agent', {kind: 'agent'})]} />);
+    expect(screen.queryByRole('button', {name: /monitor/})).toBeNull();
+    expect(screen.queryByRole('button', {name: /shell/})).toBeNull();
+    expect(screen.getByRole('button', {name: '1 running'})).toBeTruthy();
+  });
+  it('ends a monitor read from the loaded messages only at its expiry notice, not at an event', () => {
+    vi.useFakeTimers({now: Date.parse(at(100))});
+    const launch = [use('m', 'Monitor', {description: 'Wait for tests', command: 'tail -f log'}, 0), result('m', 'Monitor started (task bmon, expires in 30m)', 1)];
+    const notice = (event: string, seconds: number) => ({role: 'user', timestamp: at(seconds), blocks: [{type: 'text',
+      text: `<task-notification><task-id>bmon</task-id><summary>Monitor event: "Wait for tests"</summary><event>${event}</event></task-notification>`}]});
+    expect(deriveStatus([...launch, notice('lint: pass', 20)]).map(({state, last}) => [state, last])).toEqual([['running', 'lint: pass']]);
+    const ended = deriveStatus([...launch, notice('lint: pass', 20), notice('[Monitor expired after 30m with no events delivered]', 50)]);
+    expect(ended.map(({state, events}) => [state, events?.length])).toEqual([['done', 2]]);
+    render(<AgentStatusPanel messages={[...launch, notice('lint: pass', 20)]} />);
+    expect(screen.getByRole('button', {name: '1 monitor'})).toBeTruthy();
+    cleanup();
+    expect(render(<AgentStatusPanel messages={[...launch, notice(expiry, 50)]} />).container.firstChild).toBeNull();
+  });
+  it('reads a monitor that ended at its deadline as done even when the companion still reports it running', () => {
+    vi.useFakeTimers({now: clock});
+    const {container} = render(<AgentStatusPanel messages={[]} work={[monitor('old', 'Old companion', {timeoutMs: 1_800_000, events: [expiry]})]} />);
+    expect(container.firstChild).toBeNull();
+  });
+});
+
 describe('AgentStatusPanel from the companion work list', () => {
   afterEach(() => {cleanup(); vi.useRealTimers();});
   const clock = Date.parse(at(600));
@@ -88,8 +138,8 @@ describe('AgentStatusPanel from the companion work list', () => {
     render(<AgentStatusPanel messages={[]} work={work} />);
     const panel = screen.getByRole('region', {name: 'Background work'});
     expect(within(panel).getByRole('button', {name: '2 running'})).toBeTruthy();
-    fireEvent.click(within(panel).getByRole('button', {name: '2 shells'}));
-    const shells = within(panel).getByRole('list', {name: '2 shells'});
+    fireEvent.click(within(panel).getByRole('button', {name: '1 shell'}));
+    const shells = within(panel).getByRole('list', {name: '1 shell'});
     const old = within(shells).getByText('Forgotten server').closest('li')!;
     expect(old.textContent).toContain('Not confirmed');
     fireEvent.click(within(shells).getByText('Wait for CI'));
