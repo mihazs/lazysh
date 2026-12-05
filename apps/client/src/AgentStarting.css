@@ -1,0 +1,4 @@
+.agent-view > .agent-starting[role="status"] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 8px 18px; min-height: 44px; box-sizing: border-box; border-bottom: 1px solid var(--theme-border, var(--border)); }
+.agent-starting-text { flex: 1 1 12rem; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.agent-starting-text small { color: var(--muted); }
+.agent-starting .subtle-button { min-height: 44px; }
