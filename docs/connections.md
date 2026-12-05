@@ -2,6 +2,8 @@
 
 lazysh connects directly using SSH, with password or private-key authentication. The first connection stops before authentication and displays the server's SHA256 host-key fingerprint. Verify it independently before trusting it. A changed key blocks the connection.
 
+Connection failures give guidance for address lookup, refusal, timeout and authentication. Retry is explicit, and a saved host can be opened for editing. Technical details are available on request when they do not contain supplied credentials; details are withheld when saved credentials were used. For a changed host key, **Review offered host key** shows the saved and offered fingerprints when available. Reviewing them does not replace the pin or connect.
+
 For a jump host, follow [connect through a bastion](how-to/connect-through-bastion.md). For a guided direct connection, complete [your first SSH session](tutorials/first-ssh-session.md).
 
 ## Enter a saved default multiplexer
