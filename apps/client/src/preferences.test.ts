@@ -23,6 +23,14 @@ describe("terminal preferences trust boundary", () => {
     for(const value of ['',7,null,'x'.repeat(161),'a\nb'])expect(parsePreferences({...defaults,usageProvider:value}).usageProvider).toBeUndefined();
     expect(syncablePreferences(parsePreferences({...defaults,usageItem:'hidden',usageProvider:'kimi'}))).toMatchObject({usageItem:'hidden',usageProvider:'kimi'});
   });
+  it('opens sessions in Terminal unless Agent is chosen, and leaves the default out of the synced snapshot',()=>{
+    expect(defaults.defaultSessionView).toBeUndefined();
+    for(const value of ['terminal','both','Agent',true,1,null,{}])expect(parsePreferences({...defaults,defaultSessionView:value}).defaultSessionView).toBeUndefined();
+    const chosen=parsePreferences(JSON.parse(JSON.stringify({...defaults,defaultSessionView:'agent'})));
+    expect(chosen.defaultSessionView).toBe('agent');
+    expect(syncablePreferences(chosen).defaultSessionView).toBe('agent');
+    expect(Object.hasOwn(JSON.parse(JSON.stringify(syncablePreferences(parsePreferences(defaults)))),'defaultSessionView')).toBe(false);
+  });
   it('stores a changed Agents or Workspaces keyboard chord among the gesture chords, where clients without it import the same settings and keep the defaults',()=>{
     expect(defaults.gestureChords).toEqual({});
     const saved=parsePreferences(JSON.parse(JSON.stringify({...defaults,fontSize:18,gestureChords:{twoUp:'C-b',navigationAgents:'b',navigationWorkspaces:'off'}})));
