@@ -1,6 +1,6 @@
 import {memo} from 'react';
 import Markdown from 'react-markdown';
-import QuestionAnswers, {answerable, type QuestionKeys} from './AgentQuestionAnswer';
+import QuestionAnswers, {answerable, QuestionReadOnly, QuestionReceipt, type QuestionKeys} from './AgentQuestionAnswer';
 import type {DialogAnswerer} from './ChatTerminalInput';
 import {ChatRich} from './ChatRich';
 import {t} from './i18n/core';
@@ -110,8 +110,9 @@ export function ChatActivity({activity}:{activity?:Activity}) {
 
 const errorNext={rate_limit:'chatErrorRateLimit',server_error:'chatErrorServer',invalid_request:'chatErrorRequest',unknown:'chatErrorUnknown'} as const;
 
-/** `answerer` makes a single-question card answerable here; without it the card only shows the question. */
-export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;keys?:QuestionKeys}) {
+/** `answerer` makes a question card answerable here; without it the card only shows the question. `inline` is the Agent view's card:
+ * one set of choices, the answers once the agent recorded them (`result` is the call's result text) and the terminal only when the card cannot answer. */
+export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,inline,result}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;keys?:QuestionKeys;inline?:boolean;result?:string}) {
   if(card.kind==='plan')return <section className="chat-card chat-plan-card" aria-label={t('chatPlanTitle')}>
     <h5>{t('chatPlanTitle')}</h5>
     {card.explanation && <p>{card.explanation}</p>}
@@ -130,6 +131,12 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys}:{card
   if(card.kind==='proposed_plan')return <section className="chat-card chat-proposed-plan-card" aria-label={t('chatProposedPlanTitle')}>
     <h5>{t('chatProposedPlanTitle')}</h5>
     <ChatRich text={card.text ?? body ?? ''} />
+  </section>;
+  if(inline)return <section className="chat-card chat-question-card" aria-label={t('chatQuestionTitle')}>
+    <h5>{t('chatQuestionTitle')}</h5>
+    {answered ? <QuestionReceipt questions={card.questions} result={result}/>
+      : answerer && answerable(card.questions, keys) ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys}/>
+      : <QuestionReadOnly questions={card.questions} onOpenTerminal={onOpenTerminal}/>}
   </section>;
   return <section className="chat-card chat-question-card" aria-label={t('chatQuestionTitle')}>
     <h5>{t('chatQuestionTitle')}</h5>
