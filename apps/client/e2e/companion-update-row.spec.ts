@@ -13,7 +13,6 @@ test('host settings show the recorded version and open the update controls',asyn
     window.agentBoard.setUpdateNotice({version:'1.2.3',available:'1.3.0'});
   });
   const root=page.locator('.agent-board-fixture');
-  await root.getByRole('button',{name:'Refresh',exact:true}).click();
   await root.getByRole('button',{name:'Setup',exact:true}).click();
   const group=root.getByRole('group',{name:'Companion updates'});
   await expect(group.getByText('Companion 1.2.3')).toBeVisible();
