@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 1.130.0
+
+### Minor Changes
+
+- feat(agents): complete skills and custom commands in the Agent view slash menu ([#3680](https://github.com/mihazs/lazysh/pull/3680))
+
+  <details><summary>Details</summary>
+
+  Typing `/` in the Agent view composer for Claude Code now also lists the session's skills and the custom commands and skills in the project and home `.claude` folders, matching by prefix first and then by any part of the name. Choosing one only inserts its text.
+
+  </details>
+- feat(agents): put Send outside the message field in the Agent view composer, like WhatsApp ([#3690](https://github.com/mihazs/lazysh/pull/3690))
+
+  <details><summary>Details</summary>
+
+  Send, and Stop while the agent works, are now round 44 px buttons beside the message field instead of inside it. The field grows upward and scrolls inside itself while Send stays at its bottom corner, so nothing moves when the keyboard opens or the draft wraps. Names, roles and tab order are unchanged.
+
+  </details>
+
 ## 1.129.0
 
 ### Minor Changes
