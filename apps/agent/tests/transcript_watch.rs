@@ -713,6 +713,54 @@ fn an_opencode_write_reaches_the_stream_while_its_rows_still_sit_in_the_write_ah
 }
 
 #[test]
+fn opencode_goal_only_updates_and_clearing_reach_the_live_stream() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().canonicalize().unwrap().join("opencode.db");
+    let db = recorded_conversations::opencode_database(&path, "v2");
+    db.pragma_update(None, "journal_mode", "WAL").unwrap();
+    db.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    db.execute_batch("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        .unwrap();
+    let mut watch = Watch::start(
+        &[
+            "--agent",
+            "opencode",
+            "--path",
+            path.to_str().unwrap(),
+            "--database-session",
+            "selected",
+        ],
+        &[],
+    );
+    watch.next_of("hello");
+    assert!(watch.next_of("snapshot")["session"].is_null());
+    let key = "plugin:006f00700065006e0063006f00640065002e0067006f0061006c:session:selected";
+    let mut goal = json!({"id":"b1d1f8bb-71c6-4d53-923b-f2f959194667", "objective":"Ship safely", "status":"active", "rounds":0, "maxRounds":50, "boot":"72f6e862-ce8b-481a-946f-1c79446ad43b", "updatedAt":1792872000000_i64});
+    db.execute(
+        "INSERT INTO kv VALUES (?1,?2)",
+        params![key, goal.to_string()],
+    )
+    .unwrap();
+    let active = watch.next_of("delta");
+    assert_eq!(active["session"]["goal"]["status"], "active");
+    assert!(active["upserts"].as_array().unwrap().is_empty());
+    goal["status"] = json!("paused");
+    db.execute(
+        "UPDATE kv SET value=?1 WHERE key=?2",
+        params![goal.to_string(), key],
+    )
+    .unwrap();
+    assert_eq!(
+        watch.next_of("delta")["session"]["goal"]["status"],
+        "paused"
+    );
+    db.execute("DELETE FROM kv WHERE key=?1", [key]).unwrap();
+    assert!(watch.next_of("delta")["session"].is_null());
+    drop(watch.stdin.take());
+    assert!(watch.child.wait().unwrap().success());
+}
+
+#[test]
 fn an_opencode_stream_needs_its_database_session_and_no_other_agent_takes_one() {
     let run = |args: &[&str]| {
         Command::new(binary::path())
