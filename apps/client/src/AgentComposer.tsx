@@ -17,7 +17,9 @@ import AgentComposerPalette,{type Suggestion} from './AgentComposerPalette';
 import {useModeSwitch} from './AgentComposerMode';
 import {endComposition as finishComposition} from './endComposition';
 import {promptsOf,recall,rememberPrompt,type Recall} from './agentComposerHistory';
-import {matchSlash,pickerCommand,promptMode,slashText,type SlashCommand} from './agentSlashCommands';
+import {matchSlash,pickerCommand,promptMode,slashName,slashText,type SlashCommand} from './agentSlashCommands';
+import {useAgentCommandFolders} from './useAgentCommandFolders';
+import type {AgentRoster} from './agentSession';
 import {mentionAt,mentionText} from './agentFileMention';
 import {useAgentFileSuggestions} from './useAgentFileSuggestions';
 import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendReceipt';
@@ -39,7 +41,7 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
-export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,onOpenTerminal}:{
+export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal}:{
   sessionId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
@@ -50,6 +52,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   holdSend?:boolean;
   /** The host folder the agent works in: the root of `@` file mentions. Without it there is no file picker. */
   cwd?:string;
+  /** What the session has loaded; its skills join the slash commands the menu offers. */
+  roster?:AgentRoster;
   /** Switches to the terminal view, for a failure that is best looked at there. */
   onOpenTerminal?:()=>void;
 }) {
@@ -124,14 +128,17 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const stoppable=ready && agent!=='grok-acp';
   // Shift+Tab has a verified key profile for Claude Code on tmux only; every other terminal hides the button.
   const modeSwitch=useModeSwitch(control,labels?.backend==='tmux' && agent==='claude',key);
-  const slash=!slashClosed && !compositionActive ? matchSlash(agent,draft) : undefined;
+  // Skills and custom commands are Claude Code's: its session roster and its .claude folders. Nothing else is read for another agent.
+  const folders=useAgentCommandFolders({sessionId,invoke,cwd,wanted:agent==='claude' && draft.startsWith('/')});
+  const extra=useMemo<SlashCommand[]>(()=>agent==='claude' ? [...(roster?.skills??[]).filter(slashName).map(name=>({name,kind:'skill' as const})),...folders] : [],[agent,roster,folders]);
+  const slash=!slashClosed && !compositionActive ? matchSlash(agent,draft,extra) : undefined;
   const mode=promptMode(agent,draft),picker=pickerCommand(agent,draft);
   // An @ path is plain text to OpenCode (its own picker makes the real mention), and nothing here has checked it for Grok Build, so the folder is not offered.
   const mention=!slash && !slashClosed && !compositionActive && cwd && agent!=='opencode' && agent!=='grok-acp' ? mentionAt(draft,caret) : undefined;
   const files=useAgentFileSuggestions({sessionId,invoke,cwd,mention});
   // One list for both kinds of suggestion, so the keys and the listbox behave the same.
   const popup:{label:string;items:Suggestion[];pick:(index:number)=>void}|undefined=slash?{label:t('agentComposerCommands'),
-      items:slash.map(command=>({key:command.name,label:`/${command.name}`,hint:command.picker?t('agentComposerOpensPicker'):undefined})),pick:index=>pick(slash[index])}
+      items:slash.map(command=>({key:command.name,label:`/${command.name}`,hint:command.picker?t('agentComposerOpensPicker'):command.kind==='skill'?t('agentComposerKindSkill'):command.kind==='command'?t('agentComposerKindCommand'):undefined})),pick:index=>pick(slash[index])}
     : mention && files.length ? {label:t('agentComposerFiles'),items:files.map(entry=>({key:entry.name,label:entry.isDir?`${entry.name}/`:entry.name})),
       pick:index=>{
         const text=mentionText(mention,files[index]);

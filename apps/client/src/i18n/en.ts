@@ -2696,6 +2696,8 @@ export const english = {
   agentEmptyTitle: "No messages yet",
   agentEmptyHint: "When the agent answers or starts work, it appears here as it happens.",
   agentComposerOpensPicker: "Opens a picker",
+  agentComposerKindSkill: "Skill",
+  agentComposerKindCommand: "Custom command",
   agentComposerPickerNote: "{{command}} opens a dialog. Send it, then choose in the dialog card here or in the terminal.",
   agentModeBash: "Shell command",
   agentModeMemory: "Memory note",
