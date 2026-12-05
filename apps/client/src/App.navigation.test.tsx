@@ -383,6 +383,20 @@ it.each([['confirmed on this device and on in the host\'s settings',true,true,tr
   await waitFor(()=>expect(within(within(dialog).getByRole('tabpanel')).queryByRole('button',{name:'Host browser'})!==null).toBe(offered));
   expect(mocks.invoke.mock.calls.some(([command])=>command==='get_host_browser_settings')).toBe(confirmed);
 });
+it.each(['Preview','Files','Diff'])('shows %s once after the Host browser was opened, without remounting the Host browser',async tool=>{
+  hostBrowserSwitch(true,()=>true);
+  const errors=vi.spyOn(console,'error').mockImplementation(()=>undefined);
+  const user=await connectForNavigation('browser-host');
+  await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('get_host_browser_settings',{sessionId:'browser-host'},expect.anything()));
+  await chooseWorkspaceTool(user,'Host browser');
+  expect((await screen.findByText('Host browser for browser-host')).hidden).toBe(false);
+  await chooseWorkspaceTool(user,tool);
+  await waitFor(()=>expect(screen.getByText('Host browser for browser-host').hidden).toBe(true));
+  await new Promise(resolve=>setTimeout(resolve,50));
+  expect(mocks.hostBrowser.mock.calls).toEqual([['mount','browser-host']]);
+  expect(errors.mock.calls.some(call=>String(call[0]).includes('same key'))).toBe(false);
+  errors.mockRestore();
+});
 it('keeps an opened Host browser running while another tool shows, and ends it when the switch is turned off',async()=>{
   let enabled=true;
   hostBrowserSwitch(true,()=>enabled);

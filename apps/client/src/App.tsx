@@ -2786,7 +2786,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <DevicePanel key={active.id} sessionId={active.id} />
                 )}
                 {remoteActive && hostBrowserOffered && hostBrowserKept === active.id && (
-                  <HostBrowserPanel key={active.id} sessionId={active.id} visible={view === "hostBrowser"} />
+                  <HostBrowserPanel key={`host-browser-${active.id}`} sessionId={active.id} visible={view === "hostBrowser"} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'files',active.target)) && view === "files" && (
                   <FilesPanel key={active.id} sessionId={active.id} />
