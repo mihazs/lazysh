@@ -1,7 +1,7 @@
 import {useEffect, useRef, type PointerEvent as ReactPointerEvent} from 'react';
 import {t} from './i18n/core';
 import type {TerminalAdapter} from './terminalAdapter';
-import {edgeOverflow, edgeScrollRate, edgeScrollStep, rangeBetween, type TerminalCell} from './terminalTouchSelection';
+import {edgeOverflow, edgeScrollRate, edgeScrollStep, rangeBetween, TOUCH_SELECTION_DELAY, within, type TerminalCell} from './terminalTouchSelection';
 
 const HANDLE = 28;
 type Handle = 'start' | 'end';
@@ -61,6 +61,38 @@ export default function TerminalSelectionTools({adapter, handles, onCopy, onDone
       drag.current = null;
       listener.dispose();
       window.removeEventListener('resize', schedule);
+    };
+  }, [adapter]);
+
+  // A quick tap anywhere but the selected cells and the selection's own controls ends the selection. A long press
+  // (which extends it) and a drag (which scrolls) do not.
+  useEffect(() => {
+    let down: {id: number; x: number; y: number; at: number} | undefined;
+    /** Whether the point is on a selected cell of the screen: the one place outside the controls where a tap keeps the selection. */
+    const onSelected = (x: number, y: number) => {
+      const range = adapter.selectionRange(), rect = adapter.screenBounds(), cell = adapter.cellAt(x, y);
+      return !!range && !!rect && !!cell && x >= rect.left && x < rect.left + rect.width && y >= rect.top && y < rect.top + rect.height && within(range, cell);
+    };
+    const keeps = (event: Event) => !!(event.target as Element | null)?.closest?.('[data-selection-handle], .terminal-selection-tools, [data-selection-keep]');
+    const press = (event: PointerEvent) => {
+      down = event.isPrimary ? {id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp} : undefined;
+      // Without the compatibility mouse events a finger on the selection does not reach xterm.js, which clears a selection on a click.
+      if (event.pointerType !== 'mouse' && !keeps(event) && onSelected(event.clientX, event.clientY) && event.cancelable) event.preventDefault();
+    };
+    const lift = (event: PointerEvent) => {
+      const tap = down;
+      down = undefined;
+      if (!tap || tap.id !== event.pointerId || event.timeStamp - tap.at >= TOUCH_SELECTION_DELAY || Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 10) return;
+      if (!keeps(event) && !onSelected(event.clientX, event.clientY)) adapter.clearSelection();
+    };
+    const cancel = () => { down = undefined; };
+    document.addEventListener('pointerdown', press, true);
+    document.addEventListener('pointerup', lift, true);
+    document.addEventListener('pointercancel', cancel, true);
+    return () => {
+      document.removeEventListener('pointerdown', press, true);
+      document.removeEventListener('pointerup', lift, true);
+      document.removeEventListener('pointercancel', cancel, true);
     };
   }, [adapter]);
 

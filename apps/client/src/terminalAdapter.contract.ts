@@ -146,6 +146,50 @@ export function runTerminalAdapterContract(name: string, harness: ContractHarnes
       expect(adapter.selectedText()).toBe(`${'a'.repeat(15)}\n${'b'.repeat(20)}`);
     });
 
+    it('keeps the text the user selected when the rows under it are redrawn, resized or scrolled away', async () => {
+      const {adapter, write} = await open();
+      await write('hello world\r\n');
+      adapter.select({start: {x: 6, y: 0}, end: {x: 10, y: 0}});
+      expect(adapter.selectedText()).toBe('world');
+      // A full-screen program redraws the same rows with other text.
+      await write('\x1b[1;1HXXXXXXXXXXXXXXX');
+      expect(adapter.selectedText()).toBe('world');
+      expect(adapter.getSelection()?.text).toBe('world');
+      // Rows and columns change; the selection is not dropped and still copies what was chosen.
+      adapter.requestSize({columns: 12, rows: 3});
+      await sleep(0);
+      expect(adapter.hasSelection()).toBe(true);
+      expect(adapter.selectedText()).toBe('world');
+      await write('\r\n'.repeat(12));
+      expect(adapter.selectedText()).toBe('world');
+    });
+
+    it('keeps a selection across a wrapped line through a change of width', async () => {
+      const {adapter, write} = await open();
+      await write('abcdefghijklmnopqrstuvwxy\r\n');
+      adapter.select({start: {x: 15, y: 0}, end: {x: 2, y: 1}});
+      // Whether the soft wrap reads as a newline is the backend's (the window of rows has no wrap flags); it must not change.
+      const chosen = adapter.selectedText();
+      expect(chosen.replace('\n', '')).toBe('pqrstuvw');
+      adapter.requestSize({columns: 10, rows: 5});
+      await sleep(0);
+      expect(adapter.selectedText()).toBe(chosen);
+      adapter.requestSize({columns: 30, rows: 5});
+      await sleep(0);
+      expect(adapter.selectedText()).toBe(chosen);
+    });
+
+    it('replaces the held text with a new selection and forgets it when cleared', async () => {
+      const {adapter, write} = await open();
+      await write('one two\r\n');
+      adapter.select({start: {x: 0, y: 0}, end: {x: 2, y: 0}});
+      adapter.select({start: {x: 4, y: 0}, end: {x: 6, y: 0}});
+      expect(adapter.selectedText()).toBe('two');
+      adapter.clearSelection();
+      expect(adapter.selectedText()).toBe('');
+      expect(adapter.getSelection()).toBeUndefined();
+    });
+
     it('reports where the screen is drawn, the cursor and the configured scrollback', async () => {
       const adapter = await harness.create();
       made.push(adapter);

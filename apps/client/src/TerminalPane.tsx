@@ -534,8 +534,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
         if (event.cancelable) event.preventDefault();
         cancel(); return;
       }
-      // A tap dismisses a touch selection, as on the platform's own text views.
-      if (hold && !hold.ready && !scroll?.active && touched && session.adapter.hasSelection()) {session.adapter.clearSelection(); touched = null;}
+      // A tap outside the selection dismisses it: TerminalSelectionTools listens for it, so it works from any control.
       release();
       remainder = scroll?.active && scroll.mode && activeRef.current && session.connected ? {mode: scroll.mode, height: scroll.height, pending: scroll.pending % scroll.height, direction: scroll.direction} : null;
       scroll = null;
@@ -1279,7 +1278,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const hold = (event: ReactPointerEvent<HTMLButtonElement>) => event.preventDefault();
     const pages: ToolbarPage[] = [{id: "tools", content: <div className="terminal-keys-list">
       <button type="button" onPointerDown={hold} onClick={() => {setSearching(!searching); requestAnimationFrame(() => focusTerminal(searchInput.current));}}>{t('terminalFind')}</button>
-      <button type="button" onPointerDown={hold} onClick={() => {const text = session.adapter.selectedText(); if (text) void copy(text); else reportError(new LocalUiError('terminalSelectFirst'));}}>{t('terminalCopy')}</button>
+      <button type="button" data-selection-keep="" onPointerDown={hold} onClick={() => {const text = session.adapter.selectedText(); if (text) void copy(text); else reportError(new LocalUiError('terminalSelectFirst'));}}>{t('terminalCopy')}</button>
     </div>}];
     if (preferences.snippets.length || preferences.chords.length) pages.push({id: "snippets", content: <div className="terminal-keys-list">
       {preferences.snippets.map((snippet, index) => <button key={`snippet-${index}`} type="button" disabled={!session.connected} onPointerDown={hold} onClick={() => void pasteLiteral(snippet.text).then(ok => {if (ok && mounted.current) focusTerminal();})}>{snippet.label}</button>)}
