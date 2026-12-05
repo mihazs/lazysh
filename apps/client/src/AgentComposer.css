@@ -21,7 +21,7 @@
 }
 .agent-composer-field > textarea { flex: 1 1 0; min-width: 0; min-height: 44px; max-height: min(40vh, 14rem); margin: 0; padding: 11px 6px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
 .agent-composer-field > textarea:focus-visible { outline: none; }
-.agent-composer-field > textarea::placeholder { color: var(--muted); }
+.agent-composer-field > textarea::placeholder { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-composer-field > .icon-button, .agent-composer-row > .icon-button, .agent-composer-row > .agent-composer-send { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
 /* Attach and the mode switch stay in the DOM after the field, so the tab order is unchanged; they show before it. */
 .agent-composer-field > .icon-button { order: -1; background: transparent; color: var(--muted); }
@@ -81,3 +81,12 @@
 .agent-composer-notice-details { grid-column: 2 / -1; font-size: 12px; color: var(--theme-muted, var(--muted)); }
 .agent-composer-notice-details > summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; }
 .agent-composer-notice-details > p { margin: 2px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The quick terminal panel takes the attachment panel's slot above the field, so the composer grows upward and the keyboard never covers the Run button. */
+.agent-composer-terminal { display: flex; flex-direction: column; gap: 6px; padding: 8px 4px 2px; }
+.agent-composer-terminal > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.agent-composer-terminal input[type="text"] { width: 100%; min-height: 44px; box-sizing: border-box; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 16px; }
+.agent-composer-terminal > details { font-size: 12px; }
+.agent-composer-terminal > details > summary { min-height: 36px; display: flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
+.agent-composer-terminal > .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; }
+.agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: agent-composer-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: none; } }
