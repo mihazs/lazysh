@@ -1067,7 +1067,7 @@ export const english = {
   "sideMenuSession": "Session",
   "preferencesShowTopBar": "Show the top bar on phones",
   "preferencesAgentAutoScroll": "Auto-scroll long titles in the Agent view",
-  "preferencesAgentAutoScrollHint": "On by default: a title or a row of details that does not fit scrolls by itself, pausing on each page. Off keeps it still; you can always scroll it by hand. It also stays still when the system asks to reduce motion.",
+  "preferencesAgentAutoScrollHint": "On by default: a title or a row of details that does not fit scrolls sideways by itself, pausing at each stop. Off keeps it still; you can always scroll it by hand. It also stays still when the system asks to reduce motion.",
   "preferencesShowTopBarHint": "Off by default: in a session, the top bar gives its height to the terminal and its controls live in the side menu. Swipe from the left edge to open it. Turn this on to keep the top bar and its menu button.",
   "appWorkspace": "Workspace",
   "appSwitchTerminalSession": "Switch terminal session",
