@@ -983,29 +983,29 @@ impl Binding {
         }
     }
 }
+pub(crate) async fn request(
+    session_id: &str,
+    action: Action,
+    lease: &AccessLease,
+    state: &AppState,
+    local: &crate::local::LocalState,
+) -> Result<Reply> {
+    lease.check()?;
+    action.validate()?;
+    let (binding, mut cancel) = super::resolve_binding(lease, state, local, session_id).await?;
+    binding.chat_call(lease, &mut cancel, action).await
+}
+
 #[tauri::command]
 pub async fn tmux_chat(
     lease: AccessLease,
     state: State<'_, AppState>,
+    local: State<'_, crate::local::LocalState>,
     session_id: String,
     action: Action,
 ) -> AccessResult<Reply> {
     lease
-        .run(async {
-            lease.check()?;
-            action.validate()?;
-            let session = state.session(&session_id).await?;
-            let binding = session
-                .bindings
-                .tmux
-                .lock()
-                .map_err(|_| unavailable())?
-                .clone()
-                .ok_or_else(unavailable)?;
-            binding
-                .chat_call(&lease, &mut session.cancel.subscribe(), action)
-                .await
-        })
+        .run(request(&session_id, action, &lease, &state, &local))
         .await
 }
 
@@ -1771,6 +1771,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = tauri::test::mock_app();
         app.manage(AppState::new(dir.path().join("config")).unwrap());
+        app.manage(crate::local::LocalState::default());
         let lease = crate::app_lock::AccessState::disabled()
             .lease(None)
             .unwrap();
@@ -1781,13 +1782,20 @@ mod tests {
                 operation: 1,
                 input: Input::Send { text },
             };
-            let error =
-                match tmux_chat(lease.clone(), app.state(), "absent".into(), action).await {
-                    Ok(_) => panic!("unsupported input was admitted"),
-                    Err(error) => error,
-                }
-                .into_inner()
-                .unwrap();
+            let error = match tmux_chat(
+                lease.clone(),
+                app.state(),
+                app.state(),
+                "absent".into(),
+                action,
+            )
+            .await
+            {
+                Ok(_) => panic!("unsupported input was admitted"),
+                Err(error) => error,
+            }
+            .into_inner()
+            .unwrap();
             assert_eq!(error.kind(), "tmux_chat_invalid");
         }
     }
