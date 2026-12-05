@@ -191,6 +191,10 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
   created, edited, deleted or renamed label. Completed Anthropic text-editor `create` and `insert` calls show their
   recorded added text; pending or failed calls remain tool cards.
+  A file card whose path is absolute and not deleted has an
+  **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file (a
+  relative path is not offered, because the card does not know the agent's folder). Opening the change in the
+  Diff view is not offered yet.
 - The dock above the composer is the **only** place where a live question, menu or
   approval is answered, with large option buttons and, for approvals, the full tool
   input. Timeline question cards are receipts and show the chosen answer.

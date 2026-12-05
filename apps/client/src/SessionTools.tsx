@@ -28,7 +28,8 @@ export function fileErrorText(error: FileErrorState): string {
 const join = (parent: string, child: string) =>
   `${parent.replace(/\/$/, "")}/${child}`;
 
-export function FilesPanel({ sessionId }: { sessionId: string }) {
+/** `target` is a host file to show as soon as the panel opens (from an Agent view file card); `onTarget` says it was taken. */
+export function FilesPanel({ sessionId, target, onTarget }: { sessionId: string; target?: string; onTarget?: () => void }) {
   useUi();
   const api = useProtectedApi(nativeApi);
   const invoke = useProtectedInvoke();
@@ -46,7 +47,7 @@ export function FilesPanel({ sessionId }: { sessionId: string }) {
   const request = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
 
-  async function load(next: string) {
+  async function load(next: string): Promise<{dir: string; list: FileEntry[]} | undefined> {
     const current = ++request.current;
     setBusy(true);
     setError("");
@@ -64,6 +65,7 @@ export function FilesPanel({ sessionId }: { sessionId: string }) {
       setDraft(resolved);
       setContent(null);
       setSelected("");
+      return {dir: resolved, list: result};
     } catch (e) {
       if (current === request.current) setError(captureUiError(e));
     } finally {
@@ -72,14 +74,21 @@ export function FilesPanel({ sessionId }: { sessionId: string }) {
   }
 
   useEffect(() => {
-    void load(".");
+    if (target) {
+      onTarget?.();
+      const slash = target.lastIndexOf('/');
+      void load(target.slice(0, slash) || '/').then(loaded => {
+        const entry = loaded?.list.find(item => item.name === target.slice(slash + 1) && !item.isDir);
+        if (entry) return open(entry, loaded!.dir);
+      });
+    } else void load(".");
     return () => {
       request.current++;
     };
   }, [sessionId]);
 
-  async function open(entry: FileEntry) {
-    const next = join(path, entry.name);
+  async function open(entry: FileEntry, dir = path) {
+    const next = join(dir, entry.name);
     if (entry.isDir) {
       await load(next);
       return;
@@ -93,12 +102,12 @@ export function FilesPanel({ sessionId }: { sessionId: string }) {
       if (kind === 'image') {
         if (entry.size > IMAGE_PREVIEW_LIMIT) throw new LocalUiError('filesImageTooLarge');
         // The native reader rejects symlinks and sniffs PNG, JPEG, GIF or WebP bytes.
-        const image = imageUrl(await invoke('repository_image', { sessionId, path, filePath: entry.name, objectId: null }));
+        const image = imageUrl(await invoke('repository_image', { sessionId, path: dir, filePath: entry.name, objectId: null }));
         if (current === request.current) setContent({ path: next, image });
       } else if (kind === 'video' || kind === 'audio') {
         if (entry.size > MEDIA_PREVIEW_LIMIT) throw new LocalUiError('filesMediaTooLarge');
         // The native reader rejects symlinks, caps the read and refuses bytes whose signature is not this kind.
-        const clip = mediaClip(await invoke('file_media', { sessionId, path, fileName: entry.name, kind }), kind);
+        const clip = mediaClip(await invoke('file_media', { sessionId, path: dir, fileName: entry.name, kind }), kind);
         // A media element on a system without GStreamer's audio sink takes WebKitGTK's web process down; ask before making one.
         if (await invoke('media_playback') !== true) throw new LocalUiError('filesMediaNoPlayer');
         if (current === request.current) setContent({ path: next, clip });
