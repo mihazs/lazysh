@@ -1402,8 +1402,10 @@ describe('answering the open question of the agent',()=>{
   });
   it('goes through several questions in order and ends on the review page',async()=>{
     await open(question([single,{...single,question:'Pick a size',options:[{label:'Small'},{label:'Large'}]}]));await bind();await advance(400);
-    expect(within(card()).getByText(/1\/2/)).toBeTruthy();await click('Red');
-    await advance(400);expect(within(card()).getByText(/2\/2/)).toBeTruthy();
+    expect(within(card()).getByText('Question 1 of 2')).toBeTruthy();await click('Red');
+    await advance(400);expect(within(card()).getByText('Question 2 of 2')).toBeTruthy();
+    // The page sent stays as one line; only the current page's choices are drawn, each once.
+    expect(within(card()).getByText('Color: Pick a color Red')).toBeTruthy();expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getAllByText('Large')).toHaveLength(1);
     await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:'Large'}));await vi.advanceTimersByTimeAsync(800);});
     expect(sent()).toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2},{kind:'select',option:1,of:2}]);
   });
@@ -1427,7 +1429,8 @@ describe('answering the open question of the agent',()=>{
     vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='tmux_chat' && (args as {action:{kind:string}}).action.kind==='bind'?Promise.reject(new Error('refused')):bound(command,args,options));
     render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
     await advance(0);await advance(0);
-    expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getByText(/Answer in the terminal/)).toBeTruthy();
+    expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getAllByText('Red')).toHaveLength(1);
+    expect(within(card()).queryByText(/Answer in the terminal/)).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal']);
   });
   describe('for Codex',()=>{
     const codex=(questions:object[])=>open(question(questions).map(message=>({...message,blocks:message.blocks.map(block=>block.type==='tool_use'?{...block,name:'request_user_input'}:block)})),'needs_attention','codex','Codex');
@@ -1439,19 +1442,33 @@ describe('answering the open question of the agent',()=>{
     });
     it('answers each question of a batch by its digit, with no review page',async()=>{
       await codex([single,{...single,question:'Pick a size',options:[{label:'Small'},{label:'Large'}]}]);await bind();await advance(400);
-      await click('Red');await advance(400);expect(within(card()).getByText(/2\/2/)).toBeTruthy();
+      await click('Red');await advance(400);expect(within(card()).getByText('Question 2 of 2')).toBeTruthy();
       await click('Large');
       expect(sent()).toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2}]);
     });
     it('leaves a multi-select question to the terminal, which Codex never asks',async()=>{
       await codex([multi]);await bind();await advance(400);
-      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getByText(/Answer in the terminal/)).toBeTruthy();
+      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal']);
     });
   });
   it('shows no answer controls for a question the agent already got an answer to',async()=>{
     await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'answered'}]}]);await bind();await advance(400);
     await openFolds();
     expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();
+  });
+  it.each([
+    ['a chosen option','User has answered your questions: "Pick a color"="Blue".',false],
+    ['a typed answer','User has answered your questions: "Pick a color"="Green".',true],
+  ])('shows the answer the agent recorded for %s once, marking a typed one',async(_name,result,typed)=>{
+    await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:result}]}]);await bind();await advance(400);
+    expect(within(card()).getByText(typed?'Green':'Blue')).toBeTruthy();
+    expect(within(card()).queryByText(/your answer/)!==null).toBe(typed);
+    expect(within(card()).queryAllByRole('button')).toEqual([]);
+    expect(within(card()).queryByText(/Answer in the terminal/)).toBeNull();
+  });
+  it('shows the result text as it is when it does not match the questions',async()=>{
+    await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'User declined to answer questions',isError:true}]}]);await bind();await advance(400);
+    expect(within(card()).getByText('User declined to answer questions')).toBeTruthy();
   });
   it.each([['claude','Claude Code'],['codex','Codex']] as const)('shows successive and batched %s questions in order without guessing the active request',async(agent,label)=>{
     const first={question:'Explain your preference',multiple:false,options:[]};

@@ -190,9 +190,9 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   (`--- a/x`, `+++ b/x`, `@@` hunks, in `patch`, `patchText`, `diff` or `unified_diff`), each file with its own
   created, edited, deleted or renamed label. Completed Anthropic text-editor `create` and `insert` calls show their
   recorded added text; pending or failed calls remain tool cards.
-- The dock above the composer is the **only** place where a live question, menu or
-  approval is answered, with large option buttons and, for approvals, the full tool
-  input. Timeline question cards are receipts and show the chosen answer.
+- The dock above the composer answers a live menu or approval, with large option
+  buttons and, for approvals, the full tool input. A question the agent asks is
+  answered on its own timeline card; see [Questions](#questions).
 - New dock buttons ignore taps for 400 ms after they appear.
 - Android back from the Agent view returns to the terminal view of the same session.
   The keyboard, IME composition and attachments follow the existing composer rules.
@@ -547,6 +547,29 @@ Every answer carries the pending item's `id` and `revision`. A stale revision, a
 item answered in the terminal first, an expired approval or a closed dialog fails
 closed and shows a note ("Answered in the terminal", "Expired"). The terminal stays
 usable for the same answer at all times; the first answer wins.
+
+### Questions
+
+A question the agent asks (Claude Code `AskUserQuestion`, Codex `request_user_input`, OpenCode `question`) is one card in the
+timeline, and the card is where it is answered:
+
+- **One set of choices.** Each option is one full-width button (at least 44 px high) with its label and, under it, its
+  description. The options are not listed a second time as text. A multi-select question draws the same rows as checkboxes
+  with one **Send answer** button. Claude Code also gets a **Or type your own answer** field and **Send typed answer**,
+  which picks its free-text row and types the line; it never takes focus by itself, so the terminal input keeps it.
+- **One page at a time.** A call with several questions shows `Question 2 of 3` and only the current question's choices.
+  A page already sent stays above as one line. Claude Code's review page is confirmed after the last page, and Codex takes
+  each digit as select and submit. The card follows its own taps: it does not read which page the terminal shows, so a page
+  answered in the terminal leaves the card behind until the agent records the answer.
+- **The answer the agent recorded.** When the call has its result, the card shows each question with its answer, marks an
+  answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
+  agent says you declined). The answers are read from the result text (Claude Code `"Q"="A"`, Codex `{"answers":{id:{answers}}}`),
+  so the companion needs no update.
+- **The terminal only when the card cannot answer.** A question with more than 8 options, a Codex multi-select, or a pane the
+  composer is not bound to shows its options once, as text, with one **Show terminal** button.
+
+The Chat panel's question card is unchanged: options as text, and the note and **Open terminal** button to answer in the
+terminal.
 
 ### Herdr panes
 

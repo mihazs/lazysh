@@ -364,7 +364,11 @@ async function claudeHere(page:Page,patch:{state?:string;transcript?:object;as?:
 async function answerBlue(page:Page,card:Locator) {
   const blue=card.getByRole('button',{name:'Blue',exact:true});
   await expect(blue).toBeEnabled();
-  expect((await blue.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  expect((await blue.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The choices are drawn once: the buttons, with no second list of the same options above them.
+  await expect(card.getByText('Blue',{exact:true})).toHaveCount(1);
+  await expect(card.getByRole('listitem')).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
   await blue.click();
   await expect(card.getByRole('status')).toContainText('Sent to the terminal');
   const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -391,6 +395,48 @@ test('answers the open Codex question card with the digit of the chosen option, 
   const agent=await answersOpenQuestion(page,'request_user_input',{name:'Codex',agent:'codex',session:'codex-thread'});
   // The terminal handoff is not offered next to a card that answers.
   await expect(agent.getByText('The agent is waiting for you in the terminal')).toHaveCount(0);
+});
+
+const colorQuestion={question:'Pick a color',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]};
+const sizeQuestion={question:'Pick a size',multiple:false,options:[{label:'Small'},{label:'Large'}]};
+const askMessages=(questions:object[],result?:string)=>[
+  {id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]},
+  {id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'AskUserQuestion',text:'{}',card:{kind:'question',questions}}]},
+  ...(result?[{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:result}]}]:[])];
+async function askCard(page:Page,messages:object[],state='needs_attention') {
+  await open(page);
+  await claudeHere(page,{state,transcript:{activity:'waiting',messages}});
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  return agentView(page).getByRole('region',{name:'Question',exact:true});
+}
+test('walks a two-question dialog one page at a time and keeps the page already sent as one line',async({page})=>{
+  const card=await askCard(page,askMessages([colorQuestion,sizeQuestion]));
+  await expect(card).toContainText('Question 1 of 2',{timeout:8000});
+  await expect(card.getByRole('button',{name:'Small',exact:true})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Red',exact:true})).toBeEnabled();
+  await card.getByRole('button',{name:'Red',exact:true}).click();
+  await expect(card).toContainText('Question 2 of 2');
+  await expect(card.getByRole('button',{name:'Red',exact:true})).toHaveCount(0);
+  await expect(card.getByText('Color: Pick a color Red')).toBeVisible();
+  const large=card.getByRole('button',{name:'Large',exact:true});
+  await expect(large).toBeEnabled();await large.click();
+  await expect.poll(async()=>(await page.evaluate(()=>window.agentView.inputs)).filter(action=>action.kind==='input').map(action=>(action as {input:object}).input))
+    .toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2},{kind:'select',option:1,of:2}]);
+  const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+test('shows the answer the agent recorded, a typed one included, instead of only that one is recorded',async({page})=>{
+  const card=await askCard(page,askMessages([colorQuestion],'User has answered your questions: "Pick a color"="Teal".'));
+  await expect(card.getByText('Teal',{exact:true})).toBeVisible({timeout:8000});
+  await expect(card.getByText(/your answer/)).toBeVisible();
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await expect(card.getByText('An answer is recorded.')).toHaveCount(0);
+});
+test('a question the card cannot answer shows its options once and one way to the terminal',async({page})=>{
+  const card=await askCard(page,askMessages([colorQuestion]),'working');
+  await expect(card.getByText('Blue',{exact:true})).toHaveCount(1,{timeout:8000});
+  await expect(card.getByRole('button')).toHaveCount(1);
+  await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  await expect(card.getByText(/Answer in the terminal/)).toHaveCount(0);
 });
 
 test('a Gemini CLI pane binds its conversation and sends a prompt through the confirmed tmux input',async({page})=>{
