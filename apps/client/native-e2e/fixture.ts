@@ -88,25 +88,26 @@ export class NativeGui {
 
   static async start() {return this.startOwned(false);}
   static async startWithDisposableVault() {return this.startOwned(true);}
+  static async startWithGotifyRoot(root:Buffer) {return this.startOwned(true,false,false,undefined,root);}
   static async startWithReducedMotion() {return this.startOwned(false,true);}
   /** A real IBus daemon and Pinyin engine on the owned display; the application's GTK input-method module talks to it. */
   static async startWithInputMethod() {return this.startOwned(false,false,true);}
   /** `companion` becomes the managed copy in the private data directory, so this device's companion resolves before the application starts. */
   static async startWithCompanion(companion:Buffer) {return this.startOwned(false,false,false,companion);}
-  private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer) {
+  private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer,gotifyRoot?:Buffer) {
     if(process.platform!=='linux'||!process.getuid||process.getuid()===0)throw new Error('Native GUI acceptance requires an unprivileged Linux account');
     assertDirectDriverEnvironment(process.env);
     const binary=await executable(join(ROOT,'target/release/lazysh'),'fresh bundled application','lazysh');
     const testWorker=await identity(process.pid);if(!testWorker)throw new Error('Native GUI test worker identity unavailable');
     const directory=await mkdtemp('/tmp/lazysh-native-gui-');
     const fixture=new NativeGui(directory,binary,testWorker,disposableVault,inputMethod);
-    try {await fixture.setup(reducedMotion,companion);return fixture;}
+    try {await fixture.setup(reducedMotion,companion,gotifyRoot);return fixture;}
     catch(error) {try{await fixture.stop();}catch(cleanup){throw new AggregateError([error,cleanup],'Native GUI startup and cleanup failed');}throw error;}
   }
   private async command(stage:string,program:string,args:string[]) {
     return new OwnedProcess(program,args,this.directory,this.env).finish(stage,5000);
   }
-  private async setup(reducedMotion:boolean,companion?:Buffer) {
+  private async setup(reducedMotion:boolean,companion?:Buffer,gotifyRoot?:Buffer) {
     await chmod(this.directory,0o700);
     for(const name of ['home','config','data','cache','runtime','services'])await mkdir(join(this.directory,name),{mode:0o700});
     if(companion) {
@@ -162,6 +163,7 @@ export class NativeGui {
     this.ports.target=port;
     this.clientObserver=new ClientTargetObserver(port,()=>{console.info(`Owned test runner target connection during ${this.stage}`);});
     const config=join(this.directory,'config','app.lazysh.client');await mkdir(config,{mode:0o700});
+    if(gotifyRoot)await writeFile(join(config,'gotify-test-ca.pem'),gotifyRoot,{mode:0o600,flag:'wx'});
     await writeFile(join(config,'hosts.json'),JSON.stringify([
       {id:'gui-first',name:'Primary GUI host',hostname:'127.0.0.1',port,username:'owned'},
       {id:'gui-selected',name:'Selected GUI host',hostname:'127.0.0.1',port,username:'owned'},

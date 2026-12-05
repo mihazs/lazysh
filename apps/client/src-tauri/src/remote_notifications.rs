@@ -61,16 +61,23 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 impl RemoteState {
+    fn gate(&self) -> MutexGuard<'_, ()> {
+        self.1
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     /// Enters a request that starts receiving or changes what is stored. Its ticket stays valid until any
     /// newer request, pause or removal enters, so an older operation that is still running cannot finish
     /// after a newer one: it starts nothing and writes nothing.
     fn request(&self) -> u64 {
+        let _gate = self.gate();
         let mut shared = lock(&self.0);
         shared.generation += 1;
         shared.generation
     }
     /// Pause or removal: ends the poller and returns the ticket for the changes that go with it.
     fn stop(&self) -> u64 {
+        let _gate = self.gate();
         let mut shared = lock(&self.0);
         shared.generation += 1;
         shared.error = None;
@@ -83,11 +90,9 @@ impl RemoteState {
     /// is still the newest request; `None` when a newer one entered first. A native keychain call cannot be
     /// cancelled once it started, so the gate orders the whole change instead of trying to interrupt it.
     fn commit<T>(&self, ticket: u64, change: impl FnOnce() -> T) -> Option<T> {
-        let _gate = self
-            .1
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (lock(&self.0).generation == ticket).then(change)
+        let _gate = self.gate();
+        let current = lock(&self.0).generation == ticket;
+        current.then(change)
     }
     /// Starts the poller for `ticket`; false, and nothing started, when a newer request or a pause came first.
     fn start(
@@ -208,7 +213,34 @@ fn status(app: &AppHandle, state: &RemoteState) -> RemoteStatus {
         error,
     }
 }
-fn client() -> Result<reqwest::Client, String> {
+#[cfg(feature = "gotify-tls-acceptance")]
+static ACCEPTANCE_ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(feature = "gotify-tls-acceptance")]
+pub fn install_acceptance_root(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::Manager;
+    let _ = ACCEPTANCE_ROOT.set(app.path().app_config_dir()?.join("gotify-test-ca.pem"));
+    Ok(())
+}
+
+fn client(origin: &str) -> Result<reqwest::Client, String> {
+    #[cfg(feature = "gotify-tls-acceptance")]
+    if reqwest::Url::parse(origin)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .as_deref()
+        == Some("localhost")
+    {
+        if let Some(pem) = ACCEPTANCE_ROOT
+            .get()
+            .and_then(|path| std::fs::read(path).ok())
+        {
+            let root = reqwest::Certificate::from_pem(&pem).map_err(|_| "storage")?;
+            return lazysh_notification_client::client_with_root(Some(root))
+                .map_err(|_| "storage".into());
+        }
+    }
+    let _ = origin;
     lazysh_notification_client::http_client().map_err(|_| "storage".into())
 }
 fn failure(error: PollError) -> String {
@@ -232,7 +264,7 @@ fn resume(app: &AppHandle, state: &RemoteState, ticket: u64, meta: &Meta) -> Res
     let secret: Secret = serde_json::from_str(&stored).map_err(|_| "credentials")?;
     let reader = Receiver::open(
         meta.kind,
-        client()?,
+        client(&meta.origin)?,
         &meta.origin,
         &secret.topic,
         &secret.token,
@@ -310,8 +342,14 @@ pub async fn remote_notifications_configure(
             kind.check(&secret.topic, &secret.token)?;
             let url = lazysh_notification_client::https(origin.trim()).map_err(|_| "origin")?;
             let origin = url.as_str().trim_end_matches('/').to_owned();
-            let mut reader = Receiver::open(kind, client()?, &origin, &secret.topic, &secret.token)
-                .map_err(|_| "origin")?;
+            let mut reader = Receiver::open(
+                kind,
+                client(&origin)?,
+                &origin,
+                &secret.topic,
+                &secret.token,
+            )
+            .map_err(|_| "origin")?;
             reader.poll_new().await.map_err(failure)?;
             let stored = Zeroizing::new(serde_json::to_string(&secret).map_err(|_| "storage")?);
             let saved = app.clone();
@@ -436,6 +474,99 @@ mod tests {
     use axum::{http::header, response::IntoResponse, routing::get, Router};
     use lazysh_notification_client::gotify::Reader;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_committed_resume_can_start_the_receiver() {
+        let state = Arc::new(RemoteState::default());
+        let ticket = state.request();
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let committed = state.commit(ticket, || lock(&state.0).generation);
+            sent.send(committed).unwrap();
+        });
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(1)),
+            Ok(Some(ticket))
+        );
+    }
+
+    #[test]
+    fn pause_waits_for_an_admitted_save_to_finish() {
+        let state = Arc::new(RemoteState::default());
+        let ticket = state.request();
+        let (entered, waiting) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        let saving = state.clone();
+        let save = std::thread::spawn(move || {
+            saving.commit(ticket, || {
+                entered.send(()).unwrap();
+                held.recv().unwrap();
+            })
+        });
+        waiting.recv().unwrap();
+        let (paused, result) = std::sync::mpsc::channel();
+        let stopping = state.clone();
+        let stop = std::thread::spawn(move || {
+            paused.send(stopping.stop()).unwrap();
+        });
+        let early = result.recv_timeout(Duration::from_millis(100));
+        release.send(()).unwrap();
+        save.join().unwrap();
+        stop.join().unwrap();
+        assert!(
+            early.is_err(),
+            "pause returned while an earlier save was still running"
+        );
+    }
+
+    #[cfg(feature = "gotify-tls-acceptance")]
+    #[tokio::test]
+    async fn owned_root_is_limited_to_localhost_and_still_checks_the_certificate() {
+        let backend = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let destination = backend.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(backend, Router::new().route("/", get(|| async { "ok" })))
+                .await
+                .unwrap();
+        });
+        let front = tls_front().await;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("ca.pem");
+        std::fs::write(&path, &front.root_pem).unwrap();
+        ACCEPTANCE_ROOT.set(path).unwrap();
+        let origin = front.origin.clone();
+        tls_proxy(front.listener, front.acceptor, destination);
+        assert!(lazysh_notification_client::http_client()
+            .unwrap()
+            .get(&origin)
+            .send()
+            .await
+            .is_err());
+        assert!(client(&origin)
+            .unwrap()
+            .get(&origin)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success());
+        let ip_origin = origin.replace("localhost", "127.0.0.1");
+        assert!(client(&ip_origin)
+            .unwrap()
+            .get(&ip_origin)
+            .send()
+            .await
+            .is_err());
+        let foreign = tls_front().await;
+        let foreign_origin = foreign.origin.clone();
+        tls_proxy(foreign.listener, foreign.acceptor, destination);
+        assert!(client(&foreign_origin)
+            .unwrap()
+            .get(&foreign_origin)
+            .send()
+            .await
+            .is_err());
+    }
 
     const SERVER_NOW: &str = "Thu, 01 Jan 2026 00:01:00 GMT";
     fn page(events: &[(u64, &str)]) -> String {
