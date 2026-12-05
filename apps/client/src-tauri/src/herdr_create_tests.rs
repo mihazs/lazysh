@@ -126,6 +126,112 @@ fn plan_shows_exact_quoted_argv_for_hostile_literals() {
     assert_eq!(plan.steps[1].argv[7], "a;$(touch nope)'");
 }
 
+const TAB_CREATED: &str = r#"{"id":"cli:tab:create","result":{"type":"tab_created","tab":{"tab_id":"w2:t3","workspace_id":"w2"},"root_pane":{"pane_id":"w2:p9"}}}"#;
+fn tab_request(workspace: &str) -> CreateRequest {
+    request(serde_json::json!({
+        "target":{"type":"directory","label":"api","directory":"/srv/api"},
+        "placement":{"type":"tab","workspace":workspace},
+        "agent":{"kind":"claude","name":"claude-1a2b","prompt":"go"},
+    }))
+}
+
+#[test]
+fn tab_placement_plans_a_tab_in_the_chosen_workspace_and_runs_the_agent_in_its_root_pane() {
+    let plan = herdr_workspace_plan("s".into(), tab_request("w2")).unwrap();
+    let stages: Vec<_> = plan.steps.iter().map(|s| s.stage).collect();
+    assert_eq!(stages, ["agentCheck", "tab", "agent"]);
+    assert_eq!(
+        plan.steps[1].argv,
+        args(&[
+            "herdr",
+            "--session",
+            "s",
+            "tab",
+            "create",
+            "--no-focus",
+            "--workspace",
+            "w2",
+            "--label",
+            "api",
+            "--cwd",
+            "/srv/api"
+        ])
+    );
+    // The default placement is today's: a new workspace.
+    let default = serde_json::json!({"target":{"type":"directory","label":"api","directory":"/srv/api"},"placement":{"type":"workspace"}});
+    assert_eq!(
+        herdr_workspace_plan("s".into(), request(default))
+            .unwrap()
+            .steps[0]
+            .stage,
+        "workspace"
+    );
+
+    let mut remote = Scripted {
+        replies: [
+            (0, String::new()),
+            (0, TAB_CREATED.into()),
+            (
+                0,
+                r#"{"result":{"type":"agent_started","agent":{"name":"claude-1a2b"}}}"#.into(),
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let outcome = now(execute(&mut remote, &Host::Herdr("s"), &tab_request("w2"))).unwrap();
+    assert_eq!(remote.calls[2][9], "w2:p9");
+    assert_eq!(outcome.workspace_id.as_deref(), Some("w2"));
+    assert_eq!(outcome.tab_id.as_deref(), Some("w2:t3"));
+    assert_eq!(outcome.pane_id.as_deref(), Some("w2:p9"));
+    assert_eq!(outcome.agent.as_deref(), Some("claude-1a2b"));
+    assert!(outcome.failure.is_none());
+}
+
+#[test]
+fn tab_placement_rejects_bad_workspace_other_multiplexers_and_a_reply_for_another_workspace() {
+    for bad in ["", "w2;rm", "w2:p1", "x2"] {
+        assert!(
+            herdr_workspace_plan("s".into(), tab_request(bad)).is_err(),
+            "{bad}"
+        );
+    }
+    for host in [Host::Tmux("w", TmuxServer::default()), Host::Zellij("w")] {
+        assert!(plan_steps(&host, &tab_request("w2"), NEW_PANE).is_err());
+    }
+    // A tab reply that belongs to another workspace never feeds the agent step.
+    let mut remote = Scripted {
+        replies: [(0, String::new()), (0, TAB_CREATED.into())].into(),
+        ..Default::default()
+    };
+    let error = now(execute(&mut remote, &Host::Herdr("s"), &tab_request("w3"))).unwrap_err();
+    assert!(error.message().contains("Unrecognized Herdr tab reply"));
+    assert_eq!(remote.calls.len(), 2);
+}
+
+#[test]
+fn tab_placement_keeps_reporting_the_folder_when_the_tab_stage_fails() {
+    let request = request(serde_json::json!({
+        "target":{"type":"directory","label":"api","directory":"/srv/new","create":true},
+        "placement":{"type":"tab","workspace":"w2"},
+    }));
+    let mut remote = Scripted {
+        replies: [
+            (0, String::new()),
+            (
+                1,
+                r#"{"error":{"code":"workspace_not_found","message":"gone"}}"#.into(),
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let outcome = now(execute(&mut remote, &Host::Herdr("s"), &request)).unwrap();
+    assert_eq!(outcome.folder.as_deref(), Some("/srv/new"));
+    assert_eq!(outcome.workspace_id, None);
+    assert_eq!(outcome.failure.unwrap().stage, "tab");
+}
+
 #[test]
 fn rejects_hostile_or_invalid_branches_paths_and_agent_fields() {
     for name in [
@@ -1483,6 +1589,42 @@ fn real_herdr_worktree_workspace_and_agent() {
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap(),
         format!("{repo_text}\narg:resume\narg:{SESSION}\n")
+    );
+
+    // The agent starts in a new tab of the workspace the worktree launch made, not in a new workspace.
+    let tabbed = now(execute(
+        &mut remote,
+        &Host::Herdr("default"),
+        &request(serde_json::json!({
+            "target":{"type":"directory","label":"tabbed","directory":repo_text},
+            "placement":{"type":"tab","workspace":workspace},
+            "agent":{"kind":"codex","name":"codex-lazysh4"},
+        })),
+    ))
+    .unwrap();
+    assert_eq!(tabbed.failure, None, "{tabbed:?}");
+    assert_eq!(tabbed.workspace_id.as_deref(), Some(workspace.as_str()));
+    let tree = snapshot(&mut remote);
+    let tree = &tree["result"]["snapshot"];
+    let tab_pane = tabbed.pane_id.clone().unwrap();
+    assert!(tree["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["tab_id"] == tabbed.tab_id.as_deref().unwrap() && t["label"] == "tabbed"));
+    assert!(tree["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["pane_id"] == tab_pane.as_str() && a["name"] == "codex-lazysh4"));
+    assert_eq!(
+        tree["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|w| w["label"] == "tabbed")
+            .count(),
+        0
     );
 
     // A plain workspace without an agent, then a failing first step creates nothing.

@@ -438,11 +438,19 @@ states, on phone and desktop. It opens a dialog that follows the session's multi
 | --- | --- |
 | tmux | a new window of the attached session, running the agent (`tmux new-window -c <folder> -- <agent> [<prompt>]`), which becomes the session's current window |
 | Zellij | a new pane of the attached session, running the agent (`zellij run --cwd <folder> -- <agent> [<prompt>]`) |
-| Herdr (host companion with the launcher) | a new workspace plus `herdr agent start`, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses the new workspace |
+| Herdr (host companion with the launcher) | a new workspace (the default) or a new tab of an existing workspace, plus `herdr agent start` in its first pane, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses that workspace |
 | No multiplexer | not offered yet: **Start in a folder** stages `cd <folder> && <agent>` for review |
 
 The dialog asks for, in this order:
 
+0. **Herdr placement** (Herdr sessions only; tmux and Zellij do not show it). **New workspace** (the
+   default) starts the agent in the first pane of a new workspace, which is named by **Workspace name
+   (optional)** and falls back to the folder's name. **New tab in an existing workspace** lists the
+   session's workspaces in a **Workspace** picker (the focused one first, each with the folder it
+   reports); the agent starts in the first pane of a new tab of that workspace, named by **Tab label
+   (optional)**. Choosing a workspace fills the folder with that workspace's folder, which you can
+   change. The option is unavailable while the session reports no workspace. A request without a
+   placement is the default, so older clients are unaffected.
 1. **Agent.** Every supported agent is listed, with the ones whose executable `command -v` finds on the
    host selectable and the others marked "not installed". An optional initial prompt appears for
    Claude Code and Codex, the agents that take one; under tmux and Zellij it may span lines.
@@ -451,7 +459,7 @@ The dialog asks for, in this order:
    parents by `mkdir -p`; the path must be absolute without `.` or `..`) or **A new Git worktree**
    (a folder inside the repository, read with **Read the repository**; the branch, base revision
    and worktree path are suggested the way the Herdr dialog suggests them and stay editable).
-3. **Label (optional)** for a folder: the window, pane or workspace name; the folder's name by default.
+3. **Label (optional)** for a folder: the window, pane or workspace name; the folder's name by default. On Herdr it reads **Workspace name (optional)** or **Tab label (optional)**.
 
 The agent step also takes **Arguments** (optional) and offers **YOLO**, the same field and toggle as
 **Start in a folder** (same splitting, quoting and limits, and the same YOLO flags, listed there).
