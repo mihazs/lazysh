@@ -1453,6 +1453,18 @@ describe('answering the open question of the agent',()=>{
       expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal']);
     });
   });
+  // Regression: the dock under the conversation sent a person to the terminal for a question the conversation already shows as a card with its options.
+  it('answers the question from its card without the dock sending the person to the terminal',async()=>{
+    host('claude',[{...row('Claude Code','%3','needs_attention'),summary:'AskUserQuestion'}],'available',[[]]);
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='agent_reported_conversation'?{...page('claude',question([single])),activity:'waiting'}:fallback(command,args,options));
+    const asked=fakeTerminal(onTmux(dialogScreen('ask-single')));
+    render(<AgentView sessionId="ssh" shown tmux terminal={asked.terminal} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+    await bind();await advance(400);
+    expect(within(card()).getByRole('button',{name:'Blue'})).toBeTruthy();
+    expect(screen.queryByText('The agent is waiting for you in the terminal.')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  });
   it('shows no answer controls for a question the agent already got an answer to',async()=>{
     await open([...question([single]),{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:'answered'}]}]);await bind();await advance(400);
     await openFolds();
@@ -2026,6 +2038,16 @@ describe('the New agent entry',()=>{
     multiplexer_launch:()=>({paneId:'%9'}),
   };
   const entries=()=>screen.queryAllByRole('button',{name:'New agent'});
+  /** Opens the dialog from the first entry, picks Codex and the folder, and stops at the review. */
+  const reviewLaunch=async(folder:string)=>{
+    fireEvent.click(entries()[0]);await advance(0);
+    const dialog=screen.getByRole('dialog',{name:'New agent'});
+    fireEvent.change(within(dialog).getByRole('combobox',{name:'Agent'}),{target:{value:'codex'}});
+    fireEvent.change(within(dialog).getByRole('textbox',{name:'Host folder'}),{target:{value:folder}});
+    fireEvent.click(within(dialog).getByRole('button',{name:'Review commands'}));await advance(0);
+    return dialog;
+  };
+  const confirmLaunch=async(dialog:HTMLElement)=>{fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));await advance(0);};
   const quiet=(extra:Parameters<typeof view>[0]={})=>view({herdrSession:undefined,...extra});
 
   it('is offered in the tmux session the terminal is attached to, in place of the staged folder command',async()=>{
@@ -2033,13 +2055,9 @@ describe('the New agent entry',()=>{
     render(<AgentView sessionId="ssh" shown tmux tmuxSession="work" onShowTerminal={()=>{}}/>);await advance(0);
     // The header's icon and the empty state's button.
     expect(entries()).toHaveLength(2);expect(screen.queryByRole('button',{name:'Start in a folder'})).toBeNull();
-    fireEvent.click(entries()[0]);await advance(0);
-    const dialog=screen.getByRole('dialog',{name:'New agent'});
-    fireEvent.change(within(dialog).getByRole('combobox',{name:'Agent'}),{target:{value:'codex'}});
-    fireEvent.change(within(dialog).getByRole('textbox',{name:'Host folder'}),{target:{value:'/work/app'}});
-    fireEvent.click(within(dialog).getByRole('button',{name:'Review commands'}));await advance(0);
+    const dialog=await reviewLaunch('/work/app');
     expect(calls('multiplexer_launch')).toEqual([]);
-    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));await advance(0);
+    await confirmLaunch(dialog);
     expect(calls('multiplexer_launch')).toEqual([{sessionId:'ssh',multiplexer:{kind:'tmux',name:'work'},request:{target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)}}}]);
     expect(screen.queryByRole('dialog')).toBeNull();
     // Starting the agent never types into a pane: tmux itself makes the new window current.
@@ -2058,6 +2076,30 @@ describe('the New agent entry',()=>{
     expect(entries()).toHaveLength(0);expect(screen.getByRole('button',{name:'Start in a folder'})).toBeTruthy();
   });
 
+  it('opens a new terminal session in place of the staged folder command when the app can open one and there is no multiplexer',async()=>{
+    host('codex',[],'missing',[[]]);
+    answering({...launching,
+      terminal_launch_plan:()=>({steps:[{stage:'terminal',argv:['sh'],command:"'sh' '-c'"}]}),
+      terminal_launch_prepare:()=>({}),
+    });
+    const openTerminal=vi.fn().mockResolvedValue(undefined);
+    render(<AgentView sessionId="ssh" shown tmux={false} onShowTerminal={()=>{}} onOpenTerminal={openTerminal}/>);await advance(0);
+    expect(entries()).toHaveLength(2);expect(screen.queryByRole('button',{name:'Start in a folder'})).toBeNull();
+    const dialog=await reviewLaunch('/work/app');
+    expect(openTerminal).not.toHaveBeenCalled();
+    await confirmLaunch(dialog);
+    const request={target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)}};
+    expect(calls('terminal_launch_prepare')).toEqual([{sessionId:'ssh',request}]);
+    expect(openTerminal).toHaveBeenCalledExactlyOnceWith(request);
+    expect(calls('multiplexer_launch')).toEqual([]);expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the staged folder command in a Herdr that predates the launcher even when the app can open a terminal',async()=>{
+    server({focus:'w2E:p1'});
+    render(view({onOpenTerminal:vi.fn()}));await advance(0);
+    expect(entries()).toHaveLength(0);
+  });
+
   it('is offered under Herdr only when its launcher is available, and focuses the new workspace',async()=>{
     server({focus:'w2E:p1'});
     const rendered=render(quiet());await advance(0);
@@ -2065,12 +2107,7 @@ describe('the New agent entry',()=>{
     rendered.unmount();
     answering({...launching,herdr_workspace_plan:()=>({steps:[{stage:'workspace',argv:['herdr'],command:"'herdr' 'workspace' 'create'"}]}),herdr_workspace_create:()=>({workspaceId:'wNEW',paneId:'wNEW:p1'}),herdr_action:()=>({})});
     render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" herdrLaunch onEnterHerdr={vi.fn()} onShowTerminal={()=>{}}/>);await advance(0);
-    fireEvent.click(entries()[0]);await advance(0);
-    const dialog=screen.getByRole('dialog',{name:'New agent'});
-    fireEvent.change(within(dialog).getByRole('combobox',{name:'Agent'}),{target:{value:'codex'}});
-    fireEvent.change(within(dialog).getByRole('textbox',{name:'Host folder'}),{target:{value:'/work/one'}});
-    fireEvent.click(within(dialog).getByRole('button',{name:'Review commands'}));await advance(0);
-    fireEvent.click(within(dialog).getByRole('button',{name:'Create and start agent'}));await advance(0);
+    await confirmLaunch(await reviewLaunch('/work/one'));
     expect(calls('herdr_workspace_create')).toHaveLength(1);expect(calls('multiplexer_launch')).toEqual([]);
     expect(calls('herdr_action')).toEqual([{sessionId:'ssh',name:'owned',action:{type:'focusWorkspace',target:'wNEW'}}]);
   });

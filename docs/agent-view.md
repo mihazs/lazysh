@@ -54,7 +54,52 @@ This is the governing rule. Every slice must keep it and prove it in tests.
 6. **One writer, two inputs.** Input from either view reaches the same PTY through
    one ordered path. Keys typed in the terminal and actions taken in the Agent view
    are reflected in the other view: what the Agent view sends is visible in the
-   terminal, and turns started from the terminal appear in the Agent view.
+   terminal, and turns started from the terminal appear in the Agent view. The text
+   in the agent's own input box is mirrored into the composer draft (see
+   [Input box mirroring](#input-box-mirroring)).
+
+## Input box mirroring
+
+Text typed in the agent's own input box (Claude Code, Codex) is taken into the Agent
+view composer, so a message started in the terminal can be continued from the Agent
+view. This is the "input-box draft" the terminal screen is allowed to supply.
+
+**When it reads.** While the Agent view is shown, the pane screen is read when the view
+appears (the switch from the terminal; a Herdr or Zellij screen is read from the host
+again first) and again about 150 ms after output. It uses the same screen source as the
+dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
+`zellij_agent_screen` on Zellij.
+
+**Rules.**
+
+- The view the person last typed in wins. The box is taken into the composer only when
+  the composer is empty or still holds the text last taken from the box; a draft typed
+  in the Agent view since is never overwritten, and a line under the field says so.
+- A box that has not changed since the last read never overwrites the composer. The box
+  emptying (a send from the terminal) clears a composer that still holds the old text.
+- The caret lands at the end of the text taken. The text is ordinary editable text,
+  and a draft with attachment tokens is not replaced.
+- An IME composition pauses the mirror, and a dialog or a send in flight reads nothing.
+- A send from the composer remembers the sent text, so the box that still shows it for
+  a moment is not taken back.
+
+**Fail closed.** The box is read only as the one whole box between two rules with the
+agent's prompt mark, and the draft is left alone when a dialog is open, the box shows
+its placeholder (read as empty), a paste or an image appears as a token such as
+`[Pasted text #1 +20 lines]`, a wrapped box has wide characters, or the screen is
+unknown. A wrapped row is joined with one space when the next word would not have fitted
+on it, and a row that would have fitted is a typed new line. Trailing spaces are not on
+the screen, and the caret position inside the box is not either.
+
+| Backend | TUI to Agent view | Agent view to TUI |
+| --- | --- | --- |
+| tmux | Yes | Not yet |
+| Herdr | Yes | Not yet (needs the guarded insert of #3185) |
+| Zellij | Yes | Not yet (needs the guarded insert of #3185) |
+
+**Layout.** The line ("Mirrored from the terminal" or "Not mirrored") is a note under
+the field row, the same slot as the other composer notes. The field, Send and the
+keyboard-open layout do not move, and nothing takes focus.
 
 ## What exists today
 
@@ -258,8 +303,18 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   commands and Claude's `@agent-` subagent mentions, because their exact syntax is not verified
   here. A leading `!`
   or `#` shows a **Shell command** or **Memory note** chip; the text is sent unchanged.
-  Up and Down recall the prompts sent from this conversation, only from an empty field or
-  while the text is still exactly the recalled prompt. Each sent message has a receipt
+  Earlier prompts come from the conversation's transcript (so prompts typed in the terminal
+  and before a reload count) plus the ones sent from this page, each once, newest last, at
+  most 50 (`agentComposerHistory.ts`; the page-sent ones are kept for the page's lifetime only,
+  because a prompt can hold a secret). With a hardware keyboard Up and Down recall them, only
+  from an empty field or while the text is still exactly the recalled prompt, so the caret
+  never loses its arrow keys. On touch, where the keyboard has no arrows, the strip above the
+  field (shown while the field has focus and there is something to recall) has a **History**
+  chip that opens the prompts newest first as a list above the field, and **Older** and
+  **Newer** buttons that step through them in place. Picking a prompt only fills the field
+  with the caret at the end; it never sends, and the field keeps focus so the keyboard stays
+  up. The first **Older** stashes what was typed and stepping **Newer** past the newest
+  prompt puts it back. Each sent message has a receipt
   that settles from the conversation itself: **Sending**, **Sent** when the transcript
   holds one more identical prompt than before the send, **Not in the conversation yet**
   after 8 s, **Not sent** with **Retry** (bind again, send once) when nothing was written,
@@ -346,7 +401,7 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 
 | Situation | Agent view shows |
 | --- | --- |
-| No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **Show terminal**, **Start Claude Code** and **Start Codex**, which stage the command in the terminal composer, and **New agent** under tmux or Zellij (see [New agent](#new-agent)) or **Start in a folder** in a plain shell (see [Starting an agent from the empty state](#starting-an-agent-from-the-empty-state)); the last-reported list when other panes have agents. |
+| No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **Show terminal**, **Start Claude Code** and **Start Codex**, which stage the command in the terminal composer, and **New agent** under tmux, Zellij or in a plain shell, where it opens a new terminal session (see [New agent](#new-agent)); the last-reported list when other panes have agents. |
 | Herdr: the focused pane runs an agent with one reported conversation | That conversation, opened by itself and re-linked when focus or the agent changes. |
 | Herdr: the focused pane runs no agent, others do | The live agents of the server, with the reason; a pick is marked **Not this pane** and dropped when focus moves. |
 | Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree** and **Show terminal**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
@@ -391,7 +446,7 @@ Not covered: names for the notification inbox rows (they come from their own jou
   yes. It shows the exact commands for review before anything runs; once created, the Agent view
   focuses the new workspace and links to its agent as soon as Herdr reports the session. See
   [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents) for the dialog's branch, base and path rules.
-- **Start in a folder** (plain shells, and Herdr without the launcher; tmux and Zellij offer [New agent](#new-agent) instead): choose Claude
+- **Start in a folder** (Herdr without the launcher only; every other session offers [New agent](#new-agent) instead): choose Claude
   Code, Codex or Antigravity and a host folder (typed, a known folder, or browsed over SFTP). The review step shows
   the exact command, `cd '<folder>' && claude`, `… && codex` or `… && agy` with the folder shell-quoted, and
   **Stage in the terminal** puts it in the terminal composer and shows the terminal. Nothing runs
@@ -425,7 +480,7 @@ Not covered: names for the notification inbox rows (they come from their own jou
 ### New agent
 
 **New agent** starts a coding agent without typing a command. It is the plus button in the Agent
-view's header (always there when the session's multiplexer can launch) and a button in the empty
+view's header (always there when the session can launch: a multiplexer, or a plain terminal over SSH) and a button in the empty
 states, on phone and desktop. It opens a dialog that follows the session's multiplexer:
 
 | Session | Under the hood |
@@ -433,7 +488,7 @@ states, on phone and desktop. It opens a dialog that follows the session's multi
 | tmux | a new window of the attached session, running the agent (`tmux new-window -c <folder> -- <agent> [<prompt>]`), which becomes the session's current window |
 | Zellij | a new pane of the attached session, running the agent (`zellij run --cwd <folder> -- <agent> [<prompt>]`) |
 | Herdr (host companion with the launcher) | a new workspace plus `herdr agent start`, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses the new workspace |
-| No multiplexer | not offered yet: **Start in a folder** stages `cd <folder> && <agent>` for review |
+| No multiplexer | a new terminal session on the same host and SSH connection that runs the agent in the folder (`cd <folder> && exec <agent> [<prompt>]`, every word a literal argument), opened as its own session tab and shown in its Agent view |
 
 The dialog asks for, in this order:
 
@@ -505,6 +560,35 @@ terminal composer for review, and is still not offered over a running agent.
 
 Not covered yet: opening a plain terminal session in the folder when no multiplexer runs, rmux ([#1679](https://github.com/mihazs/lazysh/issues/1679)), local sessions
 ([#1133](https://github.com/mihazs/lazysh/issues/1133)) and an Android runtime case.
+
+#### With no multiplexer
+
+A session that is not attached to tmux, Zellij or Herdr has no window to open, so **New agent**
+opens a new terminal session instead. The dialog is the same, and the review lists the same checks
+(the agent with `command -v`, then `mkdir -p`, `test -d` or `git worktree add`) followed by one last
+step, **Open a terminal session in the folder running the agent**: the exact command the host's
+login shell will read, `sh -c 'cd "$1" && shift && exec "$@"' sh <folder> <agent> [<prompt>]`, with
+the folder, the agent and the prompt each one quoted word, so none is parsed as shell syntax. A
+prompt may hold line breaks. Nothing runs, and no session opens, until **Create and start agent** is
+confirmed; the checks run first and a failure stops before the terminal opens, naming what was kept.
+
+The new terminal is a second terminal channel on the connection of the session you were in (no
+second login), named `<host> / <label>`; it opens as its own session tab, the active one, in its
+**Agent view**, and the terminal of the session you started from is untouched and receives no input.
+The agent is the new session's only process, so the session closes when the agent exits. The agent
+is found through the same login shell as the `command -v` check, unlike tmux and Zellij, which start it
+with their server's environment.
+This was verified over plain SSH against an owned OpenSSH server; a session reached through Mosh or
+Eternal Terminal, Android and Apple builds have not been tried.
+
+Until the host companion's hook report can be tied to that terminal ([#1867](https://github.com/mihazs/lazysh/issues/1867):
+a plain terminal has no pane identity), the new session's Agent view lists the agent's report and you
+pick it; it does not follow the agent by itself.
+
+Not covered yet: rmux
+([#1679](https://github.com/mihazs/lazysh/issues/1679)), local sessions
+([#1133](https://github.com/mihazs/lazysh/issues/1133)) and an Android runtime case
+([#1683](https://github.com/mihazs/lazysh/issues/1683)).
 
 ## Per-agent capabilities
 
@@ -671,7 +755,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   a captured corpus from a real session.
 - **Authority.** Terminal output never grants authority: `pick` has no key path other than Up, Down and Enter, at most 30 rows, tmux only
   (the Herdr guard rejects it, so a Herdr pane shows the card read-only with **Show terminal**; see **Herdr panes** below for what a Herdr pane can answer). A dialog an approval or question card
-  already answers shows no second card (Claude's permission request and every agent's question); Codex has no approval hook here, so its
+  already answers shows no second card (Claude's permission request and every agent's question the conversation shows as a card; a question with no card yet keeps its screen and **Show terminal**); Codex has no approval hook here, so its
   approval prompt is answered by this card.
 - **Profile and corpus.** Each agent reads its own screen, and no agent's dialog is guessed from another's layout. The Claude Code 2.1.x
   footers and layout are data in `agentDialogLift.ts`, verified against screens captured from Claude Code 2.1.318 and 2.1.326 in a real tmux

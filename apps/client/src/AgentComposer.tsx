@@ -5,7 +5,7 @@ import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
 import {captureUiError,type UiErrorCause} from './i18n/localError';
 import AgentComposerChips from './AgentComposerChips';
-import AgentComposerInsert from './AgentComposerInsert';
+import AgentComposerInsert,{type PromptHistoryChips} from './AgentComposerInsert';
 import AgentComposerNotice from './AgentComposerNotice';
 import {useAgentAttachments} from './useAgentAttachments';
 import {uiErrorText} from './i18n/localError';
@@ -16,7 +16,7 @@ import {formatNumber,t,useUi} from './i18n/core';
 import AgentComposerPalette,{type Suggestion} from './AgentComposerPalette';
 import {useModeSwitch} from './AgentComposerMode';
 import {endComposition as finishComposition} from './endComposition';
-import {promptsOf,recall,rememberPrompt,type Recall} from './agentComposerHistory';
+import {mergePrompts,promptsOf,recall,rememberPrompt,step,type Recall} from './agentComposerHistory';
 import {matchSlash,pickerCommand,promptMode,slashName,slashText,type SlashCommand} from './agentSlashCommands';
 import {useAgentCommandFolders} from './useAgentCommandFolders';
 import type {AgentRoster} from './agentSession';
@@ -24,6 +24,9 @@ import {mentionAt,mentionText} from './agentFileMention';
 import {useAgentFileSuggestions} from './useAgentFileSuggestions';
 import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendReceipt';
 import {useNow} from './relativeTime';
+import {agentNames} from './agentImagePreferences';
+import {settleMirror,useInputMirror} from './useInputMirror';
+import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
@@ -41,7 +44,7 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
-export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal}:{
+export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal,screen}:{
   sessionId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
@@ -56,6 +59,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   roster?:AgentRoster;
   /** Switches to the terminal view, for a failure that is best looked at there. */
   onOpenTerminal?:()=>void;
+  /** The screen of the pane the agent runs in: its input box is mirrored into the draft. */
+  screen?:ScreenSource;
 }) {
   useUi();
   // The agent's own session names the conversation, so a transcript that moves to a new file keeps its draft.
@@ -78,12 +83,13 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const field=useRef<HTMLTextAreaElement>(null);
   const paletteId=useId();
   const walk=useRef<Recall>({index:null,text:''});
+  const [historyOpen,setHistoryOpen]=useState(false);
   const [slashIndex,setSlashIndex]=useState(0),[slashClosed,setSlashClosed]=useState(false),[caret,setCaret]=useState(0);
   const wantCaret=useRef<number|undefined>(undefined);
   const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number}>();
   const [stopArmed,setStopArmed]=useState(false);
   const edit=useCallback((next:string)=>{
-    revision.current++;setDraft(next);setStaged(false);setSlashClosed(false);setSlashIndex(0);
+    revision.current++;setDraft(next);setStaged(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
     if(next)drafts.set(current.current,next);else drafts.delete(current.current);
   },[]);
   useEffect(()=>{
@@ -93,7 +99,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   },[stopArmed]);
   useEffect(()=>{
     current.current=key;revision.current++;composing.current=false;
-    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(drafts.get(key)??'');setReceipt(undefined);setStopArmed(false);walk.current={index:null,text:''};
+    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(drafts.get(key)??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key]);
   const attach=useAgentAttachments({key,sessionId,draft,caret,limit:LIMIT,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
@@ -117,6 +123,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const holdSend=useDialogOpen(sessionId) || dialogReported;
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
+    adopt:text=>{edit(text);wantCaret.current=text.length;}});
   const live=shown && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
@@ -136,8 +144,19 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   // An @ path is plain text to OpenCode (its own picker makes the real mention), and nothing here has checked it for Grok Build, so the folder is not offered.
   const mention=!slash && !slashClosed && !compositionActive && cwd && agent!=='opencode' && agent!=='grok-acp' ? mentionAt(draft,caret) : undefined;
   const files=useAgentFileSuggestions({sessionId,invoke,cwd,mention});
-  // One list for both kinds of suggestion, so the keys and the listbox behave the same.
-  const popup:{label:string;items:Suggestion[];pick:(index:number)=>void}|undefined=slash?{label:t('agentComposerCommands'),
+  // What the touch strip and the arrow keys recall: this conversation's transcript prompts plus the ones sent from here.
+  const history=mergePrompts(prompts,promptsOf(key));
+  const walking=walk.current.index!==null && draft===walk.current.text;
+  const typed=!!slash || (!!mention && files.length>0);
+  // One list for all kinds of suggestion, so the keys and the listbox behave the same; the history list, opened by its chip, replaces the typed ones.
+  const popup:{label:string;items:Suggestion[];pick:(index:number)=>void}|undefined=historyOpen ? {label:t('agentComposerHistoryList'),
+      items:[...history].reverse().map(prompt=>({key:prompt,label:prompt})),
+      pick:index=>{
+        const text=[...history].reverse()[index];
+        if(text!==draft)wantCaret.current=text.length;
+        walk.current={index:null,text:''};edit(text);field.current?.focus({preventScroll:true});
+      }}
+    : slash?{label:t('agentComposerCommands'),
       items:slash.map(command=>({key:command.name,label:`/${command.name}`,hint:command.picker?t('agentComposerOpensPicker'):command.kind==='skill'?t('agentComposerKindSkill'):command.kind==='command'?t('agentComposerKindCommand'):undefined})),pick:index=>pick(slash[index])}
     : mention && files.length ? {label:t('agentComposerFiles'),items:files.map(entry=>({key:entry.name,label:entry.isDir?`${entry.name}/`:entry.name})),
       pick:index=>{
@@ -160,6 +179,12 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     element.style.height='auto';element.style.height=`${element.scrollHeight}px`;
   },[draft,labels,stage]);
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
+  const move=(direction:'older'|'newer')=>{
+    const next=step(history,walk.current,draft,direction);
+    if(next){walk.current=next;if(next.text!==draft)wantCaret.current=next.text.length;edit(next.text);field.current?.focus({preventScroll:true});}
+  };
+  const chips:PromptHistoryChips={open:historyOpen,canOlder:!(walking && walk.current.index===0),canNewer:walking,
+    onList:()=>{setHistoryOpen(open=>!open);setSlashIndex(0);},onOlder:()=>move('older'),onNewer:()=>move('newer')};
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
   const now=useNow(1000,receipt?.phase==='accepted');
   const state=receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
@@ -221,14 +246,14 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
         }}/> }
       </details>
     </div>}
-    {popup && <AgentComposerPalette id={paletteId} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
+    {popup && <AgentComposerPalette id={paletteId} className={historyOpen?'agent-composer-history':undefined} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
     {mode && <span className="agent-composer-mode" data-mode={mode}>{t(mode==='bash'?'agentModeBash':'agentModeMemory')}</span>}
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
-    {ready && !popup && !attachmentOpen && <AgentComposerInsert commands={!draft} files={!!cwd && !mention}
+    {ready && !typed && !attachmentOpen && <AgentComposerInsert commands={!draft && !historyOpen} files={!!cwd && !mention && !historyOpen} history={history.length ? chips : undefined}
       onCommand={()=>insert('/',0)} onFile={()=>insert(draft.slice(0,caret).match(/(^|\s)$/)?'@':' @',caret)}/>}
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <div className="agent-composer-field">
-      <textarea ref={field} rows={1} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
+      <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
         onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);attach.compose.end(event.currentTarget.value);}}
@@ -241,10 +266,10 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
             const active=Math.min(slashIndex,popup.items.length-1);
             if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();setSlashIndex((active+(event.key==='ArrowDown'?1:popup.items.length-1))%popup.items.length);return;}
             if(event.key==='Tab' || (event.key==='Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey)){event.preventDefault();popup.pick(active);return;}
-            if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSlashClosed(true);return;}
+            if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSlashClosed(true);setHistoryOpen(false);return;}
           }
           if((event.key==='ArrowUp' || event.key==='ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey){
-            const next=recall(promptsOf(key),walk.current,draft,event.key==='ArrowUp'?'up':'down');
+            const next=recall(history,walk.current,draft,event.key==='ArrowUp'?'up':'down');
             if(next){event.preventDefault();walk.current=next;edit(next.text);}
             return;
           }
@@ -260,7 +285,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onSent={(text,sentRevision)=>{
-        rememberPrompt(key,text);walk.current={index:null,text:''};
+        rememberPrompt(key,text);settleMirror(key,text);walk.current={index:null,text:''};
         setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
         if(revision.current===sentRevision)edit('');
         onSubmitted?.();
@@ -276,6 +301,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
     {clipboardError && <p role="alert" className="agent-composer-note">{uiErrorText(clipboardError)}</p>}
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
+    {mirror && <p role="status" className="agent-composer-note">{t(mirror==='synced'?'agentMirrorSynced':'agentMirrorSkipped')}</p>}
     {holdSend && ready && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {tooLong && <p role="status" className="agent-composer-note">{t('agentComposerTooLong',{limit:formatNumber(bytes)})}</p>}
     {staged && <p role="status" className="agent-composer-note">{t('chatDraftStaged')}</p>}

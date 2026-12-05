@@ -4,7 +4,7 @@ import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel'
 import {agentNames, storedImages} from './agentImagePreferences';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
-import {AgentLaunch,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest} from './HerdrWorkspaceCreateDialog';
+import {AgentLaunch,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type AgentLaunchRequest} from './HerdrWorkspaceCreateDialog';
 import AgentStartFolder from './AgentStartFolder';
 import AgentStarting from './AgentStarting';
 import {startingDone,type Starting} from './startingProgress';
@@ -64,10 +64,10 @@ const sameSource = (left: BoundConversation | BoundRecords | undefined, right: B
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes to the terminal; input goes through the confirmed input or Stage like Chat. */
-export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion}: {
+export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenTerminal}: {
   sessionId: string; /** The saved host, whose names for sessions apply; the session itself when absent. */hostKey?: string; shown: boolean; /** The Agent view has the whole window: the app bars around it are hidden. */full?: boolean; onToggleFull?: () => void; tmux: boolean; /** `tmux:<label>` of the attached server: a report of another server is not this terminal's. */paneServer?: string; /** The tmux session the terminal is attached to: the New agent flow opens its windows there. */tmuxSession?: string; /** The Zellij session the terminal is attached to: an agent report that names one of its panes ties the conversation to it. */zellijSession?: string; herdrSession?: string; herdrLaunch?: boolean; terminalInput?: TerminalInputLabels; /** The session's terminal, whose screen shows a dialog no hook or transcript describes. */ terminal?: ScreenSource; onShowTerminal: () => void;
   images?: ReturnType<typeof storedImages>;
-  onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;
+  onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;/** Opens the new terminal session of a New agent launch in a session with no multiplexer. */onOpenTerminal?:(request:AgentLaunchRequest)=>Promise<void>;
 }) {
   useUi();
   useAccessSnapshot();
@@ -279,6 +279,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const title = liveSelected ?? selected?.title ?? named ?? place ?? t('agentViewTitle');
   const where = liveSelected ? selected?.title : named && !selected?.title ? place : undefined;
   // A report that waits for the user says what for; Herdr's blocked status is the same wait with no known kind.
+  // A followed pane's screen is read only when its agent is not working, or its exact report names a question; the dialog card and the input mirror both follow this.
+  const herdrReadable = selected?.status !== 'working' || (!!herdrReport && herdrReport.sessionId === herdrAgent?.agentSessionId && waitingKind(herdrReport) === 'question');
+  const zellijReadable = row?.state !== 'working';
   const waiting = row && !selected?.status ? waitingKind(row) : herdrReport ? waitingKind(herdrReport) : undefined;
   // Herdr says an agent is blocked; the companion's report of the same session says on what, and since when.
   const waited = row && !selected?.status ? row : herdrReport;
@@ -348,7 +351,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const focusCreated=(workspace:string)=>void invoke('herdr_action',{sessionId,name:navigation.data!.server,action:{type:'focusWorkspace',target:workspace}}).catch(()=>undefined);
   const known=knownDirectories(navigation.data?.snapshot,sessions.map(session=>session.project));
   const startFolder=<AgentStartFolder sessionId={sessionId} invoke={invoke} recent={known} disabled={!shown} onStaged={onShowTerminal}/>;
-  // The session's own multiplexer starts the agent; without one (or a Herdr that predates the launcher) only the staged command is left.
+  // The session's multiplexer starts the agent, or a plain SSH session opens a new terminal.
   const multiplexer=tmux && tmuxSession ? {kind:'tmux' as const,name:tmuxSession} : zellijSession ? {kind:'zellij' as const,name:zellijSession} : herdrSession && herdrLaunch ? {kind:'herdr' as const,name:navigation.data?.server ?? herdrSession} : undefined;
   // An earlier session continues in a new pane of the session's multiplexer when its folder is a valid host path.
   const resumable=!!multiplexer && !!selected?.history && !!selected.resume && !!selected.cwd && validAbsolutePath(selected.cwd);
@@ -361,7 +364,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(multiplexer?.kind==='herdr')focusCreated(id);
     if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
   };
-  const newAgent=(compact:boolean)=>multiplexer && <AgentLaunch sessionId={sessionId} lease={access} multiplexer={multiplexer} tree={navigation.data?.snapshot} projects={known} disabled={!shown} label={t('agentViewNewAgent')} compact={compact} onCreated={created}/>;
+  const launch=multiplexer ? {multiplexer} : !tmux && !zellijSession && !herdrSession && onOpenTerminal ? {openTerminal:onOpenTerminal} : undefined;
+  const newAgent=(compact:boolean)=>launch && <AgentLaunch sessionId={sessionId} lease={access} {...launch} tree={navigation.data?.snapshot} projects={known} disabled={!shown} label={t('agentViewNewAgent')} compact={compact} onCreated={created}/>;
   // One compact row: what the chat belongs to and its state. Everything else waits behind the options button.
   const enter=selected?.enter && onEnterHerdr;
   const unlinked=!!herdrSession && !!selected && !selected.linked && !selected.history;
@@ -435,7 +439,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
-        {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{multiplexer ? newAgent(false) : startFolder}</>}
+        {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{launch ? newAgent(false) : startFolder}</>}
       </div>
     </div>}
     {!selected && !herdrSession && (!reader || choosing) && access.current() && sessions.length>0 && <section className="agent-view-picker" aria-label={t('agentViewSessions')}><h3>{t('agentViewSessions')}</h3>
@@ -458,8 +462,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {listing && !empty && <HerdrAgentsPanel sessionId={sessionId} herdrSession={herdrSession} visible={shown} navigation={navigation} onEnterHerdr={onEnterHerdr} onChooseSession={onChoose} />}
     {((!selected && tmux) || herdrClaude || zellijAgent) && <AgentApprovalDock sessionId={sessionId} shown={shown && fresh} row={row} zellijSession={zellijAgent ? zellijSession : undefined} herdr={herdrClaude} access={access} invoke={invoke} />}
     {!selected && tmux && <AgentOpenCodeDock sessionId={sessionId} shown={shown && fresh} row={row} access={access} invoke={invoke} />}
-    {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && (selected?.status !== 'working' || (herdrReport?.sessionId === herdrAgent.agentSessionId && waitingKind(herdrReport) === 'question'))} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
-    {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && row.state !== 'working'} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
+    {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
+    {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={false} guard={paneGuard} fresh onShowTerminal={onShowTerminal} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && reader && fresh}
@@ -469,6 +473,6 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} />}
+    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} screen={herdrAgent ? herdrReadable ? herdrView : undefined : zellijAgent ? zellijReadable ? zellijView : undefined : !selected ? terminal : undefined} />}
   </section>;
 }

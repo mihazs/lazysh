@@ -10,6 +10,7 @@ import {activeTextInteractions} from './textInteraction';
 import {tmuxChatBound,tmuxChatMode,tmuxChatReceipt,tmuxChatReply,tmuxChatSnapshot,tmuxChatTarget} from './test/tmuxChat';
 import {herdrChatReply,herdrTarget} from './test/herdrChat';
 import {attachmentFile,attachmentPngHeader} from './test/attachmentData';
+import {dialogScreen} from './test/agentDialogScreens';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 // The guarded input settles over several awaited native calls; a loaded CI machine needs more than the default second.
@@ -438,6 +439,28 @@ it('recalls earlier prompts with Up and Down only from an empty or untouched rec
   type('second prompt edited');fireEvent.keyDown(box(),{key:'ArrowUp'});expect(box().value).toBe('second prompt edited');
 });
 
+it('browses earlier prompts from the touch strip: transcript prompts, newest first, a pick fills the field without sending, and Older and Newer give the draft back',async()=>{
+  await bound({sessionId:'history-strip',prompts:['from the terminal','older one','newest one']});
+  const chip=(name:string)=>screen.getByRole('button',{name:new RegExp(name)});
+  fireEvent.click(chip(t('agentComposerChipHistory')));
+  const list=screen.getByRole('listbox',{name:t('agentComposerHistoryList')});
+  expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['newest one','older one','from the terminal']);
+  fireEvent.click(within(list).getByRole('button',{name:'older one'}));
+  expect(box().value).toBe('older one');expect(screen.queryByRole('listbox')).toBeNull();expect(inputs()).toHaveLength(0);
+  type('my draft');
+  fireEvent.click(chip(t('agentComposerHistoryOlder')));expect(box().value).toBe('newest one');
+  fireEvent.click(chip(t('agentComposerHistoryOlder')));expect(box().value).toBe('older one');
+  fireEvent.click(chip(t('agentComposerHistoryNewer')));expect(box().value).toBe('newest one');
+  fireEvent.click(chip(t('agentComposerHistoryNewer')));expect(box().value).toBe('my draft');
+  expect((chip(t('agentComposerHistoryNewer')) as HTMLButtonElement).disabled).toBe(true);
+  expect(inputs()).toHaveLength(0);
+});
+
+it('offers no history chips while there is nothing to recall',async()=>{
+  await bound({sessionId:'history-none'});
+  expect(screen.queryByRole('button',{name:new RegExp(t('agentComposerChipHistory'))})).toBeNull();
+});
+
 it('filters slash commands as you type, inserts the picked one without sending, and says when it opens a terminal dialog',async()=>{
   await bound();
   type('/mod');
@@ -809,4 +832,53 @@ it('does not send a composing draft when its confirmed pane changes',async()=>{
   });
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,50));});
   expect(inputs()).toEqual([]);
+});
+
+// The agent's own input box, read from the pane screen, is mirrored into the draft (TUI to Agent).
+const claudeBox=(text:string)=>['','─'.repeat(100),`❯ ${text}`,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];
+function paneScreen(initial:readonly string[]) {
+  let rows=initial;const listeners=new Set<()=>void>();
+  const source={readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
+    subscribe:(listener:(event:{type:'output'})=>void)=>{const notify=()=>listener({type:'output'});listeners.add(notify);return {dispose:()=>void listeners.delete(notify)};}};
+  return {source:source as unknown as NonNullable<Parameters<typeof AgentComposer>[0]['screen']>,show:(next:readonly string[])=>{rows=next;listeners.forEach(notify=>notify());}};
+}
+const settled=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+const mirrorOf=(path:string)=>({...conversation,path,report:{...conversation.report,sessionId:path}});
+
+it('takes the text typed in the agent input box into the draft, caret at the end, and keeps what is typed on after it',async()=>{
+  const pane=paneScreen(claudeBox('hello wor'));mount({screen:pane.source,conversation:mirrorOf('/mirror/a.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  expect(box().selectionStart).toBe(9);expect(screen.getByText(t('agentMirrorSynced'))).toBeTruthy();
+  // Reading the same box again keeps the line; typing on removes it.
+  pane.show(claudeBox('hello wor'));await settled();expect(screen.getByText(t('agentMirrorSynced'))).toBeTruthy();
+  type('hello world');
+  expect(screen.queryByText(t('agentMirrorSynced'))).toBeNull();
+  // The same box read again changes nothing; the composer was typed in last.
+  pane.show(claudeBox('hello wor'));await settled();expect(box().value).toBe('hello world');
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect((inputs()[0].input as {text:string}).text).toBe('hello world');
+  // The box shows the sent text for a moment, then is empty: neither comes back into the composer.
+  pane.show(claudeBox('hello world'));await settled();expect(box().value).toBe('');
+  pane.show(claudeBox('Try "fix lint errors"'));await settled();expect(box().value).toBe('');
+});
+
+it('never overwrites text typed in the composer, and says so',async()=>{
+  const pane=paneScreen(claudeBox('Try "write tests"'));mount({screen:pane.source,conversation:mirrorOf('/mirror/b.jsonl')});
+  await settled();expect(box().value).toBe('');
+  type('mine');pane.show(claudeBox('theirs'));
+  await waitFor(()=>expect(screen.getByText(t('agentMirrorSkipped'))).toBeTruthy());
+  expect(box().value).toBe('mine');
+});
+
+it('mirrors nothing while a dialog is open, a composition is open, or in another conversation',async()=>{
+  const pane=paneScreen(dialogScreen('trust'));mount({screen:pane.source,conversation:mirrorOf('/mirror/c.jsonl')});
+  await settled();expect(box().value).toBe('');
+  fireEvent.compositionStart(box());pane.show(claudeBox('typed in the terminal'));await settled();expect(box().value).toBe('');
+  fireEvent.compositionEnd(box());
+  await waitFor(()=>expect(box().value).toBe('typed in the terminal'));
+  cleanup();
+  mount({screen:paneScreen(claudeBox('')).source,conversation:mirrorOf('/mirror/d.jsonl')});
+  await settled();expect(box().value).toBe('');
 });
