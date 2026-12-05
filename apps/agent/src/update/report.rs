@@ -19,6 +19,7 @@ pub enum Failure {
     UnsafeInstallLocation,
     NoPreviousVersion,
     Uncertain,
+    PreviousChanged,
 }
 impl Failure {
     pub fn code(self) -> u8 {
@@ -35,6 +36,7 @@ impl Failure {
             Self::UnsafeInstallLocation => 27,
             Self::NoPreviousVersion => 28,
             Self::Uncertain => 29,
+            Self::PreviousChanged => 31,
         }
     }
     pub fn kind(self) -> &'static str {
@@ -51,6 +53,7 @@ impl Failure {
             Self::UnsafeInstallLocation => "unsafeInstallLocation",
             Self::NoPreviousVersion => "noPreviousVersion",
             Self::Uncertain => "uncertain",
+            Self::PreviousChanged => "previousChanged",
         }
     }
     fn message(self) -> &'static str {
@@ -72,6 +75,9 @@ impl Failure {
             Self::NoPreviousVersion => "There is no previous companion to restore",
             Self::Uncertain => {
                 "The replace may have completed but could not be confirmed; run update --status"
+            }
+            Self::PreviousChanged => {
+                "The kept previous companion is not the one that was expected; nothing was replaced"
             }
         }
     }
