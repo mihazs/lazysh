@@ -3,7 +3,8 @@ import {chmod,link,lstat,mkdir,mkdtemp,readdir,readFile,rename,rm,symlink,utimes
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {createServer} from 'node:net';
+import {createConnection,createServer} from 'node:net';
+import {androidRecordedFollow} from './support/androidRecordedFollow';
 import * as childProcess from 'node:child_process';
 import * as fileSystem from 'node:fs/promises';
 import * as ownedProcesses from './support/ownedProcess';
@@ -2906,4 +2907,25 @@ test.skipIf(process.platform!=='linux')('owned Herdr history selects the managed
     await Promise.all(servers.map(server=>new Promise<void>(resolve=>server.close(()=>resolve()))));
     await rm(directory,{recursive:true,force:true});
   }
+});
+
+test('the owned Follow barrier appends only the two ordered requests',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'lazysh-follow-'));
+  const follow=await androidRecordedFollow(directory,'owned-nonce');
+  const request=(message:string)=>new Promise<string>((resolve,reject)=>{
+    const socket=createConnection(follow.metadata.port,'127.0.0.1',()=>socket.write(message));let answer='';
+    socket.on('data',chunk=>{answer+=chunk;});socket.on('end',()=>resolve(answer));socket.on('error',reject);
+  });
+  try {
+    const initial=await readFile(follow.metadata.path,'utf8');
+    expect(await request('wrong:1\n')).toBe('');
+    expect(await request('owned-nonce:2\n')).toBe('');
+    expect(await readFile(follow.metadata.path,'utf8')).toBe(initial);
+    await expect(follow.verify()).rejects.toThrow();
+    expect(await request('owned-nonce:1\n')).toBe('ok\n');
+    expect(await request('owned-nonce:1\n')).toBe('');
+    expect(await request('owned-nonce:2\n')).toBe('ok\n');
+    await follow.verify();
+    expect((await readFile(follow.metadata.path,'utf8')).split('\n').filter(Boolean)).toHaveLength(6);
+  } finally {await follow.stop();await rm(directory,{recursive:true,force:true});}
 });
