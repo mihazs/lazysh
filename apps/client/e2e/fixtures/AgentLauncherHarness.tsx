@@ -35,9 +35,12 @@ export function mountAgentLauncher(kind:Kind) {
   const calls:{command:string;args:Record<string,unknown>}[]=[];
   const terminal={shown:0};
   let launched:{directory:string}|undefined;
+  /** `launch` holds multiplexer_launch until `release()`; `report: false` keeps the new agent from reporting after it started. */
+  const gate={launch:false,report:true,release:()=>{}};
+  const reported=()=>!!launched&&gate.report;
   const pane={tmux:'%7',zellij:'zellij:main:4',herdr:'wNEW:p1'}[kind];
   const row=()=>({sessionId:'codex-new',agent:'Codex',project:launched!.directory,state:'working',updatedAt:new Date().toISOString(),summary:'Working',paneId:pane,eventCount:1});
-  const herdrTree=()=>launched&&calls.some(call=>call.command==='herdr_action')?{
+  const herdrTree=()=>reported()&&calls.some(call=>call.command==='herdr_action')?{
     workspaces:[{workspace_id:'w2E',label:'Work',focused:false,agent_status:'idle'},{workspace_id:'wNEW',label:'new',focused:true,agent_status:'working'}],
     tabs:[{tab_id:'w2E:tC',workspace_id:'w2E',label:'Code',number:1,focused:false,agent_status:'idle'},{tab_id:'wNEW:t1',workspace_id:'wNEW',label:'1',number:1,focused:true,agent_status:'working'}],
     panes:[{...herdrNavigationTree.panes[0],focused:false,agent_status:'idle'},{pane_id:pane,terminal_id:'term-new',workspace_id:'wNEW',tab_id:'wNEW:t1',cwd:launched.directory,focused:true,agent_status:'working'}],
@@ -51,10 +54,10 @@ export function mountAgentLauncher(kind:Kind) {
       case 'multiplexer_sessions':return [{name:'default'}];
       case 'herdr_tree':return herdrTree();
       case 'herdr_action':return {};
-      case 'agent_snapshot':return {schemaVersion:1,sessions:launched&&kind!=='herdr'?[row()]:[]};
+      case 'agent_snapshot':return {schemaVersion:1,sessions:reported()&&kind!=='herdr'?[row()]:[]};
       case 'tmux_chat':{
         const reply=await tmuxChatReply(command,args) as Record<string,unknown>;
-        const destination={...tmuxChatSnapshot.destination,paneId:launched?pane:'%3'};
+        const destination={...tmuxChatSnapshot.destination,paneId:reported()?pane:'%3'};
         return reply.kind==='destination'?{...tmuxChatSnapshot,destination}:reply.kind==='bound'?{...tmuxChatBound,destination}:reply;
       }
       case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'codex-new',status:'available',reference:'7f0d5c1e-8a4b-4e57-9c1a-2b6f3d9e0a11',reportedAt:'2026-11-14T10:00:00Z',paneId:pane};
@@ -65,6 +68,7 @@ export function mountAgentLauncher(kind:Kind) {
       case 'multiplexer_launch_plan':case 'herdr_workspace_plan':return plan(kind,request!);
       case 'multiplexer_launch':case 'herdr_workspace_create':{
         const target=request!.target;
+        if(gate.launch)await new Promise<void>(resolve=>{gate.release=resolve;});
         launched={directory:String(target.type==='worktree'?target.path:target.directory)};
         return kind==='herdr'?{workspaceId:'wNEW',paneId:pane}:{paneId:kind==='tmux'?pane:'terminal_4',...(target.type==='worktree'?{worktree:launched.directory}:{}),...(target.create?{folder:launched.directory}:{})};
       }
@@ -77,5 +81,5 @@ export function mountAgentLauncher(kind:Kind) {
   const root=createRoot(host);
   root.render(<AgentView sessionId="launcher-host" shown tmux={kind==='tmux'} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
     herdrSession={kind==='herdr'?session.herdr:undefined} herdrLaunch={kind==='herdr'} onEnterHerdr={async()=>{}} onShowTerminal={()=>{terminal.shown++;}}/>);
-  return {calls,terminal,dispose(){root.unmount();host.remove();}};
+  return {calls,terminal,gate,dispose(){root.unmount();host.remove();}};
 }
