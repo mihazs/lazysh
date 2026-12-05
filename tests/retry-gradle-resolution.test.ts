@@ -16,6 +16,7 @@ test.each([
   "Could not GET 'https://repo.maven.apache.org/maven2/org/codehaus/groovy/groovy/3.0.22/groovy-3.0.22.pom'. Received status code 429 from server: Too Many Requests",
   '> Could not find org.codehaus.groovy:groovy:3.0.22.',
   '> Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21.',
+  "Plugin Repositories (could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10')",
   '> Could not parse POM https://plugins.gradle.org/m2/org/jetbrains/kotlin/kotlin-gradle-plugin/2.3.21/kotlin-gradle-plugin-2.3.21.pom',
   'Could not GET https://dl.google.com/dl/android/maven2/x.pom. Received status code 502 from server: Bad Gateway',
   'Could not HEAD https://repo.maven.apache.org/maven2/x.pom. Received status code 503 from server: Service Unavailable',
