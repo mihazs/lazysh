@@ -45,7 +45,7 @@ export type SshEvent =
   | { type: "data"; data: number[] }
   | { type: "closed"; message?: string; lost?: boolean }
   | { type: "authHint"; hint: AuthHint };
-export type SshError = { kind: string; message: string; fingerprint?: string; hostId?: string };
+export type SshError = { kind: string; message: string; connectReason?: "lookup" | "refused"; fingerprint?: string; hostId?: string };
 export type FileEntry = { name: string; isDir: boolean; size: number };
 export type MuxSession = {
   id: string;
