@@ -216,7 +216,15 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   (`agentSlashCommands.ts`; the agent's own `/help` stays the authority). Choosing one
   inserts its text and does not send it; a command that opens a dialog in the terminal UI
   (for example `/model`) says so, and its dialog is answered in the dialog card above the
-  composer when the screen lift can read it exactly, otherwise in the terminal. A leading `!`
+  composer when the screen lift can read it exactly, otherwise in the terminal. For Claude Code
+  the palette also lists the session's skills (the roster the Info sheet shows) and the custom
+  commands and skills found in `<agent folder>/.claude` and `~/.claude` (`commands/*.md`,
+  `skills/<name>/`, read once per open conversation when a draft first starts with `/`), marked
+  **Skill** or **Custom command**. Names that start with the typed text come first, then names
+  that contain it, at most 50, each name once (the agent's own commands win). A folder that cannot
+  be read adds nothing. Not read: nested command folders (`ns:name`), Gemini's and Codex's custom
+  commands and Claude's `@agent-` subagent mentions, because their exact syntax is not verified
+  here. A leading `!`
   or `#` shows a **Shell command** or **Memory note** chip; the text is sent unchanged.
   Up and Down recall the prompts sent from this conversation, only from an empty field or
   while the text is still exactly the recalled prompt. Each sent message has a receipt

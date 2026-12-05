@@ -453,6 +453,28 @@ it('filters slash commands as you type, inserts the picked one without sending, 
   expect((inputs()[0].input as {text:string}).text).toBe('/model ');
 });
 
+it('adds the session\'s skills and the .claude folder commands to the slash menu with their kind, and picking one sends nothing',async()=>{
+  await bound({cwd:'/work/app',roster:{skills:['ponytail:review','bad name']}});
+  const reply=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,args,options)=>command==='host_home'?Promise.resolve('/home/owner'):command==='list_directory'
+    ?((args as {path:string}).path==='/work/app/.claude/commands'?Promise.resolve([{name:'ship.md',isDir:false,size:1}]):Promise.reject(new Error('gone'))):reply(command,args,options));
+  type('/rev');
+  const list=screen.getByRole('listbox',{name:t('agentComposerCommands')});
+  expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['/review','/ponytail:review'+t('agentComposerKindSkill')]);
+  type('/shi');
+  expect(await within(await screen.findByRole('listbox')).findByRole('button',{name:/\/ship/})).toBeTruthy();
+  expect(within(screen.getByRole('listbox')).getAllByRole('option').map(option=>option.textContent)).toEqual(['/ship'+t('agentComposerKindCommand')]);
+  fireEvent.keyDown(box(),{key:'Enter'});
+  expect(box().value).toBe('/ship ');
+  expect(inputs()).toHaveLength(0);
+  type('/bad');expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('offers no skills for another agent',async()=>{
+  await bound({conversation:{agent:'codex',path:'/home/owner/.codex/s.jsonl',report:{sessionId:'c1',agent:'Codex',paneId:'%3'}},roster:{skills:['ponytail:review']}});
+  type('/ponytail');expect(screen.queryByRole('listbox')).toBeNull();
+});
+
 it('walks the palette with the arrows, closes it with Escape and picks with a tap',async()=>{
   await bound();
   type('/co');
