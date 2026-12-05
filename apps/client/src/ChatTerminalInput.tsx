@@ -18,7 +18,8 @@ export type DialogAnswerer=(answer:DialogAnswer)=>Promise<boolean>;
 /** `herdrSession` names the attached Herdr server, so a stock host can offer a named pane of it (Chat only). */
 export type TerminalInputLabels=Readonly<{backend:'tmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
 type Destination=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string}>;
-type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number}>;
+/** `paneCommand`: the program the pane runs (a host that predates it sends none), which names an agent that has not reported yet. */
+type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination}>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
@@ -102,10 +103,12 @@ export function validTerminalDraft(text:string,limit=SEND_BYTES):boolean {
   return !!text && wellFormed(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]/.test(text) && utf8(text)<=limit;
 }
 export function parseTerminalSnapshot(value:unknown):Snapshot {
-  const row=record(value,['kind','destination','sessionName','windowName','paneIndex']);
-  if(row.kind!=='destination' || !uint32(row.paneIndex)
+  const keys=['kind','destination','sessionName','windowName','paneIndex'];
+  const row=record(value,value && typeof value==='object' && Object.hasOwn(value,'paneCommand')?[...keys,'paneCommand']:keys);
+  const command=row.paneCommand;
+  if(row.kind!=='destination' || !uint32(row.paneIndex) || (command!==undefined && (typeof command!=='string' || !wellFormed(command) || utf8(command)>256 || /[\x00-\x1f\x7f-\x9f]/.test(command)))
     || [row.sessionName,row.windowName].some(label=>typeof label!=='string' || !wellFormed(label) || utf8(label)>1024 || /[\x00-\x1f\x7f-\x9f]/.test(label)))throw invalid();
-  return Object.freeze({kind:'destination',destination:destination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex});
+  return Object.freeze({kind:'destination',destination:destination(row.destination),sessionName:row.sessionName as string,windowName:row.windowName as string,paneIndex:row.paneIndex,...(command?{paneCommand:command as string}:{})});
 }
 export function parseTerminalBinding(value:unknown,expected:Destination|HerdrDestination):Binding {
   const row=record(value,['kind','receipt','destination','nextOperation']);
