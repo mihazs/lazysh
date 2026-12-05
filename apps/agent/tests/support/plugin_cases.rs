@@ -20,9 +20,26 @@ pub fn cases() -> [(Agent, &'static str, &'static str, String); 3] {
         (
             record::Agent::Cline,
             r#"
+            import childProcess from 'node:child_process';
+            const execFile = childProcess.execFile;
+            let result = 'not attempted';
+            childProcess.execFile = function(file, args, options, callback) {
+                result = 'launch did not complete';
+                return execFile.call(this, file, args, options, (error, stdout, stderr) => {
+                    if (!error) result = 'ingest exited successfully';
+                    else if (error.killed && error.signal === 'SIGKILL') result = 'ingest killed';
+                    else if (typeof error.code === 'number') result = 'ingest exited nonzero';
+                    else result = 'ingest process error';
+                    callback(error, stdout, stderr);
+                });
+            };
             const { default: plugin } = await import(process.env.LAZYSH_OWNED_PLUGIN);
             plugin.setup({}, { cwd: '/owned/cline-project' });
             await plugin.hooks.beforeRun({ snapshot: { agentId: 'owned-root', conversationId: 'owned-conversation', runId: 'owned-run' } });
+            if (result !== 'ingest exited successfully') {
+                process.stderr.write('Owned Cline hook: ' + result);
+                process.exitCode = 1;
+            }
         "#,
             "Cline CLI",
             format!(
