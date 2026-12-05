@@ -1075,7 +1075,7 @@ test('the bound composer is one line with a visible Send control beside it and t
   expect(field!.height).toBeLessThanOrEqual(48);
   expect(send!.y).toBeLessThan(field!.y+field!.height);expect(send!.x).toBeGreaterThan(field!.x+field!.width-1);
   expect(composer!.height).toBeLessThanOrEqual(150);
-  const surface=agent.locator('.agent-composer');
+  const surface=agent.locator('.agent-composer-field');
   await expect(surface).toHaveCSS('backdrop-filter', 'blur(16px) saturate(1.15)');
   await page.emulateMedia({contrast:'more'});
   await expect(surface).toHaveCSS('backdrop-filter', 'none');
