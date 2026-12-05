@@ -64,6 +64,9 @@ The Agent view is built on these; it is not a parallel implementation.
 | Approvals | `ApprovalPanel.tsx`, `apps/agent/src/approvals.rs`, [Remote decisions](approvals.md) | Hash-bound allow/deny for the Claude Code and Codex `PermissionRequest` hooks and the Copilot CLI `permissionRequest` hook, plus the permission updates Claude suggests (each behind a confirmation showing the exact rule) and deny with a message. |
 | Mounting | `App.tsx` `View` union, `keptChat` | Every `TerminalPane` stays mounted; ChatPanel is kept alive behind other views. |
 
+Codex web-search history shows the recorded query as a tool card (up to 2,000
+characters). Search results and private model-context records are not included.
+
 ## Architecture
 
 ```text
