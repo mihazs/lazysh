@@ -263,9 +263,13 @@ OpenCode plugin directory, preserving other plugins. The native plugin uses
 OpenCode's Bun runtime and invokes the companion with a fixed argv and a
 three-second deadline that kills and reaps the owned ingest process. Missing or unavailable companions do not reject
 OpenCode events or answer its permission requests. Successful ingestion is silent. The same asset exports the native 1.19.5 server
-factory and 2.2 setup definition; no version selector is required. Pending
-reports retain only the latest state per session, up to 64 sessions, and
-unloading clears the queue and kills/reaps its current ingest process.
+factory and 2.2 setup definition; no version selector is required. The plugin
+queues at most 64 pending reports in order. Adjacent routine states for one
+session may coalesce, but questions, permission requests, errors, deletions and
+idle completions do not. At capacity it drops the oldest routine state first,
+or the oldest report if none is routine. The queue is in memory: a crash,
+unload, unavailable companion or overload can still lose events. Unloading
+clears the queue and kills/reaps its current ingest process.
 
 OpenCode 2.2 events are server-wide. Lazysh matches the plugin directory exactly
 and keeps up to 256 verified session locations, including separate child IDs.
