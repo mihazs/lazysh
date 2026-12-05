@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.126.0
+
+### Minor Changes
+
+- perf(browser): keep Firefox capture responsive for two seconds after input ([#3468](https://github.com/mihazs/lazysh/pull/3468))
+
+  <details><summary>Details</summary>
+
+  The automatic quality ladder temporarily uses the fastest Firefox capture pace after forwarded input, including on an unchanged page. A pinned quality rung keeps its chosen pace.
+
+  </details>
+
 ## 1.125.2
 
 No changes in this release.

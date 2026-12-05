@@ -10,6 +10,35 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.126.0] - 2026-12-05
+
+### New
+
+- **browser:** control the host's browser from the Host browser tool with taps, scrolling, text and keys ([#3143](https://github.com/mihazs/lazysh/pull/3143))
+
+### Improved
+
+- **browser:** keep Firefox capture responsive for two seconds after input ([#3468](https://github.com/mihazs/lazysh/pull/3468))
+
+### Fixed
+
+- **agent:** report why Windows refuses to create the auto-update scheduled task ([#3654](https://github.com/mihazs/lazysh/pull/3654))
+- **ci:** wait for focus restoration in the browser-data confirmation test ([#3458](https://github.com/mihazs/lazysh/pull/3458))
+- **ci:** back off inside Gradle when Maven Central answers 429 in Android builds ([#3650](https://github.com/mihazs/lazysh/pull/3650))
+- **test:** find managed Herdr history sockets in Android fixtures ([#3456](https://github.com/mihazs/lazysh/pull/3456))
+- **test:** tap the terminal before the Appium typing spec starts typing ([#3715](https://github.com/mihazs/lazysh/pull/3715))
+- **gestures:** replace gesture lines and invisible handles with visible actions ([#3441](https://github.com/mihazs/lazysh/pull/3441))
+- **terminal:** answer the native handback even when the terminal core is busy ([#3653](https://github.com/mihazs/lazysh/pull/3653))
+- **test:** keep Appium on the configured ADB server ([#3455](https://github.com/mihazs/lazysh/pull/3455))
+- **android:** recover from malformed emulator SDK archives in CI ([#3460](https://github.com/mihazs/lazysh/pull/3460))
+
+### Under the hood
+
+- **herdr:** retry the guarded Mosh prepare while the guard repaints ([#3652](https://github.com/mihazs/lazysh/pull/3652))
+- **herdr:** stop the managed remote build guard test timing out on busy CI runners ([#3709](https://github.com/mihazs/lazysh/pull/3709))
+- **host-browser:** wait for the relay to go quiet instead of fixed sleeps ([#3651](https://github.com/mihazs/lazysh/pull/3651))
+- **sessions:** verify desktop Herdr workspace restore ([#3471](https://github.com/mihazs/lazysh/pull/3471))
+
 ## [1.125.2] - 2026-12-04
 
 ### Under the hood
