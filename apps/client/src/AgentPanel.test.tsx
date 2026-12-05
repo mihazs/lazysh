@@ -570,6 +570,8 @@ describe('live Herdr discovery',()=>{
     const group=browser.getByRole('region',{name:t('herdrAgentWorking')});
     const heading=within(group).getByRole('heading',{name:`${t('herdrAgentWorking')} · 1`});
     const toggle=within(heading).getByRole('button');
+    // The event stream opens in an effect after the first render, so on a loaded runner it can land after the row; count it as part of the initial reads.
+    await vi.waitFor(()=>expect(vi.mocked(invoke).mock.calls.map(call=>call[0])).toContain('agent_watch_start'));
     const reads=vi.mocked(invoke).mock.calls.length;
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(toggle);
