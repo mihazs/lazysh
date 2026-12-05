@@ -13,6 +13,15 @@ let generation=0;
 beforeEach(async()=>{install.mockReset();fromDevice.mockReset();check.mockReset();await uiI18n.changeLanguage('en');applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++generation),nonce:'a'.repeat(64)});});
 afterEach(()=>cleanup());
 
+it('reveals and focuses the update action only when requested',()=>{
+  const view=render(<CompanionInstallPanel sessionId="owned" ready onInstalled={()=>{}}/>);
+  const panel=document.querySelector('details.companion-install') as HTMLDetailsElement;
+  expect(panel.open).toBe(false);
+  view.rerender(<CompanionInstallPanel sessionId="owned" ready onInstalled={()=>{}} reveal={1}/>);
+  const button=screen.getByRole('button',{name:'Update companion'});
+  expect(panel.open).toBe(true);expect(document.activeElement).toBe(button);expect(install).not.toHaveBeenCalled();
+});
+
 it('accepts only finite progress and complete installation results',()=>{
   expect(companionInstallStage({stage:'uploading'})).toBe('uploading');
   for(const value of [null,{stage:'private-host-message'},{stage:'uploading',path:'/private'},{stage:'constructor'}])expect(companionInstallStage(value)).toBeUndefined();
