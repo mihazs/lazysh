@@ -70,7 +70,8 @@ Security and data (each is tested, not only stated):
   settings ([#1696](https://github.com/mihazs/lazysh/issues/1696)), and the viewer that uses them comes later.
 - The first use on a host shows what the browser can reach: the host's network and loopback services, any
   file the browser can open, and every site the user signs in to inside it. The user confirms per host. The
-  confirmation is remembered on the device for that host only, never synced.
+  confirmation is remembered on the device for that host only, never synced. If the host switch is already on,
+  another device can review and confirm access in host settings without changing the host switch.
 - **Control** is a second switch per session, off at every start. The relay enforces it: while it is off every input
   message is refused and counted, whatever the client is, and it is off again when a session starts afresh.
 
