@@ -364,18 +364,20 @@ class NativeAcceptanceTest {
                 fingerTap(".terminal-keys button", "ctrl")
                 driver.typeIntoTheSurfaceWithoutEnter("u")
             }
-            case("link-tap", "A tap on a printed URL opens the link prompt", "P1") {
+            case("link-hold", "Holding a printed URL opens the link menu with its full target", "P1") {
                 clearScreen()
                 run("echo http://127.0.0.1:9/native-link-case") { it == "http://127.0.0.1:9/native-link-case" }
                 awaitPrompt()
                 val (x, y) = cellCentre("http://127")
-                device.click(x, y)
-                val prompt = ".terminal-consent"
-                PageDriver.poll("the printed URL in the link prompt", 20) {
-                    pageCentre("$prompt p", "http://127.0.0.1:9/native-link-case")
+                // A still finger held past the long-press delay and lifted; a tap would open the link at once instead.
+                device.swipe(x, y, x, y, 150)
+                val menu = "[role='menu']"
+                PageDriver.poll("the printed URL as the link menu's name", 20) {
+                    pageCentre(".terminal-link-url", "http://127.0.0.1:9/native-link-case")
                 }
-                check("the link prompt offers Open in browser", pageCentre("$prompt button", "Open in browser") != null)
-                fingerTap("$prompt button", "Dismiss link")
+                check("the link menu offers Copy", pageCentre("$menu [role='menuitem']", "Copy") != null)
+                check("the link menu offers Open", pageCentre("$menu [role='menuitem']", "Open") != null)
+                fingerTap("$menu [role='menuitem']", "Copy")
                 put("prompt", true)
             }
             case("attachment-path-paste", "An uploaded file path reaches the native shell as one bracketed paste", "P1") {

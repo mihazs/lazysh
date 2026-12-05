@@ -1,16 +1,10 @@
-import {expect,type Page,type TestInfo} from '@playwright/test';
+import {expect,type Page} from '@playwright/test';
 import {test} from './fixtures/terminalBackend';
-import {requestedBackend} from '../src/e2eTerminalBackend';
-import {openClipboardTerminal} from './fixtures/localTerminal';
+import {nativeBinary,open,output,readClipboard,tap} from './fixtures/clipboardTerminal';
 import {pressMore} from './fixtures/toolbarMore';
-import {onAdapter,screenText,terminalCell,terminalSize,terminalViewport} from './fixtures/terminalState';
+import {onAdapter,screenText,terminalCell,terminalViewport} from './fixtures/terminalState';
 
-const nativeBinary=requestedBackend()==='native'?process.env.LAZYSH_CONTROL_STDIO:undefined;
 test.use({syntheticBackend:!!nativeBinary});
-const open=(page:Page)=>openClipboardTerminal(page,nativeBinary);
-
-const output=(page:Page,text:string)=>page.evaluate(text=>window.simpleShortcutOutput(text),text);
-const readClipboard=(page:Page)=>page.evaluate(()=>navigator.clipboard.readText());
 const encode=(text:string)=>Buffer.from(text,'utf8').toString('base64');
 
 
@@ -50,58 +44,6 @@ test.describe('remote clipboard (OSC 52)',()=>{
     await expect(region).toHaveCount(0);
     expect(await readClipboard(page)).toBe('BEFORE');
     expect(await page.evaluate(()=>window.simpleShortcutWrites)).toEqual([]);
-  });
-});
-
-/** Presses a cell until the link region opens: xterm only offers a link after the pointer reached it. */
-async function tapLink(page:Page,projectName:string,row:number,column:number) {
-  const target=await terminalCell(page,row,column);
-  const region=page.getByRole('region',{name:'Terminal link',exact:true});
-  await expect(async()=>{
-    if(projectName==='phone')await page.touchscreen.tap(target.x,target.y);
-    else {await page.mouse.move(target.x,target.y);await page.mouse.move(target.x+1,target.y);await page.mouse.click(target.x+1,target.y);}
-    await expect(region).toBeVisible({timeout:1000});
-  }).toPass();
-  return region;
-}
-
-test('a terminal link offers Open in browser and Copy URL',async({page},testInfo)=>{
-  await open(page);
-  const url='https://example.invalid/owned/path?q=1';
-  await output(page,`\x1b[2J\x1b[Hsee ${url} here\r\n`);
-  await expect.poll(()=>screenText(page)).toContain(url);
-  const region=await tapLink(page,testInfo.project.name,0,10);
-  await expect(region).toContainText(url);
-  await region.getByRole('button',{name:'Copy URL',exact:true}).click();
-  await expect.poll(()=>readClipboard(page)).toBe(url);
-  await region.getByRole('button',{name:'Open in browser',exact:true}).click();
-  await expect(region).toHaveCount(0);
-  expect(await page.evaluate(()=>window.simpleShortcutOpened)).toEqual([url]);
-  expect(await page.evaluate(()=>window.simpleShortcutWrites)).toEqual([]);
-});
-
-test.describe('URLs that fill more than one row',()=>{
-  for(const [name,wrap] of [
-    ['soft-wrapped by the terminal',(url:string)=>url],
-    ['broken at the last column by a program or multiplexer',(url:string,columns:number)=>url.match(new RegExp(`.{1,${columns}}`,'g'))!.join('\r\n')],
-  ] as const)test(`tapping the second row of a URL ${name} opens the whole URL`,async({page},testInfo)=>{
-    await open(page);
-    const {columns}=await terminalSize(page);
-    const url=`https://example.invalid/${'long-path-segment/'.repeat(Math.ceil(columns/18)+1)}end?q=1&r=two`;
-    await output(page,`\x1b[2J\x1b[H${wrap(url,columns)}\r\nnext line\r\n`);
-    const region=await tapLink(page,testInfo.project.name,1,2);
-    await expect(region).toContainText(url);
-    await region.getByRole('button',{name:'Open in browser',exact:true}).click();
-    await expect(region).toHaveCount(0);
-    expect(await page.evaluate(()=>window.simpleShortcutOpened)).toEqual([url]);
-  });
-  test('an application hyperlink (OSC 8) wins over the URL its own text looks like',async({page},testInfo)=>{
-    await open(page);
-    await output(page,'\x1b[2J\x1b[H\x1b]8;;https://owned.invalid/target?a=1\x1b\\https://shown.invalid/label\x1b]8;;\x1b\\ https://other.invalid/plain\r\n');
-    const region=await tapLink(page,testInfo.project.name,0,2);
-    await expect(region).toContainText('https://owned.invalid/target?a=1');
-    await region.getByRole('button',{name:'Open in browser',exact:true}).click();
-    expect(await page.evaluate(()=>window.simpleShortcutOpened)).toEqual(['https://owned.invalid/target?a=1']);
   });
 });
 
@@ -168,11 +110,6 @@ test.describe('touch selection',()=>{
 
 test.describe('host file paths in the output',()=>{
   const log='/var/log/build.log',home='/home/fixture/notes/todo.md';
-  async function tap(page:Page,testInfo:TestInfo,row:number,column:number) {
-    const target=await terminalCell(page,row,column);
-    if(testInfo.project.name==='phone')await page.touchscreen.tap(target.x,target.y);
-    else {await page.mouse.move(target.x,target.y);await page.mouse.move(target.x+1,target.y);await page.mouse.click(target.x+1,target.y);}
-  }
   test('an existing path offers View, Download and Copy path; prose and missing files stay plain',async({page},testInfo)=>{
     await page.addInitScript(([log,home])=>{window.simpleShortcutFiles={[log]:'first line\nsecond line',[home]:'# todo'};},[log,home]);
     await open(page);

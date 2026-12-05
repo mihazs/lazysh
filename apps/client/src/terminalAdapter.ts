@@ -239,8 +239,13 @@ export interface TerminalAdapter {
   syncViewport(): void;
   /** Sees every key event before the terminal; return false to keep it from the terminal. Dispose restores the default. */
   interceptKeys(handler: (event: KeyboardEvent) => boolean): Disposable;
-  /** URL and host-path links in the output, plus OSC 8 hyperlinks, which all go to `openUrl`. Only host paths `exists` confirms are links. */
-  registerLinks(handlers: {openUrl(uri: string): void; hostPaths?: {exists(link: PathLink): Promise<boolean>; open(link: PathLink): void}}): Disposable;
+  /**
+   * URL and host-path links in the output, plus OSC 8 hyperlinks. A tap or click goes to `openUrl`; a right click over one goes to `menuUrl`
+   * (the pane shows its menu). Only host paths `exists` confirms are links.
+   */
+  registerLinks(handlers: {openUrl(uri: string): void; menuUrl?(uri: string, at: {x: number; y: number; pointer: 'mouse' | 'touch'}): void; hostPaths?: {exists(link: PathLink): Promise<boolean>; open(link: PathLink): void}}): Disposable;
+  /** The address of the URL or OSC 8 hyperlink drawn at `cell` (an OSC 8 link answers its target, not its text); none where there is nothing. Present when the backend can read links. */
+  urlAt?(cell: TerminalCell): Promise<string | undefined>;
 
   focus(): void;
   blur(): void;

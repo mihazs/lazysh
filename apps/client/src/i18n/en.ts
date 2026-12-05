@@ -604,10 +604,8 @@ export const english = {
   terminalClipboardPrompt_one: "The remote program wants to replace your clipboard ({{characters}} character).",
   terminalAllowCopy: "Allow this copy",
   terminalDeny: "Deny",
-  terminalLinkRegion: "Terminal link",
   terminalOpening: "Opening…",
   terminalOpenBrowser: "Open in browser",
-  terminalCopyUrl: "Copy URL",
   terminalDismissLink: "Dismiss link",
   terminalPathRegion: "Host file",
   terminalPathLine: "Line {{line}}",
@@ -3131,4 +3129,7 @@ export const english = {
   authShimUseThisDevice: "Use this device",
   authAuditRowPage: "{{host}}, page {{page}}, {{decision}}, {{outcome}}",
   authOutcomeOpened: "page opened",
+  terminalLinkCopy: "Copy",
+  terminalLinkOpen: "Open",
+  terminalLinkOpenHost: "Open on host",
 } as const;

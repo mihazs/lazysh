@@ -624,10 +624,8 @@ const translations = {
   terminalClipboardPrompt_one: ["O programa remoto quer substituir sua área de transferência ({{characters}} caractere).", "El programa remoto quiere sustituir tu portapapeles ({{characters}} carácter)."],
   terminalAllowCopy: ["Permitir esta cópia", "Permitir esta copia"],
   terminalDeny: ["Negar", "Denegar"],
-  terminalLinkRegion: ["Link do terminal", "Enlace del terminal"],
   terminalOpening: ["Abrindo…", "Abriendo…"],
   terminalOpenBrowser: ["Abrir no navegador", "Abrir en el navegador"],
-  terminalCopyUrl: ["Copiar URL", "Copiar URL"],
   terminalDismissLink: ["Dispensar link", "Descartar enlace"],
   terminalPathRegion: ["Arquivo do servidor", "Archivo del servidor"],
   terminalPathLine: ["Linha {{line}}", "Línea {{line}}"],
@@ -3137,6 +3135,9 @@ const translations = {
   authShimUseThisDevice: ["Usar este dispositivo", "Usar este dispositivo"],
   authAuditRowPage: ["{{host}}, página {{page}}, {{decision}}, {{outcome}}", "{{host}}, página {{page}}, {{decision}}, {{outcome}}"],
   authOutcomeOpened: ["página aberta", "página abierta"],
+  terminalLinkCopy: ["Copiar", "Copiar"],
+  terminalLinkOpen: ["Abrir", "Abrir"],
+  terminalLinkOpenHost: ["Abrir no servidor", "Abrir en el servidor"],
 } as const satisfies Record<keyof typeof english, readonly [string, string]>;
 
 type Catalog = Record<keyof typeof english, string>;

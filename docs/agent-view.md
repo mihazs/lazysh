@@ -303,7 +303,7 @@ allow-list, not the GitHub default) → depth and count caps:
   Markdown without HTML. Elements nest 32 deep and number 4,000 per message at most; what
   exceeds that is kept as text.
 - Links: http(s) only, no credentials, no control characters. A tap asks first and then
-  opens the system browser (a new tab on the web) with `noopener`. Other links are text.
+  opens the system browser (a new tab on the web) with `noopener`. Other links are text. Links in the terminal differ: see [Links printed in the terminal](shortcuts.md#links-printed-in-the-terminal).
 - Images: an embedded PNG, JPEG, GIF or WebP up to 256 KiB shows. A remote image is never
   requested (the request would tell its host when the message was read, and the app's
   content security policy does not allow it): a placeholder with the alt text and an

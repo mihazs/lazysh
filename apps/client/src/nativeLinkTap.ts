@@ -1,7 +1,7 @@
 /**
  * Opening links by tap on the native adapter's anchor (#1320). The page owns every gesture over a native surface, so a tap (or a
  * plain click) is read here: the cell under it is asked of the core, which says what link, if any, is drawn there (an OSC 8
- * hyperlink, a URL, a host path), and the pane's handlers take it from there with the consent flow xterm.js has.
+ * hyperlink, a URL, a host path), and the pane's handlers take it from there with what xterm.js offers: a tap opens, a right click shows the pane's link menu.
  */
 import type {NativeCoreLink} from './nativeCoreBridge';
 import type {NativeTerminalAdapter} from './nativeTerminalAdapter';
@@ -56,13 +56,22 @@ export function attachLinkTaps(adapter: NativeTerminalAdapter, anchor: HTMLEleme
       if (await handlers.hostPaths.exists(found).catch(() => false) && live) handlers.hostPaths.open(found);
     }
   };
+  // A right click over a URL asks for the menu. The surface is a canvas, so the platform's menu has nothing to offer there; a touch hold is the pane's.
+  const context = (event: MouseEvent) => {
+    if ((event as PointerEvent).pointerType === 'touch' || !handlers.menuUrl || (adapter.modes().mouseTracking !== 'none' && !event.shiftKey)) return;
+    event.preventDefault();
+    const cell = adapter.cellAt(event.clientX, event.clientY);
+    if (cell) void adapter.urlAt(cell).catch(() => undefined).then(uri => { if (live && uri) handlers.menuUrl?.(uri, {x: event.clientX, y: event.clientY, pointer: 'mouse'}); });
+  };
   const cancel = () => { press = undefined; touchCell = undefined; };
+  anchor.addEventListener('contextmenu', context);
   anchor.addEventListener('pointerdown', down as EventListener);
   anchor.addEventListener('pointerup', up as EventListener);
   anchor.addEventListener('pointercancel', cancel);
   anchor.addEventListener('click', click);
   return {dispose() {
     live = false; cancel();
+    anchor.removeEventListener('contextmenu', context);
     anchor.removeEventListener('pointerdown', down as EventListener);
     anchor.removeEventListener('pointerup', up as EventListener);
     anchor.removeEventListener('pointercancel', cancel);
