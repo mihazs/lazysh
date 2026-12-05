@@ -25,6 +25,7 @@ test('the shared Android runtime job and the terminal core job leave the native 
   expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeTerminalSessionTest');
   expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeHardwareShortcutTest');
   expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeAcceptanceTest');
+  expect(moon.tasks['test-android'].script.match(/notClass=(\S+)/)![1].split(',')).toContain('app.lazysh.client.NativeScrollFrameTest');
 });
 
 test('the packaged benchmark selects only its own AndroidJUnitRunner method and reports before teardown',()=>{
