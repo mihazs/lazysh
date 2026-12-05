@@ -185,6 +185,47 @@ fn background_commands_and_monitors_keep_their_events_and_a_stop_ends_them() {
 }
 
 #[test]
+fn a_monitor_ends_at_its_expiry_notice_and_takes_its_deadline_from_the_launch_result() {
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Watch"));
+    for (call, launch) in [
+        (
+            "m1",
+            "Monitor started (task mon1, expires in 5m unless the source ends first).",
+        ),
+        (
+            "m2",
+            "Monitor started (task mon2, expires in 1h 5m 3s unless the source ends first).",
+        ),
+        (
+            "m3",
+            "Monitor started (task mon3, persistent until stopped).",
+        ),
+    ] {
+        log.call(1, call, "Monitor", json!({"command":"tail -f log"}));
+        log.result(1, call, launch, false);
+    }
+    log.notice(2, "<task-id>mon1</task-id>\n<event>lint: pass</event>");
+    let work = log.work();
+    assert_eq!(
+        row(&work, "m1")["state"],
+        "running",
+        "an event does not end a monitor"
+    );
+    assert_eq!(row(&work, "m1")["timeoutMs"], 300_000);
+    assert_eq!(row(&work, "m2")["timeoutMs"], 3_903_000);
+    assert!(row(&work, "m3").get("timeoutMs").is_none());
+
+    log.notice(3, "<task-id>mon1</task-id>\n<event>[Monitor expired after 5m with no events delivered]</event>");
+    let work = log.work();
+    assert_eq!(row(&work, "m1")["state"], "done");
+    assert_eq!(row(&work, "m1")["endedAt"], "2026-11-11T10:03:00Z");
+    assert_eq!(row(&work, "m1")["events"].as_array().unwrap().len(), 2);
+    assert_eq!(row(&work, "m2")["state"], "running");
+    assert_eq!(row(&work, "m3")["state"], "running");
+}
+
+#[test]
 fn a_failed_stop_a_failed_launch_and_an_unknown_notice_are_not_guessed() {
     let mut log = Log(Vec::new());
     log.push("user", 0, json!("Go"));
