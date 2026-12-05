@@ -95,14 +95,15 @@ The result of a plan call (*Todos have been modified successfully*) is not a row
 
 ## Composer (slice 3)
 
-The message box is one rounded field (radius 24 px), tonal like the rows above it, with an inset hairline that becomes the focus
-ring. It is the only place a person types, so its states are explicit.
+The message box follows the chat apps (WhatsApp is the reference): one rounded field (radius 24 px), tonal like the rows above it, with an inset hairline that becomes the focus
+ring, and Send as its own disc outside it. It is the only place a person types, so its states are explicit.
 
 | Part | Value |
 | --- | --- |
 | Field | 16 px text in the app font (the old 12 px monospace made a phone zoom on focus), 1.4 line height, 44 px minimum, grows with what is typed, soft wraps included, up to 40% of the screen or 14 rem, then scrolls |
-| One line | attach and the mode switch, the field, then Stop and Send, all 44 px circles in one row |
-| Tall | once a draft needs a second line, the field takes the full width and the controls drop to a row under it; the layout is decided once per draft and returns to one line when the draft is empty, so it cannot flip back and forth |
+| Row | field, 6 px gap, then Stop (while the agent works) and Send, all 44 px; attach and the mode switch sit inside the field on its leading edge |
+| Tall | the field grows upward and scrolls inside itself; Send stays at the trailing bottom corner beside it, so nothing re-flows and there is no second row |
+| Keyboard open | the same row; only the outer margin and the quick inserts are trimmed, so Send keeps its size and its place |
 | Send | the one filled control: the accent when it can send, a quiet disc when it cannot, a spinner while the guarded input is busy |
 | Stop | a solid square in a quiet circle; it asks twice, and the second tap turns it danger red (unchanged behaviour) |
 | `/` and `@` | while the field has the focus, **Commands** (an empty box) and **Files** (a folder is known) chips put the character in the field and open the palette a typed one opens, for keyboards that hide `/` and `@` on a second page; the chips keep the keyboard up |
@@ -135,7 +136,7 @@ instantly). Nothing animates layout; only opacity and transform change, so a run
   table is a focusable *Table* region; the time of a message is in the page before it is tapped.
 - Every state has a word: a tool call's outcome (*Done*, *Failed · exit code 1*), a plan step (*Done*, *In progress*, *Pending*),
   the working line (a status region). Colour and marks only repeat it.
-- Controls are 44 px (40 px in the compact layout); the focus ring of the composer is a 2 px accent ring and every other control
+- Controls are 44 px (also in the compact layout); the focus ring of the composer is a 2 px accent ring and every other control
   keeps the app's focus outline.
 - Contrast: `agent-view-design.spec.ts` measures text in the bundled Forest, Midnight and Paper themes (4.5:1) for the
   conversation, code, rows, diff lines, composer, palette, header, chips, the jump button and the empty state, and asserts that no

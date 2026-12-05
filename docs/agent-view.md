@@ -236,6 +236,9 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   line, a coarse-pointer keyboard keeps Enter as a line break and sends with the button,
   and Enter is ignored during IME composition. Drafts are kept per conversation
   (agent session) for the lifetime of the page.
+  Send, and Stop while the agent works, are 44 px discs outside the message field, to
+  its trailing side, as in WhatsApp; attach and the mode switch stay inside the field. A long draft grows the
+  field upward and scrolls inside it while Send stays at its bottom corner, also with the on-screen keyboard open.
 - The composer helps without adding a way to send anything the guarded input would refuse.
   Typing `/` as the first word opens a palette of the agent's common slash commands
   (`agentSlashCommands.ts`; the agent's own `/help` stays the authority). Choosing one
