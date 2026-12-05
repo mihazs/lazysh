@@ -182,7 +182,7 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, da
     } finally {
       await new Promise(done => (server ? server.close(done) : done(undefined)));
     }
-    rmSync(state, {recursive: true, force: true});
+    rmSync(state, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
   }
 }
 
