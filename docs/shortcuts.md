@@ -177,9 +177,10 @@ chord matching lives in [`keyboard.ts`](../apps/client/src/keyboard.ts)
 (`appShortcut`, `paletteShortcut`, `navigationShortcut`, `agentViewShortcut`) and
 its cases in [`keyboard.test.ts`](../apps/client/src/keyboard.test.ts). Vitest
 checks those rules with synthetic key events, including Cmd for some chords, and
-Playwright presses the Ctrl forms in the desktop project. No physical keyboard
-was used, so macOS Cmd and a hardware keyboard on a phone or tablet are not
-verified.
+Playwright presses the Ctrl forms in the desktop project. The owned Android
+emulator test injects native Ctrl+Shift+W key events into a connected xterm
+session and checks that Workspaces opens. It does not verify a physical keyboard,
+macOS Cmd, or the other Android shortcuts.
 
 ## Multiplexer gestures, header pulls and long-press keys
 
