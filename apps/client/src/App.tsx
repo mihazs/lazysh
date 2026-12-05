@@ -2802,6 +2802,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     herdrNavigationOnly={!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')}
                     reportError={setError}
                     onBackChange={bindTerminalBack}
+                    onOpenShortcutSettings={()=>{setPreferencesInitialPage('preferencesTextSnippets');setPreferences(true);}}
                     controlsTarget={terminalControlsTarget}
                     bottomMenuTarget={bottomMenuTarget}
                     onOpenBottomMenu={mobileTools ? () => setMobileTools(false) : undefined}

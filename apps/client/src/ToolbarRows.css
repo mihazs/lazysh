@@ -135,3 +135,9 @@
 @media (prefers-reduced-motion: reduce) {
   .terminal-keys .terminal-keys-pager span { transition: none; }
 }
+
+.terminal-shortcut-palette { position: absolute; z-index: 5; inset: auto 0 0; max-height: 75%; overflow: auto; padding: 12px; background: var(--theme-panel); border: 1px solid var(--theme-border); border-radius: 12px 12px 0 0; }
+.terminal-shortcut-palette > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.terminal-shortcut-palette h3 { font-size: 13px; margin: 14px 0 6px; }
+.terminal-shortcut-palette section > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.terminal-shortcut-palette button, .terminal-shortcut-palette select { min-height: 44px; }
