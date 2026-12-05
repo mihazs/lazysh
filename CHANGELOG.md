@@ -10,6 +10,24 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.129.0] - 2026-12-05
+
+### New
+
+- **terminal:** tap a printed URL to open it, hold or right-click for Copy and Open ([#3738](https://github.com/mihazs/lazysh/pull/3738))
+- **agents:** show a running workflow's progress bar and explore its phases and agents ([#3681](https://github.com/mihazs/lazysh/pull/3681))
+- **voice:** configure Cloud dictation from Preferences without a session ([#3450](https://github.com/mihazs/lazysh/pull/3450))
+- **settings:** choose whether sessions open in Terminal or Agent view ([#3683](https://github.com/mihazs/lazysh/pull/3683))
+- **agents:** show a freshly started agent's first-run dialog in the Agent view instead of an empty view ([#3697](https://github.com/mihazs/lazysh/pull/3697))
+- **agents:** open the file of a changed-file card in the Files view ([#3089](https://github.com/mihazs/lazysh/pull/3089))
+- **agents:** scroll the Agent view header title and details sideways instead of up and down ([#3677](https://github.com/mihazs/lazysh/pull/3677))
+- **companion:** refuse a rollback when the kept previous companion is not the one the caller expected ([#3136](https://github.com/mihazs/lazysh/pull/3136))
+
+### Fixed
+
+- **local:** closing a local multiplexer terminal no longer types Enter and Ctrl-D into its pane ([#3742](https://github.com/mihazs/lazysh/pull/3742))
+- **ci:** use a verified Debian mirror for the pinned Mosh fixture ([#3279](https://github.com/mihazs/lazysh/pull/3279))
+
 ## [1.128.1] - 2026-12-05
 
 ### Fixed
