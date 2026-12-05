@@ -17,6 +17,12 @@ The class works through one native session of the real app: it chooses Native in
 
 For a supplemental run on an owned Android emulator with SwiftShader, set the instrumentation argument `lazyshSoftwareGpu=true` using the debug build. The report includes the adapter returned by the native probe.
 
+## Resize-spanning touch observation
+
+`NativeScrollFrameTest` holds one injected finger down while shrinking the native pane, and checks that the core viewport moves both before and after the grid changes. Run it with the same lane and owned SSH fixture above, replacing the instrumented class with `app.lazysh.client.NativeScrollFrameTest`. On an owned SwiftShader emulator use `lazyshSoftwareGpu=true`, as described above. The lane retains `native-scroll-frames.json` beside its report. Run this only on an exclusively owned guest: it clears, enables and then disables the display-wide SurfaceFlinger time statistics.
+
+Five runs on a locally built API 36 x86_64 debug emulator based on main `32e86596` passed on 2026-12-03. The grid changed from 15 to 11 rows and the viewport moved from 988 to 984 before the resize and to 980 afterward. The [histograms](benchmarks/android-native-resize-scroll-emulator-2026-12-03.json) contain 28–30 frames per run; the p50, p95 and p99 buckets ranged 1–5 ms, 2–15 ms and 2–20 ms respectively. These are coarse, whole-display compositor durations during the gesture, not app-specific rendering costs or evidence of performance on a physical phone. The small samples make tail percentiles especially uncertain. App-specific frame cost, physical-device evidence and bracketed paste remain open in [#1792](https://github.com/mihazs/lazysh/issues/1792).
+
 ## The cases
 
 | Id | What a user does | Observed through |
