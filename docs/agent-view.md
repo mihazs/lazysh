@@ -42,6 +42,12 @@ This is the governing rule. Every slice must keep it and prove it in tests.
 4. **Remembered per session.** The chosen view is stored per device under the
    session's stable key (saved host plus multiplexer target) and restored when the
    session is reopened or reconnects. It is a per-device convenience, not synced.
+   A session with no choice of its own opens in the view set in **Preferences >
+   Appearance and fonts > Open sessions in** (Terminal by default, or Agent). That
+   setting syncs with the other preferences. Choosing Terminal, Agent or Both for a
+   session is stored and wins over it, so a session put back on Terminal stays there
+   when the default is Agent. Local terminals and disconnected sessions always show
+   the terminal.
 5. **Phone and desktop.** Both platforms get the switch. On wide desktop layouts
    (at least 1100 px of session width) a third choice, **Both**, shows the terminal
    and the Agent view side by side over the same session.

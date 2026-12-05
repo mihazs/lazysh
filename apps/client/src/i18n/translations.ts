@@ -1175,6 +1175,7 @@ const translations = {
   preferencesSessionSwitcherLayout: ['Layout do seletor de sessões', 'Diseño del selector de sesiones'],
   preferencesList: ['Lista', 'Lista'],
   preferencesCards: ['Cartões', 'Tarjetas'],
+  preferencesDefaultSessionView: ['Abrir sessões em', 'Abrir sesiones en'],
   preferencesAppTheme: ['Tema do aplicativo', 'Tema de la aplicación'],
   preferencesTerminalTheme: ['Tema do terminal', 'Tema del terminal'],
   preferencesCustom: ['Personalizado', 'Personalizado'],
