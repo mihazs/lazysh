@@ -430,7 +430,7 @@ impl Service {
             let outcome = loop {
                 tokio::select! {biased;
                  _=stop.changed()=>{return Ok(())},
-                 _=changes.changed()=>{let id=job.receipt.receipt_id.clone();if !self.db(move|s|Ok(s.connection.query_row("SELECT state='sending' FROM events WHERE receipt=?1",[id],|r|r.get::<_,bool>(0))?)).await? {break store::Delivery::Retry;}},
+                 _=changes.changed()=>{let id=job.receipt.receipt_id.clone();let slot=job.push_slot.clone();if !self.db(move|s|s.job_active(&id,slot.as_deref())).await? {break store::Delivery::Retry;}},
                  result=&mut request=>break match result {
                      Ok(response) if classified => apprise::classify(response.status()),
                      result => result.is_ok_and(|r|r.status().is_success()).into(),
