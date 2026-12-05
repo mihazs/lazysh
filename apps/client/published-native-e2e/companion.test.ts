@@ -2,6 +2,7 @@ import {expect,it} from 'vitest';
 import {lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {NativeGui} from '../native-e2e/fixture';
+import {openAgentsPreferences} from '../native-e2e/agentBoardUi';
 import {openOwnedSsh,challengeOwnedSsh,disconnectOwnedSsh,ownedSshGui} from '../native-e2e/sshUi';
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {installedCompanion,publishedCompanion} from './release';
@@ -31,8 +32,7 @@ it('installs the published verified companion through the actual native GUI and 
   gui.stage='published companion Agents navigation';
   await (await browser.$('button[aria-label="Agents navigation"]')).click();
   await (await browser.$('button[aria-label="Reported agent activity"]')).click();
-  // The board's Setup button opens Preferences > Agents over the board; the companion installation lives there, not on the board.
-  const setup=await browser.$('section.agent-panel:not([hidden]) button[title="Setup"]');await setup.waitForClickable({timeout:10_000});await setup.click();
+  await openAgentsPreferences(browser);
   const panel=await browser.$('[data-settings-page="agents"]:not([hidden]) details[aria-label="Host companion installation"]');
   await panel.waitForDisplayed({timeout:20_000});
   let firstIdentity:number[]|undefined;
