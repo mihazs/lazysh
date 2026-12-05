@@ -119,8 +119,8 @@ import { ConnectionRecovery, useNetworkOnline, type RecoveryOutcome } from "./co
 import { ConnectionRecoveryBanner, NetworkOfflineNotice } from "./ConnectionBanner";
 import NotificationPanel, { NotificationMonitor } from "./NotificationPanel";
 import RemoteTapMonitor from "./RemoteTapMonitor";
-import { focusInboxPane, useInbox } from "./notificationStore";
-import FirstRun from "./FirstRun";
+import { focusInboxPane } from "./notificationStore";
+import FirstRunGate from "./FirstRunGate";
 import { attachedPaneServer } from "./agentPaneIdentity";
 import {agentViewShortcut, appShortcut, navigationShortcut, shiftedChordHint, useCapturedShortcut} from './keyboard';
 import {navigationShortcutKeys, type NavigationShortcut} from './navigationShortcuts';
@@ -1266,7 +1266,6 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const shell=useRef<HTMLDivElement>(null);
   const [hosts, setHosts] = useState<Host[]>([]);
   const [browserPreview, setBrowserPreview] = useState<{sessionId:string; target:Extract<DeviceOpen,{kind:'preview'}>} | null>(null);
-  const inboxState=useInbox();
   const [firstRun,setFirstRun]=useState<"new"|"active"|"done">(()=>{try {const saved=localStorage.getItem("lazysh:first-run");return saved==="active" || saved==="done" ? saved : "new";} catch {return "new";}});
   const [firstRunHost,setFirstRunHost]=useState<string>();
   const [localCapability, setLocalCapability] = useState<LocalCapability>({available:false,reason:t("appCheckingLocalTerminalSupport")});
@@ -1553,12 +1552,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   useEffect(() => {
     if (browserPreview && (browserPreview.sessionId !== active?.id || view !== 'preview' || !active.connected)) setBrowserPreview(null);
   }, [browserPreview, active?.id, active?.connected, view]);
-  useEffect(()=>{
-    if(!native || !loaded)return;
-    const next=firstRun==="new" && hosts.length===0 ? "active" : firstRun==="active" && hosts.some(host=>host.id===firstRunHost) && inboxState.monitoring && !inboxState.error ? "done" : firstRun;
-    if(next!==firstRun){setFirstRun(next);try {localStorage.setItem("lazysh:first-run",next);} catch { /* Keep progress for this session. */ }}
-  },[native,loaded,hosts,firstRun,firstRunHost,inboxState.monitoring,inboxState.error]);
-  const firstRunCard=firstRun==="active" && <FirstRun hasHost={hosts.length>0} connected={!!active?.connected && !active.local} companionReady={hosts.some(host=>host.id===firstRunHost)} monitoring={inboxState.monitoring && !inboxState.error} native={native} addHost={()=>setEditor("new")} connectHost={()=>setPalette(true)} openCompanion={()=>{if(active)showAgentSetup(active);}} openInbox={()=>setInbox(true)}/>;
+  const saveFirstRun=useCallback((next:"active"|"done")=>{setFirstRun(next);try {localStorage.setItem("lazysh:first-run",next);} catch { /* Keep progress for this session. */ }},[]);
+  useEffect(()=>{if(native && loaded && firstRun==="new" && hosts.length===0)saveFirstRun("active");},[native,loaded,hosts.length,firstRun,saveFirstRun]);
+  const finishFirstRun=useCallback(()=>saveFirstRun("done"),[saveFirstRun]);
+  const firstRunCard=firstRun==="active" && <FirstRunGate hosts={hosts} companionHostId={firstRunHost} connected={!!active?.connected && !active.local} native={native} done={finishFirstRun} addHost={()=>setEditor("new")} connectHost={()=>setPalette(true)} openCompanion={()=>{if(active)showAgentSetup(active);}} openInbox={()=>setInbox(true)}/>;
   /** Sessions, Jump To and the multiplexer tools: every connected SSH session, and a local one whose target reports a multiplexer. */
   const hostMultiplexers=!!active?.connected && (!active.local || localMultiplexers(localCapability,active.target) || (view==='sessions' && muxLaunch?.sessionId===active.id));
   useEffect(()=>{
