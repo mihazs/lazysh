@@ -1,4 +1,18 @@
 import {LocalUiError} from './i18n/localError';
+import {useSyncExternalStore} from 'react';
+
+let cloudChanges = 0, cloudRevision = 0, cloudVersion = 0;
+const cloudListeners = new Set<() => void>();
+function cloudChanged() { cloudVersion++; cloudListeners.forEach(listener=>listener()); }
+/** Configuration checks and changes can outlive their page; keep recording disabled until they settle. */
+export async function changeCloudConfiguration<T>(change:()=>Promise<T>,invalidate=true):Promise<T> {
+  cloudChanges++; if(invalidate)cloudRevision++; cloudChanged();
+  try { return await change(); } finally { cloudChanges--; if(invalidate)cloudRevision++; cloudChanged(); }
+}
+export function useCloudConfiguration() {
+  useSyncExternalStore(listener=>{cloudListeners.add(listener);return()=>cloudListeners.delete(listener);},()=>cloudVersion,()=>cloudVersion);
+  return {revision:cloudRevision,changing:cloudChanges>0};
+}
 export const CLOUD_LANGUAGES: Record<string, string> = {
   auto: 'Detect language', en: 'English', es: 'Español', fr: 'Français',
   de: 'Deutsch', pt: 'Português', ja: '日本語', zh: '中文',

@@ -1,14 +1,17 @@
 import {workspaceControl} from './fixtures/workspaceControl';
 import {expect,test} from '@playwright/test';
-import {cloudVoiceFixture as fixture,enrollCloud as enroll,recordCloud as record,completeCloud as complete} from './fixtures/cloudVoice';
+import {cloudVoiceFixture as fixture,enrollCloud as enroll,enrollCloudInSettings,forgetCloud,openCloudSettings,recordCloud as record,completeCloud as complete} from './fixtures/cloudVoice';
+import {closePreferences} from './fixtures/workspaceControl';
 
 test('Cloud is explicit, validates enrollment, then shares review and opt-in direct delivery',async({page})=>{
   await fixture(page);
   expect(await page.evaluate(()=>window.cloudVoiceFixture.calls.filter(call=>call.command.startsWith('voice_cloud_')))).toEqual([]);
   await page.getByLabel('Speech engine').selectOption('cloud');
   await expect(page.getByRole('button',{name:'Record speech',exact:true})).toBeDisabled();
-  await expect(page.getByLabel('Device token')).toHaveAttribute('type','password');
-  await enroll(page);await expect(page.getByLabel('Device token')).toHaveValue('');
+  const settings=await openCloudSettings(page);
+  await expect(settings.getByLabel('Device token')).toHaveAttribute('type','password');
+  await enrollCloudInSettings(settings);await expect(settings.getByLabel('Device token')).toHaveValue('');
+  await closePreferences(page);
   await expect(page.getByLabel('Cloud speech language').locator('option')).toHaveCount(2);
   await record(page);await complete(page,'review Cloud result');
   await expect(page.getByLabel('Dictation draft')).toHaveValue('review Cloud result');
@@ -17,7 +20,7 @@ test('Cloud is explicit, validates enrollment, then shares review and opt-in dir
   await page.getByLabel('Auto-send: press Enter').check();
   await record(page);await complete(page,'echo hello');
   await expect.poll(()=>page.evaluate(()=>window.cloudVoiceFixture.writes)).toEqual(['echo hello\r']);
-  await page.getByRole('button',{name:'Forget Cloud device'}).click();
+  await forgetCloud(page);
   await expect(page.getByRole('button',{name:'Record speech',exact:true})).toBeDisabled();
 });
 

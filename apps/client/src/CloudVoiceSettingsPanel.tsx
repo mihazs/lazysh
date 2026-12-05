@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 
 import {t, useUi, formatDateTime, formatNumber} from './i18n/core';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
-import { validateCloudSnapshot, validCloudOrigin, type CloudSnapshot } from './cloudVoice';
+import { changeCloudConfiguration, validateCloudSnapshot, validCloudOrigin, type CloudSnapshot } from './cloudVoice';
 
-export default function CloudVoiceSettingsPanel({ snapshot, onSnapshot, disabled, onBusy }: {
+export default function CloudVoiceSettingsPanel({ snapshot, onSnapshot, disabled, onBusy, configure = true }: {
   snapshot?: CloudSnapshot; onSnapshot: (snapshot: CloudSnapshot | undefined) => void;
-  disabled: boolean; onBusy: (busy: boolean) => void;
+  disabled: boolean; onBusy: (busy: boolean) => void; configure?: boolean;
 }) {
   useUi();
   const invoke = useProtectedInvoke();
@@ -22,7 +22,8 @@ export default function CloudVoiceSettingsPanel({ snapshot, onSnapshot, disabled
     const current = ++generation.current;
     setChecking(true); onBusy(true); setError(''); onSnapshot(undefined);
     try {
-      const value = validateCloudSnapshot(await invoke<CloudSnapshot>(enroll ? 'voice_cloud_enroll' : 'voice_cloud_refresh', enroll ? { origin, token } : undefined));
+      const request=()=>invoke<CloudSnapshot>(enroll ? 'voice_cloud_enroll' : 'voice_cloud_refresh', enroll ? { origin, token } : undefined);
+      const value = validateCloudSnapshot(await changeCloudConfiguration(request,configure));
       if (current !== generation.current) return;
       if (value.origin !== expectedOrigin) throw new LocalUiError('cloudOriginMismatch');
       setOrigin(value.origin); setSavedOrigin(value.origin); setConfigured(true); onSnapshot(value);
@@ -55,7 +56,7 @@ export default function CloudVoiceSettingsPanel({ snapshot, onSnapshot, disabled
     const current = ++generation.current;
     setChecking(true); onBusy(true); onSnapshot(undefined); setToken(''); setError('');
     try {
-      await invoke('voice_cloud_forget');
+      await changeCloudConfiguration(()=>invoke('voice_cloud_forget'));
       if (current === generation.current) { setConfigured(false); setOrigin(''); }
     } catch (e) { if (current === generation.current) setError(captureUiError(e)); }
     finally { if (current === generation.current) { setChecking(false); onBusy(false); } }
@@ -64,14 +65,14 @@ export default function CloudVoiceSettingsPanel({ snapshot, onSnapshot, disabled
   return <fieldset disabled={disabled || checking}>
     <legend>{t('cloudSettingsTitle')}</legend>
     <p>{t('cloudSettingsPrivacy')}</p>
-    <label>{t('cloudSettingsOrigin')}<input type="url" value={origin} placeholder="https://voice.example.com" onChange={event => {
+    {configure && <><label>{t('cloudSettingsOrigin')}<input type="url" value={origin} placeholder="https://voice.example.com" onChange={event => {
       setOrigin(event.target.value); setToken(''); onSnapshot(undefined);
     }}/></label>
     <label>{t('cloudSettingsToken')}<input type="password" autoComplete="off" value={token} onChange={event => {setToken(event.target.value); onSnapshot(undefined);}}/></label>
     <p>{t('cloudSettingsTokenHint')}</p>
     <button disabled={!validCloudOrigin(origin) || !/^[0-9a-fA-F]{64}$/.test(token)} onClick={() => void check(true)}>{t('cloudSettingsVerify')}</button>
     <button disabled={!configured || !!token || origin !== savedOrigin} onClick={() => void check()}>{t('cloudSettingsRefresh')}</button>
-    <button disabled={!configured} onClick={() => void forget()}>{t('cloudSettingsForget')}</button>
+    <button disabled={!configured} onClick={() => void forget()}>{t('cloudSettingsForget')}</button></>}
     {checking && <p role="status">{t('cloudSettingsChecking')}</p>}
     {error && <p role="alert">{uiErrorText(error)}</p>}
     {snapshot && <>
