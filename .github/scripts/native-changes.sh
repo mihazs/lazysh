@@ -39,6 +39,8 @@ package() {
 }
 
 classify() {
+  # The Rust app crate and its path dependencies (the latter through ci-areas.json) can break the --no-default-features build; Android and Apple projects cannot.
+  case "$1" in apps/client/src-tauri/gen/* | apps/client/src-tauri/apple/*) ;; apps/client/src-tauri/*) add rust_light ;; esac
   case "$1" in
     .changeset/*/*) add all ;;
     docs/* | .changeset/*.md | .github/ISSUE_TEMPLATE/* | .github/pull_request_template.md | \
@@ -174,6 +176,7 @@ for output in \
   "terminal_bridge=$(flag any client terminal_bridge)" \
   "terminal_windows=$(flag has terminal_windows)" \
   "linux=$linux" \
+  "rust_light=$(flag any rust_light)" \
   "linux_runtimes=$linux_runtimes" \
   "desktop=$(flag any client agent desktop)" \
   "android=$(flag any client android)" \

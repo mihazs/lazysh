@@ -89,7 +89,7 @@ for this crate and its direct Cargo dependencies, with `test-feature-graph`, whi
 `test-openssh`, `test-openssh-connections`, `test-host-clipboard`, `test-local`, `test-mosh`, `test-et`,
 `test-multiplexers`, `test-connection-loss`, `test-tmux`, `test-voice`, `test-parakeet-product`,
 `test-voice-interop-smoke`, `test-voice-interop` and `test-voice-interop-release`. `check-rust-light` and `test-rust-light`
-run the [lightweight development build](build-performance.md) (`--no-default-features`: no Whisper, no Parakeet); no workflow runs them.
+run the [lightweight development build](build-performance.md) (`--no-default-features`: no Whisper, no Parakeet); the `native-linux` job runs `check-rust-light` so the build cannot rot, and no workflow runs `test-rust-light`.
 
 ## Other project tasks
 
