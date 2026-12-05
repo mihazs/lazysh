@@ -14,6 +14,13 @@ export async function recordedCompanionBytes(path:string|undefined) {
   return bytes;
 }
 type RecordedMessage={id:string;role:string;text:string};
+export const followThread='22222222-2222-4222-8222-222222222222';
+export const followTurns=[
+  {id:'follow-1',role:'user',text:'Synthetic followed question.'},
+  {id:'follow-2',role:'assistant',text:'Synthetic followed answer.'},
+  {id:'follow-3',role:'assistant',text:'Synthetic answer appended while Follow is on.'},
+  {id:'follow-4',role:'assistant',text:'Synthetic answer appended while Follow is off.'},
+];
 /** The Codex records of a paginated session: its header, then one completed item per message. */
 export const codexRecords=(threadId:string,messages:RecordedMessage[],header=true):Record<string,unknown>[]=>[
   ...(header?[{type:'session_meta',payload:{id:threadId,history_mode:'paginated'}},{type:'event_msg',payload:{type:'task_started',turn_id:'owned'}}]:[]),
@@ -30,6 +37,10 @@ export async function prepareRecordedConversation(fixture:SshFixture,root:string
   const check=await fixture.client(true,`'${image}' --version`);
   if((await check.finish('source-built recorded companion version',5000)).trim()!==`lazysh-agent ${version}`)throw new Error('Recorded companion version mismatch');
   const codex=join(directory,'recorded.jsonl');await writeFile(codex,codexLines(codexRecords(specification.codexThreadId,messages('codex'))),{flag:'wx',mode:0o400});
+  const imagePath=join(directory,'recorded-image.jsonl');
+  const png=await readFile(join(root,'apps/client/e2e/fixtures/recorded-images/regions.png'));
+  const imageRecord={type:'response_item',payload:{type:'message',id:'owned-image',role:'user',content:[{type:'input_image',image_url:`data:image/png;base64,${png.toString('base64')}`}]}};
+  await writeFile(imagePath,JSON.stringify(imageRecord)+'\n',{flag:'wx',mode:0o400});
   const sources=[{agent:'codex',sessionId:specification.codexThreadId,path:codex,messages:messages('codex')}];
   for(const format of ['v1','v2'] as const) {
     const path=join(directory,`opencode-${format}.db`);await writeFile(path,'',{flag:'wx',mode:0o600});
@@ -46,7 +57,7 @@ c.commit();c.close()`,input,path]);
   }
   const cards=await prepareRecordedCards(root,directory);
   const hash=async(path:string)=>createHash('sha256').update(await readFile(path)).digest('hex');
-  const before=await Promise.all([...new Set([...sources,...cards].map(source=>source.path))].map(async path=>({path,sha256:await hash(path),info:await stat(path)})));
+  const before=await Promise.all([...new Set([...sources,...cards].map(source=>source.path)),imagePath].map(async path=>({path,sha256:await hash(path),info:await stat(path)})));
   for(const source of sources) {
     const control=await fixture.client(true,`'${image}' transcript --agent ${source.agent} --path '${source.path}' --session-id '${source.sessionId}' --view conversation --offset 0 --limit 50`);
     const page=JSON.parse(await control.finish('synthetic recorded companion preflight',5000));
@@ -54,7 +65,7 @@ c.commit();c.close()`,input,path]);
     const expected=source.messages.map((message:{role:string;text:string})=>({role:message.role,blocks:[{type:'text',text:message.text}]}));
     if(page.schemaVersion!==1 || page.agent!==source.agent || page.view!=='active_branch' || page.branchId!==source.sessionId || !isDeepStrictEqual(actual,expected))throw new Error('Synthetic recorded preflight mismatch');
   }
-  return {metadata:{provenance:'synthetic',sources:sources.map(source=>({...source,messages:source.messages.map(({role,text}:{role:string;text:string})=>({role,text}))})),cards,page:recordedPage},verify:async()=>{
+  return {metadata:{provenance:'synthetic',imagePath,sources:sources.map(source=>({...source,messages:source.messages.map(({role,text}:{role:string;text:string})=>({role,text}))})),cards,page:recordedPage},verify:async()=>{
     for(const item of before) {const after=await stat(item.path);if(await hash(item.path)!==item.sha256 || after.dev!==item.info.dev || after.ino!==item.info.ino || after.size!==item.info.size || after.mtimeMs!==item.info.mtimeMs || after.mode!==item.info.mode || after.nlink!==1)throw new Error('Synthetic recorded corpus changed');}
     if(await hash(image)!==createHash('sha256').update(companion).digest('hex'))throw new Error('Recorded companion image changed');
   }};
