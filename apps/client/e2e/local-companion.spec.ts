@@ -1,6 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
-import {workspaceControl} from './fixtures/workspaceControl';
+import {workspaceControl,openAgentsPreferences} from './fixtures/workspaceControl';
 import {openLocalFromConnections} from './fixtures/localTerminal';
 import {companionSettings} from '../src/test/agentBoardData';
 
@@ -59,7 +59,7 @@ for(const [source,label] of [['bundled','Bundled'],['managed','Managed copy'],['
 test(`the Agents setup of a local session names its ${source} companion`,async({page})=>{
   await openLocal(page,true,undefined,source);
   await (await workspaceControl(page,'Agents')).click();
-  await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await openAgentsPreferences(page);
   await expect(page.getByText(`The companion runs on this device, with no SSH install. Source: ${label}.`)).toBeVisible();
 });
 
