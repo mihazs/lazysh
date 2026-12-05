@@ -86,3 +86,7 @@ Prepare a host with the companion, `aws` with an SSO session in `~/.aws/config`,
 | `gcloud auth login` shows a verification code to paste | The host has no `DISPLAY`; this is the intended flow for that tool. |
 | The tunnel is refused with "forwarding disabled" | The host's SSH server has `AllowTcpForwarding no` (see the Previews limits). |
 | After a Mosh session lost its SSH connection | The tunnel needs the retained SSH control connection; reconnect (automatic reauthentication does not exist yet, see [Connections](../connections.md)). |
+
+## Open a requested page in the Host browser instead
+
+When the Host browser is on for the host, the banner for a page the host asked for (`xdg-open`, `BROWSER`) also has **Open in host browser**. Tapping it shows the page in the Host browser tool on the host instead of opening it on this device. It is offered only for a page that needs no sign-in callback: a page whose redirect returns to a port on the host keeps opening on this device, because the callback must reach this device. Nothing opens in the Host browser without that tap. See [Host browser](../host-browser.md#first-page-load-failures-and-open-in-host-browser).

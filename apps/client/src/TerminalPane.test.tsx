@@ -11,6 +11,7 @@ import type { LiveSession } from "./terminal";
 import type {TerminalAdapter} from "./terminalAdapter";
 import {XtermTerminalAdapter} from "./xtermTerminalAdapter";
 import {openNativeTerminalAdapter} from "./nativeTerminalAdapter";
+import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {createHeadlessCore} from "./xterm/nativeCoreHeadless";
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from './access';
 import {setGestureInsets,unknownInsets} from './gestureInsets';
@@ -60,8 +61,8 @@ beforeEach(() => {
   terminal = createMockTerminal();
 });
 afterEach(async () => {cleanup(); await uiI18n.changeLanguage("en"); vi.useRealTimers(); vi.unstubAllGlobals();});
-function mount() {
-  return render(<TerminalPane session={{id: "ssh", name: "Host", connected: true, terminal,adapter:adapterOf(terminal)} as unknown as LiveSession} active reportError={vi.fn()} />);
+function mount(props: {hostBrowserOffered?: boolean} = {}) {
+  return render(<TerminalPane session={{id: "ssh", name: "Host", connected: true, terminal,adapter:adapterOf(terminal)} as unknown as LiveSession} active reportError={vi.fn()} {...props} />);
 }
 it('mirrors a native session\'s rows for a screen reader while that preference is on, and declares accessibility only then',async()=>{
   // The shell answers the pane's surface commands.
@@ -1822,6 +1823,21 @@ describe("terminal interactions", () => {
     await act(async () => {finish?.();});
     expect(screen.getByText('https://second.example/')).toBeTruthy();
     expect(mocks.write).not.toHaveBeenCalled(); expect(mocks.writeSequence).not.toHaveBeenCalled();
+  });
+  it("offers Open in host browser on a tapped link only when the Host browser is on, and a tap asks for exactly that link", () => {
+    mount();
+    act(() => {mocks.link?.(new MouseEvent('click'), 'https://example.com/a');});
+    expect(screen.queryByRole('button', {name: 'Open in host browser'})).toBeNull();
+    cleanup();
+    const heard = vi.fn();
+    const off = onHostBrowserOpenRequest(heard);
+    mount({hostBrowserOffered: true});
+    act(() => {mocks.link?.(new MouseEvent('click'), 'https://example.com/a?x=1');});
+    expect(heard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', {name: 'Open in host browser'}));
+    expect(heard).toHaveBeenCalledExactlyOnceWith({sessionId: 'ssh', url: 'https://example.com/a?x=1'});
+    expect(screen.queryByRole('region', {name: 'Terminal link'})).toBeNull();
+    off();
   });
   it("keeps the confirmation available when the OS browser cannot open the link", async () => {
     mocks.openWebUrl.mockRejectedValue('No browser is installed.');
