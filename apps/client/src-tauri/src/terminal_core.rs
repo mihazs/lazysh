@@ -573,6 +573,19 @@ async fn bounded<T: Send + 'static>(
         .ok()
 }
 
+// The owned iOS test reads the last phase from the simulator after a stalled IPC reply.
+fn record_ios_release_phase(phase: &str) {
+    if cfg!(all(target_os = "ios", debug_assertions)) {
+        if let Some(port) = std::env::var("LAZYSH_TERMINAL_FIXTURE_PORT")
+            .ok()
+            .and_then(|value| value.parse::<u16>().ok())
+        {
+            let path = std::env::temp_dir().join(format!("lazysh-ios-release-{port}"));
+            let _ = std::fs::write(path, phase);
+        }
+    }
+}
+
 /// Hand the session's transport back to the WebView (#1342): its output goes to `events` from the next chunk on,
 /// At a Mosh frame boundary, output transfers after the complete update. The core keeps ownership if the
 /// transfer is refused. A missing snapshot means the transfer succeeded without a screen to restore.
@@ -591,6 +604,7 @@ async fn release_within(
     events: Channel<SshEvent>,
     drain: std::time::Duration,
 ) -> Result<Option<AnsiSnapshot>, GuardedError<String>> {
+    record_ios_release_phase("entered");
     let attached = attached(id).map_err(|error| lease.error(error))?;
     {
         let _frame = tokio::select! {
@@ -612,6 +626,7 @@ async fn release_within(
             })?
             .map_err(|error| lease.error(error))?;
     }
+    record_ios_release_phase("snapshot-pending");
     let started = std::time::Instant::now();
     let snapshot = loop {
         if lease.check().is_err() {
@@ -634,10 +649,12 @@ async fn release_within(
             _ => break None,
         }
     };
+    record_ios_release_phase("close-pending");
     let closing = registry().live.remove(id);
     if let Some(attached) = closing {
         let _ = bounded(drain, move || attached.core.close()).await;
     }
+    record_ios_release_phase("release-returned");
     Ok(snapshot)
 }
 
