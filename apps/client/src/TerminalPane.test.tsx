@@ -195,7 +195,7 @@ describe('toolbar keys on a native session (#2493)',()=>{
     await waitFor(() => expect(core.inputs.map(({data}) => data)).toEqual(['\x03', 'c', 'c']));
   });
 
-  it('runs saved chords and long-press alternatives once, and keeps snippets editable on native', async () => {
+  it('runs saved chords and long-press alternatives once, and pastes a snippet straight into a native terminal', async () => {
     mocks.invoke.mockResolvedValue({});
     savePreferences({...defaults,toolbar:['enter'],toolbarAlternates:{enter:{action:'custom',keys:'Escape'}},
       chords:[{label:'Interrupt process',keys:'Ctrl+C'}],snippets:[{label:'Open project',text:'cd project'}]});
@@ -217,12 +217,8 @@ describe('toolbar keys on a native session (#2493)',()=>{
     expect(mocks.write).not.toHaveBeenCalled();
 
     pressMore('Open project');
-    const editor = screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Compose text'});
-    expect(editor.value).toBe('cd project');
-    expect(core.inputs).toEqual([]);
-    fireEvent.change(editor,{target:{value:'cd other'}});
-    fireEvent.click(screen.getByRole('button',{name:'Insert'}));
-    await waitFor(()=>expect(core.inputs.map(({data})=>data)).toEqual(['cd other']));
+    await waitFor(()=>expect(core.inputs.map(({data})=>data)).toEqual(['cd project']));
+    expect(screen.queryByRole('textbox',{name:'Compose text'})).toBeNull();
   });
 });
 describe('selection on a native session',()=>{
@@ -1837,16 +1833,20 @@ describe("terminal interactions", () => {
     for (const uri of ['https://user:pass@example.com', 'https://@example.com', 'https:///example.com', 'https://example.com\\@evil.example', 'https://exa\nmple.com', 'https://example.com:99999', 'file:///tmp/file', 'javascript:alert(1)', 'mailto:user@example.com', `https://example.com/${'x'.repeat(4096)}`]) expect(terminalWebUrl(uri)).toBeUndefined();
     expect(terminalWebUrl('http://localhost:3000/@user?x=%20')).toBe('http://localhost:3000/@user?x=%20');
   });
-  it("keeps snippets editable and uses xterm paste for composition, then searches retained history", () => {
+  it("pastes a snippet into the terminal without opening the composer or touching a draft, then searches retained history", async () => {
     savePreferences({...defaults, snippets: [{label: "project", text: "cd hello"}]});
     mount();
-    pressMore("project");
-    expect(terminal.paste).not.toHaveBeenCalled();
-    expect((screen.getByLabelText("Compose text") as HTMLTextAreaElement).value).toBe("cd hello");
+    pressMore("Compose");
     fireEvent.change(screen.getByLabelText("Compose text"), {target: {value: "你好"}});
+    fireEvent.click(screen.getByRole("button", {name: "Close composer"}));
+    pressMore("project");
+    await waitFor(() => expect(terminal.paste).toHaveBeenCalledWith("cd hello"));
+    expect(screen.queryByLabelText("Compose text")).toBeNull();
+    pressMore("Compose");
+    expect((screen.getByLabelText("Compose text") as HTMLTextAreaElement).value).toBe("你好");
     fireEvent.click(screen.getByRole("button", {name: "Send"}));
     expect(terminal.paste).toHaveBeenCalledWith("你好");
-    expect(mocks.write).not.toHaveBeenCalled(); expect(mocks.writeSequence).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name: "Close composer"}));
     pressMore("Find");
     fireEvent.change(screen.getByLabelText("Search terminal history"), {target: {value: "world"}});
     fireEvent.click(screen.getByRole("button", {name: "Next"}));
