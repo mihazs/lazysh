@@ -70,7 +70,7 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
     // A new folder: the host creates it, with its parents, before the agent starts in it.
     await dialog.getByRole('radio',{name:'A new folder'}).check();
     await dialog.getByRole('textbox',{name:'Host folder'}).fill('/srv/new project');
-    await dialog.getByRole('textbox',{name:'Label (optional)'}).fill('scratch');
+    await dialog.getByRole('textbox',{name:kind==='herdr'?'Workspace name (optional)':'Label (optional)'}).fill('scratch');
     await review({target:{type:'directory',label:'scratch',directory:'/srv/new project',create:true},agent:agentRequest});
     expect(await commands(dialog)).toEqual(await finish([
       "'command' '-v' '--' 'codex'",
@@ -152,6 +152,47 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
     await expect(dialog.getByRole('note')).toHaveCount(0);
   });
 }
+
+test('herdr: the agent starts in a new workspace by default or in a new tab of an existing one, reviewed first',async({page})=>{
+  await mount(page,'herdr');
+  await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+  const dialog=page.getByRole('dialog',{name:'New agent'});
+  await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
+  const placement=dialog.getByRole('group',{name:'Herdr placement'});
+  await expect(placement.getByRole('radio',{name:'New workspace'})).toBeChecked();
+  await expect(dialog.getByRole('combobox',{name:'Workspace'})).toHaveCount(0);
+  await dialog.getByRole('textbox',{name:'Host folder'}).fill('/srv/api');
+  await expect(dialog.getByRole('textbox',{name:'Workspace name (optional)'})).toBeVisible();
+  await fitsWidth(page);
+  const review=async()=>{
+    await dialog.getByRole('button',{name:'Review commands'}).click();
+    await expect(dialog.locator('ol code').first()).toBeVisible();
+    return {plan:(await calls(page,'herdr_workspace_plan')).at(-1)!.request as Record<string,unknown>,shown:await commands(dialog)};
+  };
+  // The default is today's request: no placement, a new workspace.
+  const workspace=await review();
+  expect(workspace.plan).not.toHaveProperty('placement');
+  expect(workspace.shown[1]).toBe(start.herdr('api','/srv/api'));
+  await dialog.getByRole('button',{name:'Back'}).click();
+
+  await placement.getByRole('radio',{name:'New tab in an existing workspace'}).check();
+  const pick=dialog.getByRole('combobox',{name:'Workspace'});
+  await expect(pick.locator('option')).toHaveText(['Work · /work/codex']);
+  // The chosen workspace's folder fills the folder field; the tab label is optional.
+  await expect(dialog.getByRole('textbox',{name:'Host folder'})).toHaveValue('/work/codex');
+  await expect(dialog.getByRole('textbox',{name:'Tab label (optional)'})).toBeVisible();
+  await fitsWidth(page);
+  // With the soft keyboard open the form scrolls and Review stays reachable.
+  await page.setViewportSize({width:page.viewportSize()!.width,height:320});
+  const tab=await review();
+  expect(tab.plan.placement).toEqual({type:'tab',workspace:'w2E'});
+  expect(tab.shown[1]).toBe("'herdr' '--session' 'default' 'tab' 'create' '--no-focus' '--workspace' 'w2E' '--label' 'codex' '--cwd' '/work/codex'");
+  await expect(dialog.getByText(/becomes the first pane of the new tab/)).toBeVisible();
+  await dialog.getByRole('button',{name:'Create and start agent'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await calls(page,'herdr_workspace_create')).toEqual([{sessionId:'launcher-host',name:'default',request:tab.plan}]);
+  expect(await calls(page,'herdr_action')).toEqual([{sessionId:'launcher-host',name:'default',action:{type:'focusWorkspace',target:'w2E'}}]);
+});
 
 test('YOLO is remembered only for the agent the person asked, shown as ticked on the next dialog and cleared by unticking',async({page})=>{
   await mount(page,'tmux');
