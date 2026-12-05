@@ -16,6 +16,7 @@ export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=fa
   let keptProfile=true;
   let reports=[agentBoardRecord];
   let update:{state:string;from:string;to:string;reason?:string}|undefined;
+  let notice:{version:string;available:string|null}|undefined;
   let companion:string|undefined;
   const approval=agentApproval();let decided=false;let finish!:(value:unknown)=>void;
   applyAccessStatus({initialized:true,supported:true,enabled:true,locked:false,reason:'Synthetic agent board authority',generation:String(BigInt(accessSnapshot().status?.generation??'0')+1n),nonce:'c'.repeat(64)});
@@ -30,6 +31,7 @@ export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=fa
     if(command==='get_companion_schedule'&&withSchedule)return schedule;
     if(command==='update_companion_schedule'&&withSchedule){const {expectedRevision,...change}=(args as {change:{expectedRevision:number;intervalHours?:number;window?:string}}).change;if(expectedRevision!==schedule.revision)throw {message:'SettingsConflict'};schedule={...schedule,...change,window:change.window==='none'?null:change.window??schedule.window,revision:schedule.revision+1};return schedule;}
     if(command==='set_companion_timer'&&withSchedule){if(timerFailure){timerFailure=false;throw {message:'scheduler unavailable'};}const {enabled}=(args as {enabled:boolean});schedule={...schedule,timer:{...schedule.timer,enabled,installed:enabled}};return schedule;}
+    if(command==='companion_update_notice')return notice??null;
     if(command==='get_notification_policy')return notificationPolicy;
     if(command==='update_companion_settings'){
       if(conflict){conflict=false;throw {message:'SettingsConflict'};}
@@ -51,5 +53,5 @@ export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=fa
     return <><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
   }
   root.render(<Fixture/>);
-  return {calls,setSchedule(next:Partial<typeof schedule>){schedule={...schedule,...next};},failNextTimer(){timerFailure=true;},setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
+  return {calls,setSchedule(next:Partial<typeof schedule>){schedule={...schedule,...next};},failNextTimer(){timerFailure=true;},setUpdateNotice(next?:typeof notice){notice=next;if(next && !hostSettings.autoUpdate)hostSettings={...hostSettings,autoUpdate:{revision:1,policy:'notify'}};},setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
 }
