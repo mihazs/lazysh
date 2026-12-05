@@ -5,7 +5,7 @@ import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
 import {captureUiError,type UiErrorCause} from './i18n/localError';
 import AgentComposerChips from './AgentComposerChips';
-import AgentComposerInsert from './AgentComposerInsert';
+import AgentComposerInsert,{type PromptHistoryChips} from './AgentComposerInsert';
 import AgentComposerNotice from './AgentComposerNotice';
 import {useAgentAttachments} from './useAgentAttachments';
 import {uiErrorText} from './i18n/localError';
@@ -16,7 +16,7 @@ import {formatNumber,t,useUi} from './i18n/core';
 import AgentComposerPalette,{type Suggestion} from './AgentComposerPalette';
 import {useModeSwitch} from './AgentComposerMode';
 import {endComposition as finishComposition} from './endComposition';
-import {promptsOf,recall,rememberPrompt,type Recall} from './agentComposerHistory';
+import {mergePrompts,promptsOf,recall,rememberPrompt,step,type Recall} from './agentComposerHistory';
 import {matchSlash,pickerCommand,promptMode,slashText,type SlashCommand} from './agentSlashCommands';
 import {mentionAt,mentionText} from './agentFileMention';
 import {useAgentFileSuggestions} from './useAgentFileSuggestions';
@@ -74,12 +74,13 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const field=useRef<HTMLTextAreaElement>(null);
   const paletteId=useId();
   const walk=useRef<Recall>({index:null,text:''});
+  const [historyOpen,setHistoryOpen]=useState(false);
   const [slashIndex,setSlashIndex]=useState(0),[slashClosed,setSlashClosed]=useState(false),[caret,setCaret]=useState(0);
   const wantCaret=useRef<number|undefined>(undefined);
   const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number}>();
   const [stopArmed,setStopArmed]=useState(false);
   const edit=useCallback((next:string)=>{
-    revision.current++;setDraft(next);setStaged(false);setSlashClosed(false);setSlashIndex(0);
+    revision.current++;setDraft(next);setStaged(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
     if(next)drafts.set(current.current,next);else drafts.delete(current.current);
   },[]);
   useEffect(()=>{
@@ -89,7 +90,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   },[stopArmed]);
   useEffect(()=>{
     current.current=key;revision.current++;composing.current=false;
-    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(drafts.get(key)??'');setReceipt(undefined);setStopArmed(false);walk.current={index:null,text:''};
+    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(drafts.get(key)??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key]);
   const attach=useAgentAttachments({key,sessionId,draft,caret,limit:LIMIT,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
@@ -129,8 +130,19 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   // An @ path is plain text to OpenCode (its own picker makes the real mention), and nothing here has checked it for Grok Build, so the folder is not offered.
   const mention=!slash && !slashClosed && !compositionActive && cwd && agent!=='opencode' && agent!=='grok-acp' ? mentionAt(draft,caret) : undefined;
   const files=useAgentFileSuggestions({sessionId,invoke,cwd,mention});
-  // One list for both kinds of suggestion, so the keys and the listbox behave the same.
-  const popup:{label:string;items:Suggestion[];pick:(index:number)=>void}|undefined=slash?{label:t('agentComposerCommands'),
+  // What the touch strip and the arrow keys recall: this conversation's transcript prompts plus the ones sent from here.
+  const history=mergePrompts(prompts,promptsOf(key));
+  const walking=walk.current.index!==null && draft===walk.current.text;
+  const typed=!!slash || (!!mention && files.length>0);
+  // One list for all kinds of suggestion, so the keys and the listbox behave the same; the history list, opened by its chip, replaces the typed ones.
+  const popup:{label:string;items:Suggestion[];pick:(index:number)=>void}|undefined=historyOpen ? {label:t('agentComposerHistoryList'),
+      items:[...history].reverse().map(prompt=>({key:prompt,label:prompt})),
+      pick:index=>{
+        const text=[...history].reverse()[index];
+        if(text!==draft)wantCaret.current=text.length;
+        walk.current={index:null,text:''};edit(text);field.current?.focus({preventScroll:true});
+      }}
+    : slash?{label:t('agentComposerCommands'),
       items:slash.map(command=>({key:command.name,label:`/${command.name}`,hint:command.picker?t('agentComposerOpensPicker'):undefined})),pick:index=>pick(slash[index])}
     : mention && files.length ? {label:t('agentComposerFiles'),items:files.map(entry=>({key:entry.name,label:entry.isDir?`${entry.name}/`:entry.name})),
       pick:index=>{
@@ -153,6 +165,12 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     element.style.height='auto';element.style.height=`${element.scrollHeight}px`;
   },[draft,labels,stage]);
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
+  const move=(direction:'older'|'newer')=>{
+    const next=step(history,walk.current,draft,direction);
+    if(next){walk.current=next;if(next.text!==draft)wantCaret.current=next.text.length;edit(next.text);field.current?.focus({preventScroll:true});}
+  };
+  const chips:PromptHistoryChips={open:historyOpen,canOlder:!(walking && walk.current.index===0),canNewer:walking,
+    onList:()=>{setHistoryOpen(open=>!open);setSlashIndex(0);},onOlder:()=>move('older'),onNewer:()=>move('newer')};
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
   const now=useNow(1000,receipt?.phase==='accepted');
   const state=receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
@@ -214,13 +232,13 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
         }}/> }
       </details>
     </div>}
-    {popup && <AgentComposerPalette id={paletteId} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
+    {popup && <AgentComposerPalette id={paletteId} className={historyOpen?'agent-composer-history':undefined} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
     {mode && <span className="agent-composer-mode" data-mode={mode}>{t(mode==='bash'?'agentModeBash':'agentModeMemory')}</span>}
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
-    {ready && !popup && !attachmentOpen && <AgentComposerInsert commands={!draft} files={!!cwd && !mention}
+    {ready && !typed && !attachmentOpen && <AgentComposerInsert commands={!draft && !historyOpen} files={!!cwd && !mention && !historyOpen} history={history.length ? chips : undefined}
       onCommand={()=>insert('/',0)} onFile={()=>insert(draft.slice(0,caret).match(/(^|\s)$/)?'@':' @',caret)}/>}
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
-      <textarea ref={field} rows={1} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
+      <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
         onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);attach.compose.end(event.currentTarget.value);}}
@@ -233,10 +251,10 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
             const active=Math.min(slashIndex,popup.items.length-1);
             if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();setSlashIndex((active+(event.key==='ArrowDown'?1:popup.items.length-1))%popup.items.length);return;}
             if(event.key==='Tab' || (event.key==='Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey)){event.preventDefault();popup.pick(active);return;}
-            if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSlashClosed(true);return;}
+            if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSlashClosed(true);setHistoryOpen(false);return;}
           }
           if((event.key==='ArrowUp' || event.key==='ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey){
-            const next=recall(promptsOf(key),walk.current,draft,event.key==='ArrowUp'?'up':'down');
+            const next=recall(history,walk.current,draft,event.key==='ArrowUp'?'up':'down');
             if(next){event.preventDefault();walk.current=next;edit(next.text);}
             return;
           }

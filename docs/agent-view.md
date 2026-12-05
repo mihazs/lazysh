@@ -243,8 +243,18 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   (for example `/model`) says so, and its dialog is answered in the dialog card above the
   composer when the screen lift can read it exactly, otherwise in the terminal. A leading `!`
   or `#` shows a **Shell command** or **Memory note** chip; the text is sent unchanged.
-  Up and Down recall the prompts sent from this conversation, only from an empty field or
-  while the text is still exactly the recalled prompt. Each sent message has a receipt
+  Earlier prompts come from the conversation's transcript (so prompts typed in the terminal
+  and before a reload count) plus the ones sent from this page, each once, newest last, at
+  most 50 (`agentComposerHistory.ts`; the page-sent ones are kept for the page's lifetime only,
+  because a prompt can hold a secret). With a hardware keyboard Up and Down recall them, only
+  from an empty field or while the text is still exactly the recalled prompt, so the caret
+  never loses its arrow keys. On touch, where the keyboard has no arrows, the strip above the
+  field (shown while the field has focus and there is something to recall) has a **History**
+  chip that opens the prompts newest first as a list above the field, and **Older** and
+  **Newer** buttons that step through them in place. Picking a prompt only fills the field
+  with the caret at the end; it never sends, and the field keeps focus so the keyboard stays
+  up. The first **Older** stashes what was typed and stepping **Newer** past the newest
+  prompt puts it back. Each sent message has a receipt
   that settles from the conversation itself: **Sending**, **Sent** when the transcript
   holds one more identical prompt than before the send, **Not in the conversation yet**
   after 8 s, **Not sent** with **Retry** (bind again, send once) when nothing was written,

@@ -1530,6 +1530,30 @@ test('the slash palette filters and inserts a command, history recalls the last 
   expect(sent.map(input=>(input as {input:{text:string}}).input.text)).toEqual(['!echo hi']);
 });
 
+test('the History chip lists earlier prompts above the field and a pick fills it without sending or closing the keyboard',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  const draft=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
+  await draft.fill('first prompt');
+  await agent.getByRole('button',{name:'Send to the agent',exact:true}).click();
+  await expect(draft).toHaveValue('');
+  await draft.fill('second prompt');
+  await agent.getByRole('button',{name:'Send to the agent',exact:true}).click();
+  await expect(draft).toHaveValue('');
+  await draft.focus();
+  await agent.getByRole('button',{name:/History/}).click();
+  const list=agent.getByRole('listbox',{name:'Earlier prompts',exact:true});
+  await expect(list.getByRole('option')).toHaveText(['second prompt','first prompt','Explain the build']);
+  const [box,field]=await Promise.all([list.boundingBox(),draft.boundingBox()]);
+  expect(box!.y+box!.height).toBeLessThanOrEqual(field!.y+1);expect(box!.x).toBeGreaterThanOrEqual(0);expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await list.getByRole('button',{name:'first prompt'}).click();
+  await expect(draft).toHaveValue('first prompt');
+  await expect(draft).toBeFocused();
+  await expect(list).toHaveCount(0);
+  const sent=(await fixture(page)).inputs.filter(input=>(input as {input?:{kind:string}}).input?.kind==='send');
+  expect(sent).toHaveLength(2);
+});
+
 test('an @ mention lists the agent folder, completes a file and a folder, and refuses a path outside the folder',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
