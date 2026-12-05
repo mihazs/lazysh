@@ -98,6 +98,8 @@ private class OwnedFingerWindowObserver(
     private val rows = JSONArray()
     @Volatile private var unavailable = false
     private var overflow = false
+    // Count filtered events without retaining their content; seven means seven or more.
+    private var unmatched = 0
     companion object {
         fun coordinate(value: Float): Any = if (value.isFinite()) value.coerceIn(-65_535f, 65_535f).toDouble() else JSONObject.NULL
     }
@@ -105,6 +107,7 @@ private class OwnedFingerWindowObserver(
         val snapshot=snapshot();require(snapshot.length<=16_384)
         val source=JSONObject(snapshot);val state=source.get("state");val overflow=source.get("overflow")
         require(state in listOf("observed","unavailable") && overflow is Boolean)
+        val unmatched=source.getInt("unmatched");require(unmatched in 0..7)
         val events=source.getJSONArray("events");require(events.length()<=6)
         val projected=JSONArray()
         for(index in 0 until events.length()) {
@@ -120,7 +123,7 @@ private class OwnedFingerWindowObserver(
             }
             projected.put(row)
         }
-        JSONObject().put("state",state).put("overflow",overflow).put("eventCount",events.length()).put("events",projected).toString()
+        JSONObject().put("state",state).put("overflow",overflow).put("unmatched",unmatched).put("eventCount",events.length()).put("events",projected).toString()
     } catch (_: Throwable) { "{\"state\":\"unavailable\"}" }
     // Report motion relative to DOWN, without exposing absolute touch coordinates.
     fun verticalFailureSummary(): String = try {
@@ -151,7 +154,7 @@ private class OwnedFingerWindowObserver(
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         val row = try {
-            if (event.downTime != epoch) null else JSONObject()
+            if (event.downTime != epoch) { synchronized(rows) { unmatched = (unmatched + 1).coerceAtMost(7) }; null } else JSONObject()
                 .put("action", when (event.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> "down"
                     android.view.MotionEvent.ACTION_MOVE -> "move"
@@ -174,7 +177,7 @@ private class OwnedFingerWindowObserver(
     }
     fun snapshot(): String = try {
         synchronized(rows) { JSONObject().put("state", if (unavailable) "unavailable" else "observed")
-            .put("overflow", overflow).put("events", JSONArray(rows.toString())).toString() }
+            .put("overflow", overflow).put("unmatched", unmatched).put("events", JSONArray(rows.toString())).toString() }
     } catch (_: Throwable) { "{\"state\":\"unavailable\"}" }
     fun restore(window: android.view.Window) {
         check(window.callback === this) { "Owned finger Window callback changed" }
@@ -2526,7 +2529,7 @@ class NativeWorkspaceTest {
                 assertEquals("threw", trace.getJSONArray("events").getJSONObject(2).getString("outcome"))
                 assertFalse(trace.toString().contains("private"))
                 val summary=JSONObject(observer.failureSummary())
-                assertEquals(setOf("state","overflow","eventCount","events"),summary.keys().asSequence().toSet())
+                assertEquals(setOf("state","overflow","unmatched","eventCount","events"),summary.keys().asSequence().toSet())
                 assertEquals(6,summary.getInt("eventCount"));assertTrue(summary.getBoolean("overflow"))
                 val first=summary.getJSONArray("events").getJSONObject(0)
                 assertEquals(setOf("action","outcome","pointerMatches","finger","touchscreen","eventAtMs","dispatchAtMs","returnedAtMs"),first.keys().asSequence().toSet())
@@ -2573,6 +2576,9 @@ class NativeWorkspaceTest {
                     val before = calls
                     assertFalse(filtered.dispatchTouchEvent(foreign)); assertEquals(before + 1, calls)
                     assertEquals(0, JSONObject(filtered.snapshot()).getJSONArray("events").length())
+                    assertEquals(1, JSONObject(filtered.failureSummary()).getInt("unmatched"))
+                    repeat(10) { filtered.dispatchTouchEvent(foreign) }
+                    assertEquals(7, JSONObject(filtered.failureSummary()).getInt("unmatched"))
                 } finally { foreign.recycle(); expected = event }
                 val tapObserver = OwnedFingerWindowObserver(delegate, epoch) { epoch + 3 }
                 val tapDown = android.view.MotionEvent.obtain(epoch, epoch + 1, android.view.MotionEvent.ACTION_DOWN, 10f, 20f, 0)
@@ -5525,6 +5531,8 @@ class NativeWorkspaceTest {
             scenario.onActivity { activity ->
                 val window = activity.window
                 val observer = OwnedFingerWindowObserver(checkNotNull(window.callback), time)
+                nativeTap.get().put("armDelayMs", (android.os.SystemClock.uptimeMillis() - time).coerceIn(0, 65_535))
+                    .put("windowFocusedAtArm", window.decorView.hasWindowFocus())
                 window.callback = observer
                 observedWindow = window
                 windowObserver = observer
@@ -5535,6 +5543,8 @@ class NativeWorkspaceTest {
             }
             val coordinates = android.view.MotionEvent.PointerCoords().apply { x = point[0]; y = point[1]; pressure = 1f; size = 1f }
             for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                nativeTap.get().put(if (action == android.view.MotionEvent.ACTION_DOWN) "downDelayMs" else "upDelayMs",
+                    (android.os.SystemClock.uptimeMillis() - time).coerceIn(0, 65_535))
                 val event = android.view.MotionEvent.obtain(time, time, action, 1, arrayOf(finger), arrayOf(coordinates),
                     0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
                 try {
