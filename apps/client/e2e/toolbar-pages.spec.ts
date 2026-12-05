@@ -104,16 +104,17 @@ test('the page buttons switch pages without a gesture, with or without the keybo
 
   await choose(keys,'Snippets');
   await press(testInfo,keys.getByRole('button',{name:'Greet',exact:true}));
-  await expect(page.locator('.terminal-compose textarea')).toHaveValue('echo snippet');
-  await page.getByRole('button',{name:'Close composer',exact:true}).click();
-  // The toolbar comes back from behind the composer on the page that was in use.
+  // The snippet is typed into the terminal without Enter; the composer stays closed and the page and focus stay put.
+  await expect.poll(()=>writes(page)).toEqual(['PAGE_MARK','echo snippet']);
+  await expect(page.locator('.terminal-compose')).toHaveCount(0);
   await expectPage(keys,'Snippets');
+  expect(await terminalFocused(page)).toBe(true);
   await choose(keys,'Tools');
   await expectPage(keys,'Tools');
   await press(testInfo,keys.getByRole('button',{name:'Find',exact:true}));
   await expect(page.locator('.terminal-search input')).toBeVisible();
-  // Page keys never type; only Mark did.
-  expect(await writes(page)).toEqual(['PAGE_MARK']);
+  // Page keys never type; only Mark and the snippet did.
+  expect(await writes(page)).toEqual(['PAGE_MARK','echo snippet']);
 });
 
 test('a swipe moves between the pages, never types, and a key on the page sends its bytes',async({page},testInfo)=>{
