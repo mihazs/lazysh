@@ -29,6 +29,7 @@ import app.lazysh.client.surfacepoc.PocSession
 import app.lazysh.client.surfacepoc.Strategy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -139,27 +140,34 @@ class NativeSurfaceCompositionTest {
 
     @Test fun touchesReachTheSurfaceOnlyWhenItIsStackedAboveTheWebView() = withDomAnchor("left:10%;top:25%;width:50%;height:30%") { read ->
         val anchor = read()
+        fun touch(bounds: Rect) {
+            val now = SystemClock.uptimeMillis()
+            for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL)) {
+                val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                try {
+                    event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    instrumentation.sendPointerSync(event)
+                } finally { event.recycle() }
+            }
+        }
+        // Window focus can be true before the initial touch reaches the content tree.
+        val webTouches = AtomicInteger()
+        val web = ui { realWebView(it) }
+        ui { web.setOnTouchListener { _, event -> if (event.actionMasked == MotionEvent.ACTION_DOWN) webTouches.incrementAndGet(); false } }
+        try {
+            until("the window delivering an initial touch to its WebView") {
+                touch(ui { expectedRect(web, anchor) })
+                webTouches.get() > 0
+            }
+        } finally { ui { web.setOnTouchListener(null) } }
+
         for ((strategy, reached) in listOf(Strategy.SURFACE_ABOVE to true, Strategy.SURFACE_BELOW to false)) {
             val host = attach(strategy, PocSession(), anchor)
             try {
                 until("$strategy in place") { ui { near(screenRect(host.view), expectedRect(realWebView(it), anchor)) } }
-                // DOWN then CANCEL: the web page under the surface must not receive a click.
-                var where = ""
-                ui { activity ->
-                    val centre = IntArray(2).also { host.view.getLocationInWindow(it) }
-                    where = "view ${host.view.width}x${host.view.height} at ${centre[0]},${centre[1]} shown=${host.view.isShown} alpha=${host.view.alpha} " +
-                        "windowFocused=${activity.hasWindowFocus()} decor=${activity.window.decorView.width}x${activity.window.decorView.height} " +
-                        "siblingsAbove=${(host.view.parent as ViewGroup).let { p -> (p.indexOfChild(host.view) + 1 until p.childCount).map { p.getChildAt(it).javaClass.simpleName + ":" + p.getChildAt(it).visibility } }}"
-                    val x = centre[0] + host.view.width / 2f
-                    val y = centre[1] + host.view.height / 2f
-                    val now = SystemClock.uptimeMillis()
-                    for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL)) {
-                        val event = MotionEvent.obtain(now, now, action, x, y, 0)
-                        activity.window.decorView.dispatchTouchEvent(event)
-                        event.recycle()
-                    }
-                }
-                assertEquals("$strategy receives touches inside its rectangle ($where)", reached, host.touches.get() > 0)
+                val bounds = ui { screenRect(host.view) }
+                touch(bounds)
+                assertEquals("$strategy receives touches inside its rectangle ($bounds)", reached, host.touches.get() > 0)
             } finally { ui { host.detach() } }
         }
     }
