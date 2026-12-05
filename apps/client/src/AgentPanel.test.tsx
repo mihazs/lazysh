@@ -21,6 +21,27 @@ function deferredRead() {
   const promise=new Promise<unknown>((yes,no)=>{resolve=yes;reject=no;});
   return {promise,resolve,reject};
 }
+it('reports a companion only for a successful snapshot owned by the current session', async()=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  const old=deferredRead(),current=deferredRead(),ready=vi.fn();
+  vi.mocked(invoke).mockImplementation((command,args)=>command==='agent_snapshot'
+    ? (args && 'sessionId' in args && args.sessionId==='old' ? old.promise : current.promise)
+    : Promise.resolve({schemaVersion:1,revision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true}));
+  const view=render(<AgentPanel sessionId="old" onCompanionReady={ready}/>);
+  view.rerender(<AgentPanel sessionId="current" onCompanionReady={ready}/>);
+  await act(async()=>old.resolve({schemaVersion:1,sessions:[]}));
+  expect(ready).not.toHaveBeenCalled();
+  await act(async()=>current.resolve({schemaVersion:1,sessions:[]}));
+  expect(ready).toHaveBeenCalledExactlyOnceWith('current');
+});
+it('does not report companion readiness after access is revoked',async()=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  const pending=deferredRead(),ready=vi.fn();
+  vi.mocked(invoke).mockImplementation(command=>command==='agent_snapshot' ? pending.promise : Promise.resolve({}));
+  render(<AgentPanel sessionId="owned" onCompanionReady={ready}/>);
+  await act(async()=>{access(true);access();pending.resolve({schemaVersion:1,sessions:[]});});
+  expect(ready).not.toHaveBeenCalled();
+});
 /** These tests count tree reads: a host without an event stream is the case they cover, so the stream cannot open. */
 const noStream=<T,>(answer:(command:string)=>T)=>(command:string)=>command==='agent_watch_start'?Promise.reject(new Error('no stream')):answer(command);
 async function pollingClock(run:(invoke:typeof import('@tauri-apps/api/core').invoke)=>Promise<void>) {

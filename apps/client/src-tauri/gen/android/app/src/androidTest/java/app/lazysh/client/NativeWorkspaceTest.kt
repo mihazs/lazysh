@@ -98,6 +98,8 @@ private class OwnedFingerWindowObserver(
     private val rows = JSONArray()
     @Volatile private var unavailable = false
     private var overflow = false
+    // Count filtered events without retaining their content; seven means seven or more.
+    private var unmatched = 0
     companion object {
         fun coordinate(value: Float): Any = if (value.isFinite()) value.coerceIn(-65_535f, 65_535f).toDouble() else JSONObject.NULL
     }
@@ -105,6 +107,7 @@ private class OwnedFingerWindowObserver(
         val snapshot=snapshot();require(snapshot.length<=16_384)
         val source=JSONObject(snapshot);val state=source.get("state");val overflow=source.get("overflow")
         require(state in listOf("observed","unavailable") && overflow is Boolean)
+        val unmatched=source.getInt("unmatched");require(unmatched in 0..7)
         val events=source.getJSONArray("events");require(events.length()<=6)
         val projected=JSONArray()
         for(index in 0 until events.length()) {
@@ -120,7 +123,7 @@ private class OwnedFingerWindowObserver(
             }
             projected.put(row)
         }
-        JSONObject().put("state",state).put("overflow",overflow).put("eventCount",events.length()).put("events",projected).toString()
+        JSONObject().put("state",state).put("overflow",overflow).put("unmatched",unmatched).put("eventCount",events.length()).put("events",projected).toString()
     } catch (_: Throwable) { "{\"state\":\"unavailable\"}" }
     // Report motion relative to DOWN, without exposing absolute touch coordinates.
     fun verticalFailureSummary(): String = try {
@@ -151,7 +154,7 @@ private class OwnedFingerWindowObserver(
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         val row = try {
-            if (event.downTime != epoch) null else JSONObject()
+            if (event.downTime != epoch) { synchronized(rows) { unmatched = (unmatched + 1).coerceAtMost(7) }; null } else JSONObject()
                 .put("action", when (event.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> "down"
                     android.view.MotionEvent.ACTION_MOVE -> "move"
@@ -174,7 +177,7 @@ private class OwnedFingerWindowObserver(
     }
     fun snapshot(): String = try {
         synchronized(rows) { JSONObject().put("state", if (unavailable) "unavailable" else "observed")
-            .put("overflow", overflow).put("events", JSONArray(rows.toString())).toString() }
+            .put("overflow", overflow).put("unmatched", unmatched).put("events", JSONArray(rows.toString())).toString() }
     } catch (_: Throwable) { "{\"state\":\"unavailable\"}" }
     fun restore(window: android.view.Window) {
         check(window.callback === this) { "Owned finger Window callback changed" }
@@ -2042,6 +2045,42 @@ class NativeWorkspaceTest {
             document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2)?.closest('button')===button;})()
     """
 
+    // Only counts leave the WebView: animation targets, names and page contents are never reported.
+    private val workspaceAnimationSample = """
+        (()=>{const animations=document.getAnimations(), sample=animations.slice(0,256);
+          let finite=0,infinite=0,unknown=0;
+          for(const animation of sample) if(animation.playState==='running') {
+            const iterations=animation.effect?.getComputedTiming().iterations;
+            if(iterations===Infinity) infinite++; else if(Number.isFinite(iterations)) finite++; else unknown++;
+          }
+          return {finite,infinite,unknown,truncated:animations.length>256};})()
+    """
+
+    private fun workspaceIdleReceipt(scenario: ActivityScenario<MainActivity>): String = try {
+        val sample = JSONObject(requireNotNull(evaluateIfPresent(scenario, workspaceAnimationSample, 1_000)))
+        val result = JSONObject()
+        for (key in listOf("finite", "infinite", "unknown")) {
+            val count = sample.getInt(key); require(count in 0..256); result.put(key, count)
+        }
+        result.put("truncated", sample.getBoolean("truncated")).toString()
+    } catch (_: Throwable) { "unavailable" }
+
+    @Test fun workspaceIdleReceiptCountsRunningAnimations() {
+        val scenario = NativeActivityFixture.scenario
+        awaitDocument(scenario, "workspace animation probe ready", "!!document.body")
+        try {
+            evaluate(scenario, """(()=>{window.__lazyshIdleProbe=[
+                document.body.animate([{opacity:1},{opacity:1}],{duration:60000,iterations:1}),
+                document.body.animate([{opacity:1},{opacity:1}],{duration:60000,iterations:Infinity})];return true;})()""")
+            val sample = JSONObject(workspaceIdleReceipt(scenario))
+            assertTrue("The running finite probe is counted", sample.getInt("finite") >= 1)
+            assertTrue("The running infinite probe is counted", sample.getInt("infinite") >= 1)
+            assertFalse("The bounded sample includes the probes", sample.getBoolean("truncated"))
+        } finally {
+            evaluate(scenario, "window.__lazyshIdleProbe?.forEach(animation=>animation.cancel());delete window.__lazyshIdleProbe;true")
+        }
+    }
+
     /** One real finger swipe across the Workspace tools carousel, towards the next or previous page. */
     private fun swipeWorkspaceToolPages(scenario: ActivityScenario<MainActivity>, menu: String, forward: Boolean) {
         val geometry = JSONArray(evaluate(scenario, """
@@ -2055,7 +2094,12 @@ class NativeWorkspaceTest {
             floatArrayOf((origin[0] + (geometry.getDouble(0) + geometry.getDouble(1) * fraction) * scale).toFloat(),
                 (origin[1] + geometry.getDouble(2) * scale).toFloat())
         }
-        onView(isAssignableFrom(WebView::class.java)).perform(GeneralSwipeAction(Swipe.SLOW, point(from), point(to), Press.FINGER))
+        try {
+            onView(isAssignableFrom(WebView::class.java)).perform(GeneralSwipeAction(Swipe.SLOW, point(from), point(to), Press.FINGER))
+        } catch (failure: androidx.test.espresso.AppNotIdleException) {
+            failure.addSuppressed(AssertionError("Workspace swipe WebView animations: ${workspaceIdleReceipt(scenario)}"))
+            throw failure
+        }
     }
 
     private val workspaceToolsDialog = "[role=dialog][aria-label='Workspace tools']"
@@ -2526,7 +2570,7 @@ class NativeWorkspaceTest {
                 assertEquals("threw", trace.getJSONArray("events").getJSONObject(2).getString("outcome"))
                 assertFalse(trace.toString().contains("private"))
                 val summary=JSONObject(observer.failureSummary())
-                assertEquals(setOf("state","overflow","eventCount","events"),summary.keys().asSequence().toSet())
+                assertEquals(setOf("state","overflow","unmatched","eventCount","events"),summary.keys().asSequence().toSet())
                 assertEquals(6,summary.getInt("eventCount"));assertTrue(summary.getBoolean("overflow"))
                 val first=summary.getJSONArray("events").getJSONObject(0)
                 assertEquals(setOf("action","outcome","pointerMatches","finger","touchscreen","eventAtMs","dispatchAtMs","returnedAtMs"),first.keys().asSequence().toSet())
@@ -2573,6 +2617,9 @@ class NativeWorkspaceTest {
                     val before = calls
                     assertFalse(filtered.dispatchTouchEvent(foreign)); assertEquals(before + 1, calls)
                     assertEquals(0, JSONObject(filtered.snapshot()).getJSONArray("events").length())
+                    assertEquals(1, JSONObject(filtered.failureSummary()).getInt("unmatched"))
+                    repeat(10) { filtered.dispatchTouchEvent(foreign) }
+                    assertEquals(7, JSONObject(filtered.failureSummary()).getInt("unmatched"))
                 } finally { foreign.recycle(); expected = event }
                 val tapObserver = OwnedFingerWindowObserver(delegate, epoch) { epoch + 3 }
                 val tapDown = android.view.MotionEvent.obtain(epoch, epoch + 1, android.view.MotionEvent.ACTION_DOWN, 10f, 20f, 0)
@@ -5525,6 +5572,8 @@ class NativeWorkspaceTest {
             scenario.onActivity { activity ->
                 val window = activity.window
                 val observer = OwnedFingerWindowObserver(checkNotNull(window.callback), time)
+                nativeTap.get().put("armDelayMs", (android.os.SystemClock.uptimeMillis() - time).coerceIn(0, 65_535))
+                    .put("windowFocusedAtArm", window.decorView.hasWindowFocus())
                 window.callback = observer
                 observedWindow = window
                 windowObserver = observer
@@ -5535,6 +5584,8 @@ class NativeWorkspaceTest {
             }
             val coordinates = android.view.MotionEvent.PointerCoords().apply { x = point[0]; y = point[1]; pressure = 1f; size = 1f }
             for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                nativeTap.get().put(if (action == android.view.MotionEvent.ACTION_DOWN) "downDelayMs" else "upDelayMs",
+                    (android.os.SystemClock.uptimeMillis() - time).coerceIn(0, 65_535))
                 val event = android.view.MotionEvent.obtain(time, time, action, 1, arrayOf(finger), arrayOf(coordinates),
                     0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
                 try {
@@ -5872,6 +5923,72 @@ class NativeWorkspaceTest {
                     awaitPage("exact synthetic recorded source $index", "messages", messages)
                     owner()
                 }
+                val imagePath = recorded.getString("imagePath")
+                require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-conversations/recorded-image[.]jsonl").matches(imagePath))
+                selectOwnedOption(".chat-panel select:has(option[value='codex'])", "codex")
+                selectOwnedOption(".chat-panel select:has(option[value='records'])", "records")
+                replaceNativeText(scenario, path, imagePath);closeSoftKeyboard()
+                val imageControl = "Array.from(document.querySelectorAll('.chat-panel label')).find(x=>x.textContent.trim()==='Include recorded images')?.querySelector('input')"
+                awaitDocument(scenario, "recorded images default off", "$imageControl?.checked===false")
+                clickButton("Open transcript")
+                awaitDocument(scenario, "recorded image omitted by default", "document.querySelectorAll('.chat-panel .chat-message details').length===1 && !Array.from(document.querySelectorAll('.chat-panel button')).some(x=>x.textContent.trim()==='View recorded image')")
+                onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'chat-panel')]//label[normalize-space(.)='Include recorded images']/input")).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "recorded images opted in", "$imageControl?.checked===true")
+                clickButton("Open transcript")
+                awaitDocument(scenario, "recorded image available after explicit inclusion", "Array.from(document.querySelectorAll('.chat-panel .chat-message details button')).some(x=>x.textContent.trim()==='View recorded image') && !document.querySelector('[aria-label=\"Recorded image preview\"]')")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".chat-panel .chat-message details:has(button) > summary")).perform(webScrollIntoView()).perform(webClick())
+                clickButton("View recorded image")
+                awaitDocument(scenario, "recorded image decoded with its original pixels", """
+                    (()=>{const c=document.querySelector('canvas[aria-label="Recorded image preview"]');
+                      if(!c || c.hidden || c.width!==32 || c.height!==16)return false;
+                      const ctx=c.getContext('2d'),red=ctx.getImageData(4,8,1,1).data,blue=ctx.getImageData(28,8,1,1).data;
+                      return red[0]>240 && red[2]<15 && blue[2]>240 && blue[0]<15;})()
+                """)
+                clickButton("Close image preview")
+                awaitDocument(scenario, "recorded image preview closed", "!document.querySelector('[aria-label=\"Recorded image preview\"]')")
+                onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'chat-panel')]//label[normalize-space(.)='Include recorded images']/input")).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "recorded images disabled again", "$imageControl?.checked===false")
+                owner()
+                val follow = recorded.getJSONObject("follow")
+                val followPath = follow.getString("path")
+                require(Regex("/tmp/lazysh-android-ssh-[A-Za-z0-9_-]+/recorded-follow/follow[.]jsonl").matches(followPath))
+                val allFollowMessages = follow.getJSONArray("messages")
+                require(allFollowMessages.length() == 4)
+                fun followMessages(count: Int) = JSONArray().also { result ->
+                    for (index in 0 until count) result.put(allFollowMessages.getJSONObject(index))
+                }
+                fun appendFollow(step: Int) {
+                    val port = follow.getInt("port")
+                    require(port in 1..65535 && step in 1..2)
+                    java.net.Socket().use { socket ->
+                        socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 5000)
+                        socket.soTimeout = 5000
+                        socket.getOutputStream().write("$nonce:$step\n".toByteArray(Charsets.UTF_8))
+                        assertEquals("Owned follow append acknowledged", "ok", socket.getInputStream().bufferedReader().readLine())
+                    }
+                }
+                selectOwnedOption(".chat-panel select:has(option[value='codex'])", "codex")
+                selectOwnedOption(".chat-panel select:has(option[value='conversation'])", "conversation")
+                replaceNativeText(scenario, path, followPath);closeSoftKeyboard();clickButton("Open transcript")
+                messages = followMessages(2)
+                awaitPage("initial owned follow source", "messages", messages)
+                val followBox = ".chat-panel .chat-follow-controls input[type=checkbox]"
+                awaitDocument(scenario, "follow control available", "document.querySelector('$followBox:not(:disabled)')?.checked===false")
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, followBox)).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "follow enabled", "document.visibilityState==='visible' && document.querySelector('$followBox')?.checked===true && Boolean(document.querySelector('.chat-follow-controls [role=status]'))")
+                appendFollow(1)
+                messages = followMessages(3)
+                awaitPage("Follow displays appended message without Refresh", "messages", messages)
+                owner()
+                onWebView().withElement(findElement(Locator.CSS_SELECTOR, followBox)).perform(webScrollIntoView()).perform(webClick())
+                awaitDocument(scenario, "follow disabled", "document.querySelector('$followBox')?.checked===false && !document.querySelector('.chat-follow-controls [role=status]')")
+                appendFollow(2)
+                Thread.sleep(7000)
+                assertEquals("Disabled Follow does not display the new message", "true", evaluate(scenario, exactMessages()))
+                clickButton("Refresh new messages")
+                messages = followMessages(4)
+                awaitPage("Refresh displays message appended while Follow was disabled", "messages", messages)
+                owner()
                 val draft = "Owned unsent Android recorded Conversation draft"
                 pasteOwnedText(scenario, "form.chat-composer textarea", draft, label);closeSoftKeyboard()
                 val region = ".chat-conversation-messages"

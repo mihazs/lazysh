@@ -1213,6 +1213,19 @@ jobs:
           LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
           LAZYSH_PUBLISHED_NATIVE_GUI: '1'
         run: bun run --cwd apps/client test:published-native-gui
+      - name: Exercise remote Gotify notifications in the owned desktop GUI
+        timeout-minutes: 20
+        env:
+          LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
+          LAZYSH_DESKTOP_GOTIFY: '1'
+          LAZYSH_GOTIFY_SERVER_ZIP: ${{ runner.temp }}/lazysh-desktop-gotify.zip
+        run: |
+          sh .github/scripts/pinned-download.sh d452faad071981d191d5c95f70d0f9520dc2ef2336b2b03055e12cfabfbae2d2 "$LAZYSH_GOTIFY_SERVER_ZIP" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 90 --max-filesize 33554432 https://github.com/gotify/server/releases/download/v3.1.1/gotify-linux-amd64.zip
+          cargo build --locked -p lazysh-notifications --example owned_gotify_android --features test-support
+          cargo test --locked --no-default-features -p lazysh --features gotify-tls-acceptance --lib remote_notifications::tests::owned_root_is_limited_to_localhost_and_still_checks_the_certificate -- --exact
+          cargo build --locked --release --no-default-features -p lazysh --features tauri/custom-protocol,gotify-tls-acceptance
+          cd apps/client
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/gotify.spec.ts
       - name: Retain only the owned synthetic native GUI image
         if: ${{ !cancelled() && (steps.native-gui.outcome == 'success' || steps.native-gui.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
@@ -1768,7 +1781,6 @@ jobs:
   # the host is a WSL Ubuntu with an unprivileged OpenSSH server, tmux, the pinned Zellij and the
   # same-run stock Herdr, started by .github/scripts/external-linux-host.sh. The Rust client under
   # test runs natively on Windows and reaches it over loopback.
-  # Non-blocking until its first qualifying hosted pass is recorded on #1747; then remove continue-on-error.
   native-windows-linux-host:
     needs: [changes, herdr-native]
     if: needs.changes.outputs.desktop == 'true'
@@ -1776,7 +1788,6 @@ jobs:
       contents: read
       actions: read
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 90
     defaults:
       run:
@@ -2645,7 +2656,7 @@ jobs:
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$events" -- --list --ignored --exact | grep -Fx -- "$events: test"
           LAZYSH_TEST_AGENT_BIN="$GITHUB_WORKSPACE/target/debug/lazysh-agent" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$events" -- --ignored --exact
           # A renamed case must not turn the local attach cases into a zero-test pass.
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::attach_tests::runtime::real_ | grep -c ': test$' | grep -Fx 5
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored local::attach_tests::runtime::real_ | grep -c ': test$' | grep -Fx 6
           # A renamed case must not turn the local-session cases into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib -- --list --ignored multiplexer::tests::real_local_ zellij::tests::real_local_ herdr::tests::real_local_ | grep -c ': test$' | grep -Fx 4
           LAZYSH_TEST_AGENT_BIN="$GITHUB_WORKSPACE/target/debug/lazysh-agent" bun run test:multiplexers
