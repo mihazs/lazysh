@@ -58,7 +58,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   searchBuffer?: TerminalAdapter['searchBuffer'];
   private mirror: NativeCoreSnapshot;
   private selected: TerminalRange | undefined;
-  /** The selected text as the core read it; undefined until it answers for the current selection. */
+  /** The text of the selection as it was when the user chose it: the window's reading, replaced by the core's answer. Output and scrolling never re-read it, so a redrawn row cannot change what Copy returns. */
   private coreText: string | undefined;
   private asking = false;
   private askAgain = false;
@@ -166,10 +166,9 @@ export class NativeTerminalAdapter implements TerminalAdapter {
       .then(() => { this.asking = false; if (this.askAgain) { this.askAgain = false; this.readSelection(); } });
   }
 
-  /** Output was applied: the mirror is replaced and the rows under a selection may read differently. */
+  /** Output was applied: the mirror is replaced. */
   private applyOutput(snapshot: NativeCoreSnapshot) {
     this.apply(snapshot);
-    this.readSelection();
     this.emit({type: 'output'});
   }
 
@@ -412,10 +411,9 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   hasSelection() { return !!this.selected; }
   selectionRange() { return this.selected; }
 
-  selectedText() {
-    const range = this.selected;
-    if (!range) return '';
-    if (this.coreText !== undefined) return this.coreText;
+  selectedText() { return this.selected ? this.coreText ?? '' : ''; }
+
+  private windowText(range: TerminalRange) {
     const {columns} = this.mirror.state, lines: string[] = [];
     for (let y = range.start.y; y <= range.end.y; y++) {
       lines.push(sliceColumns(this.rowText(y), y === range.start.y ? range.start.x : 0, (y === range.end.y ? range.end.x : columns - 1) + 1));
@@ -424,7 +422,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   }
 
   select(range: TerminalRange) {
-    this.selected = range; this.coreText = undefined;
+    this.selected = range; this.coreText = this.windowText(range);
     if (!this.disposed) this.bridge.select?.(range);
     this.readSelection();
     this.emit({type: 'selection', range});
