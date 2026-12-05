@@ -1,11 +1,11 @@
 import {expect,test,type Page} from '@playwright/test';
-import {cloudVoiceFixture,enrollCloud,recordCloud,completeCloud} from './fixtures/cloudVoice';
+import {cloudVoiceFixture,enrollCloud,forgetCloud,recordCloud,completeCloud} from './fixtures/cloudVoice';
 
 declare global {interface Window {localeHistoryTransactions:number;}}
 const labels=[
-  {locale:'en',record:'Record speech',draft:'Dictation draft',cloud:'Cloud service',refresh:'Refresh Cloud service',quota:'Service audio quota remaining: device 30.0 seconds; shared 60.0 seconds.',history:'Dictation history',remember:'Remember dictation history on this device',recent:'Recent dictation (1)',reuse:'Reuse dictation 1',clear:'Clear history',forget:'Forget Cloud device',failed:'Remember is off for this view, but saved history could not be deleted. Retry Delete or Clear history before closing.'},
-  {locale:'pt-BR',record:'Gravar fala',draft:'Rascunho do ditado',cloud:'Serviço Cloud',refresh:'Atualizar serviço Cloud',quota:'Cota de áudio restante do serviço: dispositivo 30,0 segundos; compartilhada 60,0 segundos.',history:'Histórico de ditados',remember:'Lembrar histórico de ditados neste dispositivo',recent:'Histórico recente (1)',reuse:'Reutilizar ditado 1',clear:'Limpar histórico',forget:'Esquecer dispositivo Cloud',failed:'Lembrar está desativado nesta visualização, mas não foi possível excluir o histórico salvo. Tente Excluir ou Limpar histórico novamente antes de fechar.'},
-  {locale:'es',record:'Grabar voz',draft:'Borrador del dictado',cloud:'Servicio Cloud',refresh:'Actualizar servicio Cloud',quota:'Cuota de audio restante del servicio: dispositivo 30,0 segundos; compartida 60,0 segundos.',history:'Historial de dictados',remember:'Recordar el historial de dictados en este dispositivo',recent:'Historial reciente (1)',reuse:'Reutilizar dictado 1',clear:'Borrar historial',forget:'Olvidar dispositivo Cloud',failed:'Recordar está desactivado en esta vista, pero no se pudo eliminar el historial guardado. Vuelve a intentar Eliminar o Borrar historial antes de cerrar.'},
+  {locale:'en',record:'Record speech',draft:'Dictation draft',cloud:'Cloud service',quota:'Service audio quota remaining: device 30.0 seconds; shared 60.0 seconds.',history:'Dictation history',remember:'Remember dictation history on this device',recent:'Recent dictation (1)',reuse:'Reuse dictation 1',clear:'Clear history',forget:'Forget Cloud device',failed:'Remember is off for this view, but saved history could not be deleted. Retry Delete or Clear history before closing.'},
+  {locale:'pt-BR',record:'Gravar fala',draft:'Rascunho do ditado',cloud:'Serviço Cloud',quota:'Cota de áudio restante do serviço: dispositivo 30,0 segundos; compartilhada 60,0 segundos.',history:'Histórico de ditados',remember:'Lembrar histórico de ditados neste dispositivo',recent:'Histórico recente (1)',reuse:'Reutilizar ditado 1',clear:'Limpar histórico',forget:'Esquecer dispositivo Cloud',failed:'Lembrar está desativado nesta visualização, mas não foi possível excluir o histórico salvo. Tente Excluir ou Limpar histórico novamente antes de fechar.'},
+  {locale:'es',record:'Grabar voz',draft:'Borrador del dictado',cloud:'Servicio Cloud',quota:'Cuota de audio restante del servicio: dispositivo 30,0 segundos; compartida 60,0 segundos.',history:'Historial de dictados',remember:'Recordar el historial de dictados en este dispositivo',recent:'Historial reciente (1)',reuse:'Reutilizar dictado 1',clear:'Borrar historial',forget:'Olvidar dispositivo Cloud',failed:'Recordar está desactivado en esta vista, pero no se pudo eliminar el historial guardado. Vuelve a intentar Eliminar o Borrar historial antes de cerrar.'},
 ];
 const transcript='raw transcription {{name}} <img src=secret> 中文';
 async function observeHistoryTransactions(page:Page){
@@ -22,7 +22,9 @@ for(const initial of labels)test(`${initial.locale} keeps in-flight dictation an
   for(const current of labels){
     await page.evaluate(async locale=>{const {uiI18n}=await import('/src/i18n/core.ts');await uiI18n.changeLanguage(locale);},current.locale);
     await expect(page.getByRole('group',{name:current.cloud,exact:true})).toBeVisible();
-    await expect(page.getByRole('button',{name:current.refresh,exact:true})).toBeDisabled();
+    // Configuration moved to Settings; while dictation runs, Dictate's way there is disabled too.
+    const settingsLabel=await page.evaluate(async()=>{const {t}=await import('/src/i18n/core.ts');return t('appPreferences');});
+    await expect(page.locator('.voice-panel').getByRole('button',{name:settingsLabel,exact:true})).toBeDisabled();
     await expect(page.getByText(current.quota,{exact:true})).toBeVisible();
     await expect(page.getByRole('textbox',{name:current.draft,exact:true})).toHaveValue('edited draft before result');expect(await draftNode!.evaluate(node=>node.isConnected)).toBe(true);
     expect(await page.evaluate(()=>window.cloudVoiceFixture.calls.filter(call=>call.command.startsWith('voice_')||call.command.startsWith('apple_speech_')))).toEqual(calls);
@@ -50,7 +52,7 @@ for(const initial of labels)test(`${initial.locale} keeps in-flight dictation an
   await page.evaluate(async locale=>{const {uiI18n}=await import('/src/i18n/core.ts');await uiI18n.changeLanguage(locale);},initial.locale);
   await page.getByRole('textbox',{name:initial.draft,exact:true}).fill('manual edit');await page.getByRole('button',{name:initial.reuse,exact:true}).click();await expect(page.getByRole('textbox',{name:initial.draft,exact:true})).toHaveValue(transcript);
   await page.getByRole('button',{name:initial.clear,exact:true}).click();await expect(page.getByText(initial.recent,{exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:initial.forget,exact:true}).click();await expect(page.getByRole('button',{name:initial.record,exact:true})).toBeDisabled();
+  await forgetCloud(page,initial.forget);await expect(page.getByRole('button',{name:initial.record,exact:true})).toBeDisabled();
   expect(await page.evaluate(()=>window.cloudVoiceFixture.writes)).toEqual([]);expect(await page.locator('.voice-panel img,.voice-panel script').count()).toBe(0);
 });
 test('failed history disable remains translated and retryable without storage work on locale changes',async({page})=>{
