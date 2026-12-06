@@ -8,7 +8,7 @@ import {HostBrowserControls} from './hostBrowser/HostBrowserControls';
 import type {DeviceOpen} from './hostBrowser/address';
 
 const phaseLabel = (phase: HostBrowserPhase) => ({
-  connecting: t('hostBrowserConnecting'), running: t('hostBrowserRunning'), paused: t('hostBrowserPaused'), closed: t('hostBrowserClosed'), failed: t('hostBrowserFailed'),
+  connecting: t('hostBrowserConnecting'), awaitingApproval: t('hostBrowserAwaitingApproval'), running: t('hostBrowserRunning'), paused: t('hostBrowserPaused'), closed: t('hostBrowserClosed'), failed: t('hostBrowserFailed'),
 })[phase];
 /** The reasons the relay and the app name, each with the words a person can act on; any other reason is shown as its code. */
 const reasonTexts = {
@@ -18,6 +18,8 @@ const reasonTexts = {
   OpenTimeout: 'hostBrowserReasonTimeout', BrowserStartTimeout: 'hostBrowserReasonTimeout', StartTimeout: 'hostBrowserReasonTimeout',
   Disconnected: 'hostBrowserReasonDisconnected', ConnectFailed: 'hostBrowserReasonChannel', ChannelFailed: 'hostBrowserReasonChannel',
   ChannelEnded: 'hostBrowserReasonChannel', HostCommandFailed: 'hostBrowserReasonChannel', CompanionRequired: 'hostBrowserReasonCompanion',
+  AttachNotAcknowledged: 'hostBrowserReasonAttachNotAcknowledged', AttachTargetNotFound: 'hostBrowserReasonAttachNotFound', AttachRefused: 'hostBrowserReasonAttachRefused',
+  AttachApprovalTimeout: 'hostBrowserReasonAttachTimeout', BrowserUnsupported: 'hostBrowserReasonBrowserUnsupported',
   Stopped: 'hostBrowserReasonStopped', ClientClosed: 'hostBrowserReasonStopped', IdleReleased: 'hostBrowserReasonIdle',
 } as const satisfies Record<string, UiKey>;
 

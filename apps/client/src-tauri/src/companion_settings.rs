@@ -572,6 +572,64 @@ pub async fn host_browser_clear_data(
         })
         .await
 }
+/// What `lazysh-agent host-browser discover` prints: the browsers the user already runs that can be attached to.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostBrowserDiscovery {
+    schema_version: u8,
+    browsers: Vec<DiscoveredBrowser>,
+}
+/// A browser is picked by `id` alone; the companion never prints a port, a path or a process.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscoveredBrowser {
+    id: String,
+    browser: crate::host_browser::Kind,
+    name: String,
+}
+const DISCOVER: &str = "lazysh-agent host-browser discover";
+const MAX_DISCOVERED: usize = 16;
+/// Bounded, strict and versioned like every settings answer, and its text fit to show: a longer answer, an
+/// unknown field or kind, or an id or name that is not plain text is refused whole, never trimmed.
+fn parse_discovery(text: &str) -> Result<HostBrowserDiscovery> {
+    let discovery = strict(text, |discovery: &HostBrowserDiscovery| {
+        (discovery.schema_version, 0)
+    })?;
+    let plain = discovery.browsers.len() <= MAX_DISCOVERED
+        && discovery.browsers.iter().all(|found| {
+            crate::host_browser::valid_browser_id(&found.id)
+                && (1..=128).contains(&found.name.chars().count())
+                && !found.name.chars().any(char::is_control)
+        });
+    if !plain {
+        return Err(SshError::new(
+            "companion_settings",
+            "Unsupported host browser discovery",
+        ));
+    }
+    Ok(discovery)
+}
+/// Lists the browsers the user already runs (Chrome, Chromium, later Firefox). It starts and changes nothing, and
+/// the companion refuses it while the host browser switch is off.
+#[tauri::command]
+pub async fn host_browser_discover(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    access: AccessLease,
+) -> std::result::Result<Guarded<HostBrowserDiscovery>, GuardedError<crate::ssh::SshError>> {
+    access
+        .run(async {
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            parse_discovery(
+                &host
+                    .companion(&access, DISCOVER.into())
+                    .await
+                    .map_err(unsupported_companion)?,
+            )
+        })
+        .await
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -760,5 +818,52 @@ mod tests {
             assert!(parse_cleared(text).is_err(), "{text}");
         }
         assert!(parse_cleared(&" ".repeat(4097)).is_err());
+    }
+    #[test]
+    fn discovery_reads_only_the_bounded_strict_answer_of_the_companion() {
+        // Verbatim stdout of `host-browser discover` (keys in the order the companion prints them).
+        let printed = r#"{"browsers":[{"browser":"chrome","id":"chrome-9222","name":"Google Chrome"}],"schemaVersion":1}"#;
+        assert_eq!(
+            serde_json::to_value(parse_discovery(printed).unwrap()).unwrap(),
+            serde_json::json!({"schemaVersion":1,"browsers":[{"id":"chrome-9222","browser":"chrome","name":"Google Chrome"}]})
+        );
+        assert!(parse_discovery(r#"{"browsers":[],"schemaVersion":1}"#)
+            .unwrap()
+            .browsers
+            .is_empty());
+        let many = |count: usize| {
+            let browser = r#"{"id":"chrome-1","browser":"chrome","name":"C"}"#;
+            format!(
+                r#"{{"schemaVersion":1,"browsers":[{}]}}"#,
+                vec![browser; count].join(",")
+            )
+        };
+        assert!(parse_discovery(&many(16)).is_ok());
+        assert!(parse_discovery(&many(17)).is_err());
+        for text in [
+            r#"{"schemaVersion":2,"browsers":[]}"#,
+            r#"{"schemaVersion":1}"#,
+            r#"{"schemaVersion":1,"browsers":[{"id":"chrome-1","browser":"safari","name":"S"}]}"#,
+            // A port, a path or a socket address never reaches the renderer.
+            r#"{"schemaVersion":1,"browsers":[{"id":"chrome-1","browser":"chrome","name":"C","port":9222}]}"#,
+            r#"{"schemaVersion":1,"browsers":[],"profile":"/home/user/.config/google-chrome"}"#,
+            r#"{"schemaVersion":1,"browsers":[{"id":"","browser":"chrome","name":"C"}]}"#,
+            r#"{"schemaVersion":1,"browsers":[{"id":"../etc","browser":"chrome","name":"C"}]}"#,
+            r#"{"schemaVersion":1,"browsers":[{"id":"chrome-1","browser":"chrome","name":""}]}"#,
+            r#"{"schemaVersion":1,"browsers":[{"id":"chrome-1","browser":"chrome","name":"C\u0007"}]}"#,
+            r#"{"schemaVersion":1,"browsers":[{"id":"chrome-1","browser":"chrome","name":7}]}"#,
+        ] {
+            assert!(parse_discovery(text).is_err(), "{text}");
+        }
+        let long = |field: &str, value: String| {
+            parse_discovery(&format!(
+                r#"{{"schemaVersion":1,"browsers":[{{"id":"{}","browser":"chrome","name":"{}"}}]}}"#,
+                if field == "id" { &value } else { "chrome-1" },
+                if field == "name" { &value } else { "C" },
+            ))
+        };
+        assert!(long("id", "a".repeat(65)).is_err());
+        assert!(long("name", "n".repeat(129)).is_err());
+        assert!(parse_discovery(&" ".repeat(4097)).is_err());
     }
 }

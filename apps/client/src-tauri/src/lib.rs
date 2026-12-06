@@ -474,6 +474,7 @@ pub fn run() {
                 companion_settings::get_host_features,
                 companion_settings::update_host_features,
                 companion_settings::host_browser_clear_data,
+                companion_settings::host_browser_discover,
                 ssh::agent_transcript,
                 ssh::agent_usage,
                 ssh::agent_transcripts,

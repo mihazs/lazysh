@@ -50,6 +50,8 @@ impl Viewport {
 pub(super) enum Run {
     Running,
     Paused,
+    /// An attached browser asks the user on the host's screen; neither a frame nor a failure yet.
+    AwaitingApproval,
 }
 
 /// Unknown fields are ignored; the optional input limits are unknown when an older relay omits them.
@@ -63,6 +65,9 @@ pub(super) struct Capabilities {
     navigation: bool,
     #[serde(default)]
     tabs: bool,
+    /// The relay uses a browser the user already runs, not one it started.
+    #[serde(default)]
+    attached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pinch: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -448,6 +453,21 @@ mod tests {
         }
         // A message that has not fully arrived is not an error yet.
         assert!(decode(&frame[..frame.len() - 1]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_attached_browser_waiting_for_approval_is_a_state_not_a_violation() {
+        let Some(Message::Control(waiting)) = decode(&json_message(
+            json!({"type":"state","state":"awaitingApproval","capabilities":{"attached":true}}),
+        ))
+        .unwrap()
+        .pop() else {
+            panic!("not a state")
+        };
+        assert_eq!(
+            serde_json::to_value(&waiting).unwrap(),
+            json!({"type":"state","state":"awaitingApproval","capabilities":{"view":false,"control":false,"navigation":false,"tabs":false,"attached":true}})
+        );
     }
 
     #[test]

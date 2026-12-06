@@ -211,7 +211,7 @@ impl Harness {
         let id = self
             .spawn_fixture(
                 gone,
-                open_message(viewport(), Some(ADDRESS)).unwrap(),
+                open_message(viewport(), Some(ADDRESS), None).unwrap(),
                 async move { Ok(fake) },
             )
             .await;
@@ -235,7 +235,7 @@ impl Harness {
     ) -> Result<(String, Relay)> {
         let (fake, relay) = fake_relay();
         let connects = self.connects.clone();
-        let open = open_message(viewport(), Some(ADDRESS))?;
+        let open = open_message(viewport(), Some(ADDRESS), None)?;
         let id = self
             .browsers()
             .spawn(access, session.into(), open, gone.subscribe(), async move {
@@ -404,7 +404,7 @@ async fn turning_control_off_is_not_rejected_by_a_full_command_queue() {
     let id = h
         .spawn_fixture(
             &gone,
-            open_message(viewport(), Some(ADDRESS)).unwrap(),
+            open_message(viewport(), Some(ADDRESS), None).unwrap(),
             std::future::pending::<Result<Fake>>(),
         )
         .await;
@@ -431,7 +431,7 @@ async fn revocation_discards_old_input_and_late_enable_without_closing_the_view(
     let id = h
         .spawn_fixture(
             &gone,
-            open_message(viewport(), Some(ADDRESS)).unwrap(),
+            open_message(viewport(), Some(ADDRESS), None).unwrap(),
             async move { Ok(wait.await.unwrap()) },
         )
         .await;
@@ -858,9 +858,54 @@ fn the_relay_is_asked_to_keep_its_profile_only_when_the_user_chose_it() {
 }
 
 #[test]
+fn attaching_names_a_discovered_browser_and_never_without_the_acknowledgement() {
+    let attach = |id: &str, kind, acknowledged| Attach {
+        id: id.into(),
+        kind,
+        acknowledged,
+    };
+    let message = |attach: Option<Attach>| {
+        open_message(viewport(), None, attach.as_ref())
+            .map(|bytes| serde_json::from_slice::<Value>(&bytes[5..]).unwrap())
+    };
+    for (kind, name) in [(Kind::Chrome, "chrome"), (Kind::Firefox, "firefox")] {
+        let open = message(Some(attach("x-9222", kind, true))).unwrap();
+        assert_eq!(open["browser"], name);
+        assert_eq!(open["attach"], json!({"id":"x-9222","acknowledged":true}));
+    }
+    // A managed browser carries no `attach` at all.
+    assert!(message(None).unwrap().get("attach").is_none());
+    // An unacknowledged attach, or an id the caller made up, is refused here: the relay is never asked to start
+    // a managed browser in its place.
+    for refused in [
+        attach("chrome-9222", Kind::Chrome, false),
+        attach("", Kind::Chrome, true),
+        attach("127.0.0.1:9222", Kind::Chrome, true),
+        attach("../profile", Kind::Chrome, true),
+        attach(&"a".repeat(65), Kind::Chrome, true),
+    ] {
+        assert_eq!(
+            message(Some(refused)).err().unwrap().kind(),
+            "invalid_input"
+        );
+    }
+    // The command's arguments cannot name a port or a path, nor leave the acknowledgement out.
+    for bad in [
+        json!({"id":"chrome-9222","kind":"chrome"}),
+        json!({"id":"chrome-9222","kind":"chrome","acknowledged":true,"port":9222}),
+        json!({"id":"chrome-9222","kind":"safari","acknowledged":true}),
+    ] {
+        assert!(
+            serde_json::from_value::<Attach>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn the_open_message_carries_a_valid_size_and_a_web_address_only() {
     let message = |viewport, url| {
-        open_message(viewport, url)
+        open_message(viewport, url, None)
             .map(|bytes| serde_json::from_slice::<Value>(&bytes[5..]).unwrap())
     };
     assert_eq!(
@@ -942,7 +987,7 @@ mod privacy {
                 to_relay,
                 finished: Arc::default(),
             };
-            let open = open_message(viewport(), Some(&address)).unwrap();
+            let open = open_message(viewport(), Some(&address), None).unwrap();
             let id = app
                 .state::<HostBrowsers>()
                 .spawn(access.clone(), "s".into(), open, gone.subscribe(), async {

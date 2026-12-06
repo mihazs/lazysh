@@ -9,7 +9,7 @@ import {untrusted, type Blocked, type PageDialog, type View} from './model';
  */
 export type RelayMessage =
   | {kind: 'idle'}
-  | {kind: 'state'; run: 'running' | 'paused'; capabilities?: BrowserCapabilities}
+  | {kind: 'state'; run: 'running' | 'paused' | 'awaitingApproval'; capabilities?: BrowserCapabilities}
   | {kind: 'page'; title: string; url: string}
   | {kind: 'quality'; rung: 'high' | 'balanced' | 'low' | 'minimal'; pinned: boolean}
   | {kind: 'tabs'; view: View}
@@ -26,13 +26,13 @@ const MAX_URL = 2048;
 const MAX_DETAIL = 256;
 const invalid = () => new LocalUiError('hostBrowserInvalidMessage');
 const text = (value: unknown, most: number) => typeof value === 'string' && [...value].length <= most;
-export type BrowserCapabilities = {pinch?: boolean; composition?: boolean; unavailable?: {pinch?: 'NoPagePinch' | 'Other'; composition?: 'NoTextInsertion' | 'Other'}};
+export type BrowserCapabilities = {attached?: boolean; pinch?: boolean; composition?: boolean; unavailable?: {pinch?: 'NoPagePinch' | 'Other'; composition?: 'NoTextInsertion' | 'Other'}};
 
 function capabilities(value: unknown): BrowserCapabilities {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   const row = value as Record<string, unknown>;
-  if ((row.pinch !== undefined && typeof row.pinch !== 'boolean') || (row.composition !== undefined && typeof row.composition !== 'boolean')) throw invalid();
-  const result: BrowserCapabilities = {pinch: row.pinch as boolean | undefined, composition: row.composition as boolean | undefined};
+  if ((row.attached !== undefined && typeof row.attached !== 'boolean') || (row.pinch !== undefined && typeof row.pinch !== 'boolean') || (row.composition !== undefined && typeof row.composition !== 'boolean')) throw invalid();
+  const result: BrowserCapabilities = {...row.attached === undefined ? {} : {attached: row.attached}, pinch: row.pinch as boolean | undefined, composition: row.composition as boolean | undefined};
   if (row.unavailable !== undefined) {
     if (!row.unavailable || typeof row.unavailable !== 'object' || Array.isArray(row.unavailable)) throw invalid();
     const reasons = row.unavailable as Record<string, unknown>;
@@ -58,7 +58,7 @@ export function decodeRelayMessage(answer: ArrayBuffer | Uint8Array | number[]):
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   switch (value.type) {
     case 'state':
-      if (value.state !== 'running' && value.state !== 'paused') throw invalid();
+      if (value.state !== 'running' && value.state !== 'paused' && value.state !== 'awaitingApproval') throw invalid();
       return {kind: 'state', run: value.state, ...value.capabilities === undefined ? {} : {capabilities: capabilities(value.capabilities)}};
     case 'quality':
       if (typeof value.rung !== 'string' || !['high', 'balanced', 'low', 'minimal'].includes(value.rung) || typeof value.pinned !== 'boolean') throw invalid();
