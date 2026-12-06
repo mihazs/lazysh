@@ -1,0 +1,2 @@
+- run a command in a new terminal tab from the Agent view composer
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.131.0
