@@ -44,6 +44,13 @@ async function open() {
 }
 
 describe('a Gemini CLI conversation in the Agent view',()=>{
+  it('shows a recorded notice in a labelled text block',async()=>{
+    reply=page({messages:[{id:'notice',role:'assistant',blocks:[{type:'text',text:'Gemini CLI: warning\nA recorded warning'}]}]});
+    await open();
+    expect(document.body.textContent).toContain('Gemini CLI: warning');
+    expect(document.body.textContent).toContain('A recorded warning');
+  });
+
   it('reads the session file through the companion with the Gemini adapter and its conversation view',async()=>{
     await open();
     const [, args] = vi.mocked(invoke).mock.calls.find(([command])=>command==='agent_transcript')!;
