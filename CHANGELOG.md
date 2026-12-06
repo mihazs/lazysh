@@ -10,6 +10,19 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.144.0] - 2026-12-06
+
+### New
+
+- **agents:** put the Agent composer's attach, terminal and mode buttons below the text so the field uses the full width ([#3824](https://github.com/mihazs/lazysh/pull/3824))
+- **settings:** option to show the bottom action bar on phones, hidden by default ([#3828](https://github.com/mihazs/lazysh/pull/3828))
+
+### Fixed
+
+- **browser:** allow a second device to confirm access to an enabled host browser ([#3557](https://github.com/mihazs/lazysh/pull/3557))
+- **agents:** group the Agent view header buttons so their icons sit closer together ([#3155](https://github.com/mihazs/lazysh/pull/3155))
+- **agents:** stop the dialog check when its screen is uncertain ([#3548](https://github.com/mihazs/lazysh/pull/3548))
+
 ## [1.143.2] - 2026-12-06
 
 ### Improved

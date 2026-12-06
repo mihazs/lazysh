@@ -1,0 +1,6 @@
+- put the Agent composer's attach, terminal and mode buttons below the text so the field uses the full width
+- option to show the bottom action bar on phones, hidden by default
+- allow a second device to confirm access to an enabled host browser
+- group the Agent view header buttons so their icons sit closer together
+- stop the dialog check when its screen is uncertain
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.144.0
