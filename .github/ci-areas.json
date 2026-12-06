@@ -11,7 +11,8 @@
       "client"
     ],
     "client-native": [
-      "client"
+      "client",
+      "rust_light"
     ],
     "agent": [
       "agent"

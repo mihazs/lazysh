@@ -13,7 +13,7 @@ tasks:
   test-feature-graph:
     type: test
     command: 'bun test ../../../tests/cargo-feature-graph.test.ts'
-  # The lightweight development build (no Whisper, no Parakeet); never part of a gate. See docs/reference/build-performance.md.
+  # The lightweight development build (no Whisper, no Parakeet); checked by native-linux. See docs/reference/build-performance.md.
   check-rust-light:
     type: test
     command: 'cargo check --locked --no-default-features --lib'

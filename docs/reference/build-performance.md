@@ -12,7 +12,7 @@ quality gate stay as they were.
 | `[profile.dev] debug = "line-tables-only"` in the root `Cargo.toml` | every `cargo build`, `cargo test`, `cargo check` and `cargo clippy` of the workspace, in CI and locally | none: the release profile is untouched |
 | Cargo feature `local-voice` (on by default) gates Whisper and the native Parakeet runtime | `cargo ... --no-default-features` builds the lightweight development build; every other build compiles both exactly as before | none: `default = ["local-voice"]`, so release, F-Droid and CI builds resolve the same graph |
 | `lazysh-parakeet-runtime` CMake jobs: half the CPUs between 4 and 12 when `CMAKE_BUILD_PARALLEL_LEVEL` is unset (was a fixed 4) | developers with more than 8 CPUs; hosted runners and the release workflows keep 4 | none: a speed setting, the artifact is the same |
-| Moon tasks `client-native:check-rust-light` and `client-native:test-rust-light` | developers | none: no workflow runs them |
+| Moon tasks `client-native:check-rust-light` and `client-native:test-rust-light` | developers; `native-linux` runs `check-rust-light` after `verify-native` | none: `test-rust-light` is not run by any workflow |
 | `client-native:test-feature-graph` (part of `verify-native`) | CI | proves the default build still carries Whisper and Parakeet, and that `--no-default-features` carries neither |
 
 ## The lightweight development build
@@ -88,6 +88,15 @@ The test run time is the same in every row: the test suite does not spend its ti
 Without the two CMake builds a clean build needs 39 % less CPU and, with the profile change, half the disk (6.1 GB against 12 GB). The fifteen tests that remain out are the Whisper and Parakeet
 ones; the lightweight build has its own test of the "not compiled" answer. The default build is checked by `cargo clippy
 --all-targets -D warnings` and the 45 `voice::` tests on the same tree.
+
+### The CI check of the lightweight build
+
+the `native-linux` job runs `client-native:check-rust-light` (`cargo check --locked --no-default-features --lib`) right after
+`verify-native`, so an unguarded `whisper_rs` use fails the pull request (shown locally: `E0432 unresolved import`, exit 101). The
+job's restored cache already holds every dependency except Whisper and Parakeet, which this build omits, so it adds no apt, bun or
+cache setup. Measured on the 24-CPU host above with an empty target directory: 62 s wall, 447 s CPU (719 % of a CPU). On the
+hosted runner, [job 142930225805](https://github.com/mihazs/lazysh/actions/runs/46687367868/job/142930225805) reported 58.798 s for the Moon task after `verify-native`; CPU time was not recorded. The step now reports wall, user and system CPU time for subsequent runs. Cache state and runner load affect comparisons.
+The step runs only when the diff touches the Rust app crate or a crate it depends on (`rust_light` in `native-changes.sh`), never for documentation or frontend-only changes.
 
 ### Parallelism budget
 
