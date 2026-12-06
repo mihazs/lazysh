@@ -1,5 +1,9 @@
 # @lazysh/apple-status
 
+## 1.133.0
+
+No changes in this release.
+
 ## 1.132.0
 
 No changes in this release.

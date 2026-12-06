@@ -1,0 +1,2 @@
+- the companion can attach to a Chrome or Chromium that is already running
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.133.0
