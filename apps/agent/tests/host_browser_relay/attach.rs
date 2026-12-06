@@ -221,6 +221,18 @@ impl Fixture {
         assert!(self.commands().is_empty(), "the browser was contacted");
         assert!(browser.alive());
     }
+    /// An attach that ends with `AttachRefused` after one connection and before a single command is sent: it does not
+    /// try again, because each attempt raises a dialog on the host's screen.
+    pub(super) fn assert_refused_on_one_connection(&self, browser: &UserBrowser) {
+        let mut relay = self.attach_relay();
+        relay.send(open_attach(&browser.id(), true));
+        assert_eq!(closed(&relay)["reason"], "AttachRefused");
+        assert!(!relay.exit().success());
+        std::thread::sleep(QUIET);
+        assert_eq!(self.recorded("connections").unwrap().lines().count(), 1);
+        assert!(self.commands().is_empty(), "the browser was commanded");
+        assert!(browser.alive());
+    }
     /// A real browser, started the way the user starts it on the fixture page of a server that stays up, is listed,
     /// then shown and left running by two views in a row (the second proves the first gave the browser back).
     pub(super) fn assert_real_browser_survives_two_views(
@@ -450,11 +462,7 @@ fn a_refused_connection_ends_the_attempt_and_cancelling_while_waiting_leaves_at_
         &fixture.standard_profile("chromium"),
         &[("FAKE_APPROVAL", "deny")],
     );
-    let mut relay = fixture.attach_relay();
-    relay.send(open_attach(&denied.id(), true));
-    assert_eq!(closed(&relay)["reason"], "AttachRefused");
-    assert!(!relay.exit().success());
-    assert!(denied.alive());
+    fixture.assert_refused_on_one_connection(&denied);
 
     let waiting = UserBrowser::start(
         &fixture,
@@ -471,6 +479,80 @@ fn a_refused_connection_ends_the_attempt_and_cancelling_while_waiting_leaves_at_
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(waiting.alive());
+}
+
+#[test]
+fn a_server_that_does_not_answer_the_upgrade_with_the_accept_key_is_refused_before_any_command() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::start(
+        &fixture,
+        &fixture.standard_profile("chromium"),
+        &[("FAKE_WS_ACCEPT", "wrong")],
+    );
+    fixture.assert_refused_on_one_connection(&browser);
+}
+
+#[test]
+fn a_client_cannot_make_an_attached_browser_do_more_than_the_closed_list() {
+    let fixture = Fixture::enabled();
+    // The user's page, and the developer tools and an extension page that are not tabs.
+    let browser = UserBrowser::with_pages(
+        &fixture,
+        "http://a.test/one devtools://devtools/inspector.html chrome-extension://abc/page.html",
+    );
+    let mut client = fixture.attached(&browser.id());
+    assert_eq!(client.known.ids(), ["T1"]);
+    for hostile in [
+        json!({"type": "cdp", "method": "Browser.close"}),
+        json!({"type": "cdp", "method": "Storage.getCookies"}),
+        json!({"type": "evaluate", "expression": "document.cookie"}),
+        json!({"type": "closeTab", "id": "T1"}),
+        json!({"type": "closeTab", "id": "T2"}),
+        json!({"type": "activateTab", "id": "T2"}),
+        json!({"type": "activateTab", "id": "T3"}),
+        json!({"type": "activateTab", "id": "../T1"}),
+        json!({"type": "navigate", "url": "file:///etc/passwd"}),
+        json!({"type": "navigate", "url": "javascript:alert(1)"}),
+        json!({"type": "navigate", "url": "chrome://settings"}),
+    ] {
+        client.send(hostile);
+    }
+    // Messages are handled in order: once this page exists, every one before it has been.
+    client.send(json!({"type": "newTab"}));
+    client.until("the new page", |known| known.ids() == ["T1", "T4"]);
+    client.relay.stop();
+
+    // The browser was told to close only the page the view opened, and nothing else beyond the closed list.
+    let closed: Vec<_> = fixture.eventually("Target.closeTarget", 1);
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    assert_eq!(closed[0]["params"]["targetId"], "T4");
+    for call in fixture.commands() {
+        let method = call["method"].as_str().unwrap();
+        assert!(
+            !["Browser.close", "Storage.", "Runtime.", "Network."]
+                .iter()
+                .any(|bad| method.starts_with(bad)),
+            "{call}"
+        );
+        let params = &call["params"];
+        match method {
+            "Target.activateTarget" => assert!(
+                ["T1", "T4"].contains(&params["targetId"].as_str().unwrap()),
+                "{call}"
+            ),
+            "Page.navigate" => assert!(
+                params["url"].as_str().unwrap().starts_with("http"),
+                "{call}"
+            ),
+            _ => {}
+        }
+    }
+    fixture.assert_allowed();
+    // Downloads are denied for as long as the relay is connected.
+    let downloads = fixture.methods_named("Browser.setDownloadBehavior");
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0]["params"]["behavior"], "deny");
+    assert!(browser.alive());
 }
 
 /// The real browser: a Chromium the user started with a debug port is found, shown and left running.

@@ -722,6 +722,18 @@ async function attachChrome() {
   fireEvent.click(screen.getByRole('button', {name: 'Attach'}));
 }
 
+/** A panel in which Chrome was picked from the chooser and attached to: its attach is the second start. */
+async function attachedPanel() {
+  const bridge = relayBridge('browser-1', {host_browser_discover: {schemaVersion: 1, browsers: [chromeFound]}});
+  const view = render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  fireEvent.click(screen.getByRole('button', {name: 'Attach to your browser'}));
+  bridge.push(jsonBytes({type: 'closed', reason: 'Stopped'}));
+  await attachChrome();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  return {bridge, view};
+}
+
 it.each([[chromeFound, 'chrome'], [firefoxFound, 'firefox']])('attaches to the browser the user picked, after the warning is acknowledged: %o', async (found, kind) => {
   const bridge = await chooser([found]);
   expect(bridge.calls('host_browser_discover')).toEqual([{sessionId: 's1'}]);
@@ -802,13 +814,7 @@ it('says so when the host cannot be asked for browsers', async () => {
 });
 
 it('never re-attaches by itself after the relay released an attached browser while hidden', async () => {
-  const bridge = relayBridge('browser-1', {host_browser_discover: {schemaVersion: 1, browsers: [chromeFound]}});
-  const view = render(<HostBrowserPanel sessionId="s1"/>);
-  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
-  fireEvent.click(screen.getByRole('button', {name: 'Attach to your browser'}));
-  bridge.push(jsonBytes({type: 'closed', reason: 'Stopped'}));
-  await attachChrome();
-  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  const {bridge, view} = await attachedPanel();
   view.rerender(<HostBrowserPanel sessionId="s1" visible={false}/>);
   bridge.push(jsonBytes({type: 'closed', reason: 'IdleReleased'}));
   await vi.waitFor(() => expect(bridge.calls('host_browser_stop')).toHaveLength(2));
@@ -816,6 +822,22 @@ it('never re-attaches by itself after the relay released an attached browser whi
   await settle();
   expect(bridge.calls('host_browser_start')).toHaveLength(2);
   expect(screen.getByRole('button', {name: 'Attach to your browser'})).toBeTruthy();
+});
+
+it('never attaches again on a link, a failed navigation or Try again: each attach raises a dialog on the host', async () => {
+  const {bridge, view} = await attachedPanel();
+  bridge.push(jsonBytes({type: 'state', state: 'running', capabilities: {attached: true}}));
+  bridge.push(jsonBytes({type: 'loadFailed', reason: 'Refused', url: 'http://127.0.0.1:9/'}));
+  // Try again loads the address in the browser that is attached, it does not connect a second time.
+  fireEvent.click(await screen.findByRole('button', {name: 'Try again'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId: 's1', browserId: 'browser-1', action: {type: 'navigate', url: 'http://127.0.0.1:9/'}}));
+  expect(bridge.calls('host_browser_start')).toHaveLength(2);
+  // The attach ends (the user refused it); a link opened in the host browser meanwhile must not ask again.
+  bridge.push(jsonBytes({type: 'closed', reason: 'AttachRefused'}));
+  await screen.findByRole('alert');
+  view.rerender(<HostBrowserPanel sessionId="s1" open={{url: 'https://example.com/next', id: 7}}/>);
+  await settle();
+  expect(bridge.calls('host_browser_start')).toHaveLength(2);
 });
 
 it('starts on the address it was given, and without one on no address at all', async () => {
