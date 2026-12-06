@@ -182,7 +182,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
       expect(await control.evaluate(node=>getComputedStyle(node).borderTopLeftRadius)).toBe('50%');
       expect(box.y).toBeGreaterThanOrEqual(one.y);expect(box.y+box.height).toBeLessThanOrEqual(one.y+one.height);
     }
-    expect(one.height).toBeLessThan(80);
+    expect(one.height).toBeLessThan(100);
     // The chips are not there until the field has the focus, and the page does not move when they appear.
     await expect(agent.getByRole('group',{name:'Insert'})).toBeHidden();
     await field.focus();
@@ -201,7 +201,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     // Back to nothing: the one-line layout returns.
     await field.fill('');
     await field.blur();
-    expect((await boxOf(composer)).height).toBeLessThan(80);
+    expect((await boxOf(composer)).height).toBeLessThan(100);
     const viewport=page.viewportSize()!;
     expect((await boxOf(composer)).x+(await boxOf(composer)).width).toBeLessThanOrEqual(viewport.width);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
@@ -466,15 +466,23 @@ for(const size of [{width:390,height:844},{width:390,height:500},{width:320,heig
   const agent=await openWork(page,'forest');await settled(agent);
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'}),send=agent.getByRole('button',{name:'Send to the agent'}),stop=agent.getByRole('button',{name:'Request stop'});
   const pill=agent.locator('.agent-composer-field');
-  const geometry=async()=>({pill:await boxOf(pill),send:await boxOf(send),field:await boxOf(field)});
+  const geometry=async()=>({pill:await boxOf(pill),send:await boxOf(send),field:await boxOf(field),icons:await Promise.all(await agent.locator('.agent-composer-field > .icon-button').all().then(all=>all.map(boxOf)))});
   await field.focus();
   const one=await geometry();
-  // Beside the pill, not inside it: Stop (the agent works) and Send are 44 px discs, 6 px apart, centred on the first line.
+  // Beside the pill, not inside it: Stop (the agent works) and Send are 44 px discs, 6 px apart, bottom-aligned with the pill.
   const stopBox=await boxOf(stop);
   expect(stopBox.x-(one.pill.x+one.pill.width)).toBeCloseTo(6,0);
   expect(one.send.x-(stopBox.x+stopBox.width)).toBeCloseTo(6,0);
   expect([one.send.width,one.send.height]).toEqual([44,44]);
-  expect(Math.abs(one.send.y+22-(one.field.y+22))).toBeLessThanOrEqual(1);
+  expect(one.send.y+one.send.height).toBeCloseTo(one.pill.y+one.pill.height,0);
+  // The text fills the pill's width, and the attach, terminal and mode buttons sit on a row below it with a 44 px hit area.
+  expect(one.field.width).toBeGreaterThanOrEqual(one.pill.width-16);
+  expect(one.icons.length).toBeGreaterThanOrEqual(2);
+  for(const icon of one.icons) {
+    expect([icon.width,icon.height]).toEqual([44,44]);
+    expect(icon.y+4).toBeGreaterThanOrEqual(one.field.y+one.field.height);
+    expect(icon.y+icon.height).toBeLessThanOrEqual(one.pill.y+one.pill.height+4);
+  }
   expect(one.pill.width).toBeGreaterThanOrEqual(120);
   // A draft of several lines grows the pill upward; Send stays at the trailing bottom corner and the field keeps its place.
   await field.fill('one\ntwo\nthree\nfour');
