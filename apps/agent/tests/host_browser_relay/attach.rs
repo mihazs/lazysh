@@ -5,26 +5,77 @@ use super::navigation::Client;
 use super::*;
 use std::os::unix::process::CommandExt;
 
+/// Which browser the user runs: what it is started with and where it publishes its debug port.
+#[derive(Clone, Copy)]
+pub(super) enum Flavor {
+    Chrome,
+    Firefox,
+}
+impl Flavor {
+    fn id_prefix(self) -> &'static str {
+        match self {
+            Self::Chrome => "chrome",
+            Self::Firefox => "firefox",
+        }
+    }
+    fn port_file(self) -> &'static str {
+        match self {
+            Self::Chrome => "DevToolsActivePort",
+            Self::Firefox => "WebDriverBiDiServer.json",
+        }
+    }
+    /// The flags that make a browser the user's own: a directory of its own and a debug port.
+    fn flags(self, profile: &Path) -> Vec<String> {
+        let profile = profile.display().to_string();
+        match self {
+            Self::Chrome => vec![
+                format!("--user-data-dir={profile}"),
+                "--remote-debugging-port=0".into(),
+            ],
+            Self::Firefox => ["--profile", &profile, "--remote-debugging-port", "0"]
+                .map(String::from)
+                .into(),
+        }
+    }
+    fn port(self, text: &str) -> u16 {
+        match self {
+            Self::Chrome => text.lines().next().unwrap().parse().unwrap(),
+            Self::Firefox => serde_json::from_str::<Value>(text).unwrap()["ws_port"]
+                .as_u64()
+                .unwrap() as u16,
+        }
+    }
+}
+
 /// The user's own browser, which a test starts and which the relay must never stop.
-struct UserBrowser {
+pub(super) struct UserBrowser {
     child: Child,
     profile: PathBuf,
+    flavor: Flavor,
 }
 impl UserBrowser {
-    fn start(fixture: &Fixture, profile: &Path, envs: &[(&str, &str)]) -> Self {
+    pub(super) fn start(fixture: &Fixture, profile: &Path, envs: &[(&str, &str)]) -> Self {
+        Self::start_as(Flavor::Chrome, fixture, profile, envs)
+    }
+    /// The fixture's stand-in, as a browser of this flavor.
+    pub(super) fn start_as(
+        flavor: Flavor,
+        fixture: &Fixture,
+        profile: &Path,
+        envs: &[(&str, &str)],
+    ) -> Self {
         let mut command = Command::new(&fixture.fake);
         command
             .env("FAKE_BROWSER_DIR", fixture.directory.path())
             .env("FAKE_TRANSPORT", "ws")
             .envs(envs.iter().copied());
-        Self::spawn(command, profile)
+        Self::spawn(command, profile, flavor)
     }
-    /// `command` with the flags that make a browser the user's own: a directory of its own and a debug port.
-    fn spawn(mut command: Command, profile: &Path) -> Self {
+    /// `command` with the flags that make a browser the user's own.
+    pub(super) fn spawn(mut command: Command, profile: &Path, flavor: Flavor) -> Self {
         fs::create_dir_all(profile).unwrap();
         let child = command
-            .arg(format!("--user-data-dir={}", profile.display()))
-            .arg("--remote-debugging-port=0")
+            .args(flavor.flags(profile))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .process_group(0)
@@ -33,9 +84,10 @@ impl UserBrowser {
         let browser = Self {
             child,
             profile: profile.to_path_buf(),
+            flavor,
         };
         let deadline = Instant::now() + WAIT;
-        while !profile.join("DevToolsActivePort").exists() {
+        while !profile.join(flavor.port_file()).exists() {
             assert!(Instant::now() < deadline, "the browser never listened");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -47,13 +99,13 @@ impl UserBrowser {
         Self::start(fixture, &profile, &[("FAKE_PAGES", pages)])
     }
     fn port(&self) -> u16 {
-        let file = fs::read_to_string(self.profile.join("DevToolsActivePort")).unwrap();
-        file.lines().next().unwrap().parse().unwrap()
+        let file = fs::read_to_string(self.profile.join(self.flavor.port_file())).unwrap();
+        self.flavor.port(&file)
     }
-    fn id(&self) -> String {
-        format!("chrome-{}", self.port())
+    pub(super) fn id(&self) -> String {
+        format!("{}-{}", self.flavor.id_prefix(), self.port())
     }
-    fn alive(&self) -> bool {
+    pub(super) fn alive(&self) -> bool {
         support::alive(self.child.id())
     }
 }
@@ -67,16 +119,16 @@ impl Drop for UserBrowser {
 
 impl Fixture {
     /// The directories the relay looks for the user's browsers in, kept inside the fixture.
-    fn home(&self) -> [(&'static str, PathBuf); 2] {
+    pub(super) fn home(&self) -> [(&'static str, PathBuf); 2] {
         [
             ("HOME", self.directory.path().join("home")),
             ("XDG_CONFIG_HOME", self.directory.path().join("config")),
         ]
     }
-    fn standard_profile(&self, name: &str) -> PathBuf {
+    pub(super) fn standard_profile(&self, name: &str) -> PathBuf {
         self.directory.path().join("config").join(name)
     }
-    fn discover(&self) -> std::process::Output {
+    pub(super) fn discover(&self) -> std::process::Output {
         let mut command = agent(&self.state);
         for (name, path) in self.home() {
             command.env(name, path);
@@ -84,7 +136,7 @@ impl Fixture {
         command.args(["host-browser", "discover"]).output().unwrap()
     }
     /// What `host-browser discover` lists, as (id, name).
-    fn discovered(&self) -> Vec<(String, String)> {
+    pub(super) fn discovered(&self) -> Vec<(String, String)> {
         let output = self.discover();
         assert!(output.status.success(), "{output:?}");
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -100,7 +152,7 @@ impl Fixture {
             })
             .collect()
     }
-    fn attach_relay(&self) -> Relay {
+    pub(super) fn attach_relay(&self) -> Relay {
         let homes = self.home();
         let envs: Vec<(&str, &Path)> = homes
             .iter()
@@ -109,7 +161,7 @@ impl Fixture {
         Relay::start(&self.state, &envs, &[])
     }
     /// A relay that attached to `id`, and a client that has its first frame and tab list.
-    fn attached(&self, id: &str) -> Client {
+    pub(super) fn attached(&self, id: &str) -> Client {
         let mut relay = self.attach_relay();
         relay.send(open_attach(id, true));
         let mut client = Client::new(relay);
@@ -120,7 +172,7 @@ impl Fixture {
     }
     /// The calls of `method` once the browser has received `count` of them: it is another process, which reads what
     /// the relay wrote a moment after the relay has exited.
-    fn eventually(&self, method: &str, count: usize) -> Vec<Value> {
+    pub(super) fn eventually(&self, method: &str, count: usize) -> Vec<Value> {
         let deadline = Instant::now() + WAIT;
         while self.methods_named(method).len() < count && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
@@ -129,7 +181,7 @@ impl Fixture {
         std::thread::sleep(QUIET / 2);
         self.methods_named(method)
     }
-    fn methods_named(&self, method: &str) -> Vec<Value> {
+    pub(super) fn methods_named(&self, method: &str) -> Vec<Value> {
         self.commands()
             .into_iter()
             .filter(|command| command["method"] == method)
@@ -137,9 +189,91 @@ impl Fixture {
     }
 }
 
-fn open_attach(id: &str, acknowledged: bool) -> Value {
+impl Fixture {
+    /// The client may know which browsers there are, never where or how to reach them (`secrets`); and a browser
+    /// that has quit is not listed again.
+    pub(super) fn assert_discovery_is_opaque_and_current(
+        &self,
+        browser: UserBrowser,
+        secrets: &[&str],
+    ) {
+        let text = String::from_utf8(self.discover().stdout).unwrap();
+        assert!(
+            secrets.iter().all(|secret| !text.contains(secret)),
+            "{text}"
+        );
+        let id = browser.id();
+        drop(browser);
+        assert!(!self.discovered().iter().any(|(listed, _)| *listed == id));
+    }
+    /// Each of `cases` is an `open` that ends with its reason before anything is contacted.
+    pub(super) fn assert_attach_ends_before_contact(
+        &self,
+        browser: &UserBrowser,
+        cases: Vec<(Value, &str)>,
+    ) {
+        for (message, reason) in cases {
+            let mut relay = self.attach_relay();
+            relay.send(message);
+            assert_eq!(closed(&relay)["reason"], reason);
+            assert!(!relay.exit().success());
+        }
+        assert!(self.commands().is_empty(), "the browser was contacted");
+        assert!(browser.alive());
+    }
+    /// A real browser, started the way the user starts it on the fixture page of a server that stays up, is listed,
+    /// then shown and left running by two views in a row (the second proves the first gave the browser back).
+    pub(super) fn assert_real_browser_survives_two_views(
+        binary: PathBuf,
+        flavor: Flavor,
+        (args, envs): (&[&str], &[(&str, &str)]),
+        name: &str,
+    ) {
+        let (port, _server) = lazysh_common::test_support::loopback_page(GREEN_PAGE, 60);
+        let fixture = Self::enabled();
+        let mut command = Command::new(binary);
+        command
+            .args(args)
+            .envs(fixture.home())
+            .envs(envs.iter().copied())
+            .arg(format!("http://127.0.0.1:{port}/"));
+        let profile = match flavor {
+            Flavor::Chrome => fixture.standard_profile("chromium"),
+            Flavor::Firefox => fixture.home()[0].1.join(".mozilla/firefox/abc.default"),
+        };
+        let browser = UserBrowser::spawn(command, &profile, flavor);
+        assert!(fixture
+            .discovered()
+            .contains(&(browser.id(), name.to_string())));
+        for _ in 0..2 {
+            let mut relay = fixture.attach_relay();
+            relay.send(open_attach(&browser.id(), true));
+            wait_for_fixture(&mut relay, port);
+            relay.stop();
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(browser.alive(), "the user's browser was stopped");
+        }
+    }
+}
+
+impl Client {
+    /// Show the page `second`, then send the browser to an address: the controls follow what the browser does.
+    pub(super) fn switches_and_navigates(&mut self, second: &str) {
+        self.send(json!({"type": "activateTab", "id": second}));
+        self.until("the second page shown", |known| {
+            known.shown()["id"] == second
+        });
+        self.send(json!({"type": "navigate", "url": "http://c.test/x"}));
+        self.until("the address followed", |known| {
+            known.shown()["url"] == "http://c.test/x"
+        });
+    }
+}
+
+/// The `open` that attaches to `id`, for the browser its prefix names.
+pub(super) fn open_attach(id: &str, acknowledged: bool) -> Value {
     json!({
-        "type": "open", "browser": "chrome", "viewport": {"width": 412, "height": 915},
+        "type": "open", "browser": id.split('-').next(), "viewport": {"width": 412, "height": 915},
         "attach": {"id": id, "acknowledged": acknowledged},
     })
 }
@@ -170,13 +304,8 @@ fn discovery_lists_the_browsers_the_user_runs_and_only_those() {
     assert!(found.contains(&(standard.id(), "Chromium".to_string())));
     assert!(found.contains(&(own.id(), "Chrome-family browser".to_string())));
     assert!(!found.iter().any(|(id, _)| *id == format!("chrome-{free}")));
-    // The client may know which browsers there are, never where or how to reach them.
-    let text = String::from_utf8(fixture.discover().stdout).unwrap();
-    assert!(!text.contains("devtools/browser") && !text.contains("debug-profile"));
-
-    let id = standard.id();
-    drop(standard);
-    assert!(!fixture.discovered().iter().any(|(listed, _)| *listed == id));
+    fixture
+        .assert_discovery_is_opaque_and_current(standard, &["devtools/browser", "debug-profile"]);
 }
 
 #[test]
@@ -196,12 +325,7 @@ fn attaching_lists_the_open_pages_drives_them_and_leaves_the_browser_as_it_was()
     assert_eq!(client.known.ids(), ["T1", "T2"]);
     assert!(client.known.at("Open: a.test/one", "http://a.test/one"));
 
-    client.send(json!({"type": "activateTab", "id": "T2"}));
-    client.until("the second page shown", |known| known.shown()["id"] == "T2");
-    client.send(json!({"type": "navigate", "url": "http://c.test/x"}));
-    client.until("the address followed", |known| {
-        known.shown()["url"] == "http://c.test/x"
-    });
+    client.switches_and_navigates("T2");
 
     // A page the user opened is theirs: the client cannot close it.
     client.send(json!({"type": "closeTab", "id": "T1"}));
@@ -275,22 +399,19 @@ fn an_attach_that_is_not_acknowledged_or_not_discovered_connects_to_nothing() {
     let id = browser.id();
     let mut with_a_port = open_attach(&id, true);
     with_a_port["attach"]["port"] = json!(browser.port());
+    // An id is for the browser that discovery gave it to.
     let mut firefox = open_attach(&id, true);
     firefox["browser"] = json!("firefox");
-    for (message, reason) in [
-        (open_attach(&id, false), "AttachNotAcknowledged"),
-        (open_attach("chrome-1", true), "AttachTargetNotFound"),
-        // The client picks an id; it cannot name a port or a path.
-        (with_a_port, "OpenExpected"),
-        (firefox, "BrowserUnsupported"),
-    ] {
-        let mut relay = fixture.attach_relay();
-        relay.send(message);
-        assert_eq!(closed(&relay)["reason"], reason);
-        assert!(!relay.exit().success());
-    }
-    assert!(fixture.commands().is_empty(), "the browser was contacted");
-    assert!(browser.alive());
+    fixture.assert_attach_ends_before_contact(
+        &browser,
+        vec![
+            (open_attach(&id, false), "AttachNotAcknowledged"),
+            (open_attach("chrome-1", true), "AttachTargetNotFound"),
+            // The client picks an id; it cannot name a port or a path.
+            (with_a_port, "OpenExpected"),
+            (firefox, "AttachTargetNotFound"),
+        ],
+    );
 }
 
 #[test]
@@ -359,31 +480,18 @@ fn a_real_chromium_that_is_already_running_is_attached_and_left_running() {
         eprintln!("skipped: no Chrome or Chromium on PATH");
         return;
     };
-    let (port, _server) = lazysh_common::test_support::loopback_page(GREEN_PAGE, 60);
-    let fixture = Fixture::enabled();
-    let mut command = Command::new(binary);
-    command
-        .args([
-            "--headless=new",
-            "--no-sandbox",
-            "--no-first-run",
-            "--disable-gpu",
-        ])
-        .arg(format!("http://127.0.0.1:{port}/"));
-    let browser = UserBrowser::spawn(command, &fixture.standard_profile("chromium"));
-    assert!(fixture
-        .discovered()
-        .contains(&(browser.id(), "Chromium".to_string())));
-
-    let mut relay = fixture.attach_relay();
-    relay.send(open_attach(&browser.id(), true));
-    wait_for_fixture(&mut relay, port);
-    relay.stop();
-    std::thread::sleep(Duration::from_millis(500));
-    assert!(browser.alive(), "the user's browser was stopped");
-    // Still attachable after the first view left, with its page where it was.
-    let mut relay = fixture.attach_relay();
-    relay.send(open_attach(&browser.id(), true));
-    wait_for_fixture(&mut relay, port);
-    relay.stop();
+    Fixture::assert_real_browser_survives_two_views(
+        binary,
+        Flavor::Chrome,
+        (
+            &[
+                "--headless=new",
+                "--no-sandbox",
+                "--no-first-run",
+                "--disable-gpu",
+            ],
+            &[],
+        ),
+        "Chromium",
+    );
 }

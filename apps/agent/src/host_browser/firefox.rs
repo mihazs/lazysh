@@ -10,13 +10,13 @@
 //! Navigation, history and tabs are `browsingContext` commands on a context id the relay itself listed from
 //! `getTree` or `create`; one that it never listed is refused here, before Firefox is asked.
 use super::{
-    allow, bidi, die_with_launcher, find_in, input,
+    allow, attach, bidi, die_with_launcher, find_in, input,
     ladder::{Ladder, Rung, Screencast},
     outbox::Outbox,
     own_process_group, profile,
     relay::{
-        announce_page, await_reply, bounded, major, report_quality, running_state, tally, Event,
-        Handler, Running, Serve, CLIENT_CLOSED, TICK,
+        announce_page, await_reply, bounded, connect_when_allowed, major, report_quality,
+        running_state, tally, Event, Handler, Owned, Running, Serve, CLIENT_CLOSED, TICK,
     },
     tabs::{self, Tab, MAX_TABS},
     wire::{self, Client, Viewport},
@@ -38,7 +38,7 @@ use std::{
 
 /// The oldest Firefox this adapter was exercised on. An older one is named and refused, never guessed at.
 const MIN_VERSION: u32 = 159;
-const PORT_FILE: &str = "WebDriverBiDiServer.json";
+pub(super) const PORT_FILE: &str = "WebDriverBiDiServer.json";
 /// Screenshot requests in flight at once: enough that the round trip does not pace the browser.
 const PIPELINE: usize = 2;
 /// Between screenshot requests at most (20 a second): what a static page costs the host is measured in
@@ -53,6 +53,8 @@ const IDLE_AFTER: u32 = 8;
 const SHARP_QUALITY: u8 = 90;
 const PAGE_POLL: Duration = Duration::from_secs(1);
 const END_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long a detach waits for the browser to have handled its last commands, before the session ends.
+const DETACH_WAIT: Duration = Duration::from_secs(2);
 const MAX_ERRORS: u32 = 5;
 /// The realm the title is read in: a page's own script cannot see it or replace what it reads.
 const SANDBOX: &str = "lazysh";
@@ -107,7 +109,12 @@ fn read_port(profile: &std::path::Path) -> Result<Option<u16>> {
     let Ok(text) = fs::read_to_string(profile.join(PORT_FILE)) else {
         return Ok(None);
     };
-    let Ok(endpoint) = serde_json::from_str::<Value>(&text) else {
+    parse_port(&text)
+}
+
+/// The port in the text of that file.
+pub(super) fn parse_port(text: &str) -> Result<Option<u16>> {
+    let Ok(endpoint) = serde_json::from_str::<Value>(text) else {
         // Written in place: the file can be read half done.
         return Ok(None);
     };
@@ -155,34 +162,35 @@ impl Link<'_> {
     }
 }
 
-/// A started Firefox with its one BiDi session. Dropping it ends the session, then the browser, then the profile.
+/// A Firefox with its one BiDi session: one the relay started, or the user's own. Dropping it ends the session,
+/// then a started browser, then its profile.
 struct Launched<'a> {
     link: Link<'a>,
     /// Whether the reader thread may still report; cleared before the browser ends, so that a browser the
     /// relay replaced cannot look like the new one exiting.
     _live: Live,
-    // In this order: the browser ends before its profile is removed.
-    _browser: Running,
-    _profile: profile::Profile,
+    // In this order: the browser ends before its profile is removed. `None` for the user's browser, which is
+    // left running.
+    _managed: Option<(Running, profile::Profile)>,
     product: String,
     context: String,
+}
+/// Wait up to `within` for the browser to have answered every command in `ids`, or to be gone.
+fn answered(inbox: &mpsc::Receiver<Event>, mut ids: Vec<u64>, within: Duration) {
+    let deadline = Instant::now() + within;
+    while !ids.is_empty() {
+        match inbox.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Event::Browser(message)) => ids.retain(|id| message["id"] != *id),
+            Ok(Event::BrowserGone) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
 }
 impl Drop for Launched<'_> {
     /// End the session, whatever ended the relay, and wait a moment for Firefox to say so.
     fn drop(&mut self) {
         if let Ok(id) = self.link.bidi.send("session.end", json!({})) {
-            let deadline = Instant::now() + END_TIMEOUT;
-            while let Ok(event) = self
-                .link
-                .inbox
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            {
-                match event {
-                    Event::Browser(message) if message["id"] == id => break,
-                    Event::BrowserGone => break,
-                    _ => {}
-                }
-            }
+            answered(self.link.inbox, vec![id], END_TIMEOUT);
         }
         self.link.bidi.writer.close();
     }
@@ -295,6 +303,25 @@ fn launch<'a>(
     let port = wait_for_port(profile.path(), &mut browser, inbox, backlog, detail)?;
     let (reader, writer) = bidi::connect(port, "/session")
         .map_err(|_| Error::Browser("BrowserEndpointUnreachable"))?;
+    start(
+        Some((browser, profile)),
+        (reader, writer),
+        events,
+        inbox,
+        backlog,
+        detail,
+    )
+}
+
+/// Create the session on a connection to Firefox. `BrowserSessionBusy` means the browser already held one.
+fn start<'a>(
+    managed: Option<(Running, profile::Profile)>,
+    (reader, writer): (bidi::Reader, bidi::Writer),
+    events: &mpsc::Sender<Event>,
+    inbox: &'a mpsc::Receiver<Event>,
+    backlog: &'a mut VecDeque<Event>,
+    detail: &mut Option<String>,
+) -> Result<Launched<'a>> {
     let live = Arc::new(AtomicBool::new(true));
     let guard = Live(live.clone());
     spawn_reader(reader, events.clone(), live);
@@ -330,8 +357,7 @@ fn launch<'a>(
     let launched = Launched {
         link,
         _live: guard,
-        _browser: browser,
-        _profile: profile,
+        _managed: managed,
         product,
         context: String::new(),
     };
@@ -371,6 +397,34 @@ pub(super) fn session(
         backlog.extend(inbox.try_iter());
         backlog.retain(|event| !matches!(event, Event::Browser(_) | Event::BrowserGone));
     };
+    stream_pages(&mut launched, outbox, open.viewport, Owned::default())
+}
+
+/// Use the Firefox the user already runs: nothing is started, and its session, the contexts the relay did not open
+/// and the browser itself are left as they were found when the view ends. A browser that already holds a session
+/// is `BrowserSessionBusy`, never replaced.
+pub(super) fn attach(
+    endpoint: &attach::Endpoint,
+    viewport: Viewport,
+    outbox: &Arc<Outbox>,
+    detail: &mut Option<String>,
+    events: &mpsc::Sender<Event>,
+    inbox: &mpsc::Receiver<Event>,
+) -> Result<&'static str> {
+    let mut backlog = VecDeque::new();
+    let connection = connect_when_allowed(endpoint, outbox, inbox, &mut backlog)?;
+    let mut launched = start(None, connection, events, inbox, &mut backlog, detail)?;
+    stream_pages(&mut launched, outbox, viewport, Owned::users_browser())
+}
+
+/// List the browser's top-level contexts, size and show the first, and stream until the view ends. `owned` is
+/// `Some` for the user's browser: the contexts the relay creates, the only ones it may close.
+fn stream_pages(
+    launched: &mut Launched,
+    outbox: &Arc<Outbox>,
+    viewport: Viewport,
+    owned: Owned,
+) -> Result<&'static str> {
     let tree = launched.link.call("browsingContext.getTree", json!({}))?;
     let tabs: Vec<Tab> = top_level(&tree)
         .into_iter()
@@ -382,16 +436,13 @@ pub(super) fn session(
         .ok_or(Error::Browser("BrowserNoPage"))?
         .id
         .clone();
-    let viewport = open.viewport;
     launched.link.call(
         "browsingContext.setViewport",
         sized(&launched.context, viewport),
     )?;
+    let attached = owned.attached();
     // `stop` is false: Firefox 160 has no command to stop a load (`browsingContext.stop` is unknown, measured).
-    outbox.control(running_state(
-        &launched.product,
-        viewport,
-        json!({
+    let mut capabilities = json!({
             "view": true,
             "control": true,
             "pinch": false,
@@ -402,9 +453,15 @@ pub(super) fn session(
             // Why, so that the viewer can say it and hide the control: Firefox did not scale the page when two
             // touch pointers spread (headless probe), and BiDi has neither `insertText` nor composition.
             "unavailable": {"pinch": "NoPagePinch", "composition": "NoTextInsertion"},
-        }),
-    ));
-    Stream::new(&mut launched, outbox, viewport, tabs).run()
+    });
+    if attached {
+        capabilities["attached"] = true.into();
+    }
+    outbox.control(running_state(&launched.product, viewport, capabilities));
+    let mut stream = Stream::new(launched, outbox, viewport, tabs, owned);
+    let result = stream.run();
+    stream.detach();
+    result
 }
 
 /// The top-level browsing contexts of a `getTree` result, each with the context that opened it, if any.
@@ -419,6 +476,11 @@ fn top_level(result: &Value) -> Vec<(Tab, Option<String>)> {
             Some((Tab::context(context)?, opener))
         })
         .collect()
+}
+
+/// A page given back its own size, when the view leaves it.
+fn unsized_context(context: &str) -> Value {
+    json!({"context": context, "viewport": null, "devicePixelRatio": null})
 }
 
 /// A page is sized like the phone, one context at a time.
@@ -478,6 +540,9 @@ struct Stream<'l, 'a> {
     epoch: u32,
     /// The last `tabs` message sent.
     sent: Value,
+    /// `Some` when the browser is the user's own: the contexts this relay created, the only ones it closes. Every
+    /// other context is the user's, and neither a page limit nor a close request from the client touches it.
+    owned: Owned,
 }
 impl<'l, 'a> Stream<'l, 'a> {
     fn new(
@@ -485,6 +550,7 @@ impl<'l, 'a> Stream<'l, 'a> {
         outbox: &'l Arc<Outbox>,
         viewport: Viewport,
         tabs: Vec<Tab>,
+        owned: Owned,
     ) -> Self {
         let now = Instant::now();
         let mut ladder = Ladder::new(now);
@@ -512,6 +578,7 @@ impl<'l, 'a> Stream<'l, 'a> {
             tabs,
             epoch: 0,
             sent: Value::Null,
+            owned,
         }
     }
 
@@ -727,6 +794,15 @@ impl<'l, 'a> Stream<'l, 'a> {
         // The rung's frame size goes with the view to the page shown now.
         let sized = self.rung_sized(id);
         self.act("browsingContext.setViewport", sized)?;
+        if self.owned.attached() {
+            // The user's page that was shown is not left sized like the phone.
+            let left = self.launched.context.clone();
+            self.request(
+                "browsingContext.setViewport",
+                unsized_context(&left),
+                Pending::Action,
+            )?;
+        }
         self.launched.context = id.to_string();
         self.last.clear();
         self.same = 0;
@@ -741,6 +817,7 @@ impl<'l, 'a> Stream<'l, 'a> {
     /// A page is gone. The shown one hands the view to the last page of the list; the session ends with
     /// `PageClosed` only when the browser has none left.
     fn gone(&mut self, id: &str) -> Result<Option<&'static str>> {
+        self.owned.release(id);
         self.tabs.retain(|tab| tab.id != id);
         self.epoch += 1;
         if id != self.launched.context {
@@ -764,8 +841,11 @@ impl<'l, 'a> Stream<'l, 'a> {
             if let Some(known) = title {
                 tab.title.clone_from(&known.title);
             } else if tabs.len() >= MAX_TABS {
-                let params = json!({"context": tab.id});
-                self.request("browsingContext.close", params, Pending::Action)?;
+                // A page of the user's own browser is only left out of the list.
+                if !self.owned.attached() {
+                    let params = json!({"context": tab.id});
+                    self.request("browsingContext.close", params, Pending::Action)?;
+                }
                 continue;
             } else if popup.is_none() && opener.as_deref() == Some(shown.as_str()) {
                 popup = Some(tab.id.clone());
@@ -801,6 +881,7 @@ impl<'l, 'a> Stream<'l, 'a> {
         let tab = Tab::context(&json!({"context": created["context"], "url": "about:blank"}))
             .ok_or(Error::Browser("BrowserProtocolError"))?;
         let id = tab.id.clone();
+        self.owned.claim(&id);
         self.tabs.push(tab);
         self.epoch += 1;
         Ok(id)
@@ -815,7 +896,7 @@ impl<'l, 'a> Stream<'l, 'a> {
     }
 
     fn close_tab(&mut self, id: &str) -> Result<()> {
-        if !self.listed(id) {
+        if self.owned.theirs(id) || !self.listed(id) {
             return self.refuse(allow::Refusal::Unlisted.reason());
         }
         // A browser keeps a page: the last one is replaced by a blank one first, never left without any.
@@ -824,6 +905,25 @@ impl<'l, 'a> Stream<'l, 'a> {
         }
         self.act("browsingContext.close", json!({"context": id}))?;
         self.gone(id).map(|_| ())
+    }
+
+    /// Give the user's browser back as it was found: the shown page unsized, the pages this relay opened closed and
+    /// nothing else touched, each answered before the session ends. Best effort: a failed command is only that.
+    fn detach(&mut self) {
+        let Some(owned) = self.owned.take() else {
+            return;
+        };
+        let bidi = &mut self.launched.link.bidi;
+        let shown = self.launched.context.as_str();
+        let calls = std::iter::once(("browsingContext.setViewport", unsized_context(shown))).chain(
+            owned
+                .iter()
+                .map(|id| ("browsingContext.close", json!({"context": id}))),
+        );
+        let sent = calls
+            .filter_map(|(method, params)| bidi.send(method, params).ok())
+            .collect();
+        answered(self.launched.link.inbox, sent, DETACH_WAIT);
     }
 
     fn activate(&mut self, id: &str) -> Result<()> {
