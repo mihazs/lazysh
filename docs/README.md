@@ -29,6 +29,7 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | Browse Git changes and stage review comments | [Repository review](repository-review.md) |
 | Why Files plays video and audio in an isolated frame, what it accepts and what is verified | [Files video and audio viewer](reference/files-media-viewer.md) |
 | Preview a forwarded remote web service | [Previews](previews.md) |
+| Show the Chrome, Chromium or Firefox you already run on the host, with its tabs and sign-ins | [Attach the Host browser to a browser you already run](how-to/attach-the-host-browser-to-your-browser.md) |
 | Finish a browser sign-in whose redirect goes to `localhost` on the host (automatic tunnel once you allow it, manual workaround when none is detected) | [Sign in on a host from your device](how-to/sign-in-on-a-host-from-your-device.md) |
 | Preview, upload or recover an image transfer | [Attachments](attachments.md) |
 | Encrypt and synchronize selected settings or credentials | [Sync](sync.md) |
@@ -72,7 +73,7 @@ New to lazysh or to contributing? The [community guides](community/README.md) in
 | Planned local-session parity: host context, per-platform capabilities and slices | [Local workspace](local-workspace.md) |
 | Planned tmux, Zellij, Herdr and rmux capability checklist, versions and platforms | [Multiplexer compatibility](multiplexer-compatibility.md) |
 | Explicit install and removal of the optional managed Herdr over SSH: target choice, fixed path, checks, refusals and what is not claimed | [Managed Herdr install and removal](herdr-managed-install.md) |
-| Planned host browser: requirements, opt-in and launch model, threat model, input mapping and milestones | [Host browser](host-browser.md) |
+| Host browser: requirements, opt-in and launch model, threat model, input mapping and milestones | [Host browser](host-browser.md) |
 | Sign-in callbacks on the host's `localhost` that the terminal scanner reports: evidence, limits and event shape | [Sign-in hints](reference/auth-hints.md) |
 | Planned terminal adapter contract, platform matrix, benchmark design and the measured desktop xterm.js baseline (no device or native-candidate measurements yet) | [TerminalAdapter](architecture/terminal-adapter.md) · [Platform integration](architecture/platform-integration.md) · [Terminal benchmarks](architecture/terminal-benchmarks.md) |
 | Local terminal process and flow control | [Local terminal](reference/local-terminal.md) |
