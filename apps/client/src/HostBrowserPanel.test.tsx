@@ -700,3 +700,120 @@ it('confirms an external address before handing it to the device', async () => {
   fireEvent.click(within(confirm).getByRole('button',{name:'Open'}));
   expect(open).toHaveBeenCalledWith({kind:'external',host:'example.org',url:'https://example.org/a'});
 });
+
+const chromeFound = {id: 'chrome-9222', browser: 'chrome', name: 'Google Chrome'};
+const firefoxFound = {id: 'firefox-6000', browser: 'firefox', name: 'Firefox'};
+const tabs = (...ids: string[]) => jsonBytes({type: 'tabs', tabs: ids.map(id => ({id, title: `Tab ${id}`, url: `https://example.test/${id}`})), activeId: ids[0], canGoBack: false, canGoForward: false, loading: false});
+/** Opens the chooser from a managed session that is starting; the managed browser it stops answers its pull with a closing message. */
+async function chooser(found: unknown[]) {
+  const bridge = relayBridge('browser-1', {host_browser_discover: {schemaVersion: 1, browsers: found}});
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  fireEvent.click(screen.getByRole('button', {name: 'Attach to your browser'}));
+  bridge.push(jsonBytes({type: 'closed', reason: 'Stopped'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop')).toHaveLength(1));
+  return bridge;
+}
+
+/** Picks Chrome in the chooser, acknowledges the warning and attaches. */
+async function attachChrome() {
+  fireEvent.click(await screen.findByRole('radio', {name: /Google Chrome/}));
+  fireEvent.click(screen.getByRole('checkbox', {name: 'I understand what attaching exposes'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Attach'}));
+}
+
+it.each([[chromeFound, 'chrome'], [firefoxFound, 'firefox']])('attaches to the browser the user picked, after the warning is acknowledged: %o', async (found, kind) => {
+  const bridge = await chooser([found]);
+  expect(bridge.calls('host_browser_discover')).toEqual([{sessionId: 's1'}]);
+  expect(await screen.findByRole('radio', {name: new RegExp(found.name)})).toBeTruthy();
+  const attach = screen.getByRole('button', {name: 'Attach'});
+  expect(attach.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(attach);
+  expect(bridge.calls('host_browser_start')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('checkbox', {name: 'I understand what attaching exposes'}));
+  fireEvent.click(attach);
+  await vi.waitFor(() => expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  expect(bridge.calls('host_browser_start')[1]).toMatchObject({sessionId: 's1', attach: {id: found.id, kind, acknowledged: true}});
+  expect(screen.queryByRole('radio')).toBeNull();
+});
+
+it('shows the wait for the host, the browser\'s own tabs without a way to close them, and detaches without touching the browser', async () => {
+  const bridge = await chooser([chromeFound, firefoxFound]);
+  await attachChrome();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  bridge.push(jsonBytes({type: 'state', state: 'awaitingApproval', capabilities: {attached: true}}));
+  await vi.waitFor(() => expect(state()).toBe('Waiting for approval in the browser'));
+  expect(screen.getByText(/click Allow in the "Allow remote debugging" dialog/)).toBeTruthy();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(3));
+  bridge.push(jsonBytes({type: 'state', state: 'running', capabilities: {attached: true}}));
+  bridge.push(tabs('a', 'b'));
+  fireEvent.click(await screen.findByText('Tab b'));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId: 's1', browserId: 'browser-1', action: {type: 'activateTab', id: 'b'}}));
+  fireEvent.click(screen.getByRole('button', {name: 'New tab'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_navigate')).toContainEqual({sessionId: 's1', browserId: 'browser-1', action: {type: 'newTab'}}));
+  expect(screen.queryByRole('button', {name: /Close tab/})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Detach'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop')).toHaveLength(2));
+  expect(bridge.calls('host_browser_navigate').map(call => call.action)).not.toContainEqual(expect.objectContaining({type: 'closeTab'}));
+  expect(await screen.findByText('Detached. Your browser and its tabs were left as they were.')).toBeTruthy();
+  // Attaching again goes through the chooser and its acknowledgement; nothing restarts by itself.
+  expect(screen.queryByRole('button', {name: 'Start again'})).toBeNull();
+  expect(bridge.calls('host_browser_start')).toHaveLength(2);
+});
+
+it('names why an attach ended and offers the chooser again instead of starting it again', async () => {
+  const bridge = await chooser([chromeFound]);
+  await attachChrome();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  bridge.push(jsonBytes({type: 'closed', reason: 'AttachRefused'}));
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Refused on the host. Nothing was connected.');
+  fireEvent.click(screen.getByRole('button', {name: 'Attach to your browser'}));
+  expect(await screen.findByRole('radio', {name: /Google Chrome/})).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'Attach'}).hasAttribute('disabled')).toBe(true);
+});
+
+it('explains how to launch a debuggable browser when none is found, with copy buttons, and keeps the blank session', async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', {...navigator, clipboard: {writeText}});
+  const bridge = await chooser([]);
+  expect(await screen.findByText('No browser on this host accepts a connection yet.')).toBeTruthy();
+  expect(screen.queryByRole('button', {name: 'Attach'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Copy the Chrome command'}));
+  expect(writeText).toHaveBeenLastCalledWith('google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.config/lazysh-chrome"');
+  fireEvent.click(screen.getByRole('button', {name: 'Copy the chrome://inspect address'}));
+  expect(writeText).toHaveBeenLastCalledWith('chrome://inspect/#remote-debugging');
+  fireEvent.click(screen.getByRole('button', {name: 'Copy the Firefox command'}));
+  expect(writeText).toHaveBeenLastCalledWith('firefox --remote-debugging-port=9222');
+  fireEvent.click(screen.getByRole('button', {name: 'Open a blank session instead'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_start')).toHaveLength(2));
+  expect(bridge.calls('host_browser_start')[1]).not.toHaveProperty('attach');
+  await act(async () => { await uiI18n.changeLanguage('pt-BR'); });
+  expect(screen.getByRole('button', {name: 'Anexar ao seu navegador'})).toBeTruthy();
+});
+
+it('says so when the host cannot be asked for browsers', async () => {
+  const bridge = relayBridge();
+  render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  vi.mocked(invoke).mockImplementation(async command => { if (command === 'host_browser_discover') throw new Error('nope'); return undefined; });
+  fireEvent.click(screen.getByRole('button', {name: 'Attach to your browser'}));
+  expect(await screen.findByText(/Could not look for browsers on the host\./)).toBeTruthy();
+  expect(screen.queryByRole('button', {name: 'Attach'})).toBeNull();
+});
+
+it('never re-attaches by itself after the relay released an attached browser while hidden', async () => {
+  const bridge = relayBridge('browser-1', {host_browser_discover: {schemaVersion: 1, browsers: [chromeFound]}});
+  const view = render(<HostBrowserPanel sessionId="s1"/>);
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(1));
+  fireEvent.click(screen.getByRole('button', {name: 'Attach to your browser'}));
+  bridge.push(jsonBytes({type: 'closed', reason: 'Stopped'}));
+  await attachChrome();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  view.rerender(<HostBrowserPanel sessionId="s1" visible={false}/>);
+  bridge.push(jsonBytes({type: 'closed', reason: 'IdleReleased'}));
+  await vi.waitFor(() => expect(bridge.calls('host_browser_stop')).toHaveLength(2));
+  view.rerender(<HostBrowserPanel sessionId="s1" visible/>);
+  await settle();
+  expect(bridge.calls('host_browser_start')).toHaveLength(2);
+  expect(screen.getByRole('button', {name: 'Attach to your browser'})).toBeTruthy();
+});

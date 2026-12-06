@@ -107,7 +107,8 @@ build and the commands, in the
 
 **Status.** The companion side for Chrome and Chromium is built ([#3833](https://github.com/mihazs/lazysh/issues/3833),
 epic [#3832](https://github.com/mihazs/lazysh/issues/3832)) and so is the app's bridge for it
-([#3835](https://github.com/mihazs/lazysh/issues/3835), see "App bridge"); the screen and Firefox are not.
+([#3835](https://github.com/mihazs/lazysh/issues/3835), see "App bridge") and the screen
+([#3836](https://github.com/mihazs/lazysh/issues/3836), see "The screen in the app"); Firefox is not.
 
 - `lazysh-agent host-browser discover` prints `{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`: the
   browsers of this user whose `DevToolsActivePort` is in a standard user-data directory (Chrome, Chrome Beta and Dev,
@@ -132,6 +133,28 @@ epic [#3832](https://github.com/mihazs/lazysh/issues/3832)) and so is the app's 
   pages it opened and closes its connection, after the browser has answered its last command. It never sends
   `Browser.close`; the browser, its other pages, its profile and the user's debug setting are as they were.
   `capabilities.attached` is `true` in `state`.
+
+**The screen in the app.** The tool's bar offers **Attach to your browser** beside **Stop browser**; the managed blank
+session still starts first, as before. Choosing it stops the managed browser and opens the chooser, which is
+browser-kind agnostic (a kind icon and the name that discovery printed):
+
+1. It calls `host_browser_discover` and lists the browsers as radio buttons (**Look again** discovers anew). A single
+   browser is preselected.
+2. It shows the warning (what an attach exposes: the open tabs with titles and addresses, cookies and signed-in
+   sessions in reach; loopback only, the phone never learns the port; the app never closes the user's tabs or browser;
+   the host's dialog names no app) and a checkbox. **Attach** stays disabled until a browser is picked and the box is
+   ticked, and only then passes `attach {id, kind, acknowledged: true}` to `host_browser_start`.
+3. While the browser waits for **Allow** on the host the bar says "Waiting for approval in the browser", with a hint
+   that the phone cannot answer the dialog, and **Cancel**. The view then lists the browser's tabs and switches
+   between them, and **New tab** opens a page the relay may close. A tab's close button is not drawn for an attached
+   browser. **Detach** stops the relay, which leaves the browser as it was, and says so. An attach that ended, for any
+   reason, offers the chooser again; it is never started again by itself (nor after the relay released an idle,
+   hidden view), because each attempt raises a dialog on the host's screen.
+4. With nothing to attach to, the screen shows how to launch Chrome (`--remote-debugging-port=9222
+   --user-data-dir=...`, or the `chrome://inspect/#remote-debugging` box on Chrome 144 or newer) and Firefox
+   (`--remote-debugging-port`), each with a copy button. **Open a blank session instead** starts the managed browser.
+
+Not exercised by tests: a real browser attach on a device (the tests answer the bridge by hand).
 
 **Two ways for the user to get an endpoint**, both done by the user on the host:
 
