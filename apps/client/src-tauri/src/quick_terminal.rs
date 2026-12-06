@@ -50,6 +50,9 @@ pub struct Outcome {
 }
 
 fn validate(host: &Host, request: &RunRequest) -> Result<()> {
+    if matches!(host, Host::Terminal) {
+        return Err(invalid("A terminal session has no tabs"));
+    }
     text(&request.name, 200, "Enter a tab name")?;
     absolute_path(&request.directory)?;
     let command = &request.command;
@@ -126,11 +129,13 @@ fn create_argv(host: &Host, request: &RunRequest) -> Vec<String> {
             "sh",
             &request.command,
         ]),
+        // `validate` refuses a terminal host before any step is built.
+        Host::Terminal => vec![],
     }
 }
 fn run_argvs(host: &Host, pane: &str, command: &str) -> Vec<Vec<String>> {
     match host {
-        Host::Tmux(..) | Host::Zellij(_) => vec![],
+        Host::Tmux(..) | Host::Zellij(_) | Host::Terminal => vec![],
         Host::Herdr(name) => vec![args(&[
             "herdr",
             "--session",
@@ -155,6 +160,7 @@ fn created(host: &Host, reply: &str) -> Option<(Option<String>, String)> {
             let window = reply.trim();
             tmux_window(window).then(|| (Some(window.to_owned()), String::new()))
         }
+        Host::Terminal => None,
         Host::Herdr(_) => {
             let value = json(reply)?;
             let tab = value.pointer("/result/tab/tab_id")?.as_str()?;
