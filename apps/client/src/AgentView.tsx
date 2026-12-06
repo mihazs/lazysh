@@ -409,6 +409,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     </header>
     {menu && <div id={menuId} className="agent-view-menu" role="group" aria-label={t('agentViewOptions')}>
       {companionNotice?.version && <p className="agent-menu-companion-version">{t('companionNoticeVersion',{version:companionNotice.version})}</p>}
+      {reader && <button type="button" className="agent-menu-search" aria-pressed={reading.search} onClick={()=>{changeReading({...reading,search:!reading.search,query:''});setMenu(false);}}>{t('agentSearch')}</button>}
       {!selected && !herdrSession && (reader || binding.kind==='partial') && <button type="button" aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</button>}
       {herdrSession && (selected?.linked || pending) && <button type="button" onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</button>}
       {herdrSession && !selected && linked && <button type="button" onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</button>}
