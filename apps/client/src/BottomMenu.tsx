@@ -1,4 +1,4 @@
-import {ChevronDown,Keyboard,KeyboardOff,PanelBottomClose,PanelBottomOpen,PenOff,SquarePen,type LucideIcon} from 'lucide-react';
+import {ChevronDown,Command,Keyboard,KeyboardOff,PanelBottomClose,PanelBottomOpen,PenOff,SquarePen,type LucideIcon} from 'lucide-react';
 import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {useEdgeGestures,useSwipeToClose} from './edgeGestures';
 import {t,useUi} from './i18n/core';
@@ -26,6 +26,8 @@ export type BottomMenuProps = {
   onToggleToolbar: () => void;
   /** The soft keyboard show/hide button; omitted where the platform has none. */
   keyboard?: {open: boolean; onToggle: () => void};
+  /** Opens the shortcut palette, which has no room in the compact phone header. */
+  onOpenPalette?: () => void;
   disabled?: boolean;
 };
 
@@ -39,7 +41,7 @@ function Item({icon: Icon, label, onClick, disabled}: {icon: LucideIcon; label: 
  * never resizes while it is open, and every action closes it. A swipe up from the bottom band
  * drags it open under the finger; a swipe down closes it. A visible button opens the same menu.
  */
-export default function BottomMenu({open, onOpenChange, composing, onToggleComposer, toolbarVisible, onToggleToolbar, keyboard, disabled}: BottomMenuProps) {
+export default function BottomMenu({open, onOpenChange, composing, onToggleComposer, toolbarVisible, onToggleToolbar, keyboard, onOpenPalette, disabled}: BottomMenuProps) {
   useUi();
   const id = useId();
   const sheet = useRef<HTMLDivElement>(null);
@@ -76,6 +78,7 @@ export default function BottomMenu({open, onOpenChange, composing, onToggleCompo
         <Item icon={composing ? PenOff : SquarePen} disabled={disabled} label={composing ? t('bottomMenuHideComposer') : t('bottomMenuShowComposer')} onClick={act(onToggleComposer)} />
         <Item icon={toolbarVisible ? PanelBottomClose : PanelBottomOpen} label={toolbarVisible ? t('bottomMenuHideToolbar') : t('bottomMenuShowToolbar')} onClick={act(onToggleToolbar)} />
         {keyboard && <Item icon={keyboard.open ? KeyboardOff : Keyboard} disabled={disabled} label={keyboard.open ? t('bottomMenuHideKeyboard') : t('bottomMenuShowKeyboard')} onClick={act(keyboard.onToggle)} />}
+        {onOpenPalette && <Item icon={Command} disabled={disabled} label={t('terminalPalette')} onClick={act(onOpenPalette)} />}
       </div>
     </div>
   </>;
