@@ -98,24 +98,7 @@ async fn bound_requests_decrypt_to_exact_original_device_and_fixed_expiry_across
         .await
         .unwrap();
 
-    let directory = std::mem::replace(&mut fixture._directory, tempfile::tempdir().unwrap());
-    let config_path = directory.path().join("push.json");
-    fixture
-        .service
-        .0
-        .config
-        .push()
-        .unwrap()
-        .write(&config_path)
-        .unwrap();
-    let certificate = fixture.sink.pem.clone();
-    drop(fixture);
-    let config = PushConfig::read(&config_path)
-        .unwrap()
-        .with_test_root(reqwest::Certificate::from_pem(certificate.as_bytes()).unwrap());
-    let service =
-        Service::open(Config::web_push(directory.path().join("state"), ADMIN, config).unwrap())
-            .unwrap();
+    let (_directory, service) = fixture.reopen();
     let third = claim_reopened(&service).await;
     assert_eq!(third.attempts, 3);
     let wire = third.push.as_ref().unwrap();
