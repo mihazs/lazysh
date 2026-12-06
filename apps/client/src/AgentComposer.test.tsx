@@ -438,6 +438,28 @@ it('recalls earlier prompts with Up and Down only from an empty or untouched rec
   type('second prompt edited');fireEvent.keyDown(box(),{key:'ArrowUp'});expect(box().value).toBe('second prompt edited');
 });
 
+it('browses earlier prompts from the touch strip: transcript prompts, newest first, a pick fills the field without sending, and Older and Newer give the draft back',async()=>{
+  await bound({sessionId:'history-strip',prompts:['from the terminal','older one','newest one']});
+  const chip=(name:string)=>screen.getByRole('button',{name:new RegExp(name)});
+  fireEvent.click(chip(t('agentComposerChipHistory')));
+  const list=screen.getByRole('listbox',{name:t('agentComposerHistoryList')});
+  expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['newest one','older one','from the terminal']);
+  fireEvent.click(within(list).getByRole('button',{name:'older one'}));
+  expect(box().value).toBe('older one');expect(screen.queryByRole('listbox')).toBeNull();expect(inputs()).toHaveLength(0);
+  type('my draft');
+  fireEvent.click(chip(t('agentComposerHistoryOlder')));expect(box().value).toBe('newest one');
+  fireEvent.click(chip(t('agentComposerHistoryOlder')));expect(box().value).toBe('older one');
+  fireEvent.click(chip(t('agentComposerHistoryNewer')));expect(box().value).toBe('newest one');
+  fireEvent.click(chip(t('agentComposerHistoryNewer')));expect(box().value).toBe('my draft');
+  expect((chip(t('agentComposerHistoryNewer')) as HTMLButtonElement).disabled).toBe(true);
+  expect(inputs()).toHaveLength(0);
+});
+
+it('offers no history chips while there is nothing to recall',async()=>{
+  await bound({sessionId:'history-none'});
+  expect(screen.queryByRole('button',{name:new RegExp(t('agentComposerChipHistory'))})).toBeNull();
+});
+
 it('filters slash commands as you type, inserts the picked one without sending, and says when it opens a terminal dialog',async()=>{
   await bound();
   type('/mod');
