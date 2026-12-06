@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.132.0
+
+### Minor Changes
+
+- feat(agents): show Grok Build goal status in the Agent view ([#3528](https://github.com/mihazs/lazysh/pull/3528))
+
+  <details><summary>Details</summary>
+
+  The goal comes from recorded Grok updates; unsupported or invalid statuses do not retain an old goal.
+
+  </details>
+
 ## 1.131.0
 
 No changes in this release.

@@ -10,6 +10,26 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.132.0] - 2026-12-06
+
+### New
+
+- **terminal:** add a floating shortcut palette ([#3498](https://github.com/mihazs/lazysh/pull/3498))
+- **onboarding:** guide first-time host and companion setup ([#3493](https://github.com/mihazs/lazysh/pull/3493))
+- **home:** show saved hosts on the phone ([#3493](https://github.com/mihazs/lazysh/pull/3493))
+- **agents:** show reported activity in desktop columns ([#3496](https://github.com/mihazs/lazysh/pull/3496))
+- **agents:** show Grok Build goal status in the Agent view ([#3528](https://github.com/mihazs/lazysh/pull/3528))
+
+### Fixed
+
+- **notifications:** resume paused remote notifications without hanging ([#3494](https://github.com/mihazs/lazysh/pull/3494))
+
+### Under the hood
+
+- **windows:** require the Windows-to-WSL multiplexer tests to pass ([#3523](https://github.com/mihazs/lazysh/pull/3523))
+- **chat:** verify recorded images and Follow on Android ([#3520](https://github.com/mihazs/lazysh/pull/3520))
+- **chat:** verify return to a scrolled tmux pane ([#3489](https://github.com/mihazs/lazysh/pull/3489))
+
 ## [1.131.0] - 2026-12-06
 
 ### New

@@ -1,0 +1,7 @@
+- add a floating shortcut palette
+- guide first-time host and companion setup
+- show saved hosts on the phone
+- show reported activity in desktop columns
+- resume paused remote notifications without hanging
+- show Grok Build goal status in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.132.0
