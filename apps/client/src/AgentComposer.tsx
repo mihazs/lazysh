@@ -10,6 +10,7 @@ import AgentComposerNotice from './AgentComposerNotice';
 import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTerminal';
 import type {QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
+import {clearDraft,draftKey,readDraft,saveDraft} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -36,8 +37,6 @@ export type ComposerProof={kind:'tmux';paneId:string}|{kind:'herdr';pane:string;
 const LIMIT=65536;
 /** The height of the field, in px, past which the draft is more than one line. */
 const TALL=56;
-/** Unsent drafts by conversation: they outlive the view switching to the terminal and back, never a reload. */
-const drafts=new Map<string,string>();
 // A Zellij pane is named by the report itself: there is no destination of the terminal to compare it with.
 const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' ? true : proof.kind==='tmux'
   ? 'paneId' in destination && destination.paneId===proof.paneId
@@ -46,8 +45,10 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
-export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
-  sessionId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
+export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+  sessionId:string;
+  /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
+  hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
   prompts?:readonly string[];
@@ -69,8 +70,10 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   useUi();
   // The agent's own session names the conversation, so a transcript that moves to a new file keeps its draft.
   const key=JSON.stringify([sessionId,conversation.agent,conversation.report?.sessionId??conversation.path]);
-  const [draft,setDraft]=useState(()=>drafts.get(key)??'');
-  const revision=useRef(0),composing=useRef(false),current=useRef(key);
+  // The stored draft is named without the live session, so it survives a reload and a reconnect.
+  const stored=draftKey(hostId,conversation.agent,conversation.report?.sessionId??conversation.path);
+  const [draft,setDraft]=useState(()=>readDraft(stored)?.text??'');
+  const revision=useRef(0),composing=useRef(false),current=useRef(key),storedKey=useRef(stored);
   const [compositionActive,setCompositionActive]=useState(false);
   const [attachmentOpen,setAttachmentOpen]=useState(false);
   const [terminalOpen,setTerminalOpen]=useState(false);
@@ -95,9 +98,10 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const wantCaret=useRef<number|undefined>(undefined);
   const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number}>();
   const [stopArmed,setStopArmed]=useState(false);
-  const edit=useCallback((next:string)=>{
+  // A recalled prompt is shown, not kept: the stored draft stays until the person edits.
+  const edit=useCallback((next:string,keep=true)=>{
     revision.current++;setDraft(next);setStaged(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
-    if(next)drafts.set(current.current,next);else drafts.delete(current.current);
+    if(!next)clearDraft(storedKey.current);else if(keep && !composing.current)saveDraft(storedKey.current,{text:next});
   },[]);
   useEffect(()=>{
     if(!stopArmed)return;
@@ -105,10 +109,10 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     return ()=>clearTimeout(timer);
   },[stopArmed]);
   useEffect(()=>{
-    current.current=key;revision.current++;composing.current=false;
-    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(drafts.get(key)??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
+    current.current=key;storedKey.current=stored;revision.current++;composing.current=false;
+    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key]);
-  const attach=useAgentAttachments({key,sessionId,draft,caret,limit:LIMIT,composing,edit,place:position=>{wantCaret.current=position;}});
+  const attach=useAgentAttachments({key,stored,sessionId,draft,caret,limit:LIMIT,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
   const source=useMemo<TerminalSource|undefined>(()=>{
@@ -193,7 +197,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
   const move=(direction:'older'|'newer')=>{
     const next=step(history,walk.current,draft,direction);
-    if(next){walk.current=next;if(next.text!==draft)wantCaret.current=next.text.length;edit(next.text);field.current?.focus({preventScroll:true});}
+    if(next){walk.current=next;if(next.text!==draft)wantCaret.current=next.text.length;edit(next.text,false);field.current?.focus({preventScroll:true});}
   };
   const chips:PromptHistoryChips={open:historyOpen,canOlder:!(walking && walk.current.index===0),canNewer:walking,
     onList:()=>{setHistoryOpen(open=>!open);setSlashIndex(0);},onOlder:()=>move('older'),onNewer:()=>move('newer')};
@@ -209,7 +213,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const submitAfterComposition=useRef<string|undefined>(undefined);
   const submissionTarget=JSON.stringify([key,proofKey,stock,zellij,source,labels?.backend]);
   function endComposition() {
-    return finishComposition(field.current,composing,draft,value=>{setCompositionActive(false);attach.compose.end(value);});
+    return finishComposition(field.current,composing,draft,value=>{setCompositionActive(false);saveDraft(storedKey.current,{text:value});attach.compose.end(value);});
   }
   useEffect(()=>{
     const pending=submitAfterComposition.current;
@@ -270,7 +274,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
       <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
         onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
-        onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);attach.compose.end(event.currentTarget.value);}}
+        onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);saveDraft(storedKey.current,{text:event.currentTarget.value});attach.compose.end(event.currentTarget.value);}}
         onPaste={event=>{const files=[...event.clipboardData?.files ?? []];if(files.length){event.preventDefault();void attach.upload(files);}}}
         // Enter sends with a hardware keyboard; a touch keyboard keeps Enter as a new line and sends with the button.
         aria-controls={popup?paletteId:undefined} aria-activedescendant={popup?`${paletteId}-${Math.min(slashIndex,popup.items.length-1)}`:undefined}
@@ -284,7 +288,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
           }
           if((event.key==='ArrowUp' || event.key==='ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey){
             const next=recall(history,walk.current,draft,event.key==='ArrowUp'?'up':'down');
-            if(next){event.preventDefault();walk.current=next;edit(next.text);}
+            if(next){event.preventDefault();walk.current=next;edit(next.text,false);}
             return;
           }
           if(event.key==='Enter' && !event.shiftKey && (event.metaKey || event.ctrlKey || !coarse())){event.preventDefault();submit();}
