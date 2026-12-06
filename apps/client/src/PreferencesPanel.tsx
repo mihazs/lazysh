@@ -15,7 +15,7 @@ import {shiftedChordHint} from "./keyboard";
 import {navigationKeyAvailable, navigationShortcutDefaults, navigationShortcutKeys, navigationShortcutOff, navigationShortcutSlots, navigationShortcutViews, parseNavigationShortcuts, type NavigationShortcut} from "./navigationShortcuts";
 import ToolbarKeysEditor from "./ToolbarKeysEditor";
 import GestureBindingField from "./GestureBindingField";
-import {setShowTopBar, useShowTopBar} from "./sideMenuMode";
+import {setShowActionBar, setShowTopBar, useShowActionBar, useShowTopBar} from "./sideMenuMode";
 import {setAgentAutoScroll, useAgentAutoScroll} from "./agentAutoScrollSetting";
 import GestureTestPage from "./GestureTestPage";
 import TerminalEngineChoice from "./TerminalEngineChoice";
@@ -46,6 +46,7 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
   useUi();
   const preferences = usePreferences();
   const topBar = useShowTopBar();
+  const actionBar = useShowActionBar();
   const agentAutoScroll = useAgentAutoScroll();
   const invoke = useProtectedInvoke();
   const optionAsMetaSupport = useOptionAsMetaSupport();
@@ -97,6 +98,8 @@ export default function PreferencesPanel({pages=[],footer,usageAccounts=[],termi
     <label>{t("preferencesDefaultSessionView")}<select value={preferences.defaultSessionView ?? "terminal"} onChange={e => update({defaultSessionView: e.target.value === "agent" ? "agent" : undefined})}><option value="terminal">{t("sessionViewTerminal")}</option><option value="agent">{t("sessionViewAgent")}</option></select></label>
     <label><input type="checkbox" checked={topBar} onChange={e => setShowTopBar(e.target.checked)} />{t("preferencesShowTopBar")}</label>
     <p>{t("preferencesShowTopBarHint")}</p>
+    <label><input type="checkbox" checked={actionBar} onChange={e => setShowActionBar(e.target.checked)} />{t("preferencesShowActionBar")}</label>
+    <p>{t("preferencesShowActionBarHint")}</p>
     <label><input type="checkbox" checked={agentAutoScroll} onChange={e => setAgentAutoScroll(e.target.checked)} />{t("preferencesAgentAutoScroll")}</label>
     <p>{t("preferencesAgentAutoScrollHint")}</p>
     <button ref={themeOpener} type="button" onClick={()=>setThemeOpen(true)}>{t("preferencesAppTheme")}: {appThemeName}</button>

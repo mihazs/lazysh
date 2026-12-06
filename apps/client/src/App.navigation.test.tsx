@@ -10,6 +10,8 @@ import {aboutLocales} from './test/aboutData';
 import App from "./App";
 import {setGestureInsets, unknownInsets} from './gestureInsets';
 import {gestureTourKey,gestureTourVersion} from './gestureTourModel';
+import {actionBarKey} from './sideMenuMode';
+import {defaults,savePreferences} from './preferences';
 import {updateInbox} from './notificationStore';
 
 it('starts the checklist only after an empty host list is loaded and opens the host editor',async()=>{
@@ -384,8 +386,10 @@ describe('the navigation page and Android Back on a phone',()=>{
   const page=()=>screen.getByRole('complementary',{name:'Hosts and connections'});
   const handle=()=>document.querySelector<HTMLElement>('.gesture-action-chrome [aria-label="Open hosts"]');
   // The first-run tour opens 0.9 s after connecting and covers the page; these tests are about the page, not the tour.
-  beforeEach(()=>{phone();vi.mocked(localStorage.getItem).mockImplementation(key=>key===gestureTourKey?String(gestureTourVersion):null);act(()=>setGestureInsets({left:32,right:32,bottom:48,mandatoryBottom:48,navigation:'gesture'}));});
-  afterEach(()=>{act(()=>setGestureInsets(unknownInsets));});
+  const stored=(values:Record<string,string>)=>vi.mocked(localStorage.getItem).mockImplementation(key=>values[key]??null);
+  const tourSeen={[gestureTourKey]:String(gestureTourVersion)};
+  beforeEach(()=>{phone();stored({...tourSeen,[actionBarKey]:'true'});act(()=>setGestureInsets({left:32,right:32,bottom:48,mandatoryBottom:48,navigation:'gesture'}));});
+  afterEach(()=>{act(()=>{setGestureInsets(unknownInsets);savePreferences(defaults);});});
 
   it('offers the navigation action while the page is closed and makes it inert while the page is open, and Back closes the page',async()=>{
     const user=await connectForNavigation('handle-owner');
@@ -399,6 +403,24 @@ describe('the navigation page and Android Back on a phone',()=>{
     expect(page().classList.contains('sidebar-open')).toBe(false);
     await waitFor(()=>expect(handle()).not.toBeNull());
     expect(mocks.api.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('hides the action bar by default and shows it again when the setting is on', async()=>{
+    stored(tourSeen);
+    await connectForNavigation('default-owner');
+    await waitFor(()=>expect(screen.getByText('Live SSH terminal')).toBeTruthy());
+    expect(document.querySelector('.gesture-action-chrome')).toBeNull();
+    cleanup();
+    stored({...tourSeen,[actionBarKey]:'true'});
+    await connectForNavigation('on-owner');
+    await waitFor(()=>expect(handle()).not.toBeNull());
+  });
+
+  it.each([['view-switch','viewSwitch'],['bottom-menu','bottomMenu']])('keeps the action bar with the setting off when the %s gesture is switched off, so its action is not gesture-only',async(_name,gesture)=>{
+    stored(tourSeen);
+    act(()=>savePreferences({...defaults,edgeGestures:{...defaults.edgeGestures,leftMenu:true,bottomMenu:true,viewSwitch:true,zoneWidth:40,[gesture]:false}}));
+    await connectForNavigation('gesture-off-owner');
+    await waitFor(()=>expect(handle()).not.toBeNull());
   });
 
   it('keeps a Back handler registered, closes the page every time, and never leaves the app',async()=>{

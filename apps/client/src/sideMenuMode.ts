@@ -20,6 +20,25 @@ const subscribe = deviceSettingSubscriber(changed);
 
 export function useShowTopBar() { return useSyncExternalStore(subscribe, read, () => false); }
 
+/** "Show the action bar": the strip of menu, view and bottom-menu buttons above the terminal on phones. Off by default; device-local. */
+export const actionBarKey = 'lazysh.show-action-bar.v1';
+const actionBarChanged = 'lazysh-show-action-bar';
+let actionBarFallback = false;
+
+function readActionBar() {
+  try { return localStorage.getItem(actionBarKey) === 'true'; } catch { return actionBarFallback; }
+}
+
+export function setShowActionBar(value: boolean) {
+  actionBarFallback = value;
+  try { localStorage.setItem(actionBarKey, String(value)); } catch { /* Storage is blocked: the choice holds until the app restarts. */ }
+  window.dispatchEvent(new Event(actionBarChanged));
+}
+
+const subscribeActionBar = deviceSettingSubscriber(actionBarChanged);
+
+export function useShowActionBar() { return useSyncExternalStore(subscribeActionBar, readActionBar, () => false); }
+
 const coarse = '(pointer: coarse)';
 function watchPointer(callback: () => void) {
   const media = typeof window.matchMedia === 'function' ? window.matchMedia(coarse) : undefined;

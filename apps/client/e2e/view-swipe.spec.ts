@@ -3,7 +3,7 @@ import {agentView,conversationText,emptyAgent,openSwipeWorkspace,terminal,touchs
 import {oneUi,reportGestureInsets,threeButtons} from './fixtures/gestureInsets';
 
 test.use({viewport:{width:415,height:900}});
-test.beforeEach(async({page})=>page.addInitScript(()=>localStorage.setItem('lazysh.gestureTour.v1','999')));
+test.beforeEach(async({page})=>page.addInitScript(()=>{localStorage.setItem('lazysh.gestureTour.v1','999');localStorage.setItem('lazysh.show-action-bar.v1','true');}));
 const switcher=(page:Page)=>page.getByRole('group',{name:'Session view',exact:true});
 const stored=(page:Page)=>page.evaluate(()=>localStorage.getItem('lazysh-session-views'));
 /** The strip the swipes move: the whole session body, at a height away from the soft-key rows. */
