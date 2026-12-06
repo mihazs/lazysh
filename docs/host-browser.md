@@ -105,19 +105,24 @@ endpoint on the host, and the screen only connects to it. What a real Chrome doe
 build and the commands, in the
 [feasibility note](reference/host-browser-feasibility.md#attaching-to-a-running-chrome-approval-mode).
 
-**Status.** The companion side for Chrome and Chromium is built ([#3833](https://github.com/mihazs/lazysh/issues/3833),
-epic [#3832](https://github.com/mihazs/lazysh/issues/3832)); the screen, the app's bridge and Firefox are not.
+**Status.** The companion side for Chrome and Chromium ([#3833](https://github.com/mihazs/lazysh/issues/3833)) and
+for Firefox ([#3834](https://github.com/mihazs/lazysh/issues/3834)) is built, epic
+[#3832](https://github.com/mihazs/lazysh/issues/3832); the screen and the app's bridge are not.
 
 - `lazysh-agent host-browser discover` prints `{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`: the
   browsers of this user whose `DevToolsActivePort` is in a standard user-data directory (Chrome, Chrome Beta and Dev,
   Chromium; on Linux also the `--user-data-dir` of every process of the user started with `--remote-debugging-port`)
-  and whose file is the user's own (not a link, at most 512 bytes), where something listens on that loopback
-  port now. A file that a quit browser left behind is not listed. The id is `chrome-<port>`; the browser's WebSocket
-  path, the directory and the process are never printed. It needs the host browser switch on and starts nothing.
+  and those whose Firefox profile holds `WebDriverBiDiServer.json` (the profiles in the standard places for Firefox,
+  its snap and flatpak builds and macOS; on Linux also the `--profile` of every such process; the profiles the relay
+  makes for its own managed Firefox are never listed). The file must be the user's own (not a link, at most
+  512 bytes), name the loopback, and something must listen on that port now. A file that a quit browser left
+  behind is not listed. The id is `chrome-<port>` or `firefox-<port>`; a Chromium's WebSocket path, the directory
+  and the process are never printed. It needs the host browser switch on and starts nothing.
 - `open {..., attach: {id, acknowledged}}` makes the relay use that browser instead of starting one. `acknowledged`
   must be `true`, or the session ends with `AttachNotAcknowledged` before anything is contacted; an id that a fresh
   discovery does not list ends it with `AttachTargetNotFound`, and any other field of `attach`, such as a port, is a
-  malformed `open`. Only `"browser": "chrome"` is accepted for now (`BrowserUnsupported` otherwise).
+  malformed `open`. An id is for the browser that discovery gave it to: `"browser": "firefox"` with a `chrome-`
+  id, or the other way, ends with `AttachTargetNotFound`.
 - The relay connects to the loopback WebSocket once, with the same closed command list. While the browser waits for
   the user to allow the connection on the host's screen the client gets `state {state: "awaitingApproval"}`; a
   refusal ends the session with `AttachRefused`, and no answer within two minutes with `AttachApprovalTimeout`.
@@ -131,13 +136,21 @@ epic [#3832](https://github.com/mihazs/lazysh/issues/3832)); the screen, the app
   pages it opened and closes its connection, after the browser has answered its last command. It never sends
   `Browser.close`; the browser, its other pages, its profile and the user's debug setting are as they were.
   `capabilities.attached` is `true` in `state`.
+- **Firefox** (a Firefox 159 or newer started with `--remote-debugging-port`; the version check is the managed
+  adapter's) is attached the same way, over WebDriver BiDi on `/session`, with the same closed command list and no
+  approval step. The relay creates its one BiDi session, lists the top-level contexts (up to 16, none ever
+  closed unless the relay created it), shows the first, and on detach clears the size of every context it sized, closes
+  the contexts it created and ends its session, after Firefox has answered, leaving Firefox and the user's contexts
+  running. Firefox allows one BiDi session at a time: a Firefox that already holds one ends the attach with
+  `BrowserSessionBusy`, and the relay never restarts it, replaces it or ends a session that is not its own, which
+  the managed adapter does for the browser it started itself.
 
 **Two ways for the user to get an endpoint**, both done by the user on the host:
 
 | Way | What the user does | What the app can rely on |
 | --- | --- | --- |
 | Approval mode, Chrome 144 or newer | Ticks "Allow remote debugging for this browser instance" at `chrome://inspect/#remote-debugging`. | A WebSocket on `127.0.0.1` whose every connection waits for **Allow** on the host's screen. The setting then outlives the browser: it comes back at the next start until the user unticks it. |
-| A debug flag the user started the browser with | Closes the browser and starts it again with `--remote-debugging-port`. All its windows go away. | An endpoint with no approval at all: whoever reaches the port holds the profile. Chrome 136 or newer ignores the flag on its default profile, so this is for a custom profile, other Chromium builds and, once Firefox ships, Firefox. |
+| A debug flag the user started the browser with | Closes the browser and starts it again with `--remote-debugging-port`. All its windows go away. | An endpoint with no approval at all: whoever reaches the port holds the profile. Chrome 136 or newer ignores the flag on its default profile, so this is for a custom profile, other Chromium builds and Firefox. |
 
 **What the screen requires.**
 
