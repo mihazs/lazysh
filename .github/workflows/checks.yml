@@ -2614,9 +2614,15 @@ jobs:
             'host::tests::local::only_the_three_newest_finished_copies_stay_staged_for_other_apps: test' \
             'host::tests::local::wsl::a_distribution_reports_files_and_repository_only_when_git_starts_inside_it: test' \
             'host::tests::local::wsl::a_link_resolves_to_a_path_of_the_distribution_and_never_outside_it: test' \
+            'host::tests::local::wsl::a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments: test' \
             'host::tests::local::wsl::every_command_runs_through_wsl_exe_from_the_home_directory_with_its_environment: test' \
             'host::tests::local::wsl::files_and_a_repository_diff_are_read_inside_the_distribution: test' \
-            'host::tests::local::wsl::only_this_distributions_paths_are_read_and_a_drive_path_is_translated_by_wslpath: test' | diff -u - <(printf '%s\n' "$actual")
+            'host::tests::local::wsl::only_this_distributions_paths_are_read_and_a_drive_path_is_translated_by_wslpath: test' \
+            'host::tests::local::wsl::wsl_capability_reports_only_a_checked_distribution_companion: test' \
+            'host::tests::local::wsl::wsl_companion_cannot_spawn_after_access_or_session_is_closed: test' \
+            'host::tests::local::wsl::wsl_companion_output_is_bounded_and_a_closed_stream_is_reaped: test' \
+            'host::tests::local::wsl::wsl_missing_or_unsafe_companions_never_fall_through_to_the_device: test' \
+            'host::tests::local::wsl::wsl_required_command_reports_old_managed_companion_without_replay: test' | diff -u - <(printf '%s\n' "$actual")
           bunx moon run client-native:test-local
       # Each suite runs even when an earlier one fails, so a red suite hides none of the others.
       - name: Exercise SFTP, previews, teardown and Git diff over real OpenSSH

@@ -146,29 +146,62 @@ impl Wsl {
     /// distribution if it is stopped, which WSL stops again when it has been idle.
     pub(crate) async fn tools(&self) -> Tools {
         let git = self.runs(&["git".into(), "--version".into()]).await;
+        let companion_source = self.companion_source().await;
         // Attachments and previews act on this Windows device, so they stay off (`Host::refuse_in_wsl`).
         Tools {
             files: git,
             repository: git,
+            companion: companion_source.is_some(),
+            companion_source,
             ..Tools::default()
         }
     }
-    async fn runs(&self, argv: &[String]) -> bool {
+    /// Only a positively identified Linux distribution can report its checked companion source.
+    async fn companion_source(&self) -> Option<crate::companion::local::Source> {
+        use crate::companion::{local::Source, resolve, words};
+        let probe = self
+            .capture(&["sh".into(), "-c".into(), resolve::PROBE.into()], 8192)
+            .await?;
+        let unix = resolve::parse(&probe).filter(|host| host.os == "linux")?;
+        let argv = words(&unix.source_command()).ok()?;
+        match self.capture(&argv, 64).await?.as_str() {
+            "managed\n" => Some(Source::Managed),
+            "path\n" => Some(Source::Path),
+            _ => None,
+        }
+    }
+    /// Bounded output and lifetime: capability discovery may run a distribution supplied by the host.
+    async fn capture(&self, argv: &[String], limit: usize) -> Option<String> {
         use std::process::Stdio;
+        use tokio::io::AsyncReadExt;
         let argv = self.argv(&[], argv);
         let mut command = tokio::process::Command::new(&argv[0]);
         command
             .args(&argv[1..])
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let Ok((mut child, _tree)) = lazysh_account_usage::spawn_owned(&mut command) else {
-            return false;
-        };
-        matches!(
-            tokio::time::timeout(PROBE_DEADLINE, child.wait()).await,
-            Ok(Ok(status)) if status.success()
-        )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let (mut child, _tree) = lazysh_account_usage::spawn_owned(&mut command).ok()?;
+        let stdout = child.stdout.take()?;
+        let bytes = tokio::time::timeout(PROBE_DEADLINE, async {
+            let mut bytes = Vec::new();
+            stdout
+                .take((limit + 1) as u64)
+                .read_to_end(&mut bytes)
+                .await
+                .ok()?;
+            if bytes.len() > limit || !child.wait().await.ok()?.success() {
+                return None;
+            }
+            Some(bytes)
+        })
+        .await
+        .ok()??;
+        String::from_utf8(bytes).ok()
+    }
+    async fn runs(&self, argv: &[String]) -> bool {
+        self.capture(argv, 8192).await.is_some()
     }
 }
 
