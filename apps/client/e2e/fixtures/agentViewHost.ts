@@ -18,6 +18,8 @@ export type AgentViewOptions={
   work?:unknown[];
   /** Messages the agent has not taken yet. */
   queued?:{text:string;timestamp?:string}[];
+  /** What the terminal shows once attached (as the pane's output); the shell prompt by default. */
+  terminal?:string;
 };
 declare global {interface Window {agentViewDesign:{inputs:{kind:string}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
@@ -42,7 +44,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
         case 'connect':return {sessionId:`ssh-${++connections}`};
         case 'attach_tmux':{
           const session=`display-${String(args.name)}`,events=args.events as {onmessage:(event:unknown)=>void};
-          setTimeout(()=>events.onmessage({type:'data',data:[...new TextEncoder().encode('$ claude\r\n')]}));
+          setTimeout(()=>events.onmessage({type:'data',data:[...new TextEncoder().encode(options.terminal??'$ claude\r\n')]}));
           return {sessionId:session};
         }
         case 'tmux_chat':{

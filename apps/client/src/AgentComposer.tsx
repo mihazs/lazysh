@@ -26,6 +26,9 @@ import {mentionAt,mentionText} from './agentFileMention';
 import {useAgentFileSuggestions} from './useAgentFileSuggestions';
 import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendReceipt';
 import {useNow} from './relativeTime';
+import {agentNames} from './agentImagePreferences';
+import {settleMirror,useInputMirror} from './useInputMirror';
+import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
@@ -43,7 +46,7 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
-export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal,quickTerminal}:{
+export default function AgentComposer({sessionId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
@@ -60,6 +63,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   onOpenTerminal?:()=>void;
   /** Where a new terminal tab can be made from here: the multiplexer the terminal is attached to. Without it the Terminal button is not offered. */
   quickTerminal?:QuickTerminalTarget;
+  /** The screen of the pane the agent runs in: its input box is mirrored into the draft. */
+  screen?:ScreenSource;
 }) {
   useUi();
   // The agent's own session names the conversation, so a transcript that moves to a new file keeps its draft.
@@ -124,6 +129,8 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const holdSend=useDialogOpen(sessionId) || dialogReported;
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
+    adopt:text=>{edit(text);wantCaret.current=text.length;}});
   const live=shown && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
@@ -271,7 +278,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onSent={(text,sentRevision)=>{
-        rememberPrompt(key,text);walk.current={index:null,text:''};
+        rememberPrompt(key,text);settleMirror(key,text);walk.current={index:null,text:''};
         setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
         if(revision.current===sentRevision)edit('');
         onSubmitted?.();
@@ -288,6 +295,7 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
     {clipboardError && <p role="alert" className="agent-composer-note">{uiErrorText(clipboardError)}</p>}
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
+    {mirror && <p role="status" className="agent-composer-note">{t(mirror==='synced'?'agentMirrorSynced':'agentMirrorSkipped')}</p>}
     {holdSend && ready && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {tooLong && <p role="status" className="agent-composer-note">{t('agentComposerTooLong',{limit:formatNumber(bytes)})}</p>}
     {staged && <p role="status" className="agent-composer-note">{t('chatDraftStaged')}</p>}
