@@ -1,0 +1,2 @@
+- show a workflow's live elapsed time from its own start in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.143.1

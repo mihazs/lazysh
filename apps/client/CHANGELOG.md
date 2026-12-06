@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.143.1
+
+### Patch Changes
+
+- feat(agents): show a workflow's live elapsed time from its own start in the Agent view ([#3086](https://github.com/mihazs/lazysh/pull/3086))
+
+  <details><summary>Details</summary>
+
+  A running workflow with a progress tree now shows how long it has run, counted from the workflow's own start and updated every second. A done, failed or stopped workflow keeps the time it ended at.
+
+  </details>
+
 ## 1.143.0
 
 ### Minor Changes
