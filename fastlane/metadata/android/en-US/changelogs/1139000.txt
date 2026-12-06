@@ -1,0 +1,2 @@
+- show the host companion version and available updates
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.139.0

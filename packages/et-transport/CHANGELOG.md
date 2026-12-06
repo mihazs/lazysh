@@ -1,5 +1,9 @@
 # @lazysh/et-transport
 
+## 1.139.0
+
+No changes in this release.
+
 ## 1.138.0
 
 No changes in this release.
