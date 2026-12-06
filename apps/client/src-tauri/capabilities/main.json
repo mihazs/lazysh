@@ -218,6 +218,7 @@
     "allow-get-host-features",
     "allow-update-host-features",
     "allow-host-browser-clear-data",
+    "allow-host-browser-discover",
     "allow-agent-transcript",
     "allow-agent-transcripts",
     "allow-agent-history",

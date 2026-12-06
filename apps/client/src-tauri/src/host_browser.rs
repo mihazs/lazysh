@@ -471,8 +471,32 @@ pub async fn host_browser_navigate(
         .await
 }
 
-/// The first message: the page's size, and an address if the caller has one. The relay checks both again.
-fn open_message(viewport: Viewport, url: Option<&str>) -> Result<Vec<u8>> {
+/// A browser the user already runs, named only by an id that `host-browser discover` printed (never a port or a
+/// path) and the kind it printed with it. `acknowledged` is the user's confirmation of what attaching exposes.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Attach {
+    id: String,
+    kind: Kind,
+    acknowledged: bool,
+}
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Chrome,
+    Firefox,
+}
+/// What discovery prints as an id: `chrome-9222`.
+pub(crate) fn valid_browser_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+}
+
+/// The first message: the page's size, and an address if the caller has one. The relay checks both again. An
+/// `attach` reaches the relay only with the user's acknowledgement: never a silent fall back to a managed browser.
+fn open_message(viewport: Viewport, url: Option<&str>, attach: Option<&Attach>) -> Result<Vec<u8>> {
     let address = valid_address;
     if !viewport.valid() {
         return Err(SshError::new(
@@ -490,11 +514,22 @@ fn open_message(viewport: Viewport, url: Option<&str>) -> Result<Vec<u8>> {
     if let Some(url) = url {
         open["url"] = url.into();
     }
+    if let Some(attach) = attach {
+        if !attach.acknowledged || !valid_browser_id(&attach.id) {
+            return Err(SshError::new(
+                "invalid_input",
+                "Attaching needs the acknowledgement and an id from discovery",
+            ));
+        }
+        open["browser"] = json!(attach.kind);
+        open["attach"] = json!({"id": attach.id, "acknowledged": true});
+    }
     Ok(wire::encode(&open))
 }
 
 /// Starts a browser on the host and returns its token. The channel opens in the background: the renderer
-/// learns how it went from the messages it pulls, `closed` among them. With `keep_profile` the relay keeps the
+/// learns how it went from the messages it pulls, `closed` among them. With `attach` the relay uses that browser
+/// instead of starting one, and says `awaitingApproval` while the user decides on the host's screen. With `keep_profile` the relay keeps the
 /// browser's profile on the host until **Clear browser data**; without it the profile ends with the session.
 #[tauri::command]
 pub async fn host_browser_start(
@@ -505,10 +540,11 @@ pub async fn host_browser_start(
     viewport: Viewport,
     url: Option<String>,
     keep_profile: Option<bool>,
+    attach: Option<Attach>,
 ) -> Protected<String> {
     access
         .run(async {
-            let open = open_message(viewport, url.as_deref())?;
+            let open = open_message(viewport, url.as_deref(), attach.as_ref())?;
             let serve = serve_command(keep_profile.unwrap_or(false));
             let session = state.session(&session_id).await?;
             let disconnected = session.cancel.subscribe();

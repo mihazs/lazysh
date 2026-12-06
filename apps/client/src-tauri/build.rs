@@ -321,6 +321,7 @@ fn main() {
         "get_host_features",
         "update_host_features",
         "host_browser_clear_data",
+        "host_browser_discover",
         "agent_transcript",
         "agent_usage",
         "account_usage",

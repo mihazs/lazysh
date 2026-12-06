@@ -1,13 +1,14 @@
 import {type RefObject, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {useProtectedInvoke} from '../access';
 import {captureUiError, LocalUiError, type UiErrorCause} from '../i18n/localError';
+import type {AttachRequest} from './attach';
 import type {FrameMetadata} from './cdp';
 import type {InputMessage} from './input';
 import {decodeRelayMessage, type BrowserCapabilities, type RelayMessage} from './relayMessage';
 import {type Blocked, type Navigation, type PageDialog, type View} from './model';
 import {isHostBrowserDataSaver,onHostBrowserDataSaver} from '../hostBrowserConfirmation';
 
-export type HostBrowserPhase = 'connecting' | 'running' | 'paused' | 'closed' | 'failed';
+export type HostBrowserPhase = 'connecting' | 'awaitingApproval' | 'running' | 'paused' | 'closed' | 'failed';
 export type HostBrowserPage = {title: string; url: string};
 /** What a decoded frame needs: pixels to draw and a way to release them. */
 export type Decoded = CanvasImageSource & {width: number; height: number; close?: () => void};
@@ -27,11 +28,14 @@ export function viewportOf(stage: {clientWidth: number; clientHeight: number} | 
 /**
  * Runs one host browser for the session while `run` is above zero: starts it, pulls its messages one at a time,
  * draws each frame on `canvas` and acknowledges it once it is drawn. While `visible` is false it pauses the relay
- * and neither draws nor acknowledges a frame that was already on its way. Leaving stops the browser.
+ * and neither draws nor acknowledges a frame that was already on its way. Leaving stops the browser. With `attach`
+ * the relay uses the browser the user already runs instead of starting one, and the phase is `awaitingApproval`
+ * until the user decides on the host's screen. Changing `attach` takes effect at the next start.
  */
-export function useHostBrowser({sessionId, canvas, stage, visible, decode = decodeJpeg}: {
-  sessionId: string; canvas: RefObject<HTMLCanvasElement | null>; stage: RefObject<HTMLElement | null>; visible: boolean; decode?: Decode;
+export function useHostBrowser({sessionId, canvas, stage, visible, attach, decode = decodeJpeg}: {
+  sessionId: string; canvas: RefObject<HTMLCanvasElement | null>; stage: RefObject<HTMLElement | null>; visible: boolean; attach?: AttachRequest; decode?: Decode;
 }) {
+  const attaching = useRef(attach);attaching.current = attach;
   const invoke = useProtectedInvoke();
   const dataSaver=useSyncExternalStore(onHostBrowserDataSaver,isHostBrowserDataSaver,isHostBrowserDataSaver);
   const saver=useRef(dataSaver);saver.current=dataSaver;
@@ -138,7 +142,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
     const stop = () => { const id = token; token = undefined; if(current.current===owned)current.current=undefined; if (id) void tell('host_browser_stop', id); };
     void (async () => {
       try {
-        const id = await invoke<string>('host_browser_start', {sessionId, viewport: viewportOf(stage.current)});
+        const id = await invoke<string>('host_browser_start', {sessionId, viewport: viewportOf(stage.current), ...attaching.current && {attach: attaching.current}});
         token = id;
         if (cancelled) return;
         const browser={id, paused: !isShown(), applied: true, booting: saver.current, pending: 0, resuming: false, writes: Promise.resolve() as Promise<unknown>, fail:(failure:unknown)=>{
@@ -178,7 +182,7 @@ export function useHostBrowser({sessionId, canvas, stage, visible, decode = deco
             if (isShown()) { browser.paused=false; await withinDeadline(queue(browser,'host_browser_resume')); }
           } else if (bootstrap && message.kind === 'refused') throw new LocalUiError('hostBrowserQualityUnavailable');
           if (cancelled) break;
-          if (message.kind === 'state') { if (message.capabilities) setCapabilities(message.capabilities); if (!bootstrap) setPhase(message.run); }
+          if (message.kind === 'state') { if (message.capabilities) setCapabilities(message.capabilities); if (!bootstrap || message.run === 'awaitingApproval') setPhase(message.run); }
           else if (message.kind === 'quality') setQuality(message);
           else if (message.kind === 'page') setPage({title: message.title, url: message.url});
           else if (message.kind === 'tabs') setView(message.view);
