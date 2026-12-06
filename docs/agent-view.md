@@ -840,11 +840,14 @@ transcript, so it works for dialogs no hook or transcript record describes.
   and what it keeps, and **Back** sends nothing.
 - **Vendor redraws.** Claude Code and Codex update themselves and redraw their dialogs without notice, and a redraw turns a card into the banner.
   `bun run --cwd apps/client agent-dialogs:check` (`apps/client/src/test/agentDialogDrift.ts`) runs each installed agent in a private tmux pane in a
-  throwaway directory, opens the dialogs of `/model`, `/theme`, `/permissions`, `/review`, `/resume` and others (no model call), reads the pane
+  throwaway directory, opens the dialogs of `/model`, `/theme`, `/permissions`, `/review`, `/resume` and others, reads the pane
   with the same lifts as the card and prints the agent's version and one line per dialog, `ok` or `FAIL /model unliftable (expected dialog)`. It
   exits 1 when a dialog that must lift does not, or when the card sees a dialog not at all (`none`). `--agent claude|codex` limits it and
   `--record DIR` writes each screen, sanitized (working directory, home directory, user name and e-mail addresses replaced), as
-  `AGENT-VERSION-COMMAND.txt`: review one, then add it to `apps/client/src/test/agentDialogs` with the change to the profile. It starts the
+  `AGENT-VERSION-COMMAND.txt`: review one, then add it to `apps/client/src/test/agentDialogs` with the change to the profile. An unrecognized
+  screen, a missing Escape footer or an Escape footer still visible after three attempts stops the check before another command. A screen
+  after Escape is not proof that the prompt is ready, and the initial command is sent before the resulting screen can be checked. The checker
+  therefore does not yet prove that a changed CLI cannot treat a command as a model prompt. It starts the
   real agents with their accounts, so it runs on a development host and not in CI; its own test drives a fake agent in a real tmux pane (skipped
   where tmux is not installed).
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
@@ -879,7 +882,7 @@ conversation binds and the view used to say only "No agent conversation for this
 
 Use a systemd user timer on a Linux development host with a dedicated checkout and the
 Claude Code and Codex profiles you intend to exercise. Verify the manual check with those
-profiles first. It opens slash command dialogs without sending a model prompt.
+profiles first. Unattended scheduling remains unverified until the checker can prove that its first slash command cannot be submitted as a model prompt.
 
 Save this service as `~/.config/systemd/user/lazysh-agent-dialog-drift.service`. Set
 `WorkingDirectory` to the dedicated checkout. Set `PATH` to the directories containing
