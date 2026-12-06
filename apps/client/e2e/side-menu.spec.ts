@@ -6,6 +6,7 @@ import {swipe} from './fixtures/touchSwipe';
 import {openPreferenceCategory} from './fixtures/workspaceControl';
 
 const topBarKey='lazysh.show-top-bar.v1';
+const actionBarKey='lazysh.show-action-bar.v1';
 /** The side menu is the full-screen navigation page: the one `aside` of hosts, Workspaces and Agents. */
 const menu=(page:Page)=>page.getByRole('complementary',{name:'Hosts and connections',exact:true});
 const header=(page:Page)=>page.locator('.workspace-header');
@@ -16,6 +17,7 @@ const settled=async(page:Page)=>expect.poll(()=>page.locator('.sidebar').evaluat
 // The engine holds edge swipes for a moment after a key press, so a swipe never follows typing.
 const openBySwipe=async(page:Page)=>{await page.waitForTimeout(900);await swipe(page,[2,520],[300,524]);await open(page);await settled(page);};
 const showTopBar=(page:Page,on:boolean)=>page.evaluate(([key,on])=>{localStorage.setItem(key,String(on));window.dispatchEvent(new Event('storage'));},[topBarKey,on] as const);
+const showActionBar=(page:Page,on:boolean)=>page.evaluate(([key,on])=>{localStorage.setItem(key,String(on));window.dispatchEvent(new Event('storage'));},[actionBarKey,on] as const);
 const tabs=(page:Page)=>page.getByRole('navigation',{name:'Workspace navigation',exact:true}).getByRole('button');
 const order=(page:Page)=>tabs(page).allInnerTexts();
 const current=(page:Page)=>tabs(page).and(page.locator('[aria-current="page"]')).innerText();
@@ -52,7 +54,7 @@ test.describe('phone, connected session',()=>{
   test.beforeEach(async({page},testInfo)=>{
     test.skip(testInfo.project.name!=='phone','The side menu is the phone layout.');
     // The first-run gesture tour would open over the session, so this fresh device has seen it (gesture-tour.spec.ts covers it).
-    await page.addInitScript(()=>localStorage.setItem('lazysh.gestureTour.v1','999'));
+    await page.addInitScript(()=>{localStorage.setItem('lazysh.gestureTour.v1','999');localStorage.setItem('lazysh.show-action-bar.v1','true');});
   });
 
   test('the connection list keeps the top bar; a session replaces it with visible navigation',async({page})=>{
@@ -88,6 +90,19 @@ test.describe('phone, connected session',()=>{
     expect(Math.abs(gained)).toBeLessThanOrEqual(Math.ceil(Math.abs(withBar.bar-without.actions)/withBar.rowPx));
     // The PTY has the new size too, not only the screen.
     expect(await page.evaluate(()=>window.simpleShortcutResizes.at(-1)!.rows)).toBe(without.rows);
+  });
+
+  test('the action strip is hidden by default and gives its height back to the terminal',async({page})=>{
+    await openSession(page);
+    const bodyHeight=async()=>{await page.waitForTimeout(400);return page.locator('.session-body').evaluate(node=>node.getBoundingClientRect().height);};
+    const strip=page.locator('.gesture-action-chrome');
+    await expect(strip).toBeVisible();
+    const stripHeight=(await strip.boundingBox())!.height;
+    const withStrip=await bodyHeight();
+    await showActionBar(page,false);
+    await expect(strip).toHaveCount(0);
+    expect(Math.abs((await bodyHeight())-withStrip-stripHeight)).toBeLessThanOrEqual(1);
+    expect(stripHeight).toBeGreaterThanOrEqual(44);
   });
 
   test('a swipe from the left edge opens the one full-screen page, which closes by the opposite swipe, Escape and its close buttons',async({page},testInfo)=>{

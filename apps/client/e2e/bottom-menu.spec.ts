@@ -216,6 +216,8 @@ test.describe('on Android gesture navigation',()=>{
   test.use({viewport:{width:415,height:900}});
 
   test('the band above the Home zone and visible action open the menu, and the screen edge is left to the system',async({page},testInfo)=>{
+    // The action bar holding the visible button is off by default on phones.
+    await page.addInitScript(()=>localStorage.setItem('lazysh.show-action-bar.v1','true'));
     await open(page,{},false);
     await report(page,oneUi);
     await expect(handle(page)).toHaveCount(0);
