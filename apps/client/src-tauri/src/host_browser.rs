@@ -532,6 +532,7 @@ fn open_message(viewport: Viewport, url: Option<&str>, attach: Option<&Attach>) 
 /// instead of starting one, and says `awaitingApproval` while the user decides on the host's screen. With `keep_profile` the relay keeps the
 /// browser's profile on the host until **Clear browser data**; without it the profile ends with the session.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Native-injected lease and states plus the typed IPC fields.
 pub async fn host_browser_start(
     access: AccessLease,
     state: State<'_, AppState>,
