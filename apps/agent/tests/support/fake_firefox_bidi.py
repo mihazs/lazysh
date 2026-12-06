@@ -3,7 +3,9 @@
 port the way Firefox does (the port is written to WebDriverBiDiServer.json in the profile, a `Host` without the
 real port or any `Origin` is refused, and only one session exists at a time), records what it was started with and
 every command it received, and answers with fake screenshots. A helper process stays alive in the browser's
-process group so that a test can prove the whole group is stopped."""
+process group so that a test can prove the whole group is stopped. Started by a test with `--profile` and
+`--remote-debugging-port` it is a Firefox the user already runs: FAKE_PAGES gives the addresses of the pages it has
+open, and its pages and its session outlive a client, as a real Firefox's do."""
 import base64, json, os, socket, subprocess, sys, threading, time
 import fake_ws
 
@@ -43,6 +45,10 @@ page_url = next((a for a in args if a.startswith(("http://", "https://", "about:
 # and the context that opened it. A navigation to an address containing "popup" opens another context from it.
 contexts = {"C1": {"entries": [page_url], "index": 0, "opener": None}}
 made = 1
+for url in os.environ.get("FAKE_PAGES", "").split():
+    contexts[f"C{made}"] = {"entries": [url], "index": 0, "opener": None}
+    made += 1
+made = len(contexts)
 
 
 def shown(context):
