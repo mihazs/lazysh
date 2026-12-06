@@ -1,5 +1,42 @@
 # @lazysh/client
 
+## 1.138.0
+
+### Minor Changes
+
+- feat(connections): move host transport settings into a focused detail view ([#3473](https://github.com/mihazs/lazysh/pull/3473))
+
+  <details><summary>Details</summary>
+
+  The host editor now opens transport settings separately; the selected transport and its values are unchanged when returning to the editor.
+
+  </details>
+- feat(connections): explain SSH connection failures and offer recovery actions ([#3480](https://github.com/mihazs/lazysh/pull/3480))
+
+  <details><summary>Details</summary>
+
+  Connection errors now give guidance for address lookup, refusal, timeout, authentication and changed host keys. Technical details are disclosed on request when safe; a changed host key remains blocked.
+
+  </details>
+
+### Patch Changes
+
+- perf(agents): show the last known messages when you come back to an Agent view conversation ([#3137](https://github.com/mihazs/lazysh/pull/3137))
+
+  <details><summary>Details</summary>
+
+  Coming back to a conversation (another agent or session and back, or after a reconnect) shows the last known messages at once, then replaces them with the host's answer. A status marks cached messages as potentially out of date until the refresh succeeds. Kept in memory only, at most 8 conversations of 100 messages, and dropped whenever app access changes.
+
+  </details>
+- feat(agents): refresh the Agents lists by pulling them down, with Refresh moved into Settings ([#3154](https://github.com/mihazs/lazysh/pull/3154))
+
+  <details><summary>Details</summary>
+
+  The Refresh button is gone from the Agents page and from the all-hosts board. Pull the list down when it is scrolled to the top, or choose Refresh in Settings, Agents. The automatic five-second read and the Setup button are unchanged.
+
+  </details>
+- test(android): verify New agent launches over owned SSH ([#3395](https://github.com/mihazs/lazysh/pull/3395))
+
 ## 1.137.0
 
 ### Minor Changes

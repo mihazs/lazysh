@@ -1,0 +1,5 @@
+- move host transport settings into a focused detail view
+- explain SSH connection failures and offer recovery actions
+- show the last known messages when you come back to an Agent view conversation
+- refresh the Agents lists by pulling them down, with Refresh moved into Settings
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.138.0
