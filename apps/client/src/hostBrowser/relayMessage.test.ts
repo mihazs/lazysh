@@ -51,3 +51,11 @@ it('admits bounded navigation state, dialog and notices and rejects malformed fi
   expect(decodeRelayMessage(jsonBytes({type:'notice',kind:'download',count:1}))).toEqual({kind:'notice',notice:'download'});
   for (const bad of [{...tabs,tabs:Array(17).fill(tabs.tabs[0])},{...tabs,tabs:[{...tabs.tabs[0],url:'https://bad\u202etest/'}]},{type:'notice',kind:'download',count:0},{type:'dialog',kind:'other',message:'',defaultPrompt:''}]) expect(() => decodeRelayMessage(jsonBytes(bad))).toThrow(LocalUiError);
 });
+
+it('reads a load failure with a reason from the closed set, an unknown reason as Other, and a loaded notice', () => {
+  const json = (value: unknown) => new Uint8Array([1, ...new TextEncoder().encode(JSON.stringify(value))]);
+  expect(decodeRelayMessage(json({type: 'loadFailed', reason: 'NameNotResolved', url: 'https://a.test/'}))).toEqual({kind: 'loadFailed', reason: 'NameNotResolved', url: 'https://a.test/'});
+  expect(decodeRelayMessage(json({type: 'loadFailed', reason: 'net::ERR_X: secret page text', url: 'https://a.test/'}))).toMatchObject({reason: 'Other'});
+  expect(() => decodeRelayMessage(json({type: 'loadFailed', reason: 'Refused', url: 'u'.repeat(2049)}))).toThrow();
+  expect(decodeRelayMessage(json({type: 'loaded'}))).toEqual({kind: 'loaded'});
+});

@@ -320,6 +320,19 @@ async fn quality_is_scoped_to_its_browser_and_relay_messages_are_validated() {
     );
     h.tell("auto", "s", &id).await.unwrap();
     assert_eq!(relay.heard().await, json!({"type":"quality","rung":"auto"}));
+
+    // A load failure keeps its closed reason and its address and nothing else; a reason the app does not know is
+    // `Other`, and the newest word about loading replaces the one before it.
+    relay.json(
+        json!({"type":"loadFailed","reason":"Refused","url":"http://a.test/","error":"net::ERR_X"}),
+    );
+    assert_eq!(
+        h.json("s", &id).await,
+        json!({"type":"loadFailed","reason":"Refused","url":"http://a.test/"})
+    );
+    relay.json(json!({"type":"loadFailed","reason":"page said so","url":"http://a.test/"}));
+    relay.json(json!({"type":"loaded"}));
+    assert_eq!(h.json("s", &id).await, json!({"type":"loaded"}));
     h.stop("s", &id).await.unwrap();
 }
 
