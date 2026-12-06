@@ -725,7 +725,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   a captured corpus from a real session.
 - **Authority.** Terminal output never grants authority: `pick` has no key path other than Up, Down and Enter, at most 30 rows, tmux only
   (the Herdr guard rejects it, so a Herdr pane shows the card read-only with **Show terminal**; see **Herdr panes** below for what a Herdr pane can answer). A dialog an approval or question card
-  already answers shows no second card (Claude's permission request and every agent's question); Codex has no approval hook here, so its
+  already answers shows no second card (Claude's permission request and every agent's question the conversation shows as a card; a question with no card yet keeps its screen and **Show terminal**); Codex has no approval hook here, so its
   approval prompt is answered by this card.
 - **Profile and corpus.** Each agent reads its own screen, and no agent's dialog is guessed from another's layout. The Claude Code 2.1.x
   footers and layout are data in `agentDialogLift.ts`, verified against screens captured from Claude Code 2.1.318 and 2.1.326 in a real tmux
