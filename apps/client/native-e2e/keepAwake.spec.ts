@@ -3,6 +3,7 @@ import type {OwnedProcess} from '../../../tests/support/ownedProcess';
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {NativeGui} from './fixture';
 import {openOwnedSsh,ownedSshGui} from './sshUi';
+import {openAgentsPreferences} from './agentBoardUi';
 
 const fixture=ownedSshGui();
 type PortalRecord={event:'ready'|'inhibit'|'close';handle:string;window:string;flags:number;reason:string};
@@ -28,10 +29,10 @@ it('requests a portal idle inhibition only for an opted-in, focused Agent board 
   await (await browser.$('button[data-workspace-mode="agents"]')).click();
   await (await browser.$('button=Activity')).click();
   await (await browser.$('section.agent-panel:not([hidden])')).waitForDisplayed({timeout:20_000});
-  // The switch lives on Preferences > Agents, which the board's Setup button opens over the board; it is in the document only while Preferences is open.
+  // The switch lives on Preferences > Agents and is present only while Preferences is open.
   // Preferences covers the board, so while it is open the board owns no request and the control reads "off" or "paused"; ownership shows only in the portal's records.
   const CONTROL='[data-settings-page="agents"]:not([hidden]) .keep-awake-control';
-  const openSettings=async()=>{const setup=await browser.$('section.agent-panel:not([hidden]) button[title="Setup"]');await setup.waitForClickable();await setup.click();await browser.$(CONTROL).waitForDisplayed({timeout:20_000});};
+  const openSettings=async()=>{await openAgentsPreferences(browser);await browser.$(CONTROL).waitForDisplayed({timeout:20_000});};
   const closeSettings=async()=>{await (await browser.$('button[aria-label="Close Preferences"]')).click();await browser.$(CONTROL).waitForExist({reverse:true,timeout:10_000});};
   const control=()=>browser.$(CONTROL),checkbox=async()=>(await control()).$('input[type="checkbox"]'),status=async()=>(await control()).$('[role="status"]');
   const shows=(text:string)=>waitFor(`status "${text}"`,async()=>await (await status()).getText()===text);

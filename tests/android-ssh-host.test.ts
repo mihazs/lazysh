@@ -412,7 +412,8 @@ test.skipIf(!process.env.LAZYSH_TEST_HERDR || !process.env.LAZYSH_TEST_AGENT_BIN
     expect(JSON.stringify(value.messages)).toContain(owned.record);
     const listing=await owned.ssh.client(true,'herdr session list --json');
     expect(await listing.finish('owned real Herdr discovery',5000)).toContain(owned.name);
-    expect(await readFile(join(owned.ssh.directory,'sshd_config'),'utf8')).toContain('timeout --kill-after=1s 90s');
+    // The SSH fixture outlasts the board keep-awake route with the companion budget; the Mosh fixture keeps the plain 90 s shell.
+    expect(await readFile(join(owned.ssh.directory,'sshd_config'),'utf8')).toContain(`timeout --kill-after=1s ${mosh?90:600}s`);
     const snapshot=JSON.parse(await owned.run(['api','snapshot'])).result.snapshot;
     const {agent,history}=owned.metadata();
     const remote=await owned.ssh.client(true,`herdr --session '${owned.name}' api snapshot`);
