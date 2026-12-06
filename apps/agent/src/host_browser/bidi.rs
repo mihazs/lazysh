@@ -6,9 +6,10 @@
 //! Only what BiDi needs exists: text messages in both directions, ping answered, close understood, and every size
 //! bounded.
 //!
-//! shortcut: the server's `Sec-WebSocket-Accept` is not checked. The peer is a loopback port that the relay found in
-//! the private profile of the Firefox it just started; upgrade this if the endpoint ever comes from elsewhere.
+//! The server's `Sec-WebSocket-Accept` must answer the key sent (RFC 6455 section 4.1): something that listens on a
+//! browser's port after the browser quit, and is no WebSocket server, is refused before any command is sent.
 use base64::Engine;
+use sha1::{Digest, Sha1};
 use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream},
@@ -140,6 +141,12 @@ impl Reader {
     }
 }
 
+/// What a server that understood the upgrade answers for `key`.
+fn accept_for(key: &str) -> String {
+    let digest = Sha1::digest(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"));
+    base64::engine::general_purpose::STANDARD.encode(digest)
+}
+
 /// Open `ws://127.0.0.1:<port><path>` with the one `Host` header Firefox accepts and no `Origin`.
 pub fn connect(port: u16, path: &str) -> io::Result<(Reader, Writer)> {
     let stream = TcpStream::connect_timeout(
@@ -163,6 +170,8 @@ pub fn connect(port: u16, path: &str) -> io::Result<(Reader, Writer)> {
     if !head.starts_with("HTTP/1.1 101") {
         return Err(io::Error::new(ErrorKind::ConnectionRefused, "no upgrade"));
     }
+    let expected = accept_for(&key);
+    let mut accepted = None;
     loop {
         let mut line = String::new();
         if lines.read_line(&mut line)? == 0 {
@@ -171,6 +180,15 @@ pub fn connect(port: u16, path: &str) -> io::Result<(Reader, Writer)> {
         if line == "\r\n" {
             break;
         }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("sec-websocket-accept") {
+                // The first one counts: a second cannot make a wrong answer right.
+                accepted.get_or_insert(value.trim() == expected);
+            }
+        }
+    }
+    if accepted != Some(true) {
+        return Err(invalid());
     }
     Ok((
         Reader {
@@ -200,9 +218,10 @@ mod tests {
         bytes
     }
 
-    /// A server that reads the upgrade request, answers it, runs `then` with its end of the socket, and returns
-    /// the request it saw.
-    fn serve(
+    /// A server that reads the upgrade request, answers it with `accept` (the `Sec-WebSocket-Accept` header lines
+    /// for the key it saw), runs `then` with its end of the socket, and returns the request it saw.
+    fn serve_accepting(
+        accept: impl FnOnce(&str) -> String + Send + 'static,
         then: impl FnOnce(&mut TcpStream) + Send + 'static,
     ) -> (u16, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -214,13 +233,29 @@ mod tests {
             while !request.ends_with("\r\n\r\n") {
                 reader.read_line(&mut request).unwrap();
             }
-            stream
-                .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+            let key = request
+                .lines()
+                .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
                 .unwrap();
+            let head = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n{}\r\n",
+                accept(key)
+            );
+            stream.write_all(head.as_bytes()).unwrap();
             then(&mut stream);
             request
         });
         (port, server)
+    }
+
+    /// The same, answering as a WebSocket server does.
+    fn serve(
+        then: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> (u16, std::thread::JoinHandle<String>) {
+        serve_accepting(
+            |key| format!("Sec-WebSocket-Accept: {}\r\n", accept_for(key)),
+            then,
+        )
     }
 
     #[test]
@@ -240,6 +275,25 @@ mod tests {
             !request.to_ascii_lowercase().contains("origin"),
             "{request}"
         );
+    }
+
+    #[test]
+    fn the_accept_key_is_the_one_rfc_6455_gives() {
+        // The worked example of RFC 6455 section 1.3.
+        assert_eq!(
+            accept_for("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
+    }
+
+    #[test]
+    fn an_upgrade_with_a_wrong_or_missing_accept_is_refused() {
+        for answer in ["Sec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n", ""] {
+            let (port, server) = serve_accepting(|_| answer.to_string(), |_| {});
+            let error = connect(port, "/session").err().expect("refused");
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+            server.join().unwrap();
+        }
     }
 
     #[test]

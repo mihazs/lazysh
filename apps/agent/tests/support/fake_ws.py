@@ -1,7 +1,7 @@
 """The WebSocket server half that the stand-in browsers share (the relay is the client): the upgrade, with the
 checks a real browser makes on `Host` and `Origin`, and the text messages that follow. Written beside a stand-in
 browser by the test fixture, so that the script imports it by name."""
-import base64, hashlib, struct
+import base64, hashlib, os, struct
 
 
 def read_exact(conn, n):
@@ -40,11 +40,16 @@ def upgrade(conn, port, refuse=lambda path: None):
     if headers.get("host") != f"127.0.0.1:{port}" or "origin" in headers:
         conn.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
         return False
+    # One line per connection that got this far, so that a test can tell a single attempt from a retry.
+    with open(os.path.join(os.environ["FAKE_BROWSER_DIR"], "connections"), "a") as record:
+        record.write(lines[0].split(" ")[1] + "\n")
     other = refuse(lines[0].split(" ")[1])
     if other is not None:
         conn.sendall(other)
         return False
-    accept = base64.b64encode(hashlib.sha1((headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+    # FAKE_WS_ACCEPT=wrong: whatever answers on the port is not a WebSocket server that saw this key.
+    key = "not the client's key" if os.environ.get("FAKE_WS_ACCEPT") == "wrong" else headers["sec-websocket-key"]
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
     conn.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode())
     return True
 

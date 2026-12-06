@@ -79,6 +79,7 @@ fn attaching_lists_the_open_contexts_drives_them_and_leaves_firefox_as_it_was() 
     client.send(json!({"type": "closeTab", "id": "C1"}));
     client.until("the refusal", |known| known.refused("OperationRefused", 1));
     assert!(fixture.methods_named("browsingContext.close").is_empty());
+    assert!(fixture.methods_named("browser.close").is_empty());
 
     // A page this view opened is its own to close; one left open when the view ends is closed with it.
     client.send(json!({"type": "newTab"}));
@@ -150,6 +151,13 @@ fn an_attach_that_is_not_acknowledged_or_names_another_browser_contacts_nothing(
             (as_chrome, "AttachTargetNotFound"),
         ],
     );
+}
+
+#[test]
+fn a_server_that_does_not_answer_the_upgrade_with_the_accept_key_is_refused_before_any_command() {
+    let fixture = fixture();
+    let browser = user_firefox(&fixture, &[("FAKE_WS_ACCEPT", "wrong")]);
+    fixture.assert_refused_on_one_connection(&browser);
 }
 
 /// The real browser: a Firefox the user started with a debug port is found, shown and left running, its session

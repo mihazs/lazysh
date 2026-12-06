@@ -244,8 +244,12 @@ export function useHostBrowser({sessionId, canvas, stage, visible, attach, decod
     answer: (accept, text) => navigate({type:'answerDialog', accept, ...(text === undefined ? {} : {text})}),
   };
   // The relay's `running` is a promise of frames: the view is live once the first one is on the canvas.
-  const retry = (url?: string) => { retryUrl.current = url; setRun(before => before + 1); };
+  // An attached browser is never connected again from here, by Try again, a link or a failed navigation: each connection raises a dialog on the host's screen. It loads the address in the browser that is attached, or nothing when none is.
+  const retry = (url?: string) => {
+    if (attaching.current) { if (url && current.current) void navigation.navigate(url).catch(() => {}); return; }
+    retryUrl.current = url; setRun(before => before + 1);
+  };
   // A page asked for while a browser runs is loaded in it, keeping its tabs and history; with none running, one starts on it.
-  const load = (url: string) => { if (current.current) void navigation.navigate(url).catch(() => retry(url)); else retry(url); };
+  const load = (url: string) => { if (current.current) void navigation.navigate(url).catch(() => !attaching.current && retry(url)); else retry(url); };
   return {loadError, retry, load, quality, idleReleased, capabilities, frame: () => frame.current, send, control, phase: phase === 'running' && !drawn ? 'connecting' as const : phase, drawn, page, view, dialog, blocked, navigation, dismiss: (kind: Blocked) => setBlocked(previous => previous.filter(item => item !== kind)), ended, stop: () => setRun(0), restart: () => setRun(before => before + 1)};
 }

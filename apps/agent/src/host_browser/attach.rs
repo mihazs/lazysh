@@ -13,7 +13,8 @@ use super::{bidi, firefox, parse_active_port, profile};
 use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read},
     net::{Ipv4Addr, SocketAddr, TcpStream},
     path::{Path, PathBuf},
     time::Duration,
@@ -172,10 +173,14 @@ fn debuggable_processes() -> Vec<PathBuf> {
 }
 
 #[cfg(unix)]
+fn euid() -> u32 {
+    // SAFETY: geteuid has no preconditions.
+    unsafe { libc::geteuid() }
+}
+#[cfg(unix)]
 fn mine(meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: geteuid has no preconditions.
-    meta.uid() == unsafe { libc::geteuid() }
+    meta.uid() == euid()
 }
 // shortcut: no ownership check off Unix, so nothing is attachable there; the relay has no browser transport there
 // either. Upgrade with the Windows host support.
@@ -186,17 +191,86 @@ fn mine(_: &fs::Metadata) -> bool {
 
 /// What the port file in `directory` says, if it is the user's, not a link and no larger than a port file is.
 fn port_file(directory: &Path, name: &str) -> Option<String> {
-    let file = directory.join(name);
-    // Not followed: a link would let another account point this at a file of its own.
-    let meta = fs::symlink_metadata(&file).ok()?;
-    if !meta.is_file() || meta.len() > MAX_PORT_FILE || !mine(&meta) {
-        return None;
-    }
-    fs::read_to_string(&file).ok()
+    #[cfg(unix)]
+    return owned_text(&directory.join(name), euid());
+    #[cfg(not(unix))]
+    return None;
 }
 
-/// The endpoint of `browser` on `port` in `directory`, when something listens there now.
+/// The text of `file` when `uid` owns it and it is a regular file of at most [`MAX_PORT_FILE`] bytes. The file is
+/// opened once and judged by that handle, so it cannot change between the check and the read; a link is not followed
+/// (it would let another account point this at a file of its own) and a pipe is not waited on.
+#[cfg(unix)]
+fn owned_text(file: &Path, uid: u32) -> Option<String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(file)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_PORT_FILE || meta.uid() != uid {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(MAX_PORT_FILE).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// The users of the sockets in a `/proc/net/tcp` or `tcp6` table that listen on `port` at one of `addresses` (the
+/// ones a connection to `127.0.0.1` reaches), in the table's own spelling.
+fn listener_uids(table: &str, addresses: [&str; 2], port: u16) -> Vec<u32> {
+    let local = |address: &str| format!("{address}:{port:04X}");
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|row| {
+            let fields: Vec<&str> = row.split_whitespace().collect();
+            // Column 1 is the local address, 3 the state (0A is listening) and 7 the user.
+            (fields.len() > 7
+                && fields[3] == "0A"
+                && addresses.iter().any(|address| local(address) == fields[1]))
+            .then(|| fields[7].parse().ok())
+            .flatten()
+        })
+        .collect()
+}
+
+/// Whether every socket that listens on the loopback `port` is this user's. A port file that a quit browser left
+/// behind must not lead to whatever another account listens on there now.
+// shortcut: Linux on a little-endian host only (the tables spell addresses in host order), and a host whose socket
+// tables cannot be read is not asked; elsewhere a listener is not
+// checked for its owner. Upgrade with the macOS and Windows host support.
+#[cfg(target_os = "linux")]
+fn listener_is_mine(port: u16) -> bool {
+    let Ok(v4) = fs::read_to_string("/proc/net/tcp") else {
+        return true;
+    };
+    let v6 = fs::read_to_string("/proc/net/tcp6").unwrap_or_default();
+    let uids: Vec<u32> = [
+        listener_uids(&v4, ["0100007F", "00000000"], port),
+        listener_uids(
+            &v6,
+            [
+                "00000000000000000000000000000000",
+                "0000000000000000FFFF00000100007F",
+            ],
+            port,
+        ),
+    ]
+    .concat();
+    !uids.is_empty() && uids.iter().all(|uid| *uid == euid())
+}
+#[cfg(not(target_os = "linux"))]
+fn listener_is_mine(_: u16) -> bool {
+    true
+}
+
+/// The endpoint of `browser` on `port` in `directory`, when something of the user's listens there now.
 fn listening(browser: &'static str, name: &'static str, port: u16, path: &str) -> Option<Endpoint> {
+    if !listener_is_mine(port) {
+        return None;
+    }
     TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), LISTEN_CHECK)
         .ok()?;
     Some(Endpoint {
@@ -271,5 +345,51 @@ mod tests {
         let padding = " ".repeat(MAX_PORT_FILE as usize);
         let big = directory_with(&format!("{port}\n/devtools/browser/x\n{padding}"));
         assert_eq!(chrome(big.path(), "Chromium"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_port_file_of_another_account_is_not_read() {
+        let directory = directory_with("1234\n/devtools/browser/x\n");
+        let file = directory.path().join(PORT_FILE);
+        assert!(owned_text(&file, euid()).is_some());
+        assert_eq!(owned_text(&file, euid() + 1), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_place_of_the_port_file_is_not_waited_on() {
+        let directory = tempfile::tempdir().unwrap();
+        let name =
+            std::ffi::CString::new(directory.path().join(PORT_FILE).to_str().unwrap()).unwrap();
+        // SAFETY: a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert_eq!(chrome(directory.path(), "Chromium"), None);
+    }
+
+    #[test]
+    fn only_listeners_on_the_loopback_port_count_and_their_users_are_read() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+   0: 0100007F:2382 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 11 1\n\
+   1: 0100007F:2382 0100007F:9999 01 00000000:00000000 00:00000000 00000000  1000        0 12 1\n\
+   2: 00000000:2382 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 13 1\n\
+   3: 0200007F:2382 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1002        0 14 1\n\
+   4: 0100007F:2383 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1003        0 15 1\n";
+        // 0x2382 is 9090: the connected socket, the other loopback address and the other port are not listeners on it.
+        assert_eq!(
+            listener_uids(table, ["0100007F", "00000000"], 9090),
+            [1000, 1001]
+        );
+        assert!(listener_uids(table, ["0100007F", "00000000"], 1).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listener_of_this_user_is_its_own_and_a_port_nothing_listens_on_is_not() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(listener_is_mine(port));
+        drop(listener);
+        assert!(!listener_is_mine(port));
     }
 }
