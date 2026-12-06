@@ -40,8 +40,8 @@ class SideMenuComponent extends Page {
   /** The Usage view of the menu header: it shows the status bar, which the terminal view hides on a phone window this short. */
   async openUsage() { await this.tap(() => this.usageShortcut); }
   async endConnectionOf(host: string) { await this.tap(() => this.endConnection(host)); }
-  /** A tab of the Workspaces section, which is how a pane with no agent is reached. */
-  async openHerdrTab(tab: string) { await this.tap(() => this.workspacesSection); await this.tap(() => $(`button*=${tab}`), 30_000); }
+  /** A tab of the Workspaces section, which is how a pane with no agent is reached. The terminal's tab strip renders a chip with the same label, so `button*=tab` finds two buttons: the lookup is scoped to the section's rows. */
+  async openHerdrTab(tab: string) { await this.tap(() => this.workspacesSection); await this.tap(() => $(`//button[contains(@class,"herdr-navigation-row")][.//strong[@title="${tab}"]]`), 30_000); }
   /** Opens the pane of the agent whose tab has this label: each row names its agent and the tab it runs in, and Herdr reads its workspaces first, which can take a few seconds. */
   async openHerdrAgentIn(tab: string) { await this.tap(() => this.agentRow(tab), 30_000); }
   /** Once Herdr is attached the Workspaces section also renders a chip for the same tab, so `button*=tab` finds two buttons: the lookup is scoped to the agent rows. */
