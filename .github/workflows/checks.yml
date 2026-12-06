@@ -799,11 +799,20 @@ jobs:
           LAZYSH_PLATFORM_KEYS_FIXTURES: ${{ runner.temp }}/lazysh-terminal-windows/platform-keys
         run: cargo +1.96.1 test --locked
       - name: Test the wgpu renderer on Direct3D 12 and WARP against the runtime and the reference renderer
+        id: windows-renderer-tests
         working-directory: ${{ runner.temp }}/lazysh-terminal-windows/terminal-renderer-wgpu
         run: |
           cargo +1.96.1 test --locked
           # Name the adapter the tests drew on in the log: Direct3D 12 on a hosted runner is WARP.
           cargo +1.96.1 test --locked --test frames windows_draws_on_direct3d_12 -- --nocapture
+      # Preserve the original failure; serial output can name a reproducible text case, but may miss a concurrency-only crash.
+      - name: Diagnose a Windows renderer test failure
+        if: ${{ failure() && steps.windows-renderer-tests.outcome == 'failure' }}
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}/lazysh-terminal-windows/terminal-renderer-wgpu
+        env:
+          RUST_BACKTRACE: '1'
+        run: cargo +1.96.1 test --locked --test text -- --nocapture --test-threads=1
   # The terminal core on iOS (#1330). herdr-native builds libghostty-vt for Linux and Android only: the Apple SDK
   # package of Ghostty's build needs a macOS host with Xcode. Here Zig builds it against the runner's iPhoneOS and
   # iPhoneSimulator SDKs and the runtime crate is built for aarch64-apple-ios (linked, never run: no device) and
