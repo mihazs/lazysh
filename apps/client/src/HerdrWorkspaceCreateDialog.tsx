@@ -1,6 +1,6 @@
-import {Ellipsis,FolderPlus,GitBranchPlus,SquarePlus,X} from 'lucide-react';
-import {useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {createPortal} from 'react-dom';
+import Modal from './Modal';
+import {Ellipsis,FolderPlus,GitBranchPlus,SquarePlus} from 'lucide-react';
+import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {bindProtectedInvoke,type AccessLease} from './access';
 import AgentLaunchOptionsFields,{YoloNote} from './AgentLaunchOptionsFields';
 import {initialOptions,launchArguments,noOptions,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
@@ -106,40 +106,6 @@ export function HerdrSpaceActions({workspace,open,onOpenChange,...props}:Shared&
   </div>;
 }
 
-export function Modal({title,close,step,children}:{title:string;close:()=>void;step:string;children:ReactNode}) {
-  const ref=useRef<HTMLDivElement>(null);
-  const heading=useRef<HTMLHeadingElement>(null);
-  const first=useRef(true);
-  // Each later step starts at the heading so a stray Enter never confirms.
-  useEffect(()=>{if(first.current)first.current=false;else heading.current?.focus();},[step]);
-  const closeRef=useRef(close);closeRef.current=close;
-  useEffect(()=>{
-    const previous=document.activeElement as HTMLElement|null;
-    const node=ref.current!;
-    const controls=()=>[...node.querySelectorAll<HTMLElement>('button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(item=>!item.matches(':disabled') && item.getClientRects().length>0);
-    (node.querySelector<HTMLElement>('input:not([type="radio"])')??controls()[0])?.focus();
-    const topmost=()=>[...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].at(-1)===node;
-    const key=(event:KeyboardEvent)=>{
-      if(!topmost())return;
-      if(event.key==='Escape'){event.stopPropagation();closeRef.current();return;}
-      if(event.key!=='Tab')return;
-      const items=controls(),first=items[0],last=items.at(-1);
-      const active=document.activeElement;
-      if(!node.contains(active)){event.preventDefault();(event.shiftKey?last:first)?.focus();}
-      else if(event.shiftKey && (active===first || active===heading.current)){event.preventDefault();last?.focus();}
-      else if(!event.shiftKey && active===last){event.preventDefault();first?.focus();}
-    };
-    const back=(event:Event)=>{if(topmost()){event.preventDefault();closeRef.current();}};
-    document.addEventListener('keydown',key);window.addEventListener('lazysh-workspace-back',back);
-    return()=>{document.removeEventListener('keydown',key);window.removeEventListener('lazysh-workspace-back',back);previous?.focus();};
-  },[]);
-  return createPortal(<div className="dialog-backdrop herdr-create" data-mobile-presentation="page">
-    <div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="dialog-heading"><h2 ref={heading} tabIndex={-1}>{title}</h2><button className="icon-button" aria-label={t('appCloseValue1',{value1:title})} onClick={close}><X size={19}/></button></div>
-      <div className="dialog-content">{children}</div>
-    </div>
-  </div>,document.body);
-}
 
 function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,onCreated,close,agentFirst,multiplexer,openTerminal,launcher,resume}:Shared&{source?:Source;close:()=>void;agentFirst?:boolean;multiplexer?:Multiplexer;openTerminal?:OpenTerminal;launcher?:boolean;/** A launch that is already chosen: the flow starts at its review. */resume?:Request}) {
   useUi();

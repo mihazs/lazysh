@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {goBack,mountPreferences,openSettingsPages,settingsIndex,showingPage} from "./test/preferencesPanel";
 import {budgetStyleLookups} from "./test/styleBudget";
 import PreferencesPanel from "./PreferencesPanel";
@@ -98,4 +98,30 @@ it('navigates category pages and preserves an unsaved snippet and restored list 
   expect(showingPage().getByLabelText('Snippet text')).toBe(text);
   expect(name).toHaveProperty('value','Unsent draft');expect(text).toHaveProperty('value',' exact draft ');
   expect(getPreferences().snippets).toEqual(defaults.snippets);
+});
+
+it('previews and persists app themes in a dismissible sheet, including imported themes and failed saves',()=>{
+  savePreferences({...defaults,customTheme:{background:'#ffffff',foreground:'#111111'},customThemeInfo:{name:'Daylight',mode:'light'}});
+  const appearance=mountPreferences('Appearance and fonts');
+  const opener=appearance.getByRole('button',{name:'App theme: lazysh'});
+  opener.focus();fireEvent.click(opener);
+  let sheet=within(screen.getByRole('dialog',{name:'App theme'}));
+  expect((sheet.getByRole('radio',{name:'lazysh'}) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(sheet.getByRole('radio',{name:'paper'}));
+  expect(getPreferences().appTheme).toBe('paper');
+  fireEvent.click(sheet.getByRole('radio',{name:'Daylight'}));
+  expect(getPreferences().appTheme).toBe('custom');
+  const failure=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('full');});
+  fireEvent.click(sheet.getByRole('radio',{name:'midnight'}));
+  expect(getPreferences().appTheme).toBe('custom');
+  expect(sheet.getByRole('alert').textContent).toContain('could not be saved');
+  failure.mockRestore();
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('dialog',{name:'App theme'})).toBeNull();
+  expect(document.activeElement).toBe(opener);
+  fireEvent.click(opener);sheet=within(screen.getByRole('dialog',{name:'App theme'}));
+  expect((sheet.getByRole('radio',{name:'Daylight'}) as HTMLInputElement).checked).toBe(true);
+  const back=new Event('lazysh-workspace-back',{cancelable:true});
+  act(()=>{window.dispatchEvent(back);});expect(back.defaultPrevented).toBe(true);
+  expect(screen.queryByRole('dialog',{name:'App theme'})).toBeNull();
 });

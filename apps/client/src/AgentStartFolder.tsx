@@ -6,7 +6,7 @@ import DirectoryPicker from './DirectoryPicker';
 import AgentLaunchOptions,{YoloNote} from './AgentLaunchOptionsFields';
 import {agentCommand,initialOptions,noOptions,splitArguments,yoloFlags,type ArgumentProblem} from './agentLaunchOptions';
 import {validAbsolutePath} from './herdrCreate';
-import {Modal} from './HerdrWorkspaceCreateDialog';
+import Modal from './Modal';
 import {t,useUi} from './i18n/core';
 
 export const startAgents={claude:'Claude Code',codex:'Codex',agy:'Antigravity'} as const;
