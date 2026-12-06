@@ -56,6 +56,34 @@ test('two connected hosts merge on the Agents board of the real app, one failing
   await expect(navigation.getByText('Implement parser',{exact:true})).toBeVisible();
   await expect(navigation.getByText('Approve the deploy',{exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=>window.allHostsApp.calls.filter(call=>call.command==='agent_snapshot' && call.args.sessionId===window.allHostsApp.ids.staging).length)).toBe(0);
+  if ((page.viewportSize()?.width??0)>=1100) {
+    const columns=navigation.locator('.agent-column');
+    await expect(columns).toHaveCount(3);
+    await expect(columns.nth(0)).toContainText('Attention 0');
+    const boxes=await Promise.all((await columns.all()).map(column=>column.boundingBox()));
+    expect(boxes[0]!.x).toBeLessThan(boxes[1]!.x);
+    expect(boxes[1]!.x).toBeLessThan(boxes[2]!.x);
+    expect(await navigation.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+    await expect(page.locator('main.workspace')).toHaveAttribute('inert','');
+    await expect(page.getByRole('main',{name:'Agents'})).toBeVisible();
+    await page.setViewportSize({width:1099,height:850});
+    await expect(page.locator('main.workspace')).not.toHaveAttribute('inert','');
+    await expect(columns.nth(0)).toBeHidden();
+    await page.locator('main.workspace button:visible').first().focus();
+    await page.setViewportSize({width:1280,height:850});
+    await expect(page.locator('main.workspace')).toHaveAttribute('inert','');
+    await expect(page.getByRole('button',{name:'Agents navigation',exact:true})).toBeFocused();
+    await expect(columns.nth(0)).toBeVisible();
+    const terminal=await page.locator('.xterm').first().elementHandle();
+    await page.getByRole('button',{name:'Open usage from navigation',exact:true}).click();
+    await expect(page.locator('main.workspace')).not.toHaveAttribute('inert','');
+    const connections=await page.evaluate(()=>window.allHostsApp.calls.filter(call=>call.command==='connect').length);
+    await page.getByRole('complementary',{name:'Hosts and connections'}).getByRole('button',{name:'Return to terminal',exact:true}).click();
+    expect(await terminal!.evaluate(node=>node.isConnected)).toBe(true);
+    expect(await page.evaluate(()=>window.allHostsApp.calls.filter(call=>call.command==='connect').length)).toBe(connections);
+    await page.getByRole('button',{name:'Agents navigation',exact:true}).click();
+    await page.getByRole('button',{name:'Reported agent activity',exact:true}).click();
+  }
 
   await navigation.getByRole('button',{name:'All hosts',exact:true}).click();
   await expect(navigation.getByRole('region',{name:'Attention',exact:true}).getByRole('region',{name:'Staging box',exact:true})).toContainText('Approve the deploy');
