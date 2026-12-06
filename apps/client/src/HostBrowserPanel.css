@@ -11,7 +11,7 @@
 .host-browser-page dt { color: var(--muted); }
 .host-browser-page dd { margin: 0; }
 /* The stage is what the relay is told to match, so it takes the room the tool has; the picture keeps its own shape inside it. */
-.host-browser-stage { flex: 1; min-height: 240px; display: flex; flex-direction: column; overflow: hidden; margin-inline: 18px; border: 1px solid var(--border); border-radius: 8px; }
+.host-browser-stage { position: relative; flex: 1; min-height: 240px; display: flex; flex-direction: column; overflow: hidden; margin-inline: 18px; border: 1px solid var(--border); border-radius: 8px; }
 .host-browser-stage > .host-browser-input { flex: 1; min-height: 0; }
 .host-browser-stage .host-browser-viewport { flex: 1; min-height: 0; }
 /* The picture takes the whole view, so a point of the view is the same fraction of the frame even when the room changed a little after the
@@ -20,3 +20,9 @@
 .host-browser[hidden], .host-browser [hidden] { display: none; }
 .host-browser-tool-button { min-height: 44px; }
 .host-browser-approval { color: var(--accent); }
+/* A card over the picture, in the stage, so it adds no row and never moves what is above or below. */
+.host-browser-card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; background: color-mix(in srgb, var(--theme-bg, var(--bg, #000)) 90%, transparent); }
+.host-browser-card p { margin: 0; overflow-wrap: anywhere; }
+.host-browser-card-address { color: var(--muted); font-size: 12px; max-width: 100%; max-height: 4.5em; overflow: hidden; }
+.host-browser-card button { min-height: 44px; }
+.host-browser-card:not([role="alert"]) { pointer-events: none; }

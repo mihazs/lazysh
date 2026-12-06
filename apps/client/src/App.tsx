@@ -98,6 +98,7 @@ import {useAccountUsage} from "./useAccountUsage";
 import {AccountUsageBar,AccountUsageDetails} from "./AccountUsage";
 import {useCurrentPaneAgent} from "./useCurrentPaneAgent";
 import {useHostBrowserOffered} from "./useHostBrowserOffered";
+import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {usageTarget} from "./usageAgentProvider";
 import { FilesPanel, MuxPanel, errorMessage } from "./SessionTools";
 import HerdrNavigation,{type HerdrContentReceipt} from "./HerdrNavigation";
@@ -1649,6 +1650,12 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [hostBrowserKept,setHostBrowserKept]=useState<string>();
   useEffect(()=>{setHostBrowserKept(kept=>view==='hostBrowser' && active ? active.id : kept===active?.id ? kept : undefined);},[view,active?.id]);
   useEffect(()=>{if(view==='hostBrowser' && !(remoteActive && hostBrowserOffered))setView('terminal');},[view,remoteActive,hostBrowserOffered]);
+  // A tap on "Open in host browser" shows the Host browser, which loads that page: a new start, or a restart of a running one.
+  const [hostBrowserOpen,setHostBrowserOpen]=useState<{sessionId:string;url:string;id:number}>();
+  useEffect(()=>onHostBrowserOpenRequest(request=>{
+    if(request.sessionId!==active?.id || !remoteActive || !hostBrowserOffered)return;
+    setHostBrowserOpen(before=>({...request,id:(before?.id??0)+1}));setView('hostBrowser');
+  }),[active?.id,remoteActive,hostBrowserOffered]);
   const voiceReady=sessionViews.some(tool=>tool.id==='voice');
   const primaryToolIds:View[]=['terminal','agents','files','sessions','usage','attachments'];
   const primaryTools=primaryToolIds.flatMap(id=>sessionViews.filter(tool=>tool.id===id));
@@ -2864,6 +2871,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     onOpenBottomMenu={mobileTools ? () => setMobileTools(false) : undefined}
                     onOpenAttachments={(!session.local || localView(localCapability,'attachments',session.target)) && session.connected && !closingIds.includes(session.id) ? target => openTerminalAttachments(session, target) : undefined}
                     notice={connectionNotice(session)}
+                    hostBrowserOffered={activeId === session.id && remoteActive && hostBrowserOffered}
                   />
                 ))}
                 {sessions.filter(session=>agentMounted.includes(session.id) && session.connected && !session.local).map(session=>(
@@ -2903,7 +2911,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <DevicePanel key={active.id} sessionId={active.id} />
                 )}
                 {remoteActive && hostBrowserOffered && hostBrowserKept === active.id && (
-                  <HostBrowserPanel key={`host-browser-${active.id}`} sessionId={active.id} visible={view === "hostBrowser"} onOpenOnDevice={openHostBrowserOnDevice} />
+                  <HostBrowserPanel key={`host-browser-${active.id}`} sessionId={active.id} visible={view === "hostBrowser"} onOpenOnDevice={openHostBrowserOnDevice} {...hostBrowserOpen?.sessionId === active.id ? {open: hostBrowserOpen} : {}} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'files',active.target)) && view === "files" && (
                   <FilesPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />

@@ -32,6 +32,9 @@ pub(super) struct Known {
     /// The middle pixel of the newest frame that was a picture.
     pub(super) center: Option<[u8; 3]>,
     pub(super) closed: Option<Value>,
+    /// Every `loadFailed` message, and how many `loaded` messages came.
+    pub(super) load_failures: Vec<Value>,
+    pub(super) loaded: u32,
 }
 impl Known {
     pub(super) fn tabs(&self) -> &[Value] {
@@ -117,6 +120,8 @@ impl Client {
                         .refusals
                         .push((text("reason"), message["count"].as_u64().unwrap())),
                     "closed" => known.closed = Some(message),
+                    "loadFailed" => known.load_failures.push(message),
+                    "loaded" => known.loaded += 1,
                     _ => {}
                 }
             }
@@ -700,7 +705,13 @@ fn real_client(site: &Site, path: &str) -> Option<(Fixture, Client, PathBuf)> {
         &envs,
         &["--binary", binary.to_str().unwrap(), "--no-sandbox"],
     );
-    relay.open(&site.url(path));
+    // A path of the site, or a whole address.
+    let url = if path.starts_with("http") {
+        path.to_string()
+    } else {
+        site.url(path)
+    };
+    relay.open(&url);
     Some((fixture, Client::new(relay), home))
 }
 
@@ -760,6 +771,39 @@ fn a_real_browser_opens_a_second_tab_through_a_link_switches_goes_back_and_reloa
         "{:?}",
         client.known.refusals
     );
+    client.relay.stop();
+}
+
+/// A page that cannot be reached is a named failure, not a blank or silent page, and a page that loads afterwards
+/// says so: for a first address that nothing listens on, then for a navigation to one that is served.
+#[test]
+fn a_real_browser_reports_an_unreachable_first_address_and_then_the_page_that_loads() {
+    let site = Site::start();
+    // A port that was free a moment ago and has no listener.
+    let closed = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let dead = format!("http://127.0.0.1:{closed}/gone");
+    let Some((_fixture, mut client, _)) = real_client(&site, &dead) else {
+        return;
+    };
+    let loaded = client.known.loaded;
+    client.until("a load failure", |known| !known.load_failures.is_empty());
+    let failure = &client.known.load_failures[0];
+    assert_eq!(failure["reason"], "Refused");
+    assert_eq!(failure["url"], dead.as_str());
+    assert_eq!(
+        failure.as_object().unwrap().len(),
+        3,
+        "only the type, the reason and the address: {failure}"
+    );
+
+    // The page that loads says so, and the title the client sees is the new page's.
+    let next = site.url("/next");
+    client.send(json!({"type": "navigate", "url": next}));
+    client.until("the loaded page", |known| known.loaded > loaded);
+    client.until("its title", |known| known.at("Next", &next));
     client.relay.stop();
 }
 

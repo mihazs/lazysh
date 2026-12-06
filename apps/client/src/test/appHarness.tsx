@@ -125,9 +125,9 @@ vi.mock('../UsagePanel',()=>({default:({onShareAppleUsage}:{onShareAppleUsage?:(
 
 vi.mock('../HostBrowserPanel',async()=>{
   const {useEffect}=await import('react');
-  return {default:(props:{sessionId:string;visible?:boolean;onOpenOnDevice?:(target:import('../hostBrowser/address').DeviceOpen)=>void})=>{
+  return {default:(props:{sessionId:string;visible?:boolean;open?:{url:string;id:number};onOpenOnDevice?:(target:import('../hostBrowser/address').DeviceOpen)=>void})=>{
     useEffect(()=>{mocks.hostBrowser('mount',props.sessionId);return()=>mocks.hostBrowser('unmount',props.sessionId);},[props.sessionId]);
-    return <div hidden={!props.visible}>Host browser for {props.sessionId}
+    return <div hidden={!props.visible}>Host browser for {props.sessionId}{props.open&&<a href={props.open.url}>{`open ${props.open.id} ${props.open.url}`}</a>}
       <button onClick={()=>props.onOpenOnDevice?.({kind:'external',host:'example.org',url:'https://example.org/'})}>Open browser test external</button>
       <button onClick={()=>props.onOpenOnDevice?.({kind:'preview',port:5173,address:'127.0.0.1',path:'/hello?q=1'})}>Open browser test preview</button>
     </div>;

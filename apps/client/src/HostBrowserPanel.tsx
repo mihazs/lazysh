@@ -8,6 +8,7 @@ import {HostBrowserInput} from './hostBrowser/HostBrowserInput';
 import {useHostBrowser, type HostBrowserPhase} from './hostBrowser/useHostBrowser';
 import {HostBrowserControls} from './hostBrowser/HostBrowserControls';
 import type {DeviceOpen} from './hostBrowser/address';
+import type {LoadFailure} from './hostBrowser/relayMessage';
 
 const phaseLabel = (phase: HostBrowserPhase) => ({
   connecting: t('hostBrowserConnecting'), awaitingApproval: t('hostBrowserAwaitingApproval'), running: t('hostBrowserRunning'), paused: t('hostBrowserPaused'), closed: t('hostBrowserClosed'), failed: t('hostBrowserFailed'),
@@ -24,6 +25,11 @@ const reasonTexts = {
   AttachApprovalTimeout: 'hostBrowserReasonAttachTimeout', BrowserUnsupported: 'hostBrowserReasonBrowserUnsupported',
   Stopped: 'hostBrowserReasonStopped', ClientClosed: 'hostBrowserReasonStopped', IdleReleased: 'hostBrowserReasonIdle',
 } as const satisfies Record<string, UiKey>;
+
+const loadFailureTexts = {
+  Unreachable: 'hostBrowserLoadUnreachable', NameNotResolved: 'hostBrowserLoadNameNotResolved', Refused: 'hostBrowserLoadRefused',
+  CertificateInvalid: 'hostBrowserLoadCertificateInvalid', TimedOut: 'hostBrowserLoadTimedOut', Other: 'hostBrowserLoadOther',
+} as const satisfies Record<LoadFailure, UiKey>;
 
 function reasonText(reason: string, detail?: string) {
   if (reason === 'BrowserVersionUnsupported') return t('hostBrowserReasonVersion', {version: detail ?? '?'});
@@ -46,7 +52,7 @@ function useForeground() {
  * The page's title and address are untrusted and are only ever text. The relay is paused while `visible` is false,
  * the app is in the background or the screen is off.
  */
-export default function HostBrowserPanel({sessionId, visible = true, onOpenOnDevice}: {sessionId: string; visible?: boolean; onOpenOnDevice?: (target: DeviceOpen) => void}) {
+export default function HostBrowserPanel({sessionId, visible = true, open, onOpenOnDevice}: {sessionId: string; visible?: boolean; open?: {url: string; id: number}; onOpenOnDevice?: (target: DeviceOpen) => void}) {
   useUi();
   const heading = useId();
   const stage = useRef<HTMLElement>(null);
@@ -56,13 +62,18 @@ export default function HostBrowserPanel({sessionId, visible = true, onOpenOnDev
   // A browser the user already runs is attached only through the chooser, which stops whatever this tool shows first.
   const [attach, setAttach] = useState<AttachRequest>();
   const [choosing, setChoosing] = useState(false);
-  const {phase, drawn, page, ended, quality, idleReleased, capabilities, view, dialog, blocked, navigation, dismiss, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live, attach});
+  const {loadError, retry, load, phase, drawn, page, ended, quality, idleReleased, capabilities, view, dialog, blocked, navigation, dismiss, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live, attach, initialUrl: open?.url});
+  // The first request starts the browser on its page; a later one loads its page in the browser that runs, or starts it again when none does.
+  const opened = useRef(open?.id);
+  useEffect(() => { if (open && open.id !== opened.current) { opened.current = open.id; load(open.url); } }, [open?.id]);
   const over = phase === 'closed' || phase === 'failed';
   const choose = () => { setAttach(undefined); setChoosing(true); stop(); };
   const start = (request?: AttachRequest) => { setAttach(request); setChoosing(false); restart(); };
   const detached = !!attach && !!ended && 'reason' in ended && ['Stopped', 'ClientClosed'].includes(ended.reason);
   const reason = ended && (detached ? t('hostBrowserDetached') : 'error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
   const stopped = !!ended && 'reason' in ended && ['Stopped','IdleReleased'].includes(ended.reason);
+  // A page that has not been asked for yet: the relay starts on `about:blank` when nothing gave it a first address.
+  const empty = !over && drawn && !loadError && (!page || page.url === 'about:blank');
   const qualityKeys = {high:'hostBrowserQualityHigh',balanced:'hostBrowserQualityBalanced',low:'hostBrowserQualityLow',minimal:'hostBrowserQualityMinimal'} as const;
   return <section className="tool-panel host-browser" aria-labelledby={heading} hidden={!visible}>
     <div className="tool-bar">
@@ -85,6 +96,12 @@ export default function HostBrowserPanel({sessionId, visible = true, onOpenOnDev
       <HostBrowserInput active={live && phase === 'running'} frame={frame} send={send} onControl={control} viewRef={stage} pageZoom={capabilities?.pinch}>
         <canvas ref={canvas} role="img" aria-label={t('hostBrowserCanvas')} hidden={over || !drawn} />
       </HostBrowserInput>
+      {!over && loadError && <div className="host-browser-card" role="alert">
+        <p>{t(loadFailureTexts[loadError.reason])}</p>
+        <p className="host-browser-card-address" dir="auto">{loadError.url}</p>
+        <button type="button" onClick={() => retry(loadError.url)}>{t('hostBrowserRetry')}</button>
+      </div>}
+      {empty && <div className="host-browser-card"><p>{t('hostBrowserEmpty')}</p></div>}
     </div>}
     {capabilities?.pinch === false && <p>{t('hostBrowserNoPageZoom')}</p>}
     {capabilities?.composition === false && <p>{t('hostBrowserNoComposition')}</p>}
