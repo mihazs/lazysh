@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.146.0] - 2026-12-06
+
+### New
+
+- **browser:** open terminal links and browser requests in the host browser ([#3736](https://github.com/mihazs/lazysh/pull/3736))
+
+### Fixed
+
+- **browser:** show the first page and a clear error when the host browser fails to load ([#3736](https://github.com/mihazs/lazysh/pull/3736))
+
 ## [1.145.0] - 2026-12-06
 
 ### New

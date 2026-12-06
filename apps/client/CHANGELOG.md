@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 1.146.0
+
+### Minor Changes
+
+- feat(browser): open terminal links and browser requests in the host browser ([#3736](https://github.com/mihazs/lazysh/pull/3736))
+
+  <details><summary>Details</summary>
+
+  With the Host browser on, the terminal's link menu for a web address (touch and hold, or right-click) has **Open on host**, and a page a host program asked for through `xdg-open` or `BROWSER` offers **Open in host browser**. Nothing opens without a tap on that item, and a sign-in that returns to a port on the host keeps opening on this device.
+
+  </details>
+
+### Patch Changes
+
+- fix(browser): show the first page and a clear error when the host browser fails to load ([#3736](https://github.com/mihazs/lazysh/pull/3736))
+
+  <details><summary>Details</summary>
+
+  The Host browser now loads the address it is given instead of staying on `about:blank`, and says why a page did not load (not found, refused, unreachable, certificate, too slow) with **Try again**. Without a page it says so instead of showing a blank view.
+
+  </details>
+
 ## 1.145.0
 
 ### Minor Changes
