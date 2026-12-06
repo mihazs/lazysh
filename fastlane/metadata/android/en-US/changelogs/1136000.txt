@@ -1,0 +1,3 @@
+- show an empty chat for an Agent view session with no messages yet
+- a question shown as a card in the Agent view no longer also asks you to open the terminal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.136.0

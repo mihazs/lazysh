@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 1.136.0
+
+### Minor Changes
+
+- feat(agents): show an empty chat for an Agent view session with no messages yet ([#3695](https://github.com/mihazs/lazysh/pull/3695))
+
+  <details><summary>Details</summary>
+
+  A freshly started agent now opens as a chat with its composer instead of a list of sessions or a read error, in tmux, Zellij and Herdr. The list of sessions moves to the options for a pane that runs a known agent. Update the host companion: older ones show a read error until the agent writes its first message.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): a question shown as a card in the Agent view no longer also asks you to open the terminal ([#3151](https://github.com/mihazs/lazysh/pull/3151))
+
+  <details><summary>Details</summary>
+
+  The dock under the conversation drew "The agent is waiting for you in the terminal", the raw screen and Show terminal next to the question card of a Claude Code question. It now leaves a question the conversation shows as a card to that card; a question with no card (records not read yet, or an agent that records none) still shows the screen and the terminal handoff.
+
+  </details>
+
 ## 1.135.0
 
 ### Minor Changes

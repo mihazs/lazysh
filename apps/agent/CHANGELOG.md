@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.136.0
+
+### Patch Changes
+
+- feat(agents): show an empty chat for an Agent view session with no messages yet ([#3695](https://github.com/mihazs/lazysh/pull/3695))
+
+  <details><summary>Details</summary>
+
+  A freshly started agent now opens as a chat with its composer instead of a list of sessions or a read error, in tmux, Zellij and Herdr. The list of sessions moves to the options for a pane that runs a known agent. Update the host companion: older ones show a read error until the agent writes its first message.
+
+  </details>
+
 ## 1.135.0
 
 No changes in this release.
