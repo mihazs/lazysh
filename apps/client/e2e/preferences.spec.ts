@@ -59,11 +59,18 @@ test('brand, light and dark themes keep controls readable and reset', async ({ p
   await page.goto('/');
   await (await workspaceControl(page,'Preferences')).click();
   await openPreferenceCategory(page,'Appearance');
-  const appTheme = page.getByRole('combobox', {name: 'App theme', exact: true});
-  await expect(appTheme.locator('option[value="forest"]')).toHaveText('lazysh');
+  const appTheme = page.getByRole('button', {name: /^App theme:/});
+  await expect(appTheme).toHaveText('App theme: lazysh');
   await expect(page.getByRole('combobox', {name: 'Terminal theme', exact: true})).toHaveValue('forest');
   for (const theme of ['forest', 'paper', 'midnight']) {
-    await appTheme.selectOption(theme);
+    await appTheme.click();
+    const sheet = page.getByRole('dialog', {name: 'App theme'});
+    await expect(page.locator('[data-settings-page=appearance]')).toBeVisible();
+    await sheet.getByRole('radio', {name: theme === 'forest' ? 'lazysh' : theme}).check();
+    await expect(page.locator('html')).toHaveAttribute('data-app-theme', theme);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await expect(appTheme).toBeFocused();
     await expect(page.locator('html')).toHaveAttribute('data-app-theme', theme);
     await page.locator('[data-settings-page=appearance]').evaluate(async page => {
       await Promise.all(page.getAnimations().map(animation => animation.finished));
@@ -94,7 +101,7 @@ test('brand, light and dark themes keep controls readable and reset', async ({ p
   await openPreferenceCategory(page,'Reset');
   await page.getByRole('button', {name: 'Reset preferences', exact: true}).click();
   await openPreferenceCategory(page,'Appearance');
-  await expect(appTheme).toHaveValue('forest');
+  await expect(appTheme).toHaveText('App theme: lazysh');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'forest');
 });
