@@ -212,6 +212,11 @@ async function openConnectedAgents(page:Page,phone:boolean){
 /** From 1100px wide, the Agents board covers the workspace, whose tabs and tools are inert until the board is closed. */
 const boardCoversWorkspace=(page:Page)=>(page.viewportSize()?.width??0)>=1100;
 
+/** Closing Preferences leaves the terminal, so the Agents board it was opened from is opened again. */
+async function reopenActivity(page:Page) {
+  await (await workspaceControl(page,'Agents')).click();await selectAgentSection(page,'activity');
+}
+
 async function selectAgentSection(page:Page,section:'live'|'activity') {
   await page.getByRole('navigation',{name:'Agent sections',exact:true}).getByRole('button',{name:section==='live'?'Live Herdr agents':'Reported agent activity',exact:true}).click();
 }
@@ -416,7 +421,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await expect(preferences.getByText('Installed host companion 1.0.0.',{exact:true})).toBeVisible();
   await expect(preferences.getByRole('button',{name:'Update companion',exact:true})).toBeVisible();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
-  if(phone){await (await workspaceControl(page,'Agents')).click();await selectAgentSection(page,'activity');}
+  await reopenActivity(page);
   await expect(board.getByText('Reported work',{exact:true})).toBeVisible();
   await expect(page.locator('.terminal-canvas:visible')).toHaveCount(1);
   await selectAgentSection(page,'live');
@@ -515,7 +520,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   const settings=preferences.getByRole('checkbox',{name:'Recorded usage inspection',exact:true});await settings.uncheck();
   const original=await settings.elementHandle();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
-  if(phone){await (await workspaceControl(page,'Agents')).click();await selectAgentSection(page,'activity');}
+  await reopenActivity(page);
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{updated:boolean}}).workspaceNavigationState.updated=true;});
   await page.clock.runFor(5000);
   await expect(board.getByText('Refreshed work',{exact:true})).toBeVisible();
@@ -535,7 +540,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await expect(preferences.getByRole('button',{name:'Update companion',exact:true})).toBeVisible();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
   expect((await commands()).filter(command=>command==='get_companion_settings')).toHaveLength(before.filter(command=>command==='get_companion_settings').length);
-  if(phone){await (await workspaceControl(page,'Agents')).click();await selectAgentSection(page,'activity');}
+  await reopenActivity(page);
   await search.scrollIntoViewIfNeeded();
   expect(await board.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath('agent-navigation.png')});
@@ -1046,7 +1051,7 @@ for(const empty of [false,true])test(`Activity view reaches ${empty?'empty':'rep
   const preferences=page.getByRole('dialog',{name:'Preferences',exact:true});
   const settings=preferences.getByRole('checkbox',{name:'Recorded usage inspection',exact:true});await settings.uncheck();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
-  if(testInfo.project.name==='phone'){await (await workspaceControl(page,'Agents')).click();await selectAgentSection(page,'activity');}
+  await reopenActivity(page);
   await jumps.getByRole('button',{name:'Live Herdr agents',exact:true}).click();
   await expect(sidebar.getByRole('group',{name:'Live Herdr agents',exact:true})).toBeFocused();
   expect(await scroller.evaluate(node=>node.scrollTop)).toBe(0);

@@ -4,7 +4,7 @@ import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i1
 import {bindProtectedInvoke,captureAccess,type AccessLease} from './access';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 
-import { Archive, ArchiveRestore, ArrowLeft, Bot, RefreshCw} from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Bot, RefreshCw, Settings2 } from 'lucide-react';
 import {onAgentsRefresh,refreshAgents} from './agentsRefresh';
 import {pathBasename,useNow} from './relativeTime';
 import {companionSourceLabels,type CompanionSource} from './localHost';
