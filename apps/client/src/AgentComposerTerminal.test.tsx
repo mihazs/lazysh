@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {invoke} from '@tauri-apps/api/core';
+import AgentComposer from './AgentComposer';
+import {bindProtectedInvoke,captureAccess} from './access';
+import {chatFollowAccess} from './test/chatFollowAccess';
+import {t} from './i18n/core';
+import {tmuxChatMode,tmuxChatReply} from './test/tmuxChat';
+vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
+
+const conversation={agent:'claude' as const,path:'/home/owner/.claude/projects/work/a.jsonl',report:{sessionId:'s1',agent:'Claude Code',paneId:'%3'}};
+const tmuxLabels={backend:'tmux' as const,hostLabel:'host',terminalLabel:'work'};
+const multiplexer={kind:'tmux' as const,name:'work'};
+const shown=vi.fn();
+let release:(value:unknown)=>void;
+let reply:(command:string)=>Promise<unknown>|undefined;
+const calls=(name:string)=>vi.mocked(invoke).mock.calls.filter(([command])=>command===name).map(([,args])=>args);
+function mount(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
+  const access=captureAccess();
+  return render(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage
+    cwd="/srv/app" quickTerminal={{multiplexer}} onOpenTerminal={shown} {...props}/>);
+}
+const toggle=()=>screen.getByRole('button',{name:t('agentTerminalOpen')});
+const open=()=>{fireEvent.click(toggle());return screen.getByRole('textbox',{name:t('agentTerminalCommand')}) as HTMLInputElement;};
+const run=()=>screen.getByRole('button',{name:t('agentTerminalRun')}) as HTMLButtonElement;
+beforeEach(()=>{
+  tmuxChatMode.landed='plan';chatFollowAccess();shown.mockReset();reply=()=>undefined;
+  vi.mocked(invoke).mockReset().mockImplementation(async (command,args)=>reply(command) ?? tmuxChatReply(command,args));
+  window.matchMedia=vi.fn(()=>({matches:false})) as never;
+});
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+
+it('runs the command in a new tab in the agent folder, once, with progress, then shows the started tab and the terminal',async()=>{
+  reply=command=>command==='terminal_tab_run'?new Promise(resolve=>{release=resolve;}):command==='terminal_tab_focus'?Promise.resolve(null):undefined;
+  mount();
+  const draft=screen.getByRole('textbox',{name:t('chatDraftLabel')}) as HTMLTextAreaElement;
+  fireEvent.change(draft,{target:{value:'half a message'}});
+  const field=open();
+  expect(document.activeElement).toBe(field);
+  expect(run().disabled).toBe(true);
+  fireEvent.change(field,{target:{value:'npm test -- --watch'}});
+  fireEvent.click(run());fireEvent.click(run());fireEvent.submit(field.form!);
+  await waitFor(()=>expect(screen.getByRole('status').textContent).toBe(t('agentTerminalRunning',{name:'npm'})));
+  expect(run().disabled).toBe(true);
+  expect(calls('terminal_tab_run')).toEqual([{sessionId:'ssh',multiplexer,request:{name:'npm',directory:'/srv/app',command:'npm test -- --watch'}}]);
+  release({tab:'@4'});
+  await screen.findByText(t('agentTerminalStarted',{name:'npm'}));
+  expect(screen.queryByRole('textbox',{name:t('agentTerminalCommand')})).toBeNull();
+  expect(draft.value).toBe('half a message');
+  fireEvent.click(screen.getByRole('button',{name:t('agentTerminalShow')}));
+  await waitFor(()=>expect(shown).toHaveBeenCalledTimes(1));
+  expect(calls('terminal_tab_focus')).toEqual([{sessionId:'ssh',multiplexer,tab:'@4'}]);
+});
+
+it('sends the Herdr workspace and keeps the panel open with an alert when the command did not start',async()=>{
+  reply=command=>command==='terminal_tab_run'?Promise.resolve({tab:'w1:t2',failure:{stage:'run',message:'pane gone'}}):undefined;
+  mount({quickTerminal:{multiplexer:{kind:'herdr',name:'main'},workspace:'w1'}});
+  fireEvent.change(open(),{target:{value:'make'}});
+  fireEvent.click(run());
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentTerminalFailedRun',{message:'pane gone'}));
+  expect(calls('terminal_tab_run')).toEqual([{sessionId:'ssh',multiplexer:{kind:'herdr',name:'main'},request:{name:'make',directory:'/srv/app',command:'make',workspace:'w1'}}]);
+  expect(run().disabled).toBe(false);
+  expect(screen.queryByText(t('agentTerminalStarted',{name:'make'}))).toBeNull();
+});
+
+it('says nothing was created when the host refuses before the tab exists',async()=>{
+  reply=command=>command==='terminal_tab_run'?Promise.reject('can\'t find session: work'):undefined;
+  mount();
+  fireEvent.change(open(),{target:{value:'make'}});
+  fireEvent.click(run());
+  expect((await screen.findByRole('alert')).textContent).toContain(t('agentTerminalFailedTab',{message:''}).trim());
+});
+
+it('refuses a control-character, over-long or dash command and a relative folder without calling the host',()=>{
+  mount();
+  const field=open();
+  for(const bad of ['a\u0001b','-rf x','x'.repeat(5000)]){
+    fireEvent.change(field,{target:{value:bad}});
+    expect(run().disabled).toBe(true);
+  }
+  fireEvent.change(field,{target:{value:'ls'}});
+  expect(run().disabled).toBe(false);
+  fireEvent.change(screen.getByRole('textbox',{name:t('agentTerminalFolder')}),{target:{value:'src'}});
+  expect(run().disabled).toBe(true);
+  expect(screen.getByText(t('agentTerminalInvalidFolder'))).toBeTruthy();
+  expect(calls('terminal_tab_run')).toEqual([]);
+});
+
+it('is offered only with a multiplexer, sits right after the paperclip, and swaps places with the attachment panel',()=>{
+  const view=mount({quickTerminal:undefined});
+  expect(screen.queryByRole('button',{name:t('agentTerminalOpen')})).toBeNull();
+  view.unmount();
+  mount();
+  const attach=screen.getByRole('button',{name:t('chatAddAttachment')});
+  expect(attach.nextElementSibling).toBe(toggle());
+  fireEvent.click(attach);
+  expect(screen.getByRole('group',{name:t('chatAddAttachment')})).toBeTruthy();
+  open();
+  expect(screen.queryByRole('group',{name:t('chatAddAttachment')})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));
+  expect(screen.queryByRole('textbox',{name:t('agentTerminalCommand')})).toBeNull();
+});
+
+it('closes on Escape and gives the focus back to its button',()=>{
+  mount();
+  fireEvent.keyDown(open(),{key:'Escape'});
+  expect(screen.queryByRole('textbox',{name:t('agentTerminalCommand')})).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:t('agentTerminalOpen')}));
+});
