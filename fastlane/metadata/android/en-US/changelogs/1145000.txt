@@ -1,0 +1,2 @@
+- use the selected distribution's companion for local agent activity
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.145.0

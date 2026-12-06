@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.145.0
+
+### Minor Changes
+
+- feat(wsl): use the selected distribution's companion for local agent activity ([#3427](https://github.com/mihazs/lazysh/pull/3427))
+
+  <details><summary>Details</summary>
+
+  A WSL session uses a checked Linux companion in that distribution and keeps its agent activity separate from other distributions. Real Windows WSL runtime verification remains pending.
+
+  </details>
+
 ## 1.144.0
 
 ### Minor Changes
