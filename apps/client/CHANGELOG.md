@@ -1,5 +1,42 @@
 # @lazysh/client
 
+## 1.144.0
+
+### Minor Changes
+
+- feat(agents): put the Agent composer's attach, terminal and mode buttons below the text so the field uses the full width ([#3824](https://github.com/mihazs/lazysh/pull/3824))
+
+  <details><summary>Details</summary>
+
+  The text now fills the whole message field instead of sharing its row with the buttons.
+
+  </details>
+- feat(settings): option to show the bottom action bar on phones, hidden by default ([#3828](https://github.com/mihazs/lazysh/pull/3828))
+
+  <details><summary>Details</summary>
+
+  The strip of menu, view and bottom-menu buttons above the terminal on phones is now hidden by default, so the terminal gets its height back. The same actions stay on the edge swipes. Turn on "Show the action bar on phones" in Settings, Appearance to keep the strip. It also returns by itself while the view-switch or bottom-menu gesture is switched off.
+
+  </details>
+
+### Patch Changes
+
+- fix(browser): allow a second device to confirm access to an enabled host browser ([#3557](https://github.com/mihazs/lazysh/pull/3557))
+- fix(agents): group the Agent view header buttons so their icons sit closer together ([#3155](https://github.com/mihazs/lazysh/pull/3155))
+
+  <details><summary>Details</summary>
+
+  The New agent, Search, Options and Terminal buttons now touch each other and show larger icons, so the drawn icons are 22 px apart instead of 30. The buttons stay 44 px targets.
+
+  </details>
+- fix(agents): stop the dialog check when its screen is uncertain ([#3548](https://github.com/mihazs/lazysh/pull/3548))
+
+  <details><summary>Details</summary>
+
+  The development-host drift check stops before the next command if it cannot recognize a screen or close a dialog. Unattended scheduling still needs proof that a command cannot become a model prompt.
+
+  </details>
+
 ## 1.143.2
 
 No changes in this release.

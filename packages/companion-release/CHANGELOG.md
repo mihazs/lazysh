@@ -1,5 +1,9 @@
 # @lazysh/companion-release
 
+## 1.144.0
+
+No changes in this release.
+
 ## 1.143.2
 
 No changes in this release.
