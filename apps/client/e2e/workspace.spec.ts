@@ -1,5 +1,5 @@
 import {setKeyboard} from './fixtures/softKeyboard';
-import {workspaceControl,openPreferenceCategory,closePreferences,openToolsPageWith,refreshAgents} from './fixtures/workspaceControl';
+import {workspaceControl,openPreferenceCategory,closePreferences,openToolsPageWith,refreshAgents,openAgentsPreferences} from './fixtures/workspaceControl';
 import {controlContrast} from './fixtures/controlContrast';
 import {forgetKeyboardRequests,keyboardRequests,trackKeyboardRequests} from './fixtures/keyboardRequests';
 import {installNativeBridge} from './fixtures/nativeBridge';
@@ -212,6 +212,11 @@ async function openConnectedAgents(page:Page,phone:boolean){
 /** From 1100px wide, the Agents board covers the workspace, whose tabs and tools are inert until the board is closed. */
 const boardCoversWorkspace=(page:Page)=>(page.viewportSize()?.width??0)>=1100;
 
+/** Closing Preferences leaves the terminal, so the Agents board it was opened from is opened again. */
+async function reopenActivity(page:Page) {
+  await (await workspaceControl(page,'Agents')).click();await selectAgentSection(page,'activity');
+}
+
 async function selectAgentSection(page:Page,section:'live'|'activity') {
   await page.getByRole('navigation',{name:'Agent sections',exact:true}).getByRole('button',{name:section==='live'?'Live Herdr agents':'Reported agent activity',exact:true}).click();
 }
@@ -393,7 +398,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await selectAgentSection(page,'activity');
   const board=page.getByRole('region',{name:'Agent activity',exact:true});await expect(board).toHaveCount(1);
   await page.clock.runFor(200);
-  const setup=board.getByRole('button',{name:'Setup',exact:true});
+  await expect(board.getByRole('button',{name:'Setup',exact:true})).toHaveCount(0);
   await expect(board.getByRole('button',{name:'Install companion',exact:true})).toHaveCount(0);
   // The Agents page has no Refresh button: pulling the list down reads again, and Settings > Agents has the same action.
   await expect(board.getByRole('button',{name:'Refresh',exact:true})).toHaveCount(0);
@@ -405,7 +410,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   let reads=await snapshots();
   await pull(20);expect(await snapshots()).toBe(reads);
   await pull(120);await expect.poll(snapshots).toBe(reads+1);
-  await setup.click();
+  await openAgentsPreferences(page);
   const preferences=page.getByRole('dialog',{name:'Preferences',exact:true});
   await expect(preferences.getByRole('button',{name:'Install companion',exact:true})).toBeVisible();
   await expect(preferences.getByText('Agent hook setup',{exact:true})).toBeVisible();
@@ -416,6 +421,7 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await expect(preferences.getByText('Installed host companion 1.0.0.',{exact:true})).toBeVisible();
   await expect(preferences.getByRole('button',{name:'Update companion',exact:true})).toBeVisible();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
+  await reopenActivity(page);
   await expect(board.getByText('Reported work',{exact:true})).toBeVisible();
   await expect(page.locator('.terminal-canvas:visible')).toHaveCount(1);
   await selectAgentSection(page,'live');
@@ -510,10 +516,11 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await refreshAgents(page);
   await expect(board.getByText('Reported work',{exact:true})).toBeVisible();
   const search=board.getByRole('searchbox',{name:'Search reported agents',exact:true});await search.fill('/nav');
-  await setup.click();
+  await openAgentsPreferences(page);
   const settings=preferences.getByRole('checkbox',{name:'Recorded usage inspection',exact:true});await settings.uncheck();
   const original=await settings.elementHandle();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
+  await reopenActivity(page);
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{updated:boolean}}).workspaceNavigationState.updated=true;});
   await page.clock.runFor(5000);
   await expect(board.getByText('Refreshed work',{exact:true})).toBeVisible();
@@ -527,12 +534,13 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await modes.getByRole('button',{name:'Agents navigation',exact:true}).click();
   await selectAgentSection(page,'activity');
   await expect(board).toBeVisible();await expect(search).toHaveValue('/nav');
-  await setup.click();await expect(settings).not.toBeChecked();
+  await openAgentsPreferences(page);await expect(settings).not.toBeChecked();
   expect(await original!.evaluate(node=>node.isConnected)).toBe(true);
   await preferences.getByText('Host companion installation',{exact:true}).click();
   await expect(preferences.getByRole('button',{name:'Update companion',exact:true})).toBeVisible();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
   expect((await commands()).filter(command=>command==='get_companion_settings')).toHaveLength(before.filter(command=>command==='get_companion_settings').length);
+  await reopenActivity(page);
   await search.scrollIntoViewIfNeeded();
   expect(await board.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath('agent-navigation.png')});
@@ -606,7 +614,7 @@ async function openCompanionBoard(page:Page,testInfo:TestInfo,flags:Record<strin
   const board=page.getByRole('region',{name:'Agent activity',exact:true});
   await page.clock.runFor(200);
   const calls=(name:string)=>page.evaluate(command=>(window as unknown as {workspaceNavigationCalls:string[]}).workspaceNavigationCalls.filter(call=>call===command).length,name);
-  await board.getByRole('button',{name:'Setup',exact:true}).click();
+  await openAgentsPreferences(page);
   return {board:page.getByRole('dialog',{name:'Preferences',exact:true}),calls};
 }
 
@@ -1039,10 +1047,11 @@ for(const empty of [false,true])test(`Activity view reaches ${empty?'empty':'rep
   await expect(jumps.getByRole('button',{name:'Live Herdr agents',exact:true})).toBeInViewport({ratio:0.9});
   await page.screenshot({path:testInfo.outputPath('direct-activity.png'),animations:'disabled'});
   const search=board.getByRole('searchbox',{name:'Search reported agents',exact:true});await search.fill('/nav');
-  await board.getByRole('button',{name:'Setup',exact:true}).click();
+  await openAgentsPreferences(page);
   const preferences=page.getByRole('dialog',{name:'Preferences',exact:true});
   const settings=preferences.getByRole('checkbox',{name:'Recorded usage inspection',exact:true});await settings.uncheck();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
+  await reopenActivity(page);
   await jumps.getByRole('button',{name:'Live Herdr agents',exact:true}).click();
   await expect(sidebar.getByRole('group',{name:'Live Herdr agents',exact:true})).toBeFocused();
   expect(await scroller.evaluate(node=>node.scrollTop)).toBe(0);
@@ -1054,7 +1063,7 @@ for(const empty of [false,true])test(`Activity view reaches ${empty?'empty':'rep
   // The independent #665 restoration preserves the offset; jump controls remain directly reachable.
   await expect(jumpActivity).toBeInViewport({ratio:0.9});await expect(search).toHaveValue('/nav');
   await jumpActivity.click();
-  await board.getByRole('button',{name:'Setup',exact:true}).click();await expect(settings).not.toBeChecked();
+  await openAgentsPreferences(page);await expect(settings).not.toBeChecked();
   await preferences.getByRole('button',{name:'Close Preferences',exact:true}).click();
   expect(await originalBoard!.evaluate(node=>node.isConnected)).toBe(true);expect(await originalCanvas!.evaluate(node=>node.isConnected)).toBe(true);
   const after=await calls();expect(after.filter(command=>['disconnect','write_stdin','install_companion','companion_hooks','attach_multiplexer','herdr_action'].includes(command))).toEqual([]);
@@ -1391,7 +1400,7 @@ test('native companion action stays owned during installed and reused results',a
   await openConnectedAgents(page,testInfo.project.name==='phone');await page.clock.runFor(200);
   const activity=/val companionActivity = "([^"]+)"/.exec(nativeWorkspaceSource)?.[1];
   if(activity)await page.locator(activity).click();
-  await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await openAgentsPreferences(page);
   await expect(page.locator(nativeCompanionReadiness('Install companion','idle').panel)).toBeVisible();
   const initial=nativeCompanionReadiness('Install companion','idle');
   await page.evaluate(()=>{

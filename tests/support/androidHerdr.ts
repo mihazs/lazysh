@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {OwnedProcess,identity,type OwnedPid} from './ownedProcess';
-import {SshFixture,stopOwnedServer,type HerdrTools} from './sshFixture';
+import {SshFixture,companionFixtureBudget,stopOwnedServer,type HerdrTools} from './sshFixture';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const HERDR_NAMESPACES=['herdr','herdr-dev','lazysh-herdr'] as const;
@@ -145,7 +145,7 @@ export class HerdrFixture {
   }
   static async start(tools:HerdrTools,moshBinary?:string,navigation=false,longLived=false) {
     // `longLived` gives a UI session the 600 s command budget of the navigation fixture instead of the 90 s of a plain shell.
-    const ssh=await SshFixture.start(tools,moshBinary?{moshBinary,privateTtyGroup:true,observeMoshBootstraps:true}:{sharedNavigation:navigation||longLived});
+    const ssh=await SshFixture.start(tools,moshBinary?{moshBinary,privateTtyGroup:true,observeMoshBootstraps:true}:{sharedNavigation:navigation||longLived,shellSeconds:companionFixtureBudget/1000});
     const owned=new HerdrFixture(ssh);
     try {
       for(const name of HERDR_NAMESPACES) {

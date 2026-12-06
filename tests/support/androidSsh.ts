@@ -1,5 +1,5 @@
 import {OwnedProcess, OUTPUT_LIMIT, identity} from './ownedProcess';
-import {SshFixture, listening, sshCommand} from './sshFixture';
+import {SshFixture, companionFixtureBudget, listening, sshCommand} from './sshFixture';
 export {SshFixture, listening, stopOwnedTree, type HerdrTools} from './sshFixture';
 export {OwnedProcess, identity, type OwnedPid} from './ownedProcess';
 import {chmod, copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, stat, writeFile} from 'node:fs/promises';
@@ -591,7 +591,9 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
   const evidence=companion?await publishedCompanion():undefined;
   const moshBinary=(moshBackground || attachments)?await realpath(process.env.LAZYSH_NATIVE_MOSH_SERVER??(await sshCommand('locate owned Android Mosh server','sh',['-c','command -v mosh-server'])).trim()):undefined;
   const rawInput=ime || dpad,rawKind=ime?'ime':'dpad';
-  const fixture=herdr?.ssh??tmux?.ssh??zellij?.ssh??await SshFixture.start(undefined,rawInput?{privateTtyGroup:true,ownedReceiverRoot:true}:(companion || recorded)?{companion:true}:moshBinary?{privateTtyGroup:true,moshBinary,observeMoshBootstraps:true}:{});
+  // The owned shell is killed after this budget, and the board keep-awake flow reaches Preferences through the workspace tools, which outlasts the 90 s default.
+  const shellSeconds=companionFixtureBudget/1000;
+  const fixture=herdr?.ssh??tmux?.ssh??zellij?.ssh??await SshFixture.start(undefined,rawInput?{privateTtyGroup:true,ownedReceiverRoot:true}:(companion || recorded)?{companion:true}:moshBinary?{privateTtyGroup:true,moshBinary,observeMoshBootstraps:true}:{shellSeconds});
   const attachmentNames={newName:`owned-upload-${fixture.nonce}.png`,collisionName:`owned-collision-${fixture.nonce}.png`,recoveryName:`owned-recovery-${fixture.nonce}.png`};
   // The device reaches the SSH daemon only through this relay, so the host can close exactly the app's SSH stream (#1523).
   let relay:OwnedSshRelay|undefined,relayPort:number|undefined,recovery:ReturnType<typeof observeAndroidUploadRecovery>|undefined;
