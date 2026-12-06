@@ -117,6 +117,7 @@ it('keeps Enter as a new line on a touch keyboard and sends with the button',asy
 
 it('requests a stop only on the second press, once',async()=>{
   mount();const stop=await screen.findByRole('button',{name:t('chatTerminalStop')});
+  expect(stop.closest('.agent-composer-field')).not.toBeNull();
   fireEvent.click(stop);
   expect(inputs()).toHaveLength(0);
   fireEvent.click(await screen.findByRole('button',{name:t('agentComposerStopConfirm')}));
