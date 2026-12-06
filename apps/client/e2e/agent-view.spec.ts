@@ -1848,7 +1848,7 @@ test('live: an older page loads above the reader while a live append arrives, an
   await expect(flow.getByText('Earlier line 59',{exact:true})).toHaveCount(1);
 });
 
-test('shows one working line with a running clock above the composer and removes it when the agent is done',async({page})=>{
+test('shows one working line with a running clock below the composer and removes it when the agent is done',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
   const row=agent.locator('.agent-working-row');
@@ -1856,7 +1856,7 @@ test('shows one working line with a running clock above the composer and removes
   await expect(row).toHaveText(/Working · 0:0[1-9]/,{timeout:4000});
   expect((await row.boundingBox())!.height).toBeLessThanOrEqual(28);
   const composer=await agent.getByRole('textbox',{name:'Draft for this terminal',exact:true}).boundingBox();
-  expect((await row.boundingBox())!.y).toBeLessThan(composer!.y);
+  expect((await row.boundingBox())!.y).toBeGreaterThan(composer!.y);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await page.evaluate(()=>{window.agentView.state='done';});
   await expect(row).toHaveCount(0,{timeout:8000});

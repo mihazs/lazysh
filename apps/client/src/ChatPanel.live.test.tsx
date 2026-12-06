@@ -151,6 +151,14 @@ describe('a bound conversation with a live watch',()=>{
     await send(delta(1,2,[],{activity:'waiting'}));expect(row()).toMatch(/^Waiting for you · /);
     await send(delta(1,3,[],{activity:null}));expect(row()).toBeUndefined();
   });
+  it('renders the working row in the status slot it is given, outside the panel, and in place without one',async()=>{
+    const slot=document.body.appendChild(document.createElement('div'));
+    render(<ChatPanel sessionId="host" bound={{agent:'claude' as const,path:'/host/session.jsonl'}} timeline statusSlot={slot}/>);await advance(0);await send(hello);
+    await send(snapshot(1,1,first.map(message=>entry(message)),'working'));
+    expect(slot.querySelector('.agent-working-row')).not.toBeNull();
+    expect(document.querySelector('.chat-panel .agent-working-row')).toBeNull();
+    slot.remove();
+  });
   it('counts the working clock from when the new turn began, not from the previous finished turn the transcript still ends on',async()=>{
     vi.setSystemTime(new Date('2026-11-13T12:00:00Z'));
     const old=(id:string,role:string,value:string)=>({...text(id,role,value),timestamp:'2026-11-13T10:00:00Z'});
