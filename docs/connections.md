@@ -4,6 +4,8 @@ lazysh connects directly using SSH, with password or private-key authentication.
 
 On a phone, the home screen lists saved connections when no terminal is active. Select a host to open its usual connection dialog, or choose **Add host** to create one. An empty host list keeps the first-run welcome.
 
+Connection failures give guidance for address lookup, refusal, timeout and authentication. Retry is explicit, and a saved host can be opened for editing. Technical details are available on request when they do not contain supplied credentials; details are withheld when saved credentials were used. For a changed host key, **Review offered host key** shows the saved and offered fingerprints when available. Reviewing them does not replace the pin or connect.
+
 For a jump host, follow [connect through a bastion](how-to/connect-through-bastion.md). For a guided direct connection, complete [your first SSH session](tutorials/first-ssh-session.md).
 
 On a new installation, **Get started** links to host creation, companion setup and
