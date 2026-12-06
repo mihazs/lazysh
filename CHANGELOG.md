@@ -10,6 +10,22 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.138.0] - 2026-12-06
+
+### New
+
+- **connections:** move host transport settings into a focused detail view ([#3473](https://github.com/mihazs/lazysh/pull/3473))
+- **connections:** explain SSH connection failures and offer recovery actions ([#3480](https://github.com/mihazs/lazysh/pull/3480))
+- **agents:** refresh the Agents lists by pulling them down, with Refresh moved into Settings ([#3154](https://github.com/mihazs/lazysh/pull/3154))
+
+### Improved
+
+- **agents:** show the last known messages when you come back to an Agent view conversation ([#3137](https://github.com/mihazs/lazysh/pull/3137))
+
+### Under the hood
+
+- **android:** verify New agent launches over owned SSH ([#3395](https://github.com/mihazs/lazysh/pull/3395))
+
 ## [1.137.0] - 2026-12-06
 
 ### New
