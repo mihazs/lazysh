@@ -292,7 +292,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   uploaded file keeps its `[Image #n]` token with its host path; a host that cleans `/tmp` may no
   longer have the file. A prompt recalled with Up or Down is not stored until it is edited.
   Send, and Stop while the agent works, are 44 px discs outside the message field, to
-  its trailing side, as in WhatsApp; attach and the mode switch stay inside the field. A long draft grows the
+  its trailing side, as in WhatsApp; attach, the terminal and the mode switch stay inside the field, on a row below the text. A long draft grows the
   field upward and scrolls inside it while Send stays at its bottom corner, also with the on-screen keyboard open.
 - The composer helps without adding a way to send anything the guarded input would refuse.
   Typing `/` as the first word opens a palette of the agent's common slash commands
