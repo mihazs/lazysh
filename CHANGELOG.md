@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.143.0] - 2026-12-06
+
+### New
+
+- **settings:** preview app themes in a sheet ([#3482](https://github.com/mihazs/lazysh/pull/3482))
+
+### Fixed
+
+- **test:** resolve the Host Browser test companion path in ESM ([#3417](https://github.com/mihazs/lazysh/pull/3417))
+
+### Under the hood
+
+- **hooks:** speed up managed hook fixture admission on macOS ([#3462](https://github.com/mihazs/lazysh/pull/3462))
+
 ## [1.142.0] - 2026-12-06
 
 ### New

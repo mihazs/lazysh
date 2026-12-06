@@ -1,5 +1,21 @@
 # @lazysh/client
 
+## 1.143.0
+
+### Minor Changes
+
+- feat(settings): preview app themes in a sheet ([#3482](https://github.com/mihazs/lazysh/pull/3482))
+
+  <details><summary>Details</summary>
+
+  The App theme setting now opens a sheet and applies each selection immediately.
+
+  </details>
+
+### Patch Changes
+
+- fix(test): resolve the Host Browser test companion path in ESM ([#3417](https://github.com/mihazs/lazysh/pull/3417))
+
 ## 1.142.0
 
 ### Minor Changes
