@@ -14,6 +14,10 @@ ssh-key = { path = "packages/ssh-key-vendor" }
 [profile.dev]
 debug = "line-tables-only"
 
+# Hook fixtures repeatedly hash a Rust executable to exercise admission.
+[profile.test.package."sha2:0.10.9"]
+opt-level = 3
+
 [workspace.package]
 version = "1.140.0"
 license = "GPL-3.0-or-later"
