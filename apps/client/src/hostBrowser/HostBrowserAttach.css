@@ -1,0 +1,16 @@
+.host-browser-attach { display: flex; flex-direction: column; gap: 10px; margin-inline: 18px; min-width: 0; overflow-y: auto; }
+.host-browser-attach :is(h4, p, ul) { margin: 0; overflow-wrap: anywhere; }
+.host-browser-attach-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+.host-browser-attach-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--theme-border, #3f5032); border-radius: 8px; }
+.host-browser-attach-option:has(input:checked) { border-color: var(--accent); }
+.host-browser-attach-option input, .host-browser-attach-acknowledge input { flex: none; width: 22px; height: 22px; }
+.host-browser-attach-option small { display: block; color: var(--muted); font-size: 12px; }
+.host-browser-attach-warning { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--danger); border-radius: 8px; font-size: 13px; }
+.host-browser-attach-warning ul { padding-inline-start: 18px; }
+.host-browser-attach-acknowledge { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.host-browser-attach-guide { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.host-browser-attach-command { display: flex; align-items: center; gap: 6px; }
+.host-browser-attach-command code { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--theme-border, #3f5032); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.host-browser-attach-command .icon-button { flex: none; width: 44px; height: 44px; }
+.host-browser-attach-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.host-browser-attach-actions > button { min-height: 44px; }

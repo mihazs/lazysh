@@ -16,10 +16,10 @@ export function frameBytes({sequence = 1, width = 390, height = 700, scrollY = 0
 }
 
 /**
- * The native bridge's six host browser commands, answered by hand: `push` delivers the next pull's answer (a pull
+ * The native bridge's host browser commands, answered by hand (`answers` holds the fixed answer of any other command, such as `host_browser_discover`): `push` delivers the next pull's answer (a pull
  * that has not been made yet gets it when it is), `calls` lists what the viewer asked, in order.
  */
-export function relayBridge(token = 'browser-1') {
+export function relayBridge(token = 'browser-1', answers: Record<string, unknown> = {}) {
   const waiting: ((answer: unknown) => void)[] = [];
   const queued: unknown[] = [];
   const bridge = {
@@ -29,6 +29,7 @@ export function relayBridge(token = 'browser-1') {
   };
   vi.mocked(invoke).mockImplementation(async command => {
     if (command === 'host_browser_start') return token;
+    if (typeof command === 'string' && command in answers) return answers[command];
     if (command !== 'host_browser_next') return undefined;
     const answer = queued.length ? queued.shift() : await new Promise(resolve => waiting.push(resolve));
     if (answer instanceof Error) throw answer;

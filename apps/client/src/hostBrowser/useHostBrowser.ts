@@ -214,7 +214,8 @@ export function useHostBrowser({sessionId, canvas, stage, visible, attach, decod
   }, [sessionId, run]);
 
   useEffect(() => {
-    if (visible && ended && 'reason' in ended && ended.reason === 'IdleReleased') setRun(before=>before+1);
+    // An attach is never restarted by itself: each one raises a dialog on the host's screen.
+    if (visible && ended && 'reason' in ended && ended.reason === 'IdleReleased' && !attaching.current) setRun(before=>before+1);
   }, [visible, ended]);
 
   const navigate = async (action: Record<string, unknown>) => {
