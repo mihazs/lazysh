@@ -1,5 +1,36 @@
 # @lazysh/client
 
+## 2.0.0
+
+### Patch Changes
+
+- feat(agents): find activity setup in Preferences instead of the Agents toolbar ([#3540](https://github.com/mihazs/lazysh/pull/3540))
+
+  <details><summary>Details</summary>
+
+  Open Preferences and select Agents to configure the host companion, hooks and keep-awake settings.
+
+  </details>
+- test(android): identify why the Zellij host tab readback rejected the fixture topology ([#3537](https://github.com/mihazs/lazysh/pull/3537))
+- test(ios): retain the native terminal release phase after a stalled callback ([#3539](https://github.com/mihazs/lazysh/pull/3539))
+- test(tmux): identify saved-session snapshot failures ([#3551](https://github.com/mihazs/lazysh/pull/3551))
+
+  <details><summary>Details</summary>
+
+  The owned test records bounded binding and lifecycle state when the saved-session snapshot fails.
+
+  </details>
+- test(android): report the host-key review stage without retaining credentials ([#3544](https://github.com/mihazs/lazysh/pull/3544))
+- fix(test): accept a reset when the auth tunnel rejects a ninth connection ([#3532](https://github.com/mihazs/lazysh/pull/3532))
+- docs(terminal): clarify native engine availability and historical rollout evidence ([#3545](https://github.com/mihazs/lazysh/pull/3545))
+
+  <details><summary>Details</summary>
+
+  The migration plan now distinguishes explicit native selection from the still-gated default flip and identifies its older gate review as historical.
+
+  </details>
+- fix(ci): retry published Android smoke-driver dependency resolution ([#3534](https://github.com/mihazs/lazysh/pull/3534))
+
 ## 1.147.0
 
 ### Minor Changes

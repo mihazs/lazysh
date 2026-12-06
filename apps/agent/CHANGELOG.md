@@ -1,5 +1,49 @@
 # @lazysh/agent
 
+## 2.0.0
+
+### Minor Changes
+
+- feat(agents): show recorded OpenCode goal status ([#3531](https://github.com/mihazs/lazysh/pull/3531))
+
+  <details><summary>Details</summary>
+
+  The selected session shows its goal when the host records a supported goal state.
+
+  </details>
+- feat(notifications): Send one alert for an observed Linux host restart ([#3546](https://github.com/mihazs/lazysh/pull/3546))
+
+  <details><summary>Details</summary>
+
+  An enabled relay records the first observed boot as a baseline and reports a later boot change once. Older relays and unsupported destinations continue to receive their supported agent events.
+
+  </details>
+- feat(agents): show Gemini CLI notices in conversation history ([#3558](https://github.com/mihazs/lazysh/pull/3558))
+
+  <details><summary>Details</summary>
+
+  Recorded info, warning and error messages now appear as labelled text by default.
+
+  </details>
+- feat(agents): show Codex web searches in conversation history ([#3556](https://github.com/mihazs/lazysh/pull/3556))
+
+  <details><summary>Details</summary>
+
+  Codex conversations now show the recorded search query as a tool card by default.
+
+  </details>
+- feat(agent): reduce repeated companion update metadata downloads ([#3549](https://github.com/mihazs/lazysh/pull/3549))
+
+  <details><summary>Details</summary>
+
+  Scheduled checks reuse a validated ETag for the same release channel. A changed listing is verified again, and installation still resolves and verifies the release independently.
+
+  </details>
+
+### Patch Changes
+
+- test(browser): include frame dimensions in navigation failure reports ([#3536](https://github.com/mihazs/lazysh/pull/3536))
+
 ## 1.147.0
 
 No changes in this release.

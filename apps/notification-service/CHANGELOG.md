@@ -1,5 +1,19 @@
 # @lazysh/notification-service
 
+## 2.0.0
+
+### Major Changes
+
+- feat(notifications)!: support a second encrypted Web Push device in the relay ([#3538](https://github.com/mihazs/lazysh/pull/3538))
+
+  <details><summary>Details</summary>
+
+  Bound v2 and v3 relay events can be delivered independently to two enrolled devices. Revoking either device preserves the other; desktop enrollment is still being implemented.
+
+  The relay upgrades its SQLite device schema on startup. Older relay versions cannot safely use the upgraded database; keep a private, consistent pre-upgrade backup for rollback. Restoring it loses subsequent relay state.
+
+  </details>
+
 ## 1.147.0
 
 No changes in this release.

@@ -1,5 +1,11 @@
 # @lazysh/parakeet-runtime
 
+## 2.0.0
+
+### Patch Changes
+
+- fix(ci): recover pinned Eigen downloads from HTTP/2 transport failures ([#3533](https://github.com/mihazs/lazysh/pull/3533))
+
 ## 1.147.0
 
 No changes in this release.
