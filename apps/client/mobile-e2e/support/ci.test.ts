@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {Attempts, flakySummary, mochaGrep, quarantine, reportFlaky, shard, specsFor, tiers} from './ci';
+import {Attempts, flakySummary, mochaGrep, quarantine, reportFlaky, shard, shardSpecs, specsFor, tiers} from './ci';
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'lazysh-ci-specs-')); });
@@ -24,6 +24,21 @@ test('the shard is one-based x/y and anything else is refused', () => {
   expect(shard(undefined)).toBeUndefined();
   expect(shard('2/3')).toEqual({current: 2, total: 3});
   for (const bad of ['0/2', '3/2', '1', 'a/b', '1.5/2']) expect(() => shard(bad)).toThrow('LAZYSH_E2E_SHARD');
+});
+
+test('the shards are disjoint, cover every spec file once and each get slow regression files and fast smoke files (#3868)', async () => {
+  const names = ['regression/a/1.e2e.ts', 'regression/a/2.e2e.ts', 'regression/b/3.e2e.ts', 'regression/b/4.e2e.ts', 'smoke/5.e2e.ts', 'smoke/6.e2e.ts', 'smoke/7.e2e.ts'];
+  await Promise.all(names.map(name => spec(name)));
+  const files = specsFor(root, ['smoke', 'regression'], undefined);
+  const shards = [1, 2].map(current => shardSpecs(files, shard(`${current}/2`)));
+  expect(shards.flat().sort()).toEqual(files);
+  expect(shards.map(list => list.length)).toEqual([4, 3]);
+  for (const list of shards) {
+    expect(list.some(file => file.includes('/regression/'))).toBe(true);
+    expect(list.some(file => file.includes('/smoke/'))).toBe(true);
+  }
+  expect(shardSpecs(files, undefined)).toEqual(files);
+  expect(shardSpecs(files, shard('1/1'))).toEqual(files);
 });
 
 test('the quarantine run and the gating run select disjoint tests by the @flaky tag', () => {

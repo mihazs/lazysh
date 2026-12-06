@@ -651,10 +651,13 @@ and the same-run stock Herdr with the real companion, and runs `bun run test:mob
   key or password is on screen), `reports/wdio-appium.log` and the emulator's system diagnostics.
 - **Quarantine.** A `@flaky` test links an issue, runs only in `native-android-appium-quarantine` (`continue-on-error`, so it never decides
   a merge), and is capped at five tests and 14 days ([policy](reference/mobile-e2e-conventions.md#flake-quarantine)). With no tagged spec the job does not start.
-- **Sharding.** The job is a matrix over `shard: ['1/2', '2/2']` (`wdio --shard x/y` through `LAZYSH_E2E_SHARD`), because one shard did not finish its 20
-  specs in 38 minutes (#3114). Each shard is its own job with its own emulator; list more shards in the matrix (and the job counts in
-  `tests/native-changes.test.ts`) when the wall time grows again. The required check names carry the shard, `native-android-appium (1/2)` and `(2/2)` today.
-- **Timeout.** 38 minutes, below the 40 minute ceiling of `native-android-runtime`; a cancelled job retains no verdict.
+- **Sharding.** The job is a matrix over `shard: ['1/2', '2/2']` (`LAZYSH_E2E_SHARD`), because one shard did not finish its 20
+  specs in 38 minutes (#3114). The sorted spec files are dealt out in turn (`shardSpecs`), not cut into contiguous halves as `wdio --shard`
+  does, which gave shard 1 every slow regression spec and shard 2 the fast smoke specs and ran shard 1 out of its time (#3868). Each shard is its own job with its own
+  emulator; list more shards in the matrix (and the job counts in `tests/native-changes.test.ts`) when the wall time grows again. The required check names carry the
+  shard, `native-android-appium (1/2)` and `(2/2)` today.
+- **Timeout.** 50 minutes, below the ceiling of `native-android-runtime`; a cancelled job retains no verdict. The x86_64 debug APK build takes up to 12.5 minutes of it on a loaded runner,
+  before the emulator boots (#3868).
 
 ### Promotion to a required check
 

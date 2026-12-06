@@ -1,7 +1,7 @@
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {saveFailureArtifacts} from './support/artifacts';
-import {Attempts, mochaGrep, quarantine, reportFlaky, shard, specsFor, tiers} from './support/ci';
+import {Attempts, mochaGrep, quarantine, reportFlaky, shardSpecs, specsFor, tiers} from './support/ci';
 import {forbidPause} from './support/guards';
 import SafeJunitReporter from './support/safe-junit';
 import {localSyncSelection} from './support/owned-sync-emulator';
@@ -12,7 +12,7 @@ const serial = () => process.env.ANDROID_SERIAL ?? '';
 // CI names the run (gating or quarantine) in the flaky-spec summary; a local run is just `local`.
 const run = process.env.LAZYSH_E2E_RUN ?? 'local';
 const mode = quarantine();
-const specs = localSyncSelection(specsFor(here, tiers(), mode), process.env);
+const specs = shardSpecs(localSyncSelection(specsFor(here, tiers(), mode), process.env));
 if (mode === 'only' && !specs.length) throw new Error('LAZYSH_E2E_FLAKY=only found no spec that mentions @flaky; there is nothing to quarantine.');
 const attempts = new Attempts();
 
@@ -22,7 +22,6 @@ export const config: Omit<WebdriverIO.Config, 'capabilities'> = {
   framework: 'mocha',
   // LAZYSH_E2E_TIERS (default smoke,regression), LAZYSH_E2E_FLAKY (only|exclude) and LAZYSH_E2E_SHARD (x/y) select what a run covers.
   specs,
-  shard: shard(),
   suites: {
     smoke: [join(here, 'specs/smoke/**/*.e2e.ts')],
     regression: [join(here, 'specs/regression/**/*.e2e.ts')],
