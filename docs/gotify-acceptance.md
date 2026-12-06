@@ -56,3 +56,7 @@ service from its own permission callback; the guest is not the API 36 target, so
 
 Doze, survival of a force-stop, reboot, OEM background limits, physical devices, an app-side TLS or private-CA setup and the production
 relay CLI's trust of a private CA. Gotify HTTP success still means server acceptance only.
+
+## Desktop receiver
+
+The Linux native GUI check starts the pinned Gotify server and the real notification relay on an isolated loopback network. It connects through Preferences, checks the generic desktop notification, its Open session action and an overlong alias, pauses for longer than the 15-second polling interval while counting HTTPS requests, resumes, and removes the saved credential from an owned Secret Service. The test uses a generated CA only in a separate `gotify-tls-acceptance` build, and only for `localhost`; ordinary product builds do not include this trust path. It verifies the action invocation without claiming that the window was raised; Windows and macOS are not exercised.
