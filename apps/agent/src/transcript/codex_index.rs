@@ -616,6 +616,32 @@ mod tests {
     }
 
     #[test]
+    fn web_search_is_indexed_and_materialized_in_both_modes() {
+        for paginated in [false, true] {
+            let record = if paginated {
+                event(
+                    "item_completed",
+                    json!({"thread_id":"thread", "turn_id":"turn", "item":{"type":"WebSearch", "id":"search", "query":"owned query"}}),
+                )
+            } else {
+                event(
+                    "web_search_end",
+                    json!({"call_id":"search", "query":"owned query"}),
+                )
+            };
+            let index = index_records(std::slice::from_ref(&record), paginated).finish();
+            let item = &index.messages[0];
+            let message = materialize(&record, &item.key, &item.turn_id, item.kind, false).unwrap();
+            assert_eq!(message["id"], item.id);
+            assert_eq!(message["blocks"][0]["name"], "WebSearch");
+            assert!(message["blocks"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("owned query"));
+        }
+    }
+
+    #[test]
     fn paginated_updates_keep_first_position_and_materialize_the_latest_record() {
         let item = |id: &str, text: &str| {
             event(
