@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.143.0
+
+### Patch Changes
+
+- test(hooks): speed up managed hook fixture admission on macOS ([#3462](https://github.com/mihazs/lazysh/pull/3462))
+
+  <details><summary>Details</summary>
+
+  The Rust test profile optimizes SHA-256 for fixture hashing. Release builds and executable validation keep their existing behavior.
+
+  </details>
+
 ## 1.142.0
 
 No changes in this release.

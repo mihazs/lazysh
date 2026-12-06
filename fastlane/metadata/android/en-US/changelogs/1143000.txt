@@ -1,0 +1,3 @@
+- preview app themes in a sheet
+- resolve the Host Browser test companion path in ESM
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.143.0

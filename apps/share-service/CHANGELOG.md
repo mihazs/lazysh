@@ -1,5 +1,9 @@
 # @lazysh/share-service
 
+## 1.143.0
+
+No changes in this release.
+
 ## 1.142.0
 
 No changes in this release.
