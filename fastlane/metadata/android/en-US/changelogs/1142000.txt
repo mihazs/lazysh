@@ -1,0 +1,2 @@
+- attach the Host browser to a browser you already have open
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.142.0
