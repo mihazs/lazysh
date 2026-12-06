@@ -10,6 +10,36 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.0.0] - 2026-12-06
+
+### New
+
+- **agents:** find activity setup in Preferences instead of the Agents toolbar ([#3540](https://github.com/mihazs/lazysh/pull/3540))
+- **agents:** show recorded OpenCode goal status ([#3531](https://github.com/mihazs/lazysh/pull/3531))
+- **notifications:** Send one alert for an observed Linux host restart ([#3546](https://github.com/mihazs/lazysh/pull/3546))
+- **agents:** show Gemini CLI notices in conversation history ([#3558](https://github.com/mihazs/lazysh/pull/3558))
+- **agents:** show Codex web searches in conversation history ([#3556](https://github.com/mihazs/lazysh/pull/3556))
+- **agent:** reduce repeated companion update metadata downloads ([#3549](https://github.com/mihazs/lazysh/pull/3549))
+- **Breaking:** **notifications:** support a second encrypted Web Push device in the relay ([#3538](https://github.com/mihazs/lazysh/pull/3538))
+
+### Fixed
+
+- **test:** accept a reset when the auth tunnel rejects a ninth connection ([#3532](https://github.com/mihazs/lazysh/pull/3532))
+- **ci:** retry published Android smoke-driver dependency resolution ([#3534](https://github.com/mihazs/lazysh/pull/3534))
+- **ci:** recover pinned Eigen downloads from HTTP/2 transport failures ([#3533](https://github.com/mihazs/lazysh/pull/3533))
+
+### Documentation
+
+- **terminal:** clarify native engine availability and historical rollout evidence ([#3545](https://github.com/mihazs/lazysh/pull/3545))
+
+### Under the hood
+
+- **android:** identify why the Zellij host tab readback rejected the fixture topology ([#3537](https://github.com/mihazs/lazysh/pull/3537))
+- **ios:** retain the native terminal release phase after a stalled callback ([#3539](https://github.com/mihazs/lazysh/pull/3539))
+- **tmux:** identify saved-session snapshot failures ([#3551](https://github.com/mihazs/lazysh/pull/3551))
+- **android:** report the host-key review stage without retaining credentials ([#3544](https://github.com/mihazs/lazysh/pull/3544))
+- **browser:** include frame dimensions in navigation failure reports ([#3536](https://github.com/mihazs/lazysh/pull/3536))
+
 ## [1.147.0] - 2026-12-06
 
 ### New

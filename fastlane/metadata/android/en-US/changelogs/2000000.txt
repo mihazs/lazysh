@@ -1,0 +1,9 @@
+- find activity setup in Preferences instead of the Agents toolbar
+- accept a reset when the auth tunnel rejects a ninth connection
+- retry published Android smoke-driver dependency resolution
+- show recorded OpenCode goal status
+- Send one alert for an observed Linux host restart
+- show Gemini CLI notices in conversation history
+- show Codex web searches in conversation history
+- reduce repeated companion update metadata downloads
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.0.0
