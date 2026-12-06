@@ -17,6 +17,7 @@ async function open(page:Page,kind:Kind,{width=415,tabs=3,appTheme='forest',tabS
   await installNativeBridge(page);
   await trackKeyboardRequests(page);
   await page.addInitScript(({kind,tabs,appTheme,tabStrip,topBar})=>{
+    localStorage.setItem('lazysh.show-action-bar.v1','true');
     if(topBar!==undefined)localStorage.setItem('lazysh.show-top-bar.v1',String(topBar));
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'box',attached:{kind,name:'work'}}]));
     if(!sessionStorage.getItem('seeded')){

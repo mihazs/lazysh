@@ -9,7 +9,7 @@ import {setHostAuthChoice,useAuthPolicy} from './authPolicy';
 import {browserWatches} from './browserWatch';
 import {SideMenuChoices} from './SideMenuChoices';
 import {useSideMenuGestures} from './useSideMenuGestures';
-import {useShowTopBar, useSideMenuMode, useTouchScreen} from './sideMenuMode';
+import {useShowActionBar, useShowTopBar, useSideMenuMode, useTouchScreen} from './sideMenuMode';
 import WorkspaceSessions from './WorkspaceSessions';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import {formatNumber, t, useUi} from './i18n/core';
@@ -1579,6 +1579,9 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   // Switching the gesture off in Preferences, or screen-reader mode, keeps the top bar: no gesture-only access.
   const leftMenuGesture=useEdgeGestureMode('leftMenu')==='gesture';
   const sideMenuMode=useSideMenuMode(!!active,!wideSidebar) && leftMenuGesture;
+  // The action bar is opt-in; a gesture that is off, or screen-reader mode, brings it back so no action is left unreachable.
+  const viewSwitchMode=useEdgeGestureMode('viewSwitch'), bottomMenuMode=useEdgeGestureMode('bottomMenu'), showActionBar=useShowActionBar();
+  const actionBarWanted=showActionBar || !leftMenuGesture || viewSwitchMode==='buttons' || bottomMenuMode==='buttons';
   const activeSessionView = active ? sessionViewOf(active) : 'terminal';
   const [agentFull,setAgentFull]=useState(readAgentFull);
   const fullAgent=agentFull && view==='terminal' && activeSessionView==='agent';
@@ -2781,7 +2784,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               <button type="button" className="icon-button" title={t('navigationReturnTerminal')} aria-label={t('navigationReturnTerminal')} disabled={pendingMuxRequest} onClick={()=>returnToContext(true)}><TerminalSquare size={18} aria-hidden="true"/></button>
             </nav>}
             <div ref={gestureSurface} className="session-gesture-surface">
-            {(sideMenuMode || (fullAgent && !wideSidebar)) && <div className="gesture-action-chrome">
+            {actionBarWanted && (sideMenuMode || (fullAgent && !wideSidebar)) && <div className="gesture-action-chrome">
               <button type="button" ref={navigationTrigger} className="icon-button" aria-label={t('appOpenHosts')} onClick={openNavigation}><Menu size={19} aria-hidden="true"/></button>
               {view==='terminal' && active.connected && !active.local && <button type="button" className="icon-button" aria-label={t(activeSessionView==='terminal' ? 'sessionViewAgent' : 'sessionViewTerminal')} onClick={()=>chooseSessionView(active,activeSessionView==='terminal'?'agent':'terminal')}>{activeSessionView==='terminal'?<Bot size={18} aria-hidden="true"/>:<TerminalSquare size={18} aria-hidden="true"/>}</button>}
               {view==='terminal' && <div ref={setBottomMenuTarget} />}
