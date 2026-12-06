@@ -1,6 +1,6 @@
 # Host browser
 
-Status: specification. Tracked by the umbrella [#1250](https://github.com/mihazs/lazysh/issues/1250) and its
+Status: the Chrome and Firefox viewers, input, navigation and attaching to a browser you already run are built; the pages below keep the specification and its open questions. To attach, see [Attach the Host browser to a browser you already run](how-to/attach-the-host-browser-to-your-browser.md). Tracked by the umbrella [#1250](https://github.com/mihazs/lazysh/issues/1250) and its
 slice issues [#1254](https://github.com/mihazs/lazysh/issues/1254) to
 [#1259](https://github.com/mihazs/lazysh/issues/1259) on the
 [GitHub Project](https://github.com/users/mihazs/projects/2). Nothing here is released until the slice that
@@ -35,7 +35,7 @@ Security and data (each is tested, not only stated):
 6. **Opt-in per host.** Off by default. Nothing is spawned and no port is opened until the user turns it on and
    confirms.
 7. **Dedicated browser.** The app starts the browser itself with a throwaway profile. It never turns on remote
-   debugging in a browser the user already runs, and never restarts or stops one. The separate, later Attach
+   debugging in a browser the user already runs, and never restarts or stops one. The separate Attach
    screen only connects to an endpoint the user turned on.
 8. **No network exposure.** The debug endpoint is reachable only through the SSH connection. Nothing listens on
    a routable address on the host or on the device.
@@ -55,7 +55,7 @@ Security and data (each is tested, not only stated):
 | Does the client open the debug port? | No, in the product. Yes, in the flagged prototype only. | The client is a web view; it cannot set `Host`, it sends an `Origin` that both browsers refuse unless widened, and the app's Content Security Policy (`connect-src`) allows no loopback WebSocket. The prototype widens the origin for one exact origin and runs only in the Vite dev server, where no such policy applies, to prove the forwarded-loopback path. |
 | Frames | JPEG, length-prefixed binary on the channel, acknowledged after decode. | PNG was 340 KB per frame against 15 KB for JPEG (measured). Base64 inside JSON costs 33 percent. |
 | Input | A fixed set of relay operations that map onto each browser's input commands. | The phone never sends a raw protocol command. |
-| Normal profile | A separate, advanced, warned screen that connects to an endpoint the user turned on, not in the first release. | A running browser reads its debug flag only at startup, so the app can never turn it on; Chrome 144 or newer lets the user do it with a box and a dialog on the host's screen that the phone cannot answer (measured). See "Attaching to the normal profile". |
+| Normal profile | A separate, advanced, warned screen that connects to an endpoint the user turned on. | A running browser reads its debug flag only at startup, so the app can never turn it on; Chrome 144 or newer lets the user do it with a box and a dialog on the host's screen that the phone cannot answer (measured). See "Attaching to the normal profile". |
 
 ## Opt-in and launch model
 
@@ -99,7 +99,7 @@ companions do not use the profile coordination lock, so concurrent recovery of s
 
 ### Attaching to the normal profile
 
-A separate screen, **Attach to your browser**, never the default path and not part of the first release. It exists
+A separate screen, **Attach to your browser**, never the default path. It exists
 for a user who must see the browser they are already signed in to. The app never starts, restarts, stops or
 reconfigures that browser, and never writes its settings or profile: the user gives the browser a loopback debug
 endpoint on the host, and the screen only connects to it. What a real Chrome does when asked is recorded, with the
@@ -110,7 +110,8 @@ build and the commands, in the
 for Firefox ([#3834](https://github.com/mihazs/lazysh/issues/3834)) is built, epic
 [#3832](https://github.com/mihazs/lazysh/issues/3832), and so are the app's bridge for it
 ([#3835](https://github.com/mihazs/lazysh/issues/3835), see "App bridge") and the screen
-([#3836](https://github.com/mihazs/lazysh/issues/3836), see "The screen in the app").
+([#3836](https://github.com/mihazs/lazysh/issues/3836), see "The screen in the app"). The task steps and
+troubleshooting are in [Attach the Host browser to a browser you already run](how-to/attach-the-host-browser-to-your-browser.md).
 
 - `lazysh-agent host-browser discover` prints `{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`: the
   browsers of this user whose `DevToolsActivePort` is in a standard user-data directory (Chrome, Chrome Beta and Dev,
@@ -186,7 +187,7 @@ Not exercised by tests: a real browser attach on a device (the tests answer the 
   a dialog they just caused.
 - The companion, not the phone, connects. It is a WebSocket client on the host's loopback, inside the same relay,
   so the phone never sees the port or the browser id. It finds the endpoint from the browser's
-  `DevToolsActivePort` file or a port the user types, and uses it only when something is listening there that a
+  port file (`DevToolsActivePort`, or `WebDriverBiDiServer.json` for Firefox) and never from a port the user types, and uses it only when something is listening there that a
   browser of the same user owns: the file is left stale by unticking and by quitting (measured).
 - **Waiting for the host is a state, not a failure.** The screen says that the browser is asking on the host's
   screen, offers **Cancel**, and gives up on its own after a limit the relay sets (the browser sets none). A
@@ -211,8 +212,7 @@ Not exercised by tests: a real browser attach on a device (the tests answer the 
 
 **Decided in the build.** The companion reads the standard data directories and the command lines of the user's own
 debuggable processes, and does not accept a typed port: the phone can only pick what discovery lists. A port file that
-another account owns is not listed. **Not decided here.** Whether a typed port is worth the added risk. Firefox has no approval mode and keeps one session, so it is out of this screen until the
-Firefox adapter exists ([#1257](https://github.com/mihazs/lazysh/issues/1257)).
+another account owns is not listed. **Not decided here.** Whether a typed port is worth the added risk. Firefox has no approval mode and keeps one session, so a Firefox that already holds one ends the attach with `BrowserSessionBusy`.
 
 ## Threat model
 
@@ -887,7 +887,7 @@ Design from those facts:
 | 4 | Address bar, tabs, navigation, open on device | [#1256](https://github.com/mihazs/lazysh/issues/1256) | Yes |
 | 5 | Adaptive rate and quality, pause when hidden | [#1259](https://github.com/mihazs/lazysh/issues/1259) | Yes |
 | 6 | Firefox through BiDi | [#1257](https://github.com/mihazs/lazysh/issues/1257) | Yes |
-| 7 | Normal-profile attach and the independent review. Chrome on the companion side is done ([#3833](https://github.com/mihazs/lazysh/issues/3833)); the rest is in epic [#3832](https://github.com/mihazs/lazysh/issues/3832). | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices D and E | Only after the review |
+| 7 | Normal-profile attach and the independent review. The companion side for Chrome ([#3833](https://github.com/mihazs/lazysh/issues/3833)) and Firefox ([#3834](https://github.com/mihazs/lazysh/issues/3834)), the app's bridge and the screen are done; the rest is in epic [#3832](https://github.com/mihazs/lazysh/issues/3832). | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices D and E | Only after the review |
 
 The user-facing slices each carry a CHANGELOG entry and a changeset, and each is released when it merges, as the
 [contributing guide](../CONTRIBUTING.md#versioning-and-deprecation-policy) requires. Performance (milestone 5)
@@ -953,7 +953,7 @@ ships no user-facing UI. It is in the repository as `apps/agent/src/host_browser
 ## What it will not do
 
 - Restart or stop a browser the user already runs, turn on remote debugging in it, answer its approval dialog, or
-  attach to it outside the separate, warned screen that is not in the first release.
+  attach to it outside the separate, warned **Attach to your browser** screen.
 - Expose a debug port on the network, on a device listener in the product, or without SSH.
 - Store, sync, log or upload cookies, page content, URLs, titles or frames, or record the screen.
 - Give the phone raw DevTools, a JavaScript console, cookie or storage access, request interception or the

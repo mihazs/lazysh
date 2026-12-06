@@ -16,7 +16,7 @@ The [multiplexer compatibility specification](multiplexer-compatibility.md) desc
 
 The [sign-in tunnel and device browser design](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) describes the automatic `localhost` callback tunnel and opening host browser requests on the device (epic [#1504](https://github.com/mihazs/lazysh/issues/1504)).
 
-The [host browser specification](host-browser.md) describes the planned opt-in view and control of a Chrome or Firefox on the host from the phone, with its [measured feasibility](reference/host-browser-feasibility.md).
+The [host browser specification](host-browser.md) describes the opt-in view and control of a Chrome or Firefox on the host from the phone, including [attaching to a browser you already run](how-to/attach-the-host-browser-to-your-browser.md), with its [measured feasibility](reference/host-browser-feasibility.md).
 
 Anyone can follow the public issues or propose a focused contribution without
 private project access. Maintainers also use the private
