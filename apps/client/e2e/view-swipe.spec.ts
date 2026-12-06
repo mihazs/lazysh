@@ -170,6 +170,8 @@ test.describe('phone',()=>{
       block.innerHTML='<pre style="width:1600px;margin:0;white-space:pre">'+'wide diff line '.repeat(100)+'</pre>';
       bubble.append(block);block.scrollLeft=300;
     });
+    // The composer's second row shortens the conversation, which can leave the block under the notes below it until it is scrolled into view.
+    await page.locator('#wide-block').scrollIntoViewIfNeeded();
     const block=(await page.locator('#wide-block').boundingBox())!;
     const inside={x:block.x+block.width*0.3,y:block.y+block.height/2};
     await touch.swipe(inside,{x:block.x+block.width-30,y:inside.y});
