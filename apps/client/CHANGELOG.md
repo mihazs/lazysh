@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.139.0
+
+### Minor Changes
+
+- feat(companion): show the host companion version and available updates ([#3325](https://github.com/mihazs/lazysh/pull/3325))
+
+  <details><summary>Details</summary>
+
+  The Agent view and Host settings show a recorded available update and open the existing installation controls without starting an update.
+
+  </details>
+
 ## 1.138.0
 
 ### Minor Changes
