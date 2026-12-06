@@ -169,7 +169,26 @@ test('both Zig downloads allow slow progress and still verify the archive before
 
 // The Parakeet build script otherwise downloads the pinned Linux x64 ORT archive from GitHub.
 const ortAction = './.github/actions/parakeet-onnxruntime';
-const ortStep = (await document(`${ortAction.slice(2)}/action.yml`)).runs.steps.find((step: any) => step.run);
+const parakeetSteps = (await document(`${ortAction.slice(2)}/action.yml`)).runs.steps;
+const ortStep = parakeetSteps.find((step: any) => step.run);
+const eigenStep = parakeetSteps.find((step: any) => step.id === 'eigen');
+
+test('the Parakeet action supplies Eigen over bounded verified HTTP/1.1 and rejects incorrect bytes', async () => {
+  expect(eigenStep).toBeDefined();
+  const { directory, run } = await fakeCurl(undefined, 'lazysh-parakeet-onnxruntime-cache');
+  const githubEnv = join(directory, 'github-env');
+  const env = { ...eigenStep.env, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv,
+    EIGEN_SHA256: sha, EIGEN_SIZE: String(pinned.length), EIGEN_URL: 'https://example.invalid/eigen.tar.gz' };
+  const command = ['bash', '-e', '-c', eigenStep.run];
+  expect((await run(command, env, { served: 'pinned fixture bytez' })).exit).not.toBe(0);
+  expect(await read(githubEnv)).toBeUndefined();
+  const result = await run(command, env);
+  expect(result).toMatchObject({ exit: 0, cached: pinned });
+  expect(result.calls.at(-1)?.split(' ')).toEqual(expect.arrayContaining([
+    '--http1.1', '--retry', '3', '--retry-all-errors', '--proto', '=https', '--tlsv1.2', 'https://example.invalid/eigen.tar.gz',
+  ]));
+  expect(await read(githubEnv)).toBe(`LAZYSH_PARAKEET_EIGEN_ARCHIVE=${join(directory, 'lazysh-parakeet-onnxruntime', eigenStep.env.EIGEN_NAME)}\n`);
+});
 
 /** Run the action's provisioning step with fixture bytes pinned in place of the real archive's. */
 async function provisionOrt({ cached, served = pinned }: { cached?: string; served?: string } = {}) {
