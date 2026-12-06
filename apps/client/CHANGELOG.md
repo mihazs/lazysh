@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.134.1
+
+### Patch Changes
+
+- fix(agents): keep the line being typed visible when a long Agent composer draft grows ([#3829](https://github.com/mihazs/lazysh/pull/3829))
+
+  <details><summary>Details</summary>
+
+  The Agent view composer no longer scrolls back to the top of a draft taller than the field each time you type; the last line stays in view above the keyboard.
+
+  </details>
+
 ## 1.134.0
 
 ### Minor Changes

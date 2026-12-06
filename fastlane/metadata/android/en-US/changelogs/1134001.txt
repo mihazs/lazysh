@@ -1,0 +1,2 @@
+- keep the line being typed visible when a long Agent composer draft grows
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.134.1
