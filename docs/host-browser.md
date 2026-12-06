@@ -105,6 +105,33 @@ endpoint on the host, and the screen only connects to it. What a real Chrome doe
 build and the commands, in the
 [feasibility note](reference/host-browser-feasibility.md#attaching-to-a-running-chrome-approval-mode).
 
+**Status.** The companion side for Chrome and Chromium is built ([#3833](https://github.com/mihazs/lazysh/issues/3833),
+epic [#3832](https://github.com/mihazs/lazysh/issues/3832)); the screen, the app's bridge and Firefox are not.
+
+- `lazysh-agent host-browser discover` prints `{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`: the
+  browsers of this user whose `DevToolsActivePort` is in a standard user-data directory (Chrome, Chrome Beta and Dev,
+  Chromium; on Linux also the `--user-data-dir` of every process of the user started with `--remote-debugging-port`)
+  and whose file is the user's own (not a link, at most 512 bytes), where something listens on that loopback
+  port now. A file that a quit browser left behind is not listed. The id is `chrome-<port>`; the browser's WebSocket
+  path, the directory and the process are never printed. It needs the host browser switch on and starts nothing.
+- `open {..., attach: {id, acknowledged}}` makes the relay use that browser instead of starting one. `acknowledged`
+  must be `true`, or the session ends with `AttachNotAcknowledged` before anything is contacted; an id that a fresh
+  discovery does not list ends it with `AttachTargetNotFound`, and any other field of `attach`, such as a port, is a
+  malformed `open`. Only `"browser": "chrome"` is accepted for now (`BrowserUnsupported` otherwise).
+- The relay connects to the loopback WebSocket once, with the same closed command list. While the browser waits for
+  the user to allow the connection on the host's screen the client gets `state {state: "awaitingApproval"}`; a
+  refusal ends the session with `AttachRefused`, and no answer within two minutes with `AttachApprovalTimeout`.
+  Neither is retried, and the client leaving ends the wait at once.
+- The browser's pages that are the user's own are listed (up to 16; developer tools and extension pages are not
+  tabs) and none is ever closed by the relay, listed or not: a `closeTab` for one is refused (`OperationRefused`), and
+  a page that opens beyond the 16 is left alone. A page the relay opened (`newTab`) may be closed. The relay
+  sizes the shown page like the phone while it is shown and clears that when it leaves it. Downloads are denied
+  for as long as the relay is connected.
+- When the view ends (the client leaves, SIGTERM, the idle time) the relay stops the stream, clears the size, closes the
+  pages it opened and closes its connection, after the browser has answered its last command. It never sends
+  `Browser.close`; the browser, its other pages, its profile and the user's debug setting are as they were.
+  `capabilities.attached` is `true` in `state`.
+
 **Two ways for the user to get an endpoint**, both done by the user on the host:
 
 | Way | What the user does | What the app can rely on |
@@ -144,9 +171,9 @@ build and the commands, in the
   across restarts.
 - It ships only after the independent review ([#1258](https://github.com/mihazs/lazysh/issues/1258), slice E).
 
-**Not decided here.** Whether to read the browser's data directories by name or only accept a typed port, and
-whether to detect and refuse a browser that another local account owns, are decided in the build issue with the
-real browser at hand. Firefox has no approval mode and keeps one session, so it is out of this screen until the
+**Decided in the build.** The companion reads the standard data directories and the command lines of the user's own
+debuggable processes, and does not accept a typed port: the phone can only pick what discovery lists. A port file that
+another account owns is not listed. **Not decided here.** Whether a typed port is worth the added risk. Firefox has no approval mode and keeps one session, so it is out of this screen until the
 Firefox adapter exists ([#1257](https://github.com/mihazs/lazysh/issues/1257)).
 
 ## Threat model
@@ -766,7 +793,7 @@ Design from those facts:
 | 4 | Address bar, tabs, navigation, open on device | [#1256](https://github.com/mihazs/lazysh/issues/1256) | Yes |
 | 5 | Adaptive rate and quality, pause when hidden | [#1259](https://github.com/mihazs/lazysh/issues/1259) | Yes |
 | 6 | Firefox through BiDi | [#1257](https://github.com/mihazs/lazysh/issues/1257) | Yes |
-| 7 | Normal-profile attach and the independent review | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices D and E | Only after the review |
+| 7 | Normal-profile attach and the independent review. Chrome on the companion side is done ([#3833](https://github.com/mihazs/lazysh/issues/3833)); the rest is in epic [#3832](https://github.com/mihazs/lazysh/issues/3832). | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices D and E | Only after the review |
 
 The user-facing slices each carry a CHANGELOG entry and a changeset, and each is released when it merges, as the
 [contributing guide](../CONTRIBUTING.md#versioning-and-deprecation-policy) requires. Performance (milestone 5)

@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod attach;
 pub mod bidi;
 pub mod firefox;
 pub mod input;

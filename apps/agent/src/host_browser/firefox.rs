@@ -193,7 +193,11 @@ impl Drop for Live {
     }
 }
 
-fn spawn_reader(mut reader: bidi::Reader, events: mpsc::Sender<Event>, live: Arc<AtomicBool>) {
+pub(super) fn spawn_reader(
+    mut reader: bidi::Reader,
+    events: mpsc::Sender<Event>,
+    live: Arc<AtomicBool>,
+) {
     std::thread::spawn(move || {
         let end = loop {
             match reader.read() {

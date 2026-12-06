@@ -1,0 +1,389 @@
+//! Attaching to a browser the user already runs (docs/host-browser.md, "Attaching to the normal profile"): the
+//! relay finds it, lists its own pages, drives the one shown and leaves it as it found it. The user's browser is
+//! the stand-in of `support/fake_chrome_pipe.py` in its WebSocket mode, a separate process that outlives every relay.
+use super::navigation::Client;
+use super::*;
+use std::os::unix::process::CommandExt;
+
+/// The user's own browser, which a test starts and which the relay must never stop.
+struct UserBrowser {
+    child: Child,
+    profile: PathBuf,
+}
+impl UserBrowser {
+    fn start(fixture: &Fixture, profile: &Path, envs: &[(&str, &str)]) -> Self {
+        let mut command = Command::new(&fixture.fake);
+        command
+            .env("FAKE_BROWSER_DIR", fixture.directory.path())
+            .env("FAKE_TRANSPORT", "ws")
+            .envs(envs.iter().copied());
+        Self::spawn(command, profile)
+    }
+    /// `command` with the flags that make a browser the user's own: a directory of its own and a debug port.
+    fn spawn(mut command: Command, profile: &Path) -> Self {
+        fs::create_dir_all(profile).unwrap();
+        let child = command
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("--remote-debugging-port=0")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let browser = Self {
+            child,
+            profile: profile.to_path_buf(),
+        };
+        let deadline = Instant::now() + WAIT;
+        while !profile.join("DevToolsActivePort").exists() {
+            assert!(Instant::now() < deadline, "the browser never listened");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        browser
+    }
+    /// A browser in its usual directory that has these pages open, separated by spaces.
+    fn with_pages(fixture: &Fixture, pages: &str) -> Self {
+        let profile = fixture.standard_profile("chromium");
+        Self::start(fixture, &profile, &[("FAKE_PAGES", pages)])
+    }
+    fn port(&self) -> u16 {
+        let file = fs::read_to_string(self.profile.join("DevToolsActivePort")).unwrap();
+        file.lines().next().unwrap().parse().unwrap()
+    }
+    fn id(&self) -> String {
+        format!("chrome-{}", self.port())
+    }
+    fn alive(&self) -> bool {
+        support::alive(self.child.id())
+    }
+}
+impl Drop for UserBrowser {
+    fn drop(&mut self) {
+        // SAFETY: the group is the one this struct started; the helper sleeps in it.
+        unsafe { libc::killpg(self.child.id() as i32, libc::SIGKILL) };
+        let _ = self.child.wait();
+    }
+}
+
+impl Fixture {
+    /// The directories the relay looks for the user's browsers in, kept inside the fixture.
+    fn home(&self) -> [(&'static str, PathBuf); 2] {
+        [
+            ("HOME", self.directory.path().join("home")),
+            ("XDG_CONFIG_HOME", self.directory.path().join("config")),
+        ]
+    }
+    fn standard_profile(&self, name: &str) -> PathBuf {
+        self.directory.path().join("config").join(name)
+    }
+    fn discover(&self) -> std::process::Output {
+        let mut command = agent(&self.state);
+        for (name, path) in self.home() {
+            command.env(name, path);
+        }
+        command.args(["host-browser", "discover"]).output().unwrap()
+    }
+    /// What `host-browser discover` lists, as (id, name).
+    fn discovered(&self) -> Vec<(String, String)> {
+        let output = self.discover();
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["browsers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|browser| {
+                (
+                    browser["id"].as_str().unwrap().to_string(),
+                    browser["name"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+    fn attach_relay(&self) -> Relay {
+        let homes = self.home();
+        let envs: Vec<(&str, &Path)> = homes
+            .iter()
+            .map(|(name, path)| (*name, path.as_path()))
+            .collect();
+        Relay::start(&self.state, &envs, &[])
+    }
+    /// A relay that attached to `id`, and a client that has its first frame and tab list.
+    fn attached(&self, id: &str) -> Client {
+        let mut relay = self.attach_relay();
+        relay.send(open_attach(id, true));
+        let mut client = Client::new(relay);
+        client.until("the first page", |known| {
+            known.frames > 0 && !known.tabs().is_empty()
+        });
+        client
+    }
+    /// The calls of `method` once the browser has received `count` of them: it is another process, which reads what
+    /// the relay wrote a moment after the relay has exited.
+    fn eventually(&self, method: &str, count: usize) -> Vec<Value> {
+        let deadline = Instant::now() + WAIT;
+        while self.methods_named(method).len() < count && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // What the relay sent after them has been read by now, or it was never sent.
+        std::thread::sleep(QUIET / 2);
+        self.methods_named(method)
+    }
+    fn methods_named(&self, method: &str) -> Vec<Value> {
+        self.commands()
+            .into_iter()
+            .filter(|command| command["method"] == method)
+            .collect()
+    }
+}
+
+fn open_attach(id: &str, acknowledged: bool) -> Value {
+    json!({
+        "type": "open", "browser": "chrome", "viewport": {"width": 412, "height": 915},
+        "attach": {"id": id, "acknowledged": acknowledged},
+    })
+}
+
+const TWO_PAGES: &str = "http://a.test/one http://b.test/two";
+
+#[test]
+fn discovery_lists_the_browsers_the_user_runs_and_only_those() {
+    let fixture = Fixture::enabled();
+    let standard = UserBrowser::start(&fixture, &fixture.standard_profile("chromium"), &[]);
+    // Started with a directory of its own, as Chrome 136 or newer requires for its debug port.
+    let custom = fixture.directory.path().join("debug-profile");
+    let own = UserBrowser::start(&fixture, &custom, &[]);
+    // What a browser that has quit or been unticked leaves behind: a port file that nothing listens on.
+    let stale = fixture.standard_profile("google-chrome");
+    fs::create_dir_all(&stale).unwrap();
+    let free = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    fs::write(
+        stale.join("DevToolsActivePort"),
+        format!("{free}\n/devtools/browser/gone\n"),
+    )
+    .unwrap();
+
+    let found = fixture.discovered();
+    assert!(found.contains(&(standard.id(), "Chromium".to_string())));
+    assert!(found.contains(&(own.id(), "Chrome-family browser".to_string())));
+    assert!(!found.iter().any(|(id, _)| *id == format!("chrome-{free}")));
+    // The client may know which browsers there are, never where or how to reach them.
+    let text = String::from_utf8(fixture.discover().stdout).unwrap();
+    assert!(!text.contains("devtools/browser") && !text.contains("debug-profile"));
+
+    let id = standard.id();
+    drop(standard);
+    assert!(!fixture.discovered().iter().any(|(listed, _)| *listed == id));
+}
+
+#[test]
+fn discovery_is_refused_while_the_host_browser_switch_is_off() {
+    let fixture = Fixture::new();
+    let output = fixture.discover();
+    assert!(!output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("browsers"));
+}
+
+#[test]
+fn attaching_lists_the_open_pages_drives_them_and_leaves_the_browser_as_it_was() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::with_pages(&fixture, TWO_PAGES);
+    let mut client = fixture.attached(&browser.id());
+    assert_eq!(client.known.state["capabilities"]["attached"], true);
+    assert_eq!(client.known.ids(), ["T1", "T2"]);
+    assert!(client.known.at("Open: a.test/one", "http://a.test/one"));
+
+    client.send(json!({"type": "activateTab", "id": "T2"}));
+    client.until("the second page shown", |known| known.shown()["id"] == "T2");
+    client.send(json!({"type": "navigate", "url": "http://c.test/x"}));
+    client.until("the address followed", |known| {
+        known.shown()["url"] == "http://c.test/x"
+    });
+
+    // A page the user opened is theirs: the client cannot close it.
+    client.send(json!({"type": "closeTab", "id": "T1"}));
+    client.until("the refusal", |known| known.refused("OperationRefused", 1));
+    assert!(fixture.methods_named("Target.closeTarget").is_empty());
+
+    // A page this view opened is its own to close.
+    client.send(json!({"type": "newTab"}));
+    client.until("a third page", |known| known.ids() == ["T1", "T2", "T3"]);
+    client.send(json!({"type": "closeTab", "id": "T3"}));
+    client.until("the third page gone", |known| known.ids() == ["T1", "T2"]);
+    // One left open when the view ends is closed with it, and nothing else is.
+    client.send(json!({"type": "newTab"}));
+    client.until("a fourth page", |known| known.ids().contains(&"T4"));
+    client.relay.stop();
+
+    let closed: Vec<_> = fixture
+        .eventually("Target.closeTarget", 2)
+        .iter()
+        .map(|call| call["params"]["targetId"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(closed, ["T3", "T4"]);
+    assert!(fixture.methods_named("Browser.close").is_empty());
+    assert!(!fixture
+        .eventually("Emulation.clearDeviceMetricsOverride", 1)
+        .is_empty());
+    fixture.assert_allowed();
+    assert!(browser.alive(), "the user's browser was stopped");
+
+    // Attaching again finds the browser as it was: the user's two pages and nothing the view opened.
+    let again = fixture.attached(&browser.id());
+    assert_eq!(again.known.ids(), ["T1", "T2"]);
+    again.relay.stop();
+}
+
+#[test]
+fn a_stopped_relay_closes_the_pages_it_opened_and_nothing_else() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::with_pages(&fixture, TWO_PAGES);
+    let mut client = fixture.attached(&browser.id());
+    client.send(json!({"type": "newTab"}));
+    client.until("a third page", |known| known.ids() == ["T1", "T2", "T3"]);
+    client.relay.signal(libc::SIGTERM);
+    client.relay.exit();
+    let calls = fixture.eventually("Target.closeTarget", 1);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["params"]["targetId"], "T3");
+    assert!(browser.alive());
+}
+
+#[test]
+fn a_browser_with_more_pages_than_the_list_holds_loses_none() {
+    let fixture = Fixture::enabled();
+    let pages: Vec<String> = (1..=18).map(|n| format!("http://p{n}.test/")).collect();
+    let browser = UserBrowser::with_pages(&fixture, &pages.join(" "));
+    let mut client = fixture.attached(&browser.id());
+    assert_eq!(client.known.ids().len(), 16);
+    // A page opened beyond the limit is closed again in a browser the relay owns, never in the user's.
+    client.send(json!({"type": "navigate", "url": "http://x.test/popup"}));
+    client.settled();
+    client.settled();
+    assert_eq!(client.known.ids().len(), 16);
+    assert!(fixture.methods_named("Target.closeTarget").is_empty());
+    client.relay.stop();
+}
+
+#[test]
+fn an_attach_that_is_not_acknowledged_or_not_discovered_connects_to_nothing() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::start(&fixture, &fixture.standard_profile("chromium"), &[]);
+    let id = browser.id();
+    let mut with_a_port = open_attach(&id, true);
+    with_a_port["attach"]["port"] = json!(browser.port());
+    let mut firefox = open_attach(&id, true);
+    firefox["browser"] = json!("firefox");
+    for (message, reason) in [
+        (open_attach(&id, false), "AttachNotAcknowledged"),
+        (open_attach("chrome-1", true), "AttachTargetNotFound"),
+        // The client picks an id; it cannot name a port or a path.
+        (with_a_port, "OpenExpected"),
+        (firefox, "BrowserUnsupported"),
+    ] {
+        let mut relay = fixture.attach_relay();
+        relay.send(message);
+        assert_eq!(closed(&relay)["reason"], reason);
+        assert!(!relay.exit().success());
+    }
+    assert!(fixture.commands().is_empty(), "the browser was contacted");
+    assert!(browser.alive());
+}
+
+#[test]
+fn an_attach_with_the_switch_off_starts_and_contacts_nothing() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::start(&fixture, &fixture.standard_profile("chromium"), &[]);
+    support::switch(&fixture.state, "1", "false");
+    let mut relay = fixture.attach_relay();
+    relay.open_refused("chrome", "about:blank");
+    assert_eq!(closed(&relay)["reason"], "HostBrowserDisabled");
+    assert!(fixture.commands().is_empty());
+    assert!(browser.alive());
+}
+
+#[test]
+fn waiting_for_the_user_to_allow_the_connection_is_a_state_and_then_it_streams() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::start(
+        &fixture,
+        &fixture.standard_profile("chromium"),
+        &[("FAKE_APPROVAL", "2")],
+    );
+    let mut relay = fixture.attach_relay();
+    relay.send(open_attach(&browser.id(), true));
+    assert_eq!(relay.next_json("state")["state"], "awaitingApproval");
+    assert_eq!(relay.next_json("state")["state"], "running");
+    relay.next("frame");
+    relay.stop();
+}
+
+#[test]
+fn a_refused_connection_ends_the_attempt_and_cancelling_while_waiting_leaves_at_once() {
+    let fixture = Fixture::enabled();
+    let denied = UserBrowser::start(
+        &fixture,
+        &fixture.standard_profile("chromium"),
+        &[("FAKE_APPROVAL", "deny")],
+    );
+    let mut relay = fixture.attach_relay();
+    relay.send(open_attach(&denied.id(), true));
+    assert_eq!(closed(&relay)["reason"], "AttachRefused");
+    assert!(!relay.exit().success());
+    assert!(denied.alive());
+
+    let waiting = UserBrowser::start(
+        &fixture,
+        &fixture.standard_profile("google-chrome"),
+        &[("FAKE_APPROVAL", "60")],
+    );
+    let mut relay = fixture.attach_relay();
+    relay.send(open_attach(&waiting.id(), true));
+    assert_eq!(relay.next_json("state")["state"], "awaitingApproval");
+    relay.close_input();
+    let deadline = Instant::now() + WAIT;
+    while relay.child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the relay kept waiting");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(waiting.alive());
+}
+
+/// The real browser: a Chromium the user started with a debug port is found, shown and left running.
+#[test]
+fn a_real_chromium_that_is_already_running_is_attached_and_left_running() {
+    let Some(binary) = chrome() else {
+        eprintln!("skipped: no Chrome or Chromium on PATH");
+        return;
+    };
+    let (port, _server) = lazysh_common::test_support::loopback_page(GREEN_PAGE, 60);
+    let fixture = Fixture::enabled();
+    let mut command = Command::new(binary);
+    command
+        .args([
+            "--headless=new",
+            "--no-sandbox",
+            "--no-first-run",
+            "--disable-gpu",
+        ])
+        .arg(format!("http://127.0.0.1:{port}/"));
+    let browser = UserBrowser::spawn(command, &fixture.standard_profile("chromium"));
+    assert!(fixture
+        .discovered()
+        .contains(&(browser.id(), "Chromium".to_string())));
+
+    let mut relay = fixture.attach_relay();
+    relay.send(open_attach(&browser.id(), true));
+    wait_for_fixture(&mut relay, port);
+    relay.stop();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(browser.alive(), "the user's browser was stopped");
+    // Still attachable after the first view left, with its page where it was.
+    let mut relay = fixture.attach_relay();
+    relay.send(open_attach(&browser.id(), true));
+    wait_for_fixture(&mut relay, port);
+    relay.stop();
+}

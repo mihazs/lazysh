@@ -25,10 +25,14 @@ use support::{
     refusing_states, state_text, wait_gone,
 };
 
+#[path = "host_browser_relay/attach.rs"]
+mod attach;
 #[path = "host_browser_relay/navigation.rs"]
 mod navigation;
 
 const FAKE: &str = include_str!("support/fake_chrome_pipe.py");
+/// Written beside every stand-in browser, which imports it.
+const FAKE_WS: &str = include_str!("support/fake_ws.py");
 const WAIT: Duration = Duration::from_secs(20);
 const QUIET: Duration = Duration::from_millis(500);
 
@@ -254,6 +258,7 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("fake-browser");
         fs::write(&path, fake).unwrap();
+        fs::write(directory.path().join("fake_ws.py"), FAKE_WS).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         Self {
             state: directory.path().join("state"),

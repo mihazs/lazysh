@@ -65,6 +65,17 @@ pub fn read(reader: &mut impl Read, max: usize) -> io::Result<Option<(u8, Vec<u8
     Ok(Some((tag, body)))
 }
 
+/// A browser the user already runs, by the id `host-browser discover` gave it. The client never names a port or a
+/// path: an id that discovery does not list now is refused.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Attach {
+    pub id: String,
+    /// The user has read what attaching exposes (cookies, sessions, every open tab). Absent means no.
+    #[serde(default)]
+    pub acknowledged: bool,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Viewport {
@@ -94,6 +105,9 @@ pub enum Client {
         headed: bool,
         viewport: Viewport,
         url: Option<String>,
+        /// Use the browser the user already runs instead of starting one (`host-browser discover` lists them).
+        #[serde(default)]
+        attach: Option<Attach>,
     },
     /// The device decoded frame `sequence`: the relay may send another.
     #[serde(rename_all = "camelCase")]
@@ -246,9 +260,25 @@ mod tests {
                     height: 915,
                     scale: 1.0
                 },
-                url: None
+                url: None,
+                attach: None,
             }
         );
+        let attach: Client = serde_json::from_value(json!({
+            "type": "open", "viewport": {"width": 412, "height": 915},
+            "attach": {"id": "chrome-9222"}
+        }))
+        .unwrap();
+        assert!(matches!(
+            attach,
+            Client::Open {
+                attach: Some(Attach {
+                    acknowledged: false,
+                    ..
+                }),
+                ..
+            }
+        ));
         for bad in [
             json!({"type": "evaluate", "expression": "document.cookie"}),
             json!({"type": "cdp", "method": "Network.getCookies"}),
@@ -256,6 +286,7 @@ mod tests {
             json!({"type": "ack"}),
             json!({"type": "pause", "extra": true}),
             json!({"type": "open"}),
+            json!({"type": "open", "viewport": {"width": 1, "height": 1}, "attach": {"id": "x", "port": 1}}),
         ] {
             assert!(
                 serde_json::from_value::<Client>(bad.clone()).is_err(),

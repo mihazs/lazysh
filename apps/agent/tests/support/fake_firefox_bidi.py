@@ -4,7 +4,10 @@ port the way Firefox does (the port is written to WebDriverBiDiServer.json in th
 real port or any `Origin` is refused, and only one session exists at a time), records what it was started with and
 every command it received, and answers with fake screenshots. A helper process stays alive in the browser's
 process group so that a test can prove the whole group is stopped."""
-import base64, hashlib, json, os, socket, struct, subprocess, sys, threading, time
+import base64, json, os, socket, subprocess, sys, threading, time
+import fake_ws
+
+OTHER = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
 
 directory = os.environ["FAKE_BROWSER_DIR"]
 args = sys.argv[1:]
@@ -128,67 +131,17 @@ def answer(message):
     return error("unknown command", method)
 
 
-def read_exact(conn, n):
-    data = b""
-    while len(data) < n:
-        chunk = conn.recv(n - len(data))
-        if not chunk:
-            raise EOFError
-        data += chunk
-    return data
-
-
-def send(conn, opcode, payload):
-    head = bytes([0x80 | opcode])
-    if len(payload) < 126:
-        head += bytes([len(payload)])
-    elif len(payload) < 65536:
-        head += bytes([126]) + struct.pack(">H", len(payload))
-    else:
-        head += bytes([127]) + struct.pack(">Q", len(payload))
-    conn.sendall(head + payload)
-
-
 def serve(conn, port):
     try:
-        raw = b""
-        while b"\r\n\r\n" not in raw:
-            chunk = conn.recv(4096)
-            if not chunk:
-                return
-            raw += chunk
-        lines = raw.split(b"\r\n\r\n")[0].decode().split("\r\n")
-        headers = {k.lower(): v for k, v in (l.split(": ", 1) for l in lines[1:] if ": " in l)}
-        # Firefox refuses a Host that does not carry its real port, and any Origin.
-        if headers.get("host") != f"127.0.0.1:{port}" or "origin" in headers:
-            conn.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+        if not fake_ws.upgrade(conn, port, refuse=lambda path: None if path == "/session" else OTHER):
             return
-        if lines[0].split(" ")[1] != "/session":
-            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-            return
-        accept = base64.b64encode(hashlib.sha1((headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
-        conn.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode())
-        while True:
-            b0, b1 = read_exact(conn, 2)
-            length = b1 & 0x7F
-            if length == 126:
-                length = struct.unpack(">H", read_exact(conn, 2))[0]
-            elif length == 127:
-                length = struct.unpack(">Q", read_exact(conn, 8))[0]
-            mask = read_exact(conn, 4)
-            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(read_exact(conn, length)))
-            opcode = b0 & 0x0F
-            if opcode == 8:
-                return
-            if opcode == 9:
-                send(conn, 10, payload)
-            elif opcode == 1:
-                with lock:
-                    commands.write(payload.decode() + "\n")
-                    commands.flush()
-                reply = answer(json.loads(payload))
-                if reply is not None:
-                    send(conn, 1, json.dumps(reply).encode())
+        for text in fake_ws.messages(conn):
+            with lock:
+                commands.write(text + "\n")
+                commands.flush()
+            reply = answer(json.loads(text))
+            if reply is not None:
+                fake_ws.send(conn, 1, json.dumps(reply).encode())
     except (EOFError, OSError):
         pass
     finally:

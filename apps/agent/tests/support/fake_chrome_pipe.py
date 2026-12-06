@@ -9,12 +9,19 @@ acknowledgement. A helper process stays alive in the browser's process group so 
 It keeps pages (targets) with a navigation history each. Navigating a page to one of these paths makes it do what
 a real page does that a test cannot make a fake page do otherwise: /popup opens a second page that names the
 first as its opener, /dialog asks a confirm question, /download starts a download and /chooser opens a file
-chooser."""
-import base64, json, os, subprocess, sys, threading, time
+chooser.
+
+With FAKE_TRANSPORT=ws it is a browser the user already runs: it speaks the same protocol over a WebSocket on a
+random loopback port, writes DevToolsActivePort into its user-data directory, keeps its pages when a client leaves
+and accepts the next one. FAKE_APPROVAL=<seconds> makes it wait that long before it lets a client in, as Chrome's
+approval mode waits for its user, and FAKE_APPROVAL=deny answers 403."""
+import base64, json, os, socket, subprocess, sys, threading, time
+import fake_ws
 
 directory = os.environ["FAKE_BROWSER_DIR"]
 args = sys.argv[1:]
 profile = next(a.split("=", 1)[1] for a in args if a.startswith("--user-data-dir="))
+ws = os.environ.get("FAKE_TRANSPORT") == "ws"
 with open(os.path.join(directory, "args"), "w") as f:
     f.write("\n".join(args) + "\n")
 with open(os.path.join(profile, "Cookies"), "w") as f:
@@ -27,19 +34,25 @@ for name, pid in (("helper", helper.pid), ("browser", os.getpid())):
 mode = os.environ.get("FAKE_MODE", "")
 product = os.environ.get("FAKE_PRODUCT", "Chrome/120.0.6099.109")
 commands = open(os.path.join(directory, "commands"), "a")
-reads, writes = os.fdopen(3, "rb", buffering=0), os.fdopen(4, "wb", buffering=0)
+if not ws:
+    reads, writes = os.fdopen(3, "rb", buffering=0), os.fdopen(4, "wb", buffering=0)
+client = None
 JPEG = b"\xff\xd8fake-jpeg\xff\xd9"
 KNOWN = {
     "Target.setDiscoverTargets", "Page.enable", "Browser.setDownloadBehavior",
     "Page.setInterceptFileChooserDialog", "Emulation.setDeviceMetricsOverride",
     "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck",
     "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText", "Emulation.setPageScaleFactor",
-    "Target.activateTarget", "Page.stopLoading",
+    "Target.activateTarget", "Page.stopLoading", "Emulation.clearDeviceMetricsOverride",
 }
 # Each page: its address, title and history (the addresses visited and which one is shown).
 targets = {"T1": {"url": "about:blank", "title": "", "history": ["about:blank"], "at": 0, "opener": None}}
+# FAKE_PAGES: the addresses of the pages a browser that is already running has open.
+for n, url in enumerate(os.environ.get("FAKE_PAGES", "").split(), 1):
+    targets[f"T{n}"] = {"url": url, "title": "Open: " + url.split("//", 1)[-1], "history": [url], "at": 0, "opener": None}
 sessions = {}
-streaming, frames, created, attached = None, 0, 1, 0
+streaming, frames, attached = None, 0, 0
+created = len(targets)
 screencast = {}
 animate = mode == "animate"
 lock = threading.Lock()
@@ -47,7 +60,10 @@ lock = threading.Lock()
 
 def send(message):
     with lock:
-        writes.write(json.dumps(message).encode() + b"\0")
+        if ws:
+            fake_ws.send(client, 1, json.dumps(message).encode())
+        else:
+            writes.write(json.dumps(message).encode() + b"\0")
 
 
 def info(id):
@@ -211,15 +227,21 @@ def handle(message):
     return {}, after
 
 
-buffer = b""
-while True:
-    chunk = reads.read(65536)
-    if not chunk:
-        break
-    buffer += chunk
-    while b"\0" in buffer:
-        raw, buffer = buffer.split(b"\0", 1)
-        commands.write(raw.decode() + "\n")
+def pipe_messages():
+    buffer = b""
+    while True:
+        chunk = reads.read(65536)
+        if not chunk:
+            return
+        buffer += chunk
+        while b"\0" in buffer:
+            raw, buffer = buffer.split(b"\0", 1)
+            yield raw.decode()
+
+
+def run(messages):
+    for raw in messages:
+        commands.write(raw + "\n")
         commands.flush()
         message = json.loads(raw)
         result, after = handle(message)
@@ -229,3 +251,37 @@ while True:
         send({"id": message["id"], "result": result})
         for step in after:
             step()
+
+
+def let_in(path):
+    """What a browser does before it lets a client in: wait for its user, or refuse."""
+    approval = os.environ.get("FAKE_APPROVAL", "")
+    if approval == "deny":
+        return b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+    time.sleep(float(approval or 0))
+    return None if path == endpoint else b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+
+
+if not ws:
+    run(pipe_messages())
+else:
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    port = server.getsockname()[1]
+    endpoint = "/devtools/browser/0f1e2d3c"
+    with open(os.path.join(profile, "DevToolsActivePort"), "w") as f:
+        f.write(f"{port}\n{endpoint}\n")
+    while True:
+        conn, _ = server.accept()
+        try:
+            if fake_ws.upgrade(conn, port, refuse=let_in):
+                client = conn
+                run(fake_ws.messages(conn))
+        except (EOFError, OSError):
+            pass
+        finally:
+            conn.close()
+            # The pages stay; what a client attached to, and what it set, goes with its connection.
+            sessions.clear()
+            streaming = None
