@@ -1075,6 +1075,8 @@ export const english = {
   "appOpenHosts": "Open hosts",
   "sideMenuSession": "Session",
   "preferencesShowTopBar": "Show the top bar on phones",
+  "preferencesShowActionBar": "Show the action bar on phones",
+  "preferencesShowActionBarHint": "Off by default: the strip of menu, view and bottom-menu buttons above the terminal gives its height to the terminal, and the same actions are reached by edge swipes. It comes back by itself when screen-reader mode is on or an edge gesture is switched off.",
   "preferencesAgentAutoScroll": "Auto-scroll long titles in the Agent view",
   "preferencesAgentAutoScrollHint": "On by default: a title or a row of details that does not fit scrolls sideways by itself, pausing at each stop. Off keeps it still; you can always scroll it by hand. It also stays still when the system asks to reduce motion.",
   "preferencesShowTopBarHint": "Off by default: in a session, the top bar gives its height to the terminal and its controls live in the side menu. Swipe from the left edge to open it. Turn this on to keep the top bar and its menu button.",
