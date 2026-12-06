@@ -107,6 +107,38 @@ pub fn serve(options: &Serve) -> Result<()> {
 
 pub(super) const CLIENT_CLOSED: &str = "ClientClosed";
 
+/// What a relay may close in a browser that is the user's own: the pages it created, and no other. In a browser it
+/// started, every page is its own and nothing is tracked.
+#[derive(Default)]
+pub(super) struct Owned(Option<BTreeSet<String>>);
+impl Owned {
+    pub(super) fn users_browser() -> Self {
+        Self(Some(BTreeSet::new()))
+    }
+    /// Whether the browser is the user's own.
+    pub(super) fn attached(&self) -> bool {
+        self.0.is_some()
+    }
+    pub(super) fn claim(&mut self, id: &str) {
+        if let Some(pages) = self.0.as_mut() {
+            pages.insert(id.to_string());
+        }
+    }
+    pub(super) fn release(&mut self, id: &str) {
+        if let Some(pages) = self.0.as_mut() {
+            pages.remove(id);
+        }
+    }
+    /// A page of the user's own browser that this relay did not create.
+    pub(super) fn theirs(&self, id: &str) -> bool {
+        self.0.as_ref().is_some_and(|pages| !pages.contains(id))
+    }
+    /// Every page the relay created and has not closed, once, when the view ends.
+    pub(super) fn take(&mut self) -> Option<BTreeSet<String>> {
+        self.0.take()
+    }
+}
+
 /// Ends the browser (its whole process group) when it goes out of scope, on every path.
 pub(super) struct Running(pub(super) Child);
 impl Drop for Running {
@@ -149,13 +181,14 @@ fn session(
     }
     allow::address(url).map_err(|refusal| Error::Browser(refusal.reason()))?;
     if let Some(request) = attach {
-        if browser != "chrome" {
-            return Err(Error::Browser("BrowserUnsupported"));
-        }
         if !request.acknowledged {
             return Err(Error::Browser("AttachNotAcknowledged"));
         }
-        return attached(&request, viewport, options, outbox, detail, &events, inbox);
+        let endpoint = attach::find(&browser, &request.id)?;
+        if browser == "firefox" {
+            return firefox::attach(&endpoint, viewport, outbox, detail, &events, &inbox);
+        }
+        return attached(&endpoint, viewport, options, outbox, detail, &events, inbox);
     }
     if browser == "firefox" {
         let open = firefox::Open {
@@ -202,7 +235,14 @@ fn session(
         inbox,
         backlog: VecDeque::new(),
     };
-    let mut relay = begin(link, outbox, viewport, options.idle_release, None, detail)?;
+    let mut relay = begin(
+        link,
+        outbox,
+        viewport,
+        options.idle_release,
+        Owned::default(),
+        detail,
+    )?;
     let result = relay.settle().and_then(|()| relay.run());
     #[cfg(unix)]
     if options.keep_profile && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok() {
@@ -216,7 +256,7 @@ fn session(
 /// Use the browser the user already runs: nothing is started, its profile and settings are not touched, and the
 /// connection ends with the session, leaving the browser and every page that was not opened here as they were.
 fn attached(
-    request: &wire::Attach,
+    endpoint: &attach::Endpoint,
     viewport: Viewport,
     options: &Serve,
     outbox: &Arc<Outbox>,
@@ -224,9 +264,8 @@ fn attached(
     events: &mpsc::Sender<Event>,
     inbox: mpsc::Receiver<Event>,
 ) -> Result<&'static str> {
-    let endpoint = attach::find(&request.id)?;
     let mut backlog = VecDeque::new();
-    let (reader, writer) = connect_when_allowed(&endpoint, outbox, &inbox, &mut backlog)?;
+    let (reader, writer) = connect_when_allowed(endpoint, outbox, &inbox, &mut backlog)?;
     firefox::spawn_reader(reader, events.clone(), Arc::new(AtomicBool::new(true)));
     let link = Link {
         cdp: Cdp {
@@ -241,7 +280,7 @@ fn attached(
         outbox,
         viewport,
         options.idle_release,
-        Some(BTreeSet::new()),
+        Owned::users_browser(),
         detail,
     ) {
         Ok(relay) => relay,
@@ -259,7 +298,7 @@ fn attached(
 /// Open the browser's WebSocket while the client may still leave. A browser in approval mode answers only when the
 /// user allows the connection on the host's screen: that is a state the client is told about, not a failure, and it
 /// ends once, with a refusal, a timeout or the client leaving, never with a second attempt.
-fn connect_when_allowed(
+pub(super) fn connect_when_allowed(
     endpoint: &attach::Endpoint,
     outbox: &Outbox,
     inbox: &mpsc::Receiver<Event>,
@@ -324,7 +363,7 @@ fn begin(
     outbox: &Arc<Outbox>,
     viewport: Viewport,
     idle_release: Duration,
-    mut owned: Option<BTreeSet<String>>,
+    mut owned: Owned,
     detail: &mut Option<String>,
 ) -> Result<Relay> {
     let product = link.call("Browser.getVersion", json!({}), None)?["product"]
@@ -353,9 +392,7 @@ fn begin(
         .collect();
     if tabs.is_empty() {
         let tab = link.create_tab()?;
-        if let Some(owned) = owned.as_mut() {
-            owned.insert(tab.id.clone());
-        }
+        owned.claim(&tab.id);
         tabs.push(tab);
     }
     let target = tabs[0].id.clone();
@@ -389,7 +426,7 @@ fn begin(
     };
     relay.start_screencast()?;
     let mut capabilities = json!({"view": true, "control": true, "navigation": true, "tabs": true});
-    if relay.owned.is_some() {
+    if relay.owned.attached() {
         capabilities["attached"] = true.into();
     }
     outbox.control(running_state(&product, viewport, capabilities));
@@ -698,7 +735,7 @@ struct Relay {
     sent: Value,
     /// `Some` when the browser is the user's own: the pages this relay opened, the only ones it closes. Every other
     /// page is the user's, and neither a page limit nor a close request from the client touches it.
-    owned: Option<BTreeSet<String>>,
+    owned: Owned,
 }
 /// Tell the client the rung it sees and whether it is pinned, when that changed since `reported`.
 pub(super) fn report_quality(
@@ -887,9 +924,7 @@ impl Relay {
             Some("Target.targetDestroyed") => {
                 let id = params["targetId"].as_str().unwrap_or_default();
                 let listed = self.tabs.len();
-                if let Some(owned) = self.owned.as_mut() {
-                    owned.remove(id);
-                }
+                self.owned.release(id);
                 self.tabs.retain(|tab| tab.id != id);
                 if id == self.target {
                     return self.shown_page_gone();
@@ -1015,7 +1050,7 @@ impl Relay {
             None if self.tabs.len() >= MAX_TABS => {
                 // Told once, when it is created; the change notices that follow are not a second page. A page of
                 // the user's own browser is only left out of the list.
-                if created && self.owned.is_none() {
+                if created && !self.owned.attached() {
                     self.link
                         .cdp
                         .send("Target.closeTarget", json!({"targetId": id}), None)?;
@@ -1063,7 +1098,7 @@ impl Relay {
         self.link
             .cdp
             .send("Page.stopScreencast", json!({}), Some(&left))?;
-        if self.owned.is_some() {
+        if self.owned.attached() {
             // The user's page is not left sized like the phone.
             self.link.cdp.send(
                 "Emulation.clearDeviceMetricsOverride",
@@ -1133,25 +1168,20 @@ impl Relay {
         }
         let tab = self.link.create_tab()?;
         let id = tab.id.clone();
-        if let Some(owned) = self.owned.as_mut() {
-            owned.insert(id.clone());
-        }
+        self.owned.claim(&id);
         self.tabs.push(tab);
         self.show(&id).map(|_| ())
     }
 
     fn close_tab(&mut self, id: &str) -> Result<()> {
-        let theirs = self.owned.as_ref().is_some_and(|owned| !owned.contains(id));
-        if theirs || !self.tabs.iter().any(|tab| tab.id == id) {
+        if self.owned.theirs(id) || !self.tabs.iter().any(|tab| tab.id == id) {
             self.refuse(allow::Refusal::Unlisted.reason());
             return Ok(());
         }
         // A browser keeps a page: the last one is replaced by a blank one first, never left without any.
         if self.tabs.len() == 1 {
             let blank = self.link.create_tab()?;
-            if let Some(owned) = self.owned.as_mut() {
-                owned.insert(blank.id.clone());
-            }
+            self.owned.claim(&blank.id);
             self.tabs.push(blank);
         }
         self.link

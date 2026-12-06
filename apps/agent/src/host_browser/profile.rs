@@ -183,6 +183,11 @@ fn root(state: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
+/// Whether `directory` is under the profiles this companion makes for its own browsers.
+pub fn is_managed(directory: &Path) -> bool {
+    crate::state_directory().is_ok_and(|state| directory.starts_with(state.join(ROOT)))
+}
+
 /// A private profile for one launcher: a new one removed when it drops, or with `keep` the single kept one.
 pub fn create(state: &Path, keep: bool) -> Result<Profile> {
     let root = root(state)?;

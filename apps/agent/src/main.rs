@@ -454,8 +454,8 @@ enum HostBrowserCommand {
         #[arg(long, default_value_t = 600, value_parser = clap::value_parser!(u64).range(1..=86_400))]
         idle_release: u64,
     },
-    /// List the Chrome and Chromium browsers this user already runs with a loopback debug endpoint, as JSON
-    /// (`{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`). Starts and changes nothing. Needs the host
+    /// List the Chrome, Chromium and Firefox browsers this user already runs with a loopback debug endpoint, as
+    /// JSON (`{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`). Starts and changes nothing. Needs the host
     /// browser setting on.
     Discover,
 }
