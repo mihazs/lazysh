@@ -104,21 +104,24 @@ it('gives a visible dialog priority over the terminal local Back callback',async
   expect(mocks.api.write).not.toHaveBeenCalled();expect(mocks.api.disconnect).not.toHaveBeenCalled();
 });
 
-it.each([false,true])('returns to the opening session or skips its closed origin: %s',async closeOrigin=>{
+it.each([['Usage',false,'Return to terminal'],['Usage',true,'Return to terminal'],['Transcript',false,'Back'],['Transcript',true,'Return to terminal']] as const)('returns from %s to the opening terminal or a surviving session (closed=%s)',async(view,closeOrigin,back)=>{
   const user=await connectForNavigation('origin');
   mocks.api.connect.mockResolvedValue({sessionId:'other'});
   await user.click(screen.getByRole('button',{name:'Connect to Home'}));
   await user.type(screen.getByLabelText('Password'),'temporary-secret');await user.click(screen.getByRole('button',{name:'Connect'}));
   await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
   await user.click(screen.getAllByRole('tab')[0]);
-  await user.click(screen.getByRole('button',{name:'Open AI account usage'}));
+  if(view==='Usage')await user.click(screen.getByRole('button',{name:'Open AI account usage'}));
+  else await chooseWorkspaceTool(user,'Transcript');
   await user.click(screen.getAllByRole('tab')[1]);
-  expect(mocks.accountUsageSession).toHaveBeenLastCalledWith('other');
+  if(view==='Usage')expect(mocks.accountUsageSession).toHaveBeenLastCalledWith('other');
   if(closeOrigin){await user.click(within(screen.getAllByRole('tab')[0].closest('.session-tab') as HTMLElement).getByRole('button',{name:'Disconnect Home'}));await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(1));}
-  await user.click(screen.getByRole('button',{name:'Return to terminal'}));
+  await user.click(screen.getByRole('button',{name:back}));
   expect(screen.getAllByRole('tab')[0].getAttribute('aria-selected')).toBe('true');
-  expect(mocks.accountUsageSession).toHaveBeenLastCalledWith(closeOrigin?'other':'origin');
-  expect(mocks.api.connect).toHaveBeenCalledTimes(2);expect(mocks.api.disconnect).toHaveBeenCalledTimes(closeOrigin?1:0);
+  const target=closeOrigin?'other':'origin';
+  if(view==='Usage')expect(mocks.accountUsageSession).toHaveBeenLastCalledWith(target);
+  expect(mocks.terminalPaneProps.mock.calls.slice().reverse().find(([props])=>props.session.id===target)?.[0].active).toBe(true);
+  expect(mocks.api.connect).toHaveBeenCalledTimes(2);expect(mocks.api.disconnect).toHaveBeenCalledTimes(closeOrigin?1:0);expect(mocks.api.write).not.toHaveBeenCalled();
 });
 
 it('opens the Preferences installer from account usage setup without starting installation',async()=>{
