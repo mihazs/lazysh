@@ -1,5 +1,9 @@
 # @lazysh/mosh-transport
 
+## 1.136.0
+
+No changes in this release.
+
 ## 1.135.0
 
 No changes in this release.
