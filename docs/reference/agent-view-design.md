@@ -21,7 +21,7 @@ patterns are used (the apps' own screens, copy, icons, fonts and brand are not c
 | The prompt is a bubble | Your message is a compact rounded bubble on the trailing edge, with a smaller corner where it points. |
 | Work is quiet | Thinking, tool calls, sub-agents and plans are one-line rows that open on a tap, with a status mark. They never compete with the answer. |
 | Code is a block with tools | A fenced block names its language, copies in one tap and scrolls sideways instead of wrapping. |
-| One input, one primary action | The composer is one rounded field that grows. Its single round action is Send, then Stop while the agent works. |
+| One input, one primary action | The composer is one rounded field that grows. Its single round action is Send; Stop (while the agent works) sits inside the field. |
 | Jump back to the present | A floating button appears only while you read earlier text. |
 | Calm motion | Short fades and one spinner. Nothing moves when the user asked for reduced motion, and nothing shifts the text that is being read. |
 
@@ -101,7 +101,7 @@ ring, and Send as its own disc outside it. It is the only place a person types, 
 | Part | Value |
 | --- | --- |
 | Field | 16 px text in the app font (the old 12 px monospace made a phone zoom on focus), 1.4 line height, 44 px minimum, grows with what is typed, soft wraps included, up to 40% of the screen or 14 rem, then scrolls |
-| Row | field, 6 px gap, then Stop (while the agent works) and Send, all 44 px; attach, the terminal and the mode switch sit inside the field on a row below the text |
+| Row | field, 6 px gap, then Send, 44 px; attach, the terminal, the mode switch and Stop (while the agent works, at the trailing end, at least 8 px from Send) sit inside the field on a row below the text |
 | Tall | the field grows upward and scrolls inside itself; Send stays at the trailing bottom corner beside it, so nothing re-flows and there is no second row |
 | Keyboard open | the same row; only the outer margin and the quick inserts are trimmed, so Send keeps its size and its place |
 | Send | the one filled control: the accent when it can send, a quiet disc when it cannot, a spinner while the guarded input is busy |
