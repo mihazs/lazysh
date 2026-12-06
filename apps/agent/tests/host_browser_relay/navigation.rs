@@ -29,6 +29,7 @@ pub(super) struct Known {
     pub(super) notices: Vec<(String, u64)>,
     pub(super) refusals: Vec<(String, u64)>,
     pub(super) frames: u32,
+    pub(super) frame_dimensions: Option<(u32, u32)>,
     /// The middle pixel of the newest frame that was a picture.
     pub(super) center: Option<[u8; 3]>,
     pub(super) closed: Option<Value>,
@@ -94,10 +95,12 @@ impl Client {
         match message {
             Message::Frame { sequence, jpeg, .. } => {
                 known.frames += 1;
-                known.center = image::load_from_memory(&jpeg).ok().map(|image| {
-                    let image = image.to_rgb8();
-                    image.get_pixel(image.width() / 2, image.height() / 2).0
-                });
+                let image = image::load_from_memory(&jpeg)
+                    .ok()
+                    .map(|image| image.into_rgb8());
+                known.frame_dimensions = image.as_ref().map(image::RgbImage::dimensions);
+                known.center =
+                    image.map(|image| image.get_pixel(image.width() / 2, image.height() / 2).0);
                 // The client takes its time to decode, so the relay does not spin a fake browser at full speed.
                 std::thread::sleep(Duration::from_millis(10));
                 self.relay
