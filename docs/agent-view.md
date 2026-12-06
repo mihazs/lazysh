@@ -222,13 +222,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   interaction, a pinned plan chip, and the composer.
 - A turn that ended is not a finished session. When the companion's report says the session still runs
   background work (`background` on its snapshot row: sub-agents, workflows, shell commands and monitors), the
-  header and the row above the composer read **Working in the background** with what runs ("2 sub-agents, 1
+  header and the row below the composer read **Working in the background** with what runs ("2 sub-agents, 1
   shell or monitor"), the board row lists the same under its summary, and a Herdr pane status of idle or done
   does not outrank it. A companion that sends no `background` changes nothing.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
   one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
-  While a workflow runs, a one-line **progress strip** sits above the composer, outside the background-work list: its
+  While a workflow runs, a one-line **progress strip** sits below the message field, outside the background-work list: its
   name, the running phase ("Review 2 of 4"), a bar with one segment per phase (each filled by the share of that phase's
   agents that finished), agents finished of known, and the run's own elapsed time. With several running workflows it
   shows the latest and "+N more"; a launch without details shows a moving bar and cannot be opened. The strip ends with
@@ -321,11 +321,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   with the caret at the end; it never sends, and the field keeps focus so the keyboard stays
   up. The first **Older** stashes what was typed and stepping **Newer** past the newest
   prompt puts it back. Each sent message has a receipt
-  that settles from the conversation itself: **Sending**, **Sent** when the transcript
-  holds one more identical prompt than before the send, **Not in the conversation yet**
+  that settles from the conversation itself: **Sending**, then nothing once the transcript
+  holds one more identical prompt than before the send (no "Sent" line), **Not in the conversation yet**
   after 8 s, **Not sent** with **Retry** (bind again, send once) when nothing was written,
   and **Delivery is unknown** with no Retry once writing began. **Request stop** needs a
   second press within 4 s, because Escape interrupts a running turn.
+- The status block (workflow strip, model chip, background counters and the **Working** row)
+  sits below the message field, so the field stays next to the timeline.
 - `@` in the composer opens a picker of the files and folders of the folder the agent works
   in (the project the hook report names, listed over the same SFTP read the Files explorer
   uses, at most 150 ms after the last key, one listing per folder per conversation). A
@@ -735,7 +737,7 @@ the PTY directly.
 
 Per-agent keys (option selection, submit, queue, steer, interrupt, cancel) live in a
 versioned data profile per agent, not in code. Each send gets a receipt shown on the
-message: **Sending**, **Sent**, **Still in the input box**, **Not sent** with a
+message: **Sending**, nothing once delivered, **Still in the input box**, **Not sent** with a
 reason, and **Retry** only when nothing was delivered. A receipt is settled by the
 transcript, the protocol or a read-back of the input box, never assumed.
 

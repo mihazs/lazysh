@@ -68,7 +68,9 @@
 .agent-view .agent-composer, .agent-view .agent-status, .agent-view .agent-plan-chip, .agent-view .agent-working-row, .agent-view .chat-watch-note, .agent-view .inline-error {
   margin-inline: max(12px, calc((100% - var(--av-measure)) / 2));
 }
-.agent-view .chat-panel > :is(.agent-working-row, .chat-watch-note) { margin-inline: max(16px, calc((100% - var(--av-measure)) / 2 + 4px)); }
+.agent-view :is(.chat-panel > :is(.agent-working-row, .chat-watch-note), .agent-view-status > .agent-working-row) { margin-inline: max(16px, calc((100% - var(--av-measure)) / 2 + 4px)); }
+/* Under the message field: the workflow strip, status bar and Working row. Empty, it takes no room. */
+.agent-view-status { flex: 0 0 auto; }
 .agent-jump-box { inset-inline: max(0px, calc((100% - var(--av-measure)) / 2)); }
 
 /* Nothing yet: say so and what to do, in the middle of the timeline. */

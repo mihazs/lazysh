@@ -391,8 +391,22 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
       expect(Math.abs(box.x-turn.x)).toBeLessThanOrEqual(12);
       expect(Math.abs((box.x+box.width)-(turn.x+turn.width))).toBeLessThanOrEqual(12);
     }
+    // The status block is under the message field, not above it.
+    const field=await boxOf(agent.locator('.agent-composer'));
+    for(const part of [agent.locator('.agent-plan-chip'),agent.locator('.agent-working-row')])expect((await boxOf(part)).y).toBeGreaterThanOrEqual(field.y+field.height-1);
   });
 
+
+  test('the status block sits under the message field and an opened counter list keeps the field on screen',async({page})=>{
+    await page.setViewportSize({width:390,height:500});
+    const agent=await openAgentView(page,{theme:'forest',messages:workMessages,work:designWork,state:'working',activity:'working'});await settled(agent);
+    const field=await boxOf(agent.locator('.agent-composer'));
+    for(const part of [agent.locator('.agent-status'),agent.locator('.agent-working-row')])expect((await boxOf(part)).y).toBeGreaterThanOrEqual(field.y+field.height-1);
+    await agent.locator('.agent-status-bar button').first().click();
+    const opened=await boxOf(agent.locator('.agent-composer'));
+    expect(opened.y).toBeGreaterThanOrEqual(0);expect(opened.y+opened.height).toBeLessThanOrEqual(500);
+    expect((await boxOf(agent.locator('.agent-status-tree'))).y).toBeGreaterThanOrEqual(opened.y+opened.height-1);
+  });
 
   test('a reply that grows below the reader moves nothing above it, nor the composer, nor the working line',async({page})=>{
     const agent=await openAgentView(page,{theme:'forest',messages:designMessages,state:'working',activity:'working'});await settled(agent);
