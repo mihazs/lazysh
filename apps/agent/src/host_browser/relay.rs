@@ -52,6 +52,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_BROWSER_MESSAGE: u64 = 8 << 20;
 pub(super) const MAX_TITLE: usize = 512;
 const TITLE_POLL: Duration = Duration::from_secs(1);
+/// How long a navigation may run before the client is told it is taking too long.
+const LOAD_LIMIT: Duration = Duration::from_secs(15);
 /// How often the quality ladder and the idle time are looked at when nothing else wakes the relay.
 pub(super) const TICK: Duration = Duration::from_millis(100);
 
@@ -180,7 +182,8 @@ fn session(
         .arg("--remote-debugging-pipe")
         // The browser's own messages can name pages, so they are not kept; the reason names the operation.
         .stderr(Stdio::null())
-        .arg(url);
+        // The first page is loaded through the protocol, so that a failure to load it is reported like any other.
+        .arg("about:blank");
     let Piped {
         child,
         to_browser,
@@ -203,6 +206,9 @@ fn session(
         backlog: VecDeque::new(),
     };
     let mut relay = begin(link, outbox, viewport, options.idle_release, None, detail)?;
+    if url != "about:blank" {
+        relay.navigate(url)?;
+    }
     let result = relay.settle().and_then(|()| relay.run());
     #[cfg(unix)]
     if options.keep_profile && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok() {
@@ -386,6 +392,7 @@ fn begin(
         dialog: false,
         sent: Value::Null,
         owned,
+        load: None,
     };
     relay.start_screencast()?;
     let mut capabilities = json!({"view": true, "control": true, "navigation": true, "tabs": true});
@@ -699,6 +706,52 @@ struct Relay {
     /// `Some` when the browser is the user's own: the pages this relay opened, the only ones it closes. Every other
     /// page is the user's, and neither a page limit nor a close request from the client touches it.
     owned: Option<BTreeSet<String>>,
+    /// The navigation that has not stopped loading yet.
+    load: Option<Load>,
+}
+
+/// One navigation the client asked for, until its page stops loading.
+struct Load {
+    /// The id of the `Page.navigate` call, until its answer arrived.
+    call: Option<u64>,
+    url: String,
+    started: Instant,
+    /// What the client was told: nothing yet, that it takes too long, or that it failed.
+    told: Told,
+}
+impl Load {
+    fn new(url: &str) -> Self {
+        Self {
+            call: None,
+            url: url.to_string(),
+            started: Instant::now(),
+            told: Told::Nothing,
+        }
+    }
+}
+#[derive(PartialEq)]
+enum Told {
+    Nothing,
+    TimedOut,
+    Failed,
+}
+
+/// The closed set of reasons a page can fail to load, from the browser's own error text, which is never forwarded.
+fn load_failure(error: &str) -> &'static str {
+    let name = error.strip_prefix("net::ERR_").unwrap_or(error);
+    match name {
+        "NAME_NOT_RESOLVED" | "NAME_RESOLUTION_FAILED" => "NameNotResolved",
+        "CONNECTION_REFUSED" | "CONNECTION_RESET" | "CONNECTION_CLOSED" | "EMPTY_RESPONSE" => {
+            "Refused"
+        }
+        "ADDRESS_UNREACHABLE"
+        | "INTERNET_DISCONNECTED"
+        | "NETWORK_CHANGED"
+        | "CONNECTION_FAILED" => "Unreachable",
+        "CONNECTION_TIMED_OUT" | "TIMED_OUT" => "TimedOut",
+        _ if name.starts_with("CERT_") || name.starts_with("SSL_") => "CertificateInvalid",
+        _ => "Other",
+    }
 }
 /// Tell the client the rung it sees and whether it is pinned, when that changed since `reported`.
 pub(super) fn report_quality(
@@ -770,6 +823,17 @@ impl Relay {
                 self.restart_screencast(screencast)?;
             }
             self.report_quality();
+            if self
+                .load
+                .as_ref()
+                .is_some_and(|load| load.told == Told::Nothing && now >= load.started + LOAD_LIMIT)
+            {
+                self.load_failed("TimedOut");
+                // Unlike a failure, a page that is only slow may still finish, and then the client hears `loaded`.
+                if let Some(load) = self.load.as_mut() {
+                    load.told = Told::TimedOut;
+                }
+            }
             let event = match self.link.backlog.pop_front() {
                 Some(event) => event,
                 None => match self.link.inbox.recv_timeout(TICK) {
@@ -812,9 +876,7 @@ impl Relay {
             }
             Ok(Client::Pause {} | Client::Resume {}) => {}
             Ok(Client::Control { on }) => self.control = on,
-            Ok(Client::Navigate { url }) => {
-                self.page_call("Page.navigate", json!({"url": url}))?;
-            }
+            Ok(Client::Navigate { url }) => self.navigate(&url)?,
             Ok(Client::Back {}) => self.travel(self.reach.back)?,
             Ok(Client::Forward {}) => self.travel(self.reach.forward)?,
             Ok(Client::Reload {}) => {
@@ -920,10 +982,36 @@ impl Relay {
                 self.loading = method == "Page.frameStartedLoading";
                 self.send_tabs(false);
                 if !self.loading {
+                    // Until the answer to the call is in, this is the stop of the page that was shown before.
+                    if self.load.as_ref().is_some_and(|load| load.call.is_none()) {
+                        if let Some(load) =
+                            self.load.take().filter(|load| load.told != Told::Failed)
+                        {
+                            drop(load);
+                            self.outbox.control(json!({"type": "loaded"}));
+                        }
+                    }
                     self.settle()?;
                 }
             }
             "Page.navigatedWithinDocument" => self.settle()?,
+            // A page the browser could not load is replaced by its own error page; this covers a link the page
+            // followed, which no `Page.navigate` answer reports.
+            "Page.frameNavigated"
+                if params["frame"]["id"] == self.target.as_str()
+                    && params["frame"]["url"]
+                        .as_str()
+                        .is_some_and(|url| url.starts_with("chrome-error:")) =>
+            {
+                let url = params["frame"]["unreachableUrl"]
+                    .as_str()
+                    .unwrap_or_default();
+                // A navigation of the client's own is reported with its reason by the answer to its call.
+                if self.load.is_none() {
+                    self.load = Some(Load::new(url));
+                    self.load_failed("Other");
+                }
+            }
             "Page.javascriptDialogOpening" => match tabs::dialog(params) {
                 Some(dialog) => {
                     self.dialog = true;
@@ -943,7 +1031,18 @@ impl Relay {
 
     /// The answer to a history request, or to the poll: what the browser says its pages are now.
     fn reply(&mut self, message: &Value) {
-        if self.reach_asked.is_some_and(|id| message["id"] == id) {
+        if self
+            .load
+            .as_ref()
+            .is_some_and(|load| load.call.is_some_and(|id| message["id"] == id))
+        {
+            if let Some(load) = self.load.as_mut() {
+                load.call = None;
+            }
+            if let Some(error) = message["result"]["errorText"].as_str() {
+                self.load_failed(load_failure(error));
+            }
+        } else if self.reach_asked.is_some_and(|id| message["id"] == id) {
             self.reach_asked = None;
             self.reach = Reach::of(&message["result"]);
             self.send_tabs(false);
@@ -962,6 +1061,27 @@ impl Relay {
             }
             self.send_tabs(false);
         }
+    }
+
+    /// Load `url` in the shown page. The allow-list refuses anything but `http`, `https` and `about:blank`.
+    fn navigate(&mut self, url: &str) -> Result<()> {
+        let call = self.page_call("Page.navigate", json!({"url": url}))?;
+        self.load = call.map(|call| Load {
+            call: Some(call),
+            ..Load::new(url)
+        });
+        Ok(())
+    }
+
+    /// Tell the client the shown page did not load, with a reason from the closed set and the address it was given.
+    fn load_failed(&mut self, reason: &'static str) {
+        let Some(load) = self.load.as_mut() else {
+            return;
+        };
+        load.told = Told::Failed;
+        let url = bounded(&load.url, MAX_URL);
+        self.outbox
+            .control(json!({"type": "loadFailed", "reason": reason, "url": url}));
     }
 
     /// A call on the shown page. The allow-list is asked first, so that what it refuses (an address that is not
