@@ -454,6 +454,10 @@ enum HostBrowserCommand {
         #[arg(long, default_value_t = 600, value_parser = clap::value_parser!(u64).range(1..=86_400))]
         idle_release: u64,
     },
+    /// List the Chrome and Chromium browsers this user already runs with a loopback debug endpoint, as JSON
+    /// (`{"schemaVersion":1,"browsers":[{"id","browser","name"}]}`). Starts and changes nothing. Needs the host
+    /// browser setting on.
+    Discover,
 }
 #[derive(Subcommand)]
 enum HostBrowserSettingsCommand {
@@ -738,6 +742,15 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 idle_release: std::time::Duration::from_secs(idle_release),
             })?;
             None
+        }
+        Command::HostBrowser {
+            command: Some(HostBrowserCommand::Discover),
+            ..
+        } => {
+            lazysh_agent::host_browser::settings::require_enabled(
+                &lazysh_agent::state_directory()?
+            )?;
+            Some(lazysh_agent::host_browser::attach::report())
         }
         Command::HostBrowser {
             clear_data: true, ..

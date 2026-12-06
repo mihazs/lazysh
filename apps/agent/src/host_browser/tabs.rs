@@ -29,7 +29,12 @@ impl Tab {
     /// A page among a browser's targets. A worker, an extension or the browser's own page is not a tab.
     pub fn page(info: &Value) -> Option<Self> {
         let id = info["targetId"].as_str().filter(|id| id.len() <= MAX_ID)?;
-        (info["type"] == "page").then(|| Self {
+        // A user's browser also reports its developer tools and extension pages as pages: not tabs.
+        let url = info["url"].as_str().unwrap_or_default();
+        let own = ["devtools://", "chrome-extension://"]
+            .iter()
+            .any(|scheme| url.starts_with(scheme));
+        (info["type"] == "page" && !own).then(|| Self {
             id: id.to_string(),
             title: bounded(info["title"].as_str().unwrap_or_default(), MAX_TITLE),
             url: bounded(info["url"].as_str().unwrap_or_default(), MAX_URL),
