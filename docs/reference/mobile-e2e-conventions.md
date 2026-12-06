@@ -175,10 +175,10 @@ the device layer only if no lower layer can.
 | Item | Value |
 | --- | --- |
 | Trigger | `.github/scripts/native-changes.sh` sets `android_appium` for client, Android, agent, Herdr, `mobile-e2e` and shared fixture paths, and `android_appium_quarantine` on `main` and the nightly while a spec carries `@flaky` |
-| Runner | the `mihazs/lazysh-android-emulator-runner` API 36 x86_64 setup used by `native-android-runtime`, same caches; job `native-android-appium`, 38 minute timeout |
+| Runner | the `mihazs/lazysh-android-emulator-runner` API 36 x86_64 setup used by `native-android-runtime`, same caches; job `native-android-appium`, 50 minute timeout |
 | Tiers | pull request: `smoke` and `regression`; `main` and the nightly: plus `journeys`, and the quarantine job (`LAZYSH_E2E_TIERS`, `LAZYSH_E2E_FLAKY`) |
 | Retries | `specFileRetries: 1` when `CI` is set, Mocha `retries: 0`; a spec file that passes only on its retry is listed in the job summary |
-| Sharding | `wdio run --shard x/y` (`LAZYSH_E2E_SHARD`), a matrix of jobs (one emulator each), wired for `1/1` and widened when wall time passes 25 minutes |
+| Sharding | `LAZYSH_E2E_SHARD=x/y` deals the sorted spec files out in turn (`shardSpecs`), a matrix of jobs (one emulator each), widened when wall time passes 25 minutes |
 | Artifacts | `reports/junit/` and `reports/artifacts/` upload on every run |
 | Gating | report-only first; required after 20 consecutive concluded green runs on `main` (a maintainer adds it to the [required list](../../CONTRIBUTING.md#required-checks)); procedure in [Android instrumentation](../android-testing.md#promotion-to-a-required-check) |
 
