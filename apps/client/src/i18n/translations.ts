@@ -1079,6 +1079,8 @@ const translations = {
   appK: ['⌘ K', '⌘ K'],
   appOpeningLocalTerminal: ['Abrindo terminal local…', 'Abriendo terminal local…'],
   appOpenLocalTerminal: ['Abrir terminal local', 'Abrir terminal local'],
+  homeSavedConnections: ['Conexões salvas', 'Conexiones guardadas'],
+  homeOpenSavedValue1: ['Abrir conexão salva {{value1}}', 'Abrir conexión guardada {{value1}}'],
   appHOSTS: ['SERVIDORES', 'SERVIDORES'],
   appAddHost: ['Adicionar servidor', 'Añadir servidor'],
   appLoadingHosts: ['Carregando servidores…', 'Cargando servidores…'],
@@ -3160,6 +3162,14 @@ const translations = {
   terminalLinkCopy: ["Copiar", "Copiar"],
   terminalLinkOpen: ["Abrir", "Abrir"],
   terminalLinkOpenHost: ["Abrir no servidor", "Abrir en el servidor"],
+  firstRunTitle: ["Primeiros passos", "Primeros pasos"],
+  firstRunDone: ["Concluído", "Listo"],
+  firstRunTodo: ["Pendente", "Pendiente"],
+  firstRunAddHost: ["Adicionar servidor", "Añadir servidor"],
+  firstRunConnect: ["Conectar a um servidor", "Conectar a un servidor"],
+  firstRunCompanion: ["Configurar o companion", "Configurar el companion"],
+  firstRunInbox: ["Ativar monitoramento da caixa de entrada", "Activar supervisión de la bandeja"],
+  firstRunConnectHint: ["Conecte-se a um servidor para configurar o companion.", "Conéctate a un servidor para configurar el companion."],
 } as const satisfies Record<keyof typeof english, readonly [string, string]>;
 
 type Catalog = Record<keyof typeof english, string>;
