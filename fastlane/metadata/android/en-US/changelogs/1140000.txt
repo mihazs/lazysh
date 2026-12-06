@@ -1,0 +1,2 @@
+- the app can list the browsers on the host that it may attach to and open one of them
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.140.0
