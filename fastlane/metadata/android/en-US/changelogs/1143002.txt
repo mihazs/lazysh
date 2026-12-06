@@ -1,0 +1,2 @@
+- send one sharp still of the host Firefox page when it stops changing
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.143.2
