@@ -370,14 +370,14 @@ async function bound(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
 }
 const props=()=>({sessionId:'ssh',hostId:'host-a',conversation,access:captureAccess(),invoke:bindProtectedInvoke(captureAccess()),shown:true,labels:tmuxLabels,proof:{kind:'tmux' as const,paneId:'%3'},stage:true});
 
-it('settles the receipt from the conversation: Submitted, then Sent once the message appears, and an older identical prompt does not count',async()=>{
+it('settles the receipt from the conversation: Submitted, then nothing once the message appears, and an older identical prompt does not count',async()=>{
   const {view,access}=await bound({prompts:['Run it']});
   type('Run it');await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
   await waitFor(()=>expect(inputs()).toHaveLength(1));
   expect(screen.getByText(t('agentReceiptSubmitted'))).toBeTruthy();
   const rerender=(prompts:string[])=>view.rerender(<AgentComposer {...props()} access={access} invoke={bindProtectedInvoke(access)} prompts={prompts}/>);
-  rerender(['Run it']);expect(screen.queryByText(t('agentReceiptSent'))).toBeNull();
-  rerender(['Run it','Run it']);expect(screen.getByText(t('agentReceiptSent'))).toBeTruthy();
+  rerender(['Run it']);expect(screen.getByText(t('agentReceiptSubmitted'))).toBeTruthy();
+  rerender(['Run it','Run it']);expect(screen.queryByText(t('agentReceiptSubmitted'))).toBeNull();expect(document.querySelector('.agent-composer-receipt')).toBeNull();
 });
 
 it('types nothing into an open dialog: Send, Enter and Retry hold while the agent waits for an answer, and the draft is kept',async()=>{

@@ -29,7 +29,6 @@ it('uploads an image and sends its host path once to the bound tmux agent',async
   const match=/^Describe '([^']+)'\s*$/.exec(submitted[1]);
   expect(match?.[1]).toMatch(/^\/tmp\/lazysh-[a-f0-9]+-theme-qr\.png$/);
   expect(await readFile(join(agent.ssh.directory,'namespace-root',match![1]))).toEqual(await readFile(image));
-  await (await view.$('.agent-composer-receipt[data-state="sent"]')).waitForDisplayed({timeout:30_000,timeoutMsg:'The image prompt receipt did not become Sent'});
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Terminal"]`)).click();
   await agent.terminal.waitForDisplayed({timeout:20_000});
   const painted=`> ${submitted[1].trimEnd()}`;

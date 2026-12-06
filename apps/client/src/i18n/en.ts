@@ -2755,7 +2755,6 @@ export const english = {
   agentModeUnconfirmed: "Switched once, but the terminal's mode line was not recognised. Check the terminal.",
   agentReceiptSending: "Sending…",
   agentReceiptSubmitted: "Submitted to the terminal. Waiting for the agent…",
-  agentReceiptSent: "Sent",
   agentReceiptQueued: "Sent, waiting in the agent's queue",
   agentReceiptUnconfirmed: "Not in the conversation yet. Check the terminal.",
   agentReceiptNotSent: "Not sent. Nothing reached the terminal.",
