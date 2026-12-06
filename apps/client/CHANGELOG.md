@@ -1,5 +1,51 @@
 # @lazysh/client
 
+## 1.132.0
+
+### Minor Changes
+
+- feat(terminal): add a floating shortcut palette ([#3498](https://github.com/mihazs/lazysh/pull/3498))
+
+  <details><summary>Details</summary>
+
+  The terminal header now has a palette button next to Compose and Hide keys; on a phone it is in the bottom menu so the header stays one compact row. It opens favorites, terminal keys, staged agent commands and attachment actions over the terminal without resizing it.
+
+  </details>
+- feat(onboarding): guide first-time host and companion setup ([#3493](https://github.com/mihazs/lazysh/pull/3493))
+- feat(home): show saved hosts on the phone ([#3493](https://github.com/mihazs/lazysh/pull/3493))
+
+  <details><summary>Details</summary>
+
+  When hosts are saved, the phone home now lists them directly instead of showing the first-run welcome.
+
+  </details>
+- feat(agents): show reported activity in desktop columns ([#3496](https://github.com/mihazs/lazysh/pull/3496))
+
+  <details><summary>Details</summary>
+
+  At window widths of 1100 pixels and above, Agents activity now uses the workspace for Attention, Working and Done columns. The connected terminal stays mounted and can be reopened from navigation.
+
+  </details>
+
+### Patch Changes
+
+- ci(windows): require the Windows-to-WSL multiplexer tests to pass ([#3523](https://github.com/mihazs/lazysh/pull/3523))
+- fix(notifications): resume paused remote notifications without hanging ([#3494](https://github.com/mihazs/lazysh/pull/3494))
+- test(chat): verify recorded images and Follow on Android ([#3520](https://github.com/mihazs/lazysh/pull/3520))
+
+  <details><summary>Details</summary>
+
+  The owned Android SSH acceptance checks explicit recorded-image preview and verifies that Follow displays a host append and stops updating when disabled.
+
+  </details>
+- test(chat): verify return to a scrolled tmux pane ([#3489](https://github.com/mihazs/lazysh/pull/3489))
+
+  <details><summary>Details</summary>
+
+  The owned Linux GUI acceptance now checks that Transcript preserves the tmux copy-mode position and respects an externally selected pane.
+
+  </details>
+
 ## 1.131.0
 
 ### Minor Changes
