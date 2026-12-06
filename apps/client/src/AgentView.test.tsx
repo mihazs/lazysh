@@ -514,11 +514,33 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
 it('hides Herdr metadata and prevents selection when access is revoked',async()=>{
   vi.mocked(invoke).mockImplementation(async command=>command==='multiplexer_sessions'?[{name:'owned'}]:herdrNavigationTree);
   render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" onEnterHerdr={vi.fn()} onShowTerminal={()=>{}}/>);
-  await advance(0);expect(screen.getByText('builder')).toBeTruthy();
+  await advance(0);fireEvent.click(within(options()).getByRole('button',{name:'Choose another agent'}));expect(screen.getByText('builder')).toBeTruthy();
   act(()=>access(true));
   expect(screen.queryByText('builder')).toBeNull();
   await advance(5000);
   expect(transcriptReads()).toEqual([]);
+});
+
+const sessionsOnlyInOptions=()=>{
+  expect(screen.queryByRole('region',{name:'Last-reported agent sessions'})).toBeNull();
+  fireEvent.click(within(options()).getByRole('button',{name:'Last-reported agent sessions'}));
+  expect(screen.getByRole('region',{name:'Last-reported agent sessions'})).toBeTruthy();
+};
+it('shows an empty chat with its composer for a fresh session of this pane, then the first message when it is written',async()=>{
+  host('claude',[row('Claude Code','%3'),row('Other',null)],'available',[[],turn('First prompt','First answer')]);
+  await mountTmux();
+  expect(screen.getByText('No messages yet')).toBeTruthy();
+  expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+  // The list of sessions is not the view's content for a pane that runs an agent; it stays in the options.
+  sessionsOnlyInOptions();
+  await advance(2000);
+  expect(screen.getByText('First prompt')).toBeTruthy();expect(screen.queryByText('No messages yet')).toBeNull();
+});
+
+it('keeps the list of sessions behind the options for a pane whose agent is known but not readable yet',async()=>{
+  host('claude',[row('Claude Code','%3'),row('Other',null)],'missing',[[]]);
+  await mountTmux();
+  sessionsOnlyInOptions();
 });
 
 it('lists reported sessions without pane identity and reads nothing while hidden',async()=>{
@@ -878,16 +900,30 @@ it('keeps the update-your-companion message and button for the linked agent of a
   fireEvent.click(screen.getByRole('button',{name:'Host companion installation'}));expect(setup).toHaveBeenCalledTimes(1);
 });
 
-it('says an agent without a readable conversation runs in the focused pane and lists the others',async()=>{
+/** The Herdr server of `server`, with the agent of the focused pane not yet reporting a session while `unreported.on`. */
+function unreportedPane(unreported:{on:boolean}){
   const state={focus:'w2E:p1'};server(state);
   const fallback=vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async(command,args,options)=>{
     const tree=await fallback(command,args,options) as {agents?:{pane_id:string;agent_session?:unknown}[]};
-    return command==='herdr_tree'?{...tree,agents:tree.agents!.map(agent=>agent.pane_id==='w2E:p1'?{...agent,agent_session:undefined}:agent)}:tree;
+    return command==='herdr_tree'&&unreported.on?{...tree,agents:tree.agents!.map(agent=>agent.pane_id==='w2E:p1'?{...agent,agent_session:undefined}:agent)}:tree;
   });
+}
+
+it('shows an empty chat, not the agents, while the agent of the focused pane has not reported a session, and opens the conversation once it does',async()=>{
+  const unreported={on:true};unreportedPane(unreported);
   render(view());await advance(0);
-  expect(screen.getByText(/^claude runs in the focused pane, but Herdr has not reported its conversation yet/)).toBeTruthy();
-  expect(calls('agent_herdr_conversation')).toEqual([]);expect(screen.getByRole('region',{name:'Live Herdr agents'})).toBeTruthy();
+  expect(screen.getByText('No messages yet')).toBeTruthy();expect(screen.getByText(/^Waiting for Claude Code to start its session/)).toBeTruthy();
+  expect(calls('agent_herdr_conversation')).toEqual([]);expect(screen.queryByRole('region',{name:'Live Herdr agents'})).toBeNull();
+  unreported.on=false;await advance(3000);
+  expect(calls('agent_herdr_conversation').length).toBeGreaterThan(0);expect(screen.queryByText(/^Waiting for Claude Code/)).toBeNull();
+});
+
+it('lists the live agents from the options while the focused pane waits for its agent session',async()=>{
+  unreportedPane({on:true});
+  render(view());await advance(0);
+  fireEvent.click(within(options()).getByRole('button',{name:'Choose another agent'}));
+  expect(screen.getByRole('region',{name:'Live Herdr agents'})).toBeTruthy();expect(screen.queryByText('No messages yet')).toBeNull();
 });
 
 it('binds on the next poll once a conversation missing at first is reported',async()=>{

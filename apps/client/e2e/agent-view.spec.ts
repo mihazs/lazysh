@@ -227,6 +227,34 @@ test('switches the same tmux session between Terminal and Agent mid-turn without
   await expect(agent.getByText('Answered: Typed here',{exact:true})).toBeVisible({timeout:6000});
 });
 
+test('shows an empty chat with its composer for a session with no message yet, and its first prompt appears without reopening',async({page})=>{
+  await open(page);
+  const top=async()=>(await page.locator('.terminal-pane:visible').boundingBox())!.y;
+  const before=await top();
+  await page.evaluate(()=>{window.agentView.turns.length=0;});
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const agent=agentView(page);
+  await expect(agent.getByText('No messages yet',{exact:true})).toBeVisible();
+  await expect(agent.getByRole('region',{name:'Last-reported agent sessions'})).toHaveCount(0);
+  const draft=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
+  await expect(draft).toBeVisible();
+  // With the keyboard up (a short window) the card keeps its title only, so the header and the composer stay on screen.
+  const size=page.viewportSize()!;
+  await page.setViewportSize({width:size.width,height:420});
+  await expect(agent.getByText('No messages yet',{exact:true})).toBeVisible();
+  await expect(agent.locator('.agent-empty > p')).toBeHidden();
+  const bounds=await agent.boundingBox();
+  for(const part of [agent.locator('header'),draft]){const box=(await part.boundingBox())!;expect(box.y).toBeGreaterThanOrEqual(bounds!.y);expect(box.y+box.height).toBeLessThanOrEqual(bounds!.y+bounds!.height+1);}
+  await page.setViewportSize(size);
+  await draft.fill('First prompt');
+  await agent.getByRole('button',{name:'Send to the agent',exact:true}).click();
+  await expect(agent.getByText('Answered: First prompt',{exact:true})).toBeVisible({timeout:6000});
+  await expect(agent.getByText('No messages yet',{exact:true})).toHaveCount(0);
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
+  await expect(page.locator('.terminal-pane:visible')).toHaveCount(1);
+  expect(await top()).toBe(before);
+});
+
 test('binds the Codex pane through the companion reference: no host transcript path is received or sent, in the read or the live watch',async({page})=>{
   const agent=await openLive(page,'stream');
   await expect(watchState(agent)).toHaveAttribute('data-watch','live');
