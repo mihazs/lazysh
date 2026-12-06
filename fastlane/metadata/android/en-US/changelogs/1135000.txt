@@ -1,0 +1,2 @@
+- mirror the agent's input box with the Agent view composer
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.135.0
