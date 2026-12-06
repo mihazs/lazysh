@@ -1,0 +1,3 @@
+- browse earlier prompts from the Agent view composer on touch
+- New agent opens a terminal session in the folder when the session has no multiplexer
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.134.0
