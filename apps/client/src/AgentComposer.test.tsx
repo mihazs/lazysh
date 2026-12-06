@@ -10,6 +10,7 @@ import {activeTextInteractions} from './textInteraction';
 import {tmuxChatBound,tmuxChatMode,tmuxChatReceipt,tmuxChatReply,tmuxChatSnapshot,tmuxChatTarget} from './test/tmuxChat';
 import {herdrChatReply,herdrTarget} from './test/herdrChat';
 import {attachmentFile,attachmentPngHeader} from './test/attachmentData';
+import {flushDrafts} from './agentDrafts';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 // The guarded input settles over several awaited native calls; a loaded CI machine needs more than the default second.
@@ -22,13 +23,13 @@ const actions=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='tm
 const inputs=()=>actions().filter(action=>action.kind==='input');
 function mount(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
   const access=captureAccess();
-  const view=render(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage {...props}/>);
+  const view=render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage {...props}/>);
   return {view,access};
 }
 const box=()=>screen.getByRole('textbox',{name:t('chatDraftLabel')}) as HTMLTextAreaElement;
 const type=(value:string)=>fireEvent.change(box(),{target:{value}});
 const sendButton=()=>screen.getByRole('button',{name:t('agentComposerSend')}) as HTMLButtonElement;
-beforeEach(()=>{tmuxChatMode.landed='plan';chatFollowAccess();vi.mocked(invoke).mockReset().mockImplementation(tmuxChatReply);window.matchMedia=vi.fn(()=>({matches:false})) as never;});
+beforeEach(()=>{flushDrafts();localStorage.clear();tmuxChatMode.landed='plan';chatFollowAccess();vi.mocked(invoke).mockReset().mockImplementation(tmuxChatReply);window.matchMedia=vi.fn(()=>({matches:false})) as never;});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 it('binds to the proven pane without a confirmation step and delivers a message once, then clears the draft',async()=>{
@@ -185,7 +186,7 @@ it('binds a guarded Herdr terminal only when it is the pane of the proven agent'
   type('to herdr');await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
   await waitFor(()=>expect(inputs()).toHaveLength(1));
   view.unmount();vi.mocked(invoke).mockClear();
-  render(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} proof={{...herdr,pane:'other'}} stage/>);
+  render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} proof={{...herdr,pane:'other'}} stage/>);
   expect(await screen.findByText(t('agentComposerWrongPane'))).toBeTruthy();
   expect(actions().map(action=>action.kind)).toEqual(['status','prepare']);
 });
@@ -354,10 +355,10 @@ it('offers no Zellij send without a proof of the pane, only Stage',async()=>{
 it('does not hold a binding while the view is hidden',async()=>{
   const {view,access}=mount({shown:false});
   expect(invoke).not.toHaveBeenCalled();
-  view.rerender(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:tmuxChatTarget.paneId}} stage/>);
+  view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:tmuxChatTarget.paneId}} stage/>);
   await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['snapshot','bind']));
   expect(tmuxChatSnapshot.destination.paneId).toBe('%3');expect(tmuxChatBound.nextOperation).toBe(1);
-  await act(async()=>{view.rerender(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown={false} labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage/>);});
+  await act(async()=>{view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown={false} labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage/>);});
   expect(actions().at(-1)).toEqual({kind:'release',receipt:tmuxChatReceipt});
 });
 
@@ -366,7 +367,7 @@ async function bound(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
   await waitFor(()=>expect(screen.queryByText(t('chatTerminalPending'))).toBeNull());
   return view;
 }
-const props=()=>({sessionId:'ssh',conversation,access:captureAccess(),invoke:bindProtectedInvoke(captureAccess()),shown:true,labels:tmuxLabels,proof:{kind:'tmux' as const,paneId:'%3'},stage:true});
+const props=()=>({sessionId:'ssh',hostId:'host-a',conversation,access:captureAccess(),invoke:bindProtectedInvoke(captureAccess()),shown:true,labels:tmuxLabels,proof:{kind:'tmux' as const,paneId:'%3'},stage:true});
 
 it('settles the receipt from the conversation: Submitted, then Sent once the message appears, and an older identical prompt does not count',async()=>{
   const {view,access}=await bound({prompts:['Run it']});
@@ -624,7 +625,7 @@ it('does not attach a delayed file to a different conversation',async()=>{
   fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));
   fireEvent.change(screen.getByLabelText(t('attachmentChooseLabel')),{target:{files:[png()]}});
   await waitFor(()=>expect(hold.release).toBeDefined());
-  view.rerender(<AgentComposer sessionId="ssh" conversation={second.conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage/>);
+  view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={second.conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage/>);
   await releaseWithoutAttachment(hold);
 });
 
@@ -791,7 +792,7 @@ it.each(['session','hidden','proof'] as const)('does not stage a composing draft
   box().focus();fireEvent.compositionStart(box());type('private draft');
   act(()=>{
     screen.getByRole('button',{name:t('chatStage')}).click();
-    view.rerender(<AgentComposer sessionId={change==='session'?'other':'ssh'} conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown={change!=='hidden'} proof={change==='proof'?{kind:'tmux',paneId:'%4'}:undefined} stage/>);
+    view.rerender(<AgentComposer hostId="host-a" sessionId={change==='session'?'other':'ssh'} conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown={change!=='hidden'} proof={change==='proof'?{kind:'tmux',paneId:'%4'}:undefined} stage/>);
   });
   expect(staged).not.toHaveBeenCalled();
   window.removeEventListener('lazysh-prompt-draft',staged as EventListener);
@@ -799,14 +800,92 @@ it.each(['session','hidden','proof'] as const)('does not stage a composing draft
 
 it('does not send a composing draft when its confirmed pane changes',async()=>{
   const access=captureAccess(), stableInvoke=bindProtectedInvoke(access);
-  const view=render(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={stableInvoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage/>);
+  const view=render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={stableInvoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage/>);
   await waitFor(()=>expect(actions().map(action=>action.kind)).toContain('bind'));
   await waitFor(()=>expect(screen.queryByText(t('chatTerminalPending'))).toBeNull());
   box().focus();fireEvent.compositionStart(box());type('private draft');
   act(()=>{
     sendButton().click();
-    view.rerender(<AgentComposer sessionId="ssh" conversation={conversation} access={access} invoke={stableInvoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%4'}} stage/>);
+    view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={stableInvoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%4'}} stage/>);
   });
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,50));});
   expect(inputs()).toEqual([]);
+});
+
+// Drafts are stored per host, agent and the agent's own session, so they outlive a reload, a reconnect and a switch of conversation.
+const stored=()=>JSON.parse(localStorage.getItem('lazysh.agentDrafts.v1') ?? '{}') as Record<string,{text:string;attachments:{path:string}[]}>;
+const other={...conversation,path:'/home/owner/.claude/projects/work/b.jsonl',report:{...conversation.report,sessionId:'s2'}};
+
+it('keeps a draft in storage after a short delay and shows it again in a new page run',async()=>{
+  vi.useFakeTimers({shouldAdvanceTime:true});
+  try {
+    mount();type('half a thought');
+    expect(Object.values(stored())).toEqual([]);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(400);});
+    expect(Object.values(stored()).map(row=>row.text)).toEqual(['half a thought']);
+    cleanup();
+  } finally {vi.useRealTimers();}
+  mount();
+  expect(box().value).toBe('half a thought');
+  expect(document.activeElement).not.toBe(box());
+});
+
+it('writes the draft at once when the page goes to the background',()=>{
+  mount();type('typed just now');
+  expect(Object.values(stored())).toEqual([]);
+  flushDrafts();
+  expect(Object.values(stored()).map(row=>row.text)).toEqual(['typed just now']);
+});
+
+it('keeps each conversation, host and agent draft apart and recovers it after a switch',()=>{
+  mount();type('for s1');
+  cleanup();mount({conversation:other});
+  expect(box().value).toBe('');type('for s2');
+  cleanup();mount();expect(box().value).toBe('for s1');
+  cleanup();mount({conversation:other});expect(box().value).toBe('for s2');
+  cleanup();mount({hostId:'host-b'});expect(box().value).toBe('');
+});
+
+it('recovers the draft of the same agent conversation under a new connection',()=>{
+  mount({sessionId:'ssh-1'});type('keep me');
+  cleanup();mount({sessionId:'ssh-2'});
+  expect(box().value).toBe('keep me');
+});
+
+it('drops the stored draft once it is sent',async()=>{
+  await bound();type('first');flushDrafts();expect(Object.keys(stored())).toHaveLength(1);
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect(stored()).toEqual({});
+});
+
+it('keeps the stored draft when the send fails',async()=>{
+  await bound();type('first');flushDrafts();
+  const reply=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command,args,options)=>(args as {action?:{kind:string}}).action?.kind==='input' ? Promise.reject({kind:'disconnected',message:'Session closed'}) : reply(command,args,options));
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
+  await screen.findByRole('alert');
+  expect(box().value).toBe('first');expect(Object.values(stored()).map(row=>row.text)).toEqual(['first']);
+});
+
+it('does not store a recalled earlier prompt over the draft',()=>{
+  mount();type('mine');flushDrafts();
+  fireEvent.keyDown(box(),{key:'ArrowUp'});flushDrafts();
+  expect(Object.values(stored()).map(row=>row.text)).toEqual(['mine']);
+});
+
+it('restores an uploaded file with its token and drops a token whose file record is lost',async()=>{
+  const props=own(),sent=(mount(props),uploads());
+  fireEvent.paste(box(),{clipboardData:{files:[png('before.png')]}});
+  await waitFor(()=>expect(box().value).toBe('[Image #1] '));
+  flushDrafts();expect(sent).toEqual(['before.png']);
+  const [[key,row]]=Object.entries(stored());
+  cleanup();mount(props);
+  expect(box().value).toBe('[Image #1] ');
+  expect(chips().map(text=>text?.replace(/\s+/g,' '))).toEqual(['[Image #1] before.png']);
+  cleanup();
+  localStorage.setItem('lazysh.agentDrafts.v1',JSON.stringify({[key]:{...row,text:`see ${row.text}`,attachments:[{kind:'image',name:'before.png'}]}}));
+  mount(props);
+  expect(box().value.trim()).toBe('see');
+  expect(chips()).toEqual([]);
 });
