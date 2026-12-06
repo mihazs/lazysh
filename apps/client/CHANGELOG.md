@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 1.140.0
+
+### Minor Changes
+
+- feat(browser): the app can list the browsers on the host that it may attach to and open one of them ([#3845](https://github.com/mihazs/lazysh/pull/3845))
+
+  <details><summary>Details</summary>
+
+  The app asks the host for the Chrome or Chromium the user already runs and starts a view of the one the user picked, after the user acknowledged what that exposes. The view says when the browser is waiting for approval on the host's screen and names why an attach ended. The app does not offer this yet: no screen uses it, and nothing changes for the managed browser or any default.
+
+  </details>
+
 ## 1.139.0
 
 ### Minor Changes
