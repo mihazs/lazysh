@@ -199,6 +199,10 @@ fn refuses_unusable_input_before_anything_runs() {
         &no_workspace
     )
     .is_err());
+    // A new terminal session has no tabs to create.
+    let mut remote = Scripted::default();
+    assert!(run(&Host::Terminal, &mut remote, &request("ls")).is_err());
+    assert!(remote.calls.is_empty());
     // The limit itself is accepted.
     let mut remote = Scripted::replying([(0, "@1")]);
     assert!(run(&tmux, &mut remote, &request(&"x".repeat(COMMAND_LIMIT))).is_ok());
