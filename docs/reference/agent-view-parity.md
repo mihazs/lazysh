@@ -180,6 +180,8 @@ lives in the companion (`apps/agent/src/transcript/interaction.rs` for plans and
 | File edit as a diff | `Edit`, `Write` | `apply_patch` (`FileChange` items) | `edit` and `apply_patch` tool calls; the `patch` part lists file names only and shows nothing | `replace`, `write_file` | A completed `edit`-kind call whose output is exactly one ACP `diff` part; any other shape stays an ordinary tool block |
 | Compaction, goal, retry events | `compact_boundary` and others | `compacted`, `thread_goal_updated` | `compaction` parts and V2 messages; `retry` is never recorded | `info` messages are not compression notices: nothing to map | `goal_updated` projects the current goal from pinned source-shaped records; live Grok acceptance remains open |
 
+OpenCode goal status is read from the selected session's namespaced SQLite KV entry when present. The shape follows the pinned upstream [goal schema](https://github.com/anomalyco/opencode/blob/df92333cbb0d67ab639ec0252afebfd361d5d16a/packages/schema/src/goal.ts) and [writer](https://github.com/anomalyco/opencode/blob/df92333cbb0d67ab639ec0252afebfd361d5d16a/packages/core/src/plugin/goal.ts); source-shaped tests are synthetic and real-session acceptance remains open. Older databases without the entry show no goal.
+
 What the cells that stay unmapped rest on ([#1847](https://github.com/mihazs/lazysh/issues/1847)). Grok Build and Gemini CLI
 are not installed on the development host and no account exists to run them, so no session of either was captured. The Grok
 Build cells are read from the official writer source at the commit the Grok fixtures already pin (`2bdd1d6a`), which
