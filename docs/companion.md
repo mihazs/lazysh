@@ -2,6 +2,8 @@
 
 For installation and reporting steps, use [configure the companion](how-to/configure-companion.md). This page retains adapter-specific capabilities and record-reading contracts; use the [documentation map](README.md) to choose a task or reference.
 
+In the app, open **Preferences → Agents** to configure the active host's companion, hooks and keep-awake setting. On a phone, return to the terminal to open Preferences from workspace tools.
+
 The terminal works without this optional host component. The companion observes lifecycle events and can read explicitly selected Claude Code, Codex, Pi, OMP, Hermes, OpenCode, Copilot CLI, Qoder IDE, Kimi CLI, Kimi Code, or jcode transcripts. Lifecycle observation does not answer approvals or launch agents. [Opt-in Claude waiting-hook approvals](approvals.md) and explicitly configured [relay publishing](notification-relay.md) are separate actions; ordinary snapshot reads use your SSH connection.
 
 ## Install the companion

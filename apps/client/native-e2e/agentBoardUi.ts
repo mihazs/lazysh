@@ -29,6 +29,12 @@ export async function openActivity(browser:Browser) {
   const panel=await browser.$(PANEL);await panel.waitForDisplayed({timeout:20_000});
   return panel;
 }
+export async function openAgentsPreferences(browser:Browser) {
+  const preferences=await browser.$('button[aria-label="Preferences"]');
+  await preferences.waitForClickable();await preferences.click();
+  const agents=await browser.$('.settings-navigation button[data-settings-target="agents"]');
+  await agents.waitForClickable();await agents.click();
+}
 export const cards=(browser:Browser)=>browser.execute((panel:string)=>document.querySelectorAll(`${panel} article.agent-card`).length,PANEL);
 /** Asks the mounted Agents readers to read again: the event a touch pull and Settings > Agents > Refresh send, now that the page has no Refresh button. */
 export const refreshAgents=(browser:Browser)=>browser.execute(()=>{window.dispatchEvent(new CustomEvent('lazysh-agents-refresh',{detail:false}));});
