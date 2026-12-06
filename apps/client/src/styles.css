@@ -1930,3 +1930,5 @@ button svg {
 .phone-home-host-text { min-width: 0; flex: 1; }
 .phone-home-host-text strong, .phone-home-host-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone-home-host-text small { margin-top: 3px; color: var(--theme-muted); }
+
+.host-editor-page[hidden] { display: none; }
