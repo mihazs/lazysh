@@ -10,6 +10,14 @@ const open=(page:Page,theme:Theme)=>openAgentView(page,{theme,messages:designMes
 const openWork=(page:Page,theme:Theme)=>openAgentView(page,{theme,messages:workMessages,work:designWork,state:'working',activity:'working'});
 /** Waits for the timeline to settle at its end, where a new reply is read. */
 const settled=(agent:Locator)=>expect.poll(()=>agent.locator('.chat-messages').evaluate(list=>list.scrollHeight-list.clientHeight-list.scrollTop)).toBeLessThanOrEqual(1);
+/** Opens the working agent, focuses its composer and raises the on-screen keyboard. */
+async function focusWithKeyboard(page:Page) {
+  const agent=await openWork(page,'forest');await settled(agent);
+  const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
+  await field.focus();
+  await setKeyboard(page,true);
+  return {agent,field};
+}
 const boxOf=async(locator:Locator)=>(await locator.boundingBox())!;
 
 test.describe('the conversation reads as a calm column on a phone',()=>{
@@ -230,10 +238,7 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
   });
 
   test('with the on-screen keyboard up the composer and the line being typed stay in view',async({page})=>{
-    const agent=await openWork(page,'forest');await settled(agent);
-    const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
-    await field.focus();
-    await setKeyboard(page,true);
+    const {agent,field}=await focusWithKeyboard(page);
     await field.fill('First line\nSecond line\nThird line');
     const viewport=page.viewportSize()!,box=await boxOf(agent.locator('.agent-composer'));
     expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(viewport.height);
@@ -257,6 +262,19 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     await list.getByRole('button',{name:/\/update-config/}).click();
     await expect(field).toHaveValue('/update-config ');
     expect((await page.evaluate(()=>window.agentViewDesign.inputs)).filter(input=>input.kind==='input')).toEqual([]);
+  });
+
+  test('a long draft keeps its last line and caret visible above the keyboard while it grows',async({page})=>{
+    const {agent,field}=await focusWithKeyboard(page);
+    // An input method commits text without the browser revealing the caret afterwards, so the field alone must keep the end in view.
+    for(let line=1;line<=24;line++)await field.evaluate((element,text)=>{
+      const area=element as HTMLTextAreaElement;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(area,area.value+text);
+      area.setSelectionRange(area.value.length,area.value.length);area.dispatchEvent(new Event('input',{bubbles:true}));
+    },`line ${line}\n`);
+    const [box,room]=await Promise.all([boxOf(field),field.evaluate(element=>element.scrollHeight-element.clientHeight-element.scrollTop)]);
+    expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    expect(room).toBeLessThanOrEqual(1);
   });
 
   for(const theme of ['forest','midnight','paper'] as const)test(`the composer keeps 4.5:1 on its controls, chips and palette in the ${theme} theme`,async({page})=>{
