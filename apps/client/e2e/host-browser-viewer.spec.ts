@@ -182,6 +182,8 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, da
     } finally {
       await new Promise(done => (server ? server.close(done) : done(undefined)));
     }
+    // The relay exits before Chromium has finished writing its profile, and a profile removed under it comes back (ENOTEMPTY).
+    for (let waited = 0; browserRunning(state) && waited < 10_000; waited += 100) await new Promise(resume => setTimeout(resume, 100));
     rmSync(state, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
   }
 }
