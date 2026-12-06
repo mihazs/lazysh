@@ -18,3 +18,5 @@
    page was sized (a longer address line, a notice): it is stretched by that little, never clipped or letterboxed away from the finger. */
 .host-browser-stage .host-browser-zoom, .host-browser-stage .host-browser-zoom > canvas { height: 100%; }
 .host-browser[hidden], .host-browser [hidden] { display: none; }
+.host-browser-tool-button { min-height: 44px; }
+.host-browser-approval { color: var(--accent); }

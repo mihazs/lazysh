@@ -56,10 +56,11 @@ function PageQuestion({ dialog, navigation, failed }: { dialog: PageDialog; navi
  * dialogs and the notices for what the browser refused to do. It shows page text as text and talks to the browser
  * only through `navigation`; what carries the page to the device is not its concern.
  *
+ * `canCloseTabs` is false for a browser the user already runs: its tabs are theirs and the app never closes them.
  * `onOpenOnDevice` is how the app opens a Preview or the device's browser; without it the action is not offered.
  */
-export function HostBrowserControls({ view, dialog, blocked, navigation, onDismiss, onOpenOnDevice }: {
-  view: View; dialog: PageDialog | null; blocked: readonly Blocked[]; navigation: Navigation;
+export function HostBrowserControls({ view, dialog, blocked, navigation, onDismiss, onOpenOnDevice, canCloseTabs = true }: {
+  view: View; canCloseTabs?: boolean; dialog: PageDialog | null; blocked: readonly Blocked[]; navigation: Navigation;
   onDismiss: (kind: Blocked) => void; onOpenOnDevice?: (target: DeviceOpen) => void;
 }) {
   useUi();
@@ -108,7 +109,7 @@ export function HostBrowserControls({ view, dialog, blocked, navigation, onDismi
             <bdi className="host-browser-tab-title">{name}</bdi>
             <bdi className="host-browser-tab-url">{tab.url}</bdi>
           </button>
-          <button type="button" className="icon-button host-browser-tab-close" aria-label={t('hostBrowserCloseTab', { title: name })} onClick={() => run(() => navigation.closeTab(tab.id))}><X size={14} aria-hidden="true" /></button>
+          {canCloseTabs && <button type="button" className="icon-button host-browser-tab-close" aria-label={t('hostBrowserCloseTab', { title: name })} onClick={() => run(() => navigation.closeTab(tab.id))}><X size={14} aria-hidden="true" /></button>}
         </li>;
       })}
       <li><button type="button" className="icon-button" aria-label={t('hostBrowserNewTab')} title={t('hostBrowserNewTab')} onClick={() => run(() => navigation.newTab())}><Plus size={18} aria-hidden="true" /></button></li>

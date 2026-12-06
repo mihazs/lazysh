@@ -1,5 +1,7 @@
 import './HostBrowserPanel.css';
 import {useEffect, useId, useRef, useState} from 'react';
+import {HostBrowserAttach} from './hostBrowser/HostBrowserAttach';
+import type {AttachRequest} from './hostBrowser/attach';
 import {t, useUi, type UiKey} from './i18n/core';
 import {uiErrorText} from './i18n/localError';
 import {HostBrowserInput} from './hostBrowser/HostBrowserInput';
@@ -51,30 +53,39 @@ export default function HostBrowserPanel({sessionId, visible = true, onOpenOnDev
   const canvas = useRef<HTMLCanvasElement>(null);
   const foreground = useForeground();
   const live = visible && foreground;
-  const {phase, drawn, page, ended, quality, idleReleased, capabilities, view, dialog, blocked, navigation, dismiss, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live});
+  // A browser the user already runs is attached only through the chooser, which stops whatever this tool shows first.
+  const [attach, setAttach] = useState<AttachRequest>();
+  const [choosing, setChoosing] = useState(false);
+  const {phase, drawn, page, ended, quality, idleReleased, capabilities, view, dialog, blocked, navigation, dismiss, frame, send, control, stop, restart} = useHostBrowser({sessionId, canvas, stage, visible: live, attach});
   const over = phase === 'closed' || phase === 'failed';
-  const reason = ended && ('error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
+  const choose = () => { setAttach(undefined); setChoosing(true); stop(); };
+  const start = (request?: AttachRequest) => { setAttach(request); setChoosing(false); restart(); };
+  const detached = !!attach && !!ended && 'reason' in ended && ['Stopped', 'ClientClosed'].includes(ended.reason);
+  const reason = ended && (detached ? t('hostBrowserDetached') : 'error' in ended ? uiErrorText(ended.error) : reasonText(ended.reason, ended.detail));
   const stopped = !!ended && 'reason' in ended && ['Stopped','IdleReleased'].includes(ended.reason);
   const qualityKeys = {high:'hostBrowserQualityHigh',balanced:'hostBrowserQualityBalanced',low:'hostBrowserQualityLow',minimal:'hostBrowserQualityMinimal'} as const;
   return <section className="tool-panel host-browser" aria-labelledby={heading} hidden={!visible}>
     <div className="tool-bar">
       <h3 id={heading}>{t('appHostBrowser')}</h3>
-      <span className="host-browser-state" role="status" data-phase={phase}>{phaseLabel(phase)}</span>
-      {quality && !over && <span aria-live="polite">{t(quality.pinned ? 'hostBrowserQualityPinned' : 'hostBrowserQuality', {rung:t(qualityKeys[quality.rung])})}</span>}
-      <button type="button" onClick={over ? restart : stop}>{over ? t('hostBrowserStart') : t('hostBrowserStopSession')}</button>
+      {!choosing && <span className="host-browser-state" role="status" data-phase={phase}>{phaseLabel(phase)}</span>}
+      {quality && !over && !choosing && <span aria-live="polite">{t(quality.pinned ? 'hostBrowserQualityPinned' : 'hostBrowserQuality', {rung:t(qualityKeys[quality.rung])})}</span>}
+      {!choosing && !attach && <button type="button" className="host-browser-tool-button" onClick={choose}>{t('hostBrowserAttachOpen')}</button>}
+      {!choosing && <button type="button" className="host-browser-tool-button" onClick={over ? attach ? choose : () => start() : stop}>{over ? t(attach ? 'hostBrowserAttachOpen' : 'hostBrowserStart') : t(phase === 'awaitingApproval' ? 'appCancel' : attach ? 'hostBrowserDetach' : 'hostBrowserStopSession')}</button>}
     </div>
-    {over && reason && <p className="host-browser-reason" role={stopped ? undefined : 'alert'}>{reason}</p>}
-    {!over && idleReleased && <p className="host-browser-reason">{t('hostBrowserReasonIdle')}</p>}
-    {!over && view && <HostBrowserControls view={view} dialog={dialog} blocked={blocked} navigation={navigation} onDismiss={dismiss} onOpenOnDevice={onOpenOnDevice} />}
-    {page && !over && <dl className="host-browser-page">
+    {choosing && <HostBrowserAttach sessionId={sessionId} onAttach={start} onBlank={() => start()} />}
+    {!choosing && phase === 'awaitingApproval' && <p className="host-browser-reason host-browser-approval" aria-live="polite">{t('hostBrowserApprovalHint')}</p>}
+    {!choosing && over && reason && <p className="host-browser-reason" role={stopped ? undefined : 'alert'}>{reason}</p>}
+    {!choosing && !over && idleReleased && <p className="host-browser-reason">{t('hostBrowserReasonIdle')}</p>}
+    {!choosing && !over && view && <HostBrowserControls view={view} canCloseTabs={!attach} dialog={dialog} blocked={blocked} navigation={navigation} onDismiss={dismiss} onOpenOnDevice={onOpenOnDevice} />}
+    {page && !over && !choosing && <dl className="host-browser-page">
       <dt>{t('hostBrowserPageTitle')}</dt><dd>{page.title || t('hostBrowserNoTitle')}</dd>
       <dt>{t('hostBrowserPageAddress')}</dt><dd>{page.url}</dd>
     </dl>}
-    <div className="host-browser-stage" data-phase={phase}>
+    {!choosing && <div className="host-browser-stage" data-phase={phase}>
       <HostBrowserInput active={live && phase === 'running'} frame={frame} send={send} onControl={control} viewRef={stage} pageZoom={capabilities?.pinch}>
         <canvas ref={canvas} role="img" aria-label={t('hostBrowserCanvas')} hidden={over || !drawn} />
       </HostBrowserInput>
-    </div>
+    </div>}
     {capabilities?.pinch === false && <p>{t('hostBrowserNoPageZoom')}</p>}
     {capabilities?.composition === false && <p>{t('hostBrowserNoComposition')}</p>}
     <p className="host-browser-note">{t('hostBrowserViewOnly')}</p>
