@@ -27,6 +27,8 @@ use support::{
 
 #[path = "host_browser_relay/attach.rs"]
 mod attach;
+#[path = "host_browser_relay/attach_firefox.rs"]
+mod attach_firefox;
 #[path = "host_browser_relay/navigation.rs"]
 mod navigation;
 

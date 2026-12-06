@@ -14,12 +14,12 @@ use std::{
     },
 };
 
-const FAKE_FIREFOX: &str = include_str!("../support/fake_firefox_bidi.py");
+pub(super) const FAKE_FIREFOX: &str = include_str!("../support/fake_firefox_bidi.py");
 const LEAKY_FIREFOX: &str = include_str!("../support/leaky_firefox.py");
 /// The oldest Firefox the relay supports, as its major version (`firefox::MIN_VERSION`).
 const MIN_FIREFOX: u32 = 159;
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let fixture = Fixture::with_fake(FAKE_FIREFOX);
     enable(&fixture.state);
     fixture
@@ -500,7 +500,7 @@ fn a_browser_that_always_holds_a_session_ends_the_relay_with_a_reason_after_one_
 
 /// The first supported Firefox on `PATH`. `None` on a host that has none, or only an older one; the CI job sets
 /// `LAZYSH_REQUIRE_FIREFOX=1` so that there its absence fails the test instead of skipping it.
-fn firefox() -> Option<PathBuf> {
+pub(super) fn firefox() -> Option<PathBuf> {
     let found = ["firefox", "firefox-esr"].iter().find_map(|name| {
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .map(|dir| dir.join(name))
