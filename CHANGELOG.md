@@ -10,6 +10,13 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [1.137.0] - 2026-12-06
+
+### New
+
+- **agents:** choose a new workspace or a tab in an existing one for a New agent in Herdr ([#3688](https://github.com/mihazs/lazysh/pull/3688))
+- **agents:** keep the Agent composer draft per conversation across reloads and reconnects ([#3675](https://github.com/mihazs/lazysh/pull/3675))
+
 ## [1.136.0] - 2026-12-06
 
 ### New
