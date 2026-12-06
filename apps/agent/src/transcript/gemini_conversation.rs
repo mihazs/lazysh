@@ -3,8 +3,7 @@
 //! The file is an append-only log, replayed the way the CLI replays it: a message record whose id is known replaces that
 //! message in place, `$patch` edits, removes or reorders messages and sets tool results, `$rewindTo` drops a message and
 //! every one after it, and the metadata lines (`sessionId`, `$set`) show nothing. A legacy `.json` session (one object
-//! holding `messages`) reads the same way. Only `user` and `gemini` messages are shown; `info`, `warning` and `error`
-//! messages are not mapped.
+//! holding `messages`) reads the same way. User, Gemini and recorded notice messages are shown.
 //!
 //! Work tracking is recorded evidence only: an `invoke_agent` call is a sub-agent, a `run_shell_command` call with
 //! `is_background` is a background shell (it ends at no recorded event, so it stays `running`), and `write_todos` is the
@@ -204,6 +203,25 @@ fn display(message: &Value) -> Vec<Value> {
         shown.push(shown_message);
     };
     match kind {
+        Some(kind @ ("info" | "warning" | "error")) => {
+            let content = message
+                .get("displayContent")
+                .filter(|value| !value.is_null())
+                .unwrap_or(&message["content"]);
+            let detail = clip(text_of(content).trim(), 2000);
+            if !detail.is_empty() {
+                push(
+                    "assistant",
+                    id.to_owned(),
+                    vec![block(
+                        "text",
+                        format!("Gemini CLI: {kind}\n{detail}"),
+                        None,
+                        None,
+                    )],
+                );
+            }
+        }
         Some("user") => {
             // What the user typed, not the file contents `@path` expanded into the prompt.
             let shown_content = message
