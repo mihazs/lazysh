@@ -1,0 +1,3 @@
+- choose a new workspace or a tab in an existing one for a New agent in Herdr
+- keep the Agent composer draft per conversation across reloads and reconnects
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.137.0

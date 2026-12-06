@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 1.137.0
+
+### Minor Changes
+
+- feat(agents): choose a new workspace or a tab in an existing one for a New agent in Herdr ([#3688](https://github.com/mihazs/lazysh/pull/3688))
+
+  <details><summary>Details</summary>
+
+  On a Herdr session, **New agent** now asks where the agent starts: **New workspace** (the default, as before) or **New tab in an existing workspace**, picked from the session's workspaces with that workspace's folder filled in. The optional label is now named **Workspace name** or **Tab label**.
+
+  </details>
+- feat(agents): keep the Agent composer draft per conversation across reloads and reconnects ([#3675](https://github.com/mihazs/lazysh/pull/3675))
+
+  <details><summary>Details</summary>
+
+  The text typed in the Agent view message box, and the files attached to it, are now kept on this device for each conversation of each host. Switching to another agent session and back, reloading, restarting the app or reconnecting brings the draft back. Drafts are cleared when sent, kept for 30 days and not shared between devices.
+
+  </details>
+
 ## 1.136.0
 
 ### Minor Changes
