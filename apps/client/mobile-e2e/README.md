@@ -31,6 +31,10 @@ Before the first spec the launcher starts owned hosts from `tests/support` and f
 none. The endpoint, fingerprint and private key are in a mode-0600 file in a per-run mode-0700 directory
 (`LAZYSH_E2E_ENDPOINTS`); they are never logged, and the Appium log filters redact clipboard content and key blocks.
 
+`tmux-launch` runs the New agent journey with a pinned tmux and current-source companion (`LAZYSH_TEST_TMUX` and
+`LAZYSH_TEST_AGENT_BIN`). It offers SFTP and a reporting stand-in in an owned filesystem namespace; its Git worktree lives
+under the namespace's `~/dev/.worktrees/`, backed by the disposable fixture. It joins the default hosts when both binaries are set.
+
 The phone layout (side menu, no top bar) needs a portrait window narrower than 600 dp, so a tablet-shaped guest such as the
 Waydroid one gets a 1080x2400 window at 420 dpi before each session; the baseline is restored with the rest of the device state.
 A phone-shaped emulator is left as it is. The smoke specs (`specs/smoke/`, one reason to fail each) are: launch, add host and

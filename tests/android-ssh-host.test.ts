@@ -2,6 +2,7 @@ import {expect,test} from 'bun:test';
 import {chmod,link,lstat,mkdir,mkdtemp,readFile,realpath,rm,stat,symlink,truncate,unlink,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
+import {userInfo} from 'node:os';
 import {SshFixture,listening,androidSshAcceptance,androidSshCleanup,OwnedProcess,checkRawReceiverIdentity,recordedCompanionBytes,prepareRecordedConversation,IME_TRANSACTION_WIRE,IME_CHAT_WIRE} from './support/androidSsh';
 import {HerdrFixture,agentsFixture,herdrPanelRows,herdrTools} from './support/androidHerdr';
 import {agentBoardDecisions,agentBoardMultiplexers,prepareAgentBoardHooks,zellijSession} from './support/androidAgentBoard';
@@ -65,6 +66,51 @@ async function verifyCompanionFixture(privateTtyGroup:boolean) {
 }
 
 test.skipIf(process.platform!=='linux')('companion fixture isolates exec, SFTP and interactive shell without preinstalled tools',()=>verifyCompanionFixture(false),15_000);
+
+test('tmux SFTP refuses a fixture without its isolated pinned tmux',async()=>{
+  await expect(SshFixture.start(undefined,{tmuxSftp:true})).rejects.toThrow('isolated pinned tmux');
+  await expect(SshFixture.start(undefined,{tmuxSftp:true,tmuxBinary:'/owned/tmux'})).rejects.toThrow('isolated pinned tmux');
+  await expect(SshFixture.start(undefined,{tmuxSftp:true,tmuxBinary:'/owned/tmux',privateTtyGroup:true})).rejects.toThrow('isolated pinned tmux');
+});
+
+test.skipIf(process.platform!=='linux' || process.env.LAZYSH_TEST_SSH_USER_NAMESPACE!=='1' || !process.env.LAZYSH_TEST_TMUX || !process.env.LAZYSH_TEST_AGENT_BIN)('owned launcher keeps its worktree and reporting agent in the private namespace',async()=>{
+  const fixture=await TmuxFixture.start(process.env.LAZYSH_TEST_TMUX,process.env.LAZYSH_TEST_AGENT_BIN,'tmux',false,true);
+  try {
+    const directory=fixture.ssh.directory,repository=join(directory,'launch','repo'),worktree=join(userInfo().homedir,'dev','.worktrees',`owned-${fixture.ssh.nonce}`);
+    const source=join(directory,'sftp-source'),returned=join(directory,'sftp-returned');
+    await writeFile(source,'owned',{mode:0o600,flag:'wx'});
+    const transfer=await fixture.ssh.sftp();transfer.child.stdin!.end(`put ${source} upload\nget upload ${returned}\nrm upload\nbye\n`);
+    await transfer.finish('owned launcher SFTP',5000);expect(await readFile(returned,'utf8')).toBe('owned');
+    const outside=join(process.cwd(),`owned-sftp-${fixture.ssh.nonce}`);
+    await writeFile(outside,'outside',{mode:0o600,flag:'wx'});
+    try {
+      const denied=await fixture.ssh.sftp();denied.child.stdin!.end(`get ${outside} ${returned}\nbye\n`);
+      await expect(denied.finish('owned launcher outside refusal',5000)).rejects.toThrow();
+      expect(await readFile(returned,'utf8')).toBe('owned');
+    } finally {await unlink(outside);}
+    const command=await fixture.ssh.client(true,`git -C '${repository}' worktree add -b owned -- '${worktree}' main && tmux -L default new-window -t '=owned-tmux:' -n agent -c '${worktree}' -- codex test-prompt`);
+    await command.finish('owned launcher start',10000);
+    expect(await stat(join(directory,'dev','.worktrees',`owned-${fixture.ssh.nonce}`)).then(value=>value.isDirectory())).toBe(true);
+    const list=new OwnedProcess('git',['-C',repository,'worktree','list','--porcelain'],directory,{PATH:'/usr/bin:/bin',HOME:directory});
+    expect(await list.finish('owned worktree readback',5000)).toContain(`worktree ${worktree}\n`);
+    const deadline=performance.now()+10000;let seen=false;
+    while(performance.now()<deadline && !seen) {
+      const report=await readFile(join(directory,'launch-reports'),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
+      const match=/^([0-9a-f-]{36}) (%[0-9]+)\n$/.exec(report);
+      const snapshot=await fixture.ssh.client(true,'lazysh-agent snapshot');
+      const result=JSON.parse(await snapshot.finish('owned launcher snapshot',5000)) as {sessions:{sessionId:string;paneId:string;agent:string}[]};
+      seen=!!match && result.sessions.some(row=>row.sessionId===match[1] && row.paneId===match[2] && row.agent.toLowerCase()==='codex');
+      if(!seen)await Bun.sleep(100);
+    }
+    expect(seen).toBe(true);
+    const {agentReports,tmuxWindows}=await import('../apps/client/mobile-e2e/support/agentHost');
+    const endpoint={directory} as import('../apps/client/mobile-e2e/support/hosts').Endpoint;
+    const reports=await agentReports(endpoint);
+    expect(reports).toHaveLength(1);
+    expect(await tmuxWindows(endpoint)).toContainEqual(expect.objectContaining({path:worktree,paneId:reports[0].paneId}));
+  } finally {await fixture.stop();}
+  await expect(stat(fixture.ssh.directory)).rejects.toMatchObject({code:'ENOENT'});
+},30000);
 
 test.skipIf(process.platform!=='linux')('installed companion evidence rejects wrong bytes, public mode, links and staging residue',async()=>{
   const fixture=await SshFixture.start(undefined,{companion:true});
