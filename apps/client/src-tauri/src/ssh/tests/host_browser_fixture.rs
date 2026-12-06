@@ -2,7 +2,7 @@
 //! SSH exec channel, a real headless Chrome or Chromium, the app's own commands, and a companion that answers as
 //! an older one or with the switch off does. The page is a solid color served from loopback; no account is used.
 use super::*;
-use crate::companion_settings::host_browser_clear_data;
+use crate::companion_settings::{host_browser_clear_data, host_browser_discover};
 use crate::host_browser::{
     host_browser_ack, host_browser_control, host_browser_input, host_browser_next,
     host_browser_pause, host_browser_resume, host_browser_start, host_browser_stop,
@@ -107,6 +107,7 @@ async fn start(app: &App, id: &str, url: &str, keep_profile: bool) -> String {
         serde_json::from_value(json!({"width": 412, "height": 915})).unwrap(),
         Some(url.into()),
         Some(keep_profile),
+        None,
     )
     .await
     .unwrap()
@@ -270,6 +271,14 @@ async fn clear_data(app: &App, id: &str) -> std::result::Result<bool, SshError> 
     }
 }
 
+/// `host-browser discover` through the app's command.
+async fn discover(app: &App, id: &str) -> std::result::Result<Value, SshError> {
+    match host_browser_discover(app.state(), app.state(), id.into(), access_lease()).await {
+        Ok(answer) => Ok(serde_json::to_value(answer.into_inner().unwrap()).unwrap()),
+        Err(error) => Err(error.into_inner().unwrap()),
+    }
+}
+
 /// Every path under `directory`, to show that a refused command wrote nothing.
 fn listing(directory: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
@@ -423,6 +432,16 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         "nothing was left to clear"
     );
 
+    // The companion refuses discovery while the switch is off, and writes nothing.
+    let before = listing(&state);
+    let off = discover(app, id).await.unwrap_err();
+    assert!(
+        off.message().contains("HostBrowserDisabled"),
+        "{}",
+        off.message()
+    );
+    assert_eq!(listing(&state), before, "a refused discovery wrote");
+
     // A companion that predates the relay answers with a usage error: named once, never retried. One that
     // predates Clear browser data answers it the same way, which the app names as an update, writing nothing.
     let executable = directory.join("bin/lazysh-agent");
@@ -437,6 +456,10 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     let before = listing(&state);
     assert_eq!(
         clear_data(app, id).await.unwrap_err().kind(),
+        "host_browser_companion_required"
+    );
+    assert_eq!(
+        discover(app, id).await.unwrap_err().kind(),
         "host_browser_companion_required"
     );
     assert_eq!(listing(&state), before, "a refused command wrote");

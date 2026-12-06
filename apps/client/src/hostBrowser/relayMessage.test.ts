@@ -51,3 +51,8 @@ it('admits bounded navigation state, dialog and notices and rejects malformed fi
   expect(decodeRelayMessage(jsonBytes({type:'notice',kind:'download',count:1}))).toEqual({kind:'notice',notice:'download'});
   for (const bad of [{...tabs,tabs:Array(17).fill(tabs.tabs[0])},{...tabs,tabs:[{...tabs.tabs[0],url:'https://bad\u202etest/'}]},{type:'notice',kind:'download',count:0},{type:'dialog',kind:'other',message:'',defaultPrompt:''}]) expect(() => decodeRelayMessage(jsonBytes(bad))).toThrow(LocalUiError);
 });
+
+it('reads the wait for the host as a state and whether the relay uses a browser that was already running', () => {
+  expect(decodeRelayMessage(jsonBytes({type: 'state', state: 'awaitingApproval', capabilities: {attached: true}}))).toEqual({kind: 'state', run: 'awaitingApproval', capabilities: {attached: true, pinch: undefined, composition: undefined}});
+  expect(() => decodeRelayMessage(jsonBytes({type: 'state', state: 'running', capabilities: {attached: 'yes'}}))).toThrow(LocalUiError);
+});
