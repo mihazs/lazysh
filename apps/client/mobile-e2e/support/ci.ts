@@ -36,6 +36,14 @@ export function shard(value = process.env.LAZYSH_E2E_SHARD): {current: number; t
   return {current, total};
 }
 
+/**
+ * The spec files shard `current` runs: every `total`th file from its own, so the slow regression files and the fast smoke files
+ * (sorted apart by tier) land on every shard. wdio's own `shard` cuts contiguous chunks, which gave shard 1 all the slow files (#3868).
+ */
+export function shardSpecs<T>(files: readonly T[], selected = shard()): T[] {
+  return selected ? files.filter((_, index) => index % selected.total === selected.current - 1) : [...files];
+}
+
 /** The spec files of the tiers, sorted. Quarantine `only` keeps the files that mention @flaky, so a run never opens a session for nothing. */
 export function specsFor(root: string, selected: Tier[], mode: Quarantine) {
   const files = selected.flatMap(tier => globSync('**/*.e2e.ts', {cwd: join(root, 'specs', tier)}).map(file => join(root, 'specs', tier, file))).sort();

@@ -2449,13 +2449,15 @@ jobs:
       contents: read
       actions: read
     runs-on: ubuntu-22.04
-    # Below native-android-runtime's 40 minutes; a cancelled job retains no verdict.
-    timeout-minutes: 38
+    # The APK build alone takes 11 to 12.5 minutes on a loaded runner, and a cancelled job retains no verdict (#3868).
+    # Below native-android-runtime's ceiling.
+    timeout-minutes: 50
     strategy:
       fail-fast: *pull-request-fail-fast
       matrix:
-        # One emulator serves one session, so each shard is its own job (wdio --shard). One shard ran out of its 38 minutes after
-        # 14 of 20 specs (#3114): two shards halve the wall time; keep the job count in tests/native-changes.test.ts in step.
+        # One emulator serves one session, so each shard is its own job (LAZYSH_E2E_SHARD deals the spec files out in turn, see
+        # shardSpecs in mobile-e2e/support/ci.ts). One shard ran out of its 38 minutes after 14 of 20 specs (#3114): two shards halve
+        # the wall time; keep the job count in tests/native-changes.test.ts in step.
         shard: ['1/2', '2/2']
     env:
       ANDROID_SERIAL: emulator-5580
