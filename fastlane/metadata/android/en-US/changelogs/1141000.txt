@@ -1,0 +1,2 @@
+- show the Agent view status block below the message field and drop the "Sent" line
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v1.141.0

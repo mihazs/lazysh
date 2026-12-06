@@ -1,5 +1,9 @@
 # @lazysh/common
 
+## 1.141.0
+
+No changes in this release.
+
 ## 1.140.0
 
 No changes in this release.
