@@ -56,3 +56,11 @@ it('reads the wait for the host as a state and whether the relay uses a browser 
   expect(decodeRelayMessage(jsonBytes({type: 'state', state: 'awaitingApproval', capabilities: {attached: true}}))).toEqual({kind: 'state', run: 'awaitingApproval', capabilities: {attached: true, pinch: undefined, composition: undefined}});
   expect(() => decodeRelayMessage(jsonBytes({type: 'state', state: 'running', capabilities: {attached: 'yes'}}))).toThrow(LocalUiError);
 });
+
+it('reads a load failure with a reason from the closed set, an unknown reason as Other, and a loaded notice', () => {
+  const json = (value: unknown) => new Uint8Array([1, ...new TextEncoder().encode(JSON.stringify(value))]);
+  expect(decodeRelayMessage(json({type: 'loadFailed', reason: 'NameNotResolved', url: 'https://a.test/'}))).toEqual({kind: 'loadFailed', reason: 'NameNotResolved', url: 'https://a.test/'});
+  expect(decodeRelayMessage(json({type: 'loadFailed', reason: 'net::ERR_X: secret page text', url: 'https://a.test/'}))).toMatchObject({reason: 'Other'});
+  expect(() => decodeRelayMessage(json({type: 'loadFailed', reason: 'Refused', url: 'u'.repeat(2049)}))).toThrow();
+  expect(decodeRelayMessage(json({type: 'loaded'}))).toEqual({kind: 'loaded'});
+});

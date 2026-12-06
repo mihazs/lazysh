@@ -93,8 +93,10 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
     tally,
     get running() { return relay !== undefined && tally.exitCode === undefined; },
     get pid() { return relay?.pid; },
-    async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object}) {
+    async handle(command: string, args: {viewport?: {width: number; height: number; scale?: number}; on?: boolean; input?: object; url?: string}) {
       if (command === 'host_browser_start') {
+        // A start after a stop is a new relay: what the old one left is not the new one's.
+        tally.exitCode = undefined; pending = Buffer.alloc(0); queue.length = 0;
         relay = spawn(agent, ['host-browser', 'serve', '--no-sandbox', ...binary ? ['--binary', binary] : []], {env: {...process.env, LAZYSH_STATE_DIR: state}});
         // The write callback rejects the bridge command. The same stream error must not crash the worker.
         relay.stdin.on('error', () => {});
@@ -115,8 +117,10 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
             push(Buffer.from(answer));
           }
         });
-        relay.on('exit', code => { tally.exitCode = code; wake.splice(0).forEach(resume => resume()); });
-        await send({type: 'open', browser, viewport: args.viewport, url});
+        const started = relay;
+        relay.on('exit', code => { if (relay === started) tally.exitCode = code; wake.splice(0).forEach(resume => resume()); });
+        // The address the tool asked for, as the native command passes it on; a spec that asks for none gets the fixture page.
+        await send({type: 'open', browser, viewport: args.viewport, url: args.url ?? url});
         return 'browser-1';
       }
       if (command === 'host_browser_next') {
@@ -151,7 +155,7 @@ function relayBridge(state: string, url: string, link?: Link, browser: 'chrome' 
 }
 
 type Run = {page: Page; state: string; bridge: ReturnType<typeof relayBridge>; fixtureUrl: string};
-async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link, html = fixture, browser: 'chrome' | 'firefox' = 'chrome', binary = chrome) {
+async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, dataSaver = false, link?: Link, html = fixture, browser: 'chrome' | 'firefox' = 'chrome', binary = chrome, asked?: (fixtureUrl: string) => string) {
   const state = mkdtempSync(join(tmpdir(), 'lazysh-host-browser-viewer-'));
   let server: Server | undefined;
   let bridge: ReturnType<typeof relayBridge> | undefined;
@@ -164,10 +168,11 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, da
     await page.exposeFunction('hostBrowserRelay', (command: string, args: never) => bridge!.handle(command, args));
     await page.goto('/');
     if(dataSaver) await page.evaluate(()=>localStorage.setItem('lazysh.hostBrowserDataSaver.v1','true'));
-    await page.evaluate(async () => {
+    const first = asked?.(fixtureUrl);
+    await page.evaluate(async first => {
       const {mountHostBrowser: mount} = await import('/e2e/fixtures/HostBrowserHarness.tsx');
-      window.hostBrowser = mount();
-    });
+      window.hostBrowser = mount(first ? {url: first, id: 1} : undefined);
+    }, first);
     const run = {page, state, bridge, fixtureUrl};
     await body(run);
     return run;
@@ -177,7 +182,9 @@ async function withHostBrowser(page: Page, body: (run: Run) => Promise<void>, da
     } finally {
       await new Promise(done => (server ? server.close(done) : done(undefined)));
     }
-    rmSync(state, {recursive: true, force: true});
+    // The relay exits before Chromium has finished writing its profile, and a profile removed under it comes back (ENOTEMPTY).
+    for (let waited = 0; browserRunning(state) && waited < 10_000; waited += 100) await new Promise(resume => setTimeout(resume, 100));
+    rmSync(state, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
   }
 }
 
@@ -488,3 +495,51 @@ test('navigates and switches tabs through the real relay', async ({page}) => {
     await expect(address).toHaveValue(fixtureUrl);
   });
 });
+
+test('opens the address it was asked for, and shows that page and its title instead of a blank one', async ({page}) => {
+  test.setTimeout(120_000);
+  await withHostBrowser(page, async ({page, fixtureUrl}) => {
+    await expect(viewState(page)).toHaveText('Live', {timeout: 30_000});
+    await expect(page.locator('.host-browser-page').getByText(`${fixtureUrl}asked?first=1`)).toBeVisible();
+    await expect(page.locator('.host-browser-page').getByText('Fixture <b>page</b>')).toBeVisible();
+    await expect.poll(async () => isTopHalf(await colorAt(page, 0.5, 0.2)) && isBlue(await colorAt(page, 0.5, 0.8)), {timeout: 15_000}).toBe(true);
+    await expect(page.getByText('No page is open.', {exact: false})).toHaveCount(0);
+  }, false, undefined, fixture, 'chrome', chrome, fixtureUrl => `${fixtureUrl}asked?first=1`);
+});
+
+test('says why an unreachable address did not load, and loads it when Try again finds the page', async ({page}) => {
+  test.setTimeout(120_000);
+  // A port that nothing listens on yet.
+  const probe = createServer();
+  await new Promise<void>(done => probe.listen(0, '127.0.0.1', done));
+  const port = (probe.address() as {port: number}).port;
+  await new Promise(done => probe.close(done));
+  const address = `http://127.0.0.1:${port}/later`;
+  await withHostBrowser(page, async ({page}) => {
+    const card = page.getByRole('alert');
+    await expect(card).toContainText('Nothing answered at this address, or it refused the connection.', {timeout: 30_000});
+    await expect(card).toContainText(address);
+    const late = createServer((_, response) => response.writeHead(200, {'content-type': 'text/html'}).end(fixture));
+    await new Promise<void>(done => late.listen(port, '127.0.0.1', done));
+    try {
+      await card.getByRole('button', {name: 'Try again'}).click();
+      await expect(viewState(page)).toHaveText('Live', {timeout: 30_000});
+      await expect(page.locator('.host-browser-page').getByText('Fixture <b>page</b>')).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    } finally {
+      await new Promise(done => late.close(done));
+    }
+  }, false, undefined, fixture, 'chrome', chrome, () => address);
+});
+
+for (const address of ['file:///etc/passwd', 'javascript:alert(1)']) {
+  test(`refuses ${address.split(':')[0]}: as an address before any page loads`, async ({page}) => {
+    test.setTimeout(120_000);
+    await withHostBrowser(page, async ({page, bridge}) => {
+      await expect(viewState(page)).toHaveText('Closed', {timeout: 30_000});
+      await expect(page.getByRole('alert')).toContainText('refused the address');
+      await expect.poll(() => bridge.tally.exitCode, {timeout: 15_000}).not.toBeUndefined();
+      expect(bridge.tally.frames).toBe(0);
+    }, false, undefined, fixture, 'chrome', chrome, () => address);
+  });
+}
