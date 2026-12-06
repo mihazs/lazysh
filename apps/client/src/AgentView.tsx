@@ -41,6 +41,7 @@ import type {HerdrNavigationTarget} from './bridge';
 import {formatNumber, t, useUi} from './i18n/core';
 import './AgentTokens.css';
 import './AgentView.css';
+import {CompanionUpdateNoticeView,useCompanionUpdateNotice} from './CompanionUpdateNotice';
 import './AgentChrome.css';
 
 const goalStatuses = {active:'agentGoalActive', paused:'agentGoalPaused', complete:'agentGoalComplete', completed:'agentGoalComplete', blocked:'agentGoalBlocked', budget_limited:'agentGoalBudgetLimited', usage_limited:'agentGoalUsageLimited'} as const;
@@ -64,10 +65,10 @@ const sameSource = (left: BoundConversation | BoundRecords | undefined, right: B
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes to the terminal; input goes through the confirmed input or Stage like Chat. */
-export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion}: {
+export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion,onOpenCompanionUpdate}: {
   sessionId: string; /** The saved host, whose names for sessions apply; the session itself when absent. */hostKey?: string; shown: boolean; /** The Agent view has the whole window: the app bars around it are hidden. */full?: boolean; onToggleFull?: () => void; tmux: boolean; /** `tmux:<label>` of the attached server: a report of another server is not this terminal's. */paneServer?: string; /** The tmux session the terminal is attached to: the New agent flow opens its windows there. */tmuxSession?: string; /** The Zellij session the terminal is attached to: an agent report that names one of its panes ties the conversation to it. */zellijSession?: string; herdrSession?: string; herdrLaunch?: boolean; terminalInput?: TerminalInputLabels; /** The session's terminal, whose screen shows a dialog no hook or transcript describes. */ terminal?: ScreenSource; onShowTerminal: () => void;
   images?: ReturnType<typeof storedImages>;
-  onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;
+  onEnterHerdr?:(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;onOpenCompanion?:()=>void;onOpenCompanionUpdate?:()=>void;
 }) {
   useUi();
   useAccessSnapshot();
@@ -81,6 +82,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [choosing,setChoosing] = useState(false);
   const [unavailable,setUnavailable] = useState(false);
   const [menu,setMenu] = useState(false);
+  const companionNotice=useCompanionUpdateNotice({sessionId,visible:shown});
   const [resuming,setResuming] = useState<ReturnType<typeof resumeRequest>>();
   const [starting,setStarting] = useState<Starting>();
   const [initialImages] = useState(storedImages);
@@ -392,12 +394,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {reader && <AgentHeaderPills session={info}/>}
         </AgentHeaderRegion>
       </div>
+      <CompanionUpdateNoticeView value={companionNotice} onOpen={onOpenCompanionUpdate}/>
       {newAgent(true)}
-      {reader && <button type="button" className="icon-button" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
+      {reader && <button type="button" className="icon-button agent-header-search" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
       <button type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
       <button type="button" className="icon-button" aria-label={t('agentViewTerminal')} title={t('agentViewTerminal')} onClick={onShowTerminal}><TerminalSquare size={18} aria-hidden="true"/></button>
     </header>
     {menu && <div id={menuId} className="agent-view-menu" role="group" aria-label={t('agentViewOptions')}>
+      {companionNotice?.version && <p className="agent-menu-companion-version">{t('companionNoticeVersion',{version:companionNotice.version})}</p>}
+      {reader && <button type="button" className="agent-menu-search" aria-pressed={reading.search} onClick={()=>{changeReading({...reading,search:!reading.search,query:''});setMenu(false);}}>{t('agentSearch')}</button>}
       {!selected && reader && !herdrSession && <button type="button" aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</button>}
       {herdrSession && selected?.linked && <button type="button" onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</button>}
       {herdrSession && !selected && linked && <button type="button" onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</button>}
