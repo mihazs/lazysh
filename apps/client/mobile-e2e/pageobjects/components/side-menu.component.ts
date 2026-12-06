@@ -24,9 +24,11 @@ class SideMenuComponent extends Page {
    * (the connect flow ends with one), so, as a person would, the swipe is repeated until the menu is in view.
    */
   async openByEdgeSwipe() {
-    const {width} = await screenSize();
-    const content = await screenBox(() => $('.terminal-pane[style*="display: flex"] .terminal-canvas, .agent-view:not([hidden])'));
-    const y = content.y + content.height / 2;
+    const {width, height} = await screenSize();
+    // The terminal or Agent content, or the Usage view; another view (Files, Preferences) has no toolbar to hit, so the screen midpoint serves.
+    const content = await screenBox(() => $('.terminal-pane[style*="display: flex"] .terminal-canvas, .agent-view:not([hidden]), .usage-view')).catch(() => undefined);
+    // A view taller than the screen (Usage) is clipped to what is on the screen.
+    const y = content ? (Math.max(content.y, 0) + Math.min(content.y + content.height, height)) / 2 : height / 2;
     await browser.waitUntil(async () => {
       await swipe({x: 2, y}, {x: width * 0.7, y});
       return this.in(() => this.root.waitForDisplayed({withinViewport: true, timeout: 1500}).then(() => true, () => false));
