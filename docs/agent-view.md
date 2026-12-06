@@ -227,7 +227,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   does not outrank it. A companion that sends no `background` changes nothing.
   Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
   read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
-  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name.
+  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name. A workflow's row header shows the time since that workflow's own start (not the
+  session's): it counts up while the run is running and stays at its end time once the run is done, failed or stopped.
   While a workflow runs, a one-line **progress strip** sits above the composer, outside the background-work list: its
   name, the running phase ("Review 2 of 4"), a bar with one segment per phase (each filled by the share of that phase's
   agents that finished), agents finished of known, and the run's own elapsed time. With several running workflows it
