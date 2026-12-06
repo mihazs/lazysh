@@ -37,8 +37,9 @@ impl Refusal {
 }
 
 /// The only protocol methods the Chrome adapter sends, taken from the adapter table in the specification.
-const ALLOWED: [&str; 27] = [
+const ALLOWED: [&str; 28] = [
     "Browser.getVersion",
+    "Emulation.clearDeviceMetricsOverride",
     "Emulation.setDeviceMetricsOverride",
     "Emulation.setPageScaleFactor",
     "Input.dispatchKeyEvent",

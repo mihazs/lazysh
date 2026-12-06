@@ -14,7 +14,7 @@
 //! The browser, its helpers and its profile end with the channel: standard input closing, SIGINT, SIGTERM or
 //! SIGHUP, or the browser exiting. Nothing about a page is logged or written to disk.
 use super::{
-    allow, browser_command, find_binary, firefox, input,
+    allow, attach, bidi, browser_command, find_binary, firefox, input,
     ladder::{self, Ladder, Screencast},
     outbox::Outbox,
     profile, settings,
@@ -26,11 +26,11 @@ use crate::{Error, Result};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     io::{self, BufRead, BufReader, Read, Write},
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{mpsc, Arc},
+    sync::{atomic::AtomicBool, mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -39,6 +39,13 @@ pub(super) use tabs::bounded;
 /// Chrome 111 added the origin check and the pipe behavior this relay relies on.
 const MIN_VERSION: u32 = 111;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long an attach waits for the user to allow the connection on the host's screen. The browser sets no limit,
+/// and each attempt raises a dialog on the host, so the relay gives up once and never retries.
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a detach waits for the browser to have handled its last commands.
+const DETACH_WAIT: Duration = Duration::from_secs(2);
+/// The client is told it is waiting on the host only when the browser has not answered by then.
+const APPROVAL_NOTICE: Duration = Duration::from_millis(750);
 // A cold browser on a loaded CI runner needs well over the 1 s a developer machine takes.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 /// A screencast frame is base64 of a JPEG of at most [`wire::MAX_JPEG`], inside a JSON object.
@@ -128,6 +135,7 @@ fn session(
         headed,
         viewport,
         url,
+        attach,
     } = wait_for_open(&inbox)?
     else {
         return Err(Error::Browser("OpenExpected"));
@@ -140,6 +148,15 @@ fn session(
         return Err(Error::Browser("ViewportInvalid"));
     }
     allow::address(url).map_err(|refusal| Error::Browser(refusal.reason()))?;
+    if let Some(request) = attach {
+        if browser != "chrome" {
+            return Err(Error::Browser("BrowserUnsupported"));
+        }
+        if !request.acknowledged {
+            return Err(Error::Browser("AttachNotAcknowledged"));
+        }
+        return attached(&request, viewport, options, outbox, detail, &events, inbox);
+    }
     if browser == "firefox" {
         let open = firefox::Open {
             options,
@@ -177,7 +194,7 @@ fn session(
     };
     spawn_browser_reader(from_browser, events);
 
-    let mut link = Link {
+    let link = Link {
         cdp: Cdp {
             to_browser: Box::new(to_browser),
             next: 0,
@@ -185,6 +202,131 @@ fn session(
         inbox,
         backlog: VecDeque::new(),
     };
+    let mut relay = begin(link, outbox, viewport, options.idle_release, None, detail)?;
+    let result = relay.settle().and_then(|()| relay.run());
+    #[cfg(unix)]
+    if options.keep_profile && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok() {
+        let _ = super::wait_for_browser_exit(&mut browser.0, Duration::from_secs(3));
+    }
+    #[cfg(not(unix))]
+    let _ = &mut browser;
+    result
+}
+
+/// Use the browser the user already runs: nothing is started, its profile and settings are not touched, and the
+/// connection ends with the session, leaving the browser and every page that was not opened here as they were.
+fn attached(
+    request: &wire::Attach,
+    viewport: Viewport,
+    options: &Serve,
+    outbox: &Arc<Outbox>,
+    detail: &mut Option<String>,
+    events: &mpsc::Sender<Event>,
+    inbox: mpsc::Receiver<Event>,
+) -> Result<&'static str> {
+    let endpoint = attach::find(&request.id)?;
+    let mut backlog = VecDeque::new();
+    let (reader, writer) = connect_when_allowed(&endpoint, outbox, &inbox, &mut backlog)?;
+    firefox::spawn_reader(reader, events.clone(), Arc::new(AtomicBool::new(true)));
+    let link = Link {
+        cdp: Cdp {
+            to_browser: Box::new(WebSocketPipe(writer.clone())),
+            next: 0,
+        },
+        inbox,
+        backlog,
+    };
+    let mut relay = match begin(
+        link,
+        outbox,
+        viewport,
+        options.idle_release,
+        Some(BTreeSet::new()),
+        detail,
+    ) {
+        Ok(relay) => relay,
+        Err(error) => {
+            writer.close();
+            return Err(error);
+        }
+    };
+    let result = relay.settle().and_then(|()| relay.run());
+    relay.detach();
+    writer.close();
+    result
+}
+
+/// Open the browser's WebSocket while the client may still leave. A browser in approval mode answers only when the
+/// user allows the connection on the host's screen: that is a state the client is told about, not a failure, and it
+/// ends once, with a refusal, a timeout or the client leaving, never with a second attempt.
+fn connect_when_allowed(
+    endpoint: &attach::Endpoint,
+    outbox: &Outbox,
+    inbox: &mpsc::Receiver<Event>,
+    backlog: &mut VecDeque<Event>,
+) -> Result<(bidi::Reader, bidi::Writer)> {
+    let (sender, connected) = mpsc::channel();
+    let endpoint = endpoint.clone();
+    thread::spawn(move || {
+        let _ = sender.send(endpoint.connect());
+    });
+    let started = Instant::now();
+    let mut told = false;
+    loop {
+        match connected.recv_timeout(Duration::from_millis(25)) {
+            Ok(Ok(link)) => return Ok(link),
+            Ok(Err(_)) => return Err(Error::Browser("AttachRefused")),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(Error::Browser("BrowserEndpointUnreachable"))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        match inbox.try_recv() {
+            Ok(Event::Stop | Event::ClientGone) | Err(mpsc::TryRecvError::Disconnected) => {
+                return Err(Error::Browser(CLIENT_CLOSED));
+            }
+            Ok(Event::Violation) => return Err(Error::Browser("ProtocolViolation")),
+            Ok(event) => backlog.push_back(event),
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if !told && started.elapsed() >= APPROVAL_NOTICE {
+            told = true;
+            outbox.control(json!({"type": "state", "state": "awaitingApproval"}));
+        }
+        if started.elapsed() >= APPROVAL_TIMEOUT {
+            return Err(Error::Browser("AttachApprovalTimeout"));
+        }
+    }
+}
+
+/// The DevTools Protocol over a browser's WebSocket: one text message per command, where the pipe ends each with a
+/// NUL byte. [`Cdp::send`] writes a whole message and its NUL at once.
+struct WebSocketPipe(bidi::Writer);
+impl Write for WebSocketPipe {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let message = bytes
+            .strip_suffix(&[0])
+            .and_then(|message| std::str::from_utf8(message).ok())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        self.0.send(message)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Check the browser, deny its downloads, list its pages and start streaming the first, once a link to a browser
+/// exists. `owned` is `Some` for a browser the user runs: the pages the relay opens, which are the only ones it
+/// may close.
+fn begin(
+    mut link: Link,
+    outbox: &Arc<Outbox>,
+    viewport: Viewport,
+    idle_release: Duration,
+    mut owned: Option<BTreeSet<String>>,
+    detail: &mut Option<String>,
+) -> Result<Relay> {
     let product = link.call("Browser.getVersion", json!({}), None)?["product"]
         .as_str()
         .unwrap_or_default()
@@ -207,9 +349,14 @@ fn session(
         .into_iter()
         .flatten()
         .filter_map(Tab::page)
+        .take(MAX_TABS)
         .collect();
     if tabs.is_empty() {
-        tabs.push(link.create_tab()?);
+        let tab = link.create_tab()?;
+        if let Some(owned) = owned.as_mut() {
+            owned.insert(tab.id.clone());
+        }
+        tabs.push(tab);
     }
     let target = tabs[0].id.clone();
     let page_session = link.attach(&target, viewport)?;
@@ -222,7 +369,7 @@ fn session(
         viewport,
         paused: false,
         paused_since: None,
-        idle_release: options.idle_release,
+        idle_release,
         ladder: Ladder::new(Instant::now()),
         quality: None,
         control: false,
@@ -238,23 +385,17 @@ fn session(
         loading: false,
         dialog: false,
         sent: Value::Null,
+        owned,
     };
     relay.start_screencast()?;
-    outbox.control(running_state(
-        &product,
-        viewport,
-        json!({"view": true, "control": true, "navigation": true, "tabs": true}),
-    ));
+    let mut capabilities = json!({"view": true, "control": true, "navigation": true, "tabs": true});
+    if relay.owned.is_some() {
+        capabilities["attached"] = true.into();
+    }
+    outbox.control(running_state(&product, viewport, capabilities));
     relay.report_quality();
     relay.send_tabs(false);
-    let result = relay.settle().and_then(|()| relay.run());
-    #[cfg(unix)]
-    if options.keep_profile && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok() {
-        let _ = super::wait_for_browser_exit(&mut browser.0, Duration::from_secs(3));
-    }
-    #[cfg(not(unix))]
-    let _ = &mut browser;
-    result
+    Ok(relay)
 }
 
 /// Chrome's protocol close flushes kept storage before exit on builds where SIGTERM does not.
@@ -429,7 +570,9 @@ impl Cdp {
             .and_then(|()| self.to_browser.flush())
             // The read end is closed: the browser exited between its last message and this command.
             .map_err(|error| match error.kind() {
-                io::ErrorKind::BrokenPipe => Error::Browser("BrowserExited"),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => {
+                    Error::Browser("BrowserExited")
+                }
                 _ => error.into(),
             })?;
         Ok(self.next)
@@ -553,6 +696,9 @@ struct Relay {
     dialog: bool,
     /// The `tabs` message the client has, so that a change that is not one is not sent.
     sent: Value,
+    /// `Some` when the browser is the user's own: the pages this relay opened, the only ones it closes. Every other
+    /// page is the user's, and neither a page limit nor a close request from the client touches it.
+    owned: Option<BTreeSet<String>>,
 }
 /// Tell the client the rung it sees and whether it is pinned, when that changed since `reported`.
 pub(super) fn report_quality(
@@ -741,6 +887,9 @@ impl Relay {
             Some("Target.targetDestroyed") => {
                 let id = params["targetId"].as_str().unwrap_or_default();
                 let listed = self.tabs.len();
+                if let Some(owned) = self.owned.as_mut() {
+                    owned.remove(id);
+                }
                 self.tabs.retain(|tab| tab.id != id);
                 if id == self.target {
                     return self.shown_page_gone();
@@ -864,8 +1013,9 @@ impl Relay {
         match listed {
             Some(at) => self.tabs[at] = tab,
             None if self.tabs.len() >= MAX_TABS => {
-                // Told once, when it is created; the change notices that follow are not a second page.
-                if created {
+                // Told once, when it is created; the change notices that follow are not a second page. A page of
+                // the user's own browser is only left out of the list.
+                if created && self.owned.is_none() {
                     self.link
                         .cdp
                         .send("Target.closeTarget", json!({"targetId": id}), None)?;
@@ -913,6 +1063,14 @@ impl Relay {
         self.link
             .cdp
             .send("Page.stopScreencast", json!({}), Some(&left))?;
+        if self.owned.is_some() {
+            // The user's page is not left sized like the phone.
+            self.link.cdp.send(
+                "Emulation.clearDeviceMetricsOverride",
+                json!({}),
+                Some(&left),
+            )?;
+        }
         self.link
             .cdp
             .send("Target.detachFromTarget", json!({"sessionId": left}), None)?;
@@ -975,24 +1133,70 @@ impl Relay {
         }
         let tab = self.link.create_tab()?;
         let id = tab.id.clone();
+        if let Some(owned) = self.owned.as_mut() {
+            owned.insert(id.clone());
+        }
         self.tabs.push(tab);
         self.show(&id).map(|_| ())
     }
 
     fn close_tab(&mut self, id: &str) -> Result<()> {
-        if !self.tabs.iter().any(|tab| tab.id == id) {
+        let theirs = self.owned.as_ref().is_some_and(|owned| !owned.contains(id));
+        if theirs || !self.tabs.iter().any(|tab| tab.id == id) {
             self.refuse(allow::Refusal::Unlisted.reason());
             return Ok(());
         }
         // A browser keeps a page: the last one is replaced by a blank one first, never left without any.
         if self.tabs.len() == 1 {
             let blank = self.link.create_tab()?;
+            if let Some(owned) = self.owned.as_mut() {
+                owned.insert(blank.id.clone());
+            }
             self.tabs.push(blank);
         }
         self.link
             .cdp
             .send("Target.closeTarget", json!({"targetId": id}), None)?;
         Ok(())
+    }
+
+    /// Give the user's browser back as it was found: the shown page unsized and no longer streamed, the pages this
+    /// relay opened closed, and nothing else touched. Never `Browser.close`. Best effort: the connection closing
+    /// ends whatever a failed call leaves.
+    fn detach(&mut self) {
+        let Some(owned) = self.owned.take() else {
+            return;
+        };
+        let session = Some(self.session.as_str());
+        for (method, params) in [
+            ("Page.stopScreencast", json!({})),
+            ("Emulation.clearDeviceMetricsOverride", json!({})),
+        ] {
+            let _ = self.link.cdp.send(method, params, session);
+        }
+        for id in owned {
+            let _ = self
+                .link
+                .cdp
+                .send("Target.closeTarget", json!({"targetId": id}), None);
+        }
+        // Replies come in order, so this one means the browser has handled the rest: a socket closed while it still
+        // has our commands unread would be reset and they would be lost.
+        let Ok(last) = self.link.cdp.send("Target.getTargets", json!({}), None) else {
+            return;
+        };
+        let deadline = Instant::now() + DETACH_WAIT;
+        while let Ok(event) = self
+            .link
+            .inbox
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            match event {
+                Event::Browser(reply) if reply["id"] == last => break,
+                Event::BrowserGone => break,
+                _ => {}
+            }
+        }
     }
 
     fn answer(&mut self, accept: bool, text: Option<String>) -> Result<()> {
