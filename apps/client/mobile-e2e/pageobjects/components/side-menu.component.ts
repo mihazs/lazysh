@@ -11,7 +11,8 @@ class SideMenuComponent extends Page {
   get agentsSection() { return $('aria/Agents navigation'); }
   get workspacesSection() { return $('aria/Workspaces'); }
   get connectionsSection() { return $('aria/Connections'); }
-  get returnToTerminal() { return $('aria/Return to terminal'); }
+  /** The menu's own back arrow: a tool view such as Usage renders a second "Return to terminal" control behind the menu, so the lookup is scoped to the menu. */
+  get returnToTerminal() { return this.root.$('aria/Return to terminal'); }
   get sessionManager() { return $('aria/Open session manager'); }
   get terminalView() { return $('[data-testid="session-view-terminal"]'); }
   get agentView() { return $('[data-testid="session-view-agent"]'); }
