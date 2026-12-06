@@ -1,5 +1,9 @@
 # @lazysh/agent
 
+## 1.147.0
+
+No changes in this release.
+
 ## 1.146.0
 
 No changes in this release.
