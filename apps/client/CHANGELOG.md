@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 1.134.0
+
+### Minor Changes
+
+- feat(agents): browse earlier prompts from the Agent view composer on touch ([#3676](https://github.com/mihazs/lazysh/pull/3676))
+
+  <details><summary>Details</summary>
+
+  The Agent view composer has a History chip above the field that lists earlier prompts, newest first, with Older and Newer buttons to step through them. The list includes prompts typed in the terminal and before a reload. Picking one fills the field and never sends it.
+
+  </details>
+- feat(agents): New agent opens a terminal session in the folder when the session has no multiplexer ([#3076](https://github.com/mihazs/lazysh/pull/3076))
+
+  <details><summary>Details</summary>
+
+  In a session with no tmux, Zellij or Herdr, **New agent** now opens a new terminal session on the same host, in the chosen folder (existing, new or a new Git worktree), running the agent, with the same review step and literal-argument safety as the multiplexer launches. It replaces **Start in a folder** in plain shells. The new session closes when the agent exits.
+
+  </details>
+
 ## 1.133.0
 
 ### Minor Changes
