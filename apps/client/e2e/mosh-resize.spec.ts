@@ -270,6 +270,16 @@ test('actual App installs Mosh framing before early output and fits only remote 
   else expect(final.acknowledged).toBeGreaterThanOrEqual(received);
 });
 
+test('real Mosh core retains the configured history after canonical mode starts',{tag:'@mosh-app'},async({page})=>{
+  test.skip(requestedBackend()!=='native'||!process.env.LAZYSH_CONTROL_STDIO,'Requires the real stdio core.');
+  await openMoshApp(page,'Mosh history fixture',bytes(captured.frames[0].bytesHex),undefined,'native');
+  await terminalDrawn(page);
+  const rows=Array.from({length:15_000},(_,i)=>`${String(i).padStart(6,'0')}${'x'.repeat(33)}\r\n`).join('');
+  await page.evaluate(data=>window.nativeMoshApp.emit(Array.from(new TextEncoder().encode(data))),
+    `\x1b]7777;lazysh-mosh;1;begin;900;40;12\x1b\\${rows}\x1b]7777;lazysh-mosh;1;end;900\x1b\\`);
+  await expect.poll(()=>onAdapter(page,adapter=>adapter.viewport().length)).toBeGreaterThan(5_000);
+});
+
 test('narrowing clears offscreen history selection endpoints without altering retained history cells',async({page})=>{
   const result=await page.evaluate(async()=>{
     const o=window.ownedMoshResize.primary,{adapter}=o;await o.frame(40,6);
