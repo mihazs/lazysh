@@ -978,6 +978,12 @@ jobs:
           rejected="$(grep -cFx 'terminal fixture rejected repeated or out-of-order input' "$fixture_log" || true)"
           echo "Owned SSH fixture received native=$native and xterm=$xterm exact terminal inputs, rejected=$rejected."
           if [ "$result" != 0 ]; then
+            data=$(xcrun simctl get_app_container "$LAZYSH_IOS_SIMULATOR_ID" app.lazysh.client data 2>/dev/null || true)
+            phase=unavailable
+            if [ -n "$data" ] && [ -f "$data/tmp/lazysh-ios-release-$port" ]; then
+              phase=$(grep -m1 -Ex 'entered|snapshot-pending|close-pending|release-returned' "$data/tmp/lazysh-ios-release-$port" || echo unavailable)
+            fi
+            echo "Owned iOS native release phase: $phase"
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/native-terminal-session-ios.xcresult" || true
             exit "$result"
           fi
