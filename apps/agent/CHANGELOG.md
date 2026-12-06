@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 1.143.2
+
+### Patch Changes
+
+- perf(browser): send one sharp still of the host Firefox page when it stops changing ([#3159](https://github.com/mihazs/lazysh/pull/3159))
+
+  <details><summary>Details</summary>
+
+  A page in the host Firefox that has stopped changing is captured once at JPEG quality 90 (when the quality ladder's rung is lower) and sent as a frame, then watched at the rung's quality again. Sharpening applies to automatic quality. Pinned quality keeps its chosen rung. The interaction boost and the CPU measurement on a quiet host of #1717 are still open.
+
+  </details>
+
 ## 1.143.1
 
 No changes in this release.
