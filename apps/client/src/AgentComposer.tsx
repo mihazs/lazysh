@@ -161,11 +161,15 @@ export default function AgentComposer({sessionId,conversation,access,invoke,show
   useLayoutEffect(()=>{
     const element=field.current;
     if(!element || !box.current)return;
+    // Collapsing the field to measure it clamps its scroll to 0, which would hide the caret line of a draft taller than the field.
+    const scrolled=element.scrollTop;
     element.style.height='auto';
     if(!draft)tall.current=false;else if(!tall.current && element.scrollHeight>TALL)tall.current=true;
     box.current.toggleAttribute('data-multiline',tall.current);
     // An empty field keeps its one-line height: a placeholder that wraps in a narrow field must not make it taller.
     element.style.height='auto';element.style.height=draft?`${element.scrollHeight}px`:'';
+    // Typing at the end keeps the last line in view; an edit elsewhere keeps the scroll where the browser put it.
+    element.scrollTop=draft && element.selectionStart===draft.length?element.scrollHeight:scrolled;
   },[draft,labels,stage]);
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
