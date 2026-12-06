@@ -1,10 +1,10 @@
 /* The message box, as in the chat apps: a rounded field that grows with what is typed, with Send as its own disc outside it, on the
- * trailing side. Attach and the mode switch sit inside the field on its leading edge; Stop and Send are round 44 px controls beside
+ * trailing side. Attach, the terminal and the mode switch sit inside the field on a row below the text, so the text uses its full width; Stop and Send are round 44 px controls beside
  * it, so a thumb finds them without looking and nothing re-flows when the keyboard opens. The quick inserts, the receipt and the notes
  * take rows above the row. The ring is drawn by the field's own focus, never a border. */
 .agent-composer { flex: 0 0 auto; display: grid; gap: 6px; margin: 6px 12px 10px; padding: 0; border: 0; max-height: 60%; overflow: auto; min-width: 0; }
 .agent-composer-row { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
-.agent-composer-field { flex: 1 1 0; display: flex; align-items: flex-end; gap: 4px; min-width: 0; max-height: min(40vh, 14rem); padding: 0 2px; border-radius: 24px; background: var(--av-row); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text) 10%, transparent); }
+.agent-composer-field { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0; min-width: 0; max-height: min(40vh, 14rem); padding: 0 6px 4px; border-radius: 24px; background: var(--av-row); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text) 10%, transparent); }
 .agent-composer-field:has(> textarea:focus-visible) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-focus-ring) 45%, transparent); }
 @supports (backdrop-filter: blur(16px)) and (background: color-mix(in srgb, black 90%, transparent)) {
   .agent-composer-field {
@@ -19,12 +19,12 @@
   .agent-composer-field { outline: 1px solid CanvasText; outline-offset: -1px; }
   .agent-composer-field:has(> textarea:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.agent-composer-field > textarea { flex: 1 1 0; min-width: 0; min-height: 44px; max-height: min(40vh, 14rem); margin: 0; padding: 11px 6px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
+.agent-composer-field > textarea { flex: 1 1 100%; min-width: 0; min-height: 44px; max-height: min(40vh, 14rem); margin: 0; padding: 11px 8px 7px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
 .agent-composer-field > textarea:focus-visible { outline: none; }
 .agent-composer-field > textarea::placeholder { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-composer-field > .icon-button, .agent-composer-row > .icon-button, .agent-composer-row > .agent-composer-send { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
-/* Attach and the mode switch stay in the DOM after the field, so the tab order is unchanged; they show before it. */
-.agent-composer-field > .icon-button { order: -1; background: transparent; color: var(--muted); }
+/* Attach, the terminal and the mode switch follow the textarea in the DOM and wrap onto the row below it. Their 44 px hit area overhangs the 36 px row by 4 px above and below, so the pill grows by 36 px only. */
+.agent-composer-field > .icon-button { margin: -4px 0; background: transparent; color: var(--muted); }
 .agent-composer-field > .icon-button:hover:not(:disabled) { background: var(--av-row-hover); color: var(--theme-text); }
 .agent-composer-row > .agent-composer-stop { background: var(--av-row-hover); color: var(--muted); }
 /* Stop is a solid square in a quiet circle; it asks twice, and the second tap turns it red. */
