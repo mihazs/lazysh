@@ -1,6 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
-import {workspaceControl} from './fixtures/workspaceControl';
+import {workspaceControl,openAgentsPreferences} from './fixtures/workspaceControl';
 import {companionSettings} from '../src/test/agentBoardData';
 
 declare global { interface Window { localConnects:Record<string,unknown>[] } }
@@ -116,12 +116,12 @@ test('a saved target that is not a target id is discarded instead of reaching th
   await expect(page.getByRole('button',{name:'Restore previous workspace',exact:true})).toHaveCount(0);
 });
 
- test('a restored WSL session uses its own companion and board identity',async({page})=>{
+test('a restored WSL session uses its own companion and board identity',async({page})=>{
   const withCompanion=targets.map(target=>target.id==='wsl:Ubuntu'?{...target,tools:{...target.tools,companion:true,companionSource:'managed'}}:target);
   await start(page,[{local:true,target:'wsl:Ubuntu'}],withCompanion);
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).first().click();
   await (await workspaceControl(page,'Agents')).click();
   await expect(page.getByRole('region',{name:'work on This device · Ubuntu (WSL)',exact:true})).toContainText('Working');
-  await page.getByRole('button',{name:'Setup',exact:true}).click();
+  await openAgentsPreferences(page);
   await expect(page.locator('[data-companion-source="managed"]')).toBeVisible();
 });
