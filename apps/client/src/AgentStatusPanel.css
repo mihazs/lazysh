@@ -1,5 +1,18 @@
 .agent-status { display: grid; gap: 6px; margin-inline: 12px; min-width: 0; font-size: 13px; }
-.agent-status-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+/* One row, however many chips: what does not fit scrolls sideways (the expanded lists sit outside it, so nothing is clipped). A scroller that overflows
+ * already keeps its horizontal swipes from the view switch (edgeGestures.consumesSwipe). The padding keeps the focus ring inside the clip. */
+.agent-status-bar { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-width: 0; margin-block: -3px; padding-block: 3px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; scroll-padding-inline: 8px; }
+.agent-status-bar::-webkit-scrollbar { display: none; }
+.agent-status-bar > * { flex: 0 0 auto; white-space: nowrap; }
+/* A soft fade at the edge that still hides chips, where scroll-driven animations exist; without them the row just clips. */
+@property --chips-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --chips-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes agent-chips-fade { 0% { --chips-fade-start: 0px; --chips-fade-end: 24px; } 4% { --chips-fade-start: 24px; --chips-fade-end: 24px; } 96% { --chips-fade-start: 24px; --chips-fade-end: 24px; } 100% { --chips-fade-start: 24px; --chips-fade-end: 0px; } }
+@supports (animation-timeline: scroll(self inline)) {
+  .agent-status-bar { animation: agent-chips-fade linear both; animation-timeline: scroll(self inline); --chips-dir: to right;
+    -webkit-mask-image: linear-gradient(var(--chips-dir), transparent, #000 var(--chips-fade-start), #000 calc(100% - var(--chips-fade-end)), transparent); mask-image: linear-gradient(var(--chips-dir), transparent, #000 var(--chips-fade-start), #000 calc(100% - var(--chips-fade-end)), transparent); }
+  .agent-status-bar:dir(rtl) { --chips-dir: to left; }
+}
 .agent-status-bar > button { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--theme-control, transparent); color: inherit; }
 .agent-status-bar > .agent-status-toggle { padding-inline-start: 8px; font-weight: 600; }
 .agent-status-tree { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 30vh; overflow-y: auto; }
@@ -37,7 +50,7 @@
 .agent-status-bar > .agent-model-chip { min-width: 44px; max-width: 45%; }
 .agent-model-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-model-chip > small { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-model-chip-note { flex-basis: 100%; color: var(--muted); }
+.agent-model-chip-note { color: var(--muted); }
 
 .agent-child[hidden] { display: none; }
 .agent-workflow-strip { position: relative; min-width: 0; }
