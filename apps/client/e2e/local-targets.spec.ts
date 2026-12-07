@@ -3,7 +3,7 @@ import {installNativeBridge} from './fixtures/nativeBridge';
 import {workspaceControl,openAgentsPreferences} from './fixtures/workspaceControl';
 import {companionSettings} from '../src/test/agentBoardData';
 
-declare global { interface Window { localConnects:Record<string,unknown>[] } }
+declare global { interface Window { localConnects:Record<string,unknown>[];localInstalls:Record<string,unknown>[] } }
 const key='lazysh.workspace.v1';
 const hostTools={files:true,repository:true};
 // What a Windows desktop reports: the default shell, PowerShell, Git Bash and one WSL distribution.
@@ -21,7 +21,7 @@ async function start(page:Page,saved?:unknown[],capabilityTargets=targets) {
   await page.addInitScript(({targets,saved,key,settings})=>{
     // Seed only the first launch; a reload keeps what the app itself saved.
     if(saved && !sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem(key,JSON.stringify(saved));}
-    window.localConnects=[];
+    window.localConnects=[];window.localInstalls=[];
     const replies:Record<string,unknown>={
       list_hosts:[],
       local_capability:{available:true,reason:'Synthetic local fixture; no shell runs.',targets},
@@ -34,6 +34,12 @@ async function start(page:Page,saved?:unknown[],capabilityTargets=targets) {
     };
     window.nativeFixtureInvoke=async(command,args={})=>{
       if(command==='local_connect'){window.localConnects.push(args);return {sessionId:`local:12345678-1234-4234-8234-12345678900${window.localConnects.length}`};}
+      if(command==='install_companion'){
+        window.localInstalls.push(args);
+        // The distribution now reports the companion it just received.
+        replies.local_capability={available:true,reason:'Synthetic local fixture; no shell runs.',targets:targets.map(target=>target.id==='wsl:Ubuntu'?{...target,tools:{...target.tools,companion:true,companionSource:'managed'}}:target)};
+        return {schemaVersion:1,status:'installed',version:'1.0.0',path:'/home/owned/.local/share/lazysh/companion/lazysh-agent',cleanup:'complete'};
+      }
       if(command in replies)return replies[command];
       if(command.startsWith('plugin:event|')||command.startsWith('local_'))return;
       throw new Error(`Unexpected local fixture command: ${command}`);
@@ -124,4 +130,22 @@ test('a restored WSL session uses its own companion and board identity',async({p
   await expect(page.getByRole('region',{name:'work on This device · Ubuntu (WSL)',exact:true})).toContainText('Working');
   await openAgentsPreferences(page);
   await expect(page.locator('[data-companion-source="managed"]')).toBeVisible();
+});
+
+test('Install in WSL appears only for a distribution without the companion and installs into that session',async({page})=>{
+  await start(page);
+  await picker(page).selectOption('pwsh');
+  await open(page);
+  await expect(page.getByRole('button',{name:'Install in WSL',exact:true})).toHaveCount(0);
+  await page.reload();
+  if(test.info().project.name==='phone')await page.getByRole('button',{name:'Open hosts',exact:true}).click();
+  await picker(page).selectOption('wsl:Ubuntu');
+  await open(page);
+  await page.getByRole('button',{name:'Install in WSL',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Install in WSL',exact:true})).toHaveCount(0);
+  const [session]=await page.evaluate(()=>window.localInstalls);
+  expect(session).toMatchObject({sessionId:expect.stringMatching(/^local:/)});
+  // The capability is read again, so the distribution now has its Agents board.
+  await (await workspaceControl(page,'Agents')).click();
+  await expect(page.getByRole('region',{name:'work on This device · Ubuntu (WSL)',exact:true})).toContainText('Working');
 });

@@ -124,9 +124,10 @@ function createRemoteSession(command:string,args:{sessionId:string}&Record<strin
   return createSession(command,args,onEvent);
 }
 function installCompanionVia(command:'install_companion'|'install_companion_from_device'|'install_managed_herdr',sessionId:string,onProgress:(value:unknown)=>void) {
-  if(sessionId.startsWith('local:'))return Promise.reject(new Error('This tool requires an SSH connection.'));
+  // Only the host route reaches a local session: a WSL distribution installs the companion itself.
+  if(sessionId.startsWith('local:') && command!=='install_companion')return Promise.reject(new Error('This tool requires an SSH connection.'));
   const progress=new Channel<unknown>();progress.onmessage=guardAccessCallback(onProgress);
-  return remoteInvoke<unknown>(command,{sessionId,progress}).finally(()=>{progress.onmessage=()=>{};});
+  return invoke<unknown>(command,{sessionId,progress}).finally(()=>{progress.onmessage=()=>{};});
 }
 export const api = {
   accountUsage: (sessionId:string) => invoke<import("./accountUsageReport").AccountUsageResponse>("account_usage", {sessionId}),

@@ -340,3 +340,19 @@ it.each([['en','Nothing is installed until you press the button.'],['pt-BR','Nad
   expect(note).toContain(sentence);
   expect(install).not.toHaveBeenCalled();expect(fromDevice).not.toHaveBeenCalled();
 });
+
+it('offers Install in WSL for a distribution: no update check, no upload through this device even when its download fails',async()=>{
+  const refreshed=vi.fn();
+  install.mockRejectedValueOnce({kind:'companion_host_network',phase:'installing'});
+  render(<CompanionInstallPanel wsl sessionId="local:wsl:Ubuntu" onInstalled={refreshed}/>);
+  expect(screen.queryByRole('button',{name:'Check for updates'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Install in WSL'}));
+  await screen.findByRole('alert');
+  expect(install).toHaveBeenCalledWith('local:wsl:Ubuntu',expect.any(Function));
+  expect(screen.queryByRole('button',{name:'Install through this device'})).toBeNull();
+  expect(fromDevice).not.toHaveBeenCalled();expect(refreshed).not.toHaveBeenCalled();
+  install.mockResolvedValueOnce(result);
+  fireEvent.click(screen.getByRole('button',{name:'Install in WSL'}));
+  await screen.findByText('Installed host companion 1.0.0.');
+  expect(refreshed).toHaveBeenCalledTimes(1);
+});

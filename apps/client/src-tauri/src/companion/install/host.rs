@@ -3,13 +3,13 @@
 use super::*;
 const BOOTSTRAP: &str = include_str!("bootstrap.sh");
 /// The script's own limits (180 s download, 20 s per self-test step) plus slack, then the whole operation.
-const EXEC_SECONDS: u64 = 300;
+pub(super) const EXEC_SECONDS: u64 = 300;
 pub(super) const OPERATION_SECONDS: u64 = 330;
-const OUTPUT_LIMIT: usize = 65_536;
+pub(super) const OUTPUT_LIMIT: usize = 65_536;
 /// The script's progress and result lines. Readers ignore unknown fields so a newer script still parses.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Line {
+pub(super) struct Line {
     schema_version: u8,
     event: String,
     stage: Option<String>,
@@ -432,38 +432,7 @@ impl Operation {
             },
         )
         .await?;
-        let code = output.status.ok_or_else(|| {
-            error(
-                "remote_command_failed",
-                "The host ended the update without an exit status",
-            )
-        })?;
-        let reported = strict_result(&output.stdout);
-        match code {
-            0 => {}
-            29 => return Ok(None),
-            code => {
-                if !definite_failure(
-                    code,
-                    reported.as_ref(),
-                    action,
-                    &work.possible_commit.as_ref().unwrap().0,
-                ) {
-                    return Err(invalid());
-                }
-                work.possible_commit = None;
-                work.detail = reported
-                    .and_then(|line| line.error)
-                    .and_then(|reported| reported.detail)
-                    .and_then(|detail| detail_of(&detail));
-                return Err(failure(code));
-            }
-        }
-        // A success that does not say what it did may still have changed the host: that stays uncertain.
-        match reported {
-            Some(line) if line.exit_code == Some(0) => Ok(Some(line)),
-            _ => Err(invalid()),
-        }
+        settle(&output, work, action)
     }
     /// The app does not trust the host's JSON alone: it asks for the version again through the resolver.
     async fn confirm(&self, work: &mut Work, unix: &resolve::Unix, expected: &str) -> Result<()> {
@@ -511,11 +480,7 @@ impl Operation {
                 Some("committedDurabilityUnknown"),
             ));
         };
-        let reused = match line.outcome.as_deref() {
-            Some("updated") => false,
-            Some("upToDate") => true,
-            _ => return Err(invalid()),
-        };
+        let reused = reused(&line)?;
         if reused {
             work.possible_commit = None;
         }
@@ -558,6 +523,54 @@ impl Operation {
             latest: latest.version,
             state,
         })
+    }
+}
+/// Whether the script found the pinned version already installed; any outcome but `updated` or `upToDate` is invalid.
+pub(super) fn reused(line: &Line) -> Result<bool> {
+    match line.outcome.as_deref() {
+        Some("updated") => Ok(false),
+        Some("upToDate") => Ok(true),
+        _ => Err(invalid()),
+    }
+}
+/// The exit status and result stream of the host's script as one outcome: `Ok(None)` is an uncertain commit
+/// (exit 29), a documented failure with its matching result is definite, anything else is invalid.
+pub(super) fn settle(
+    output: &ssh::ExecOutput,
+    work: &mut Work,
+    action: &str,
+) -> Result<Option<Line>> {
+    let code = output.status.ok_or_else(|| {
+        error(
+            "remote_command_failed",
+            "The host ended the update without an exit status",
+        )
+    })?;
+    let reported = strict_result(&output.stdout);
+    match code {
+        0 => {}
+        29 => return Ok(None),
+        code => {
+            if !definite_failure(
+                code,
+                reported.as_ref(),
+                action,
+                &work.possible_commit.as_ref().unwrap().0,
+            ) {
+                return Err(invalid());
+            }
+            work.possible_commit = None;
+            work.detail = reported
+                .and_then(|line| line.error)
+                .and_then(|reported| reported.detail)
+                .and_then(|detail| detail_of(&detail));
+            return Err(failure(code));
+        }
+    }
+    // A success that does not say what it did may still have changed the host: that stays uncertain.
+    match reported {
+        Some(line) if line.exit_code == Some(0) => Ok(Some(line)),
+        _ => Err(invalid()),
     }
 }
 #[cfg(test)]

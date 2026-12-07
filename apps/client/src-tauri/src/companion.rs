@@ -1,6 +1,8 @@
 //! Explicit companion installation (Linux and macOS hosts) and executable resolution on positively identified Unix and Windows hosts.
 use crate::{
     app_lock::{AccessLease, Guarded, GuardedError},
+    host::Host,
+    local::LocalState,
     ssh::{self, AppState, Result, Session, SshError},
 };
 use serde::{Deserialize, Serialize};
@@ -262,11 +264,20 @@ impl From<SshError> for InstallFailure {
 #[tauri::command]
 pub async fn install_companion(
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     session_id: String,
     progress: Channel<Progress>,
     access: AccessLease,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
-    install_from(state, session_id, progress, access, install::Route::Host).await
+    install_from(
+        state,
+        Some(&local),
+        session_id,
+        progress,
+        access,
+        install::Route::Host,
+    )
+    .await
 }
 /// The labelled offline fallback for hosts that cannot reach GitHub: this device downloads the
 /// companion and uploads it over SFTP. Nothing else calls the device download.
@@ -277,7 +288,15 @@ pub async fn install_companion_from_device(
     session_id: String,
     state: State<'_, AppState>,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
-    install_from(state, session_id, progress, access, install::Route::Device).await
+    install_from(
+        state,
+        None,
+        session_id,
+        progress,
+        access,
+        install::Route::Device,
+    )
+    .await
 }
 /// Compares the installed companion with the latest verified release. Reads only; the phone fetches metadata.
 #[tauri::command]
@@ -302,7 +321,15 @@ pub async fn install_managed_herdr(
     state: State<'_, AppState>,
     progress: Channel<Progress>,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
-    install_from(state, session_id, progress, access, install::Route::Herdr).await
+    install_from(
+        state,
+        None,
+        session_id,
+        progress,
+        access,
+        install::Route::Herdr,
+    )
+    .await
 }
 /// Removes the managed Herdr binary only: never a server, a session, a configuration or the system Herdr.
 #[tauri::command]
@@ -320,6 +347,7 @@ pub async fn remove_managed_herdr(
 }
 async fn install_from(
     state: State<'_, AppState>,
+    local: Option<&LocalState>,
     session_id: String,
     progress: Channel<Progress>,
     access: AccessLease,
@@ -327,6 +355,19 @@ async fn install_from(
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
     access
         .run(async {
+            // A WSL session has no SSH session: the distribution installs it through `wsl.exe`.
+            if let (Some(local), true) = (local, session_id.starts_with("local:")) {
+                let host = Host::resolve(&state, local, &session_id, &access)
+                    .await
+                    .map_err(InstallFailure::from)?;
+                return match route {
+                    install::Route::Host => install::wsl::run(&host, &access, progress).await,
+                    _ => Err(InstallFailure::from(SshError::new(
+                        "companion_install_unsupported",
+                        "Only the in-distribution install runs in a WSL target",
+                    ))),
+                };
+            }
             let session = state
                 .session(&session_id)
                 .await

@@ -106,6 +106,7 @@ import type {HerdrTree} from "./useHerdrNavigation";
 import {herdrFocusAction} from "./multiplexerTabs";
 import PullToRefresh from './PullToRefresh';
 import AgentPanel, {type ReportedHistorySource} from "./AgentPanel";
+import CompanionInstallPanel from "./CompanionInstallPanel";
 import PreferencesPanel from "./PreferencesPanel";
 import TerminalEngineNotice from "./TerminalEngineNotice";
 import {describeTerminalEngine, terminalEngineName} from "./terminalEngineReason";
@@ -1905,6 +1906,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     };
   }, []);
 
+  /** Asks again what each local target offers, after the companion was installed into a distribution. */
+  const refreshLocalCapability=()=>{if(native)void invoke<LocalCapability>('local_capability').then(value=>{if(mounted.current && value && typeof value.available==='boolean')setLocalCapability(value);}).catch(()=>{});};
   useEffect(()=>{
     let alive=true;
     if(native) void invoke<LocalCapability>('local_capability').then(value=>{
@@ -2846,6 +2849,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         {active ? (
           <>
             {active.local && <p className="security-note">{t(localTool(localCapability,'companion',active.target)===undefined?"appLocalShellOnThisDeviceSSHHostToolsRemote":companionActive?"appLocalShellOnThisDeviceCompanion":"appLocalShellOnThisDeviceNoCompanion")}{localCapability.available && !hostMultiplexers && ` ${t("appLocalNoMultiplexer")}`}</p>}
+            {active.local && active.target?.startsWith('wsl:') && !companionActive && <CompanionInstallPanel wsl sessionId={active.id} onInstalled={refreshLocalCapability}/>}
             {active.attached?.restoreName === null && <p className="security-note" role="status">{t("appUnsupportedTmuxRestoreName")}</p>}
             {view!=='terminal' && <nav className="context-navigation" aria-label={t('navigationContext')}>
               <button type="button" className="subtle-button" disabled={pendingMuxRequest} onClick={()=>returnToContext()}><ArrowLeft size={18} aria-hidden="true"/>{t('navigationBack')}</button>
