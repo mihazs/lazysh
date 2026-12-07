@@ -1,7 +1,8 @@
 .agent-model-picker { display: grid; gap: 6px; min-width: 0; }
 .agent-model-picker h3 { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .agent-model-picker-agent { margin: 0; color: var(--muted); font-size: 13px; }
-.agent-model-picker [role="listbox"] { display: grid; gap: 2px; }
+.agent-model-picker [role="listbox"], .agent-model-picker [role="listbox"] > div { display: grid; gap: 2px; }
+.agent-model-group { margin: 8px 12px 2px; color: var(--muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .agent-model-picker [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; min-height: 52px; padding: 6px 12px; border-radius: 12px; cursor: pointer; }
 .agent-model-picker [role="option"] > span { display: grid; min-width: 0; }
 .agent-model-picker [role="option"] strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }

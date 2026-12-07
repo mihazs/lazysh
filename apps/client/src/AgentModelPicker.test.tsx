@@ -14,7 +14,7 @@ const models = [
   {id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', section: 'more', defaultEffort: null, efforts: []},
 ];
 const capability = {version: 1, canModel: true, canEffort: true, midTurn: 'refuse', mechanism: 'tmuxModelDialog'};
-const catalog = (extra: object = {}) => ({schemaVersion: 1, agent: 'claude', models, capability: {...capability, ...extra}, actions: {listModels: true, setModel: true, setEffort: true}});
+const catalog = (extra: object = {}, list: object[] = models, more: object = {}) => ({schemaVersion: 1, agent: 'claude', models: list, capability: {...capability, ...extra}, ...more, actions: {listModels: true, setModel: true, setEffort: true}});
 const target = {sessionId: 'ssh', agent: 'claude', paneId: '%7', server: 'tmux:work', agentSessionId: 'abc'};
 
 let calls: [string, Record<string, unknown>][];
@@ -25,8 +25,8 @@ const invoke = (async (command: string, args: Record<string, unknown>) => {
 }) as never;
 const sets = () => calls.filter(([command]) => command === 'agent_models_set').map(([, args]) => args);
 
-function Harness({session = {model: 'claude-sonnet-5-5', effort: 'high'}, turnRunning = false, live = true, action}: {session?: {model?: string; effort?: string}; turnRunning?: boolean; live?: boolean; action?: () => void}) {
-  const picker = useAgentModelPicker({target: live ? target : undefined, session, turnRunning, invoke});
+function Harness({session = {model: 'claude-sonnet-5-5', effort: 'high'}, turnRunning = false, live = true, action, at = target}: {session?: {model?: string; effort?: string}; turnRunning?: boolean; live?: boolean; action?: () => void; at?: Parameters<typeof useAgentModelPicker>[0]['target']}) {
+  const picker = useAgentModelPicker({target: live ? at : undefined, session, turnRunning, invoke});
   return <AgentModelChip session={session} picker={picker} agent="Claude Code" action={action} />;
 }
 const open = async () => {
@@ -164,4 +164,40 @@ it('keeps the keyboard inside the dialog and moves in the list with the arrow ke
   fireEvent.keyDown(second, {key: 'ArrowUp'});
   expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first, {key: 'Escape'});
+});
+
+// OpenCode lists its models by provider, names a model `provider/id` and reports the bare id in its transcript; its service switches by session id.
+const provider = (group: string, id: string, name: string, levels: string[]) => ({id: `${group}/${id}`, name, section: 'main', group, reportedAs: id, defaultEffort: null, efforts: efforts(levels)});
+const opencodeModels = [provider('openai', 'gpt-5', 'GPT-5', ['low', 'high']), provider('openai', 'plain', 'Plain', []), provider('github-copilot', 'gpt-5', 'GPT-5 (Copilot)', ['none', 'max'])];
+const service = {...target, agent: 'opencode', paneId: undefined, server: undefined, agentSessionId: 'ses_1'};
+const opencode = (more: object = {}) => catalog({midTurn: 'queue', mechanism: 'openCodeService'}, opencodeModels, more);
+
+it('lists OpenCode models under their provider, marks the one the service reports and shows only its own variants', async () => {
+  answers.list = () => opencode({current: {model: 'github-copilot/gpt-5', effort: 'max'}});
+  render(<Harness at={service} session={{model: 'gpt-5', effort: 'max'}} />);
+  const dialog = await open();
+  expect(within(dialog).getAllByRole('group').map(group => group.getAttribute('aria-label'))).toEqual(['openai', 'github-copilot']);
+  const selected = within(dialog).getAllByRole('option').filter(option => option.getAttribute('aria-selected') === 'true');
+  expect(selected.map(option => option.textContent)).toEqual(['GPT-5 (Copilot)']);
+  expect(within(within(dialog).getByRole('radiogroup')).getAllByRole('radio').map(radio => radio.textContent)).toEqual(['none', 'max']);
+  fireEvent.click(within(dialog).getByRole('option', {name: 'Plain'}));
+  await waitFor(() => expect(sets()).toHaveLength(1));
+});
+
+it('switches an OpenCode session with its id and no pane, even while a turn runs, and shows what the service holds', async () => {
+  answers.list = () => opencode({current: {model: 'openai/gpt-5', effort: 'low'}});
+  answers.set = () => ({schemaVersion: 1, result: 'queued', observed: {model: 'openai/gpt-5', effort: 'high'}});
+  render(<Harness at={service} turnRunning session={{model: 'gpt-5', effort: 'low'}} />);
+  fireEvent.click(within(await open()).getByRole('radio', {name: 'high'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(sets()).toEqual([{sessionId: 'ssh', agent: 'opencode', paneId: undefined, server: undefined, agentSessionId: 'ses_1', model: 'openai/gpt-5', effort: 'high'}]);
+  expect(screen.getByRole('button', {name: /^Model GPT-5, effort high/})).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('GPT-5 applies after this turn.');
+});
+
+it('names no provider model as the current one while two share the reported id and the host has not said which', async () => {
+  answers.list = () => opencode();
+  render(<Harness at={service} session={{model: 'gpt-5', effort: 'low'}} />);
+  const dialog = await open();
+  expect(within(dialog).getAllByRole('option').filter(option => option.getAttribute('aria-selected') === 'true')).toEqual([]);
 });

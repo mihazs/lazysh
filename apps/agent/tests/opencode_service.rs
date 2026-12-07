@@ -732,3 +732,227 @@ fn pane_change_during_service_revalidation_cannot_authorize_actions() {
         assert_refused(&host, child, "pane");
     }
 }
+
+/// `models` or `set-model` for OpenCode, as the app runs them. Nothing printed may carry a credential, a key or a URL.
+fn model_command(host: &Host, verb: &str, extra: &[&str]) -> Value {
+    let mut args = vec![verb, "--agent", "opencode", "--session-id", SESSION];
+    args.extend_from_slice(extra);
+    let output = host.run(&args);
+    assert!(output.status.success(), "{args:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    for secret in [
+        fixture::PASSWORD,
+        fixture::API_KEY,
+        "inference.invalid",
+        "baseURL",
+        "headers",
+    ] {
+        assert!(!text.contains(secret), "{secret} was printed: {text}");
+    }
+    serde_json::from_str(&text).unwrap()
+}
+fn posted_models(host: &Host) -> Vec<Value> {
+    host.service
+        .posts()
+        .into_iter()
+        .filter(|(path, _)| path.ends_with("/model"))
+        .map(|(_, body)| body)
+        .collect()
+}
+
+#[test]
+fn the_models_of_the_service_are_listed_by_provider_with_their_own_variants_and_no_secret() {
+    let host = Host::new();
+    let listed = model_command(&host, "models", &[]);
+    assert_eq!(
+        listed["models"],
+        json!([
+            {"id": "openai/gpt-5", "name": "GPT-5", "section": "main", "group": "openai", "reportedAs": "gpt-5", "defaultEffort": null, "description": null,
+             "efforts": [{"id": "low", "description": null}, {"id": "high", "description": null}]},
+            {"id": "openai/legacy-1", "name": "Legacy 1", "section": "more", "group": "openai", "reportedAs": "legacy-1", "defaultEffort": null, "description": null, "efforts": []},
+            {"id": "github-copilot/gpt-5", "name": "GPT-5 (Copilot)", "section": "main", "group": "github-copilot", "reportedAs": "gpt-5", "defaultEffort": null, "description": null,
+             "efforts": [{"id": "none", "description": null}, {"id": "low", "description": null}, {"id": "high", "description": null}, {"id": "max", "description": null}]}
+        ])
+    );
+    assert_eq!(
+        listed["current"],
+        json!({"model": "openai/gpt-5", "effort": "low"})
+    );
+    assert_eq!(
+        listed["actions"],
+        json!({"listModels": true, "setModel": true, "setEffort": true})
+    );
+    assert_eq!(listed["capability"]["midTurn"], "queue");
+    assert!(listed["capability"].get("readOnly").is_none());
+    assert_eq!(host.sent(), 0);
+}
+
+#[test]
+fn a_session_with_no_model_of_its_own_shows_the_service_default() {
+    let host = Host::new();
+    host.service.session_model(None);
+    assert_eq!(
+        model_command(&host, "models", &[])["current"],
+        json!({"model": "openai/gpt-5"})
+    );
+}
+
+#[test]
+fn a_switch_sends_exactly_the_chosen_ids_once_and_reports_what_the_session_then_holds() {
+    let host = Host::new();
+    let done = model_command(
+        &host,
+        "set-model",
+        &["--model", "github-copilot/gpt-5", "--effort", "max"],
+    );
+    assert_eq!(done["result"], "applied");
+    assert_eq!(
+        done["observed"],
+        json!({"model": "github-copilot/gpt-5", "effort": "max"})
+    );
+    assert_eq!(
+        posted_models(&host),
+        [json!({"model": {"id": "gpt-5", "providerID": "github-copilot", "variant": "max"}})]
+    );
+    // No effort picks the model's default settings: the request carries no variant at all.
+    let done = model_command(&host, "set-model", &["--model", "openai/legacy-1"]);
+    assert_eq!(done["observed"], json!({"model": "openai/legacy-1"}));
+    assert_eq!(
+        posted_models(&host)[1],
+        json!({"model": {"id": "legacy-1", "providerID": "openai"}})
+    );
+    assert_eq!(host.service.current_model().unwrap()["id"], "legacy-1");
+}
+
+#[test]
+fn a_switch_while_a_turn_runs_is_queued_for_the_next_turn() {
+    let host = Host::new();
+    host.service.run();
+    let done = model_command(
+        &host,
+        "set-model",
+        &["--model", "openai/gpt-5", "--effort", "high"],
+    );
+    assert_eq!(
+        (done["result"].as_str(), done["observed"]["effort"].as_str()),
+        (Some("queued"), Some("high"))
+    );
+    assert_eq!(posted_models(&host).len(), 1);
+}
+
+#[test]
+fn an_unknown_model_or_variant_is_refused_before_anything_is_sent() {
+    let host = Host::new();
+    for (args, reason) in [
+        (vec!["--model", "openai/nope"], "unknown_model"),
+        (vec!["--model", "off"], "unknown_model"),
+        // Listed under another provider only, and disabled.
+        (vec!["--model", "github-copilot/legacy-1"], "unknown_model"),
+        (vec!["--model", "opencode/off"], "unknown_model"),
+        // The service would take any variant string: the host does not.
+        (
+            vec!["--model", "openai/gpt-5", "--effort", "xhigh"],
+            "unsupported_effort",
+        ),
+        (
+            vec!["--model", "openai/legacy-1", "--effort", "low"],
+            "unsupported_effort",
+        ),
+    ] {
+        let done = model_command(&host, "set-model", &args);
+        assert_eq!(
+            (done["result"].as_str(), done["reason"].as_str()),
+            (Some("refused"), Some(reason)),
+            "{args:?}"
+        );
+    }
+    assert!(posted_models(&host).is_empty());
+}
+
+#[test]
+fn a_service_that_keeps_another_model_is_never_reported_as_applied() {
+    let host = Host::new();
+    host.service.keep_model();
+    let done = model_command(
+        &host,
+        "set-model",
+        &["--model", "openai/gpt-5", "--effort", "high"],
+    );
+    assert_eq!(
+        (done["result"].as_str(), done["reason"].as_str()),
+        (Some("refused"), Some("not_confirmed"))
+    );
+    assert_eq!(
+        done["observed"],
+        json!({"model": "openai/gpt-5", "effort": "low"})
+    );
+}
+
+#[test]
+fn a_pane_given_must_still_show_the_session_but_none_is_needed() {
+    let host = Host::new();
+    let with_pane = |host: &Host| {
+        model_command(
+            host,
+            "set-model",
+            &[
+                "--pane-id",
+                "%7",
+                "--model",
+                "openai/gpt-5",
+                "--effort",
+                "high",
+            ],
+        )
+    };
+    let done = with_pane(&host);
+    assert_eq!(
+        (done["result"].as_str(), done["reason"].as_str()),
+        (Some("refused"), Some("not_confirmed"))
+    );
+    assert!(posted_models(&host).is_empty());
+    host.report(SESSION, "%7");
+    assert_eq!(with_pane(&host)["result"], "applied");
+    assert_eq!(
+        model_command(&host, "models", &["--pane-id", "%7"])["actions"]["setModel"],
+        true
+    );
+}
+
+#[test]
+fn a_service_that_cannot_be_used_makes_the_list_read_only_with_a_reason_and_refuses_a_switch() {
+    let host = Host::new();
+    let live = format!("http://127.0.0.1:{}", host.service.port);
+    for (version, pid, password, reason) in [
+        (
+            "1.19.5",
+            std::process::id(),
+            fixture::PASSWORD,
+            "unsupported_version",
+        ),
+        (
+            "2.2.7",
+            4_000_000_000u32,
+            fixture::PASSWORD,
+            "catalog_missing",
+        ),
+        ("2.2.7", std::process::id(), "wrong", "catalog_missing"),
+    ] {
+        host.registry(&live, version, pid, password);
+        let listed = model_command(&host, "models", &[]);
+        assert_eq!(
+            (
+                listed["models"].clone(),
+                listed["capability"]["readOnly"].as_str(),
+                listed["actions"]["setModel"].clone()
+            ),
+            (json!([]), Some(reason), json!(false))
+        );
+        let done = model_command(&host, "set-model", &["--model", "openai/gpt-5"]);
+        assert_eq!(
+            (done["result"].as_str(), done["reason"].as_str()),
+            (Some("refused"), Some(reason))
+        );
+    }
+    assert!(posted_models(&host).is_empty());
+}
