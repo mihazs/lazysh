@@ -1459,8 +1459,9 @@ class NativeTerminalSessionTest {
     private fun NativeSessionDriver.handsBackTheOwnedShell(id: String) {
         val before = Regex("before_[0-9]+")
         typeIntoTheSurface("printf 'before_%s\\n' \"\$\$\"")
-        val marker = awaitRow(id, "the original shell PID before handback", before::matches)
-            .lineSequence().map(String::trim).first(before::matches)
+        val marker = try {
+            awaitRow(id, "the original shell PID before handback", before::matches).lineSequence().map(String::trim).first(before::matches)
+        } catch (error: AssertionError) { throw explainMissingMarker(id, error) }
         val action = "Switch this session to xterm.js"
         click("button.mobile-tools, button[aria-label='Workspace tools']")
         act("""(() => {
@@ -1483,6 +1484,20 @@ class NativeTerminalSessionTest {
             true.takeIf { ui { id !in TerminalSurfaces.ids() } }
         }
         evidence.put("sameShellAfterHandback", true).put("nativeSurfaceRetiredAfterHandback", true)
+    }
+
+    /**
+     * The marker never showed (#3192): keep what the core's screen held, then send a second marker once through `write_stdin`, past the editor and
+     * the keyboard. If that one shows, the typed marker was lost on the way in; if it does not, the shell does not draw on this screen. Bounded output.
+     */
+    private fun NativeSessionDriver.explainMissingMarker(id: String, error: AssertionError): AssertionError {
+        val screen = runCatching { coreText(id).lines().map { it.trim().take(80) }.filter(String::isNotEmpty).takeLast(12) }.getOrDefault(emptyList())
+        val delivered = runCatching {
+            PageDriver.invoke("write_stdin", "{sessionId:${quoted(id)},data:${quoted("printf 'probe_%s\\n' \"\$\$\"\r")}}")
+            PageDriver.poll("the probe marker written past the editor", 20) { true.takeIf { coreText(id).lines().any { Regex("probe_[0-9]+").matches(it.trim()) } } }
+        }.isSuccess
+        evidence.put("typedMarkerOnScreen", screen.any { it.startsWith("before_") }).put("probeViaWriteStdinOnScreen", delivered).put("screenTail", JSONArray(screen))
+        return AssertionError("${error.message}; a marker sent with write_stdin ${if (delivered) "showed, so the typed one was lost before the shell" else "did not show, so the shell does not draw on this screen"}; last rows: ${screen.joinToString(" | ")}".take(700), error)
     }
 
     private fun NativeSessionDriver.checkMoshResize() {
