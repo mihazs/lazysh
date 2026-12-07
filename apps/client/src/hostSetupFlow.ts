@@ -3,14 +3,17 @@ import {LocalUiError} from './i18n/localError';
 import {parseCompanionInstall} from './CompanionInstallPanel';
 import {planHostSetup,type HostSetupOutcome,type SetupAgent,type SetupPlan} from './hostSetup';
 
-type SetupApi=Pick<typeof api,'installCompanion'|'installCompanionFromDevice'|'companionSetup'>;
-export type SetupStep='companion'|'shim'|'hooks';
+type SetupApi=Pick<typeof api,'installCompanion'|'installCompanionFromDevice'|'companionSetup'|'managedHerdrOffer'>;
+export type SetupStep='companion'|'shim'|'hooks'|'herdr';
 /** `host` has the host download the companion; `device` uploads it from this device when the host has no route to GitHub. */
 export type SetupRoute='host'|'device';
 
 /** What the host still lacks, read without changing anything; `undefined` when there is nothing to offer or the host cannot say. */
-export async function readHostSetup(api:Pick<SetupApi,'companionSetup'>,sessionId:string):Promise<SetupPlan|undefined> {
-  try {return planHostSetup(await api.companionSetup(sessionId,{action:'check'}));} catch {return undefined;}
+export async function readHostSetup(api:Pick<SetupApi,'companionSetup'|'managedHerdrOffer'>,sessionId:string,offerHerdr=false):Promise<SetupPlan|undefined> {
+  try {
+    const plan=planHostSetup(await api.companionSetup(sessionId,{action:'check'}));
+    return plan && offerHerdr && await api.managedHerdrOffer(sessionId).catch(()=>false)?{...plan,herdr:true}:plan;
+  } catch {return undefined;}
 }
 
 /** Installs the companion when the plan says so, then applies the shim and the chosen hooks (each bound to the plan the companion reports for its profile). Throws a `LocalUiError` the user can read when an item ends not as asked. */
