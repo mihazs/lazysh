@@ -308,16 +308,26 @@ impl Host {
         line: String,
         lasting: bool,
     ) -> Result<String> {
+        self.companion_status_at(lease, line, lasting).await?.text()
+    }
+    /// `companion_at` for a command whose exit status the caller interprets: a non-zero exit is data here.
+    pub(crate) async fn companion_status_at(
+        &self,
+        lease: &AccessLease,
+        line: String,
+        lasting: bool,
+    ) -> Result<ssh::ExecOutput> {
         match self {
-            Self::Remote(session) => crate::companion::exec(session, line, lease).await,
+            Self::Remote(session) => {
+                let command = crate::companion::command(session, line, lease).await?;
+                ssh::exec_for_access_status(session, command, lease).await
+            }
             #[cfg(desktop)]
             Self::Local(host) => {
                 Box::pin(async {
                     let cmd = host.local_companion_command(lease, &line, lasting).await?;
-                    ssh::command_text(
-                        host.exec(lease, &cmd, OP_TIMEOUT, FILE_LIMIT as usize)
-                            .await?,
-                    )
+                    host.exec_status(lease, &cmd, OP_TIMEOUT, FILE_LIMIT as usize)
+                        .await
                 })
                 .await
             }

@@ -310,6 +310,7 @@ fn main() {
         "companion_version",
         "companion_hooks",
         "companion_hook_discovery",
+        "companion_setup",
         "get_companion_schedule",
         "update_companion_schedule",
         "set_companion_timer",
