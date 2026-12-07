@@ -100,9 +100,9 @@ ring, and Send as its own disc outside it. It is the only place a person types, 
 
 | Part | Value |
 | --- | --- |
-| Field | 16 px text in the app font (the old 12 px monospace made a phone zoom on focus), 1.4 line height, 44 px minimum, grows with what is typed, soft wraps included, up to 40% of the screen or 14 rem, then scrolls |
+| Field | 16 px text in the app font (the old 12 px monospace made a phone zoom on focus), 1.4 line height, 44 px minimum, grows with what is typed, soft wraps included, up to 40% of the screen or 14 rem (30% under 620 px tall), the button row included, then the text scrolls inside its own box |
 | Row | field, 6 px gap, then Send, 44 px; attach, the terminal, the mode switch and Stop (while the agent works, at the trailing end, at least 8 px from Send) sit inside the field on a row below the text |
-| Tall | the field grows upward and scrolls inside itself; Send stays at the trailing bottom corner beside it, so nothing re-flows and there is no second row |
+| Tall | the field grows upward and the text scrolls inside it, above the button row, which never leaves the field; Send stays at the trailing bottom corner beside it, so nothing re-flows and there is no second row |
 | Keyboard open | the same row; only the outer margin and the quick inserts are trimmed, so Send keeps its size and its place |
 | Send | the one filled control: the accent when it can send, a quiet disc when it cannot, a spinner while the guarded input is busy |
 | Stop | a solid square in a quiet circle; it asks twice, and the second tap turns it danger red (unchanged behaviour) |

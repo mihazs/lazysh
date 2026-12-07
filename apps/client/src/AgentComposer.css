@@ -2,9 +2,11 @@
  * trailing side. Attach, the terminal and the mode switch sit inside the field on a row below the text, so the text uses its full width, and Stop (while the agent works) ends that row; Send is the one
  * round 44 px control beside the field, so a thumb finds it without looking and nothing re-flows when the keyboard opens. The quick inserts, the receipt and the notes
  * take rows above the row. The ring is drawn by the field's own focus, never a border. */
-.agent-composer { flex: 0 0 auto; display: grid; gap: 6px; margin: 6px 12px 10px; padding: 0; border: 0; max-height: 60%; overflow: auto; min-width: 0; }
-.agent-composer-row { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
-.agent-composer-field { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0; min-width: 0; max-height: min(40vh, 14rem); padding: 0 6px 4px; border-radius: 24px; background: var(--av-row); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text) 10%, transparent); }
+/* --composer-limit is the tallest the pill grows: the text scrolls inside its own box and the button row under it always fits, so the composer allows at least that height. The row is sticky, so a tall panel above it scrolls away from it, never the row. */
+.agent-composer { --composer-limit: min(40vh, 14rem); flex: 0 0 auto; display: grid; gap: 6px; margin: 6px 12px 10px; padding: 0; border: 0; max-height: max(60%, calc(var(--composer-limit) + 10px)); overflow: auto; min-width: 0; }
+@media (max-height: 620px) { .agent-composer { --composer-limit: min(30vh, 14rem); } }
+.agent-composer-row { position: sticky; bottom: 0; display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+.agent-composer-field { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0; min-width: 0; max-height: var(--composer-limit); padding: 0 6px 4px; border-radius: 24px; background: var(--av-row); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text) 10%, transparent); }
 .agent-composer-field:has(> textarea:focus-visible) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-focus-ring) 45%, transparent); }
 @supports (backdrop-filter: blur(16px)) and (background: color-mix(in srgb, black 90%, transparent)) {
   .agent-composer-field {
@@ -19,7 +21,7 @@
   .agent-composer-field { outline: 1px solid CanvasText; outline-offset: -1px; }
   .agent-composer-field:has(> textarea:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.agent-composer-field > textarea { flex: 1 1 100%; min-width: 0; min-height: 44px; max-height: min(40vh, 14rem); margin: 0; padding: 11px 8px 7px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
+.agent-composer-field > textarea { flex: 1 1 100%; min-width: 0; min-height: 44px; max-height: calc(var(--composer-limit) - 40px); overflow-y: auto; margin: 0; padding: 11px 8px 7px; border: 0; border-radius: 0; background: transparent; outline: none; resize: none; font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--theme-text); }
 .agent-composer-field > textarea:focus-visible { outline: none; }
 .agent-composer-field > textarea::placeholder { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-composer-field > .icon-button, .agent-composer-row > .icon-button, .agent-composer-row > .agent-composer-send { flex: 0 0 auto; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 50%; }
