@@ -86,8 +86,6 @@ jobs:
           fi
       - name: Verify the prepared Windows companion's scheduled task
         if: runner.os == 'Windows'
-        # Non-blocking until #3635: scheduled-task creation fails on the hosted runner and must not stop releases.
-        continue-on-error: true
         env:
           LAZYSH_TEST_COMPANION_BINARY: ${{ steps.prepare.outputs.binary }}
           LAZYSH_TEST_WINDOWS_TIMER: '1'
