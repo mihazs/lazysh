@@ -1114,11 +1114,9 @@ fn original_client_ticket_server_boot_and_final_target_guard_real_queue() {
         input(&binding, 1, Some("wrong-server")),
     );
     assert!(cross_server.get("error").is_some());
-    let pending = fixture.request(
-        "left",
-        "lazysh.guard.input",
-        input(&binding, 1, Some("literal\ntext\t🙂")),
-    );
+    let mut insert = input(&binding, 1, Some("literal\ntext\t🙂"));
+    insert["input"]["kind"] = json!("insert");
+    let pending = fixture.request("left", "lazysh.guard.input", insert);
     let challenge = original.next_control("lazysh.guard.challenge.v1");
     let busy = fixture.api("left", "lazysh.guard.prepare", json!({"boot":original.ownership["boot"],"ownership":original.ownership["ownership"],"preparation":7,"source":SOURCE}));
     assert!(
@@ -1131,26 +1129,39 @@ fn original_client_ticket_server_boot_and_final_target_guard_real_queue() {
     assert!(fixture.bytes("left").is_empty() && fixture.bytes("right").is_empty());
     original.commit(&challenge);
     assert!(Fixture::answer(pending).get("error").is_none());
-    wait_bytes(&fixture, "left", "literal\ntext\t🙂\r".as_bytes());
+    wait_bytes(&fixture, "left", "literal\ntext\t🙂".as_bytes());
     assert!(fixture.bytes("right").is_empty());
 
     let pending = fixture.request("left", "lazysh.guard.input", input(&binding, 2, None));
     let challenge = original.next_control("lazysh.guard.challenge.v1");
     original.commit(&challenge);
     assert!(Fixture::answer(pending).get("error").is_none());
-    wait_bytes(&fixture, "left", "literal\ntext\t🙂\r\u{1b}".as_bytes());
+    wait_bytes(&fixture, "left", "literal\ntext\t🙂\u{1b}".as_bytes());
 
     // Hold the original challenge, then move that very client before commit.
-    let pending = fixture.request(
-        "left",
-        "lazysh.guard.input",
-        input(&binding, 3, Some("must-not-arrive")),
-    );
+    let mut stale_insert = input(&binding, 3, Some("must-not-arrive"));
+    stale_insert["input"]["kind"] = json!("insert");
+    let pending = fixture.request("left", "lazysh.guard.input", stale_insert);
     let challenge = original.next_control("lazysh.guard.challenge.v1");
     let next_workspace = original.projection["workspaces"][1]["workspace_id"].clone();
     let moved =
         original.endpoint_request("workspace.focus", json!({"workspace_id":next_workspace}));
     assert!(moved.get("error").is_none());
+    original.wait_view(Some(next_workspace.as_str().unwrap()));
+    let replacement_pane = original.projection["focused_pane_id"].clone();
+    let started = fixture.api(
+        "left",
+        "pane.send_input",
+        json!({
+            "pane_id": replacement_pane,
+            "text": "stty raw -echo; : > replacement-ready; exec cat > replacement-bytes",
+            "keys": ["Enter"]
+        }),
+    );
+    assert!(started.get("error").is_none());
+    let replacement_root = fixture.base.join("left");
+    crate::support::wait_for_file(&replacement_root.join("replacement-ready"), BOUND);
+    crate::support::wait_for_file(&replacement_root.join("replacement-bytes"), BOUND);
     original.commit(&challenge);
     assert!(Fixture::answer(pending).get("error").is_some());
     let replay = fixture.api(
@@ -1159,7 +1170,10 @@ fn original_client_ticket_server_boot_and_final_target_guard_real_queue() {
         input(&binding, 4, Some("no-rebind")),
     );
     assert!(replay.get("error").is_some());
-    wait_bytes(&fixture, "left", "literal\ntext\t🙂\r\u{1b}".as_bytes());
+    wait_bytes(&fixture, "left", "literal\ntext\t🙂\u{1b}".as_bytes());
+    assert!(fs::read(replacement_root.join("replacement-bytes"))
+        .unwrap()
+        .is_empty());
     assert!(fixture.bytes("right").is_empty());
     let moved_back =
         original.endpoint_request("workspace.focus", json!({"workspace_id":initial_workspace}));
@@ -1187,7 +1201,7 @@ fn original_client_ticket_server_boot_and_final_target_guard_real_queue() {
     wait_bytes(
         &fixture,
         "left",
-        "literal\ntext\t🙂\r\u{1b}reprepared\r".as_bytes(),
+        "literal\ntext\t🙂\u{1b}reprepared\r".as_bytes(),
     );
     let revoked = fixture.api(
         "left",

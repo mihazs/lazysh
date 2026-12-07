@@ -798,21 +798,12 @@ pub enum Action {
         receipt: String,
     },
 }
-/// The guard takes `send` and `request_stop` only.
+/// Only the managed host guard can insert into the verified runtime.
 fn guarded_input(input: &Input) -> WireOutcome<()> {
-    // Herdr's guard has no paste buffer and no key profile: a long prompt, a dialog answer and a mode cycle stay in the terminal.
-    if matches!(
-        input,
-        Input::SendLong { .. }
-            | Input::Insert { .. }
-            | Input::Type { .. }
-            | Input::Select { .. }
-            | Input::Submit { .. }
-            | Input::Pick { .. }
-            | Input::Dismiss { .. }
-            | Input::CycleMode {}
-    ) {
-        return Err(Fault::Invalid);
+    match input {
+        Input::Send { .. } | Input::RequestStop => {}
+        Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
+        _ => return Err(Fault::Invalid),
     }
     input.validate().map_err(|_| Fault::Invalid)
 }

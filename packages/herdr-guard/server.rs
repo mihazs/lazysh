@@ -485,14 +485,17 @@ impl HeadlessServer {
                 .state
                 .runtime_for_pane_in_workspace(&self.app.terminal_runtimes, workspace, pane)
                 .ok_or("guard_stale")?;
+            let submit = matches!(&input, Input::Send { .. });
             let bytes = match input {
-                Input::Send { text } => {
+                Input::Send { text } | Input::Insert { text } => {
                     let mut text = if text.contains(['\n', '\t']) {
                         crate::server::terminal_attach::paste_payload_for_runtime(runtime, &text)
                     } else {
                         text
                     };
-                    text.push('\r');
+                    if submit {
+                        text.push('\r');
+                    }
                     text.into_bytes()
                 }
                 Input::RequestStop => vec![0x1b],
