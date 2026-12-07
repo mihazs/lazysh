@@ -5,7 +5,7 @@ import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {NativeGui} from './fixture';
 import {socketInventory} from './socketOwner';
-import {openOwnedSsh,ownedCompanionSsh,ownedSshGui,typeText} from './sshUi';
+import {expectManagedHerdrClient,openOwnedSsh,ownedCompanionSsh,ownedSshGui,typeText} from './sshUi';
 import {tmuxClients} from './tmuxPane';
 
 type Browser=NonNullable<NativeGui['browser']>;
@@ -189,9 +189,12 @@ export class HerdrReportingAgent extends ReportingAgent {
     return {pane:[info.pane_id,info.terminal_id,info.tab_id,info.scroll.max_offset_from_bottom].join(':'),clients:connections.join('\n'),count:connections.length};
   }
 
-  static async start(fixture:Fixture) {
+  static async start(fixture:Fixture,managedBinary?:string) {
     fixture.captureSafe=false;
-    const herdr=await HerdrFixture.start(herdrTools());fixture.ssh=herdr;
+    const tools=herdrTools();
+    if(managedBinary)tools.herdrBinary=managedBinary;
+    const herdr=await HerdrFixture.start(tools);fixture.ssh=herdr;
+    const managed=managedBinary?await herdr.installManagedBinary(managedBinary):undefined;
     const {ssh}=herdr,directory=ssh.directory;
     const script=await this.install(directory);
     // Herdr resolves a reported Claude session in the agent's own home: `$HOME/.claude/projects/<folder>/<session>.jsonl`.
@@ -210,7 +213,8 @@ export class HerdrReportingAgent extends ReportingAgent {
     },{timeout:15_000,interval:100});
     await herdr.run(['pane','report-agent-session',pane,'--source','herdr:claude','--agent','claude','--agent-session-id',session]);
     const gui=fixture.gui=await NativeGui.start();
-    const {browser,terminal}=await openOwnedSsh(gui,ssh,'ssh',ssh.port,{kind:'herdr',name:herdr.name});
+    const {browser,terminal}=await openOwnedSsh(gui,ssh,'ssh',ssh.port,{kind:'herdr',name:herdr.name,...(managed?{backend:'managed'}:{})});
+    if(managed)await expectManagedHerdrClient(browser,herdr,managed);
     const agent=new HerdrReportingAgent(gui,herdr,browser,terminal,pane);
     await agent.waitFor('READY');
     return agent;
