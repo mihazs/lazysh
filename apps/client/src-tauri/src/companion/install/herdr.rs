@@ -211,6 +211,38 @@ impl Operation {
         ))
     }
 }
+/// Whether the host can be offered the managed Herdr: a positively identified Unix host whose verified release lists the
+/// managed file for it, with no Herdr of its own (on the PATH or in the official installer's directory) and no managed one.
+/// Reads only; any doubt (no release, no answer, a network failure) is "no offer".
+pub(super) async fn offer(
+    session: Arc<Session>,
+    lease: &AccessLease,
+    publisher: &release::Publisher,
+) -> Result<bool> {
+    let op = Operation::start(Route::Herdr, session, lease, Channel::new(|_| Ok(())), 60)?;
+    op.active(async {
+        let Some(unix) = resolve::detect(&op.session, &op.lease)
+            .await?
+            .and_then(resolve::Host::unix)
+        else {
+            return Ok(false);
+        };
+        if publisher.select(&unix.herdr_target()).await.is_err() {
+            return Ok(false);
+        }
+        let probe = format!(
+            "if command -v herdr >/dev/null 2>&1 || test -e {} || test -e \"$HOME/{}\"; then printf present; else printf absent; fi",
+            ssh::quote(&unix.herdr()),
+            crate::herdr_path::MANAGED_EXECUTABLE
+        );
+        match op.command(crate::herdr_path::with_path(&probe)).await?.trim() {
+            "absent" => Ok(true),
+            "present" => Ok(false),
+            _ => Err(invalid_reply()),
+        }
+    })
+    .await
+}
 /// Deletes the managed binary and nothing else: no server is stopped and no session or configuration is touched.
 pub(crate) async fn remove(session: Arc<Session>, lease: &AccessLease) -> Result<Removed> {
     let flight = Arc::new(Flight {
