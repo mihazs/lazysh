@@ -2838,7 +2838,7 @@ const translations = {
   agentModelReasonPaneBusy: ["o agente está respondendo a uma mensagem", "el agente está respondiendo a un mensaje"],
   agentModelReasonTimeout: ["sem resposta a tempo", "sin respuesta a tiempo"],
   agentModelReadOnlyAgent: ["{{agent}} não permite trocar o modelo por aqui.", "{{agent}} no permite cambiar el modelo desde aquí."],
-  agentModelReadOnlyNoInput: ["Esta tela não consegue digitar no {{agent}}, então o modelo não pode ser trocado por aqui. Use um painel tmux.", "Esta vista no puede escribir en {{agent}}, así que no se puede cambiar el modelo desde aquí. Usa un panel de tmux."],
+  agentModelReadOnlyNoInput: ["Esta tela não consegue digitar no {{agent}}, então o modelo não pode ser trocado por aqui. Use um painel tmux, Zellij ou Herdr.", "Esta vista no puede escribir en {{agent}}, así que no se puede cambiar el modelo desde aquí. Usa un panel de tmux, Zellij o Herdr."],
   agentModelReadOnlyVersion: ["Esta versão do {{agent}} ainda não foi verificada para trocar o modelo.", "Esta versión de {{agent}} aún no se ha verificado para cambiar el modelo."],
   agentModelReadOnlyCatalog: ["O {{agent}} ainda não listou seus modelos neste host.", "{{agent}} aún no ha listado sus modelos en este host."],
   agentModelReadOnlyOld: ["Atualize o companion neste host para trocar o modelo.", "Actualiza el companion en este host para cambiar el modelo."],

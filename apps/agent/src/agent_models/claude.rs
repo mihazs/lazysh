@@ -4,6 +4,7 @@
 //!
 //! Never typed: `/model <id>` and `/effort <level>`. Both were observed (2.1.326) to overwrite the saved default in
 //! `~/.claude/settings.json`, and Enter in the dialog does the same; only `s` is session-only.
+use super::multiplexers::{has_input_path, open};
 use super::{
     config_dir, text, Capability, Change, Effort, Model, ModelAdapter, ModelAgent, ModelList,
     Observed, Outcome, Target,
@@ -239,12 +240,7 @@ impl ModelAdapter for Claude {
         if running.is_some() && !known.is_some_and(|(major, minor, _)| (major, minor) == (2, 1)) {
             read_only("unsupported_version");
         }
-        if target.pane_id.is_none()
-            || target
-                .server
-                .as_deref()
-                .is_some_and(|server| !server.starts_with("tmux:"))
-        {
+        if !has_input_path(target) {
             read_only("no_input_path");
         }
         let models = file
@@ -301,18 +297,10 @@ impl ModelAdapter for Claude {
         {
             return Ok(Outcome::refused("unsupported_effort", None));
         }
-        let (Some(pane), server) = (target.pane_id.as_deref(), target.server.as_deref()) else {
+        let Some(mut pane) = open(target)? else {
             return Ok(Outcome::refused("no_input_path", None));
         };
-        drive(
-            &mut TmuxPane {
-                label: server.and_then(|server| server.strip_prefix("tmux:")),
-                pane,
-            },
-            &list.models,
-            model,
-            change.effort.as_deref(),
-        )
+        drive(&mut pane, &list.models, model, change.effort.as_deref())
     }
 }
 
@@ -335,9 +323,9 @@ pub(super) trait Pane {
     fn key(&mut self, key: Key) -> Result<()>;
 }
 
-struct TmuxPane<'a> {
-    label: Option<&'a str>,
-    pane: &'a str,
+pub(super) struct TmuxPane<'a> {
+    pub(super) label: Option<&'a str>,
+    pub(super) pane: &'a str,
 }
 impl TmuxPane<'_> {
     fn tmux(&self, args: &[&str]) -> Result<Vec<u8>> {

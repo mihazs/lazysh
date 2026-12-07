@@ -2840,7 +2840,7 @@ export const english = {
   agentModelReasonPaneBusy: "the agent is answering a prompt",
   agentModelReasonTimeout: "no answer in time",
   agentModelReadOnlyAgent: "{{agent}} can't change model from here.",
-  agentModelReadOnlyNoInput: "This view can't type into {{agent}}, so the model can't be changed from here. Use a tmux pane.",
+  agentModelReadOnlyNoInput: "This view can't type into {{agent}}, so the model can't be changed from here. Use a tmux, Zellij or Herdr pane.",
   agentModelReadOnlyVersion: "This version of {{agent}} has not been checked for model changes.",
   agentModelReadOnlyCatalog: "{{agent}} has not listed its models on this host yet.",
   agentModelReadOnlyOld: "Update the companion on this host to change model.",

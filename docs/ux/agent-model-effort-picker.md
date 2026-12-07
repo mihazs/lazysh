@@ -1,6 +1,6 @@
 # Agent view model and effort picker
 
-Status: built for Claude Code on tmux ([#3925](https://github.com/mihazs/lazysh/issues/3925)); every other agent shows the read-only chip with its reason until its row below is observed. As built: the picker is the app's shared sheet dialog (a bottom sheet on a phone, a centred dialog on a desktop, with its focus trap and Escape), not a popover anchored to the chip; the "recently used" ordering is not built, and the list shows the first five models with **More models** for the rest. Issue [#2237](https://github.com/mihazs/lazysh/issues/2237), epic
+Status: built for Claude Code on tmux, Zellij and Herdr ([#3925](https://github.com/mihazs/lazysh/issues/3925)); every other agent shows the read-only chip with its reason until its row below is observed. As built: the picker is the app's shared sheet dialog (a bottom sheet on a phone, a centred dialog on a desktop, with its focus trap and Escape), not a popover anchored to the chip; the "recently used" ordering is not built, and the list shows the first five models with **More models** for the rest. Issue [#2237](https://github.com/mihazs/lazysh/issues/2237), epic
 [#2236](https://github.com/mihazs/lazysh/issues/2236). Implemented by the host actions
 ([#2238](https://github.com/mihazs/lazysh/issues/2238)), the client chip and picker
 ([#2239](https://github.com/mihazs/lazysh/issues/2239)) and the other agents
@@ -30,7 +30,7 @@ toast that disappears.
 - Placement: in the wrapping chip row directly above the composer, alongside the background-work counters
   ([#3148](https://github.com/mihazs/lazysh/issues/3148)). Show the row when a bound conversation reports session metadata,
   even with no background work. Until the full picker is available, the desktop header remains informational and the chip
-  opens the guarded Claude Code model list on supported tmux sessions. Other conversations explain read-only access.
+  opens the guarded Claude Code model list on supported tmux, Zellij and Herdr sessions. Other conversations explain read-only access.
 - Content: `<model> · <effort>`. With no effort (the agent has none, or does not report it) it is `<model>` only.
 - Size: 32 px tonal pill, 13 px medium text, a chevron; its tap area is 44 px.
 - Truncation: the chip is at most 45% of the composer row (162 px on a 360 px phone). A longer name is cut at the end
@@ -87,7 +87,7 @@ status region.
 | Applying | The host is applying the change and waiting for the read-back. | pending, the new choice | Switching to {model}… |
 | Applied | The read-back matches. | applied, the reported value | Now using {model}. |
 | Failed | The host answered refused or the read-back did not match. | failed, the reported (old) value | Could not switch: {reason}. **Retry** |
-| Agent cannot switch | The capability record says no, or the multiplexer has no input path for it. | read-only, the reported value | {agent} can't change model from here. |
+| Agent cannot switch | The capability record says no, or the pane has no input path for it (rmux, a terminal with no multiplexer, a pane that is gone, or no live pane). | read-only, the reported value | {agent} can't change model from here. |
 | Companion too old | The companion does not answer the new actions. | read-only, the reported value | Update the companion on {host} to change model. |
 
 The chip shows the value the agent reports, never only the value asked for: after Applied or Failed it is the read-back.
@@ -156,8 +156,13 @@ and this table is updated then. Until a row is confirmed, the chip is read-only 
 | Cline | *To observe* | *To observe* | *To observe* | — | — |
 | Pi, OMP, Hermes | *To observe* | *To observe* | *To observe* | — | State only |
 
-Multiplexers: a mechanism that uses guarded keys works wherever the guarded input path does (tmux, Zellij, Herdr and no
-multiplexer, per [Agent view](../agent-view.md)); a pane without that path shows the read-only chip with the reason.
+Multiplexers: the companion drives the agent's own dialog through one `Pane` per multiplexer, so every adapter that uses keys
+works wherever one exists. tmux (`send-keys`, `capture-pane`), Zellij (`action send-keys`, `write-chars`, `dump-screen` of the one
+pane, after the pane list proves it is a live terminal pane) and Herdr (`pane send-keys`, `send-text`, `read`) switch the model;
+the pane is named as the agent's hook report names it (`%7`, `zellij:<session>:<n>`, `herdr:<session>:<pane id>`). The same
+safety rules hold on each: the closed key set, an empty prompt box and no running turn, `s` for this session only, and
+`applied` only after the screen is read back. rmux (a tmux-family binary that was never run against the dialog) and a terminal
+with no multiplexer (only the app can write to its bytes, not the companion) show the read-only chip with `no_input_path`.
 
 ## Out of scope
 

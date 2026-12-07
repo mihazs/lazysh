@@ -137,6 +137,7 @@ describe('a Zellij session',()=>{
       if(command==='agent_reported_history_reference'){const id=(args as {agentSessionId:string}).agentSessionId;return {schemaVersion:1,sessionId:id,status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:rows.find(item=>item.sessionId===id)?.paneId};}
       if(command==='agent_reported_conversation')return page('claude',turn('Explain the build','The build uses Vite.'));
       if(command==='zellij_agent_input')return null;
+      if(command==='agent_models_list' || command==='agent_models_set')return modelHost(command,args);
       throw new Error(`Unexpected ${command}`);
     });
   }
@@ -155,6 +156,21 @@ describe('a Zellij session',()=>{
     await send('Run the tests');
     expect(calls('zellij_agent_input')).toEqual([{sessionId:'ssh',target:{zellijSession:'work',pane:7,agent:'claude'},input:{kind:'send',text:'Run the tests'}}]);
     expect(calls('tmux_chat')).toEqual([]);
+  });
+
+  it('lists the models of the bound Zellij pane and switches one through the companion, not by typing into the pane',async()=>{
+    zellijHost([row('Claude Code','zellij:work:7','done')]);
+    sessionPage({model:'claude-opus-4-7',effort:'high'});
+    modelHost=command=>command==='agent_models_list'
+      ?{schemaVersion:1,agent:'claude',models:[{id:'claude-sonnet-4-6',name:'Sonnet 4.6',section:'main',efforts:[{id:'high'}]}],capability:{version:1,canModel:true,canEffort:true,midTurn:'refuse',mechanism:'tmuxModelDialog'}}
+      :{schemaVersion:1,result:'applied',observed:{model:'claude-sonnet-4-6',effort:'high'}};
+    render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={labels} onShowTerminal={()=>{}}/>);
+    await advance(0);
+    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'claude',paneId:'zellij:work:7',agentSessionId:'Claude Code-session'}]);
+    fireEvent.click(screen.getByRole('button',{name:'Model Opus 4.7, effort high. Change'}));await advance(0);
+    fireEvent.click(within(screen.getByRole('dialog',{name:'Model and effort'})).getByRole('option',{name:/Sonnet 4.6/}));await advance(0);
+    expect(calls('agent_models_set')).toEqual([{sessionId:'ssh',agent:'claude',paneId:'zellij:work:7',agentSessionId:'Claude Code-session',model:'claude-sonnet-4-6',effort:undefined}]);
+    expect(calls('zellij_agent_input')).toEqual([]);
   });
 
   it('lists the agents of the session when several run in it, and sends to the pane of the one picked',async()=>{
@@ -187,12 +203,14 @@ async function openConversation(messages:unknown[]) {
   return screen.getByRole('region',{name:'Conversation messages'});
 }
 
+/** The conversation page of the mocked host with the session metadata (model and effort) the agent itself reports. */
+const sessionPage=(session:unknown)=>{const base=vi.mocked(invoke).getMockImplementation()!;vi.mocked(invoke).mockImplementation(async(command,args)=>{const reply=await base(command,args);return command==='agent_reported_conversation'?{...(reply as object),session}:reply;});};
+
 describe('Model picker on the chip',()=>{
   const catalog={schemaVersion:1,agent:'claude',models:[
     {id:'claude-opus-4-7',name:'Opus 4.7',description:'Opus',section:'main',defaultEffort:'high',efforts:[{id:'low'},{id:'high'},{id:'max'}]},
     {id:'claude-sonnet-4-6',name:'Sonnet 4.6',description:'Sonnet',section:'main',defaultEffort:'high',efforts:[{id:'low'},{id:'medium'},{id:'high'},{id:'max'}]}],
     capability:{version:1,canModel:true,canEffort:true,midTurn:'refuse',mechanism:'tmuxModelDialog'},actions:{listModels:true,setModel:true,setEffort:true}};
-  const sessionPage=(session:unknown)=>{const base=vi.mocked(invoke).getMockImplementation()!;vi.mocked(invoke).mockImplementation(async(command,args)=>{const reply=await base(command,args);return command==='agent_reported_conversation'?{...(reply as object),session}:reply;});};
   const mount=()=>render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
 
   it('lists the models for the bound pane, drops the /model menu entry and sets the chosen model by id without typing into the pane',async()=>{
@@ -526,6 +544,8 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   expect(screen.getByText('Verified answer')).toBeTruthy();
   expect(calls('agent_herdr_conversation')).toEqual([{sessionId:'ssh',target:{agent:'codex',agentSessionId:'session-one',herdrSession:'owned',paneId:'w2E:pF',terminalId:'term-one',allowLargeHistory:true}}]);
   expect(transcriptReads()).toEqual([]);
+  // The model picker names the linked Herdr pane the way the companion's reports do, so the companion can switch the model there.
+  expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'codex',paneId:'herdr:owned:w2E:pF',agentSessionId:'session-one'}]);
   // The guarded terminal is the pane Herdr links the conversation to, so no destination step is shown and nothing is sent until Send.
   const guarded=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string}}).action.kind);
   expect(guarded()).toEqual(['status','prepare','confirm']);
