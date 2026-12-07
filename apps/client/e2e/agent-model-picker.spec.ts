@@ -7,14 +7,14 @@ const catalog = {schemaVersion: 1, agent: 'claude', capability: {version: 1, can
   {id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', section: 'more', efforts: []},
 ]};
 
-async function open(page: Page, answers: Record<string, unknown>) {
+async function open(page: Page, answers: Record<string, unknown>, agent = 'claude') {
   await page.goto('/');
-  await page.evaluate(async answers => {
+  await page.evaluate(async ([answers, agent]) => {
     const sent: unknown[] = [];
     (window as unknown as {sent: unknown[]}).sent = sent;
     const {mountAgentModelHarness} = await import('/e2e/fixtures/AgentModelHarness.tsx');
-    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return answers[command]; }) as never);
-  }, answers);
+    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode');
+  }, [answers, agent] as const);
 }
 const sent = (page: Page) => page.evaluate(() => (window as unknown as {sent: [string, Record<string, unknown>][]}).sent);
 
@@ -54,4 +54,24 @@ test('an agent that cannot switch shows its reason, not a list', async ({page}) 
   await page.getByRole('button', {name: /^Model Sonnet 5.5, effort high\. Claude Code can't change model from here\.$/}).click();
   await expect(page.locator('.agent-status-bar').getByRole('status')).toHaveText("Claude Code can't change model from here.");
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('OpenCode models are grouped by provider and a change is sent by session id with no pane', async ({page}) => {
+  const variant = (id: string) => ({id});
+  await open(page, {
+    agent_models_list: {schemaVersion: 1, agent: 'opencode', capability: {version: 1, canModel: true, canEffort: true, midTurn: 'queue', mechanism: 'openCodeService'}, current: {model: 'openai/gpt-5', effort: 'low'}, models: [
+      {id: 'openai/gpt-5', name: 'GPT-5', section: 'main', group: 'openai', reportedAs: 'gpt-5', efforts: ['low', 'high'].map(variant)},
+      {id: 'github-copilot/gpt-5', name: 'GPT-5 (Copilot)', section: 'main', group: 'github-copilot', reportedAs: 'gpt-5', efforts: []}]},
+    agent_models_set: {schemaVersion: 1, result: 'applied', observed: {model: 'openai/gpt-5', effort: 'high'}},
+  }, 'opencode');
+  await page.getByRole('button', {name: 'Model GPT-5, effort low. Change'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Model and effort'});
+  await expect(dialog.getByRole('group')).toHaveCount(2);
+  await expect(dialog.getByRole('option', {name: 'GPT-5', exact: true})).toHaveAttribute('aria-selected', 'true');
+  await dialog.getByRole('radio', {name: 'high'}).click();
+  await expect(dialog).toBeHidden();
+  const [, set] = (await sent(page)).find(([command]) => command === 'agent_models_set')!;
+  expect(set).toMatchObject({agentSessionId: 'ses_1', model: 'openai/gpt-5', effort: 'high'});
+  expect(set.paneId).toBeUndefined();
+  await expect(page.getByRole('button', {name: 'Model GPT-5, effort high. Change'})).toBeFocused();
 });

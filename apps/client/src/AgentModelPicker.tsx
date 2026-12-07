@@ -2,6 +2,7 @@ import {Check, ChevronDown} from 'lucide-react';
 import {useEffect, useRef, useState, type KeyboardEvent} from 'react';
 import Modal from './Modal';
 import {effortLabel, failureText, modelLabel} from './agentModelCopy';
+import type {ModelEntry} from './agentModels';
 import type {AgentModelPicker as Picker} from './useAgentModelPicker';
 import {t} from './i18n/core';
 import './AgentModelPicker.css';
@@ -21,6 +22,12 @@ export default function AgentModelPicker({picker, agent, onClose}: {picker: Pick
   const mine = models.find(model => model.id === current.model);
   const rows = all ? models : mine && !shownHead.includes(mine) ? [...shownHead, mine] : shownHead;
   const hidden = models.length - rows.length;
+  // Models an agent groups (OpenCode: by provider) sit under their heading; one without groups is a plain list.
+  const sections = rows.reduce<{group?: string; items: ModelEntry[]}[]>((out, model) => {
+    const last = out[out.length - 1];
+    if (last && last.group === model.group) last.items.push(model); else out.push({group: model.group, items: [model]});
+    return out;
+  }, []);
   const efforts = mine?.efforts ?? [];
   const asked = useRef(false);
   const choose = (change: Parameters<Picker['apply']>[0]) => { asked.current = true; picker.apply(change); };
@@ -43,10 +50,13 @@ export default function AgentModelPicker({picker, agent, onClose}: {picker: Pick
       {picker.status === 'error' && <p role="alert">{t('agentModelListFailed')} <button type="button" className="subtle-button" onClick={picker.reload}>{t('agentModelRetry')}</button></p>}
       {models.length === 0 && picker.status !== 'error' && <div className="agent-model-skeleton" aria-hidden="true"><span /><span /><span /></div>}
       <div ref={list} role="listbox" aria-labelledby="agent-model-section" aria-disabled={busy || undefined}>
-        {rows.map(model => <div key={model.id} role="option" tabIndex={model.id === (mine?.id ?? rows[0].id) ? 0 : -1} aria-selected={model.id === current.model} data-busy={busy || undefined}
+        {sections.map(section => <div key={section.group ?? ''} role={section.group ? 'group' : 'presentation'} aria-label={section.group}>
+          {section.group && <div className="agent-model-group" aria-hidden="true">{section.group}</div>}
+          {section.items.map(model => <div key={model.id} role="option" tabIndex={model.id === (mine?.id ?? rows[0].id) ? 0 : -1} aria-selected={model.id === current.model} data-busy={busy || undefined}
           onClick={() => !busy && model.id !== current.model && choose({model: model.id})} onKeyDown={event => { move(event); if (!busy && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); if (model.id !== current.model) choose({model: model.id}); } }}>
           <span><strong>{model.name}</strong>{model.description && <small>{model.description}</small>}</span>
           {model.id === current.model && <Check size={18} aria-hidden="true" />}
+        </div>)}
         </div>)}
       </div>
       {hidden > 0 && <button type="button" className="agent-model-more" onClick={() => setAll(true)}><ChevronDown size={16} aria-hidden="true" />{t('agentModelMore')}</button>}

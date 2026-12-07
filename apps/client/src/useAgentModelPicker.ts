@@ -4,6 +4,15 @@ import {companionTooOld, listModels, setModel, type ModelCapability, type ModelC
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 export type PickerNote = {kind: 'applying' | 'applied' | 'queued' | 'failed'; model?: string; reason?: string};
 export type Shown = {model?: string; effort?: string};
+
+/** The list's own id for a model the agent's transcript reports under another name (OpenCode reports no provider): the one listed
+ * model with that name, or, when several share it, the one the host read from the session. */
+const listed = (shown: Shown, models: ModelEntry[], host?: Shown): Shown => {
+  if (!shown.model || models.some(model => model.id === shown.model)) return shown;
+  const named = models.filter(model => model.reportedAs === shown.model);
+  const hit = named.length === 1 ? named[0] : named.find(model => model.id === host?.model);
+  return hit ? {...shown, model: hit.id} : shown;
+};
 export type AgentModelPicker = {
   status: 'loading' | 'ready' | 'readonly' | 'error';
   models: ModelEntry[];
@@ -25,7 +34,7 @@ export type AgentModelPicker = {
  * `target` is absent when no live pane can be driven (a history view, Zellij, no multiplexer): the chip then says why. */
 export function useAgentModelPicker({target, session, turnRunning, invoke}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke}): AgentModelPicker {
   const key = target ? JSON.stringify(target) : '';
-  const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
+  const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string; hostCurrent?: Shown}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
   const [confirmed, setConfirmed] = useState<{shown: Shown; baseline: Shown}>();
   const [requested, setRequested] = useState<Shown>();
   const [pending, setPending] = useState(false);
@@ -47,13 +56,14 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
       if (!catalog) setState({key, status: 'error', models: []});
       else if (catalog.capability.readOnly || !catalog.capability.canModel) setState({key, status: 'readonly', models: catalog.models, capability: catalog.capability, readOnly: catalog.capability.readOnly ?? 'agent_cannot_switch'});
       else if (!catalog.models.length) setState({key, status: 'readonly', models: [], capability: catalog.capability, readOnly: 'catalog_missing'});
-      else setState({key, status: 'ready', models: catalog.models, capability: catalog.capability});
+      else setState({key, status: 'ready', models: catalog.models, capability: catalog.capability, hostCurrent: catalog.current});
     }).catch(error => { if (alive) setState(companionTooOld(error) ? {key, status: 'readonly', models: [], readOnly: 'companion_too_old'} : {key, status: 'error', models: []}); });
     return () => { alive = false; };
   }, [key, reloads, invoke]); // eslint-disable-line react-hooks/exhaustive-deps -- `target` is represented by `key`.
 
   // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived.
-  const current = useMemo<Shown>(() => confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, [confirmed, session]);
+  const current = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, state.models, state.hostCurrent),
+    [confirmed, session, state.models, state.hostCurrent]);
 
   const run = useCallback(async (change: ModelChange) => {
     const at = latest.current;
@@ -67,9 +77,10 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
       const outcome = await setModel(invoke, at.target, change);
       if (!done()) return;
       setPending(false);
-      if (outcome?.result === 'applied' && outcome.observed) {
+      // `queued` with a read-back is a switch the agent holds for its next turn: what it now holds is shown, with the note.
+      if ((outcome?.result === 'applied' || outcome?.result === 'queued') && outcome.observed) {
         setConfirmed({shown: {model: outcome.observed.model, effort: outcome.observed.effort}, baseline: {model: session.model, effort: session.effort}});
-        setRequested(undefined); setNote({kind: 'applied', model: name});
+        setRequested(undefined); setNote({kind: outcome.result, model: name});
       } else if (outcome?.result === 'queued') setNote({kind: 'queued', model: name});
       else { setRequested(undefined); setNote({kind: 'failed', model: name, reason: outcome?.reason ?? 'not_confirmed'}); }
     } catch (error) {

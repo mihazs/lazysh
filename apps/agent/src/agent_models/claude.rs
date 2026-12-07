@@ -195,6 +195,7 @@ fn model_of(entry: &Entry) -> Result<Model> {
             .transpose()?
             .map(str::to_owned),
         efforts,
+        ..Model::default()
     })
 }
 

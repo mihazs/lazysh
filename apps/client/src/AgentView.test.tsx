@@ -1193,6 +1193,20 @@ describe('OpenCode pane',()=>{
   const opencodeRow=(session=opencodeSession)=>({...row('OpenCode','%3'),sessionId:session});
   const mount=async(rows:unknown[],discovered:unknown=opencodeDiscovery,page:unknown=opencodePage)=>{discoveryHost(rows,discovered,[page]);await mountTmux();};
 
+
+  it('switches the session by its id through the model badge in Zellij, where no pane can be driven',async()=>{
+    discoveryHost([{...opencodeRow(),paneId:'zellij:work:7'}],opencodeDiscovery,[{...opencodePage,session:{model:'gpt-5',effort:'low'}}]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_models_list'
+      ?{schemaVersion:1,agent:'opencode',models:[{id:'openai/gpt-5',name:'GPT-5',group:'openai',reportedAs:'gpt-5',efforts:[{id:'low'},{id:'high'}]}],capability:{version:1,canModel:true,canEffort:true,midTurn:'queue',mechanism:'openCodeService'},actions:{listModels:true,setModel:true,setEffort:true}}
+      :command==='agent_models_set'?{schemaVersion:1,result:'applied',observed:{model:'openai/gpt-5',effort:'high'}}:base(command,args));
+    render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={{backend:'zellij',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);
+    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'opencode',paneId:undefined,server:undefined,agentSessionId:opencodeSession}]);
+    fireEvent.click(screen.getByRole('button',{name:'Model GPT-5, effort low. Change'}));await advance(0);
+    fireEvent.click(within(screen.getByRole('dialog',{name:'Model and effort'})).getByRole('radio',{name:'high'}));await advance(0);
+    expect(calls('agent_models_set')).toEqual([{sessionId:'ssh',agent:'opencode',paneId:undefined,server:undefined,agentSessionId:opencodeSession,model:'openai/gpt-5',effort:'high'}]);
+    expect(screen.getByRole('button',{name:'Model GPT-5, effort high. Change'})).toBeTruthy();
+  });
   it('binds from the hook report of this pane through its database and reads the session',async()=>{
     await mount([opencodeRow()]);
     expect(screen.getByText('reply with the single word ok')).toBeTruthy();

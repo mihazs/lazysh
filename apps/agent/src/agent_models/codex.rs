@@ -106,6 +106,7 @@ impl ModelAdapter for Codex {
                         .transpose()?
                         .map(str::to_owned),
                     efforts,
+                    ..Model::default()
                 })
             })
             .collect::<Result<Vec<_>>>()?;

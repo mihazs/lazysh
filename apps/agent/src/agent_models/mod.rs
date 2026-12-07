@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 mod claude;
 mod codex;
+mod opencode;
 
 const MAX_TEXT: usize = 400;
 
@@ -99,7 +100,7 @@ pub struct Effort {
     pub name: Option<String>,
     pub description: Option<String>,
 }
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
     pub id: String,
@@ -111,6 +112,12 @@ pub struct Model {
     pub default_effort: Option<String>,
     /// The levels this model supports, in the agent's order; effort is always per model.
     pub efforts: Vec<Effort>,
+    /// A heading the picker lists the model under (OpenCode: its provider); absent when the agent has no such grouping.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The id the agent's own transcript reports for this model, when that is not `id` (OpenCode reports no provider).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_as: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,6 +160,9 @@ pub struct ModelList {
     pub source: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fetched_at: Option<String>,
+    /// What the session uses now, when the agent can say (not the saved default).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<Observed>,
     pub models: Vec<Model>,
     pub capability: Capability,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -176,6 +186,7 @@ impl ModelList {
             agent: agent.name(),
             source,
             fetched_at: None,
+            current: None,
             models,
             capability,
             reason: None,
@@ -209,6 +220,13 @@ impl Outcome {
             result: "applied",
             reason: None,
             observed: Some(observed),
+        }
+    }
+    /// The change reached the agent and applies from its next turn; `observed` is what the agent now holds.
+    pub(crate) fn queued(observed: Observed) -> Self {
+        Self {
+            result: "queued",
+            ..Self::applied(observed)
         }
     }
     pub(crate) fn refused(reason: &'static str, observed: Option<Observed>) -> Self {
@@ -252,6 +270,7 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
     match agent {
         ModelAgent::Claude => Box::new(claude::Claude),
         ModelAgent::Codex => Box::new(codex::Codex),
+        ModelAgent::Opencode => Box::new(opencode::Opencode),
         other => Box::new(ReadOnly(other)),
     }
 }
