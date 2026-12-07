@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 2.2.1
+
+### Patch Changes
+
+- test(android): record where the handback PID marker is lost when it never shows ([#3949](https://github.com/mihazs/lazysh/pull/3949))
+
 ## 2.2.0
 
 ### Minor Changes
