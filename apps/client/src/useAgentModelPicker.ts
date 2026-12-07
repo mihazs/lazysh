@@ -10,6 +10,8 @@ export type AgentModelPicker = {
   capability?: ModelCapability;
   /** Why the chip is read-only: a host reason, or `companion_too_old`, or `no_input_path` for a view with no live pane. */
   readOnly?: string;
+  /** The model and effort the agent's own settings name, for an agent that reports no session of its own. Configured, not confirmed. */
+  configured?: Shown;
   /** What the agent itself confirmed: the transcript's value, or the host's read-back after a change. Never only what was asked. */
   current: Shown;
   /** The change waiting for the host or for the end of the turn, shown muted until it is read back. */
@@ -25,7 +27,7 @@ export type AgentModelPicker = {
  * `target` is absent when no live pane can be driven (a history view, Zellij, no multiplexer): the chip then says why. */
 export function useAgentModelPicker({target, session, turnRunning, invoke}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke}): AgentModelPicker {
   const key = target ? JSON.stringify(target) : '';
-  const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
+  const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string; configured?: Shown}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
   const [confirmed, setConfirmed] = useState<{shown: Shown; baseline: Shown}>();
   const [requested, setRequested] = useState<Shown>();
   const [pending, setPending] = useState(false);
@@ -45,7 +47,7 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
     listModels(invoke, target).then(catalog => {
       if (!alive) return;
       if (!catalog) setState({key, status: 'error', models: []});
-      else if (catalog.capability.readOnly || !catalog.capability.canModel) setState({key, status: 'readonly', models: catalog.models, capability: catalog.capability, readOnly: catalog.capability.readOnly ?? 'agent_cannot_switch'});
+      else if (catalog.capability.readOnly || !catalog.capability.canModel) setState({key, status: 'readonly', models: catalog.models, capability: catalog.capability, readOnly: catalog.capability.readOnly ?? 'agent_cannot_switch', configured: catalog.current});
       else if (!catalog.models.length) setState({key, status: 'readonly', models: [], capability: catalog.capability, readOnly: 'catalog_missing'});
       else setState({key, status: 'ready', models: catalog.models, capability: catalog.capability});
     }).catch(error => { if (alive) setState(companionTooOld(error) ? {key, status: 'readonly', models: [], readOnly: 'companion_too_old'} : {key, status: 'error', models: []}); });
@@ -91,6 +93,6 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
   // A confirmation fades from the note after a moment; a failure stays until the next try.
   useEffect(() => { if (note?.kind !== 'applied') return; const timer = setTimeout(() => setNote(undefined), 2500); return () => clearTimeout(timer); }, [note]);
 
-  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, current, requested, pending, note, apply,
+  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, configured: state.configured, current, requested, pending, note, apply,
     retry: () => { if (latest.current.last) void run(latest.current.last); }, reload: () => setReloads(count => count + 1)};
 }

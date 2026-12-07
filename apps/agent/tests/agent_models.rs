@@ -307,7 +307,6 @@ fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_fai
         "antigravity",
         "gemini",
         "grok",
-        "cline",
         "copilot",
         "droid",
         "pi",
@@ -360,5 +359,91 @@ fn a_damaged_or_oversized_cache_is_an_error_not_a_guess() {
         let output = models("codex", home.path());
         assert!(!output.status.success(), "{name} cache was accepted");
         assert!(output.stdout.is_empty(), "{name} cache printed a catalog");
+    }
+}
+
+fn cline(store: Option<&str>) -> (tempfile::TempDir, Output) {
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join("data/settings");
+    fs::create_dir_all(&settings).unwrap();
+    if let Some(store) = store {
+        fs::write(settings.join("providers.json"), store).unwrap();
+    }
+    let output = Command::new(binary::path())
+        .args(["models", "--agent", "cline", "--pane-id", "%1"])
+        .env("CLINE_DIR", home.path())
+        .env_remove("CLINE_DATA_DIR")
+        .env_remove("CLINE_PROVIDER_SETTINGS_PATH")
+        .env("LAZYSH_STATE_DIR", home.path().join("state"))
+        .output()
+        .unwrap();
+    (home, output)
+}
+const CLINE_STORE: &str = r#"{"version":1,"lastUsedProvider":"openrouter","providers":{
+  "cline":{"settings":{"provider":"cline","model":"other/model","auth":{"accessToken":"SECRET-TOKEN"}}},
+  "openrouter":{"settings":{"provider":"openrouter","model":"anthropic/claude-sonnet-4.5","apiKey":"SECRET-KEY","reasoning":{"enabled":true,"effort":"high","budgetTokens":4096}}}}}"#;
+
+#[test]
+fn cline_reports_the_configured_model_and_effort_read_only_and_never_a_secret() {
+    let (_home, output) = cline(Some(CLINE_STORE));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("SECRET"));
+    let listed = quota_host::json(&output);
+    assert_eq!(
+        listed["current"],
+        json!({"model": "anthropic/claude-sonnet-4.5", "effort": "high"})
+    );
+    assert_eq!(listed["models"], json!([]));
+    assert_eq!(listed["capability"]["readOnly"], "agent_cannot_switch");
+    assert_eq!(
+        listed["actions"],
+        json!({"listModels": false, "setModel": false, "setEffort": false})
+    );
+}
+
+#[test]
+fn cline_with_reasoning_turned_off_reports_none_and_without_it_no_effort() {
+    for (reasoning, effort) in [
+        (
+            r#","reasoning":{"enabled":false,"effort":"high"}"#,
+            json!("none"),
+        ),
+        ("", json!(null)),
+    ] {
+        let store = format!(
+            r#"{{"lastUsedProvider":"a","providers":{{"a":{{"settings":{{"model":"m"{reasoning}}}}}}}}}"#
+        );
+        let listed = quota_host::json(&cline(Some(&store)).1);
+        assert_eq!(listed["current"]["model"], "m");
+        assert_eq!(listed["current"]["effort"], effort);
+    }
+}
+
+#[test]
+fn cline_without_a_store_or_a_configured_model_answers_with_a_reason() {
+    for (store, reason) in [
+        (None, "ProviderSettingsMissing"),
+        (Some(r#"{"providers":{}}"#), "NoConfiguredModel"),
+        (
+            Some(r#"{"lastUsedProvider":"a","providers":{"a":{"settings":{}}}}"#),
+            "NoConfiguredModel",
+        ),
+    ] {
+        let listed = quota_host::json(&cline(store).1);
+        assert_eq!(listed["reason"], reason);
+        assert!(listed.get("current").is_none());
+    }
+}
+
+#[test]
+fn a_damaged_or_oversized_cline_store_is_an_error_not_a_guess() {
+    let oversized = " ".repeat(1024 * 1024 + 1);
+    for store in [
+        "not json",
+        r#"{"lastUsedProvider":"a","providers":{"a":{"settings":{"model":"bad\nname"}}}}"#,
+        &oversized,
+    ] {
+        let output = cline(Some(store)).1;
+        assert!(!output.status.success(), "{store:.20}");
+        assert!(output.stdout.is_empty());
     }
 }

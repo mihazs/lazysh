@@ -153,7 +153,7 @@ and this table is updated then. Until a row is confirmed, the chip is read-only 
 | Droid | *To observe* | *To observe* | *To observe* | — | Read-only records, no composer |
 | Cursor CLI | *To observe* | *To observe* | *To observe* | — | State only |
 | Amp | *To observe* | *To observe* | *To observe* | — | State only |
-| Cline | *To observe* | *To observe* | *To observe* | — | — |
+| Cline | Read-only: no list command and no documented live switch. *To observe* `/model` on 3.0.74 before any switch | Read-only, `none`, `low`, `medium`, `high`, `xhigh` | The configured model and effort from `providers.json` (`lastUsedProvider`), shown as configured, not as the running session's | — | [#3931](https://github.com/mihazs/lazysh/issues/3931); no Cline binary or account on the dev host, so the pinned CLI 3.0.74 is read from its documentation, not run |
 | Pi, OMP, Hermes | *To observe* | *To observe* | *To observe* | — | State only |
 
 Multiplexers: a mechanism that uses guarded keys works wherever the guarded input path does (tmux, Zellij, Herdr and no

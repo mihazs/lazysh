@@ -8,6 +8,8 @@ mod collect;
 #[cfg(feature = "collector")]
 mod collector;
 #[cfg(feature = "collector")]
+pub use ai_usagebar_core::cline_settings_paths;
+#[cfg(feature = "collector")]
 pub use collect::{read, spawn_owned, worker_main, ProcessTree};
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

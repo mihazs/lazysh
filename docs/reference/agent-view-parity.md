@@ -149,7 +149,8 @@ remaining parity work: a row turns into mapped elements, issue by issue, and an 
 | --- | --- | --- |
 | Claude Code | Status lines, slash-command output, hooks, skills, sub-agents, MCP state, background jobs, notices, recaps (see the tables above) | Fallback line for unknown record types and unmapped `system` subtypes. Unmapped `attachment` types stay hidden (hook successes, listings, environment wrappers outnumber the conversation); each cluster needs its own mapping issue. |
 | Codex, OpenCode, Gemini CLI, Grok Build | Plans, tool calls, reasoning, sub-agents, compaction, goals | Not covered: records the conversation adapter does not map are dropped. Gap. |
-| Copilot CLI, Kimi, Droid, Cursor, Amp, Cline, Pi and the rest | Records-only reads | Not covered by a conversation view; the records view lists what the reader keeps. Gap. |
+| Cline | State only, plus a read-only model badge | The badge shows the model and effort its provider settings name, labelled as configured, with "Cline can't change model from here."; no conversation view. Switching waits for an observed `/model`. |
+| Copilot CLI, Kimi, Droid, Cursor, Amp, Pi and the rest | Records-only reads | Not covered by a conversation view; the records view lists what the reader keeps. Gap. |
 
 ### Records-only adapters
 

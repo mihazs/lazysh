@@ -19,7 +19,9 @@ export default function AgentModelChip({session, picker, agent, action, disabled
   const [open, setOpen] = useState(false);
   const [explain, setExplain] = useState(false);
   const hintId = useId();
-  const shown = picker?.requested ?? picker?.current ?? session;
+  const reported = picker?.requested ?? picker?.current ?? session;
+  const configured = !reported.model && !!picker?.configured;
+  const shown = configured ? picker!.configured! : reported;
   const models = picker?.models ?? [];
   const model = shown.model ? modelLabel(shown.model, models) : t('agentModelUnknown');
   const effort = shown.model && shown.effort ? effortLabel(shown.effort, models.find(entry => entry.id === shown.model)?.efforts.find(level => level.id === shown.effort)?.name) : undefined;
@@ -29,7 +31,7 @@ export default function AgentModelChip({session, picker, agent, action, disabled
   const legacy = readOnly && !!action;
   const locked = readOnly && !legacy;
   const reason = readOnlyText(picker?.readOnly ?? 'no_input_path', agent);
-  const hint = !shown.model ? t(locked ? 'agentModelUnknownHint' : 'agentModelUnknownChoose') : undefined;
+  const hint = configured ? t('agentModelConfiguredHint', {agent}) : !shown.model ? t(locked ? 'agentModelUnknownHint' : 'agentModelUnknownChoose') : undefined;
   const state = locked ? 'readonly' : picker?.requested ? 'pending' : picker?.note?.kind === 'failed' ? 'failed' : picker?.note?.kind === 'applied' ? 'applied' : 'normal';
   const click = legacy ? action : locked ? () => setExplain(value => !value) : () => setOpen(true);
   return <>
@@ -40,7 +42,7 @@ export default function AgentModelChip({session, picker, agent, action, disabled
       {picker?.pending ? <Loader size={14} className="agent-model-spin" aria-hidden="true" /> : locked ? <Lock size={14} aria-hidden="true" /> : null}
     </button>
     {hint && <span id={hintId} hidden>{hint}</span>}
-    {locked && explain && <span className="agent-model-chip-note" role="status">{reason}</span>}
+    {locked && explain && <span className="agent-model-chip-note" role="status">{configured ? `${hint} ${reason}` : reason}</span>}
     {picker?.note && !open && <span className="agent-model-chip-note" role="status" data-kind={picker.note.kind}>{noteText(picker.note, models)}
       {picker.note.kind === 'failed' && <> <button type="button" className="subtle-button" onClick={picker.retry}>{t('agentModelRetry')}</button></>}</span>}
     {open && picker && <AgentModelPicker picker={picker} agent={agent} onClose={() => setOpen(false)} />}
