@@ -6,6 +6,8 @@ import {api, type BrowserShimStatus} from './bridge';
 import {browserWatches, useBrowserWatchStates, type WatchState} from './browserWatch';
 
 const choiceKeys = {ask: 'authChoiceAsk', always: 'authChoiceAlways', never: 'authChoiceNever'} as const satisfies Record<AuthChoice, UiKey>;
+/** The target stores Ask for this device and Always for the Host browser, and has no Never (see `AuthPolicyKind`). */
+const targetKeys = {ask: 'authTargetDevice', always: 'authTargetHostBrowser'} as const satisfies Partial<Record<AuthChoice, UiKey>>;
 const decisionKeys = {
   asked: 'authDecisionAsked', allowed: 'authDecisionAllowed', always: 'authDecisionAlways', denied: 'authDecisionDenied',
   automatic: 'authDecisionAutomatic', blocked: 'authDecisionBlocked', expired: 'authDecisionExpired',
@@ -17,6 +19,7 @@ const outcomeKeys = {
 const settings = [
   {kind: 'tunnel', title: 'authSettingsTunnel', hint: 'authSettingsTunnelHint', host: 'authSettingsHostLabel'},
   {kind: 'browser', title: 'authSettingsBrowser', hint: 'authSettingsBrowserHint', host: 'authSettingsHostBrowserLabel'},
+  {kind: 'hostBrowser', title: 'authSettingsTarget', hint: 'authSettingsTargetHint', host: 'authSettingsHostTargetLabel'},
 ] as const satisfies readonly {kind: AuthPolicyKind; title: UiKey; hint: UiKey; host: UiKey}[];
 const watchKeys = {
   live: 'authShimWatchLive', connecting: 'authShimWatchConnecting', retrying: 'authShimWatchRetrying', unavailable: 'authShimWatchUnavailable', replaced: 'authShimWatchReplaced',
@@ -56,17 +59,18 @@ export function AuthSignInSettings({hosts, session}: {hosts: readonly {id: strin
   useUi();
   useAuthPolicy();
   const audit = useAuthAudit();
-  const choice = (value: AuthChoice) => t(choiceKeys[value]);
-  const options = (extra?: ReactNode) => <>{extra}{authChoices.map(value => <option key={value} value={value}>{choice(value)}</option>)}</>;
+  const target = (kind: AuthPolicyKind) => kind === 'hostBrowser';
+  const choice = (value: AuthChoice, kind: AuthPolicyKind) => t(target(kind) ? targetKeys[value === 'always' ? 'always' : 'ask'] : choiceKeys[value]);
+  const options = (kind: AuthPolicyKind, extra?: ReactNode) => <>{extra}{authChoices.filter(value => !target(kind) || value !== 'never').map(value => <option key={value} value={value}>{choice(value, kind)}</option>)}</>;
   return <section aria-label={t('authSettingsTitle')}>
     <p>{t('authSettingsIntro')}</p>
     {settings.map(({kind, title, hint, host}) => <Fragment key={kind}>
       <h3 className="settings-group-title">{t(title)}</h3>
-      <label>{t(title)}<select value={defaultAuthChoice(kind)} aria-describedby={`auth-${kind}-help`} onChange={event => setDefaultAuthChoice(kind, event.target.value as AuthChoice)}>{options()}</select></label>
+      <label>{t(title)}<select value={defaultAuthChoice(kind)} aria-describedby={`auth-${kind}-help`} onChange={event => setDefaultAuthChoice(kind, event.target.value as AuthChoice)}>{options(kind)}</select></label>
       <p id={`auth-${kind}-help`}>{t(hint)}</p>
       {hosts.map(entry => <label key={entry.id}>{t(host, {host: entry.name})}
         <select value={ownAuthChoice(entry.id, kind) ?? ''} onChange={event => setHostAuthChoice(entry.id, kind, event.target.value ? event.target.value as AuthChoice : undefined)}>
-          {options(<option value="">{t('authSettingsHostDefault', {choice: choice(defaultAuthChoice(kind))})}</option>)}
+          {options(kind, <option value="">{t('authSettingsHostDefault', {choice: choice(defaultAuthChoice(kind), kind)})}</option>)}
         </select></label>)}
       {!hosts.length && <p>{t('authSettingsNoHosts')}</p>}
     </Fragment>)}

@@ -39,7 +39,7 @@ export type SignInRequest = {
   /** Set when a host program asked for a page; `hint.port` is then the port its redirect needs on this device, or 0 for none. */
   page?: SignInPage;
   /** What the device did with the page: opened it, or posted a notification that opens it when tapped. */
-  opened?: AuthUrlOutcome;
+  opened?: AuthUrlOutcome | 'hostBrowser';
   /** The listener belongs to another user of the host (NetBird's daemon): never "Always". */
   otherUser: boolean;
   /** A request waits out its listener check unseen when the answer decides whether anyone is asked at all. */
@@ -66,6 +66,8 @@ export type SignInDeps = {
   inspect: (url: string) => Promise<AuthUrlInspection>;
   openAuth: (sessionId: string, url: string, tunnelId?: string) => Promise<AuthUrlOutcome>;
   openWeb: (url: string) => Promise<void>;
+  /** Hands a page to the Host browser of the session; `false` when it is not on, so the page is not lost. */
+  openHost?: (sessionId: string, url: string) => boolean;
   confirm?: ConfirmOptions;
 };
 
@@ -286,7 +288,15 @@ export function createSignIn(deps: SignInDeps) {
       if (port && entries.get(same)?.request.phase === 'asking') { finished(same, 'none'); remove(same); }
       entries.set(key, fresh(blank(key, context, hint, {page}), current));
       publish();
-      if (choice === 'always') { audited(key, 'automatic'); return start(key, {kind: 'policy', policy: 'always'}, true); }
+      if (choice === 'always') {
+        audited(key, 'automatic');
+        // The host's target is the Host browser: a page without a callback port goes there, and the banner says so.
+        if (!port && authChoice(context.hostId, 'hostBrowser') === 'always' && deps.openHost?.(context.sessionId, frame.url)) {
+          update(key, {phase: 'ended', reason: 'opened', opened: 'hostBrowser'}); finished(key, 'opened'); later(key, DISMISS_MS, () => remove(key));
+          return;
+        }
+        return start(key, {kind: 'policy', policy: 'always'}, true);
+      }
       audited(key, 'asked');
       expiry(key);
     },
@@ -359,6 +369,7 @@ export const signIn = createSignIn({
   inspect: url => api.inspectAuthUrl(url),
   openAuth: (sessionId, url, tunnelId) => api.openAuthUrl(sessionId, url, {tunnelId}),
   openWeb: url => api.openWebUrl(url),
+  openHost: requestHostBrowserOpen,
 });
 // Locking the app ends every tunnel natively; nothing may stay on screen asking about it.
 subscribeAccess(() => { const status = accessSnapshot().status; if (status && (!status.initialized || status.locked)) signIn.clear(); });
