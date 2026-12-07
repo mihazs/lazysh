@@ -17,6 +17,7 @@ import {agentSwitchShortcut,useCapturedShortcut} from './keyboard';
 import {focusedPane,type LinkedAgent} from './herdrPaneLink';
 import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
+import AgentFreshInput from './AgentFreshInput';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
@@ -80,6 +81,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const invoke = useMemo(() => bindProtectedInvoke(access), [access]);
   const [binding, setBinding] = useState<Binding>({kind: 'finding'});
   const [paneCommand, setPaneCommand] = useState<string>();
+  const [paneId, setPaneId] = useState<string>();
   const [sessions,setSessions] = useState<AgentSession[]>([]);
   const [picked,setPicked] = useState<Selection>();
   const [selecting,setSelecting] = useState(false);
@@ -170,13 +172,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
         }
         if (conversation && retained.current && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
         if (conversation && row) rememberBinding(sessionId, {id: row.sessionId, conversation}); else forgetBinding(sessionId);
-        if (alive && access.current()) setPaneCommand(destination?.paneCommand);
+        if (alive && access.current()) {setPaneCommand(destination?.paneCommand); setPaneId(destination?.destination.paneId);}
         if (alive && access.current()) setBinding(previous => !row ? {kind: 'none'}
           : records ? {kind: 'partial', row, records: previous.kind === 'partial' && sameSource(previous.records, records) ? previous.records : records}
           : !conversation ? {kind: 'partial', row}
           : {kind: 'bound', row, conversation: previous.kind === 'bound' && sameSource(previous.conversation, conversation) ? previous.conversation : conversation});
       } catch {
-        if (alive && access.current()) {setSessions([]);setBinding({kind:'none'});setPaneCommand(undefined);}
+        if (alive && access.current()) {setSessions([]);setBinding({kind:'none'});setPaneCommand(undefined);setPaneId(undefined);}
       } finally { flight = false; }
     }
     void bind();
@@ -409,6 +411,14 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const freshAgent = tmux && !herdrSession && !zellijSession && !selected && !reader && !records
     ? binding.kind === 'partial' ? (hasDialogProfile(binding.row.agent) ? binding.row.agent : undefined) : binding.kind === 'none' && paneCommand ? paneAgents[paneCommand] : undefined : undefined;
   const freshDialog = useDialogOpen(sessionId) && !!freshAgent;
+  // The card answers through a dialog-only input bound to the pane the host named, and every key re-checks that this pane still runs the agent the card was read for.
+  const freshName = freshAgent === agentNames.claude ? 'claude' : freshAgent === agentNames.codex ? 'codex' : undefined;
+  const freshBound = !!freshName && !!paneId && terminalInput?.backend === 'tmux' && paneAgents[paneCommand ?? ''] === freshAgent;
+  const freshGuard = useCallback(async () => {
+    if (!paneId || !shown || !access.current()) return false;
+    const now = parseTerminalSnapshot(await invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}));
+    return now.destination.paneId === paneId && paneAgents[now.paneCommand ?? ''] === freshAgent;
+  }, [paneId, shown, freshAgent, access, invoke, sessionId]);
   return <section className="agent-view" data-testid="agent-view" data-history={reading.full?undefined:'conversation'} hidden={!shown} aria-label={t('agentViewTitle')}>
     <header className="agent-view-header">
       {state && !canSwitch && <StatusRing tone={state.tone} />}
@@ -501,7 +511,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
-    {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={false} guard={paneGuard} fresh onShowTerminal={onShowTerminal} />}
+    {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh onShowTerminal={onShowTerminal} />}
+    {freshBound && freshName && paneId && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} paneId={paneId} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (reader || remembered) && fresh}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot}
       modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}

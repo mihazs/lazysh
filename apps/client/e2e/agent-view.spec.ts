@@ -728,9 +728,12 @@ test('shows the first-run page of a freshly started agent as a card that fits th
   await expect(card.getByRole('heading',{name:/^Choose the text style/})).toBeVisible({timeout:8000});
   await expect(agentView(page).getByText('No agent conversation for this terminal.')).toHaveCount(0);
   await expect(card.getByText('Dark mode',{exact:true})).toBeVisible();
-  // Nothing proves the pane to the host yet, so the card only shows the page and sends the way to the terminal.
-  await expect(card.getByRole('note')).toHaveText('Answer this one in the terminal.');
-  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+  // The pane is bound with a dialog-only source, so the options answer; nothing is sent until one is tapped.
+  await expect(card.getByRole('button',{name:/^Dark mode$/})).toBeEnabled();
+  await expect(card.getByRole('note')).toHaveCount(0);
+  const actions=(await fixture(page)).inputs;
+  expect(actions.find(action=>action.kind==='bind')).toMatchObject({source:{agent:'claude',path:'',view:'dialog',inlineImages:false}});
+  expect(actions.filter(action=>action.kind==='input')).toEqual([]);
   // The keyboard of a phone shrinks the screen: the card keeps inside it, and its exit is still within reach.
   const size=page.viewportSize()!;
   await page.setViewportSize({width:size.width,height:Math.round(size.height*0.5)});
