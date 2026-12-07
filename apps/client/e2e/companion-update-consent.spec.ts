@@ -43,7 +43,7 @@ test('a host whose companion cannot update itself is asked once, and the answer 
   await expect(question).toHaveCount(0);
   expect(await installs(page)).toBe(0);
   await root.getByRole('button',{name:'Setup'}).click();
-  await root.getByLabel(/older than the app and cannot update itself/).selectOption('ask');
+  await root.getByLabel('Update an outdated companion').selectOption('ask');
   await expect(question).toBeVisible();
 
   // Always: the host updates itself, once, and the next connection does not ask.
