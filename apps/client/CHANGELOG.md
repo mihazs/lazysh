@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 2.1.1
+
+### Patch Changes
+
+- fix(agents): count shells Claude Code moves to the background itself ([#3911](https://github.com/mihazs/lazysh/pull/3911))
+
+  <details><summary>Details</summary>
+
+  The Agent view showed fewer running shells than the Claude Code footer. A command that ran past its timeout, or that Claude Code backgrounded so a message could reach the agent, was never counted. It now counts as a running shell until it ends.
+
+  </details>
+- test(android): aim side-menu swipes at visible terminal content ([#3542](https://github.com/mihazs/lazysh/pull/3542))
+
 ## 2.1.0
 
 ### Minor Changes

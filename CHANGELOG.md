@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.1.1] - 2026-12-07
+
+### Fixed
+
+- **agents:** count shells Claude Code moves to the background itself ([#3911](https://github.com/mihazs/lazysh/pull/3911))
+
+### Under the hood
+
+- **android:** aim side-menu swipes at visible terminal content ([#3542](https://github.com/mihazs/lazysh/pull/3542))
+
 ## [2.1.0] - 2026-12-07
 
 ### New
