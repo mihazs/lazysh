@@ -144,7 +144,7 @@ pub struct Resolve<'a> {
 }
 
 /// A refusal: nothing was sent to the service.
-type Refusal = &'static str;
+pub(crate) type Refusal = &'static str;
 
 fn refused(reason: Refusal) -> Value {
     json!({"schemaVersion": 1, "accepted": false, "reason": reason})
@@ -153,7 +153,7 @@ fn accepted() -> Value {
     json!({"schemaVersion": 1, "accepted": true})
 }
 
-struct Service {
+pub(crate) struct Service {
     address: SocketAddr,
     authorization: String,
     id: String,
@@ -203,7 +203,7 @@ fn loopback(url: &str) -> Option<SocketAddr> {
     ))
 }
 
-fn discover() -> std::result::Result<Service, Refusal> {
+pub(crate) fn discover() -> std::result::Result<Service, Refusal> {
     let path = registry_path().ok_or("no-service")?;
     let metadata = fs::symlink_metadata(&path).map_err(|_| "no-service")?;
     if !metadata.is_file() || metadata.len() > 4096 {
@@ -259,7 +259,7 @@ fn discover() -> std::result::Result<Service, Refusal> {
 
 impl Service {
     /// One HTTP/1.0 exchange (no chunked bodies), bounded in time and size.
-    fn call(
+    pub(crate) fn call(
         &self,
         method: &str,
         path: &str,
@@ -331,7 +331,7 @@ impl Service {
             },
         ))
     }
-    fn running(&self, session: &str) -> std::result::Result<bool, Refusal> {
+    pub(crate) fn running(&self, session: &str) -> std::result::Result<bool, Refusal> {
         match self.call("GET", "/api/session/active", None)? {
             (200, body) => Ok(body["data"].get(session).is_some()),
             _ => Err("unsupported"),
@@ -339,7 +339,7 @@ impl Service {
     }
 }
 
-fn id_like(value: &str, prefix: &str) -> bool {
+pub(crate) fn id_like(value: &str, prefix: &str) -> bool {
     value.len() <= 128
         && value.strip_prefix(prefix).is_some_and(|rest| {
             !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -550,7 +550,7 @@ pub fn list(session: &str, now: DateTime<Utc>) -> Result<Value> {
 }
 
 /// Serialises every answer of this host, so a second resolver reads the request again only after the first finished.
-fn exclusive(state: &Path) -> Result<fs::File> {
+pub(crate) fn exclusive(state: &Path) -> Result<fs::File> {
     fs::create_dir_all(state)?;
     let lock = OpenOptions::new()
         .create(true)
@@ -562,7 +562,12 @@ fn exclusive(state: &Path) -> Result<fs::File> {
 }
 
 /// Exactly one hook-reported OpenCode session names this pane, and it is this one.
-fn pane_shows(state: &Path, pane: &str, session: &str, now: DateTime<Utc>) -> Result<bool> {
+pub(crate) fn pane_shows(
+    state: &Path,
+    pane: &str,
+    session: &str,
+    now: DateTime<Utc>,
+) -> Result<bool> {
     valid_pane(pane)?;
     let snapshot = Store::open(state)?.snapshot(100, now)?;
     let mut rows = snapshot
