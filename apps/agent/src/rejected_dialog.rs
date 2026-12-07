@@ -132,6 +132,7 @@ impl Store {
                         pane_server_instance: row.get(5)?,
                         waiting: None,
                         title: None,
+                        process: None,
                     },
                     row.get::<_, f64>(3)?,
                 ))

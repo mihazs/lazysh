@@ -10,6 +10,18 @@ pub struct LiveAgent {
     pub start_time: u64,
 }
 
+/// What a hook observed of the agent process that launched it, taken at hook time because the report is spooled and
+/// can be replayed after that process is gone. It is a claim to revalidate before use, never proof of a session:
+/// one process may report many sessions, and a report may carry none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessIdentity {
+    pub pid: u32,
+    /// The `/proc` start time, so a reused PID is told apart from the process that was observed.
+    pub start_time: u64,
+    pub uid: u32,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveAgents {
@@ -19,7 +31,7 @@ pub struct LiveAgents {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{LiveAgent, LiveAgents};
+    use super::{LiveAgent, LiveAgents, ProcessIdentity};
     use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
 
     // Exact executable names only. Arguments and environment are never returned.
@@ -39,12 +51,65 @@ mod linux {
         ("pi", "Pi"),
     ];
 
-    fn identity(path: &Path) -> Option<(char, u64)> {
+    struct Stat {
+        state: char,
+        parent: u32,
+        start: u64,
+    }
+
+    fn stat(path: &Path) -> Option<Stat> {
         let stat = fs::read_to_string(path.join("stat")).ok()?;
         let mut fields = stat.rsplit_once(") ")?.1.split_whitespace();
         let state = fields.next()?.chars().next()?;
-        let start = fields.nth(18)?.parse().ok()?;
-        Some((state, start))
+        let parent = fields.next()?.parse().ok()?;
+        let start = fields.nth(17)?.parse().ok()?;
+        Some(Stat {
+            state,
+            parent,
+            start,
+        })
+    }
+
+    /// The provider an owned, live process is, read twice around its command line so a recycled PID is not mistaken.
+    fn recognize(path: &Path, uid: u32) -> Option<(&'static str, Stat)> {
+        if fs::metadata(path).ok()?.uid() != uid {
+            return None;
+        }
+        let before = stat(path)?;
+        if matches!(before.state, 'Z' | 'X') {
+            return None;
+        }
+        let mut command = Vec::new();
+        let file = fs::File::open(path.join("cmdline")).ok()?;
+        if file.take(16_385).read_to_end(&mut command).is_err() || command.len() > 16_384 {
+            return None;
+        }
+        let agent = provider(&command)?;
+        let after = stat(path)?;
+        (!matches!(after.state, 'Z' | 'X') && after.start == before.start)
+            .then_some((agent, before))
+    }
+
+    /// The nearest ancestor of `from` that is a live `agent` owned by `uid`. A nearer recognised agent of another
+    /// provider makes the owner ambiguous, so nothing is claimed.
+    pub fn ancestor(root: &Path, from: u32, uid: u32, agent: &str) -> Option<ProcessIdentity> {
+        let mut pid = from;
+        for _ in 0..32 {
+            if pid <= 1 {
+                return None;
+            }
+            let path = root.join(pid.to_string());
+            let Stat { parent, .. } = stat(&path)?;
+            if let Some((label, found)) = recognize(&path, uid) {
+                return (label == agent).then_some(ProcessIdentity {
+                    pid,
+                    start_time: found.start,
+                    uid,
+                });
+            }
+            pid = parent;
+        }
+        None
     }
 
     fn provider(command: &[u8]) -> Option<&'static str> {
@@ -97,35 +162,9 @@ mod linux {
             else {
                 continue;
             };
-            let path = entry.path();
-            if entry
-                .metadata()
-                .ok()
-                .is_none_or(|metadata| metadata.uid() != uid)
-            {
-                continue;
-            }
-            let Some((state, start_time)) = identity(&path) else {
+            let Some((agent, found)) = recognize(&entry.path(), uid) else {
                 continue;
             };
-            if matches!(state, 'Z' | 'X') {
-                continue;
-            }
-            let mut command = Vec::new();
-            let Ok(file) = fs::File::open(path.join("cmdline")) else {
-                continue;
-            };
-            if file.take(16_385).read_to_end(&mut command).is_err() || command.len() > 16_384 {
-                continue;
-            }
-            let Some(agent) = provider(&command) else {
-                continue;
-            };
-            if !identity(&path)
-                .is_some_and(|(state, start)| !matches!(state, 'Z' | 'X') && start == start_time)
-            {
-                continue;
-            }
             if processes.len() == 100 {
                 truncated = true;
                 break;
@@ -133,7 +172,7 @@ mod linux {
             processes.push(LiveAgent {
                 agent: agent.into(),
                 pid,
-                start_time,
+                start_time: found.start,
             });
         }
         processes.sort_by_key(|process| process.pid);
@@ -159,9 +198,27 @@ pub fn discover() -> LiveAgents {
     }
 }
 
+/// The agent process that launched this hook, when it can be named with certainty; none off Linux.
+pub fn hook_process(agent: &str) -> Option<ProcessIdentity> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::ancestor(
+            std::path::Path::new("/proc"),
+            std::process::id(),
+            unsafe { libc::geteuid() },
+            agent,
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = agent;
+        None
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::linux::scan;
+    use super::{linux::ancestor, linux::scan, ProcessIdentity};
     use std::{fs, os::unix::fs::MetadataExt};
 
     /// Scans until the stand-in Codex `pid` is listed. Right after a spawn returns, the child has switched to its new image
@@ -210,34 +267,27 @@ mod tests {
 
     #[test]
     fn only_live_exact_process_names_are_reported_without_arguments() {
-        let root = tempfile::tempdir().unwrap();
-        for (pid, command, state) in [
-            (101, b"/bin/codex\0secret-token\0".as_slice(), 'S'),
-            (102, b"node\0/usr/bin/gemini\0secret\0", 'S'),
-            (103, b"/bin/codex-helper\0", 'S'),
-            (104, b"/bin/claude\0", 'Z'),
+        let (root, uid) = proc_tree(&[
+            (101, 0, 'S', b"/bin/codex\0secret-token\0".as_slice(), 987),
+            (102, 0, 'S', b"node\0/usr/bin/gemini\0secret\0", 987),
+            (103, 0, 'S', b"/bin/codex-helper\0", 987),
+            (104, 0, 'Z', b"/bin/claude\0", 987),
             (
                 105,
-                b"node\0/opt/node_modules/@code-yeongyu/senpi/dist/bundle/cli.js\0",
+                0,
                 'S',
+                b"node\0/opt/node_modules/@code-yeongyu/senpi/dist/bundle/cli.js\0",
+                987,
             ),
             (
                 106,
-                b"bun\0/opt/node_modules/@oh-my-pi/pi-coding-agent/src/cli.ts\0",
+                0,
                 'S',
+                b"bun\0/opt/node_modules/@oh-my-pi/pi-coding-agent/src/cli.ts\0",
+                987,
             ),
-            (107, b"/usr/bin/agy\0", 'S'),
-        ] {
-            let path = root.path().join(pid.to_string());
-            fs::create_dir(&path).unwrap();
-            fs::write(path.join("cmdline"), command).unwrap();
-            fs::write(
-                path.join("stat"),
-                format!("{pid} (a name) {state} {} 987", vec!["0"; 18].join(" ")),
-            )
-            .unwrap();
-        }
-        let uid = fs::metadata(root.path()).unwrap().uid();
+            (107, 0, 'S', b"/usr/bin/agy\0", 987),
+        ]);
         let result = scan(root.path(), uid);
         assert_eq!(result.status, "available");
         assert_eq!(
@@ -256,5 +306,65 @@ mod tests {
         );
         assert!(!serde_json::to_string(&result).unwrap().contains("secret"));
         assert!(scan(root.path(), uid.wrapping_add(1)).processes.is_empty());
+    }
+
+    /// A fake `/proc` with `(pid, parent, state, command, start)` entries, owned by the current user.
+    fn proc_tree(entries: &[(u32, u32, char, &[u8], u64)]) -> (tempfile::TempDir, u32) {
+        let root = tempfile::tempdir().unwrap();
+        for (pid, parent, state, command, start) in entries {
+            let path = root.path().join(pid.to_string());
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("cmdline"), command).unwrap();
+            fs::write(
+                path.join("stat"),
+                format!(
+                    "{pid} (x) {state} {parent} {} {start}",
+                    vec!["0"; 17].join(" ")
+                ),
+            )
+            .unwrap();
+        }
+        let uid = fs::metadata(root.path()).unwrap().uid();
+        (root, uid)
+    }
+
+    #[test]
+    fn a_hook_names_the_nearest_ancestor_that_is_its_agent_with_the_start_time() {
+        let (root, uid) = proc_tree(&[
+            (10, 1, 'S', b"/bin/claude\0", 700),
+            (20, 10, 'S', b"/bin/sh\0-c\0hook\0", 800),
+            (30, 20, 'S', b"lazysh-agent\0ingest\0", 900),
+        ]);
+        assert_eq!(
+            ancestor(root.path(), 30, uid, "Claude Code"),
+            Some(ProcessIdentity {
+                pid: 10,
+                start_time: 700,
+                uid
+            })
+        );
+    }
+
+    #[test]
+    fn a_hook_claims_no_process_without_exact_evidence() {
+        let (root, uid) = proc_tree(&[
+            (10, 1, 'S', b"/bin/claude\0", 700),
+            (20, 10, 'S', b"/bin/codex\0", 800),
+            (30, 20, 'S', b"lazysh-agent\0", 900),
+            (40, 1, 'Z', b"/bin/claude\0", 700),
+            (50, 40, 'S', b"lazysh-agent\0", 900),
+            (60, 1, 'S', b"/bin/sh\0", 700),
+            (70, 60, 'S', b"lazysh-agent\0", 900),
+        ]);
+        // A nearer agent of another provider makes the owner ambiguous.
+        assert_eq!(ancestor(root.path(), 30, uid, "Claude Code"), None);
+        // An exited agent, no agent at all, a missing process and another owner are never claimed.
+        assert_eq!(ancestor(root.path(), 50, uid, "Claude Code"), None);
+        assert_eq!(ancestor(root.path(), 70, uid, "Claude Code"), None);
+        assert_eq!(ancestor(root.path(), 999, uid, "Claude Code"), None);
+        assert_eq!(
+            ancestor(root.path(), 20, uid.wrapping_add(1), "Codex"),
+            None
+        );
     }
 }
