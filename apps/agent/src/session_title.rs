@@ -200,6 +200,7 @@ mod tests {
             pane_server_instance: None,
             waiting: None,
             title: None,
+            process: None,
         };
         let transaction = connection.unchecked_transaction().unwrap();
         write(

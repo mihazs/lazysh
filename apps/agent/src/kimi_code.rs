@@ -26,7 +26,7 @@ pub(crate) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS kimi_code_approvals 
 
 #[derive(Debug)]
 pub enum Observation {
-    Requested { event: Event, request: String },
+    Requested { event: Box<Event>, request: String },
     Resolved { session_id: String, request: String },
     SessionEnded { session_id: String },
 }
@@ -65,7 +65,7 @@ fn observe(payload: &Value, pane: Option<&str>) -> Result<Option<Observation>> {
         }));
     }
     Ok(Some(Observation::Requested {
-        event: Event {
+        event: Box::new(Event {
             session_id,
             agent: AGENT.into(),
             project: field(payload, "cwd", 4096)?,
@@ -77,7 +77,8 @@ fn observe(payload: &Value, pane: Option<&str>) -> Result<Option<Observation>> {
             pane_server_instance: None,
             title: None,
             waiting: Some(Waiting::Approval),
-        },
+            process: None,
+        }),
         request,
     }))
 }

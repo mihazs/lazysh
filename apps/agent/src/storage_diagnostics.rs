@@ -39,6 +39,7 @@ fn probe(commit_hold: Duration) {
         pane_server_instance: None,
         title: None,
         waiting: None,
+        process: None,
     };
     let workers = std::thread::scope(|scope| {
         let workers = (0..16)

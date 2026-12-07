@@ -19,6 +19,7 @@ fn event(state: SessionState) -> Event {
         pane_server_instance: None,
         title: None,
         waiting: None,
+        process: None,
     }
 }
 fn enabled() -> (tempfile::TempDir, Store) {

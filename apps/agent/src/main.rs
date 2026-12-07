@@ -1145,6 +1145,8 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             let pane = lazysh_agent::approval_pane_identity().or_else(lazysh_agent::pane_identity);
             // The environment's server belongs to the environment's pane, not to a pane a generic payload names itself.
             let named = |event: &mut lazysh_agent::Event| {
+                // Observed here, at hook time: the spool replays this event after the agent may be gone.
+                event.process = lazysh_agent::live_agents::hook_process(&event.agent);
                 if let Some(server) = lazysh_agent::pane_server().filter(|_| event.pane_id == pane)
                 {
                     event.pane_server_instance = lazysh_agent::pane_server_instance();

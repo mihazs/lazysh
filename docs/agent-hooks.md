@@ -271,6 +271,20 @@ or the oldest report if none is routine. The queue is in memory: a crash,
 unload, unavailable companion or overload can still lose events. Unloading
 clears the queue and kills/reaps its current ingest process.
 
+### Agent process observed at hook time
+
+On Linux, `lazysh-agent ingest` and the approval hook walk up their own parent chain and record the nearest ancestor
+that is a live process of the reporting agent, owned by the same user: its PID, its `/proc` start time and its user ID.
+It is read at hook time because a report can be spooled and replayed after that process exits. The spooled report keeps
+it, the store keeps the latest one per session, and a report that has none (a synthesized report, a hook outside an
+agent, another platform) leaves the stored one untouched. It is never read from a payload, never sent in a snapshot or
+to a relay, and an older companion ignores it.
+
+It is a claim, not proof of a session: one process can report several sessions (the OpenCode plugin does), and a
+nearer agent of another provider in the chain makes the owner ambiguous, so none is recorded. Correlating it with a live
+process, with revalidation of the owner and start time at use, is a later slice of #2544; until then it grants no input
+or transcript target.
+
 OpenCode 2.2 events are server-wide. Lazysh matches the plugin directory exactly
 and keeps up to 256 verified session locations, including separate child IDs.
 It subscribes before requesting one initial page of at most 128 existing sessions;
