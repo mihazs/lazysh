@@ -1,0 +1,5 @@
+- change an OpenCode session's model and variant from the Agent view's model badge
+- show the Agent view in local terminals whose target runs the companion
+- show a terminal's last known conversation as soon as the Agent view opens again, before the pane is checked
+- record the controlling terminal of an agent in a launched terminal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.4.0

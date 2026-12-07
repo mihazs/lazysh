@@ -10,6 +10,22 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.4.0] - 2026-12-07
+
+### New
+
+- **agents:** change an OpenCode session's model and variant from the Agent view's model badge ([#3975](https://github.com/mihazs/lazysh/pull/3975))
+- **agents:** show the Agent view in local terminals whose target runs the companion ([#3992](https://github.com/mihazs/lazysh/pull/3992))
+- **agent:** record the controlling terminal of an agent in a launched terminal ([#3993](https://github.com/mihazs/lazysh/pull/3993))
+
+### Improved
+
+- **agents:** show a terminal's last known conversation as soon as the Agent view opens again, before the pane is checked ([#3996](https://github.com/mihazs/lazysh/pull/3996))
+
+### Under the hood
+
+- **multiplexers:** focus the exact pane of a hook in real tmux, rmux and Zellij panes from a tap over owned OpenSSH ([#3991](https://github.com/mihazs/lazysh/pull/3991))
+
 ## [2.3.3] - 2026-12-07
 
 ### Fixed
