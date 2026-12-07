@@ -1798,7 +1798,7 @@ button svg {
 @media (max-width: 380px) {
   .workspace-terminal-focus > .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     height: auto;
     padding-inline: 4px;
     column-gap: 0;
@@ -1811,10 +1811,13 @@ button svg {
     grid-area: 2 / 1;
   }
   .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .workspace-terminal-controls {
-    grid-area: 2 / 2 / 3 / 4;
+    grid-area: 2 / 2 / 3 / 5;
   }
   .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .workspace-tools-trigger {
     grid-area: 1 / 3;
+  }
+  .workspace-header:has(.session-view-switch):has(.terminal-actions > button:nth-child(3)) .inbox-header {
+    grid-area: 1 / 4;
   }
 }
 
@@ -1882,7 +1885,7 @@ button svg {
 .header-right > .workspace-tools-trigger { display: inline-flex; min-width: 44px; min-height: 44px; }
 @media (min-width: 601px) {
   .workspace-header { height: 54px; }
-  .header-right > button:not(.workspace-tools-trigger) { display: none; }
+  .header-right > button:not(.workspace-tools-trigger):not(.inbox-header) { display: none; }
   .workspace-navigation-modes { flex-direction: column; gap: 5px; padding: 0; margin: 24px 0 18px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   .workspace-navigation-modes button { display: flex; justify-content: flex-start; gap: 12px; padding: 10px 12px; font-size: 13px; border-radius: 10px; }
   .workspace-navigation-modes button[aria-current=page] { background: var(--theme-control); box-shadow: inset 2px 0 var(--accent); }
@@ -1932,3 +1935,8 @@ button svg {
 .phone-home-host-text small { margin-top: 3px; color: var(--theme-muted); }
 
 .host-editor-page[hidden] { display: none; }
+
+.header-right > .inbox-header { display: inline-flex; position: relative; min-width: 44px; min-height: 44px; }
+.inbox-header-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); outline: 2px solid var(--theme-panel); }
+@media (forced-colors: active) { .inbox-header-dot { background: Highlight; outline-color: Canvas; } }
+@media (max-width: 360px) { .header-right .session-view-switch > button[aria-pressed="true"] { display: none; } }
