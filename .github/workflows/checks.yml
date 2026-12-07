@@ -1754,12 +1754,10 @@ jobs:
             echo "the case passed without a bundled companion"
             exit 1
           fi
-      # Installs the packaged NSIS app and runs the Windows cases against its install directory. Non-blocking until
-      # its first hosted pass on main is recorded on #1853; then remove continue-on-error.
+      # Installs the packaged NSIS app and runs the Windows cases against its install directory.
       - name: Exercise the companion in the installed Windows app through real local sessions
         if: runner.os == 'Windows' && !cancelled() && steps.windows-installer.outcome == 'success'
         timeout-minutes: 25
-        continue-on-error: true
         env:
           LAZYSH_TEST_WINDOWS_INSTALLED_COMPANION: '1'
         run: bun test tests/release-artifacts.test.ts --test-name-pattern 'actual installed Windows bundle'
