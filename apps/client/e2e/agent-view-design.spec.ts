@@ -277,6 +277,26 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     expect(room).toBeLessThanOrEqual(1);
   });
 
+  test('a draft at the height limit scrolls inside its field and keeps the button row inside the pill, above the keyboard',async({page})=>{
+    const {agent,field}=await focusWithKeyboard(page);
+    await field.fill(Array.from({length:40},(_,line)=>`line ${line+1}`).join('\n'));
+    const viewport=page.viewportSize()!;
+    const [pill,text,composer]=await Promise.all([boxOf(agent.locator('.agent-composer-field')),boxOf(field),boxOf(agent.locator('.agent-composer'))]);
+    // The textarea keeps its own scroll; the pill never exceeds the limit and the text does not run under the buttons.
+    expect(await field.evaluate(element=>element.scrollHeight>element.clientHeight&&getComputedStyle(element).overflowY==='auto')).toBe(true);
+    expect(text.y+text.height).toBeLessThanOrEqual(pill.y+pill.height);
+    const controls=agent.locator('.agent-composer-field > .icon-button');
+    expect(await controls.count()).toBeGreaterThan(1);
+    for(const control of await controls.all()) {
+      const box=await boxOf(control);
+      // A button's 44 px hit area overhangs the 36 px row by 4 px above and below.
+      expect(box.y,'the button row starts below the text').toBeGreaterThanOrEqual(text.y+text.height-4);
+      expect(box.y+box.height,'the button stays in the pill').toBeLessThanOrEqual(pill.y+pill.height+1);
+      expect(box.y+box.height,'the button stays in the composer').toBeLessThanOrEqual(composer.y+composer.height+1);
+      expect(box.y+box.height,'the button stays above the keyboard').toBeLessThanOrEqual(viewport.height);
+    }
+  });
+
   for(const theme of ['forest','midnight','paper'] as const)test(`the composer keeps 4.5:1 on its controls, chips and palette in the ${theme} theme`,async({page})=>{
     const agent=await openWork(page,theme);await settled(agent);
     const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
