@@ -119,7 +119,8 @@ troubleshooting are in [Attach the Host browser to a browser you already run](ho
   and those whose Firefox profile holds `WebDriverBiDiServer.json` (the profiles in the standard places for Firefox,
   its snap and flatpak builds and macOS; on Linux also the `--profile` of every such process; the profiles the relay
   makes for its own managed Firefox are never listed). The file must be the user's own (not a link, at most
-  512 bytes), name the loopback, and something must listen on that port now. A file that a quit browser left
+  512 bytes, opened once without following a link), name the loopback, and something must listen on that port now,
+  every listener on it being the user's (Linux). A file that a quit browser left
   behind is not listed. The id is `chrome-<port>` or `firefox-<port>`; a Chromium's WebSocket path, the directory
   and the process are never printed. It needs the host browser switch on and starts nothing.
 - `open {..., attach: {id, acknowledged}}` makes the relay use that browser instead of starting one. `acknowledged`
@@ -127,7 +128,8 @@ troubleshooting are in [Attach the Host browser to a browser you already run](ho
   discovery does not list ends it with `AttachTargetNotFound`, and any other field of `attach`, such as a port, is a
   malformed `open`. An id is for the browser that discovery gave it to: `"browser": "firefox"` with a `chrome-`
   id, or the other way, ends with `AttachTargetNotFound`.
-- The relay connects to the loopback WebSocket once, with the same closed command list. While the browser waits for
+- The relay connects to the loopback WebSocket once, with the same closed command list, and talks to it only if its
+  upgrade answer carries the `Sec-WebSocket-Accept` that the key it sent gives. While the browser waits for
   the user to allow the connection on the host's screen the client gets `state {state: "awaitingApproval"}`; a
   refusal ends the session with `AttachRefused`, and no answer within two minutes with `AttachApprovalTimeout`.
   Neither is retried, and the client leaving ends the wait at once.

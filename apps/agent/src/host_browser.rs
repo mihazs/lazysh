@@ -94,8 +94,14 @@ fn parse_active_port(text: &str) -> Option<(u16, String)> {
         .ok()
         .filter(|port| *port != 0)?;
     let path = lines.next()?.trim();
-    path.starts_with("/devtools/browser/")
-        .then(|| (port, path.to_string()))
+    // Written into the upgrade request as it is: nothing but a plain path, so that a file cannot add headers to it.
+    (path.starts_with("/devtools/browser/")
+        && path.len() <= 256
+        && !path.contains("..")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/-_.".contains(&b)))
+    .then(|| (port, path.to_string()))
 }
 
 /// The flags every managed browser starts with: a private profile, nothing synced or phoned home, headless unless
@@ -394,6 +400,10 @@ mod tests {
             "9222\n/other",
             "x\n/devtools/browser/x",
             "9222",
+            // A path that would add a header or leave the browser's own, once written into the upgrade request.
+            "9222\n/devtools/browser/x\rX-Injected: 1",
+            "9222\n/devtools/browser/x HTTP/1.1",
+            "9222\n/devtools/browser/../../json/list",
         ] {
             assert_eq!(parse_active_port(bad), None, "{bad:?}");
         }
