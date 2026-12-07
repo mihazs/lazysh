@@ -1,6 +1,7 @@
 import {$, $$, browser} from '@wdio/globals';
 import {adbFor} from '../../support/device';
 import Page from '../page';
+import SideMenu from './side-menu.component';
 
 /** The Encrypted sync dialog: enrollment, the recovery key, per-category upload and preview, and the review before apply. */
 class SyncPanelComponent extends Page {
@@ -32,6 +33,7 @@ class SyncPanelComponent extends Page {
   get reviewedHosts() { return $$('section[aria-label="Review sync changes"] article'); }
 
   async open() { await this.tap(() => this.tools); await this.tap(() => this.opener); }
+  async openFromTerminal() { await SideMenu.openByEdgeSwipe(); await SideMenu.showConnections(); await this.tap(() => this.opener); }
   close() { return this.tap(() => this.closer); }
 
   /** Fills the enrollment form the way a user does and submits it. `recoveryKey` is the key of another device; without it the app creates a new one. */
@@ -70,6 +72,8 @@ class SyncPanelComponent extends Page {
   async hideRecoveryKey() { await this.tap(() => this.hideRecovery); }
   async showRecoveryKey() { await this.tap(() => this.showRecovery); }
   async uploadSettingsNow() { await this.tap(() => this.uploadSettings); }
+  async tapUploadCredentials() { await this.tap(() => this.uploadCredentials); }
+  async previewRemoteCredentials() { await this.tap(() => this.previewCredentials); }
   async previewRemoteSettings() { await this.tap(() => this.previewSettings); }
   async applyReviewed() { await this.tap(() => this.apply); }
 }
