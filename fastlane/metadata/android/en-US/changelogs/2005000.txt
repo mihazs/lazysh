@@ -1,0 +1,3 @@
+- open the Agent view paperclip as a context menu on the button, not a panel above the field
+- keep the Agent view status chips on one row that scrolls sideways
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.5.0

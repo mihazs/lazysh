@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 2.5.0
+
+### Minor Changes
+
+- feat(agents): open the Agent view paperclip as a context menu on the button, not a panel above the field ([#4063](https://github.com/mihazs/lazysh/pull/4063))
+
+  <details><summary>Details</summary>
+
+  Tapping the paperclip no longer pushes the composer up with a row of choices. A compact menu appears over the button, with an arrow, above it or below when there is no room, and stays inside the screen. Its rows, each with an icon, are Choose file, Photo or camera, Paste clipboard image and Upload options. Arrow keys, Home and End move through them, Escape closes the menu and returns to the button, and a press outside closes it. The composer keeps its height.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): keep the Agent view status chips on one row that scrolls sideways ([#4061](https://github.com/mihazs/lazysh/pull/4061))
+
+  <details><summary>Details</summary>
+
+  The model chip and the running, shell and monitor counters under the message field wrapped onto up to three rows on a phone and took height from the conversation. They now stay on one row; what does not fit scrolls sideways with a soft fade at the clipped edge, and a swipe on the row scrolls it without switching views. The lists the counters open still open below the row.
+
+  </details>
+
 ## 2.4.1
 
 No changes in this release.
