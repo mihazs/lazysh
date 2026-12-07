@@ -111,7 +111,8 @@ never run `herdr server stop`, `kill` or `tmux kill-server` against a process yo
    output; it goes in the pull request.
 2. Name the file `<issue>-<behaviour>.e2e.ts` under `regression/<area>/` for a device-only defect; for a lower layer, follow
    that layer's naming and put the issue number in the test title.
-3. Add a row to [`docs/regression-tests.md`](../regression-tests.md) in the same pull request: bug, symptom, fixing PR, layer,
+3. Add a row to [`docs/regression-tests.md`](../regression-tests.md) in the same pull request, or the same row alone in
+   `docs/regression-tests/<issue>.md` so two fixes never edit one hunk (the gate checks the link, the issue number and that no cell is blank): bug, symptom, fixing PR, layer,
    test path and title, status. A device-only defect whose Appium test needs fixtures that do not exist yet gets status
    `pending` and a linked follow-up issue; the bug issue stays open until the row is `active`.
 4. Tick the **Added** box under "Regression test" in the pull request template and write `Test: <path and title>`. A fix that an

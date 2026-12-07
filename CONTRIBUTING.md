@@ -164,7 +164,8 @@ set on `merge_group`.
 ## Bug fixes
 
 A `fix(...)` pull request adds a regression test that fails on the parent commit, adds or updates its row in
-[`docs/regression-tests.md`](docs/regression-tests.md), and ticks "Added" under "Regression test" in the pull request
+[`docs/regression-tests.md`](docs/regression-tests.md) (or, to avoid merge conflicts with other fixes in that table, adds an
+issue-specific `docs/regression-tests/<issue>.md` holding the same row), and ticks "Added" under "Regression test" in the pull request
 template, or ticks "Not applicable" with the reason. The `regression-test` check of the `conventional-commits` workflow fails a fix
 without one (`sh .githooks/regression-check pr '<title>' '<body>'` runs it locally). The lowest layer that can fail on the
 bug owns the test; see [Write and run Appium tests](docs/how-to/write-and-run-appium-tests.md#add-a-regression-test-for-a-bug).
