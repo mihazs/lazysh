@@ -84,13 +84,14 @@ impl Target {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
     Send { text: String },
+    Insert { text: String },
     RequestStop,
 }
 
 impl Input {
     pub(crate) fn valid(&self) -> bool {
         match self {
-            Self::Send { text } => {
+            Self::Send { text } | Self::Insert { text } => {
                 !text.is_empty()
                     && text.len() <= MAX_TEXT
                     && !text.chars().any(|character| {

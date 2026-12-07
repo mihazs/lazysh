@@ -252,7 +252,7 @@ impl Input {
     }
 }
 /// What `Send` takes in one tmux command.
-const SEND_MAX: usize = 4096;
+pub(crate) const SEND_MAX: usize = 4096;
 /// What `SendLong` takes: bounded, never split into several messages. Only tmux has this kind.
 pub(crate) const LONG_MAX: usize = 64 * 1024;
 /// Payload bytes one tmux command carries while a long prompt is assembled in a private paste buffer.

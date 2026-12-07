@@ -541,6 +541,20 @@ fn a_long_prompt_is_a_tmux_paste_and_a_herdr_pane_refuses_it() {
     assert!(action.validate().is_err());
 }
 
+#[test]
+fn the_managed_guard_admits_a_draft_insert_up_to_the_send_limit_only() {
+    let insert = |len| Input::Insert {
+        text: "x".repeat(len),
+    };
+    assert!(guarded_input(&insert(1)).is_ok());
+    assert!(guarded_input(&insert(4096)).is_ok());
+    assert!(guarded_input(&insert(4097)).is_err());
+    assert!(guarded_input(&Input::Insert {
+        text: "a\rb".into()
+    })
+    .is_err());
+}
+
 /// A display that yields its chunks one read at a time, as a PTY does.
 struct Chunks(std::collections::VecDeque<Vec<u8>>);
 impl io::Read for Chunks {
