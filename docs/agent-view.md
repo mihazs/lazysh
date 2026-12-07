@@ -303,7 +303,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   Send is a 44 px disc outside the message field, to its trailing side, as in WhatsApp; attach, the terminal, the mode switch and,
   while the agent works, Stop stay inside the field, on a row below the text, with Stop at its trailing end, away from Send, so a tap
   meant for Send can never land on Stop and Stop never takes width from the text. A long draft grows the
-  field upward and scrolls inside it while Send stays at its bottom corner, also with the on-screen keyboard open.
+  field upward to 40% of the screen or 14 rem (30% on a window under 620 px tall); the text scrolls inside its own box while the button row
+  stays inside the field under it and Send at its bottom corner, also with the on-screen keyboard open.
 - The composer helps without adding a way to send anything the guarded input would refuse.
   Typing `/` as the first word opens a palette of the agent's common slash commands
   (`agentSlashCommands.ts`; the agent's own `/help` stays the authority). Choosing one
