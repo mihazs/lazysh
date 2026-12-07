@@ -231,6 +231,13 @@ pub enum Input {
     Insert {
         text: String,
     },
+    /// Clears the agent's own input box without submitting: `lines` lines of it, Ctrl+U once for each line's text and once for each break
+    /// (checked on Claude Code 2.1.326 and Codex 0.174.0; on an empty box it does nothing). A caret that was not at the end leaves
+    /// text behind, which the caller reads off the screen before it inserts anything.
+    #[serde(rename = "clear_input")]
+    Clear {
+        lines: u8,
+    },
     RequestStop,
     /// One option of a numbered dialog: Claude Code's key for it is the digit alone, no Enter (verified on 2.1.318).
     Select {
@@ -286,6 +293,8 @@ pub(crate) const LONG_MAX: usize = 64 * 1024;
 const CHUNK: usize = 4096;
 /// Rows one `pick` may move: far more than any dialog list shows at once.
 const PICK_ROWS: i8 = 30;
+/// The most lines of an input box one `clear_input` empties.
+const CLEAR_LINES: u8 = 64;
 /// The longest line a `Type` takes: what the Agent view's answer field allows.
 const TYPE_MAX: usize = 1000;
 /// What the block of a dialog a `pick` was read from may hold: far more than any list dialog draws.
@@ -351,6 +360,7 @@ impl Input {
         }
         // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
         match self {
+            Self::Clear { lines } if !(1..=CLEAR_LINES).contains(lines) => return Err(invalid()),
             Self::Select { option, of } if !(1..=9).contains(of) || !(1..=*of).contains(option) => {
                 return Err(invalid())
             }
@@ -374,6 +384,11 @@ impl Input {
             return Err(invalid());
         }
         if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
+        {
+            return Err(invalid());
+        }
+        if matches!(self, Self::Clear { .. })
+            && !matches!(source.agent, Agent::Claude | Agent::Codex)
         {
             return Err(invalid());
         }
@@ -413,6 +428,10 @@ impl Input {
                 return Err(invalid())
             }
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
+            Self::Clear { lines } => format!(
+                "send-keys -t {pane} {}",
+                ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
+            ),
             Self::Submit { .. } | Self::Pick { .. } => {
                 format!("send-keys -t {pane} {}", self.dialog_keys().join(" "))
             }
@@ -1426,6 +1445,28 @@ mod tests {
         assert!(Input::CycleMode {}.validate_for(&claude).is_ok());
         assert!(Input::CycleMode {}.validate_for(&codex).is_err());
         assert!(Input::RequestStop.validate_for(&codex).is_ok());
+    }
+    #[test]
+    fn clearing_the_input_box_is_one_ctrl_u_per_line_and_break_for_claude_and_codex_only() {
+        let clear = |lines| Input::Clear { lines };
+        assert_eq!(clear(1).keys("%3").unwrap(), "send-keys -t %3 C-u C-u C-u");
+        assert_eq!(
+            clear(2).keys("%3").unwrap(),
+            "send-keys -t %3 C-u C-u C-u C-u C-u"
+        );
+        assert!(clear(CLEAR_LINES).keys("%3").unwrap().len() < 32 * 1024);
+        assert!(clear(0).validate().is_err() && clear(CLEAR_LINES + 1).validate().is_err());
+        assert!(serde_json::from_str::<Input>(r#"{"kind":"clear_input"}"#).is_err());
+        assert!(matches!(
+            serde_json::from_str::<Input>(r#"{"kind":"clear_input","lines":2}"#),
+            Ok(Input::Clear { lines: 2 })
+        ));
+        let mut source = ordinary_source();
+        assert!(clear(1).validate_for(&source).is_ok());
+        source.agent = Agent::Codex;
+        assert!(clear(1).validate_for(&source).is_ok());
+        source.agent = Agent::Opencode;
+        assert!(clear(1).validate_for(&source).is_err());
     }
     #[test]
     fn the_mode_is_read_from_the_status_line_and_nowhere_else() {
