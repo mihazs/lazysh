@@ -2,7 +2,7 @@ import {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, ChevronDown, ChevronRight} from 'lucide-react';
 import {fromWork, type StatusItem} from './agentBackgroundWork';
 import type {WorkItem, WorkflowAgent} from './agentWork';
-import {AgentRow, stateText} from './AgentWorkflow';
+import {AgentRow, BoundedText, stateText} from './AgentWorkflow';
 import {WorkflowBar} from './AgentWorkflowStrip';
 import {isFinished, workflowName} from './agentWorkflowProgress';
 import {formatNumber, t} from './i18n/core';
@@ -32,6 +32,10 @@ export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen}
       {item && <>
         <p className="agent-workflow-totals">{[t(stateText[item.state]), elapsed, tree && t('agentWorkflowTotals', {agents: tree.totals.agents, tools: tree.totals.toolCalls, tokens: formatNumber(tree.totals.tokens)})].filter(Boolean).join(' · ')}</p>
         <WorkflowBar item={item} />
+        {tree?.scriptPath && <p className="agent-workflow-detail"><strong>{t('agentWorkflowScript')}</strong> <span>{tree.scriptPath.split(/[\\/]/).pop()}</span></p>}
+        {tree?.error && <BoundedText label={t('agentWorkflowError')} text={tree.error} />}
+        {tree?.args && <BoundedText label={t('agentWorkflowArgs')} text={tree.args} />}
+        {tree?.result && <BoundedText label={t('agentWorkflowReturned')} text={tree.result} />}
         {!tree && <p>{t('agentWorkflowLaunchOnly')}</p>}
         {tree && <>
           <div className="agent-workflow-filters" role="group" aria-label={t('agentWorkflowFilters')}>
@@ -50,7 +54,7 @@ export default function AgentWorkflowExplorer({work, id, hidden, onBack, onOpen}
                 <strong>{group.title}</strong><span>{t('agentWorkflowStripAgents', {done, total: group.agents.length})}</span>
               </button>
               {open && <ul>
-                {visible.map(agent => <AgentRow key={agent.agentId} agent={agent} onOpen={onOpen} title={name} />)}
+                {visible.map(agent => <AgentRow key={agent.agentId} agent={agent} onOpen={onOpen} title={name} detailed />)}
                 {visible.length < listed.length && <li><button type="button" className="subtle-button" onClick={() => setAll(current => ({...current, [group.title]: true}))}>{t('agentWorkflowShowMore', {count: listed.length - visible.length})}</button></li>}
               </ul>}
             </li>;

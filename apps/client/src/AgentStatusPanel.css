@@ -67,6 +67,8 @@
 @media (prefers-reduced-motion: reduce) { .agent-workflow-bar > span[data-indeterminate]::after { animation: none; width: 100%; opacity: 0.5; } }
 .agent-workflow-explorer { min-height: 0; overflow-y: auto; align-content: start; }
 .agent-workflow-explorer > .agent-workflow-bar { height: 6px; }
+.agent-workflow-detail { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.agent-workflow-detail > .subtle-button { margin-inline-start: 6px; }
 .agent-workflow-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .agent-workflow-filters > button, .agent-workflow-phase { min-height: 44px; }
 .agent-workflow-filters > button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
