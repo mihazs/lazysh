@@ -10,6 +10,18 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.6.1] - 2026-12-07
+
+### Fixed
+
+- **agents:** the question card follows the page the terminal shows and stops when a key does not move it ([#3979](https://github.com/mihazs/lazysh/pull/3979))
+- **terminal:** keep the native engine's selection highlight on its text when a resize re-wraps the line ([#3981](https://github.com/mihazs/lazysh/pull/3981))
+
+### Under the hood
+
+- **browser:** assert the host browser is idle within two seconds of the Host browser view being hidden ([#3988](https://github.com/mihazs/lazysh/pull/3988))
+- **android:** cover Herdr finger scrolling on guarded and stock hosts ([#3990](https://github.com/mihazs/lazysh/pull/3990))
+
 ## [2.6.0] - 2026-12-07
 
 ### New

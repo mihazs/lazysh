@@ -1,5 +1,32 @@
 # @lazysh/client
 
+## 2.6.1
+
+### Patch Changes
+
+- fix(agents): the question card follows the page the terminal shows and stops when a key does not move it ([#3979](https://github.com/mihazs/lazysh/pull/3979))
+
+  <details><summary>Details</summary>
+
+  A question with several pages now reads the page from the agent's screen (Claude Code and Codex): a page moved in the terminal moves the card, nothing is sent to a page the terminal has left, a terminal on Claude Code's review page shows **Submit answers**, and a key that leaves the terminal on the same page stops the flow with a message instead of sending more.
+
+  </details>
+- test(browser): assert the host browser is idle within two seconds of the Host browser view being hidden ([#3988](https://github.com/mihazs/lazysh/pull/3988))
+
+  <details><summary>Details</summary>
+
+  The opt-in Linux CPU measurement now defines idle as at most half the active CPU, or 10% of a core, and fails when the browser stays busier than that between one and two seconds after the pause. The numbers and the definition are in the host browser feasibility page.
+
+  </details>
+- fix(terminal): keep the native engine's selection highlight on its text when a resize re-wraps the line ([#3981](https://github.com/mihazs/lazysh/pull/3981))
+
+  <details><summary>Details</summary>
+
+  A selection made in the native terminal engine now stays on the text you chose when the window, the keyboard, rotation or the font size changes the width of the terminal, as it already did with xterm.js. Copy still returns the chosen text.
+
+  </details>
+- test(android): cover Herdr finger scrolling on guarded and stock hosts ([#3990](https://github.com/mihazs/lazysh/pull/3990))
+
 ## 2.6.0
 
 ### Minor Changes
