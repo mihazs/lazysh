@@ -1,5 +1,6 @@
 import {memo} from 'react';
 import Markdown from 'react-markdown';
+import type {ScreenSource} from './AgentPickerDock';
 import QuestionAnswers, {answerable, QuestionReadOnly, QuestionReceipt, type QuestionKeys} from './AgentQuestionAnswer';
 import type {DialogAnswerer} from './ChatTerminalInput';
 import {ChatRich} from './ChatRich';
@@ -112,7 +113,7 @@ const errorNext={rate_limit:'chatErrorRateLimit',server_error:'chatErrorServer',
 
 /** `answerer` makes a question card answerable here; without it the card only shows the question. `inline` is the Agent view's card:
  * one set of choices, the answers once the agent recorded them (`result` is the call's result text) and the terminal only when the card cannot answer. */
-export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,inline,result}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;keys?:QuestionKeys;inline?:boolean;result?:string}) {
+export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen,inline,result}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;keys?:QuestionKeys;screen?:ScreenSource;inline?:boolean;result?:string}) {
   if(card.kind==='plan')return <section className="chat-card chat-plan-card" aria-label={t('chatPlanTitle')}>
     <h5>{t('chatPlanTitle')}</h5>
     {card.explanation && <p>{card.explanation}</p>}
@@ -135,7 +136,7 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,inline
   if(inline)return <section className="chat-card chat-question-card" aria-label={t('chatQuestionTitle')}>
     <h5>{t('chatQuestionTitle')}</h5>
     {answered ? <QuestionReceipt questions={card.questions} result={result}/>
-      : answerer && answerable(card.questions, keys) ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys}/>
+      : answerer && answerable(card.questions, keys) ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys} screen={screen}/>
       : <QuestionReadOnly questions={card.questions} onOpenTerminal={onOpenTerminal}/>}
   </section>;
   return <section className="chat-card chat-question-card" aria-label={t('chatQuestionTitle')}>
@@ -150,7 +151,7 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,inline
       {question.multiple && <p>{t('chatQuestionMultiple')}</p>}
     </fieldset>)}
     {answerer && !answered && answerable(card.questions, keys)
-      ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys}/>
+      ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys} screen={screen}/>
       : <p role="note">{t(answered ? 'chatQuestionAnswered' : 'chatQuestionUnanswered')} {t('chatQuestionTerminal')}</p>}
     {onOpenTerminal && !answered && <button type="button" onClick={onOpenTerminal}>{t('chatOpenTerminal')}</button>}
   </section>;
