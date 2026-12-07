@@ -943,6 +943,66 @@ fn a_dynamic_workflow_becomes_a_progress_tree_from_its_journal_and_summary_file(
 }
 
 #[test]
+fn a_finished_workflow_carries_each_agents_prompt_result_error_and_the_run_arguments_and_return_value(
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Run"));
+    log.call(
+        1,
+        "w1",
+        "Workflow",
+        json!({"script":"export const meta = { name: \"review-fix\" }"}),
+    );
+    log.result(1, "w1", "Workflow launched in background. Task ID: wtask1\nTranscript dir: /x/sess/subagents/workflows/wf_detail-1", false);
+    log.save(&parent);
+    let session = directory.path().join("sess");
+    fs::create_dir_all(session.join("workflows")).unwrap();
+    let long = "p".repeat(5000);
+    let summary = json!({"runId":"wf_detail-1","workflowName":"review-fix","status":"failed",
+        "args":{"mr":"!360"},"result":{"merged":false,"notes":long},"error":"API Error: Can't reach the API server",
+        "scriptPath":"/h/sess/workflows/scripts/review-fix-wf_detail-1.js",
+        "phases":[{"title":"Review"}],"totalTokens":9,"totalToolCalls":3,
+        "workflowProgress":[
+            {"type":"workflow_agent","agentId":"aa1","label":"ok","phaseTitle":"Review","state":"done","model":"claude-sonnet-5-5","attempt":1,"promptPreview":"Review !360","resultPreview":{"findings":0}},
+            {"type":"workflow_agent","agentId":"aa2","label":"bad","phaseTitle":"Review","state":"error","attempt":2,"promptPreview":long,"error":"ENOTFOUND"}]});
+    fs::write(
+        session.join("workflows/wf_detail-1.json"),
+        summary.to_string(),
+    )
+    .unwrap();
+    let work = serde_json::to_value(conversation(&parent, TranscriptAgent::Claude, 100).unwrap())
+        .unwrap()["work"]
+        .clone();
+    let tree = &row(work.as_array().unwrap(), "w1")["workflow"];
+    assert_eq!(tree["args"], r#"{"mr":"!360"}"#);
+    assert_eq!(tree["error"], "API Error: Can't reach the API server");
+    assert_eq!(
+        tree["scriptPath"],
+        "/h/sess/workflows/scripts/review-fix-wf_detail-1.js"
+    );
+    let returned = tree["result"].as_str().unwrap();
+    assert!(returned.starts_with(r#"{"merged":false"#) && returned.ends_with('…'));
+    assert_eq!(returned.chars().count(), 1001);
+    let (ok, bad) = (&tree["agents"][0], &tree["agents"][1]);
+    assert_eq!(
+        (&ok["prompt"], &ok["result"], &ok["attempt"], &ok["model"]),
+        (
+            &json!("Review !360"),
+            &json!(r#"{"findings":0}"#),
+            &json!(1),
+            &json!("claude-sonnet-5-5")
+        )
+    );
+    assert_eq!(
+        (&bad["state"], &bad["error"], &bad["attempt"]),
+        (&json!("failed"), &json!("ENOTFOUND"), &json!(2))
+    );
+    assert_eq!(bad["prompt"].as_str().unwrap().chars().count(), 301);
+}
+
+#[test]
 fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run() {
     let directory = tempfile::tempdir().unwrap();
     let parent = directory.path().join("sess.jsonl");
