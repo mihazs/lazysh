@@ -8156,6 +8156,7 @@ mod tests {
             "install_companion",
             "install_companion_from_device",
             "check_companion_update",
+            "rollback_companion",
             "install_managed_herdr",
             "remove_managed_herdr",
             "restore_file_transfer",
@@ -8212,7 +8213,8 @@ mod tests {
                 crate::companion_settings::host_browser_discover,
                 crate::companion::install_companion,
                 crate::companion::install_companion_from_device,
-                crate::companion::check_companion_update
+                crate::companion::check_companion_update,
+                crate::companion::rollback_companion
             ])
             .build(context)
             .unwrap();
@@ -8294,12 +8296,14 @@ mod tests {
             failure["kind"], "disconnected",
             "the real check handler must be reached before session preflight fails"
         );
-        for command in ["install_companion", "install_companion_from_device"] {
-            let failure = tauri::test::get_ipc_response(
-                &main,
-                request(local_url, command, installer.clone()),
-            )
-            .unwrap_err();
+        let rolled_back = serde_json::json!({"sessionId":"not-connected","expectedPrevious":"1.0.0","progress":"__CHANNEL__:17"});
+        for (command, body) in [
+            ("install_companion", installer.clone()),
+            ("install_companion_from_device", installer.clone()),
+            ("rollback_companion", rolled_back.clone()),
+        ] {
+            let failure = tauri::test::get_ipc_response(&main, request(local_url, command, body))
+                .unwrap_err();
             assert_eq!(
                 failure["kind"], "disconnected",
                 "the real installer handler must accept the Channel/body and reach session preflight: {command}"
@@ -8352,6 +8356,7 @@ mod tests {
             ("install_companion", installer.clone()),
             ("install_companion_from_device", installer.clone()),
             ("check_companion_update", checked.clone()),
+            ("rollback_companion", rolled_back),
             ("get_companion_settings", settings),
             ("update_companion_settings", update),
             ("get_host_browser_settings", browser.clone()),

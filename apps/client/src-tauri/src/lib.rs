@@ -465,6 +465,7 @@ pub fn run() {
                 companion::install_companion,
                 companion::install_companion_from_device,
                 companion::check_companion_update,
+                companion::rollback_companion,
                 companion::install_managed_herdr,
                 companion::remove_managed_herdr,
                 companion::companion_version,
