@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 2.2.0
+
+### Minor Changes
+
+- feat(agents): change the model and effort from the Agent view's model badge, starting with Claude Code ([#3946](https://github.com/mihazs/lazysh/pull/3946))
+
+  <details><summary>Details</summary>
+
+  Tapping the badge opens the agent's own list of models, each with the efforts that model supports. One tap applies one change, for that session only: the saved default in `~/.claude/settings.json` is not touched. Changes asked while a turn runs wait for it to end. An agent or pane that cannot switch shows the badge read-only with the reason, in English, Portuguese and Spanish, instead of the old "unavailable" text. Claude Code on tmux works now; the companion gains `lazysh-agent models --pane-id` and `set-model`, and a host with an older companion keeps the `/model` shortcut.
+
+  </details>
+
+### Patch Changes
+
+- fix(settings): show an icon beside every Preferences row ([#3936](https://github.com/mihazs/lazysh/pull/3936))
+
+  <details><summary>Details</summary>
+
+  AI account usage, Show image previews, Sign-in on hosts, Gestures and the Gesture test had no icon tile beside the label. Every row now has one, Cloud service has its own cloud icon, and a new page without an icon gets a neutral tile instead of a bare row.
+
+  </details>
+
 ## 2.1.1
 
 ### Patch Changes
