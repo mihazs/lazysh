@@ -13,6 +13,8 @@ export function pinnedZellij() {
 export const zellijProbe:PaneProbe={
   // A cold Zellij compiles its plugins on first start, which slows a loaded runner's first shell.
   timeout:45_000,
+  // The 2026-12-05 hosted run never saw the first probe's identity before the kill: the typed line was lost, so ask again.
+  retype:10_000,
   command:tag=>`printf 'PANE<%s:%s:%s:${tag}>\\n' "$ZELLIJ_PANE_ID" "$PPID" "$$"\n`,
   identity:(text,tag)=>text.match(new RegExp(`PANE<([0-9]+):([1-9][0-9]*):([1-9][0-9]*):${tag}>`))?.slice(1,4).join(':'),
 };
