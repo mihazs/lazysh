@@ -641,6 +641,82 @@ mod tests {
         );
     }
 
+    /// Consecutive unreadable trees (describe failed or timed out) after which Settings is launched again.
+    const UNREADABLE_BEFORE_RELAUNCH: u32 = 8;
+    const MAX_RELAUNCHES: u32 = 2;
+    #[derive(Debug, PartialEq)]
+    enum RootStep {
+        Ready,
+        Wait,
+        Relaunch,
+    }
+    /// `idb ui describe-all` fails for a while after Settings launches on the hosted Simulator. A readable
+    /// tree without General keeps waiting; only a long run of unreadable ones relaunches Settings, twice at most.
+    fn settings_root_step(
+        observation: &str,
+        unreadable: &mut u32,
+        relaunches: &mut u32,
+    ) -> RootStep {
+        if observation == "general-present" {
+            return RootStep::Ready;
+        }
+        if !matches!(observation, "timeout" | "describe-failed") {
+            *unreadable = 0;
+            return RootStep::Wait;
+        }
+        *unreadable += 1;
+        if *unreadable < UNREADABLE_BEFORE_RELAUNCH || *relaunches >= MAX_RELAUNCHES {
+            return RootStep::Wait;
+        }
+        *unreadable = 0;
+        *relaunches += 1;
+        RootStep::Relaunch
+    }
+
+    #[test]
+    fn settings_root_gate_relaunches_after_a_run_of_unreadable_trees_then_gives_up() {
+        let (mut unreadable, mut relaunches) = (0, 0);
+        let mut step =
+            |observation| settings_root_step(observation, &mut unreadable, &mut relaunches);
+        for _ in 1..UNREADABLE_BEFORE_RELAUNCH {
+            assert_eq!(step("describe-failed"), RootStep::Wait);
+        }
+        // A readable tree resets the run.
+        assert_eq!(step("general-missing"), RootStep::Wait);
+        for _ in 1..UNREADABLE_BEFORE_RELAUNCH {
+            assert_eq!(step("timeout"), RootStep::Wait);
+        }
+        assert_eq!(step("timeout"), RootStep::Relaunch);
+        for _ in 1..UNREADABLE_BEFORE_RELAUNCH {
+            assert_eq!(step("describe-failed"), RootStep::Wait);
+        }
+        assert_eq!(step("describe-failed"), RootStep::Relaunch);
+        for _ in 0..2 * UNREADABLE_BEFORE_RELAUNCH {
+            assert_eq!(step("describe-failed"), RootStep::Wait);
+        }
+        assert_eq!(step("general-present"), RootStep::Ready);
+    }
+
+    /// The tap had no visible effect only when the tree was readable and shows no About page; an unreadable
+    /// tree says nothing, so the tap is not repeated for it.
+    fn tap_left_no_effect(observation: &str) -> bool {
+        matches!(observation, "general-present" | "general-missing")
+    }
+
+    #[test]
+    fn tap_is_repeated_only_when_a_readable_tree_shows_no_effect() {
+        assert!(tap_left_no_effect("general-present"));
+        assert!(tap_left_no_effect("general-missing"));
+        for observation in [
+            "about-present",
+            "describe-failed",
+            "timeout",
+            "invalid-tree",
+        ] {
+            assert!(!tap_left_no_effect(observation));
+        }
+    }
+
     fn settings_after_tap_observation(tree: &Result<Vec<Value>>) -> &'static str {
         if tree
             .as_ref()
@@ -814,13 +890,23 @@ mod tests {
         let _ = simctl(&["terminate", &id, "com.apple.Preferences"]);
         simctl(&["launch", &id, "com.apple.Preferences"]).expect("launch Settings");
         let mut last_observation = None;
-        wait_until("the Settings root list", Duration::from_secs(30), || {
+        let (mut unreadable, mut relaunches) = (0, 0);
+        wait_until("the Settings root list", Duration::from_secs(120), || {
             let observation = settings_root_observation(&describe_all(&socket));
             if last_observation != Some(observation) {
                 println!("Settings root accessibility: {observation}");
                 last_observation = Some(observation);
             }
-            observation == "general-present"
+            match settings_root_step(observation, &mut unreadable, &mut relaunches) {
+                RootStep::Ready => true,
+                RootStep::Wait => false,
+                RootStep::Relaunch => {
+                    println!("Settings relaunched (attempt {relaunches})");
+                    let _ = simctl(&["terminate", &id, "com.apple.Preferences"]);
+                    simctl(&["launch", &id, "com.apple.Preferences"]).expect("relaunch Settings");
+                    false
+                }
+            }
         });
 
         // A tap at the centre of the "General" button, from its accessibility frame in points, opens General.
@@ -834,7 +920,7 @@ mod tests {
             (frame["x"].as_f64().unwrap() + frame["width"].as_f64().unwrap() / 2.0) as u32,
             (frame["y"].as_f64().unwrap() + frame["height"].as_f64().unwrap() / 2.0) as u32,
         );
-        // A tap is not repeated blindly: only after a timeout that left no effect.
+        // A tap is not repeated blindly: only after a timeout or a readable tree that shows no effect.
         let mut opened = false;
         let mut last_observation = None;
         for round in 1..=2 {
@@ -869,7 +955,7 @@ mod tests {
                 opened = observation == "about-present";
                 thread::sleep(Duration::from_secs(1));
             }
-            if opened || !timed_out {
+            if opened || !(timed_out || last_observation.is_some_and(tap_left_no_effect)) {
                 break;
             }
         }
