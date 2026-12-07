@@ -774,7 +774,14 @@ On Linux, `real_managed_herdr_preserves_guarded_mosh_display_and_input` takes an
 `LAZYSH_TEST_HERDR_MANAGED` path, `LAZYSH_NATIVE_MOSH_SERVER`, and `LAZYSH_TEST_TMUX` (tmux 3.4).
 It installs the supplied bytes at the managed path in an owned fixture and checks that Mosh retains
 the same guarded display, history and input after the bootstrap closes. Use the checksum-verified
-published executable for #1940. The Linux GUI and Android checks are separate.
+published executable for #1940. The Android checks are separate.
+
+The Linux GUI cases (#3210) select **Managed** in the real host editor against the same executable
+(`LAZYSH_TEST_HERDR_MANAGED`; CI passes the sealed release bytes). In `native-e2e`, `herdrSpaces.spec.ts` and
+`agentViewHerdrAgent.spec.ts` navigate and compose over SSH, `ssh.spec.ts` sends confirmed input through Mosh and
+`restore.spec.ts` restores after the application is killed. Each asserts that the guarded display client runs the installed
+managed path and that no client runs the host's own Herdr.
+Installing and removing through the GUI, and the unavailable state after removal, stay open in #3210.
 
 ### Fresh verified SSH restoration acceptance
 
