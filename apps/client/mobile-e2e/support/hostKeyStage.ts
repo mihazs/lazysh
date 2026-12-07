@@ -14,16 +14,43 @@ export function hostKeyStage(value: unknown): HostKeyStage {
 }
 
 /** A failed diagnostic must not replace or indefinitely delay the original test failure. */
-export async function boundedHostKeyStage(sample: () => Promise<unknown>): Promise<HostKeyStage> {
+async function within<T>(work: () => Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      sample().then(hostKeyStage, () => 'unavailable' as const),
-      new Promise<'unavailable'>(resolve => {timer = setTimeout(() => resolve('unavailable'), 2_000);}),
-    ]);
+    return await Promise.race([work().catch(() => fallback), new Promise<T>(resolve => {timer = setTimeout(() => resolve(fallback), 2_000);})]);
   } catch {
-    return 'unavailable';
+    return fallback;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+export const boundedHostKeyStage = (sample: () => Promise<unknown>) => within(() => sample().then(hostKeyStage), 'unavailable' as HostKeyStage);
+
+type AdbRun = (...args: string[]) => Promise<string>;
+export type DeviceEvidence = {adb: 'device' | 'offline' | 'missing' | 'unknown'; app: 'alive' | 'dead' | 'unknown'; webviews: number | 'unknown'};
+
+// `adb get-state` fails with the reason on stderr: a lost emulator reads "device offline", a vanished one "not found".
+async function adbState(adb: AdbRun): Promise<DeviceEvidence['adb']> {
+  try { return (await adb('get-state')).trim() === 'device' ? 'device' : 'unknown'; } catch (error) {
+    const text = String((error as {stderr?: unknown}).stderr ?? '');
+    return /offline/.test(text) ? 'offline' : /not found|no devices/.test(text) ? 'missing' : 'unknown';
+  }
+}
+
+/**
+ * Why the page could not be sampled, seen from outside it: an `unavailable` stage with an offline device or a dead app is a lost
+ * emulator or process that every later spec of the shard inherits, not a host key problem. Fixed labels and a count only.
+ */
+export async function deviceEvidence(adb: AdbRun, appPackage: string): Promise<DeviceEvidence> {
+  const [state, pids, sockets] = await Promise.all([
+    within(() => adbState(adb), 'unknown' as DeviceEvidence['adb']),
+    within(() => adb('shell', `pidof ${appPackage} || echo -`).then(out => out.trim()), ''),
+    within(() => adb('shell', 'grep -c webview_devtools_remote /proc/net/unix || true').then(out => out.trim()), ''),
+  ]);
+  return {
+    adb: state,
+    app: /^\d+(\s+\d+)*$/.test(pids) ? 'alive' : pids === '-' ? 'dead' : 'unknown',
+    webviews: /^\d{1,3}$/.test(sockets) ? Number(sockets) : 'unknown',
+  };
 }
