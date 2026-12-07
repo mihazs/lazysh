@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import type {request} from 'node:https';
-import {bytes,json} from '../apps/client/published-native-e2e/release';
+import {bytes,json,type Clock} from '../apps/client/published-native-e2e/release';
 
 type Reply={status:number;headers?:Record<string,string>;body?:string;error?:Error};
 // A controlled transport: the reader's own logic runs against a scripted reply, never the network.
@@ -18,7 +18,12 @@ const transport=(...replies:(Reply|Error)[]):typeof request=>((_url:unknown,_opt
   }});
   return req;
 }) as never;
-const failure=async(reply:Reply|Error)=>String(await json('releases/latest',transport(reply)).then(()=>'no failure',error=>error.message));
+// A virtual clock: waits are recorded, never slept.
+const virtual=(start=1_000_000):Clock&{waits:number[]}=>{
+  let time=start;const waits:number[]=[];
+  return {waits,now:()=>time,sleep:async ms=>{waits.push(ms);time+=ms;}};
+};
+const failure=async(reply:Reply|Error)=>String(await json('releases/latest',transport(reply),virtual()).then(()=>'no failure',error=>error.message));
 const code=Object.assign(new Error('getaddrinfo ENOTFOUND api.github.com secret-host'),{code:'ENOTFOUND'});
 
 test('a valid public metadata response is parsed',async()=>{
@@ -50,4 +55,41 @@ test('a redirected HTTP failure identifies the asset hop without exposing the si
     {status:618,body:'private asset response'},
   ));
   await expect(response).rejects.toThrow(/^Direct public GitHub evidence request failed: HTTP status 618 \(release asset\)$/);
+});
+
+const exhausted=(reset:number):Reply=>({status:403,headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(reset)},body:'private body'});
+
+test('an exhausted quota that resets soon is waited out once and then succeeds',async()=>{
+  const clock=virtual(1_000_000);
+  expect(await json('releases/latest',transport(exhausted(1_010),{status:200,body:'{"id":7}'}),clock)).toEqual({id:7});
+  expect(clock.waits).toEqual([10_000]);
+});
+
+test('a Retry-After answer is honoured and a persistent one still fails with the fixed message',async()=>{
+  const clock=virtual();
+  const limited:Reply={status:403,headers:{'retry-after':'2'},body:'private'};
+  const error=await json('releases/latest',transport(limited,limited,limited,limited,limited),clock).catch(value=>value);
+  expect(error.message).toBe('Direct public GitHub evidence request failed: HTTP status 403 (GitHub API; retry requested)');
+  expect(clock.waits).toEqual([2000,2000,2000]);
+});
+
+test('a quota that resets beyond the cap fails at once without waiting',async()=>{
+  const clock=virtual(1_000_000);
+  const error=await json('releases/latest',transport(exhausted(1_000_000/1000+3600)),clock).catch(value=>value);
+  expect(error.message).toBe('Direct public GitHub evidence request failed: HTTP status 403 (GitHub API; primary rate limit exhausted)');
+  expect(clock.waits).toEqual([]);
+});
+
+test('an unclassified 403 and a release asset failure are not retried',async()=>{
+  const clock=virtual();
+  const send=transport({status:403,body:'secret'});
+  await expect(json('releases/latest',send,clock)).rejects.toThrow(/HTTP status 403 \(GitHub API\)$/);
+  await expect(bytes(new URL('https://release-assets.githubusercontent.com/file'),32,true,0,transport({status:403,headers:{'retry-after':'1'}}),clock)).rejects.toThrow(/\(release asset\)$/);
+  expect(clock.waits).toEqual([]);
+});
+
+test('a 429 is retried after a short wait',async()=>{
+  const clock=virtual();
+  expect(await json('releases/latest',transport({status:429},{status:200,body:'{"id":1}'}),clock)).toEqual({id:1});
+  expect(clock.waits).toEqual([5000]);
 });
