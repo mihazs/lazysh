@@ -234,6 +234,25 @@ impl Fixture {
         log
     }
 
+    /// A `scp` first on PATH that records its call and fails.
+    #[cfg(feature = "lazysh-managed")]
+    fn record_scp_calls(&self) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let log = self.base.join("scp-calls");
+        let scp = self.base.join("bin/scp");
+        fs::create_dir_all(scp.parent().unwrap()).unwrap();
+        fs::write(
+            &scp,
+            format!(
+                "#!/bin/sh\nprintf attempted > '{}'\nexit 1\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&scp, fs::Permissions::from_mode(0o755)).unwrap();
+        log
+    }
+
     fn data(&self, session: &str) -> PathBuf {
         self.roots
             .join("config")
@@ -1907,6 +1926,71 @@ async fn bounded_public_command(command: Command) -> std::process::Output {
     .expect("owned public focus process")
 }
 
+/// The fixture's executable on an owned PTY in the fixture directory, with everything it printed.
+#[cfg(feature = "lazysh-managed")]
+struct OwnedPty {
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+    master: Box<dyn MasterPty + Send>,
+    output: Arc<Mutex<Vec<u8>>>,
+    read: thread::JoinHandle<()>,
+}
+
+#[cfg(feature = "lazysh-managed")]
+impl OwnedPty {
+    fn start(fixture: &Fixture, args: &[&str], prepare: impl FnOnce(&mut CommandBuilder)) -> Self {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 100,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut command = fixture.pty_command();
+        prepare(&mut command);
+        command.cwd(&fixture.base);
+        command.args(args);
+        let child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let captured = output.clone();
+        let read = thread::spawn(move || {
+            let mut chunk = [0_u8; 1024];
+            while let Ok(count) = reader.read(&mut chunk) {
+                if count == 0 {
+                    break;
+                }
+                captured.lock().unwrap().extend_from_slice(&chunk[..count]);
+            }
+        });
+        Self {
+            child,
+            master: pair.master,
+            output,
+            read,
+        }
+    }
+
+    fn exited(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_some()
+    }
+
+    fn output(&self) -> String {
+        String::from_utf8_lossy(&self.output.lock().unwrap()).into_owned()
+    }
+
+    /// Kill the process if it still runs and return its exit status with all its output.
+    fn stop(mut self) -> (portable_pty::ExitStatus, String) {
+        let _ = self.child.kill();
+        let status = self.child.wait().unwrap();
+        drop(self.master);
+        self.read.join().unwrap();
+        let output = String::from_utf8_lossy(&self.output.lock().unwrap()).into_owned();
+        (status, output)
+    }
+}
+
 /// Managed remote setup must refuse before offering or attempting an installation.
 #[cfg(feature = "lazysh-managed")]
 fn managed_remote_probe(compatible: bool) -> (String, bool, bool, bool, bool) {
@@ -1931,60 +2015,18 @@ case "$payload" in
 esac
 "#,remote_writes.display(),server_probe.display())).unwrap();
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
-    let scp = bin.join("scp");
-    let scp_calls = fixture.base.join("scp-calls");
-    fs::write(
-        &scp,
-        format!(
-            "#!/bin/sh\nprintf attempted > '{}'\nexit 1\n",
-            scp_calls.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&scp, fs::Permissions::from_mode(0o755)).unwrap();
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 100,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .unwrap();
-    let mut command = fixture.pty_command();
-    command.env("MOCK_COMPATIBLE", if compatible { "1" } else { "0" });
-    command.cwd(&fixture.base);
-    command.args(["--remote", "owned.example"]);
-    let mut child = pair.slave.spawn_command(command).unwrap();
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().unwrap();
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let captured = output.clone();
-    let read = thread::spawn(move || {
-        let mut chunk = [0_u8; 1024];
-        while let Ok(count) = reader.read(&mut chunk) {
-            if count == 0 {
-                break;
-            }
-            captured.lock().unwrap().extend_from_slice(&chunk[..count]);
-        }
+    let scp_calls = fixture.record_scp_calls();
+    let mut pty = OwnedPty::start(&fixture, &["--remote", "owned.example"], |command| {
+        command.env("MOCK_COMPATIBLE", if compatible { "1" } else { "0" });
     });
     let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        let prompted = String::from_utf8_lossy(&output.lock().unwrap())
-            .to_ascii_lowercase()
-            .contains("[y/n]");
-        if prompted || Instant::now() >= deadline {
-            child.kill().unwrap();
-            break child.wait().unwrap();
-        }
+    while !pty.exited()
+        && !pty.output().to_ascii_lowercase().contains("[y/n]")
+        && Instant::now() < deadline
+    {
         thread::sleep(Duration::from_millis(20));
-    };
-    drop(pair.master);
-    read.join().unwrap();
-    let output = String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
+    }
+    let (status, output) = pty.stop();
     assert!(!status.success());
     (
         output,
@@ -2023,4 +2065,205 @@ fn managed_remote_setup_keeps_the_compatible_remote_path() {
         "{output}"
     );
     assert!(!curl && !scp && !remote_write);
+}
+
+/// A private OpenSSH server for the current user on loopback whose logins get their own HOME,
+/// XDG roots and a PATH that holds one real stock Herdr, so a remote never touches the user's
+/// own. `ssh_config` is the client side (alias `owned-remote`, pinned host key, no other keys).
+#[cfg(feature = "lazysh-managed")]
+struct OwnedRemote {
+    sshd: Child,
+    home: PathBuf,
+    ssh_config: PathBuf,
+    stock: PathBuf,
+}
+
+#[cfg(feature = "lazysh-managed")]
+impl OwnedRemote {
+    fn start(fixture: &Fixture, stock: &std::path::Path) -> Self {
+        let dir = fixture.base.join("sshd");
+        let home = fixture.base.join("remote-home");
+        let bin = fixture.base.join("remote-bin");
+        for path in [&dir, &home, &bin] {
+            fs::create_dir_all(path).unwrap();
+        }
+        std::os::unix::fs::symlink(stock, bin.join("herdr")).unwrap();
+        let keygen = |name: &str| {
+            let done = Command::new("ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                .arg(dir.join(name))
+                .status()
+                .expect("ssh-keygen");
+            assert!(done.success());
+        };
+        (keygen("host"), keygen("user"));
+        let port = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let environment = [
+            ("HOME", home.display().to_string()),
+            ("PATH", format!("{}:/usr/bin:/bin", bin.display())),
+            ("XDG_CONFIG_HOME", home.join("config").display().to_string()),
+            ("XDG_STATE_HOME", home.join("state").display().to_string()),
+            ("XDG_CACHE_HOME", home.join("cache").display().to_string()),
+            ("XDG_RUNTIME_DIR", home.join("run").display().to_string()),
+            ("HERDR_DISABLE_SOUND", "1".to_owned()),
+        ];
+        let prefix: String = environment
+            .iter()
+            .map(|(name, value)| format!("environment=\"{name}={value}\","))
+            .collect();
+        let public = fs::read_to_string(dir.join("user.pub")).unwrap();
+        fs::write(dir.join("authorized"), format!("{prefix}no-pty {public}")).unwrap();
+        fs::write(
+            dir.join("sshd_config"),
+            format!(
+                "ListenAddress 127.0.0.1\nPort {port}\nHostKey {}\nPidFile {}\nAuthorizedKeysFile {}\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nStrictModes no\nPermitUserEnvironment yes\n",
+                dir.join("host").display(),
+                dir.join("pid").display(),
+                dir.join("authorized").display()
+            ),
+        )
+        .unwrap();
+        let host = fs::read_to_string(dir.join("host.pub")).unwrap();
+        let known_hosts = dir.join("known_hosts");
+        let key = host
+            .split_whitespace()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ");
+        fs::write(&known_hosts, format!("[127.0.0.1]:{port} {key}\n")).unwrap();
+        let ssh_config = dir.join("ssh_config");
+        fs::write(
+            &ssh_config,
+            format!(
+                "Host owned-remote\n  HostName 127.0.0.1\n  Port {port}\n  IdentityFile {}\n  IdentitiesOnly yes\n  UserKnownHostsFile {}\n",
+                dir.join("user").display(),
+                known_hosts.display()
+            ),
+        )
+        .unwrap();
+        // sshd refuses to start from a relative path.
+        let program = ["/usr/sbin/sshd", "/usr/bin/sshd"]
+            .into_iter()
+            .find(|path| std::path::Path::new(path).is_file())
+            .expect("OpenSSH sshd");
+        let sshd = Command::new(program)
+            .args(["-D", "-f"])
+            .arg(dir.join("sshd_config"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(dir.join("sshd.log")).unwrap())
+            .spawn()
+            .expect("OpenSSH sshd");
+        let remote = Self {
+            sshd,
+            home,
+            ssh_config,
+            stock: stock.to_owned(),
+        };
+        let deadline = Instant::now() + BOUND * 2;
+        while std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_err() {
+            assert!(Instant::now() < deadline, "owned sshd did not listen");
+            thread::sleep(Duration::from_millis(50));
+        }
+        remote
+    }
+
+    /// A `ssh` first on PATH that reads only this server's client configuration, never the
+    /// user's own `~/.ssh`.
+    fn client_on_path(&self, fixture: &Fixture) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let ssh = fixture.base.join("bin/ssh");
+        fs::write(
+            &ssh,
+            format!(
+                "#!/bin/sh\nexec /usr/bin/ssh -F '{}' \"$@\"\n",
+                self.ssh_config.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The remote stock Herdr, run with the same roots a login on this server gets.
+    fn stock(&self, arguments: &[&str]) -> std::process::Output {
+        let mut command = Command::new(&self.stock);
+        command
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("PATH", "/usr/bin:/bin");
+        for (name, child) in [
+            ("XDG_CONFIG_HOME", "config"),
+            ("XDG_STATE_HOME", "state"),
+            ("XDG_CACHE_HOME", "cache"),
+            ("XDG_RUNTIME_DIR", "run"),
+        ] {
+            command.env(name, self.home.join(child));
+        }
+        command.args(arguments).output().unwrap()
+    }
+}
+
+#[cfg(feature = "lazysh-managed")]
+impl Drop for OwnedRemote {
+    fn drop(&mut self) {
+        let _ = self.stock(&["--session", "owned", "server", "stop"]);
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+    }
+}
+
+/// The managed client reaches a real compatible stock Herdr over real OpenSSH: no install
+/// prompt, no download, no copy and nothing written to the remote's install location, and the
+/// remote server it starts is the stock one already there.
+#[cfg(feature = "lazysh-managed")]
+#[test]
+#[ignore = "requires explicit unchanged stock Herdr and OpenSSH"]
+fn managed_client_attaches_to_a_real_compatible_remote_over_openssh_without_installing() {
+    let stock = PathBuf::from(
+        std::env::var_os("LAZYSH_TEST_HERDR_STOCK").expect("explicit unchanged stock binary"),
+    );
+    assert!(stock.is_absolute() && stock.is_file());
+    let fixture = Fixture::new();
+    let curl_calls = fixture.record_curl_calls();
+    let remote = OwnedRemote::start(&fixture, &stock);
+    for (_, path) in fixture.environment() {
+        fs::create_dir_all(path).unwrap();
+    }
+    remote.client_on_path(&fixture);
+    let scp_calls = fixture.record_scp_calls();
+    fs::write(
+        fixture.base.join("config.toml"),
+        "onboarding = false\n[update]\nversion_check = false\nmanifest_check = false\n[remote]\nmanage_ssh_config = false\n",
+    )
+    .unwrap();
+    let mut pty = OwnedPty::start(
+        &fixture,
+        &["--session", "owned", "--remote", "owned-remote"],
+        |_| {},
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let attached = loop {
+        let status = remote.stock(&["--session", "owned", "status", "server", "--json"]);
+        let running = String::from_utf8_lossy(&status.stdout).contains("\"running\":true");
+        if running || pty.exited() || Instant::now() >= deadline {
+            break running;
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
+    let (_, output) = pty.stop();
+    assert!(attached, "the remote stock server did not start: {output}");
+    let lowered = output.to_ascii_lowercase();
+    assert!(
+        !lowered.contains("[y/n]") && !lowered.contains("cannot install"),
+        "{output}"
+    );
+    assert!(!curl_calls.exists() && !scp_calls.exists());
+    assert!(
+        !remote.home.join(".local").exists(),
+        "the remote install location was written"
+    );
 }
