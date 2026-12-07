@@ -210,7 +210,7 @@ Not exercised by tests: a real browser attach on a device (the tests answer the 
   is closed when the view ends. Closing the view closes the relay's connection and leaves the browser, its tabs
   and the user's setting as they were; the screen tells the user how to untick the box and that it stays ticked
   across restarts.
-- It ships only after the independent review ([#1258](https://github.com/mihazs/lazysh/issues/1258), slice E).
+- It shipped after the independent review ([#1258](https://github.com/mihazs/lazysh/issues/1258), slice E; [#1698](https://github.com/mihazs/lazysh/issues/1698)), recorded in the [review note](reference/host-browser-review.md).
 
 **Decided in the build.** The companion reads the standard data directories and the command lines of the user's own
 debuggable processes, and does not accept a typed port: the phone can only pick what discovery lists. A port file that
@@ -242,7 +242,7 @@ Trust boundaries:
 | Typed secrets are captured | Text goes phone to relay to browser in memory over SSH. It is never logged or stored. The text field sets no-suggestions and no-learning keyboard hints; password fields are detected best-effort. | The phone keyboard's own policies. |
 | A site refuses or traps an automated browser | The page sees `navigator.webdriver` true (measured); sign-in providers may refuse it. Not worked around by default. | OAuth flows against such providers can fail. |
 | A compromised relay or companion | It runs as the user and could start any process anyway. | Equal to the companion's existing trust. |
-| The user attaches to their normal browser | The separate screen's warning, one approved connection per view, the same closed list as a managed browser, no stored cookies, URLs, titles or frames, and no action on the browser's own settings or dialog ("Attaching to the normal profile"). | While approval mode is ticked, any process of any local account can raise the host's dialog, and a flag-started endpoint has no approval at all. The profile is the user's real one, so a bug in the list is a leak of real sessions: the screen waits for the review. |
+| The user attaches to their normal browser | The separate screen's warning, one approved connection per view, the same closed list as a managed browser, no stored cookies, URLs, titles or frames, and no action on the browser's own settings or dialog ("Attaching to the normal profile"). | While approval mode is ticked, any process of any local account can raise the host's dialog, and a flag-started endpoint has no approval at all. The profile is the user's real one, so a bug in the list is a leak of real sessions: the [independent review](reference/host-browser-review.md) found no way past the list and no blocker. |
 
 Not in scope: defending a browser the user started themselves, and a host an attacker already controls.
 
@@ -889,7 +889,7 @@ Design from those facts:
 | 4 | Address bar, tabs, navigation, open on device | [#1256](https://github.com/mihazs/lazysh/issues/1256) | Yes |
 | 5 | Adaptive rate and quality, pause when hidden | [#1259](https://github.com/mihazs/lazysh/issues/1259) | Yes |
 | 6 | Firefox through BiDi | [#1257](https://github.com/mihazs/lazysh/issues/1257) | Yes |
-| 7 | Normal-profile attach and the independent review. The companion side for Chrome ([#3833](https://github.com/mihazs/lazysh/issues/3833)) and Firefox ([#3834](https://github.com/mihazs/lazysh/issues/3834)), the app's bridge and the screen are done; the rest is in epic [#3832](https://github.com/mihazs/lazysh/issues/3832). | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices D and E | Only after the review |
+| 7 | Normal-profile attach and the independent review. The companion side for Chrome ([#3833](https://github.com/mihazs/lazysh/issues/3833)) and Firefox ([#3834](https://github.com/mihazs/lazysh/issues/3834)), the app's bridge and the screen are done; the rest is in epic [#3832](https://github.com/mihazs/lazysh/issues/3832). | [#1258](https://github.com/mihazs/lazysh/issues/1258) slices D and E | Yes; the independent review is recorded in [the review note](reference/host-browser-review.md) ([#1698](https://github.com/mihazs/lazysh/issues/1698)) |
 
 The user-facing slices each carry a CHANGELOG entry and a changeset, and each is released when it merges, as the
 [contributing guide](../CONTRIBUTING.md#versioning-and-deprecation-policy) requires. Performance (milestone 5)
