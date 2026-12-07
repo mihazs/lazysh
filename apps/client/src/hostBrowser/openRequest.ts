@@ -6,17 +6,17 @@ import {webUrl} from '../webPage';
  * app's own `http` and `https` links pass; the address is held in memory for the one listener and never stored.
  */
 export type HostBrowserOpen = {sessionId: string; url: string};
-const listeners = new Set<(request: HostBrowserOpen) => void>();
+/** A listener answers `true` when it took the request, so a caller that must not lose the page can fall back. */
+const listeners = new Set<(request: HostBrowserOpen) => boolean | void>();
 
-/** Asks the app to open `url` in the Host browser of `sessionId`. `false` for anything but a plain web address. */
+/** Asks the app to open `url` in the Host browser of `sessionId`. `false` for anything but a plain web address, or when no listener took it. */
 export function requestHostBrowserOpen(sessionId: string, url: string): boolean {
   const checked = webUrl(url);
   if (!checked) return false;
-  for (const listener of [...listeners]) listener({sessionId, url: checked});
-  return true;
+  return [...listeners].map(listener => listener({sessionId, url: checked})).some(taken => taken === true);
 }
 
-export function onHostBrowserOpenRequest(listener: (request: HostBrowserOpen) => void) {
+export function onHostBrowserOpenRequest(listener: (request: HostBrowserOpen) => boolean | void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

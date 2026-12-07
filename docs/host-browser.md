@@ -698,8 +698,13 @@ Rules:
 
 - Only `http` and `https`, at most 4096 bytes, no credentials and no control characters (the same check as **Open in
   browser**); anything else is refused in the app, again by the native command and again by the relay.
-- Nothing opens without a tap on the menu item; a plain tap on a link still opens it on this device. The host's policy for browser requests (Ask, Always, Never) keeps its meaning and still
-  opens on this device; a setting to open requests in the Host browser automatically is not built.
+- Nothing opens without a tap on the menu item; a plain tap on a link still opens it on this device. For a request from
+  the shim, the host's policy (Ask, Always, Never) keeps its meaning, and a per-host target decides where **Always**
+  opens it: **Settings, General, Sign-in on hosts, Where host browser requests open** is **This device** (the default)
+  or **Host browser**, as a default and per host. With **Host browser** and policy **Always**, a page that needs no
+  sign-in callback opens in the Host browser tool, the banner says "Opened `<page host>` in the Host browser", and the
+  audit list records it as automatic. With policy **Ask** it still waits for a tap. If the Host browser is not on for
+  that session (or is not the session shown), the page opens on this device as before, so a request is never lost.
 - A request whose sign-in returns to a port on the host (its address carries a loopback `redirect_uri`) keeps opening on
   this device and does not offer the Host browser: the loopback callback has to reach this device through the tunnel.
 - The link menu and the banner are the elements that already exist; the new button adds no row and takes no focus, so the

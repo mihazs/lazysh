@@ -260,6 +260,16 @@ it('settings choose the page choice per host and show what the host has: shim st
   expect(await screen.findByText('The browser shim state of Build box could not be read.')).toBeTruthy();
 });
 
+it('settings choose per host whether browser requests open on this device or in the Host browser, with no Never', () => {
+  render(<AuthSignInSettings hosts={[{id: 'host-1', name: 'Build box'}]}/>);
+  const own = screen.getByRole('combobox', {name: 'Build box: where host browser requests open'});
+  expect(within(own).getAllByRole('option').map(option => option.textContent)).toEqual(['Default (This device)', 'This device', 'Host browser']);
+  fireEvent.change(own, {target: {value: 'always'}});
+  expect([authChoice('host-1', 'hostBrowser'), authChoice('host-2', 'hostBrowser')]).toEqual(['always', 'ask']);
+  fireEvent.change(screen.getByRole('combobox', {name: 'Where host browser requests open'}), {target: {value: 'always'}});
+  expect(screen.getByRole('option', {name: 'Default (Host browser)'})).toBeTruthy();
+});
+
 it('settings say whether this device receives the host\'s requests, and offer to take them back', async () => {
   vi.spyOn(api, 'browserShimStatus').mockResolvedValue({installed: true, attached: true});
   let events!: (event: import('./bridge').BrowserEvent) => void;
