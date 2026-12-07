@@ -131,6 +131,7 @@ The server runs with `--allow-insecure=uiautomator2:chromedriver_autodownload` o
 | JUnit XML | `reports/junit/` | CI uploads it; one file per spec |
 | Failure artifacts | `reports/artifacts/<spec>/<test>/` | screenshots (native and WebView), page sources, `logcat` tail, Appium log |
 | Suppression | none while a key or password is visible | same rule as [Native GUI testing](../native-gui-testing.md) |
+| Host-key review timeout | console: `Owned host-key review stage: <stage>; device: <state>; app: <state>; WebView sockets: <n>` | fixed labels and a count only. Stage `unavailable` with `device: offline` or `app: dead` is a lost emulator or app that later specs of the shard inherit, not a host-key problem (#3517) |
 
 ## Isolation and device state
 
