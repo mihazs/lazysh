@@ -1,5 +1,27 @@
 # @lazysh/agent
 
+## 2.4.0
+
+### Minor Changes
+
+- feat(agents): change an OpenCode session's model and variant from the Agent view's model badge ([#3975](https://github.com/mihazs/lazysh/pull/3975))
+
+  <details><summary>Details</summary>
+
+  Tapping the badge on an OpenCode 2.x session lists the models of the providers you are signed in to, grouped by provider, each with the variants (its effort) that model offers. One tap switches the session through the OpenCode background service, so it works without a tmux pane, and a change asked while a turn runs applies from the next turn. The badge now also shows the variant the newest reply ran with. Keys and URLs in the service's model list are never passed on.
+
+  </details>
+
+### Patch Changes
+
+- feat(agent): record the controlling terminal of an agent in a launched terminal ([#3993](https://github.com/mihazs/lazysh/pull/3993))
+
+  <details><summary>Details</summary>
+
+  The companion now reports `paneTty` (device, process group and start time) for hooks that run in a terminal lazysh launched, the first step toward confirmed input in plain SSH, Mosh, ET and local sessions. Nothing changes in the Agent view yet: those sessions still stage text in the terminal.
+
+  </details>
+
 ## 2.3.3
 
 No changes in this release.

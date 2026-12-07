@@ -1,5 +1,41 @@
 # @lazysh/client
 
+## 2.4.0
+
+### Minor Changes
+
+- feat(agents): change an OpenCode session's model and variant from the Agent view's model badge ([#3975](https://github.com/mihazs/lazysh/pull/3975))
+
+  <details><summary>Details</summary>
+
+  Tapping the badge on an OpenCode 2.x session lists the models of the providers you are signed in to, grouped by provider, each with the variants (its effort) that model offers. One tap switches the session through the OpenCode background service, so it works without a tmux pane, and a change asked while a turn runs applies from the next turn. The badge now also shows the variant the newest reply ran with. Keys and URLs in the service's model list are never passed on.
+
+  </details>
+- feat(agents): show the Agent view in local terminals whose target runs the companion ([#3992](https://github.com/mihazs/lazysh/pull/3992))
+
+  <details><summary>Details</summary>
+
+  A local terminal now has the Terminal | Agent switch, Both on wide desktop and the remembered choice, like an SSH session. In a local tmux terminal only the reports of the server it is attached to are shown, checked against that server's live identity (Linux), so a second tmux server with the same label and pane id cannot supply them. Plain PTY and Zellij follow the remote rules, and confirmed input still goes through the guarded local tmux and Herdr paths. The local launcher choices, Windows and macOS identity checks are still to come.
+
+  </details>
+
+### Patch Changes
+
+- test(multiplexers): focus the exact pane of a hook in real tmux, rmux and Zellij panes from a tap over owned OpenSSH ([#3991](https://github.com/mihazs/lazysh/pull/3991))
+
+  <details><summary>Details</summary>
+
+  The owned OpenSSH suite now also runs a companion hook inside a pane of a named-server tmux, an rmux and a Zellij, checks that the client's board lists that pane with its server, and that the tap the app makes for the row moves each multiplexer's own focus to exactly that pane. No default or behaviour changes.
+
+  </details>
+- perf(agents): show a terminal's last known conversation as soon as the Agent view opens again, before the pane is checked ([#3996](https://github.com/mihazs/lazysh/pull/3996))
+
+  <details><summary>Details</summary>
+
+  Coming back to a tmux or Zellij terminal whose agent the Agent view followed before now paints the last known messages and starts reading the conversation while the host is still asked which agent the pane runs. The message field and the other controls that act on the pane appear only after that check, and the messages are marked as possibly out of date until the host answers. Nothing is stored on disk.
+
+  </details>
+
 ## 2.3.3
 
 ### Patch Changes
