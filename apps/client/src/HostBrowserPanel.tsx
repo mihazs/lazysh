@@ -22,6 +22,7 @@ const reasonTexts = {
   Disconnected: 'hostBrowserReasonDisconnected', ConnectFailed: 'hostBrowserReasonChannel', ChannelFailed: 'hostBrowserReasonChannel',
   ChannelEnded: 'hostBrowserReasonChannel', HostCommandFailed: 'hostBrowserReasonChannel', CompanionRequired: 'hostBrowserReasonCompanion',
   AttachNotAcknowledged: 'hostBrowserReasonAttachNotAcknowledged', AttachTargetNotFound: 'hostBrowserReasonAttachNotFound', AttachRefused: 'hostBrowserReasonAttachRefused',
+  BrowserEndpointUnreachable: 'hostBrowserReasonEndpointUnreachable', BrowserEndpointInvalid: 'hostBrowserReasonEndpointInvalid',
   AttachApprovalTimeout: 'hostBrowserReasonAttachTimeout', BrowserUnsupported: 'hostBrowserReasonBrowserUnsupported',
   Stopped: 'hostBrowserReasonStopped', ClientClosed: 'hostBrowserReasonStopped', IdleReleased: 'hostBrowserReasonIdle',
 } as const satisfies Record<string, UiKey>;

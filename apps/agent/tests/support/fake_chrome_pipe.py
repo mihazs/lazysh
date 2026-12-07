@@ -14,7 +14,7 @@ chooser.
 With FAKE_TRANSPORT=ws it is a browser the user already runs: it speaks the same protocol over a WebSocket on a
 random loopback port, writes DevToolsActivePort into its user-data directory, keeps its pages when a client leaves
 and accepts the next one. FAKE_APPROVAL=<seconds> makes it wait that long before it lets a client in, as Chrome's
-approval mode waits for its user, and FAKE_APPROVAL=deny answers 403."""
+approval mode waits for its user, FAKE_APPROVAL=deny answers 403 and FAKE_APPROVAL=quit exits as the user closes the browser mid-connection."""
 import base64, json, os, socket, subprocess, sys, threading, time
 import fake_ws
 
@@ -258,6 +258,8 @@ def let_in(path):
     approval = os.environ.get("FAKE_APPROVAL", "")
     if approval == "deny":
         return b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+    if approval == "quit":
+        os._exit(0)
     time.sleep(float(approval or 0))
     return None if path == endpoint else b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
 
