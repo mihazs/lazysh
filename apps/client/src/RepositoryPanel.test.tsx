@@ -117,3 +117,32 @@ it('pages stable history and browses directories without loading the complete re
   expect(invoke).toHaveBeenLastCalledWith('repository_tree', { sessionId: 'ssh1', path: '/repo', revision: commits[0].oid, directory: 'src' }, { headers: { "X-Lazysh-Access": expect.any(String) } });
   expect(screen.getByRole('button', { name: 'Parent directory' })).toBeTruthy();
 });
+
+it('shows the change of the file an Agent view card names: unstaged first, staged when only staged, untracked read', async () => {
+  const { api } = await import('./bridge');
+  vi.mocked(api.readFile).mockResolvedValue('untracked content');
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'repository_status') return { path: '/repo', changes: [
+      { path: 'src/both.ts', index: 'M', worktree: 'M', originalPath: null },
+      { path: 'src/staged.ts', index: 'A', worktree: ' ', originalPath: null },
+      { path: 'src/new.ts', index: '?', worktree: '?', originalPath: null },
+    ] };
+    if (command === 'repository_history') return [];
+    if (command === 'repository_diff') return { binary: false, patch: `@@ -1 +1 @@\n-old\n+${(args as {filePath: string}).filePath}` };
+    throw new Error(String(command));
+  });
+  const taken = vi.fn();
+  const {unmount} = render(<RepositoryPanel sessionId="ssh1" target="/repo/src/both.ts" onTarget={taken} />);
+  await screen.findByText('src/both.ts', {selector: 'pre'});
+  expect(taken).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith('repository_status', { sessionId: 'ssh1', path: '/repo/src' }, expect.anything());
+  expect(invoke).toHaveBeenLastCalledWith('repository_diff', { sessionId: 'ssh1', path: '/repo', filePath: 'src/both.ts', staged: false }, expect.anything());
+  unmount();
+  const second = render(<RepositoryPanel sessionId="ssh2" target="/repo/src/staged.ts" />);
+  await screen.findByText('src/staged.ts', {selector: 'pre'});
+  expect(invoke).toHaveBeenLastCalledWith('repository_diff', { sessionId: 'ssh2', path: '/repo', filePath: 'src/staged.ts', staged: true }, expect.anything());
+  second.unmount();
+  render(<RepositoryPanel sessionId="ssh3" target="/repo/src/new.ts" />);
+  expect(await screen.findByText('untracked content')).toBeTruthy();
+  expect(api.readFile).toHaveBeenCalledWith('ssh3', '/repo/src/new.ts');
+});

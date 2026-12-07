@@ -88,7 +88,8 @@ export function diffLines(patch: string): Line[] {
   return rows;
 }
 
-export default function RepositoryPanel({ sessionId }: { sessionId: string }) {
+/** `target` is a host file whose change to show as soon as the panel opens (from an Agent view file card); `onTarget` says it was taken. */
+export default function RepositoryPanel({ sessionId, target, onTarget }: { sessionId: string; target?: string; onTarget?: () => void }) {
   useUi();
   const preferences=usePreferences();
   const fonts=useDeviceFonts();
@@ -120,13 +121,13 @@ export default function RepositoryPanel({ sessionId }: { sessionId: string }) {
   const request = useRef(0);
   useEffect(() => {
     setAnnotations([]); setDraftStatus(''); noteRevision.current++;
-    const saved = readReview(sessionId);
-    if (saved) void load(saved.path, saved);
+    if (target) { onTarget?.(); void load(target.slice(0, target.lastIndexOf('/')) || '/', undefined, target); }
+    else { const saved = readReview(sessionId); if (saved) void load(saved.path, saved); }
     return () => { request.current++; };
   }, [sessionId]);
 
   const ownsRequest = (value: number) => value === request.current && mounted.current && access.current();
-  async function load(next: string, saved?: Review) {
+  async function load(next: string, saved?: Review, focus?: string) {
     const current = ++request.current;
     setBusy(true); setError('');
     try {
@@ -136,7 +137,13 @@ export default function RepositoryPanel({ sessionId }: { sessionId: string }) {
       try {
         const commits = parseHistory(await invoke('repository_history', { sessionId, path: result.path }));
         if (ownsRequest(current)) { setHistory(commits); setHistoryOffset(commits.length); setOlderHistory(commits.length === 50); }
-        if (ownsRequest(current) && saved?.path === result.path && saved.file) {
+        const prefix = `${result.path.replace(/\/$/, '')}/`;
+        const change = focus?.startsWith(prefix) ? result.changes.find(row => row.path === focus.slice(prefix.length)) : undefined;
+        if (ownsRequest(current) && change) {
+          setFilter(change.path);
+          // An untracked file has no diff yet, so it is read; otherwise the unstaged change wins over the staged one.
+          await open(change.path, change.index === '?' ? undefined : change.worktree === ' ', undefined, result.path, '', renamePath(change));
+        } else if (ownsRequest(current) && saved?.path === result.path && saved.file) {
           if (saved.revision) await browse(saved.revision, result.path, saved);
           else await open(saved.file, saved.staged, undefined, result.path, '', renamePath(result.changes.find(change => change.path === saved.file)));
         }
