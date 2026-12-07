@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS relay_policy (
  capacity_failures INTEGER NOT NULL CHECK(capacity_failures>=0));
 CREATE TABLE IF NOT EXISTS relay_outbox (
  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, config TEXT NOT NULL,
- kind TEXT NOT NULL CHECK(kind IN ('working','needs_attention','done','host_restarted')),
+ kind TEXT NOT NULL CHECK(kind IN ('working','needs_attention','done','host_restarted','multiplexer_failed')),
  created INTEGER NOT NULL, expires INTEGER NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('queued','sending','recorded','blocked','failed_unknown','expired','expired_unknown','cancelled','cancelled_unknown')),
  attempts INTEGER NOT NULL CHECK(attempts>=0 AND attempts<=3),
@@ -31,7 +31,7 @@ pub(crate) fn initialize(connection: &Connection) -> Result<()> {
             |r| r.get::<_, String>(0),
         )
         .optional()?
-        .is_some_and(|sql| !sql.contains("'host_restarted'"));
+        .is_some_and(|sql| !sql.contains("'multiplexer_failed'"));
     if old_outbox {
         // The enclosing schema transaction preserves pending rows and their FIFO order.
         connection.execute_batch("DROP INDEX IF EXISTS relay_due; ALTER TABLE relay_outbox RENAME TO relay_outbox_previous;")?;
@@ -159,7 +159,15 @@ pub(crate) fn admit_transition(
         "UPDATE relay_outbox SET state='cancelled' WHERE state='queued' AND kind='done' AND may_sent=0 AND next_attempt>created AND id IN (SELECT event_id FROM relay_event_owner WHERE agent=?1 AND session_id=?2)",
         params![event.agent, event.session_id],
     )?;
-    let Some(event_id) = enqueue(transaction, policy.revision, &config, kind.as_str(), now)? else {
+    let Some(event_id) = enqueue(
+        transaction,
+        &uuid::Uuid::new_v4().to_string(),
+        policy.revision,
+        &config,
+        kind.as_str(),
+        now,
+    )?
+    else {
         return Ok(());
     };
     transaction.execute(
@@ -177,6 +185,7 @@ pub(crate) fn admit_transition(
 
 fn enqueue(
     transaction: &Transaction<'_>,
+    event_id: &str,
     revision: i64,
     config: &str,
     kind: &str,
@@ -195,12 +204,11 @@ fn enqueue(
         return Ok(None);
     }
     trim_terminal(transaction)?;
-    let event_id = uuid::Uuid::new_v4().to_string();
     transaction.execute(
         "INSERT INTO relay_outbox VALUES(?1,?2,?3,?4,?5,?6,'queued',0,0,0,NULL)",
         params![event_id, revision, config, kind, now, now + TTL_SECONDS],
     )?;
-    Ok(Some(event_id))
+    Ok(Some(event_id.to_owned()))
 }
 
 pub(super) fn observe_boot(
@@ -233,6 +241,7 @@ pub(super) fn observe_boot(
         if previous.is_some()
             && enqueue(
                 &transaction,
+                &uuid::Uuid::new_v4().to_string(),
                 policy.revision,
                 policy.config.as_deref().ok_or_else(invalid)?,
                 HostKind::HostRestarted.as_str(),
@@ -247,6 +256,46 @@ pub(super) fn observe_boot(
             "INSERT INTO relay_boot VALUES(1,?1,?2,?3) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,installation=excluded.installation,identity=excluded.identity",
             params![policy.revision, installation, identity],
         )?;
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+/// Queues a multiplexer failure a connected client verified, under the UUID the client chose, so a
+/// repeated report of the same failure (a retry, a second display) is admitted once.
+pub(super) fn report_multiplexer_failure(
+    connection: &mut Connection,
+    event_id: &str,
+    now: i64,
+) -> Result<()> {
+    let uuid = uuid::Uuid::parse_str(event_id).map_err(|_| invalid())?;
+    if uuid.is_nil() || uuid.to_string() != event_id {
+        return Err(invalid());
+    }
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let policy = policy(&transaction)?;
+    if policy.enabled {
+        let kind: Option<String> = transaction
+            .query_row(
+                "SELECT kind FROM relay_outbox WHERE id=?1",
+                [event_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match kind.as_deref() {
+            Some("multiplexer_failed") => {}
+            Some(_) => return Err(invalid()),
+            None => {
+                enqueue(
+                    &transaction,
+                    event_id,
+                    policy.revision,
+                    policy.config.as_deref().ok_or_else(invalid)?,
+                    HostKind::MultiplexerFailed.as_str(),
+                    now,
+                )?;
+            }
+        }
     }
     transaction.commit()?;
     Ok(())
@@ -374,6 +423,7 @@ pub(super) fn claim_with(
         "needs_attention" => JobKind::Agent(Kind::NeedsAttention),
         "done" => JobKind::Agent(Kind::Done),
         "host_restarted" => JobKind::Host(HostKind::HostRestarted),
+        "multiplexer_failed" => JobKind::Host(HostKind::MultiplexerFailed),
         _ => return Err(invalid()),
     };
     transaction.execute(
