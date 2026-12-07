@@ -14,7 +14,7 @@ import {reportOwnedSshPromptFailure,receiverProbeErrors,stopOwnedTree} from './s
 import {ownedHistorySocket,type HerdrFixture} from './support/androidHerdr';
 import {observeAndroidMoshBackground} from './support/androidMoshBackground';
 import {OwnedCaseCrashParser} from './support/androidCaseCrash';
-import {SshFixture,OwnedProcess,identity,checkRawReceiverIdentity,packageExitInfo,androidSshCleanup,emulatorContinuity,adbdIdentityScript,compareEmulatorContinuity,hostAdbServerIdentity,compareHostAdbServer,gradleFailureClasses,instrumentationFailures,reportInstrumentationFailures,retainInstrumentationReport,captureOwnedCaseCrashes,recoverOwnedCaseCrash,ownedAndroidPackagePresence,androidSshAcceptance,ownedSoftwareKeyboard,attachmentReceipt,attachmentIdentity,verifyImeReceiverBytes,IME_TRANSACTION_WIRE,IME_CHAT_WIRE,imeExpectedWire,readRawReceiverBytes,observeImeReceiverWire,dpadReceipt,verifyDpadReceiverBytes,validateSharedHerdrReport,validateRecordedConversationReport,sharedHerdrReportIdentity,verifySharedHerdrResult} from './support/androidSsh';
+import {SshFixture,OwnedProcess,identity,checkRawReceiverIdentity,packageExitInfo,androidSshCleanup,emulatorContinuity,adbdIdentityScript,compareEmulatorContinuity,hostAdbServerIdentity,compareHostAdbServer,gradleFailureClasses,instrumentationFailures,reportInstrumentationFailures,retainInstrumentationReport,retainLaneReport,captureOwnedCaseCrashes,recoverOwnedCaseCrash,ownedAndroidPackagePresence,androidSshAcceptance,ownedSoftwareKeyboard,attachmentReceipt,attachmentIdentity,verifyImeReceiverBytes,IME_TRANSACTION_WIRE,IME_CHAT_WIRE,imeExpectedWire,readRawReceiverBytes,observeImeReceiverWire,dpadReceipt,verifyDpadReceiverBytes,validateSharedHerdrReport,validateRecordedConversationReport,sharedHerdrReportIdentity,verifySharedHerdrResult} from './support/androidSsh';
 
 test('Chat IME hit diagnostic uses bounded geometry and fixed categories without DOM text', async()=>{
   const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
@@ -972,6 +972,23 @@ test('successive instrumentation invocations retain their prior result without i
     await retainInstrumentationReport(source,archive);
     expect((await readdir(archive,{recursive:true})).filter(name=>name.endsWith('.xml'))).toHaveLength(3);
   } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test.each(['lost-connection-ui','ssh-parity-ui','force-stop-restore-ui'])('a repeated %s lane keeps the earlier failing report beside the later passing one',async name=>{
+  const android=await mkdtemp(join(tmpdir(),'lazysh-lane-report-'));
+  const results=join(android,'app/build/outputs/androidTest-results'),source=join(results,name);
+  try {
+    await retainLaneReport(android,name);
+    await mkdir(source,{recursive:true});await writeFile(join(source,'TEST-device.xml'),junit(failedCase('first','assertion')));
+    await retainLaneReport(android,name);
+    await mkdir(source);await writeFile(join(source,'TEST-device.xml'),'<testsuites tests="1" failures="0"><testcase name="second"/></testsuites>');
+    await retainLaneReport(android,name);
+    const retained=join(results,'retained'),xml=await Promise.all((await readdir(retained,{recursive:true})).filter(file=>file.endsWith('.xml')).map(file=>readFile(join(retained,file),'utf8')));
+    expect(xml).toHaveLength(2);
+    expect(xml.some(text=>text.includes('name="first"') && text.includes('<failure'))).toBe(true);
+    expect(xml.some(text=>text.includes('name="second"') && !text.includes('<failure'))).toBe(true);
+    await expect(readdir(source)).rejects.toThrow();
+  } finally {await rm(android,{recursive:true,force:true});}
 });
 
 test('the failure report reads every JUnit file below its results directory and never throws',async()=>{
