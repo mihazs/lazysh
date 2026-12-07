@@ -22,9 +22,15 @@ const start={
   herdr:(label:string,directory:string)=>`'herdr' '--session' 'default' 'workspace' 'create' '--no-focus' '--label' '${label}' '--cwd' '${directory}'`,
 };
 
+/** Opens the Agent view's options menu and clicks one of its rows. */
+const openMenuRow=async(page:Page,name:string)=>{
+  await page.getByRole('button',{name:'Agent view options',exact:true}).click();
+  await page.getByRole('group',{name:'Agent view options'}).getByRole('button',{name,exact:true}).click();
+};
+
 /** Opens New agent and fills the Codex agent and an existing folder, the start of every flow below. */
 const fillCodexInFolder=async(page:Page)=>{
-  await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+  await openMenuRow(page,'New agent');
   const dialog=page.getByRole('dialog',{name:'New agent'});
   await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
   await dialog.getByRole('textbox',{name:'Host folder'}).fill('/srv/api');
@@ -34,7 +40,7 @@ const fillCodexInFolder=async(page:Page)=>{
 for(const kind of ['tmux','zellij','herdr'] as const) {
   test(`${kind}: new agent in an existing folder, a new folder and a new worktree, reviewed before anything runs`,async({page})=>{
     await mount(page,kind);
-    await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+    await openMenuRow(page,'New agent');
     const dialog=page.getByRole('dialog',{name:'New agent'});
     const agent=dialog.getByRole('combobox',{name:'Agent'});
     // Missing agents show as unavailable; the ones found on the host can be picked.
@@ -117,7 +123,7 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
     if(kind==='herdr')expect(await calls(page,'herdr_action')).toEqual([{sessionId:'launcher-host',name:'default',action:{type:'focusWorkspace',target:'wNEW'}}]);
     else expect((await calls(page,'tmux_chat')).filter(args=>(args.action as {kind:string}).kind==='input')).toEqual([]);
     expect(await page.evaluate(()=>window.agentLauncher.terminal.shown)).toBe(0);
-    await page.getByRole('button',{name:'Terminal',exact:true}).click();
+    await openMenuRow(page,'Terminal');
     expect(await page.evaluate(()=>window.agentLauncher.terminal.shown)).toBe(1);
   });
 }
@@ -189,7 +195,7 @@ for(const kind of ['tmux','zellij','herdr'] as const) {
 
 test('herdr: the agent starts in a new workspace by default or in a new tab of an existing one, reviewed first',async({page})=>{
   await mount(page,'herdr');
-  await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+  await openMenuRow(page,'New agent');
   const dialog=page.getByRole('dialog',{name:'New agent'});
   await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
   const placement=dialog.getByRole('group',{name:'Herdr placement'});
@@ -231,7 +237,7 @@ test('herdr: the agent starts in a new workspace by default or in a new tab of a
 test('YOLO is remembered only for the agent the person asked, shown as ticked on the next dialog and cleared by unticking',async({page})=>{
   await mount(page,'tmux');
   const open=async()=>{
-    await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+    await openMenuRow(page,'New agent');
     return page.getByRole('dialog',{name:'New agent'});
   };
   const yolo=(dialog:Locator)=>dialog.getByRole('checkbox',{name:/^YOLO: skip approval prompts/});
@@ -259,7 +265,7 @@ test('YOLO is remembered only for the agent the person asked, shown as ticked on
 
 test('terminal: with no multiplexer the plan ends in a new terminal session, opened only after the confirmation',async({page})=>{
   await mount(page,'terminal');
-  await page.getByRole('button',{name:'New agent',exact:true}).first().click();
+  await openMenuRow(page,'New agent');
   const dialog=page.getByRole('dialog',{name:'New agent'});
   await dialog.getByRole('combobox',{name:'Agent'}).selectOption('codex');
   // The prompt is one argument of the agent, so it may span lines, as under tmux and Zellij.

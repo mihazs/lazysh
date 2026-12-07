@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
-import {Download} from 'lucide-react';
+import {Download,Package} from 'lucide-react';
+import AgentMenuItem from './AgentMenuItem';
 import {useProtectedInvoke} from './access';
 import {t,useUi} from './i18n/core';
 import {companionUpdatedEvent} from './companionUpdate';
@@ -26,12 +27,22 @@ export function useCompanionUpdateNotice({sessionId,visible,refresh}:{sessionId:
   return visible && notice?.sessionId===sessionId?notice.value:undefined;
 }
 
+/** The settings panel's line: the host companion version and, when a newer one is available, the button that opens its installation. */
 export function CompanionUpdateNoticeView({value,onOpen}:{value:Notice|undefined;onOpen?:()=>void}) {
   useUi();
   return value && (value.version || (value.available && onOpen)) && <span className="companion-update-notice">
-    {value.available && onOpen && <button type="button" className="subtle-button" aria-label={t('companionNoticeAvailable',{version:value.available})} onClick={onOpen}><span>{t('companionNoticeAvailable',{version:value.available})}</span><Download className="companion-update-icon" size={18} aria-hidden="true"/></button>}
-    {value.version && <span aria-label={t('companionNoticeVersion',{version:value.version})}><span className="companion-version-full">{t('companionNoticeVersion',{version:value.version})}</span><span className="companion-version-short" aria-hidden="true">{value.version}</span></span>}
+    {value.available && onOpen && <button type="button" className="subtle-button" aria-label={t('companionNoticeAvailable',{version:value.available})} onClick={onOpen}><span>{t('companionNoticeAvailable',{version:value.available})}</span></button>}
+    {value.version && <span>{t('companionNoticeVersion',{version:value.version})}</span>}
   </span>;
+}
+
+/** The same two facts as rows of the Agent view's options menu: the version as a status row and the update as an action row. */
+export function CompanionMenuRows({value,onOpen}:{value:Notice|undefined;onOpen?:()=>void}) {
+  useUi();
+  return value && <>
+    {value.available && onOpen && <AgentMenuItem icon={Download} onClick={onOpen}>{t('companionNoticeAvailable',{version:value.available})}</AgentMenuItem>}
+    {value.version && <p className="agent-menu-note"><Package size={18} aria-hidden="true"/><span>{t('companionNoticeVersion',{version:value.version})}</span></p>}
+  </>;
 }
 
 export default function CompanionUpdateNotice({sessionId,visible,onOpen,refresh}:{sessionId:string;visible:boolean;onOpen?:()=>void;refresh?:unknown}) {

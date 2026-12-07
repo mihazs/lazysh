@@ -116,7 +116,7 @@ Nothing about sending changed: the same guarded input, receipts, drafts, history
 
 | Part | Value |
 | --- | --- |
-| Header | 44 px: the state ring, the agent and folder in 15 px semibold on the first line, then what it is doing (*Working*, *Waiting for you*, *Done*, in the state's colour) and the model, mode and context chips on the second, then two 44 px round buttons (options, terminal). A hairline, not a border, separates it |
+| Header | 44 px: the state ring, the agent and folder in 15 px semibold on the first line, then what it is doing (*Working*, *Waiting for you*, *Done*, in the state's colour) and the model, mode and context chips on the second, then one 44 px round options button. Search, New agent, Terminal and the companion version and update are rows of its menu, each with an 18 px icon beside the label in a 44 px row. A hairline, not a border, separates it |
 | Chips | tonal pills, 12 px; the model and branch drop out below 520 px of header width, the mode (*Plan mode*, *Accept edits*) and the context left (*58% left*, amber under 20%, red under 10%) stay |
 | Jump to latest | a 44 px round button with a down arrow, floating over the end of the timeline, centred. It lives in a row with no height, so it appears and goes without moving a line; **Jump to start** joins it only while earlier messages are not loaded. Its name is still *Jump to latest* |
 | Working line | three dots that rise in turn, then *Working · 0:42 · 3.1k tokens · Bash*. A wait for you is one steady dot in the accent colour; under reduced motion all dots are still |
