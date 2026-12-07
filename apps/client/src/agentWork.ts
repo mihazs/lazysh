@@ -4,8 +4,9 @@ import {LocalUiError} from './i18n/localError';
 
 export type WorkState = 'running' | 'done' | 'failed' | 'stopped' | 'unknown';
 export type WorkKind = 'agent' | 'shell' | 'monitor' | 'workflow';
-export type WorkflowAgent = {agentId: string; label: string; state: WorkState; phase?: string; tokens?: number; toolCalls?: number; durationMs?: number; last?: string; childPath?: string};
-export type WorkflowTree = {name?: string; phases: {title: string; state: WorkState | 'pending'}[]; agents: WorkflowAgent[]; totals: {agents: number; tokens: number; toolCalls: number}};
+export type WorkflowAgent = {agentId: string; label: string; state: WorkState; phase?: string; tokens?: number; toolCalls?: number; durationMs?: number; last?: string; childPath?: string;
+  /** Bounded detail the companion read from the run's files; absent from an older companion. */ prompt?: string; result?: string; error?: string; attempt?: number; model?: string};
+export type WorkflowTree = {name?: string; /** How the run was started, what it returned, why it failed and where its script is. */ args?: string; result?: string; error?: string; scriptPath?: string; phases: {title: string; state: WorkState | 'pending'}[]; agents: WorkflowAgent[]; totals: {agents: number; tokens: number; toolCalls: number}};
 export type WorkItem = {
   id: string; kind: WorkKind; title: string; state: WorkState; events: string[];
   subtitle?: string; command?: string; taskId?: string; runId?: string; workflow?: WorkflowTree; childPath?: string; startedAt?: string; endedAt?: string; last?: string; summary?: string;
@@ -25,10 +26,11 @@ function checkTree(value: unknown): WorkflowTree {
     || !tree.totals || !isCount(tree.totals.agents) || !isCount(tree.totals.tokens) || !isCount(tree.totals.toolCalls)
     // A companion before this fix sends `name: null` for a run whose summary file is missing: no name, not an invalid page.
     || (tree.name != null && !text(tree.name))
+    || (['args', 'result', 'error', 'scriptPath'] as const).some(key => tree[key] !== undefined && !text(tree[key]))
     || tree.phases.some(phase => !phase || !text(phase.title) || ![...states, 'pending'].includes(phase.state))
     || tree.agents.some(agent => !agent || !text(agent.agentId) || !text(agent.label) || !states.includes(agent.state)
-      || (['phase', 'last', 'childPath'] as const).some(key => agent[key] !== undefined && !text(agent[key]))
-      || (['tokens', 'toolCalls', 'durationMs'] as const).some(key => agent[key] !== undefined && !isCount(agent[key])))) throw new LocalUiError('chatInvalidWork');
+      || (['phase', 'last', 'childPath', 'prompt', 'result', 'error', 'model'] as const).some(key => agent[key] !== undefined && !text(agent[key]))
+      || (['tokens', 'toolCalls', 'durationMs', 'attempt'] as const).some(key => agent[key] !== undefined && !isCount(agent[key])))) throw new LocalUiError('chatInvalidWork');
   return tree as WorkflowTree;
 }
 

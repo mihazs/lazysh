@@ -14,6 +14,9 @@ const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_JOURNAL: u64 = 2 * 1024 * 1024;
 const MAX_AGENTS: usize = 200;
 const MAX_PHASES: usize = 50;
+/// Longest run argument, return value or error, and per-agent prompt, result or error, sent to the app; longer text ends in `…`.
+const MAX_RUN_DETAIL: usize = 1000;
+const MAX_AGENT_DETAIL: usize = 300;
 
 fn read(path: &Path, limit: u64) -> Option<String> {
     let mut text = String::new();
@@ -32,6 +35,24 @@ fn short(value: &Value, limit: usize) -> Option<String> {
         .map(|text| text.chars().take(limit).collect())
 }
 
+/// `value` as bounded text: a string as is, any other JSON as its compact form; `None` for null or empty.
+fn detail(value: &Value, limit: usize) -> Option<String> {
+    let text = match value {
+        Value::Null => return None,
+        Value::String(text) => text.trim().to_owned(),
+        other => other.to_string(),
+    };
+    if text.is_empty() {
+        return None;
+    }
+    let mut chars = text.chars();
+    let mut bounded: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        bounded.push('…');
+    }
+    Some(bounded)
+}
+
 #[derive(Default)]
 struct Agent {
     label: String,
@@ -41,6 +62,11 @@ struct Agent {
     tool_calls: Option<u64>,
     duration_ms: Option<u64>,
     last: Option<String>,
+    prompt: Option<String>,
+    result: Option<String>,
+    error: Option<String>,
+    attempt: Option<u64>,
+    model: Option<String>,
 }
 
 /// The agent record for `id`, registered in launch order; `None` past the agent cap.
@@ -147,6 +173,9 @@ fn tree_from(
             continue;
         };
         agent.state = state;
+        if state == "done" {
+            agent.result = detail(&record["result"], MAX_AGENT_DETAIL).or(agent.result.take());
+        }
         if state == "running" {
             agent.label = short(&record["label"], 120).unwrap_or_default();
             agent.phase = short(&record["phase"], 120);
@@ -182,6 +211,11 @@ fn tree_from(
         agent.last = short(&entry["lastToolSummary"], 200)
             .or_else(|| short(&entry["resultPreview"], 200))
             .map(|text| text.lines().next().unwrap_or_default().to_owned());
+        agent.prompt = detail(&entry["promptPreview"], MAX_AGENT_DETAIL).or(agent.prompt.take());
+        agent.result = detail(&entry["resultPreview"], MAX_AGENT_DETAIL).or(agent.result.take());
+        agent.error = detail(&entry["error"], MAX_AGENT_DETAIL);
+        agent.attempt = entry["attempt"].as_u64();
+        agent.model = short(&entry["model"], 120);
     }
     let finished = match file.as_ref().and_then(|file| file["status"].as_str()) {
         Some("completed") => Some("done"),
@@ -209,6 +243,11 @@ fn tree_from(
                 ("toolCalls", agent.tool_calls.map(|n| json!(n))),
                 ("durationMs", agent.duration_ms.map(|n| json!(n))),
                 ("last", agent.last.as_ref().map(|l| json!(l))),
+                ("prompt", agent.prompt.as_ref().map(|p| json!(p))),
+                ("result", agent.result.as_ref().map(|r| json!(r))),
+                ("error", agent.error.as_ref().map(|e| json!(e))),
+                ("attempt", agent.attempt.map(|n| json!(n))),
+                ("model", agent.model.as_ref().map(|m| json!(m))),
             ] {
                 if let Some(value) = value {
                     row[key] = value;
@@ -276,6 +315,33 @@ fn tree_from(
         .and_then(|file| short(&file["workflowName"], 120))
     {
         tree["name"] = json!(name);
+    }
+    // Run-level facts of the summary file: how it was started, what it returned and where its script is.
+    for (key, value) in [
+        (
+            "args",
+            file.as_ref()
+                .and_then(|file| detail(&file["args"], MAX_RUN_DETAIL)),
+        ),
+        (
+            "result",
+            file.as_ref()
+                .and_then(|file| detail(&file["result"], MAX_RUN_DETAIL)),
+        ),
+        (
+            "error",
+            file.as_ref()
+                .and_then(|file| detail(&file["error"], MAX_RUN_DETAIL)),
+        ),
+        (
+            "scriptPath",
+            file.as_ref()
+                .and_then(|file| short(&file["scriptPath"], 512)),
+        ),
+    ] {
+        if let Some(value) = value {
+            tree[key] = json!(value);
+        }
     }
     Some((tree, finished))
 }

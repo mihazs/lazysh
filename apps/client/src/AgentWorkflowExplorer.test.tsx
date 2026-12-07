@@ -62,3 +62,45 @@ it('explores the recorded stopped run with its failed agents', () => {
   const failed = recorded.agents.filter(item => item.state === 'failed' || item.state === 'stopped').length;
   expect(within(screen.getByRole('group', {name: 'Show agents'}).parentElement!).getAllByText('Failed').length).toBeGreaterThanOrEqual(failed);
 });
+
+it('shows each agent\'s prompt, result, error, attempt and model with bounded text behind Show more', () => {
+  const long = `${'q'.repeat(200)}END`;
+  show(work([
+    agent(1, 'Review', 'done', {prompt: 'Review !360', result: 'No findings', model: 'claude-sonnet-5-5'}),
+    agent(2, 'Review', 'failed', {error: 'ENOTFOUND', attempt: 2, prompt: long}),
+  ]));
+  expect(screen.getByText('Review !360')).toBeTruthy();
+  expect(screen.getByText('No findings')).toBeTruthy();
+  expect(screen.getByText('claude-sonnet-5-5')).toBeTruthy();
+  expect(screen.getByText('ENOTFOUND')).toBeTruthy();
+  expect(screen.getByText('Attempt 2')).toBeTruthy();
+  expect(screen.queryByText(/END$/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Show more: Prompt'}));
+  expect(screen.getByText(long)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Show fewer: Prompt'}));
+  expect(screen.queryByText(long)).toBeNull();
+});
+
+it('shows the run\'s script, arguments, return value and error', () => {
+  const [item] = work([agent(1, 'Review', 'failed')], undefined, 'failed');
+  item.workflow = {...item.workflow!, args: '{"mr":"!360"}', result: '{"merged":false}', error: 'API Error', scriptPath: '/h/s/workflows/scripts/review-fix-wf_1.js'};
+  show([item]);
+  expect(screen.getByText('review-fix-wf_1.js')).toBeTruthy();
+  expect(screen.getByText('{"mr":"!360"}')).toBeTruthy();
+  expect(screen.getByText('{"merged":false}')).toBeTruthy();
+  expect(screen.getByText('API Error')).toBeTruthy();
+});
+
+it('keeps a run of 150 agents lazy and its failed agents with their errors in view', () => {
+  const agents = Array.from({length: 150}, (_, index) => agent(index, 'Review', index === 140 ? 'failed' : 'done', index === 140 ? {error: 'boom'} : {}));
+  show(work(agents));
+  expect(screen.getAllByText(/^Review:#/)).toHaveLength(21);
+  expect(screen.getByText('boom')).toBeTruthy();
+});
+
+it('refuses detail text the companion would never send', () => {
+  const bad = (extra: object) => () => work([agent(1, 'Review', 'done', extra as Partial<WorkflowAgent>)]);
+  expect(bad({prompt: 'x'.repeat(5000)})).toThrow();
+  expect(bad({attempt: 'two'})).toThrow();
+  expect(bad({attempt: 2, prompt: 'ok'})).not.toThrow();
+});
