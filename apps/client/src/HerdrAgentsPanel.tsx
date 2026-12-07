@@ -5,18 +5,21 @@ import HerdrSessionDetails,{reportedSessionCounts,type ReportedSessionSource} fr
 import {useAccessSnapshot} from './access';
 import {useEffect,useRef,useState} from 'react';
 import type {AccessLease} from './access';
+import type {LucideIcon} from 'lucide-react';
+import AgentMenuItem from './AgentMenuItem';
 import type {HerdrNavigationTarget} from './bridge';
 import {captureUiError,type UiErrorCause} from './i18n/localError';
 export {parseHerdrAgents} from './useHerdrNavigation';
 
 type Enter=(name:string,target:HerdrNavigationTarget,owner:AccessLease,current:()=>boolean)=>Promise<void>;
 /** Enters one exact Herdr pane; a failure stays beside the button that caused it. */
-export function EnterSessionButton({server,target,lease,enabled,owner,onEnterHerdr}:{server:string;target:HerdrNavigationTarget;lease:AccessLease;enabled:boolean;owner:()=>()=>boolean;onEnterHerdr:Enter}) {
+export function EnterSessionButton({server,target,lease,enabled,owner,onEnterHerdr,icon}:{icon?:LucideIcon;server:string;target:HerdrNavigationTarget;lease:AccessLease;enabled:boolean;owner:()=>()=>boolean;onEnterHerdr:Enter}) {
   const [entering,setEntering]=useState(false);
   const [error,setError]=useState<UiErrorCause>('');
+  const press={disabled:entering || !enabled || !lease.current(),onClick:()=>{const owns=owner();setEntering(true);setError('');void onEnterHerdr(server,target,lease,owns).catch(failure=>{if(owns())setError(captureUiError(failure));}).finally(()=>setEntering(false));}};
   return <>
     {error && <p role="alert">{uiErrorText(error)}</p>}
-    <button type="button" disabled={entering || !enabled || !lease.current()} onClick={()=>{const owns=owner();setEntering(true);setError('');void onEnterHerdr(server,target,lease,owns).catch(failure=>{if(owns())setError(captureUiError(failure));}).finally(()=>setEntering(false));}}>{t('agentViewEnterSession')}</button>
+    {icon ? <AgentMenuItem icon={icon} {...press}>{t('agentViewEnterSession')}</AgentMenuItem> : <button type="button" {...press}>{t('agentViewEnterSession')}</button>}
   </>;
 }
 /** Live Herdr metadata is independent of companion lifecycle reports and grants no input authority. */

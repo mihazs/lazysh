@@ -145,7 +145,8 @@ test.describe('the loop, on a clock the test drives',()=>{
   });
 
   test('input hands a region to the user, and it resumes from where it is after ten idle seconds, the other region unaffected',async({page})=>{
-    const {title,facts}=await open(page);
+    // Long enough to need several pages, so the held region is still mid-way when it resumes.
+    const {title,facts}=await open(page,{title:`${longTitle} ${longTitle} ${longTitle}`});
     await pausedClock(page);
     await page.clock.runFor(6000);
     const chipsBefore=await left(facts);
@@ -155,7 +156,8 @@ test.describe('the loop, on a clock the test drives',()=>{
     await page.clock.runFor(9000);
     expect(await left(title)).toBe(held);
     // The chips kept their own loop meanwhile.
-    expect(await left(facts)).toBeGreaterThan(chipsBefore);
+    // With the header buttons in the menu the chips have room for fewer pages, so the loop may already have returned to the start: it moved on either way.
+    expect(await left(facts)).not.toBe(chipsBefore);
     await page.clock.runFor(2000);
     expect(await left(title)).toBeGreaterThan(held);
     // A key press and focus in the region stop it just the same.

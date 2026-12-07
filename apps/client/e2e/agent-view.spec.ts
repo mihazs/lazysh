@@ -187,7 +187,7 @@ test('Transcript returns to the same xterm history position without input or rec
   expect(returned.inputs.filter(input=>input.kind==='input')).toEqual([]);
 });
 
-for(const narrow of [false,true])for(const short of [false,true])test(`the companion update notice keeps the ${narrow?'narrow ':''}${short?'short':'regular'} header stable and opens installation by keyboard`,async({page},testInfo)=>{
+for(const narrow of [false,true])for(const short of [false,true])test(`the companion update row in the options menu keeps the ${narrow?'narrow ':''}${short?'short':'regular'} header stable and opens installation by keyboard`,async({page},testInfo)=>{
   test.skip(narrow && testInfo.project.name!=='phone','Narrow phone layout');
   if(short || narrow)await page.setViewportSize({width:narrow?320:page.viewportSize()!.width,height:short?560:844});
   await open(page);
@@ -200,24 +200,18 @@ for(const narrow of [false,true])for(const short of [false,true])test(`the compa
   const before=await agent.locator('header').boundingBox();
   expect(before?.height).toBeLessThanOrEqual(short?40:44);
   await page.evaluate(()=>(window as Window & {finishNotice:()=>void}).finishNotice());
-  const badge=agent.getByRole('button',{name:'Update available: 1.3.0'});
-  await expect(badge).toBeVisible();
-  const bounds=await badge.evaluate(node=>{const button=node.getBoundingClientRect(),line=node.parentElement!.parentElement!.getBoundingClientRect();return {left:button.left,right:button.right,from:line.left,to:line.right};});
-  expect(bounds.left).toBeGreaterThanOrEqual(bounds.from);expect(bounds.right).toBeLessThanOrEqual(bounds.to);
+  // The header never carries the companion text; the menu does.
+  await expect(agent.locator('header').getByText(/Companion 1\.2\.3|Update available/)).toHaveCount(0);
   expect((await agent.locator('header').boundingBox())?.height).toBe(before?.height);
-  const version=agent.locator('header').locator('.companion-version-full');
-  if(narrow)await expect(version).toBeAttached();
-  else await expect(version).toBeVisible();
-  if(narrow){
-    expect((await agent.locator('.agent-view-heading').boundingBox())!.width).toBeGreaterThanOrEqual(60);
-    const optionsButton=agent.getByRole('button',{name:'Agent view options',exact:true});
-    await optionsButton.focus();await page.keyboard.press('Enter');
-    const options=agent.getByRole('group',{name:'Agent view options'});
-    await expect(options.getByText('Companion 1.2.3')).toBeVisible();
-    const search=options.getByRole('button',{name:'Search conversation',exact:true});
-    await search.focus();await page.keyboard.press('Enter');
-    await expect(agent.getByRole('searchbox')).toBeVisible();
-  }
+  expect((await agent.locator('.agent-view-heading').boundingBox())!.width).toBeGreaterThanOrEqual(60);
+  const optionsButton=agent.getByRole('button',{name:'Agent view options',exact:true});
+  await optionsButton.focus();await page.keyboard.press('Enter');
+  const options=agent.getByRole('group',{name:'Agent view options'});
+  await expect(options.getByText('Companion 1.2.3')).toBeVisible();
+  const badge=options.getByRole('button',{name:'Update available: 1.3.0'});
+  await expect(badge).toBeVisible();
+  const bounds=await badge.evaluate(node=>{const button=node.getBoundingClientRect(),menu=node.parentElement!.getBoundingClientRect();return {left:button.left,right:button.right,from:menu.left,to:menu.right,height:button.height};});
+  expect(bounds.left).toBeGreaterThanOrEqual(bounds.from);expect(bounds.right).toBeLessThanOrEqual(bounds.to);expect(bounds.height).toBeGreaterThanOrEqual(44);
   await badge.focus();await expect(badge).toBeFocused();await page.keyboard.press('Enter');
   const install=page.getByRole('group',{name:'Host companion installation'});
   await expect(install).toHaveAttribute('open','');
@@ -883,7 +877,8 @@ test('remembers the chosen view per terminal across reopening, keeps new termina
   // A conversation nothing ties to this terminal keeps the explicit destination confirmation.
   await expect(other.getByRole('button',{name:'Choose terminal destination',exact:true})).toBeVisible();
   await expect(other.getByRole('button',{name:'Send to the agent',exact:true})).toHaveCount(0);
-  await other.getByRole('button',{name:'Terminal',exact:true}).click();
+  await other.getByRole('button',{name:'Agent view options',exact:true}).click();
+  await other.getByRole('group',{name:'Agent view options'}).getByRole('button',{name:'Terminal',exact:true}).click();
 
   await page.reload();
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
@@ -1300,13 +1295,14 @@ test('search and the history choice fit the compact header, and search jumps to 
   const agent=await showAgent(page);
   const header=agent.locator('header');
   const before=(await header.boundingBox())!.height;
-  await header.getByRole('button',{name:'Search conversation',exact:true}).click();
+  await header.getByRole('button',{name:'Agent view options',exact:true}).click();
+  await agent.getByRole('group',{name:'Agent view options'}).getByRole('button',{name:'Search conversation',exact:true}).click();
   const search=agent.getByRole('search',{name:'Search conversation',exact:true});
   await search.getByRole('searchbox').fill('vite');
   await expect(search.getByRole('status')).toHaveText('1 of 1');
   expect((await header.boundingBox())!.height).toBe(before);
   expect((await search.boundingBox())!.height).toBeLessThanOrEqual(48);
-  for(const name of ['Search conversation','Agent view options','Terminal'])await expect(header.getByRole('button',{name,exact:true})).toBeInViewport();
+  await expect(header.getByRole('button',{name:'Agent view options',exact:true})).toBeInViewport();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await search.getByRole('button',{name:'Close search',exact:true}).click();
   await header.getByRole('button',{name:'Agent view options',exact:true}).click();
