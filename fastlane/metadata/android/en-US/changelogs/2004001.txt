@@ -1,0 +1,2 @@
+- record a repeated lifecycle report once in the event journal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.4.1
