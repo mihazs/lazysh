@@ -6,7 +6,7 @@ import {appendFile,chmod,copyFile,mkdir,mkdtemp,readdir,readFile,readlink,realpa
 import {isAbsolute,join,resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
-import {SshFixture,OwnedProcess,listening,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,ownedSoftwareKeyboard} from './androidSsh';
+import {SshFixture,OwnedProcess,listening,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,ownedSoftwareKeyboard,retainLaneReport} from './androidSsh';
 import {descendants,identity,sameIdentity} from './ownedProcess';
 import {availablePort,sshCommand} from './sshFixture';
 import {writeFilesFixture} from './androidFilesFixture';
@@ -313,7 +313,7 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
     await device(['shell','chmod','600',`${remote}/fixture.json`]);
     const android=join(root,'apps/client/src-tauri/gen/android');
     const report=join(android,'app/build/outputs/androidTest-results/ssh-parity-ui');
-    await rm(report,{recursive:true,force:true});
+    await retainLaneReport(android,'ssh-parity-ui');
     await new OwnedProcess(join(android,'gradlew'),['-p',android,':app:connectedUniversalDebugAndroidTest','--no-daemon',
       '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug','-PlazyshSshParityAcceptance=true',
       '-Pandroid.testInstrumentationRunnerArguments.class='+sshParityCases.map(name=>`${nativeClass}#${name}`).join(','),
