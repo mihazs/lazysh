@@ -21,6 +21,10 @@ const optional = (value: unknown): string | undefined => text(value) ? value : u
 /** The Agent view's conversation kinds are named as the host names the agent. */
 export const modelAgent = (agent: BoundConversation['agent']) => agent === 'grok-acp' ? 'grok' : agent;
 
+/** Agents with no conversation to read whose hook still reports a model, by the name their report uses. */
+const reportedModelAgents: Record<string, string> = {Antigravity: 'antigravity'};
+export const reportedModelAgent = (agent: string) => Object.hasOwn(reportedModelAgents, agent) ? reportedModelAgents[agent] : undefined;
+
 export function parseModelCatalog(value: unknown): ModelCatalog | undefined {
   const list = value as {schemaVersion?: number; agent?: unknown; models?: unknown; capability?: Record<string, unknown>} | null;
   const capability = list?.capability;

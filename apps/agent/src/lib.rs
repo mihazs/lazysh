@@ -40,6 +40,7 @@ pub mod rejected_dialog;
 pub mod relay;
 pub mod reported_history;
 pub mod review;
+mod session_model;
 mod session_title;
 pub use session_title::Title;
 pub mod settings;
@@ -264,6 +265,9 @@ pub struct Event {
     /// What the session is about, from its first prompt or the agent's own title; absent from a companion that predates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
+    /// The model the agent's hook reports for the session; absent from a companion that predates it and from agents that do not report one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Box<str>>,
 }
 fn lifecycle_event(
     session_id: String,
@@ -284,6 +288,7 @@ fn lifecycle_event(
         pane_server_instance: None,
         waiting: state.2,
         title,
+        model: None,
     }
 }
 
@@ -295,6 +300,13 @@ impl Event {
         text(&self.summary, 512)?;
         if let Some(title) = &self.title {
             text(title.as_str(), session_title::MAX)?;
+        }
+        if self
+            .model
+            .as_deref()
+            .is_some_and(|model| !session_model::valid(model))
+        {
+            return Err(Error::InvalidEvent);
         }
         if let Some(pane) = &self.pane_id {
             text(pane, 256)?;
@@ -790,6 +802,7 @@ fn apply_schema(
         PANE_SERVER_SCHEMA,
         PANE_SERVER_INSTANCE_SCHEMA,
         session_title::SCHEMA,
+        session_model::SCHEMA,
         event_journal::SCHEMA,
     ] {
         transaction
@@ -930,6 +943,10 @@ fn write_event(
         session_title::write(transaction, event, title)
             .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
     }
+    if let Some(model) = &event.model {
+        session_model::write(transaction, event, model)
+            .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    }
     transaction.execute("INSERT INTO sessions VALUES (?1,?2,?3,?4,?5,?6,?7,1)
         ON CONFLICT(agent,session_id) DO UPDATE SET project=excluded.project,state=excluded.state,
         summary=excluded.summary,pane_id=excluded.pane_id,updated_at=excluded.updated_at,event_count=sessions.event_count+1",
@@ -998,6 +1015,7 @@ fn apply_retention(transaction: &rusqlite::Transaction<'_>, now: f64) -> Result<
         "session_pane_server",
         "session_pane_server_instance",
         "session_title",
+        "session_model",
     ] {
         transaction
             .execute(&format!("DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.agent={table}.agent AND sessions.session_id={table}.session_id)"), [])
@@ -1229,7 +1247,7 @@ impl Store {
             "DELETE FROM sessions WHERE typeof(state) = 'text' AND state IN ('working','done','needs_attention') AND typeof(updated_at) IN ('real','integer') AND updated_at BETWEEN -62135596800 AND 253402300799 AND updated_at < ?1",
             [now.timestamp_micros() as f64 / 1_000_000.0 - RETENTION_SECONDS],
         )?;
-        let mut statement=self.connection.prepare("SELECT session_id,agent,project,state,summary,pane_id,updated_at,event_count,kind,since,server,title,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_title USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) ORDER BY updated_at DESC,sessions.rowid DESC LIMIT ?1")?;
+        let mut statement=self.connection.prepare("SELECT session_id,agent,project,state,summary,pane_id,updated_at,event_count,kind,since,server,title,instance,model FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_title USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) LEFT JOIN session_model USING (agent,session_id) ORDER BY updated_at DESC,sessions.rowid DESC LIMIT ?1")?;
         let mut rows = statement.query([limit])?;
         let mut sessions = Vec::new();
         while let Some(row) = rows.next()? {
@@ -1277,6 +1295,7 @@ impl Store {
                     pane_server_instance,
                     waiting,
                     title: row.get::<_, Option<String>>(11)?.map(Title::from),
+                    model: row.get(13)?,
                 },
                 updated_at,
                 waiting_since,
@@ -2068,6 +2087,7 @@ mod tests {
                         pane_server_instance: None,
                         waiting: None,
                         title: None,
+                        model: None,
                     },
                     now + chrono::TimeDelta::microseconds(i),
                 )

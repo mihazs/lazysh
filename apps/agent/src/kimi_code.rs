@@ -76,6 +76,7 @@ fn observe(payload: &Value, pane: Option<&str>) -> Result<Option<Observation>> {
             pane_server: None,
             pane_server_instance: None,
             title: None,
+            model: None,
             waiting: Some(Waiting::Approval),
         },
         request,

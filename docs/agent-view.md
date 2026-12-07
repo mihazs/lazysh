@@ -205,6 +205,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing |
   | Codex | `model` of the newest `turn_context` | `collaboration_mode.settings.reasoning_effort` of the same record | From the next `turn_context` (not observed stale yet) |
   | Gemini CLI, OpenCode | newest message's model | not reported | Next message |
+  | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported | not reported | n/a |
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply

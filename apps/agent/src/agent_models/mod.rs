@@ -6,6 +6,7 @@ use clap::ValueEnum;
 use serde::Serialize;
 use std::path::PathBuf;
 
+mod antigravity;
 mod claude;
 mod codex;
 
@@ -251,6 +252,7 @@ impl ModelAdapter for ReadOnly {
 fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
     match agent {
         ModelAgent::Claude => Box::new(claude::Claude),
+        ModelAgent::Antigravity => Box::new(antigravity::Antigravity),
         ModelAgent::Codex => Box::new(codex::Codex),
         other => Box::new(ReadOnly(other)),
     }
