@@ -40,7 +40,20 @@ it('attaches the selected named Herdr server through the generic terminal contra
   render(<MuxPanel sessionId="ssh1" onAttach={attach} />);
   fireEvent.click(await screen.findByRole('button', { name: 'List herdr sessions' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Attach herdr builds' }));
-  await waitFor(() => expect(attach).toHaveBeenCalledWith('builds', 'herdr'));
+  await waitFor(() => expect(attach).toHaveBeenCalledWith('builds', 'herdr', undefined, true));
+});
+it.each(['herdr', 'zellij'] as const)('requires an existing listed %s session, while named Open can create', async kind => {
+  vi.mocked(invoke).mockImplementation(async command => command === 'multiplexer_tree'
+    ? {...tree, herdrAvailable:true, zellijAvailable:true, tools:[{kind:'herdr',version:'0.9.5',support:'full',missing:[]}]}
+    : [{name:'existing'}]);
+  const attach=vi.fn().mockResolvedValue(undefined);
+  render(<MuxPanel sessionId="ssh1" onAttach={attach} />);
+  fireEvent.click(await screen.findByRole('button',{name:`List ${kind} sessions`}));
+  fireEvent.click(await screen.findByRole('button',{name:`Attach ${kind} existing`}));
+  await waitFor(()=>expect(attach).toHaveBeenCalledWith('existing',kind,undefined,true));
+  fireEvent.change(screen.getByLabelText('Persistent session name'),{target:{value:'new'}});
+  fireEvent.click(screen.getByRole('button',{name:`Open/create ${kind} session`}));
+  await waitFor(()=>expect(attach).toHaveBeenCalledWith('new',kind));
 });
 it('targets the stable pane ID and leaves attachment on its own terminal', async () => {
   vi.mocked(invoke).mockResolvedValue(tree);
@@ -166,7 +179,7 @@ it('auto-reads only requested Herdr sessions and keeps attachment explicit',asyn
   expect(invoke).toHaveBeenLastCalledWith('multiplexer_sessions',{sessionId:'ssh1',kind:'herdr'},{headers:{'X-Lazysh-Access':'a'.repeat(64)}});
   expect(screen.queryByLabelText('tmux server')).toBeNull();expect(screen.queryByLabelText('Persistent session name')).toBeNull();
   expect(screen.queryByRole('button',{name:'Attach work'})).toBeNull();expect(screen.queryByRole('button',{name:/zellij/})).toBeNull();
-  expect(attach).not.toHaveBeenCalled();fireEvent.click(row);await waitFor(()=>expect(attach).toHaveBeenCalledExactlyOnceWith('literal 世界','herdr'));
+  expect(attach).not.toHaveBeenCalled();fireEvent.click(row);await waitFor(()=>expect(attach).toHaveBeenCalledExactlyOnceWith('literal 世界','herdr',undefined,true));
 });
 it.each(['tmux','herdr'] as const)('discloses a missing requested %s tool without creating a session',async kind=>{
   vi.mocked(invoke).mockResolvedValue({...tree,tmuxAvailable:false,sessions:[]});const attach=vi.fn();

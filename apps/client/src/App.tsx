@@ -2378,13 +2378,14 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     beforePublish?:()=>void,
     attached?:(session:LiveSession)=>void,
     typing=true,
+    existing=false,
   ) {
     if (kind === 'herdr' && !muxTools[source.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')) throw new LocalUiError('muxLimitedHerdr');
     await openChildSession(source, name, (api, onEvent) => kind === "tmux"
       ? api.attachTmux(source.id, name, onEvent, tmuxServer)
       : tmuxServer === undefined
-        ? api.attachMultiplexer(source.id, kind, name, onEvent)
-        : api.attachMultiplexer(source.id, kind, name, onEvent, false, tmuxServer),
+        ? api.attachMultiplexer(source.id, kind, name, onEvent, existing)
+        : api.attachMultiplexer(source.id, kind, name, onEvent, existing, tmuxServer),
     { kind, name, ...(tmuxServer === undefined ? {} : {tmuxServer}), ...(kind==='herdr' && source.attached?.backend ? {backend:source.attached.backend} : {}) }, owner, beforePublish, attached, typing);
   }
   /** After a confirmed launch in a session with no multiplexer: a new terminal on the same connection runs the agent, opens as a session tab and shows its Agent view. */
@@ -2411,7 +2412,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       if(!destination)await attachTmux(source,name,'herdr',undefined,owner,assertCurrent,session=>{
         destination=session;adopted=true;intent.destination=session.id;
         if(selectedNavigation)setNavigation(previous=>({...previous,[session.id]:selectedNavigation}));
-      },false);
+      },false,true);
       assertCurrent();
       if(!destination?.connected || destination.disposed || closingSessions.current.has(destination.id))throw new LocalUiError('herdrNavigationChanged');
       if(target) {
@@ -2936,8 +2937,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     requested={muxLaunch?.sessionId===active.id ? muxLaunch : undefined}
                     onCancel={active.local && pendingMuxRequest ? ()=>{setMuxLaunch(undefined);setView('terminal');} : undefined}
                     onTools={tools=>{const sessionId=active.id;setMuxTools(value=>({...value,[sessionId]:tools}));}}
-                    onAttach={(name, kind, server) => attachTmux(active, name, kind, server,
-                      muxLaunch?.sessionId===active.id ? muxLaunch.lease : lease)}
+                    onAttach={(name, kind, server, existing) => attachTmux(active, name, kind, server,
+                      muxLaunch?.sessionId===active.id ? muxLaunch.lease : lease, undefined, undefined, true, existing)}
                   />
                 )}
                 {!active.connected && view !== "terminal" && (
