@@ -386,6 +386,10 @@ test('measures host CPU while the viewer hides and resumes',async({page})=>{
     for(let i=0;i<4;i++)hiddenFirst.push(await sample(pid,500));
     const quiet=bridge.tally.frames,hiddenNext=await sample(pid,2000);
     expect(quiet-before).toBeLessThanOrEqual(2);expect(bridge.tally.frames).toBe(quiet);
+    // Idle: no more than half the same run's active CPU, or 10% of a core on a light page. The page itself keeps running when hidden, so zero is not the bar.
+    const idle=Math.max(10,active/2),settled=(hiddenFirst[2]+hiddenFirst[3])/2;
+    expect(settled,'the host CPU is idle between 1 and 2 seconds after the pause').toBeLessThanOrEqual(idle);
+    expect(hiddenNext,'the host CPU stays idle in the following 2 seconds').toBeLessThanOrEqual(idle);
     await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
     await expect(viewState(page)).toHaveText('Live',{timeout:10_000});
     const resumed=await sample(pid,3000);
