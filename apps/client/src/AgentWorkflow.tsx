@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import {formatNumber, t} from './i18n/core';
 import {formatCountdown} from './relativeTime';
 import type {StatusItem} from './agentBackgroundWork';
@@ -5,7 +6,16 @@ import type {WorkflowAgent} from './agentWork';
 
 export const stateText = {running: 'agentStatusRunning', done: 'agentStatusDone', failed: 'agentStatusFailed', stopped: 'agentStatusStopped', unknown: 'agentStatusUnknown', pending: 'agentWorkflowPending'} as const;
 
-export function AgentRow({agent, onOpen, title}: {agent: WorkflowAgent; onOpen?: (item: StatusItem) => void; title: string}) {
+const shownChars = 160;
+/** Text the companion already bounded, shown in full only on request. */
+export function BoundedText({label, text}: {label: string; text: string}) {
+  const [full, setFull] = useState(false);
+  const long = text.length > shownChars;
+  return <p className="agent-workflow-detail"><strong>{label}</strong> <span>{full || !long ? text : `${text.slice(0, shownChars)}…`}</span>
+    {long && <button type="button" className="subtle-button" aria-expanded={full} aria-label={`${t(full ? 'agentStatusFewer' : 'agentWorkflowShowText')}: ${label}`} onClick={() => setFull(!full)}>{t(full ? 'agentStatusFewer' : 'agentWorkflowShowText')}</button>}</p>;
+}
+
+export function AgentRow({agent, onOpen, title, detailed}: {agent: WorkflowAgent; onOpen?: (item: StatusItem) => void; title: string; /** The explorer's row: also the prompt, result or error, attempt and model. */ detailed?: boolean}) {
   const facts = [agent.toolCalls !== undefined && t('agentWorkflowToolCalls', {value: agent.toolCalls}), agent.tokens !== undefined && t('agentWorkflowTokens', {value: formatNumber(agent.tokens)}),
     agent.durationMs !== undefined && formatCountdown(agent.durationMs)].filter(Boolean).join(' · ');
   const label = agent.label || agent.agentId;
@@ -16,6 +26,12 @@ export function AgentRow({agent, onOpen, title}: {agent: WorkflowAgent; onOpen?:
       {facts && <small>{facts}</small>}
       {agent.last && <span className="agent-status-last">{agent.last}</span>}
     </div>
+    {detailed && <>
+      {(agent.model || (agent.attempt ?? 1) > 1) && <small className="agent-status-last">{[agent.model, (agent.attempt ?? 1) > 1 && t('agentWorkflowAttempt', {count: agent.attempt ?? 1})].filter(Boolean).join(' · ')}</small>}
+      {agent.prompt && <BoundedText label={t('agentWorkflowPrompt')} text={agent.prompt} />}
+      {agent.result && <BoundedText label={t('agentWorkflowResult')} text={agent.result} />}
+      {agent.error && <BoundedText label={t('agentWorkflowError')} text={agent.error} />}
+    </>}
     {agent.childPath && onOpen && <button type="button" className="subtle-button agent-status-open" onClick={() => onOpen({id: agent.agentId, kind: 'agent', label: `${title} · ${label}`, state: agent.state, background: true, childPath: agent.childPath})}>{t('agentStatusOpen')}</button>}
   </li>;
 }
