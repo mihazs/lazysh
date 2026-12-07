@@ -3,7 +3,7 @@ import {ArrowLeft, ChevronDown, ChevronRight} from 'lucide-react';
 import {fromWork, type StatusItem} from './agentBackgroundWork';
 import type {WorkItem, WorkflowAgent} from './agentWork';
 import {AgentRow, BoundedText, stateText} from './AgentWorkflow';
-import {WorkflowBar} from './AgentWorkflowStrip';
+import {WorkflowBar} from './AgentWorkflowBadge';
 import {isFinished, workflowName} from './agentWorkflowProgress';
 import {formatNumber, t} from './i18n/core';
 import {formatCountdown, useNow} from './relativeTime';

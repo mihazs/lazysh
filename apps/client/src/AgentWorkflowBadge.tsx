@@ -1,8 +1,19 @@
+import {useState} from 'react';
 import type {CSSProperties} from 'react';
 import type {StatusItem} from './agentBackgroundWork';
 import {formatCountdown} from './relativeTime';
 import {t} from './i18n/core';
 import {workflowName, workflowProgress} from './agentWorkflowProgress';
+import {stateText} from './AgentWorkflow';
+
+const shown = 3;
+/** What still runs comes first, then what is not confirmed, then the history. */
+export const rank = (item: StatusItem) => item.state === 'running' ? 0 : item.state === 'unknown' ? 1 : 2;
+export const isActive = (item: StatusItem) => rank(item) < 2;
+const since = (item: StatusItem, now: number) => {
+  const end = item.endedAt ?? now;
+  return item.startedAt !== undefined && end >= item.startedAt ? formatCountdown(end - item.startedAt) : undefined;
+};
 
 /** The segmented bar: one segment per phase, or a moving stripe when the run has no details yet. */
 export function WorkflowBar({item}: {item: StatusItem}) {
@@ -15,21 +26,44 @@ export function WorkflowBar({item}: {item: StatusItem}) {
   </div>;
 }
 
-/** One 44px row above the composer while a workflow runs: name, phase, agents finished and elapsed time. Opens the explorer. */
-export default function AgentWorkflowStrip({items, now, onExplore}: {items: readonly StatusItem[]; now: number; onExplore?: (item: StatusItem) => void}) {
-  const [item, ...rest] = items.filter(candidate => candidate.kind === 'workflow' && candidate.state === 'running').sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-  if (!item) return null;
+/** The one chip that holds every workflow: how many are active, a pulse while one runs and the time the longest-running one has gone. */
+export function WorkflowBadge({workflows, now, expanded, controls, onToggle}: {workflows: readonly StatusItem[]; now: number; expanded: boolean; controls: string; onToggle: () => void}) {
+  const active = workflows.filter(isActive), running = workflows.filter(item => item.state === 'running');
+  if (!active.length) return null;
+  const longest = running.reduce<StatusItem | undefined>((first, item) => first === undefined || (item.startedAt ?? now) < (first.startedAt ?? now) ? item : first, undefined);
+  const elapsed = longest && since(longest, now);
+  return <button type="button" className="agent-status-counter agent-workflow-badge" aria-expanded={expanded} aria-controls={controls} onClick={onToggle}>
+    {running.length > 0 && <span className="agent-workflow-pulse" aria-hidden="true" />}
+    <span>{t('agentStatusWorkflowCount', {count: active.length})}</span>
+    {elapsed && <span className="agent-workflow-badge-time">{elapsed}</span>}
+  </button>;
+}
+
+function WorkflowRow({item, now, onExplore}: {item: StatusItem; now: number; onExplore?: (item: StatusItem) => void}) {
   const tree = item.workflow, progress = tree && workflowProgress(tree);
-  const elapsed = item.startedAt !== undefined && now >= item.startedAt ? formatCountdown(now - item.startedAt) : undefined;
+  const facts = [t(stateText[item.state]), progress?.title && t('agentWorkflowStripPhase', {title: progress.title, index: progress.phase + 1, total: progress.phases}),
+    progress && t('agentWorkflowStripAgents', {done: progress.finished, total: progress.known}), since(item, now)].filter(Boolean).join(' · ');
   const body = <>
-    <strong className="agent-workflow-strip-name">{workflowName(item, t('agentStatusWorkflows', {count: 1}))}</strong>
-    {progress?.title && <span className="agent-workflow-strip-phase">{t('agentWorkflowStripPhase', {title: progress.title, index: progress.phase + 1, total: progress.phases})}</span>}
-    {progress && <span>{t('agentWorkflowStripAgents', {done: progress.finished, total: progress.known})}</span>}
-    {elapsed && <span>{elapsed}</span>}
-    {rest.length > 0 && <span>{t('agentWorkflowStripMore', {count: rest.length})}</span>}
-  </>;
-  return <div className="agent-workflow-strip">
-    {tree && onExplore ? <button type="button" onPointerDown={event => event.preventDefault()} onClick={() => onExplore(item)}>{body}</button> : <div>{body}</div>}
+    <strong className="agent-workflow-row-name">{workflowName(item, t('agentStatusWorkflows', {count: 1}))}</strong>
+    <span className="agent-workflow-row-facts">{facts}</span>
     <WorkflowBar item={item} />
-  </div>;
+    {!tree && <small>{t('agentWorkflowLaunchOnly')}</small>}
+  </>;
+  // A tap opens the explorer without taking focus from the terminal input.
+  return <li data-state={item.state}>{tree && onExplore
+    ? <button type="button" className="agent-workflow-row" onPointerDown={event => event.preventDefault()} onClick={() => onExplore(item)}>{body}</button>
+    : <div className="agent-workflow-row">{body}</div>}</li>;
+}
+
+/** What the badge opens, under the chip row: running workflows first, then the ended ones newest first, folded past three. */
+export default function AgentWorkflowList({workflows, now, onExplore}: {workflows: readonly StatusItem[]; now: number; onExplore?: (item: StatusItem) => void}) {
+  const [more, setMore] = useState(false);
+  const sorted = [...workflows].sort((a, b) => rank(a) - rank(b) || (b.endedAt ?? b.startedAt ?? 0) - (a.endedAt ?? a.startedAt ?? 0));
+  const current = sorted.filter(isActive), ended = sorted.filter(item => !isActive(item));
+  return <>
+    <ul className="agent-status-tree agent-workflow-list" aria-label={t('agentStatusWorkflowCount', {count: current.length})}>
+      {[...current, ...(more ? ended : ended.slice(0, shown))].map(item => <WorkflowRow key={item.id} item={item} now={now} onExplore={onExplore} />)}
+    </ul>
+    {ended.length > shown && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: ended.length - shown})}</button>}
+  </>;
 }
