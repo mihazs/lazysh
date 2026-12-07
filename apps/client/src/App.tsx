@@ -1463,8 +1463,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     measure();
     if(typeof ResizeObserver!=='undefined')(sessionBodyObserver.current=new ResizeObserver(measure)).observe(element);
   },[]);
+  /** A local session shows the Agent view once its target runs the companion; a remote one whenever it is connected. */
+  function agentViewOffered(session:LiveSession) {return session.connected && (!session.local || localView(localCapability,'agents',session.target));}
   function sessionViewOf(session:LiveSession):SessionView {
-    if(session.local || !session.connected)return 'terminal';
+    if(!agentViewOffered(session))return 'terminal';
     const chosen=viewChoices[sessionViewKey(session)] ?? defaultSessionView;
     return chosen==='both' && !wideSession ? 'agent' : chosen;
   }
@@ -1676,7 +1678,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   // The tour is a dialog like the others: no edge swipe acts behind it.
   const navigationCovered=otherDialogOpen || gestureTour.open;
   // Phones in a connected session swipe between the terminal and the Agent view; the Terminal|Agent buttons stay.
-  const swipeEnabled=useEdgeGestureMode('viewSwitch')==='gesture' && !!active && active.connected && !active.local && view==='terminal' && !wideSidebar && !sidebar && !navigationCovered;
+  const swipeEnabled=useEdgeGestureMode('viewSwitch')==='gesture' && !!active && agentViewOffered(active) && view==='terminal' && !wideSidebar && !sidebar && !navigationCovered;
   const swipeFrom=useViewSwipe({enabled:swipeEnabled,scope:active?.id??'',page:activeSessionView==='terminal'?'terminal':'agent',body:sessionBody,target:gestureSurface,onSwitch:page=>{if(active)chooseSessionView(active,page);}});
   // The Agent view is fetched before the first swipe, so it arrives with the finger.
   useEffect(()=>{if(swipeEnabled)void import("./AgentView");},[swipeEnabled]);
@@ -1762,7 +1764,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const latestNavigationToggle=useRef(toggleNavigation);latestNavigationToggle.current=toggleNavigation;
   useCapturedShortcut(event=>navigationShortcut(event,navigationKeys),toggleNavigation);
   const toggleAgentView=()=>{
-    if(!active || !active.connected || active.local || view!=='terminal' || navigationCovered)return false;
+    if(!active || !agentViewOffered(active) || view!=='terminal' || navigationCovered)return false;
     chooseSessionView(active,activeSessionView==='terminal'?'agent':'terminal');
     return true;
   };
@@ -2115,7 +2117,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     // A needs-you notification leads to the pending card in the Agent view; other events open the agents list.
     const opened=sessionsRef.current.find(session=>session.id===target);
     if('openTerminal' in detail && detail.openTerminal===true)setSidebar(false);
-    if('waiting' in detail && detail.waiting===true && (!strict || paneFocused) && opened && !opened.local) {setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'agent'));return true;}
+    if('waiting' in detail && detail.waiting===true && (!strict || paneFocused) && opened && agentViewOffered(opened)) {setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'agent'));return true;}
     // The merged Agents board opens a host on its reported activity, where the row it opened is.
     if('section' in detail && detail.section==='activity')setAgentSections(previous=>({...previous,[target]:'activity'}));
     if('openTerminal' in detail && detail.openTerminal===true) {if(opened)setViewChoices(choices=>saveSessionView(choices,sessionViewKey(opened),'terminal'));setSidebar(false);return true;}
@@ -2419,7 +2421,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     } finally {if(herdrNavigationIntent.current===intent)herdrNavigationIntent.current=null;}
   }
 
-  const sessionViewSwitch = active && view==='terminal' && active.connected && !active.local && <div className="session-view-switch" role="group" aria-label={t('sessionViewLabel')}>
+  const sessionViewSwitch = active && view==='terminal' && agentViewOffered(active) && <div className="session-view-switch" role="group" aria-label={t('sessionViewLabel')}>
     {(wideSession?['terminal','agent','both'] as const:['terminal','agent'] as const).map(mode=>{
       const [label,Icon]=mode==='terminal'?[t('sessionViewTerminal'),TerminalSquare]:mode==='agent'?[t('sessionViewAgent'),Bot]:[t('sessionViewBoth'),Columns2];
       // Narrow headers show only the icon, so the session title keeps its room.
@@ -2846,7 +2848,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             <div ref={gestureSurface} className="session-gesture-surface">
             {actionBarWanted && (sideMenuMode || (fullAgent && !wideSidebar)) && <div className="gesture-action-chrome">
               <button type="button" ref={navigationTrigger} className="icon-button" aria-label={t('appOpenHosts')} onClick={openNavigation}><Menu size={19} aria-hidden="true"/></button>
-              {view==='terminal' && active.connected && !active.local && <button type="button" className="icon-button" aria-label={t(activeSessionView==='terminal' ? 'sessionViewAgent' : 'sessionViewTerminal')} onClick={()=>chooseSessionView(active,activeSessionView==='terminal'?'agent':'terminal')}>{activeSessionView==='terminal'?<Bot size={18} aria-hidden="true"/>:<TerminalSquare size={18} aria-hidden="true"/>}</button>}
+              {view==='terminal' && agentViewOffered(active) && <button type="button" className="icon-button" aria-label={t(activeSessionView==='terminal' ? 'sessionViewAgent' : 'sessionViewTerminal')} onClick={()=>chooseSessionView(active,activeSessionView==='terminal'?'agent':'terminal')}>{activeSessionView==='terminal'?<Bot size={18} aria-hidden="true"/>:<TerminalSquare size={18} aria-hidden="true"/>}</button>}
               {view==='terminal' && <div ref={setBottomMenuTarget} />}
             </div>}
             <div ref={measureSessionBody} className="session-body" data-session-view={view==='terminal' ? activeSessionView : undefined}>
@@ -2874,7 +2876,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     hostBrowserOffered={activeId === session.id && remoteActive && hostBrowserOffered}
                   />
                 ))}
-                {sessions.filter(session=>agentMounted.includes(session.id) && session.connected && !session.local).map(session=>(
+                {sessions.filter(session=>agentMounted.includes(session.id) && agentViewOffered(session)).map(session=>(
                   <Suspense key={session.id} fallback={null}>
                   <AgentView images={agentImages} sessionId={session.id} hostKey={session.hostId} full={fullAgent} onToggleFull={toggleAgentFull} shown={activeId === session.id && view === "terminal" && (sessionViewOf(session) !== "terminal" || swipeFrom!==null)}
                     tmux={native && session.attached?.kind==='tmux'} paneServer={attachedPaneServer(session.attached)} tmuxSession={native && session.attached?.kind==='tmux' ? session.attached.name : undefined} zellijSession={native && session.attached?.kind==='zellij' ? session.attached.name : undefined} herdrSession={native && session.attached?.kind==='herdr' ? session.attached.name : undefined} herdrLaunch={!!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} terminalInput={terminalInputFor(session,muxTools[session.id],true)} terminal={session.adapter} onShowTerminal={()=>chooseSessionView(session,'terminal')}

@@ -46,8 +46,15 @@ This is the governing rule. Every slice must keep it and prove it in tests.
    Appearance and fonts > Open sessions in** (Terminal by default, or Agent). That
    setting syncs with the other preferences. Choosing Terminal, Agent or Both for a
    session is stored and wins over it, so a session put back on Terminal stays there
-   when the default is Agent. Local terminals and disconnected sessions always show
-   the terminal.
+   when the default is Agent. Disconnected sessions always show the terminal, and so does
+   a local terminal whose target does not run the companion. A local terminal that does
+   gets the same switch, **Both** layout and remembered choice. Its reports are the
+   companion's on this device, and a report of a local tmux terminal counts only when it
+   names the live server this terminal is attached to: two tmux servers can share a
+   label and a pane id, so the report's recorded server instance (Linux) must equal the
+   one the terminal's control connection reports. A report without a matching instance
+   is not shown, so on a platform that records none the Agent view of a local tmux
+   terminal stays empty.
 5. **Phone and desktop.** Both platforms get the switch. On wide desktop layouts
    (at least 1100 px of session width) a third choice, **Both**, shows the terminal
    and the Agent view side by side over the same session.

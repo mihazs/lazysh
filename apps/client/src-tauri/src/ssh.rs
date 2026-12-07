@@ -3493,7 +3493,16 @@ pub async fn agent_snapshot(
             let text = host
                 .companion(&lease, "lazysh-agent snapshot --limit 50".into())
                 .await?;
-            Ok(serde_json::from_str(&text)?)
+            let mut snapshot = serde_json::from_str(&text)?;
+            crate::tmux_jump::chat::retain_attached_server(
+                &mut snapshot,
+                &session_id,
+                &lease,
+                &state,
+                &local,
+            )
+            .await?;
+            Ok(snapshot)
         })
         .await
 }

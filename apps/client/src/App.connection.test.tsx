@@ -719,6 +719,23 @@ it.each(['preparation','native'] as const)('interprets launch codes only at the 
   else expect(mocks.api.connectLocal).toHaveBeenCalledExactlyOnceWith(expect.any(Function),receipt);
 });
 
+it.each([true,false])('offers a local terminal the Agent view only when its target runs the companion: %s',async companion=>{
+  mocks.invoke.mockImplementation(async(command:string)=>command==='local_capability'?{available:true,reason:'Local desktop shell',targets:[{id:'default',tools:{companion}}]}:command==='agent_snapshot'?{schemaVersion:1,sessions:[]}:false);
+  mocks.api.connectLocal.mockResolvedValue({sessionId:'local:desktop'});
+  const user=userEvent.setup();render(<App/>);
+  await user.click(await screen.findByRole('button',{name:'Open local terminal'}));
+  await screen.findByText('Live SSH terminal');
+  if(!companion){expect(screen.queryByTestId('session-view-agent')).toBeNull();return;}
+  await user.click(await screen.findByTestId('session-view-agent'));
+  // The Agent view loads on first use.
+  await screen.findByRole('region',{name:'Agent view'},{timeout:5000});
+  expect(mocks.invoke).toHaveBeenCalledWith('agent_snapshot',{sessionId:'local:desktop'},expect.anything());
+  await user.click(screen.getByTestId('session-view-terminal'));
+  await waitFor(()=>expect(screen.queryByRole('region',{name:'Agent view'})).toBeNull());
+  // Switching views never reconnects or closes the terminal.
+  expect(mocks.api.connectLocal).toHaveBeenCalledTimes(1);expect(mocks.api.disconnect).not.toHaveBeenCalled();
+});
+
 it('opens an explicit local terminal without SSH authentication and hides remote tools',async()=>{
   enableLocal();const user=userEvent.setup();render(<App/>);
   await user.click(await screen.findByRole('button',{name:'Open local terminal'}));
