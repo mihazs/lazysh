@@ -563,9 +563,14 @@ async fn read_tree_ssh(
     access: &AccessLease,
 ) -> Result<HerdrTree> {
     parse(
-        &command(name, &["api", "snapshot"])?
-            .exec_ssh(session, access, OP_TIMEOUT, FILE_LIMIT as usize)
-            .await?,
+        &crate::host::exec_ssh(
+            &command(name, &["api", "snapshot"])?,
+            session,
+            access,
+            OP_TIMEOUT,
+            FILE_LIMIT as usize,
+        )
+        .await?,
     )
 }
 

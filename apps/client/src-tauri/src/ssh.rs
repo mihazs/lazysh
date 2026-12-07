@@ -43,51 +43,8 @@ pub(crate) use tests::{guard_admission_fixture, GuardAdmissionFixture};
 #[path = "tmux_jump_fixture.rs"]
 mod tmux_jump_fixture;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum ConnectReason {
-    Lookup,
-    Refused,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct SshError {
-    kind: &'static str,
-    message: String,
-    #[serde(skip_serializing_if = "Option::is_none", rename = "connectReason")]
-    connect_reason: Option<ConnectReason>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fingerprint: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", rename = "hostId")]
-    host_id: Option<String>,
-}
-impl SshError {
-    pub(crate) fn kind(&self) -> &'static str {
-        self.kind
-    }
-    pub(crate) fn message(&self) -> &str {
-        &self.message
-    }
-    pub(crate) fn new(kind: &'static str, message: impl ToString) -> Self {
-        Self {
-            kind,
-            message: message.to_string(),
-            connect_reason: None,
-            fingerprint: None,
-            host_id: None,
-        }
-    }
-    pub(crate) fn for_host(mut self, host_id: &str) -> Self {
-        self.host_id = Some(host_id.into());
-        self
-    }
-}
-impl<E: std::fmt::Display> From<E> for SshError {
-    fn from(e: E) -> Self {
-        Self::new("ssh_error", e)
-    }
-}
-pub(crate) type Result<T> = std::result::Result<T, SshError>;
+pub use lazysh_host_base::SshError;
+pub(crate) use lazysh_host_base::{ConnectReason, Result};
 pub(crate) type AccessResult<T> = std::result::Result<Guarded<T>, GuardedError<SshError>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1147,9 +1104,7 @@ async fn authenticate(
 }
 
 fn connection_error(error: std::io::Error, reason: Option<ConnectReason>) -> SshError {
-    let mut result = SshError::new("ssh_error", error);
-    result.connect_reason = reason;
-    result
+    SshError::new("ssh_error", error).with_connect_reason(reason)
 }
 
 async fn connect_socket(hostname: &str, port: u16) -> Result<tokio::net::TcpStream> {
@@ -1234,22 +1189,20 @@ where
                             );
                         }
                     }
-                    return Err(SshError {
-                        kind: if changed {
+                    return Err(SshError::new(
+                        if changed {
                             "host_key_changed"
                         } else {
                             "unknown_host_key"
                         },
-                        message: if changed {
-                            "The server key changed. Connection refused; verify the server independently before replacing this host.".into()
+                        if changed {
+                            "The server key changed. Connection refused; verify the server independently before replacing this host."
                         } else {
                             "Verify this SHA256 fingerprint with your server before trusting it."
-                                .into()
                         },
-                        connect_reason: None,
-                        fingerprint: Some(fingerprint),
-                        host_id: Some(host.id.clone()),
-                    });
+                    )
+                    .with_fingerprint(fingerprint)
+                    .for_host(&host.id));
                 }
             }
             return match other {
@@ -3115,9 +3068,7 @@ async fn keep_private(file: &russh_sftp::client::fs::File) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
+pub(crate) use lazysh_host_base::quote;
 pub(crate) async fn exec(
     session: &Session,
     lease: &AccessLease,
