@@ -1,11 +1,12 @@
 import {isAndroidApp} from './isAndroidApp';
-import type {CoreMouseInput, NativeCoreBridge, NativeCoreEvent, NativeCoreLink, NativeCoreQuery, NativeCoreSnapshot} from './nativeCoreBridge';
+import type {CoreMouseInput, NativeCoreBridge, NativeCoreEvent, NativeCoreLink, NativeCoreQuery, NativeCoreSnapshot, NativeCoreState} from './nativeCoreBridge';
 import {NativeCanonicalResize} from './nativeCanonicalResize';
 import {attachLinkTaps, type LinkHandlers} from './nativeLinkTap';
 import {NativeInputCapture} from './nativeInputCapture';
 import {SurfaceInput} from './nativeSurfaceInput';
 import {attachPointerSelection} from './nativePointerSelection';
 import {cellsOf, sliceColumns} from './nativeRowText';
+import {anchorSelection, reflowedSelection, type EndAnchor} from './nativeSelectionReflow';
 import type {
   CanonicalResize, Disposable, RuntimeTransport, TerminalAdapter, TerminalBounds, TerminalCapabilities, TerminalCell, TerminalEvent, TerminalInputOrigin,
   TerminalMountTarget, TerminalPreferences, TerminalRange, TerminalScrollAction, TerminalSearchHit, TerminalSelection, TerminalSize, TerminalTheme,
@@ -60,6 +61,10 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   private selected: TerminalRange | undefined;
   /** The text of the selection as it was when the user chose it: the window's reading, replaced by the core's answer. Output and scrolling never re-read it, so a redrawn row cannot change what Copy returns. */
   private coreText: string | undefined;
+  /** A width change under a selection: where its ends sat in their lines before the re-wrap, and the width asked for; the cells follow the text once the core has it (#3667). */
+  private reflow: {range: TerminalRange; columns: number; anchors: Promise<EndAnchor[] | undefined>} | undefined;
+  /** Held while a selection is being anchored, so the resize that re-wraps its lines is not sent first. */
+  private sizing: Promise<unknown> | undefined;
   private asking = false;
   private askAgain = false;
   private anchor: HTMLElement | undefined;
@@ -195,6 +200,7 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     const before = this.mirror.state;
     this.mirror = snapshot;
     const {state} = snapshot;
+    if (state.columns === this.reflow?.columns) this.followReflow();
     if (state.columns !== before.columns || state.rows !== before.rows) this.emit({type: 'geometry', size: {columns: state.columns, rows: state.rows}, authority: this.canonical ? 'transport' : 'local'});
     if (JSON.stringify(state.viewport) !== JSON.stringify(before.viewport)) this.emit({type: 'viewport', viewport: state.viewport});
     if (JSON.stringify(state.modes) !== JSON.stringify(before.modes)) this.emit({type: 'modes', modes: state.modes});
@@ -273,9 +279,42 @@ export class NativeTerminalAdapter implements TerminalAdapter {
     const {state} = this.mirror;
     this.mirror = {...this.mirror, state: {...state, columns, rows, viewport: {...state.viewport, rows}}};
     this.emit({type: 'geometry', size: {columns, rows}, authority: 'local'});
-    this.emit({type: 'resizeIntent', size: {columns, rows}});
     const {resize} = this.bridge;
-    if (resize) this.command(() => resize.call(this.bridge, {columns, rows})).then(snapshot => this.apply(snapshot)).catch(noop);
+    const intend = () => {
+      this.emit({type: 'resizeIntent', size: {columns, rows}});
+      if (resize) this.command(() => resize.call(this.bridge, {columns, rows})).then(snapshot => this.apply(snapshot)).catch(noop);
+    };
+    const anchoring = this.anchorSelection(state, columns);
+    if (!anchoring && !this.sizing) return intend();
+    // The core must still wrap its lines at the old width when the ends are anchored: send the resize after, and in order.
+    const sent = this.sizing = Promise.all([this.sizing, anchoring]).then(intend);
+    sent.finally(() => { if (this.sizing === sent) this.sizing = undefined; });
+  }
+
+  /** Starts anchoring the selection to its lines when `columns` re-wraps them (the alternate screen does not wrap); a resize already waiting for its width keeps its anchors. */
+  private anchorSelection(from: NativeCoreState, columns: number) {
+    const range = this.selected, {query} = this.bridge;
+    if (this.reflow && this.reflow.range === range) { this.reflow.columns = columns; return; }
+    this.reflow = undefined;
+    if (!range || !query || columns === from.columns || from.modes.alternateScreen) return;
+    const anchors = this.command(() => anchorSelection(query.bind(this.bridge), range, from.columns)).catch(() => undefined);
+    this.reflow = {range, columns, anchors};
+    return anchors;
+  }
+
+  /** The core wraps at the width that was asked: move the selection's cells onto the same text, as the xterm.js backend does. The pinned text stays; a core that answers anything else leaves the cells where they are. */
+  private followReflow() {
+    const {reflow, bridge} = this;
+    this.reflow = undefined;
+    if (!reflow || reflow.range !== this.selected || !bridge.query) return;
+    const ask = bridge.query.bind(bridge);
+    this.command(async () => {
+      const anchors = await reflow.anchors, range = anchors && await reflowedSelection(ask, anchors, reflow.columns);
+      if (!range || this.selected !== reflow.range || await ask({kind: 'selectionText', range}) !== this.coreText || this.selected !== reflow.range) return;
+      this.selected = range;
+      bridge.select?.(range);
+      this.emit({type: 'selection', range});
+    }).catch(noop);
   }
 
   size() { return {columns: this.mirror.state.columns, rows: this.mirror.state.rows}; }

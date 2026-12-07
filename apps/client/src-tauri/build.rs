@@ -90,6 +90,8 @@ fn main() {
         "native_terminal_font_import",
         "native_terminal_font_forget",
         "terminal_core_line_at",
+        "terminal_core_line_ordinal",
+        "terminal_core_line_nth",
         "terminal_core_buffer_range",
         "terminal_core_copy_screen",
         "terminal_core_select",

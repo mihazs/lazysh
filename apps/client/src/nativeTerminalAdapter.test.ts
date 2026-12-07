@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {createHeadlessCore, type HeadlessCore, type HeadlessCoreOptions} from './xterm/nativeCoreHeadless';
 import {nativeCapabilities, openNativeTerminalAdapter} from './nativeTerminalAdapter';
 import {mountScreenReaderMirror} from './terminalScreenReader';
@@ -103,6 +103,64 @@ it.each([false, true])('drops a retired composition after refocusing, including 
     expect(core.inputs.map(input=>input.data)).toEqual(['fresh']);
     expect(area.value).toBe('');
   } finally { await adapter.dispose(); }
+});
+
+describe('native selection through a re-wrap (#3667)', () => {
+  const wrapped = async (options: HeadlessCoreOptions = {}) => {
+    const {adapter, core} = await open({lines: true, ...options});
+    // What the core was asked, in order: its resize notes itself in `calls`.
+    const order = core.calls, ask = core.query!;
+    core.query = ((query: NativeCoreQuery) => { order.push(query.kind); return ask(query); }) as typeof ask;
+    await adapter.write!(text('abcdefghijklmnopqrstuvwxy\r\n'));
+    adapter.select({start: {x: 15, y: 0}, end: {x: 2, y: 1}});
+    await adapter.write!(text(''));
+    return {adapter, core, order};
+  };
+
+  it('asks where the ends sit while the lines still wrap at the old width, then moves the cells with the text', async () => {
+    const {adapter, order} = await wrapped();
+    const chosen = adapter.selectedText();
+    const intents: unknown[] = [];
+    adapter.subscribe(event => intents.push(event), ['resizeIntent']);
+    adapter.requestSize({columns: 10, rows: 5});
+    expect(intents).toEqual([]);
+    await vi.waitFor(() => expect(adapter.selectionRange()).toEqual({start: {x: 5, y: 1}, end: {x: 2, y: 2}}));
+    expect(intents).toHaveLength(1);
+    expect(order.indexOf('resize')).toBeGreaterThan(order.lastIndexOf('lineOrdinal'));
+    expect(order.indexOf('lineNth')).toBeGreaterThan(order.indexOf('resize'));
+    expect(adapter.selectedText()).toBe(chosen);
+    await adapter.dispose();
+  });
+
+  it('keeps the cells where they were when only the rows change', async () => {
+    const {adapter, order} = await wrapped();
+    const cells = adapter.selectionRange();
+    adapter.requestSize({columns: 20, rows: 3});
+    await sleep(20);
+    expect(adapter.selectionRange()).toEqual(cells);
+    expect(order).not.toContain('lineOrdinal');
+    await adapter.dispose();
+  });
+
+  it('keeps the cells and the text when the core cannot place a line again', async () => {
+    const {adapter, core} = await wrapped();
+    const ask = core.query!, cells = adapter.selectionRange(), chosen = adapter.selectedText();
+    core.query = ((query: NativeCoreQuery) => query.kind === 'lineNth' ? Promise.resolve(null) : ask(query)) as typeof ask;
+    adapter.requestSize({columns: 10, rows: 5});
+    await sleep(20);
+    expect(adapter.selectionRange()).toEqual(cells);
+    expect(adapter.selectedText()).toBe(chosen);
+    await adapter.dispose();
+  });
+
+  it('does not move a selection the user replaced while the core was answering', async () => {
+    const {adapter} = await wrapped();
+    adapter.requestSize({columns: 10, rows: 5});
+    adapter.select({start: {x: 0, y: 0}, end: {x: 1, y: 0}});
+    await sleep(20);
+    expect(adapter.selectionRange()).toEqual({start: {x: 0, y: 0}, end: {x: 1, y: 0}});
+    await adapter.dispose();
+  });
 });
 
 describe('native backend specifics', () => {
