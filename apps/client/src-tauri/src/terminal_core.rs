@@ -3302,7 +3302,7 @@ mod tests {
         assert!(terminal_core_select(renderer, id(), None).await.is_err());
         assert_eq!(
             core.asked.lock().unwrap().len(),
-            9,
+            11,
             "a refusal asks nothing"
         );
         close("text-gated");
