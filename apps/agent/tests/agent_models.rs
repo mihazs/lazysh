@@ -302,6 +302,7 @@ fn a_change_naming_a_model_or_effort_the_list_does_not_have_is_refused_before_an
 #[test]
 fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_failing() {
     let home = claude_home(None);
+    // Antigravity documents `agy models` and `/effort` but none was observed (#3928): unchecked, not "cannot".
     for agent in [
         "opencode",
         "antigravity",
@@ -312,6 +313,11 @@ fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_fai
         "droid",
         "pi",
     ] {
+        let reason = if agent == "antigravity" {
+            "unsupported_version"
+        } else {
+            "agent_cannot_switch"
+        };
         let listed = quota_host::json(&claude(
             home.path(),
             &["models", "--agent", agent, "--pane-id", "%1"],
@@ -321,7 +327,7 @@ fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_fai
                 listed["agent"].as_str(),
                 listed["capability"]["readOnly"].as_str()
             ),
-            (Some(agent), Some("agent_cannot_switch")),
+            (Some(agent), Some(reason)),
             "{agent}"
         );
         assert_eq!(
@@ -340,7 +346,7 @@ fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_fai
                 "x",
             ],
         ));
-        assert_eq!(refused["reason"], "agent_cannot_switch", "{agent}");
+        assert_eq!(refused["reason"], reason, "{agent}");
     }
 }
 

@@ -170,6 +170,7 @@ mod tests {
             pane_server_instance: None,
             waiting: None,
             title: None,
+            model: None,
         }
     }
     fn ingest_done(state: &Path) {

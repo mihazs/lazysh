@@ -375,6 +375,23 @@ it('labels a detected agent without a reported conversation as partial and never
   expect(transcriptReads()).toEqual([]);
 });
 
+it('shows the model an Antigravity hook reported on a read-only badge with the host\'s reason, and no badge without one',async()=>{
+  modelHost=command=>command==='agent_models_list'?{schemaVersion:1,agent:'antigravity',models:[],capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'none',readOnly:'unsupported_version'},actions:{listModels:false,setModel:false,setEffort:false}}:undefined;
+  host('codex',[{...row('Antigravity','%3','working'),model:'gemini-3.6-flash-medium'}],'missing',[[]]);
+  const {unmount}=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  const chip=screen.getByRole('button',{name:/gemini-3\.6-flash-medium/});
+  expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'antigravity',paneId:'%3',server:undefined,agentSessionId:'Antigravity-session'}]);
+  fireEvent.click(chip);
+  expect(screen.getByText('This version of Antigravity has not been checked for model changes.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  unmount();
+  host('codex',[row('Antigravity','%3','working')],'missing',[[]]);
+  render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(screen.queryByRole('button',{name:/Model/})).toBeNull();
+});
+
 // An agent the view has no reader for: turning on reported history cannot help, so the label says it shows state only.
 // Pi has no hooks, Cursor CLI and Amp keep records the report cannot be tied to (no session id in the path): none is claimed.
 it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose records are not tied to the report, as state only with Show terminal and no composer',async agent=>{

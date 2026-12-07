@@ -18,6 +18,7 @@ fn event(state: SessionState) -> Event {
         pane_server: None,
         pane_server_instance: None,
         title: None,
+        model: None,
         waiting: None,
     }
 }

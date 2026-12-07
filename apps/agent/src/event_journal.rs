@@ -200,6 +200,7 @@ mod tests {
             pane_server_instance: None,
             waiting,
             title: None,
+            model: None,
         }
     }
 
