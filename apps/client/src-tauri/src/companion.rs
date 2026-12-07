@@ -3,6 +3,7 @@ use crate::{
     app_lock::{AccessLease, Guarded, GuardedError},
     ssh::{self, AppState, Result, Session, SshError},
 };
+use install::Route;
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 use tauri::{ipc::Channel, State};
@@ -265,7 +266,7 @@ pub async fn install_companion(
     progress: Channel<Progress>,
     access: AccessLease,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
-    install_from(state, session_id, progress, access, install::Route::Host).await
+    install_from(state, session_id, progress, access, Route::Host, None).await
 }
 /// The labelled offline fallback for hosts that cannot reach GitHub: this device downloads the
 /// companion and uploads it over SFTP. Nothing else calls the device download.
@@ -276,7 +277,27 @@ pub async fn install_companion_from_device(
     session_id: String,
     state: State<'_, AppState>,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
-    install_from(state, session_id, progress, access, install::Route::Device).await
+    install_from(state, session_id, progress, access, Route::Device, None).await
+}
+/// Restores the previous companion the host kept, using only the host's own `update --rollback`: nothing is downloaded.
+/// `expected_previous` is the kept version the panel showed; the host refuses when that copy has changed since.
+#[tauri::command]
+pub async fn rollback_companion(
+    state: State<'_, AppState>,
+    session_id: String,
+    expected_previous: String,
+    progress: Channel<Progress>,
+    access: AccessLease,
+) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
+    install_from(
+        state,
+        session_id,
+        progress,
+        access,
+        Route::Rollback,
+        Some(expected_previous),
+    )
+    .await
 }
 /// Compares the installed companion with the latest verified release. Reads only; the phone fetches metadata.
 #[tauri::command]
@@ -301,7 +322,7 @@ pub async fn install_managed_herdr(
     state: State<'_, AppState>,
     progress: Channel<Progress>,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
-    install_from(state, session_id, progress, access, install::Route::Herdr).await
+    install_from(state, session_id, progress, access, Route::Herdr, None).await
 }
 /// Removes the managed Herdr binary only: never a server, a session, a configuration or the system Herdr.
 #[tauri::command]
@@ -322,7 +343,8 @@ async fn install_from(
     session_id: String,
     progress: Channel<Progress>,
     access: AccessLease,
-    route: install::Route,
+    route: Route,
+    expected_previous: Option<String>,
 ) -> std::result::Result<Guarded<Installed>, GuardedError<InstallFailure>> {
     access
         .run(async {
@@ -330,7 +352,10 @@ async fn install_from(
                 .session(&session_id)
                 .await
                 .map_err(InstallFailure::from)?;
-            install::run(session, &access, progress, route).await
+            match expected_previous {
+                Some(expected) => install::rollback(session, &access, progress, expected).await,
+                None => install::run(session, &access, progress, route).await,
+            }
         })
         .await
 }
@@ -359,7 +384,7 @@ impl Owned {
         &self,
         session: Arc<Session>,
         lease: &AccessLease,
-        route: install::Route,
+        route: Route,
     ) -> std::result::Result<Installed, InstallFailure> {
         install::run_with(
             session,
@@ -373,6 +398,21 @@ impl Owned {
 }
 #[cfg(all(test, unix))]
 impl Owned {
+    /// **Roll back** to the kept previous companion `expected`; no release metadata is involved.
+    pub(crate) async fn rollback(
+        &self,
+        session: Arc<Session>,
+        lease: &AccessLease,
+        expected: &str,
+    ) -> std::result::Result<Installed, InstallFailure> {
+        install::rollback(
+            session,
+            lease,
+            Channel::new(|_| Err(std::io::Error::other("owned retired observer").into())),
+            expected.into(),
+        )
+        .await
+    }
     /// **Check for updates** against this fixture's release.
     pub(crate) async fn check(
         &self,
