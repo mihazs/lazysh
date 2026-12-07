@@ -108,6 +108,7 @@ ring, and Send as its own disc outside it. It is the only place a person types, 
 | Stop | a solid square in a quiet circle; it asks twice, and the second tap turns it danger red (unchanged behaviour) |
 | `/` and `@` | while the field has the focus, **Commands** (an empty box) and **Files** (a folder is known) chips put the character in the field and open the palette a typed one opens, for keyboards that hide `/` and `@` on a second page; the chips keep the keyboard up |
 | Palette | a tonal sheet of 44 px rows above the field; the active row is tinted with the accent |
+| Paperclip menu | a popover pinned to the paperclip, drawn over the page (fixed, so the composer keeps its height): the options menu's 44 px icon rows (Choose file, Photo or camera, Paste clipboard image, Upload options) on the same tonal surface, 6 px arrow pointing at the button, 10 px away; above the button, below it when there is less room above, clamped 8 px inside the visible screen, at most 320 px wide, scrolling inside itself; a 140 ms fade-and-rise that reduced motion drops; the quick-insert chips stay hidden while the button or the menu holds the focus |
 | Notices | the send receipt, the refusal notice and notes are tinted lines inside the box, never bordered boxes |
 
 Nothing about sending changed: the same guarded input, receipts, drafts, history, mentions and attachments.
