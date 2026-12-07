@@ -1,0 +1,2 @@
+- attaching to your browser never connects twice and refuses a server that is not the browser
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.0.1

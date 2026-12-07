@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.0.1] - 2026-12-07
+
+### Fixed
+
+- **browser:** attaching to your browser never connects twice and refuses a server that is not the browser ([#3903](https://github.com/mihazs/lazysh/pull/3903))
+
 ## [2.0.0] - 2026-12-06
 
 ### New
