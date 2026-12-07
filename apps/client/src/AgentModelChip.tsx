@@ -31,7 +31,7 @@ export default function AgentModelChip({session, picker, agent, action, disabled
   const reason = readOnlyText(picker?.readOnly ?? 'no_input_path', agent);
   const hint = !shown.model ? t(locked ? 'agentModelUnknownHint' : 'agentModelUnknownChoose') : undefined;
   const state = locked ? 'readonly' : picker?.requested ? 'pending' : picker?.note?.kind === 'failed' ? 'failed' : picker?.note?.kind === 'applied' ? 'applied' : 'normal';
-  const click = legacy ? action : locked ? () => setExplain(value => !value) : () => setOpen(true);
+  const click = legacy ? action : locked ? () => setExplain(value => !value) : () => { picker?.open(); setOpen(true); };
   return <>
     <button type="button" className="agent-model-chip" data-state={state} aria-label={`${label}. ${locked ? reason : t('agentModelChipChange')}`} title={hint}
       aria-describedby={hint ? hintId : undefined} aria-haspopup={locked ? undefined : 'dialog'} aria-expanded={locked ? explain : legacy ? undefined : open}

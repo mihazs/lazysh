@@ -305,7 +305,6 @@ fn an_agent_with_no_verified_mechanism_is_read_only_with_a_reason_instead_of_fai
     for agent in [
         "opencode",
         "antigravity",
-        "gemini",
         "grok",
         "cline",
         "copilot",
@@ -360,5 +359,29 @@ fn a_damaged_or_oversized_cache_is_an_error_not_a_guess() {
         let output = models("codex", home.path());
         assert!(!output.status.success(), "{name} cache was accepted");
         assert!(output.stdout.is_empty(), "{name} cache printed a catalog");
+    }
+}
+
+#[test]
+fn gemini_cli_without_a_tmux_pane_is_read_only_and_never_takes_an_effort() {
+    let home = claude_home(None);
+    let listed = quota_host::json(&claude(home.path(), &["models", "--agent", "gemini"]));
+    assert_eq!(listed["capability"]["readOnly"], "no_input_path");
+    assert_eq!(listed["models"], json!([]));
+    for (args, reason) in [
+        (&["--model", "gemini-2.5-pro"][..], "no_input_path"),
+        (
+            &["--model", "gemini-2.5-pro", "--effort", "high"][..],
+            "unsupported_effort",
+        ),
+    ] {
+        let mut command = vec!["set-model", "--agent", "gemini"];
+        command.extend(args);
+        let refused = quota_host::json(&claude(home.path(), &command));
+        assert_eq!(
+            (refused["result"].as_str(), refused["reason"].as_str()),
+            (Some("refused"), Some(reason)),
+            "{args:?}"
+        );
     }
 }

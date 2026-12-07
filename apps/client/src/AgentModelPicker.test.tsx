@@ -25,9 +25,9 @@ const invoke = (async (command: string, args: Record<string, unknown>) => {
 }) as never;
 const sets = () => calls.filter(([command]) => command === 'agent_models_set').map(([, args]) => args);
 
-function Harness({session = {model: 'claude-sonnet-5-5', effort: 'high'}, turnRunning = false, live = true, action}: {session?: {model?: string; effort?: string}; turnRunning?: boolean; live?: boolean; action?: () => void}) {
-  const picker = useAgentModelPicker({target: live ? target : undefined, session, turnRunning, invoke});
-  return <AgentModelChip session={session} picker={picker} agent="Claude Code" action={action} />;
+function Harness({session = {model: 'claude-sonnet-5-5', effort: 'high'}, turnRunning = false, live = true, action, lazy, agent = 'claude'}: {session?: {model?: string; effort?: string}; turnRunning?: boolean; live?: boolean; action?: () => void; lazy?: boolean; agent?: string}) {
+  const picker = useAgentModelPicker({target: live ? {...target, agent} : undefined, session, turnRunning, invoke, lazy});
+  return <AgentModelChip session={session} picker={picker} agent={agent === 'gemini' ? 'Gemini CLI' : 'Claude Code'} action={action} />;
 }
 const open = async () => {
   fireEvent.click(await screen.findByRole('button', {name: new RegExp(`${t('agentModelChipChange')}$`)}));
@@ -164,4 +164,35 @@ it('keeps the keyboard inside the dialog and moves in the list with the arrow ke
   fireEvent.keyDown(second, {key: 'ArrowUp'});
   expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first, {key: 'Escape'});
+});
+
+const gemini = [{id: 'auto', name: 'Auto', description: 'Let Gemini CLI decide', section: 'main', defaultEffort: null, efforts: []},
+  {id: 'gemini-2.5-pro', name: 'gemini-2.5-pro', section: 'main', defaultEffort: null, efforts: []}, {id: 'gemini-3-flash-preview', name: 'gemini-3-flash-preview', section: 'main', defaultEffort: null, efforts: []}];
+const geminiCatalog = () => ({schemaVersion: 1, agent: 'gemini', models: gemini, capability: {...capability, canEffort: false}, actions: {listModels: true, setModel: true, setEffort: false}});
+
+it('asks Gemini CLI for its models only when the picker opens, lists them with no effort and says why', async () => {
+  answers.list = geminiCatalog;
+  answers.set = () => ({schemaVersion: 1, result: 'applied', observed: {model: 'gemini-3-flash-preview'}});
+  render(<Harness agent="gemini" lazy session={{model: 'gemini-2.5-pro'}} />);
+  await screen.findByRole('button', {name: /^Model gemini-2.5-pro/});
+  expect(calls).toEqual([]);
+  const dialog = await open();
+  expect(calls.map(([command]) => command)).toEqual(['agent_models_list']);
+  expect(within(dialog).getAllByRole('option').map(option => option.textContent)).toEqual(['AutoLet Gemini CLI decide', 'gemini-2.5-pro', 'gemini-3-flash-preview']);
+  expect(within(dialog).queryByRole('radiogroup')).toBeNull();
+  expect(within(dialog).getByText('Gemini CLI has no reasoning-effort setting.')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('option', {name: 'gemini-3-flash-preview'}));
+  await waitFor(() => expect(sets()).toHaveLength(1));
+  expect(sets()[0]).toEqual({sessionId: 'ssh', agent: 'gemini', paneId: '%7', server: 'tmux:work', agentSessionId: 'abc', model: 'gemini-3-flash-preview', effort: undefined});
+});
+
+it('offers Retry when Gemini CLI is busy and its list cannot be read, and reads it again on Retry', async () => {
+  answers.list = () => { throw new Error('PaneBusy'); };
+  render(<Harness agent="gemini" lazy session={{model: 'gemini-2.5-pro'}} />);
+  const dialog = await open();
+  await within(dialog).findByText(t('agentModelListFailed'));
+  answers.list = geminiCatalog;
+  fireEvent.click(within(dialog).getByRole('button', {name: t('agentModelRetry')}));
+  await within(dialog).findByRole('option', {name: /Auto/});
+  expect(calls.filter(([command]) => command === 'agent_models_list')).toHaveLength(2);
 });

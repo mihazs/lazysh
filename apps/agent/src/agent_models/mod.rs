@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 mod claude;
 mod codex;
+mod gemini;
 
 const MAX_TEXT: usize = 400;
 
@@ -252,6 +253,7 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
     match agent {
         ModelAgent::Claude => Box::new(claude::Claude),
         ModelAgent::Codex => Box::new(codex::Codex),
+        ModelAgent::Gemini => Box::new(gemini::Gemini),
         other => Box::new(ReadOnly(other)),
     }
 }

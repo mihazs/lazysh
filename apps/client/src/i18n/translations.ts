@@ -2841,6 +2841,7 @@ const translations = {
   agentModelReadOnlyNoInput: ["Esta tela não consegue digitar no {{agent}}, então o modelo não pode ser trocado por aqui. Use um painel tmux.", "Esta vista no puede escribir en {{agent}}, así que no se puede cambiar el modelo desde aquí. Usa un panel de tmux."],
   agentModelReadOnlyVersion: ["Esta versão do {{agent}} ainda não foi verificada para trocar o modelo.", "Esta versión de {{agent}} aún no se ha verificado para cambiar el modelo."],
   agentModelReadOnlyCatalog: ["O {{agent}} ainda não listou seus modelos neste host.", "{{agent}} aún no ha listado sus modelos en este host."],
+  agentModelNoEffort: ["{{agent}} não tem ajuste de esforço de raciocínio.", "{{agent}} no tiene un ajuste de esfuerzo de razonamiento."],
   agentModelReadOnlyOld: ["Atualize o companion neste host para trocar o modelo.", "Actualiza el companion en este host para cambiar el modelo."],
   agentModelSwitch: ["Trocar o modelo (/model)", "Cambiar el modelo (/model)"],
   agentModelAsked: ["Pedi ao agente a lista de modelos. Escolha na lista que abriu: acima da caixa de mensagem ou no terminal.", "Se pidió al agente su lista de modelos. Elige en la lista que se abrió: sobre el cuadro de mensaje o en el terminal."],

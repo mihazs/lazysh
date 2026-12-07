@@ -68,6 +68,7 @@ export default function AgentModelPicker({picker, agent, onClose}: {picker: Pick
         </div>
         <p className="agent-model-hint">{t('agentModelEffortHint')}</p>
       </>}
+      {picker.status === 'ready' && picker.capability?.canEffort === false && <p className="agent-model-hint">{t('agentModelNoEffort', {agent})}</p>}
       <div role="status" className="agent-model-picker-note">
         {note?.kind === 'failed' && <>{t('agentModelNoteFailed', {reason: failureText(note.reason ?? 'not_confirmed')})} <button type="button" className="subtle-button" onClick={picker.retry}>{t('agentModelRetry')}</button></>}
         {note?.kind === 'applying' && t('agentModelNoteApplying', {model: modelLabel(note.model ?? '', models)})}
