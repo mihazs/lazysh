@@ -113,7 +113,7 @@ lazysh-notifications push-enrollment --origin https://relay.example \
   --capability-file /private/relay-config/enrollment
 ```
 
-The capability expires after ten minutes. Transfer it over your own secure channel to the intended device. The desktop enrollment UI is not yet available; native Android enrollment UI/storage is a separate prerequisite; the endpoints below are a protocol contract, not an instruction to paste device secrets into a browser console. All endpoints require the relay's authenticated HTTPS origin and reject bodies above 4 KiB. Invalid metadata produces finite error classes, never reflected request values.
+The capability expires after ten minutes. Transfer it over your own secure channel to the intended device. The desktop enrollment UI is not yet available (the Rust client in `lazysh-notification-client` enrolls through these endpoints and opens the events, and a test runs it against this relay beside a phone slot, but the app does not use it yet); native Android enrollment UI/storage is a separate prerequisite; the endpoints below are a protocol contract, not an instruction to paste device secrets into a browser console. All endpoints require the relay's authenticated HTTPS origin and reject bodies above 4 KiB. Invalid metadata produces finite error classes, never reflected request values.
 
 | Endpoint | Authorization | Request and result |
 | --- | --- | --- |
