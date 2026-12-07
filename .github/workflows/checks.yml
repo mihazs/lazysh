@@ -2017,6 +2017,9 @@ jobs:
       - &android-runtime-emulator
         name: Run native Android instrumentation
         uses: mihazs/lazysh-android-emulator-runner@a051ec19c021263a3d6deb3683510feee0e372a3
+        env:
+          # The owned companion install reads the public release through the API; anonymous callers share one quota per runner IP (#3320).
+          LAZYSH_COMPANION_RELEASE_TOKEN: ${{ github.token }}
         with:
           # NativeActivityFixture owns screen/keyguard readiness; avoid early MENU input.
           unlock-screen: false
