@@ -53,6 +53,8 @@ function discoveryHost(rows:unknown[],discovered:unknown,pages:unknown[]) {
 const options=()=>{const button=screen.getByRole('button',{name:'Agent view options'});if(button.getAttribute('aria-expanded')!=='true')fireEvent.click(button);return screen.getByRole('group',{name:'Agent view options'});};
 const calls=(name:string)=>vi.mocked(invoke).mock.calls.filter(([command])=>command===name).map(([,args])=>args);
 /** Every read of a conversation, by reference or by path. */
+/** The one agent the view looked up the history of: every other report is left unread. */
+const expectOnlyClaudeRead=()=>expect(new Set(calls('agent_reported_history_reference').map(args=>JSON.stringify(args)))).toEqual(new Set([JSON.stringify({sessionId:'ssh',agentSessionId:'Claude Code-session'})]));
 const transcriptReads=()=>[...calls('agent_reported_conversation'),...calls('agent_transcript')];
 const advance=async(ms:number)=>{await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});};
 /** The tmux pane the hook reports tie to a conversation, mounted and settled. */
@@ -128,37 +130,37 @@ describe.each<'claude'|'codex'>(['claude','codex'])('%s conversation reference',
   });
 });
 
+// The host reports each agent's pane (`zellij:<session>:<pane>`, `lazysh:<id>`) and its history for that same pane.
+function reportsHost(rows:ReturnType<typeof row>[]) {
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_snapshot')return {schemaVersion:1,sessions:rows};
+    if(command==='agent_reported_history_reference'){const id=(args as {agentSessionId:string}).agentSessionId;return {schemaVersion:1,sessionId:id,status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:rows.find(item=>item.sessionId===id)?.paneId};}
+    if(command==='agent_reported_conversation')return page('claude',turn('Explain the build','The build uses Vite.'));
+    if(command==='zellij_agent_input')return null;
+    throw new Error(`Unexpected ${command}`);
+  });
+}
 describe('a Zellij session',()=>{
   const labels={backend:'zellij' as const,hostLabel:'host',terminalLabel:'work'};
-  // The host reports each agent's pane as `zellij:<session>:<pane>` and its history for that same pane.
-  function zellijHost(rows:ReturnType<typeof row>[]) {
-    vi.mocked(invoke).mockImplementation(async(command,args)=>{
-      if(command==='agent_snapshot')return {schemaVersion:1,sessions:rows};
-      if(command==='agent_reported_history_reference'){const id=(args as {agentSessionId:string}).agentSessionId;return {schemaVersion:1,sessionId:id,status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:rows.find(item=>item.sessionId===id)?.paneId};}
-      if(command==='agent_reported_conversation')return page('claude',turn('Explain the build','The build uses Vite.'));
-      if(command==='zellij_agent_input')return null;
-      throw new Error(`Unexpected ${command}`);
-    });
-  }
   const send=async(text:string)=>{
     fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:text}});await advance(0);
     fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
   };
 
   it('binds the one agent that reports a pane of this session and sends to that pane, never to tmux',async()=>{
-    zellijHost([row('Claude Code','zellij:work:7'),{...row('Codex','zellij:other:2'),sessionId:'elsewhere'},{...row('Other',null),sessionId:'ended'}]);
+    reportsHost([row('Claude Code','zellij:work:7'),{...row('Codex','zellij:other:2'),sessionId:'elsewhere'},{...row('Other',null),sessionId:'ended'}]);
     render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={labels} onShowTerminal={()=>{}}/>);
     await advance(0);
     expect(screen.getByText('The build uses Vite.')).toBeTruthy();
     // Only the agent that reports this session's pane is read; the other session's agent and the ended one are not.
-    expect(new Set(calls('agent_reported_history_reference').map(args=>JSON.stringify(args)))).toEqual(new Set([JSON.stringify({sessionId:'ssh',agentSessionId:'Claude Code-session'})]));
+    expectOnlyClaudeRead();
     await send('Run the tests');
     expect(calls('zellij_agent_input')).toEqual([{sessionId:'ssh',target:{zellijSession:'work',pane:7,agent:'claude'},input:{kind:'send',text:'Run the tests'}}]);
     expect(calls('tmux_chat')).toEqual([]);
   });
 
   it('lists the agents of the session when several run in it, and sends to the pane of the one picked',async()=>{
-    zellijHost([row('Claude Code','zellij:work:7'),{...row('Claude Code','zellij:work:9'),sessionId:'second'}]);
+    reportsHost([row('Claude Code','zellij:work:7'),{...row('Claude Code','zellij:work:9'),sessionId:'second'}]);
     render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={labels} onShowTerminal={()=>{}}/>);
     await advance(0);
     expect(transcriptReads()).toEqual([]);
@@ -169,7 +171,7 @@ describe('a Zellij session',()=>{
   });
 
   it('gives no input to a conversation whose pane another report claims, nor to one of another Zellij session',async()=>{
-    zellijHost([row('Claude Code','zellij:work:7'),{...row('Claude Code','zellij:work:7'),sessionId:'restarted'},{...row('Codex','zellij:other:2'),sessionId:'elsewhere'}]);
+    reportsHost([row('Claude Code','zellij:work:7'),{...row('Claude Code','zellij:work:7'),sessionId:'restarted'},{...row('Codex','zellij:other:2'),sessionId:'elsewhere'}]);
     render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={labels} onShowTerminal={()=>{}}/>);
     await advance(0);
     expect(transcriptReads()).toEqual([]);
@@ -2264,9 +2266,12 @@ describe('the New agent entry',()=>{
     const dialog=await reviewLaunch('/work/app');
     expect(openTerminal).not.toHaveBeenCalled();
     await confirmLaunch(dialog);
-    const request={target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)}};
+    const request={target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)};
+    expect(calls('terminal_launch_plan')[0]).toEqual({request});
     expect(calls('terminal_launch_prepare')).toEqual([{sessionId:'ssh',request}]);
     expect(openTerminal).toHaveBeenCalledExactlyOnceWith(request);
+    // The one identifier is what the review showed, what the app prepared and what the new terminal exports.
+    expect(new Set([calls('terminal_launch_plan')[0],calls('terminal_launch_prepare')[0]].map(call=>JSON.stringify((call as {request:{terminalId:string}}).request.terminalId))).size).toBe(1);
     expect(calls('multiplexer_launch')).toEqual([]);expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -2333,5 +2338,29 @@ describe('coming back to a terminal whose pane was bound',()=>{
     await mountTmux();
     await advance(0);
     expect(document.querySelector('.chat-panel')?.hasAttribute('hidden')).toBe(true);
+  });
+});
+
+describe('a terminal that New agent started without a multiplexer',()=>{
+  const identifier='0123456789abcdef0123456789abcdef';
+  const view=()=><AgentView sessionId="ssh" shown tmux={false} launchedTerminal={identifier} onShowTerminal={()=>{}}/>;
+
+  it('binds the one report that names its identifier and ignores another terminal\'s',async()=>{
+    reportsHost([row('Claude Code',`lazysh:${identifier}`),{...row('Codex','lazysh:fedcba9876543210fedcba9876543210'),sessionId:'elsewhere'},{...row('Claude Code',null),sessionId:'ended'}]);
+    render(view());await advance(0);
+    expect(screen.getByText('The build uses Vite.')).toBeTruthy();
+    expectOnlyClaudeRead();
+  });
+
+  it('binds nothing when two reports share the identifier, or when none names it',async()=>{
+    reportsHost([row('Claude Code',`lazysh:${identifier}`),{...row('Claude Code',`lazysh:${identifier}`),sessionId:'restarted'}]);
+    const shared=render(view());await advance(0);
+    expect(transcriptReads()).toEqual([]);
+    expect(screen.queryByText('The build uses Vite.')).toBeNull();
+    shared.unmount();
+    reportsHost([row('Claude Code','lazysh:fedcba9876543210fedcba9876543210')]);
+    render(view());await advance(0);
+    expect(transcriptReads()).toEqual([]);
+    expect(screen.queryByText('The build uses Vite.')).toBeNull();
   });
 });

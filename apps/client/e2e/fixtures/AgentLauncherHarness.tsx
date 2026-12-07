@@ -7,12 +7,12 @@ import {herdrNavigationTree} from '../../src/test/herdrNavigation';
 
 /** `terminal` is a session with no multiplexer: the launch opens a new terminal session. */
 export type Kind='tmux'|'zellij'|'herdr'|'terminal';
-type Request={target:Record<string,unknown>;placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;args?:string[]}};
+type Request={target:Record<string,unknown>;placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;args?:string[]};terminalId?:string};
 const quote=(value:string)=>`'${value.replaceAll("'","'\\''")}'`;
 const step=(stage:string,argv:string[])=>({stage,argv,command:argv.map(quote).join(' ')});
 const session={tmux:'work',zellij:'main',herdr:'default'} as const;
 /** A stand-in for the native plan, with the argv the Rust plan builders produce (their exact words are asserted against real tmux, Zellij and Herdr by the cargo tests): the dialog must show what it returns. */
-function plan(kind:Kind,{target,agent,placement}:Request) {
+function plan(kind:Kind,{target,agent,placement,terminalId}:Request) {
   const worktree=target.type==='worktree';
   const directory=String(worktree?target.path:target.directory),label=String(worktree?target.branch:target.label);
   const steps=[step('agentCheck',['command','-v','--',agent!.kind])];
@@ -22,7 +22,7 @@ function plan(kind:Kind,{target,agent,placement}:Request) {
   const trailing=[...(agent!.args??[]),...(agent!.prompt?[agent.prompt]:[])];
   const launch=[agent!.kind,...trailing];
   if(kind==='tmux')steps.push(step('window',['tmux','-u','-L','default','new-window','-P','-F','#{pane_id}','-t','=work:','-n',label,'-c',directory,'--',...launch]));
-  else if(kind==='terminal')steps.push(step('terminal',['sh','-c','cd "$1" && shift && exec "$@"','sh',directory,...launch]));
+  else if(kind==='terminal')steps.push(step('terminal',['sh','-c','cd "$1" && shift && exec "$@"','sh',directory,...(terminalId?['env',`LAZYSH_TERMINAL=${terminalId}`]:[]),...launch]));
   else if(kind==='zellij')steps.push(step('pane',['zellij','--session=main','run',`--cwd=${directory}`,`--name=${label}`,'--',...launch]));
   else steps.push(placement?step('tab',['herdr','--session','default','tab','create','--no-focus','--workspace',placement.workspace,'--label',label,'--cwd',directory]):step('workspace',['herdr','--session','default','workspace','create','--no-focus','--label',label,'--cwd',directory]),step('agent',['herdr','--session','default','agent','start',agent!.name,'--kind',agent!.kind,'--pane','<new-workspace-pane>','--timeout','60000',...(trailing.length?['--',...trailing]:[])]));
   return {steps};
@@ -42,7 +42,8 @@ export function mountAgentLauncher(kind:Kind) {
   /** `launch` holds multiplexer_launch until `release()`; `report: false` keeps the new agent from reporting after it started. */
   const gate={launch:false,report:true,release:()=>{}};
   const reported=()=>!!launched&&gate.report;
-  const pane={tmux:'%7',zellij:'zellij:main:4',herdr:'wNEW:p1',terminal:''}[kind];
+  /** A terminal launch has no pane until it opens: its agent's hooks then report `lazysh:<id>` for the identifier of the request. */
+  let pane={tmux:'%7',zellij:'zellij:main:4',herdr:'wNEW:p1',terminal:''}[kind];
   const row=()=>({sessionId:'codex-new',agent:'Codex',project:launched!.directory,state:'working',updatedAt:new Date().toISOString(),summary:'Working',paneId:pane,eventCount:1});
   const herdrTree=()=>reported()&&calls.some(call=>call.command==='herdr_action')?{
     workspaces:[{workspace_id:'w2E',label:'Work',focused:false,agent_status:'idle'},{workspace_id:'wNEW',label:'new',focused:true,agent_status:'working'}],
@@ -58,7 +59,7 @@ export function mountAgentLauncher(kind:Kind) {
       case 'multiplexer_sessions':return [{name:'default'}];
       case 'herdr_tree':return herdrTree();
       case 'herdr_action':return {};
-      case 'agent_snapshot':return {schemaVersion:1,sessions:reported()&&kind!=='herdr'&&kind!=='terminal'?[row()]:[]};
+      case 'agent_snapshot':return {schemaVersion:1,sessions:reported()&&kind!=='herdr'?[row()]:[]};
       case 'tmux_chat':{
         const reply=await tmuxChatReply(command,args) as Record<string,unknown>;
         const destination={...tmuxChatSnapshot.destination,paneId:reported()?pane:'%3'};
@@ -84,8 +85,15 @@ export function mountAgentLauncher(kind:Kind) {
   Object.assign(host.style,{position:'fixed',inset:'0',display:'grid',zIndex:'20',background:'var(--background)'});
   document.body.append(host);
   const root=createRoot(host);
-  root.render(<AgentView sessionId="launcher-host" shown tmux={kind==='tmux'} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
+  const view=(launchedTerminal?:string)=><AgentView sessionId="launcher-host" shown tmux={kind==='tmux'} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
     herdrSession={kind==='herdr'?session.herdr:undefined} herdrLaunch={kind==='herdr'} onEnterHerdr={async()=>{}} onShowTerminal={()=>{terminal.shown++;}}
-    onOpenTerminal={kind==='terminal'?async request=>{terminals.push(request as Request);}:undefined}/>);
+    launchedTerminal={launchedTerminal}
+    onOpenTerminal={kind==='terminal'?async request=>{
+      terminals.push(request as Request);
+      // As the app does: the new terminal's Agent view is told the identifier the launch exported.
+      pane=`lazysh:${request.terminalId}`;launched={directory:String(request.target.type==='worktree'?request.target.path:request.target.directory)};
+      root.render(view(request.terminalId));
+    }:undefined}/>;
+  root.render(view());
   return {calls,terminal,terminals,gate,dispose(){root.unmount();host.remove();}};
 }

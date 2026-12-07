@@ -384,7 +384,7 @@ describe('resuming an earlier session',()=>{
   });
 
   describe('in a session with no multiplexer',()=>{
-    const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name,prompt:'two\nlines'}};
+    const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name,prompt:'two\nlines'},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)};
     const start=async()=>{
       const dialog=await open('terminal');
       choose(dialog);folder(dialog,'/srv/api');

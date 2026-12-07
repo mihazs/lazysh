@@ -6,7 +6,7 @@ import './AgentChrome.css';
 import './ChatPanel.css';
 import {shellPath} from './attachment';
 import {endComposition} from './endComposition';
-import {zellijPane} from './agentPaneIdentity';
+import {launchedTerminalPane,zellijPane} from './agentPaneIdentity';
 import ChatTerminalInput,{parseTerminalSnapshot,validTerminalSource,type TerminalSource,type TerminalInputLabels} from './ChatTerminalInput';
 import ChatHerdrPaneInput from './ChatHerdrPaneInput';
 import {parseSnapshot,type ReportedHistorySource} from './AgentPanel';
@@ -567,8 +567,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     try {
       // The three reads do not depend on each other: they run together, so the check costs one round trip, not three.
       const [snapshot, reports, source] = await Promise.all([
-        // A Zellij pane has no tmux destination to compare; the agent report below is its only evidence.
-        report.paneId && !zellijPane(report.paneId) ? invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}) : undefined,
+        // A Zellij pane or a terminal lazysh launched has no tmux destination to compare; the agent report below is its only evidence.
+        report.paneId && !zellijPane(report.paneId) && !launchedTerminalPane(report.paneId) ? invoke('tmux_chat', {sessionId, action: {kind: 'snapshot'}}) : undefined,
         invoke('agent_snapshot', {sessionId}),
         // Claude Code and Codex name their transcript file in the reported history; OpenCode is found in its database.
         conversationSource(invoke, sessionId, bound.agent, report.sessionId),
