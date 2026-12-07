@@ -11,7 +11,7 @@ import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '.
 import {copilotRecords,droidRecords,kimiRecords} from '../src/test/recordsOnlyRecorded';
 
 type Fixture={earlier:number;holdEarlier?:Promise<void>;uploads:string[];watchTargets:{kind?:string;path?:string;reference?:string;inlineImages?:boolean;transcriptSessionId?:string}[];/** Every command the page sent, with its arguments as JSON. */ipc:{command:string;args:string}[];listed:string[];queued?:{text:string;timestamp?:string}[];turns:{prompt:string;answer:string}[];typed:string;stdin:string[];inputs:Record<string,unknown>[];attachments:number;state:string;summary?:string;session?:unknown;
-  channels:Record<string,{onmessage:(event:unknown)=>void}>;/** Called with every input the guarded terminal accepts, so a test can play the TUI's reaction. */onKeys?:(input:Record<string,unknown>)=>void;polls:number;watchMode:'off'|'stream'|'old';watch?:{onmessage:(event:unknown)=>void};watchStops:number;
+  channels:Record<string,{onmessage:(event:unknown)=>void}>;/** Called with every input the guarded terminal accepts, so a test can play the TUI's reaction. */onKeys?:(input:Record<string,unknown>)=>void;polls:number;watchMode:'off'|'stream'|'old';/** What the companion answers to the model list; unset is a companion too old to know the command. */models?:unknown;watch?:{onmessage:(event:unknown)=>void};watchStops:number;
   emit:(frame:unknown)=>void;messages:()=>unknown[]};
 declare global {interface Window {approvals:{id:string;decisions:unknown[];gone:boolean};agentView:Fixture;agentViewBase:(command:string)=>{value:unknown}|undefined}}
 // The host's transcript path stays on the host: the app only ever holds the companion's opaque reference to it.
@@ -127,6 +127,7 @@ async function open(page:Page) {
         return 'watch-1';
       }
       if(command==='agent_watch_stop'){fixture.watchStops++;return;}
+      if(command==='agent_models_list'){if(!fixture.models)throw new Error("error: unrecognized subcommand 'models'");return fixture.models;}
       if(command==='list_directory'){
         fixture.listed.push(String(args.path));
         return args.path==='/work'?[{name:'src',isDir:true,size:0},{name:'README.md',isDir:false,size:12},{name:'.env',isDir:false,size:1}]:[{name:'app.ts',isDir:false,size:3}];
@@ -817,7 +818,7 @@ test('offers no Stop while the agent waits for an answer, because Enter would an
   expect(await typedInputs(page)).toEqual([]);
 });
 
-for(const entry of ['options','chip'] as const)test(`Switch model through the ${entry} asks a Claude pane for its model list once`,async({page})=>{
+for(const entry of ['options','chip'] as const)test(`Switch model through the ${entry} asks a Claude pane of a companion too old for the model picker for its model list once`,async({page})=>{
   const agent=await showClaudeAgent(page);
   await expect(agent.getByRole('button',{name:'Switch permission mode (Shift+Tab)',exact:true})).toBeEnabled({timeout:8000});
   const menu=agent.getByRole('group',{name:'Agent view options',exact:true});
@@ -839,6 +840,21 @@ for(const entry of ['options','chip'] as const)test(`Switch model through the ${
   await dialog.getByRole('button',{name:/^Sonnet/}).click();
   await expect(dialog).toHaveCount(0,{timeout:8000});
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(1).map(action=>action.input)).toEqual([{kind:'pick',rows:2,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+});
+
+test('a companion that lists models drops the Switch model row and opens the picker from the badge without typing /model',async({page})=>{
+  const agent=await showClaudeAgent(page);
+  await page.evaluate(()=>{window.agentView.models={schemaVersion:1,agent:'claude',capability:{version:1,canModel:true,canEffort:true,midTurn:'refuse',mechanism:'tmuxModelDialog'},models:[
+    {id:'claude-opus-4-7',name:'Opus 4.7',section:'main',defaultEffort:'high',efforts:[{id:'low'},{id:'high'}]},
+    {id:'claude-sonnet-4-6',name:'Sonnet 4.6',section:'main',defaultEffort:'high',efforts:[{id:'low'},{id:'high'}]}]};
+    window.agentView.session={model:'claude-opus-4-7',effort:'high'};});
+  await expect(agent.getByRole('button',{name:'Switch permission mode (Shift+Tab)',exact:true})).toBeEnabled({timeout:8000});
+  await agent.getByRole('button',{name:'Agent view options',exact:true}).click();
+  await expect(agent.getByRole('group',{name:'Agent view options',exact:true}).getByRole('button',{name:'Switch model (/model)',exact:true})).toHaveCount(0);
+  await agent.getByRole('button',{name:'Agent view options',exact:true}).click();
+  await agent.getByRole('button',{name:'Model Opus 4.7, effort high. Change'}).click();
+  await expect(page.getByRole('dialog',{name:'Model and effort'}).getByRole('option')).toHaveCount(2);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
 test('desktop shortcut switches the same session without writing to the terminal',async({page},testInfo)=>{
