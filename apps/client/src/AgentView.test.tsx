@@ -406,6 +406,28 @@ it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose reco
   expect(calls('agent_transcript')).toEqual([]);expect(calls('agent_reported_history')).toEqual([]);expect(calls('agent_transcripts')).toEqual([]);
 });
 
+describe('Cline pane (state only)',()=>{
+  const configured={schemaVersion:1,agent:'cline',source:'clineProviderSettings',current:{model:'anthropic/claude-sonnet-4.5',effort:'high'},models:[],
+    capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'providerSettings',readOnly:'agent_cannot_switch'},actions:{listModels:false,setModel:false,setEffort:false}};
+  const mount=()=>{host('codex',[row('Cline','%3','done')],'missing',[[]]);render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);};
+
+  it('shows the configured model and effort on the badge as configured, with the specific reason it cannot be changed',async()=>{
+    modelHost=()=>configured;mount();await advance(0);
+    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'cline',paneId:'%3',server:'tmux:work',agentSessionId:'Cline-session'}]);
+    const chip=screen.getByRole('button',{name:"Model anthropic/claude-sonnet-4.5, effort high. Cline can't change model from here."});
+    expect(chip.getAttribute('title')).toBe("Set in Cline's settings; the running session may use another.");
+    fireEvent.click(chip);
+    expect(screen.getByText(/Cline can't change model from here\./,{selector:'.agent-model-chip-note'})).toBeTruthy();
+    expect(screen.queryByText('Model changes are unavailable in this view.')).toBeNull();
+    expect(calls('agent_models_set')).toEqual([]);
+  });
+
+  it('says the model is not reported, not a made-up one, when Cline names none',async()=>{
+    modelHost=()=>({...configured,current:undefined,reason:'ProviderSettingsMissing'});mount();await advance(0);
+    expect(screen.getByRole('button',{name:/Cline can't change model from here\./}).textContent).toContain('—');
+  });
+});
+
 describe.each([copilotRecords,kimiRecords,{...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}},droidRecords])('$agent pane (records-only)',records=>{
   const reported=(id=records.session)=>({...row(records.agent,'%3','needs_attention'),sessionId:id});
   const mount=async(rows:unknown[],discovered:unknown=records.discovery,pages:unknown[]=[records.page])=>{discoveryHost(rows,discovered,pages);await mountTmux();};

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 mod antigravity;
 mod claude;
+mod cline;
 mod codex;
 mod opencode;
 
@@ -161,7 +162,8 @@ pub struct ModelList {
     pub source: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fetched_at: Option<String>,
-    /// What the session uses now, when the agent can say (not the saved default).
+    /// What the session uses now, when the agent can say (not the saved default); for an agent that reports nothing else (Cline), what its own
+    /// settings name: configured, not proof of the running session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<Observed>,
     pub models: Vec<Model>,
@@ -273,6 +275,7 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
         ModelAgent::Antigravity => Box::new(antigravity::Antigravity),
         ModelAgent::Codex => Box::new(codex::Codex),
         ModelAgent::Opencode => Box::new(opencode::Opencode),
+        ModelAgent::Cline => Box::new(cline::Cline),
         other => Box::new(ReadOnly(other)),
     }
 }
