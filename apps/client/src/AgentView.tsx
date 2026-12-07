@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {Ellipsis,MessageSquare,Search,TerminalSquare} from 'lucide-react';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
+import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
@@ -128,7 +129,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [infoOpen,setInfoOpen] = useState(false);
   const request=useRef(0);
   const active=useRef({sessionId,shown});active.current={sessionId,shown};
-  const retained = useRef<{id:string;conversation:BoundConversation} | undefined>(undefined);
+  // A terminal whose pane was bound before starts from that binding: its conversation is read (read-only, last known messages first)
+  // while the binding is checked again. Nothing that acts on the pane (composer, docks) waits on anything but the check.
+  const retained = useRef<{id:string;conversation:BoundConversation} | undefined>(herdrSession ? undefined : cachedBinding(sessionId));
   useEffect(() => {
     if (!shown) {setSelecting(false);return;}
     // Under Herdr the live agents are the evidence; stale hook reports (no pane identity) are not listed.
@@ -162,6 +165,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
             }
           } catch { /* A detected agent remains visible when its history is unavailable. */ }
         }
+        if (conversation && retained.current && sameSource(retained.current.conversation, conversation)) conversation = retained.current.conversation;
+        if (conversation && row) rememberBinding(sessionId, {id: row.sessionId, conversation}); else forgetBinding(sessionId);
         if (alive && access.current()) setPaneCommand(destination?.paneCommand);
         if (alive && access.current()) setBinding(previous => !row ? {kind: 'none'}
           : records ? {kind: 'partial', row, records: previous.kind === 'partial' && sameSource(previous.records, records) ? previous.records : records}
@@ -208,6 +213,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const row = selected ? selected.row : (binding.kind === 'bound' || binding.kind === 'partial' ? binding.row : undefined);
   const conversation=selected?.conversation ?? (binding.kind==='bound'?binding.conversation:undefined);
   const reader=!!conversation;
+  // Before the first check of a remembered binding its conversation is shown (and read), nothing else.
+  const remembered=!reader && !selected && !herdrSession && binding.kind==='finding' && !!retained.current;
   // A records-only adapter's records stay read-only: no composer, no dock and no header tools, which are for a conversation the view follows.
   const records=!selected && binding.kind==='partial' ? binding.records : undefined;
   // The composer's bound input also answers the open dialog. Before every key the pane is read again, and nothing is sent
@@ -454,7 +461,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {history && <AgentHistory sessionId={sessionId} folder={history} invoke={invoke} onClose={()=>setHistory(undefined)}
       onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)} onShowTerminal={onShowTerminal}/>}
-    {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && <p role="status">{t('agentViewFinding')}</p>}
+    {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {!reader && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
@@ -490,7 +497,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={false} guard={paneGuard} fresh onShowTerminal={onShowTerminal} />}
-    {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && reader && fresh}
+    {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (reader || remembered) && fresh}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot}
       modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}

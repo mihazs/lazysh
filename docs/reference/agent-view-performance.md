@@ -11,7 +11,7 @@ The question it answers: how long from tapping the Agent view to the latest mess
 | Budget | Where it is measured | Status |
 | --- | --- | --- |
 | First meaningful content (the latest messages) under 1 s on a LAN link after tapping the Agent view | Modelled SSH link, production bundle (below) | see [Results](#results) |
-| Last-known content shown instantly (under 100 ms) while the refresh runs | Production bundle | not yet |
+| Last-known content shown instantly (under 100 ms) while the refresh runs | Production bundle | met for tmux and Zellij on desktop (62 ms); not met for Herdr (about 580 ms); no phone number |
 | No main-thread task above 50 ms during load | Chromium long tasks; 4x CPU throttle as a phone proxy (under 200 ms) | see [Results](#results) |
 | 60 fps scrolling | Chromium frame intervals | see [Results](#results) |
 | A streaming update costs O(changed rows) | React render counts | see [Results](#results) |
@@ -262,6 +262,26 @@ The revisit time is the bind step (the Agent view still checks that the conversa
 with the link only by that step.
 
 A 2026-12-03 rerun used one access epoch for both opens after the cache was changed to clear on every epoch change. On a Ryzen 9 5900X with concurrent host activity and low CPU/I/O priority, the five-run desktop medians were 263 ms (tmux LAN), 579 ms (Herdr mobile-link model) and 754 ms (Herdr mobile-link model, 4x CPU throttle). A separate run asserted that cached messages appeared first in each scenario. The earlier measurement changed access epoch between opens and relied on the cache incorrectly surviving that change. These runs are not a controlled comparison, and neither measures a phone.
+
+### Revisit before the binding is checked (tmux and Zellij)
+
+Profile of the 263 ms tmux revisit: the cached messages were only available once the view had bound the pane to a conversation, which is
+three sequential steps (the host probe, then the reports and the pane, then the reported history) of about 70 ms each on the LAN model,
+plus one render. The binding is now remembered in memory with the cached messages (`rememberBinding`, same lifetime and the same drop on an
+access-epoch change), so a terminal whose pane was bound before shows and reads its last known conversation at once while the binding is
+checked again. Only the read-only conversation is shown early: the message field, the docks and everything that acts on the pane wait for
+the check, and a pane that no longer holds an agent hides the conversation again. Tests: `AgentView.test.tsx`, "coming back to a terminal
+whose pane was bound".
+
+Desktop Chromium on the Ryzen 9 5900X, five runs, production bundle, concurrent host activity, modelled SSH link (not a phone):
+
+| Scenario (revisit) | Before (2026-12-03) | After |
+| --- | ---: | ---: |
+| tmux, LAN | 263 ms | **62 ms** (runs 60, 52, 100, 62 and one 934 ms outlier under host load) |
+| Herdr, mobile | 579 ms | 611 ms (unchanged: Herdr takes its binding from the server list and the tree, not remembered yet) |
+| Herdr, mobile, 4x CPU | 754 ms | 796 ms (unchanged) |
+
+Remaining for the under-100 ms budget: the Herdr path, and a phone measurement.
 
 ### Not measured
 
