@@ -464,3 +464,114 @@ fn a_codex_reference_reads_the_conversation_its_hook_reported() {
     assert!(String::from_utf8_lossy(&page.stdout).contains("hello from codex"));
     assert!(!read_reference(&state, "claude", &token).status.success());
 }
+
+/// The sessions of the snapshot that still name pane `%7`, by session id.
+fn on_pane(state: &Path) -> Vec<String> {
+    let snapshot: Value =
+        serde_json::from_slice(&run(state, &["snapshot"], &Value::Null).stdout).unwrap();
+    let rows = snapshot["sessions"].as_array().into_iter().flatten();
+    rows.filter(|row| row["paneId"] == "%7")
+        .map(|row| row["sessionId"].to_string().trim_matches('"').to_owned())
+        .collect()
+}
+
+/// `/new` and `/clear` leave the pane's agent with a new session id (and transcript file) while the old session's row
+/// stays reported, finished, from the same pane. The pane must follow the new session and release the old one.
+#[test]
+fn a_new_session_in_a_pane_takes_the_pane_from_the_finished_one() {
+    // (agent, events of the old session, the event that starts the new one with its own file, its first prompt event)
+    let cases: [(&str, &[&str], &str, &str); 3] = [
+        (
+            "claude",
+            &["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"],
+            "SessionStart",
+            "UserPromptSubmit",
+        ),
+        (
+            "codex",
+            &["UserPromptSubmit", "Stop"],
+            "UserPromptSubmit",
+            "Stop",
+        ),
+        (
+            "gemini",
+            &["BeforeAgent", "AfterAgent", "SessionEnd"],
+            "BeforeAgent",
+            "AfterAgent",
+        ),
+    ];
+    for (agent, old_events, start, next) in cases {
+        let directory = tempfile::tempdir().unwrap();
+        let state = directory.path();
+        let send = |event: &str, id: &str| {
+            let path = state.join(format!("{id}.jsonl"));
+            let payload = json!({"hook_event_name":event,"session_id":id,"cwd":"/owned","transcript_path":path});
+            let output = run(
+                state,
+                &["ingest", "--agent", agent, "--reported-history"],
+                &payload,
+            );
+            assert!(
+                output.status.success(),
+                "{agent} {event}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        for event in old_events {
+            send(event, "old");
+        }
+        assert_eq!(on_pane(state), ["old"], "{agent} before the new session");
+        send(start, "new");
+        if start == "SessionStart" {
+            // A session start alone reports no lifecycle row: the pane belongs to nobody until its first prompt.
+            assert!(
+                on_pane(state).is_empty(),
+                "{agent} still binds the pane to the old session"
+            );
+        } else {
+            assert_eq!(
+                on_pane(state),
+                ["new"],
+                "{agent} after the new session's first event"
+            );
+        }
+        send(
+            if start == "SessionStart" {
+                "UserPromptSubmit"
+            } else {
+                next
+            },
+            "new",
+        );
+        assert_eq!(
+            on_pane(state),
+            ["new"],
+            "{agent} after the new session's prompt"
+        );
+        let all = run(state, &["snapshot"], &Value::Null);
+        assert!(
+            String::from_utf8_lossy(&all.stdout).contains("\"old\""),
+            "{agent} forgot the earlier session"
+        );
+    }
+}
+
+#[test]
+fn a_working_session_keeps_its_pane_when_another_session_reports_from_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path();
+    for (event, id) in [
+        ("UserPromptSubmit", "parent"),
+        ("UserPromptSubmit", "child"),
+    ] {
+        let payload = json!({"hook_event_name":event,"session_id":id,"cwd":"/owned","transcript_path":state.join(format!("{id}.jsonl"))});
+        assert!(run(
+            state,
+            &["ingest", "--agent", "claude", "--reported-history"],
+            &payload
+        )
+        .status
+        .success());
+    }
+    assert_eq!(on_pane(state).len(), 2);
+}

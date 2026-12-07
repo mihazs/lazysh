@@ -111,6 +111,17 @@ and offers **Show terminal** and **Choose transcript**, the manual picker. A pan
 is server-scoped; the binding is a display convenience, not proof that the agent is
 still running, and it grants no input authority.
 
+A pane follows one session. When a session of an agent reports from a pane (a lifecycle
+report, or a `SessionStart` or prompt hook installed with `--reported-history`), the
+finished sessions of that agent and multiplexer server still recorded for the pane stop
+naming it, so `/new` and `/clear` (a new session id, a new transcript) move the Agent
+view to the new conversation instead of leaving it on the old one or on no binding at all
+(#4097). The earlier sessions stay listed, without a pane. Between `/new` and the first
+prompt the new session has no lifecycle report, so the pane names no session and the view
+shows no agent for it. A session that is working or waiting keeps its pane, so two live
+agents in one pane stay ambiguous and unbound. A companion that predates this keeps the
+old row on the pane and shows the old conversation, or none, until it is updated.
+
 In a session attached to Herdr there is no `TMUX_PANE`, so the Agent view follows the
 pane Herdr reports as focused on the attached server (`panes[].focused`, read from the
 same cheap `herdr api snapshot` the Live agents list uses, every 3 seconds while the view
