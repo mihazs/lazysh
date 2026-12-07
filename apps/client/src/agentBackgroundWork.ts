@@ -25,14 +25,18 @@ function started(name: string, input: Record<string, unknown>): Pick<StatusItem,
   switch (name.toLowerCase()) {
     case 'agent': case 'task': return {kind: 'agent', label: text(input.description) ?? text(input.prompt) ?? '', type: text(input.subagent_type, 40), background: input.run_in_background === true};
     case 'monitor': return {kind: 'monitor', label: text(input.description) ?? text(input.command) ?? '', background: true};
-    case 'bash': return input.run_in_background === true ? {kind: 'shell', label: text(input.description) ?? text(input.command) ?? '', background: true} : undefined;
+    // A foreground call is background work only when its result says Claude Code moved it (see `moved`).
+    case 'bash': return {kind: 'shell', label: text(input.description) ?? text(input.command) ?? '', background: input.run_in_background === true};
     // shortcut: a workflow has no progress records in the transcript, so it shows as one running row; per-step progress waits for a companion record.
     case 'workflow': return {kind: 'workflow', label: /name:\s*['"]([^'"]{1,80})['"]/.exec(String(input.script ?? ''))?.[1] ?? text(String(input.scriptPath ?? '').split('/').pop()?.replace(/\.[jt]sx?$/, '')) ?? '', background: true};
   }
 }
 
+/** The task id of a foreground command Claude Code moved to the background itself (its timeout, 180 s in a sub-agent, an arriving message). */
+const moved = (result?: string) => /^Command .*was moved to the background \(ID:\s*([\w-]+)\)/m.exec(result ?? '')?.[1];
+
 export function deriveStatus(messages: readonly Shape[]): StatusItem[] {
-  const items = new Map<string, StatusItem>();
+  const items = new Map<string, StatusItem>(), foreground = new Map<string, StatusItem>();
   const finish = (item: StatusItem | undefined, state: StatusState, at?: number, tokens?: number) => {
     if (!item || item.state !== 'running') return;
     item.state = state; item.endedAt = at; if (tokens !== undefined) item.tokens = tokens;
@@ -43,11 +47,14 @@ export function deriveStatus(messages: readonly Shape[]): StatusItem[] {
     for (const block of message.blocks) {
       if (block.type === 'tool_use' && block.id) {
         const input = json(block.text), kind = started(block.name ?? '', input);
-        if (kind) items.set(block.id, {id: block.id, state: 'running', startedAt: at, ...kind});
+        if (kind) (kind.kind === 'shell' && !kind.background ? foreground : items).set(block.id, {id: block.id, state: 'running', startedAt: at, ...kind});
         else if (block.name === 'TaskStop') finish(byTask(text(input.task_id)), 'stopped', at);
       } else if (block.type === 'tool_result' && block.id) {
+        const pending = foreground.get(block.id), taskId = moved(block.text);
+        foreground.delete(block.id);
+        if (pending && taskId) items.set(block.id, {...pending, background: true, taskId});
         const item = items.get(block.id);
-        if (!item) continue;
+        if (!item || pending) continue;
         item.taskId ??= /(?:ID:|task)\s+([a-z0-9]+)/i.exec(block.text ?? '')?.[1];
         // A foreground agent is done with its result; a background one only launched.
         if (!item.background || block.isError) finish(item, block.isError ? 'failed' : 'done', at);
