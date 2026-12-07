@@ -660,6 +660,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       setCheckpoint(page.checkpoint);
       setMore(page.hasMore);
       if (replace && (!slice || slice.kind === 'tail')) {setActivity(page.activity);setQueued(page.queued ?? []);setWork(page.work);setSession(page.session);}
+      // A record stream reports session state on the page that reaches the end of the records: an absent one means the state ended.
+      else if (source.view !== 'conversation' && !page.hasMore) setSession(page.session);
       // A page that adds nothing ends that direction: a host that keeps claiming more would be asked for it again and again.
       const exhausted = !!end && page.messages.length === 0;
       if (source.view === 'conversation') place(slice ?? {kind: 'tail'}, page.messages, {older: !exhausted && page.truncated === true, newer: !exhausted && page.hasNewer === true}, reset && !slice);

@@ -164,6 +164,117 @@ fn kimi_code_discovers_and_reads_only_the_matching_main_journal() {
 }
 
 #[test]
+fn kimi_code_goal_follows_the_journal_through_set_update_pause_achieve_and_clear() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = kimi_session(&dir.path().join("wd_project/session_123"), "session_123");
+    let record = |kind: &str, time: i64, fields: serde_json::Value| {
+        let mut record = json!({"type":kind,"agentId":"main","time":time});
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        record
+    };
+    let mut journal =
+        vec![json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"})];
+    // The side record for another agent and a stray update before any goal never change the goal.
+    let steps = [
+        (
+            vec![record("goal.update", 500, json!({"status":"paused"}))],
+            None,
+        ),
+        (
+            vec![
+                record(
+                    "goal.create",
+                    1_000,
+                    json!({"goalId":"g1","objective":"Ship it","budgetLimits":{"tokenBudget":900}}),
+                ),
+                json!({"type":"goal.update","agentId":"agent-0","time":1_500,"status":"complete"}),
+            ],
+            Some(("active", "1970-01-01T00:00:01.000Z", None)),
+        ),
+        (
+            vec![record(
+                "goal.update",
+                2_000,
+                json!({"status":"paused","tokensUsed":300,"wallClockMs":61_500}),
+            )],
+            Some(("paused", "1970-01-01T00:00:02.000Z", Some((300, 61)))),
+        ),
+        (
+            vec![record(
+                "goal.update",
+                3_000,
+                json!({"status":"active","objective":"Ship it today"}),
+            )],
+            Some(("active", "1970-01-01T00:00:03.000Z", Some((300, 61)))),
+        ),
+        (
+            vec![record("goal.update", 4_000, json!({"status":"complete"}))],
+            Some(("complete", "1970-01-01T00:00:04.000Z", Some((300, 61)))),
+        ),
+        (vec![record("goal.clear", 5_000, json!({}))], None),
+        (
+            vec![
+                record(
+                    "goal.create",
+                    6_000,
+                    json!({"goalId":"g2","objective":"Again"}),
+                ),
+                record("forked", 7_000, json!({})),
+            ],
+            None,
+        ),
+    ];
+    for (added, expected) in steps {
+        journal.extend(added);
+        records(&path, &journal);
+        let page =
+            serde_json::to_value(read_page(&path, TranscriptAgent::KimiCode, 0, 50).unwrap())
+                .unwrap();
+        let goal = &page["session"]["goal"];
+        let Some((status, updated, usage)) = expected else {
+            assert!(page.get("session").is_none(), "{page}");
+            continue;
+        };
+        assert_eq!(
+            (goal["status"].as_str(), goal["updatedAt"].as_str()),
+            (Some(status), Some(updated))
+        );
+        assert_eq!(goal["tokensUsed"].as_u64(), usage.map(|(tokens, _)| tokens));
+        assert_eq!(
+            goal["timeUsedSeconds"].as_u64(),
+            usage.map(|(_, seconds)| seconds)
+        );
+        assert_eq!(goal["tokenBudget"], 900);
+        assert_eq!(
+            goal["objective"],
+            if status == "active" && usage.is_some() || status == "complete" {
+                "Ship it today"
+            } else {
+                "Ship it"
+            }
+        );
+    }
+    // Only the page that reaches the end of the journal reports the goal.
+    let message = json!({"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"Go"}],"origin":{"kind":"user"}}});
+    journal.extend([
+        message.clone(),
+        message,
+        record(
+            "goal.create",
+            8_000,
+            json!({"goalId":"g3","objective":"Last"}),
+        ),
+    ]);
+    records(&path, &journal);
+    let first =
+        serde_json::to_value(read_page(&path, TranscriptAgent::KimiCode, 0, 1).unwrap()).unwrap();
+    assert!(first["hasMore"].as_bool().unwrap() && first.get("session").is_none());
+}
+
+#[test]
 fn kimi_code_discovery_keeps_projects_and_legacy_sessions_separate() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

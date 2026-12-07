@@ -339,14 +339,19 @@ fn read_page_options(
     let metadata = file.metadata()?;
     seek_record(&mut file, offset, metadata.len())?;
     let mut reader = BufReader::new(file.take(metadata.len() - offset));
-    read_records(
+    let mut page = read_records(
         &mut reader,
         agent,
         offset,
         metadata.len(),
         limit,
         inline_images,
-    )
+    )?;
+    // The goal is the state of the whole journal, so only the page that reaches its end reports it.
+    if matches!(agent, TranscriptAgent::KimiCode) && !page.has_more {
+        page.session = kimi_code_journal::session(path);
+    }
+    Ok(page)
 }
 
 fn read_records(
