@@ -162,7 +162,7 @@
     },
     "packages/host-base": {
       "name": "@lazysh/host-base",
-      "version": "2.2.2",
+      "version": "2.3.1",
     },
     "packages/mosh-transport": {
       "name": "@lazysh/mosh-transport",
