@@ -84,3 +84,7 @@ The foreground board refreshes every five seconds without duplicating pending re
 Use [host settings](../companion-settings.md) to control new discovery, recorded-usage and device operations. Reading a selected transcript, enabling [reported history](../companion.md#optional-claude-reported-history-shortcut), installing [product skills](../product-skills.md) and enabling [Claude waiting-hook approvals](../approvals.md) are separate actions. Transcript views and lifecycle events grant no approval or terminal-input authority. Review [confirmed terminal input](../chat-terminal-input.md) before using its separate destination confirmation flow.
 
 For exact schema, retention and backup constraints, see [event storage reference](../reference/companion-events.md). For session meaning, see [session lifetime](../explanation/session-lifetime.md). Return to [documentation](../README.md) for other tasks.
+
+## Set up or remove the host from a script
+
+`lazysh-agent setup --check --json` reports the browser shim and the hooks of detected agents without writing anything. `lazysh-agent setup --apply [--shim] [--hooks claude codex]` applies them and records your choice, `lazysh-agent setup --repair` re-applies only what the record names, and `lazysh-agent uninstall` removes exactly that. See [Set up the host with one command](../companion.md#set-up-the-host-with-one-command-setup).
