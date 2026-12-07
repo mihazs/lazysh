@@ -948,6 +948,75 @@ fn codex_sub_agents_run_from_their_start_until_their_recorded_completion() {
     );
 }
 
+#[test]
+fn codex_sub_agent_spawn_message_wait_result_and_interrupt_are_cards_in_their_turn() {
+    // A redacted rollout in the shapes Codex 0.174 records for a v2 multi-agent session: the call texts are ciphertext.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/codex-sub-agents.jsonl");
+    let page = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
+    let cards: Vec<(String, String, String, bool)> = page
+        .messages
+        .iter()
+        .filter_map(|message| {
+            let blocks = message["blocks"].as_array()?;
+            let (call, result) = (blocks.first()?, blocks.get(1)?);
+            (call["type"] == "tool_use").then(|| {
+                (
+                    call["name"].as_str().unwrap().to_owned(),
+                    call["text"].as_str().unwrap().to_owned(),
+                    result["text"].as_str().unwrap().to_owned(),
+                    result["isError"].as_bool().unwrap(),
+                )
+            })
+        })
+        .collect();
+    let card = |name: &str, input: &str, output: &str| {
+        (name.to_owned(), input.to_owned(), output.to_owned(), false)
+    };
+    assert_eq!(
+        cards,
+        [
+            card(
+                "spawn_agent",
+                r#"{"agent":"/root/auth_review","model":"gpt-test","reasoning_effort":"medium"}"#,
+                "Started"
+            ),
+            card(
+                "send_message",
+                r#"{"agent":"/root/auth_review","model":"gpt-test","reasoning_effort":"medium"}"#,
+                "Message sent"
+            ),
+            card("wait_agent", "{}", ""),
+            card(
+                "agent_completed",
+                r#"{"agent":"/root/auth_review","model":"gpt-test","reasoning_effort":"medium"}"#,
+                "Completed"
+            ),
+            card(
+                "interrupt_agent",
+                r#"{"agent":"/root/closure_review","model":"gpt-test","reasoning_effort":"medium"}"#,
+                "Interrupted"
+            ),
+        ]
+    );
+    // The ciphertext of the call texts and the sub-agent's answer envelope never reach the page.
+    let all = serde_json::to_string(&page.messages).unwrap();
+    assert!(!all.contains("gAAAA") && !all.contains("FINAL_ANSWER"));
+    // The cards sit in the turn between the question and the answer, with ids no other message shares.
+    let order: Vec<_> = page
+        .messages
+        .iter()
+        .map(|m| m["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(order.first(), Some(&"user"));
+    assert_eq!(order.last(), Some(&"assistant"));
+    let mut seen = std::collections::HashSet::new();
+    assert!(page
+        .messages
+        .iter()
+        .all(|m| seen.insert(m["id"].as_str().unwrap().to_owned())));
+}
+
 fn paginated(mut records: Vec<Value>, start: u64) -> Vec<Value> {
     for (offset, record) in records.iter_mut().enumerate() {
         record["ordinal"] = json!(start + offset as u64);
