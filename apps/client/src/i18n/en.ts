@@ -2901,6 +2901,7 @@ export const english = {
   agentToolCopied: "Copied",
   agentDiffCounts: "{{added}} lines added, {{removed}} removed",
   agentDiffOpenFile: "Open {{path}} in Files",
+  agentDiffOpenDiff: "Open {{path}} in Diff",
   agentDiffWrap: "Wrap lines",
   agentDiffCopy: "Copy diff",
   agentDiffCreate: "Created",

@@ -280,9 +280,11 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   created, edited, deleted or renamed label. Completed Anthropic text-editor `create` and `insert` calls show their
   recorded added text; pending or failed calls remain tool cards.
   A file card whose path is absolute and not deleted has an
-  **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file (a
-  relative path is not offered, because the card does not know the agent's folder). Opening the change in the
-  Diff view is not offered yet.
+  **Open … in Files** button: it switches to the Files view, lists the file's folder and shows the file. Every card
+  whose path is absolute also has **Open … in Diff**: it switches to the Diff view, opens the file's repository and
+  shows the file's unstaged change (the staged change when only that exists, the file's text when it is untracked).
+  A file with no uncommitted change just lists the repository's changes. A relative path is
+  not offered either button, because the card does not know the agent's folder.
 - The dock above the composer answers a live menu or approval, with large option
   buttons and, for approvals, the full tool input. A question the agent asks is
   answered on its own timeline card; see [Questions](#questions).
