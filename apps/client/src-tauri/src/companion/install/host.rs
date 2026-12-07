@@ -31,6 +31,7 @@ struct Reported {
 struct Versioned {
     version: Option<String>,
     managed: Option<bool>,
+    sha256: Option<String>,
 }
 impl Line {
     fn current(&self) -> Option<&str> {
@@ -46,6 +47,14 @@ impl Line {
             .version
             .as_deref()
             .filter(|v| release::version(v).is_some())
+    }
+    /// The SHA-256 of the kept previous copy, which `update --rollback --expect-previous-sha256` is bound to.
+    fn previous_sha256(&self) -> Option<&str> {
+        self.previous
+            .as_ref()?
+            .sha256
+            .as_deref()
+            .filter(|digest| lazysh_common::valid_sha256(digest))
     }
 }
 fn parse(line: &str) -> Option<Line> {
@@ -130,6 +139,7 @@ fn definite_failure(code: u32, line: Option<&Line>, action: &str, target: &str) 
         27 => "unsafeInstallLocation",
         28 => "noPreviousVersion",
         30 => "hostToolMissing",
+        31 => "previousChanged",
         _ => return false,
     };
     line.is_some_and(|line| {
@@ -183,6 +193,10 @@ fn failure(code: u32) -> SshError {
             "companion_host_tool_missing",
             "The host has no curl or GNU wget, or no SHA-256 tool",
         ),
+        31 => (
+            "companion_previous_changed",
+            "The kept previous companion changed on the host; nothing was replaced",
+        ),
         _ => return invalid(),
     };
     error(kind, message)
@@ -225,6 +239,16 @@ fn update_command(unix: &resolve::Unix, selection: &release::Selection) -> Resul
     unix.command(&format!(
         "lazysh-agent update --json --yes --version {} --expect-sha256 {} --expect-bytes {}",
         selection.version, selection.digest, selection.bytes
+    ))
+}
+/// `lazysh-agent update --rollback --yes --json --expect-previous-sha256 H`: the host restores the kept previous copy
+/// only while it is still the one whose digest `update --status` reported (exit 31 otherwise).
+fn rollback_command(unix: &resolve::Unix, previous_sha256: &str) -> Result<String> {
+    if !lazysh_common::valid_sha256(previous_sha256) {
+        return Err(invalid());
+    }
+    unix.command(&format!(
+        "lazysh-agent update --rollback --yes --json --expect-previous-sha256 {previous_sha256}"
     ))
 }
 /// A complete recognizable command list is required before treating the updater as absent.
@@ -295,6 +319,7 @@ pub(super) struct Capability {
     /// The managed companion's version, when the host reports one.
     pub managed: Option<String>,
     pub previous: Option<String>,
+    pub previous_sha256: Option<String>,
 }
 impl Operation {
     /// Classify only a valid status, a complete legacy help response, or a positively absent executable.
@@ -324,6 +349,7 @@ impl Operation {
                     .and(line.current())
                     .map(str::to_owned),
                 previous: line.previous().map(str::to_owned),
+                previous_sha256: line.previous_sha256().map(str::to_owned),
             }));
         }
         if output.status == Some(73) {
@@ -491,6 +517,42 @@ impl Operation {
             &destination,
             None,
         ))
+    }
+    /// Restores the kept previous companion the user saw (`expected`), bound to that copy's digest from `update --status`.
+    pub(super) async fn perform_rollback(&self, work: &mut Work) -> Result<Installed> {
+        let expected = work.expected_previous.clone().ok_or_else(invalid)?;
+        let unix = self.detect(work).await?;
+        let capability = self
+            .probe(&unix)
+            .await?
+            .filter(|capability| capability.managed.is_some())
+            .ok_or_else(|| failure(28))?;
+        let digest = match (capability.previous.as_deref(), capability.previous_sha256) {
+            (None, _) => return Err(failure(28)),
+            (Some(kept), Some(digest)) if kept == expected => digest,
+            // A kept copy that is a different version than the one the user saw, or one the host cannot bind.
+            (Some(kept), _) if kept != expected => return Err(failure(31)),
+            _ => return Err(invalid()),
+        };
+        let destination = unix.managed();
+        let script = rollback_command(&unix, &digest)?;
+        let committing = (expected.clone(), destination.clone());
+        let Some(line) = self
+            .dispatch(work, script, None, committing, "rollback")
+            .await?
+        else {
+            return Ok(result(
+                "uncertain",
+                &expected,
+                &destination,
+                Some("committedDurabilityUnknown"),
+            ));
+        };
+        if line.outcome.as_deref() != Some("rolledBack") {
+            return Err(invalid());
+        }
+        self.confirm(work, &unix, &expected).await?;
+        Ok(result("rolledBack", &expected, &destination, None))
     }
     /// What is installed, whether it can update itself, and how it compares with the latest release.
     pub(super) async fn check(&self, publisher: &release::Publisher) -> Result<Checked> {
@@ -660,6 +722,18 @@ mod tests {
         assert!(bootstrap_command(&unix("/data/../escape"), &selection).is_err());
     }
     #[test]
+    fn the_rollback_command_carries_only_the_kept_copys_digest_through_the_resolver() {
+        let host = unix("/home/owned/.local/share");
+        let digest = "d".repeat(64);
+        let command = rollback_command(&host, &digest).unwrap();
+        assert!(command.contains(&format!(
+            "update --rollback --yes --json --expect-previous-sha256 {digest}"
+        )));
+        for bad in ["", "ABCD", &"g".repeat(64), &"a".repeat(63), "a; id"] {
+            assert!(rollback_command(&host, bad).is_err(), "{bad}");
+        }
+    }
+    #[test]
     fn progress_lines_are_parsed_whole_and_foreign_or_oversized_lines_are_ignored() {
         let mut seen = Vec::new();
         let mut lines = Lines::default();
@@ -691,7 +765,9 @@ mod tests {
             (25, "companion_rolled_back"),
             (26, "companion_host_busy"),
             (27, "companion_unsafe_location"),
+            (28, "companion_no_previous"),
             (30, "companion_host_tool_missing"),
+            (31, "companion_previous_changed"),
             (1, "companion_installer_invalid"),
             (2, "companion_installer_invalid"),
             (255, "companion_installer_invalid"),
@@ -744,31 +820,32 @@ mod tests {
         let status = |code: u32, action: &str, previous: &str| {
             format!("{{\"schemaVersion\":1,\"event\":\"result\",\"action\":\"{action}\",\"outcome\":\"status\",\"exitCode\":{code},\"current\":{{\"version\":\"1.55.0\",\"managed\":true}},\"previous\":{previous},\"later\":true}}\n")
         };
-        let kept = r#"{"version":"1.54.1"}"#;
-        for (stdout, exit, expected) in [
-            (status(0, "status", kept), 0, Some("1.54.1")),
-            (status(0, "status", "null"), 0, None),
+        let digest = "c".repeat(64);
+        let kept = format!(r#"{{"version":"1.54.1","sha256":"{digest}"}}"#);
+        let unbound = r#"{"version":"1.54.1","sha256":"NOT-A-DIGEST"}"#;
+        for (stdout, exit, expected, bound) in [
+            (
+                status(0, "status", &kept),
+                0,
+                Some("1.54.1"),
+                Some(&digest[..]),
+            ),
+            (status(0, "status", unbound), 0, Some("1.54.1"), None),
+            (status(0, "status", "null"), 0, None, None),
         ] {
             fixture.script_exec(&stdout, exit);
-            assert_eq!(
-                operation
-                    .probe(&host)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .previous
-                    .as_deref(),
-                expected
-            );
+            let capability = operation.probe(&host).await.unwrap().unwrap();
+            assert_eq!(capability.previous.as_deref(), expected);
+            assert_eq!(capability.previous_sha256.as_deref(), bound);
         }
         for (stdout, exit) in [
             (String::new(), 2),
             (String::new(), 127),
             (String::new(), 126),
             ("welcome\n".into(), 0),
-            (status(0, "check", kept), 0),
-            (status(1, "status", kept), 0),
-            (status(0, "status", kept), 1),
+            (status(0, "check", &kept), 0),
+            (status(1, "status", &kept), 0),
+            (status(0, "status", &kept), 1),
         ] {
             fixture.script_exec(&stdout, exit);
             assert!(
