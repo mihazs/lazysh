@@ -161,7 +161,15 @@ pub(super) fn trim(record: &mut Value) {
         "command",
     ];
     if let Some(attachment) = record["attachment"].as_object_mut() {
-        attachment.retain(|key, _| KEPT.contains(&key.as_str()));
+        // The one `prompt` kept is a background task's notice, which ends its shell, monitor or agent.
+        let notice = attachment
+            .get("type")
+            .is_some_and(|kind| kind == "queued_command")
+            && attachment
+                .get("prompt")
+                .and_then(Value::as_str)
+                .is_some_and(|prompt| prompt.starts_with("<task-notification>"));
+        attachment.retain(|key, _| KEPT.contains(&key.as_str()) || (notice && key == "prompt"));
     }
     if record["subtype"] != "away_summary" && !fallback_candidate(record) {
         if let Some(object) = record.as_object_mut() {
@@ -217,5 +225,34 @@ mod tests {
         assert!(!serde_json::to_string(&page.messages)
             .unwrap()
             .contains("secret"));
+    }
+
+    /// A notice that arrives mid-turn is an attachment; the session-id read keeps its text, which ends a task.
+    #[test]
+    fn session_reads_keep_a_task_notice_attachment() {
+        let record = |n: usize, prompt: &str| {
+            serde_json::json!({"uuid":format!("u{n}"),"parentUuid":(n > 0).then(|| format!("u{}", n - 1)),"type":"attachment",
+                "sessionId":"s1","timestamp":format!("2026-11-11T10:0{n}:00Z"),
+                "attachment":{"type":"queued_command","prompt":prompt}})
+        };
+        let launch = serde_json::json!({"uuid":"u0","type":"assistant","sessionId":"s1","timestamp":"2026-11-11T10:00:00Z",
+            "message":{"role":"assistant","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"sleep 9","run_in_background":true}}]}});
+        let log = format!(
+            "{launch}\n{}\n{}\n",
+            record(1, "typed text secret"),
+            record(2, "<task-notification>\n<tool-use-id>b1</tool-use-id>\n<status>completed</status>\n</task-notification>"),
+        ) + &serde_json::json!({"uuid":"u3","parentUuid":"u2","type":"assistant","sessionId":"s1","timestamp":"2026-11-11T10:03:00Z",
+            "message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}).to_string() + "\n";
+        let page = project_claude_bounded(
+            log.into_bytes(),
+            100,
+            false,
+            MAX_LINE,
+            10_000,
+            Some("s1"),
+            &Window::Tail,
+        )
+        .unwrap();
+        assert_eq!(page.work.unwrap()[0]["state"], "done");
     }
 }

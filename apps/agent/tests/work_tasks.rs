@@ -991,3 +991,104 @@ fn a_script_path_or_resumed_workflow_is_titled_by_its_script_and_finds_its_run()
     assert_eq!(second["title"], "pr-batch");
     assert!(second.get("workflow").is_none());
 }
+
+/// A notice that arrived while a turn ran, as Claude Code writes it: an `attachment` record, not a message.
+fn attached_notice(n: usize, body: &str) -> Value {
+    json!({"uuid":format!("c{n}"),"parentUuid":(n > 0).then(|| format!("c{}", n - 1)),"type":"attachment","isSidechain":true,
+        "agentId":"a1b2","timestamp":format!("2026-11-11T10:{:02}:00Z", n + 2),
+        "attachment":{"type":"queued_command","commandMode":"task-notification",
+            "prompt":format!("<task-notification>\n{body}\n</task-notification>")}})
+}
+
+/// Redacted from a recorded session: a sub-agent that ran a moved dev-server command, a wait loop that matches
+/// itself (`pgrep -f`) and never ends, and monitors; the notices of the ended ones arrived as attachments.
+#[test]
+fn shells_and_monitors_of_a_sub_agent_count_until_a_notice_delivered_as_an_attachment_ends_them() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("sess.jsonl");
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Move the icons"));
+    log.call(
+        1,
+        "agent-call",
+        "Agent",
+        json!({"description":"Move header icons","run_in_background":true}),
+    );
+    log.result(
+        1,
+        "agent-call",
+        "Async agent launched successfully.\nagentId: a1b2 (internal ID)",
+        false,
+    );
+    log.call(
+        2,
+        "own",
+        "Bash",
+        json!({"command":"sleep 600","description":"Own shell","run_in_background":true}),
+    );
+    log.result(
+        2,
+        "own",
+        "Command running in background with ID: own1. Output is being written to: /t/own1.output",
+        false,
+    );
+    log.notice(9, "<task-id>a1b2</task-id>\n<tool-use-id>agent-call</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Move header icons\" completed</summary>");
+    log.save(&parent);
+    let folder = directory.path().join("sess/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    let call = |n: usize, id: &str, name: &str, input: Value| {
+        side(
+            n,
+            "assistant",
+            json!([{"type":"tool_use","id":id,"name":name,"input":input}]),
+        )
+    };
+    let result = |n: usize, id: &str, text: &str| {
+        side(
+            n,
+            "user",
+            json!([{"type":"tool_result","tool_use_id":id,"content":text}]),
+        )
+    };
+    let child = vec![
+        side(0, "user", json!("Move the icons")),
+        call(1, "dev", "Bash", json!({"command":"grep dev package.json; npx vite"})),
+        result(2, "dev", "Command did not complete within its 120s timeout and was moved to the background (ID: dev1). Output is being written to: /t/dev1.output. You will be notified when it completes."),
+        call(3, "wait", "Bash", json!({"command":"until ! pgrep -f \"playwright test\"; do sleep 5; done","run_in_background":true})),
+        result(4, "wait", "Command running in background with ID: wait1. Output is being written to: /t/wait1.output"),
+        call(5, "m1", "Monitor", json!({"description":"Wait for exit","command":"tail -f /t/wait1.output","timeout_ms":600_000})),
+        result(6, "m1", "Monitor started (task mon1, expires in 10m unless the source ends first)."),
+        call(7, "m2", "Monitor", json!({"description":"noop","command":"true"})),
+        result(8, "m2", "Monitor started (task mon2, expires in 10m unless the source ends first)."),
+        attached_notice(9, "<task-id>dev1</task-id>\n<tool-use-id>dev</tool-use-id>\n<status>completed</status>\n<summary>Background command finished</summary>"),
+        attached_notice(10, "<task-id>mon2</task-id>\n<tool-use-id>m2</tool-use-id>\n<status>completed</status>\n<summary>Monitor ended</summary>"),
+        side(11, "assistant", json!([{"type":"text","text":"Both ended."}])),
+    ];
+    fs::write(
+        folder.join("agent-a1b2.jsonl"),
+        child.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
+    // The sub-agent has finished; Claude Code still counts the tasks it started that nothing ended.
+    fs::write(
+        folder.join("agent-a1b2.meta.json"),
+        json!({"toolUseId":"agent-call","finished":true}).to_string(),
+    )
+    .unwrap();
+
+    let work = read_work(&parent);
+    let running = |kind: &str| -> Vec<String> {
+        let mut ids: Vec<_> = work
+            .iter()
+            .filter(|t| t["kind"] == kind && t["state"] == "running")
+            .map(|t| t["id"].as_str().unwrap().to_owned())
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(running("shell"), ["own", "subagent:a1b2:wait"]);
+    assert_eq!(running("monitor"), ["subagent:a1b2:m1"]);
+    assert_eq!(row(&work, "subagent:a1b2:wait")["taskId"], "wait1");
+    // The moved command and the monitor whose notices arrived as attachments are over, so they are not lifted at all.
+    assert_eq!(work.iter().filter(|t| t["kind"] != "agent").count(), 3);
+}
