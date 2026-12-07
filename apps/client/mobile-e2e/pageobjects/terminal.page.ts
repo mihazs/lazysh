@@ -2,13 +2,23 @@ import {$, browser} from '@wdio/globals';
 import Page from './page';
 import {inNative} from '../support/contexts';
 import {READY, receivedBytes} from '../support/receiver';
-import {screenBox, tapAt} from '../support/gestures';
+import {screenBox, swipe, tapAt} from '../support/gestures';
 
 /** The terminal of the connected session. */
 class TerminalPage extends Page {
   readonly context = 'WEBVIEW' as const;
   screen(hostName: string) { return $(`aria/Terminal for ${hostName}`); }
   get root() { return $('aria/Terminal'); }
+
+  get display() { return $('.terminal-pane:not(.terminal-pane-swiping):not([style*="display: none"]) .terminal-canvas .xterm-screen'); }
+  get unavailable() { return $('//*[@role="alert" and contains(normalize-space(.), "Unavailable")]'); }
+  displayedRows() { return this.in(() => this.display.getText()); }
+
+  async swipeTowardOlderRows() {
+    await this.closeKeyboard();
+    const {x, y, width, height} = await screenBox(() => this.display);
+    await swipe({x: x + width / 2, y: y + height * 0.25}, {x: x + width / 2, y: y + height * 0.75});
+  }
 
   /** Taps the terminal as a finger does: focuses its input and raises the soft keyboard. */
   async tapScreen(hostName: string) {
