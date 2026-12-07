@@ -3,7 +3,9 @@ import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i1
 import { captureAccess, useProtectedCallback, useProtectedInvoke } from './access';
 import { useEffect, useRef, useState } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { MAX_VOICE_SECONDS, mono16k, validModelFile } from "./voice";
+import { MAX_VOICE_SECONDS, mono16k } from "./voice";
+import { ModelOptions } from './VoiceModelSettingsPanel';
+import { validateModels, type Model } from './voiceModels';
 import { useDictationHistory } from './voiceHistory';
 import VoiceHistoryPanel from './VoiceHistoryPanel';
 import ToolHelp from './ToolHelp';
@@ -11,9 +13,6 @@ import type { DirectDictation } from './voiceDelivery';
 import CloudVoiceSettingsPanel from './CloudVoiceSettingsPanel';
 import { CLOUD_LANGUAGES, useCloudConfiguration, validateCloudQuota, type CloudSnapshot, type CloudQuota } from './cloudVoice';
 
-type Model = { id: string; bytes: number };
-type CatalogModel = {id:string;file:string;label:string;bytes:number;sha256:string;revision:string};
-type DownloadProgress = {requestId:string;received:number;total:number;stage:'downloading'|'verifying'|'installed'};
 type ParakeetStatus = {
   available: boolean; reason: string; installed: boolean; ready: boolean; busy: boolean;
   stage: 'idle'|'downloading'|'preparing'|'loading'|'transcribing'|'removing'|'finishing';
@@ -37,15 +36,13 @@ type AppleCapability = {
   installedLanguages: string[];
   reservedLanguages: string[];
 };
-type VoiceProgress = {key: 'voiceConnectingPublisher' | 'voiceVerifyingModel' | 'voiceModelInstalled' | 'voiceTranscribingCloud' | 'voiceTranscribingLocal' | 'voiceCancellingModel' | 'voiceAlreadyInstalled' | 'voiceReleasingApple' | 'voiceDownloadingApple'} | {key: 'voiceDownloadProgress' | 'voiceImportProgress'; percent:number};
-function progressText(value: VoiceProgress): string {
-  return 'percent' in value ? t(value.key,{percent:formatNumber(value.percent)}) : t(value.key);
-}
-export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange, onOpenCloudSettings, settingsBusy = false }: {
+type VoiceProgress = 'voiceTranscribingCloud' | 'voiceTranscribingLocal' | 'voiceReleasingApple' | 'voiceDownloadingApple';
+export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange, onOpenCloudSettings, onOpenModelSettings, settingsBusy = false }: {
   sessionId?: string;
   onDirectDictation?: (request: DirectDictation) => Promise<void>;
   onBusyChange?: (busy:boolean)=>void;
   onOpenCloudSettings?: ()=>void;
+  onOpenModelSettings?: ()=>void;
   settingsBusy?: boolean;
 }) {
   useUi();
@@ -57,11 +54,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
   const access = useRef(captureAccess()).current;
   const [models, setModels] = useState<Model[]>([]);
   const [model, setModel] = useState("");
-  const [catalog, setCatalog] = useState<CatalogModel[]>([]);
-  const [catalogId, setCatalogId] = useState('tiny.en');
-  const [downloading, setDownloading] = useState(false);
-  const [cancellingDownload, setCancellingDownload] = useState(false);
-  const [downloadBytes, setDownloadBytes] = useState(0);
   const [language, setLanguage] = useState("auto");
   const [engine, setEngine] = useState<"whisper" | "apple" | "cloud" | "parakeet">("whisper");
   const [parakeet, setParakeet] = useState<ParakeetStatus>({available:false, reason:'', installed:false, ready:false, busy:false, stage:'idle', requestId:null, received:0, total:PARAKEET_BYTES});
@@ -95,9 +87,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
   const stream = useRef<MediaStream | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generation = useRef(0);
-  const importId = useRef("");
   const appleRequest = useRef("");
-  const downloadRequest = useRef("");
   const cloudRequest = useRef("");
   const parakeetRequest = useRef('');
   const parakeetState = useRef(parakeet);
@@ -164,16 +154,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
     if (cloudSnapshot) setCloudLanguage(previous => cloudSnapshot.capabilities.languages.includes(previous) ? previous
       : cloudSnapshot.capabilities.languages.includes('auto') ? 'auto' : cloudSnapshot.capabilities.languages[0]);
   }, [cloudSnapshot]);
-  async function refreshCatalog() {
-    const entries = await invoke<CatalogModel[]>('voice_model_catalog');
-    if(!Array.isArray(entries) || entries.length>4 || entries.some(entry=>!entry || !['tiny','tiny.en','base','base.en'].includes(entry.id)
-      || entry.file!==`ggml-${entry.id}.bin` || typeof entry.label!=='string' || entry.label.length>80
-      || !Number.isSafeInteger(entry.bytes) || entry.bytes<1024 || entry.bytes>160*1024*1024
-      || !/^[0-9a-f]{64}$/.test(entry.sha256) || !/^[0-9a-f]{40}$/.test(entry.revision))
-      || new Set(entries.map(entry=>entry.id)).size!==entries.length)throw new LocalUiError('voiceInvalidCatalog');
-    setCatalog(entries);
-    setCatalogId(previous=>entries.some(entry=>entry.id===previous)?previous:entries[0]?.id ?? '');
-  }
   async function refreshApple() {
     const value = await invoke<AppleCapability>("apple_speech_capability");
     if (
@@ -208,28 +188,16 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
     );
   }
   async function refresh() {
-    const value = await invoke<Model[]>("voice_models");
-    if (
-      !Array.isArray(value) ||
-      value.length > 3 ||
-      value.some(
-        (item) =>
-          !item ||
-          typeof item.id !== "string" ||
-          !/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.bin$/.test(item.id) ||
-          !Number.isSafeInteger(item.bytes) ||
-          item.bytes < 1024 ||
-          item.bytes > 160 * 1024 * 1024,
-      )
-    )
-      throw new LocalUiError('voiceInvalidModels');
+    const value = validateModels(await invoke<Model[]>("voice_models"));
     setModels(value);
-    setModel((previous) =>
-      value.some((item) => item.id === previous)
-        ? previous
-        : value[0]?.id || "",
-    );
+    setModel((previous) => value.some((item) => item.id === previous) ? previous : value[0]?.id || "");
   }
+  // Models are managed in Settings; reread them once that page closes.
+  const settingsWasBusy = useRef(settingsBusy);
+  useEffect(() => {
+    if (settingsWasBusy.current && !settingsBusy && canPublish()) void refresh().catch(e => setError(e));
+    settingsWasBusy.current = settingsBusy;
+  }, [settingsBusy]);
   function releaseMicrophone() {
     clearTimeout(timer.current);
     stream.current?.getTracks().forEach((track) => track.stop());
@@ -239,7 +207,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
     mounted.current = true;
     void refresh().catch((e) => { if (canPublish()) setError(e); });
     void refreshApple().catch(() => {});
-    void refreshCatalog().catch(() => {});
     void refreshParakeet().catch(() => {});
     const hidden = () => {
       if (document.visibilityState !== "visible") cancel();
@@ -263,13 +230,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         void invoke("apple_speech_cancel", {
           requestId: appleRequest.current,
         }).catch(() => {});
-      if (importId.current)
-        void invoke("voice_import_finish", {
-          id: importId.current,
-          cancel: true,
-        }).catch(() => {});
-      const requestId=downloadRequest.current;downloadRequest.current='';
-      if(requestId)void invoke('voice_download_cancel',{requestId}).catch(()=>{});
     };
   }, []);
   async function parakeetAsset(remove: boolean) {
@@ -293,82 +253,13 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
       }
     }
   }
-  async function downloadModel() {
-    const selected=catalog.find(entry=>entry.id===catalogId);if(!selected || downloadRequest.current || busy || recording)return;
-    const requestId=crypto.randomUUID();const current=++generation.current;
-    downloadRequest.current=requestId;setBusy(true);setDownloading(true);setCancellingDownload(false);setDownloadBytes(0);setError('');setProgress({key:'voiceConnectingPublisher'});
-    try {
-      const events=new Channel<DownloadProgress>();
-      events.onmessage=guardCallback((event: DownloadProgress)=>{
-      if(current!==generation.current || downloadRequest.current!==requestId || event?.requestId!==requestId || event.total!==selected.bytes
-        || !Number.isSafeInteger(event.received) || event.received<0 || event.received>event.total
-        || !['downloading','verifying','installed'].includes(event.stage))return;
-      setDownloadBytes(event.received);
-      setProgress(event.stage==='verifying'?{key:'voiceVerifyingModel'}:event.stage==='installed'?{key:'voiceModelInstalled'}:{key:'voiceDownloadProgress',percent:Math.floor(event.received/event.total*100)});
-      });
-      await invoke('voice_download_model',{id:selected.id,requestId,events});
-      if(downloadRequest.current===requestId) {
-        await refresh();
-        if(current===generation.current)setModel(selected.file);
-      }
-    }catch(e){if(current===generation.current && downloadRequest.current===requestId)setError(e);}
-    finally {
-      if(downloadRequest.current===requestId){downloadRequest.current='';setDownloading(false);setCancellingDownload(false);setBusy(false);setProgress(null);}
-    }
-  }
-  async function importModel(file?: File) {
-    if (!file) return;
-    const current = ++generation.current;
-    setError("");
-    setBusy(true);
-    let id = "";
-    try {
-      validModelFile(file);
-      id = await invoke<string>("voice_import_begin", {
-        name: file.name,
-        bytes: file.size,
-      });
-      importId.current = id;
-      for (let offset = 0; offset < file.size; offset += 1024 * 1024) {
-        if (current !== generation.current)
-          throw new LocalUiError('voiceImportCancelled');
-        const bytes = Array.from(
-          new Uint8Array(
-            await file.slice(offset, offset + 1024 * 1024).arrayBuffer(),
-          ),
-        );
-        await invoke("voice_import_chunk", { id, offset, bytes });
-        if (current === generation.current)
-          setProgress(
-            {key:'voiceImportProgress',percent:Math.round((Math.min(file.size, offset + bytes.length) / file.size) * 100)},
-          );
-      }
-      if (current !== generation.current) throw new LocalUiError('voiceImportCancelled');
-      await invoke("voice_import_finish", { id, cancel: false });
-      id = "";
-      importId.current = "";
-      if (current === generation.current) await refresh();
-    } catch (e) {
-      if (id)
-        await invoke("voice_import_finish", { id, cancel: true }).catch(
-          () => {},
-        );
-      if (current === generation.current) setError(e);
-    } finally {
-      importId.current = "";
-      if (current === generation.current) {
-        setBusy(false);
-        setProgress(null);
-      }
-    }
-  }
   async function transcribe(blob: Blob, current: number, historyCapture: ReturnType<typeof history.capture>, delivery: {direct:boolean;autoSend:boolean;claimed:boolean}) {
     if (current !== generation.current) return;
     if (!canPublish()) { releaseMicrophone(); return; }
     releaseMicrophone();
     setRecording(false);
     setBusy(true);
-    setProgress({key:engine === 'cloud'?'voiceTranscribingCloud':'voiceTranscribingLocal'});
+    setProgress(engine === 'cloud'?'voiceTranscribingCloud':'voiceTranscribingLocal');
     let context: AudioContext | undefined;
     let requestId = "";
     try {
@@ -541,13 +432,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
       void cancelParakeet(parakeetId);
       return;
     }
-    if(downloadRequest.current) {
-      const requestId=downloadRequest.current;setCancellingDownload(true);setProgress({key:'voiceCancellingModel'});
-      void invoke<boolean>('voice_download_cancel',{requestId}).then(cancelled=>{
-        if(!cancelled && downloadRequest.current===requestId){setProgress({key:'voiceAlreadyInstalled'});void refresh().catch(()=>{});}
-      }).catch(e=>{if(downloadRequest.current===requestId){setCancellingDownload(false);setError(e);}});
-      return;
-    }
     if (recorder.current?.state === "recording") recorder.current.stop();
     releaseMicrophone();
     setRecording(false);
@@ -568,9 +452,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
     setBusy(true);
     setError("");
     setProgress(
-      remove
-        ? {key:'voiceReleasingApple'}
-        : {key:'voiceDownloadingApple'},
+      remove ? 'voiceReleasingApple' : 'voiceDownloadingApple',
     );
     try {
       await invoke(remove ? "apple_speech_remove" : "apple_speech_install", {
@@ -618,27 +500,6 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
       {engine === "whisper" ? (
         <>
           <p>{t('voiceWhisperHint')}</p>
-          <ToolHelp label={t('voiceWhisperAbout')}>{t('voiceWhisperDetails')}</ToolHelp>
-          {catalog.length>0 && <>
-            <label>{t('voiceDownloadableModel')}<select value={catalogId} disabled={working || recording} onChange={event=>setCatalogId(event.target.value)}>
-              {catalog.map(entry=><option key={entry.id} value={entry.id}>{t('voiceCatalogOption',{label:entry.label,size:formatNumber(entry.bytes/1024/1024,{minimumFractionDigits:1,maximumFractionDigits:1}),installed:models.some(item=>item.id===entry.file)?t('voiceInstalledSuffix'):''})}</option>)}
-            </select></label>
-            <button disabled={working || recording || !catalog.some(entry=>entry.id===catalogId) || models.length>=3 || models.some(item=>item.id===catalog.find(entry=>entry.id===catalogId)?.file)} onClick={()=>void downloadModel()}>{t('voiceDownloadSelected')}</button>
-            {models.length>=3 && <p>{t('voiceMaximumModels')}</p>}
-            {downloading && <progress aria-label={t('voiceModelDownload')} value={downloadBytes} max={catalog.find(entry=>entry.id===catalogId)?.bytes ?? 1}/>}
-          </>}
-          <label>
-            {t('voiceImportModel')}
-            <input
-              type="file"
-              accept=".bin"
-              disabled={working || recording}
-              onChange={(event) => {
-                void importModel(event.target.files?.[0]);
-                event.target.value = "";
-              }}
-            />
-          </label>
           <label>
             {t('voiceModel')}
             <select
@@ -646,24 +507,10 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
               disabled={working || recording}
               onChange={(event) => setModel(event.target.value)}
             >
-              <option value="">{t('voiceChooseModel')}</option>
-              {models.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {t('voiceCatalogOption',{label:item.id,size:formatNumber(Math.round(item.bytes/1024/1024)),installed:''})}
-                </option>
-              ))}
+              <ModelOptions models={models}/>
             </select>
           </label>
-          <button
-            disabled={!model || working || recording}
-            onClick={() => {
-              void invoke("voice_remove_model", { id: model })
-                .then(refresh)
-                .catch((e) => setError(e));
-            }}
-          >
-            {t('voiceRemoveSelected')}
-          </button>
+          {onOpenModelSettings && <button type="button" disabled={working || recording} onClick={onOpenModelSettings}>{t('voiceManageModels')}</button>}
           <label>
             {t('voiceLanguage')}
             <select
@@ -771,7 +618,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         >
           {recording ? t('voiceStop') : t('voiceRecord')}
         </button>
-        {(busy || recording || (parakeet.busy && parakeet.requestId)) && <button disabled={(downloading && cancellingDownload) || parakeet.stage === 'finishing'} onClick={cancel}>{parakeet.stage === 'finishing' ? t('voiceFinishingCancel') : downloading?(cancellingDownload?t('voiceCancellingDownload'):t('voiceCancelDownload')):t('voiceCancel')}</button>}
+        {(busy || recording || (parakeet.busy && parakeet.requestId)) && <button disabled={parakeet.stage === 'finishing'} onClick={cancel}>{parakeet.stage === 'finishing' ? t('voiceFinishingCancel') : t('voiceCancel')}</button>}
       </div>
       {(parakeet.busy || progress) && <p role="status">{parakeet.busy && parakeet.requestId ? (
         parakeet.stage === 'finishing' ? t('voiceParakeetFinishing')
@@ -779,7 +626,7 @@ export default function VoicePanel({ sessionId, onDirectDictation, onBusyChange,
         : parakeet.stage === 'preparing' ? t('voiceParakeetPreparing')
         : parakeet.stage === 'loading' ? t('voiceParakeetLoading')
         : parakeet.stage === 'removing' ? t('voiceParakeetRemoving') : t('voiceParakeetTranscribing')
-      ) : progress ? progressText(progress) : t('voiceEngineBusy')}</p>}
+      ) : progress ? t(progress) : t('voiceEngineBusy')}</p>}
       {deliveryStatus && <p role="status">{t(deliveryStatus)}</p>}
       <label>
         {t('voiceDraft')}
