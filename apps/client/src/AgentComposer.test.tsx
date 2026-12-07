@@ -874,17 +874,17 @@ it('does not send a composing draft when its confirmed pane changes',async()=>{
 
 // The agent's own input box, read from the pane screen, is mirrored into the draft (TUI to Agent).
 const claudeBox=(text:string)=>['','─'.repeat(100),`❯ ${text}`,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];
-function paneScreen(initial:readonly string[],cursor?:{x:number;y:number}) {
-  let rows=initial;const listeners=new Set<()=>void>();
-  const source={cursor:cursor && (()=>cursor),readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
+function paneScreen(initial:readonly string[],initialFaint?:readonly number[],cursor?:{x:number;y:number}) {
+  let rows=initial,faint=initialFaint;const listeners=new Set<()=>void>();
+  const source={cursor:cursor && (()=>cursor),...faint&&{readFaintRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>!!faint?.includes(first+index))},readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
     subscribe:(listener:(event:{type:'output'})=>void)=>{const notify=()=>listener({type:'output'});listeners.add(notify);return {dispose:()=>void listeners.delete(notify)};}};
-  return {source:source as unknown as NonNullable<Parameters<typeof AgentComposer>[0]['screen']>,show:(next:readonly string[])=>{rows=next;listeners.forEach(notify=>notify());}};
+  return {source:source as unknown as NonNullable<Parameters<typeof AgentComposer>[0]['screen']>,show:(next:readonly string[],nextFaint?:readonly number[])=>{rows=next;faint=nextFaint;listeners.forEach(notify=>notify());}};
 }
 const settled=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
 const mirrorOf=(path:string)=>({...conversation,path,report:{...conversation.report,sessionId:path}});
 
 it('puts the composer caret where the terminal cursor is in the agent input box',async()=>{
-  const pane=paneScreen(claudeBox('hello wor'),{x:8,y:2});mount({screen:pane.source,conversation:mirrorOf('/mirror/caret.jsonl')});
+  const pane=paneScreen(claudeBox('hello wor'),undefined,{x:8,y:2});mount({screen:pane.source,conversation:mirrorOf('/mirror/caret.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   expect(box().selectionStart).toBe(6);
 });
@@ -925,6 +925,46 @@ it('mirrors nothing while a dialog is open, a composition is open, or in another
   cleanup();
   mount({screen:paneScreen(claudeBox('')).source,conversation:mirrorOf('/mirror/d.jsonl')});
   await settled();expect(box().value).toBe('');
+});
+
+// Claude Code's suggested next prompt is drawn faint in its empty input box (row 2 of `claudeBox`): the composer's placeholder, never a draft.
+it('shows the faint suggestion as the placeholder without mirroring it, takes it with Tab, and sends it as a typed draft',async()=>{
+  const pane=paneScreen(claudeBox('commit this'),[2]);mount({screen:pane.source,conversation:mirrorOf('/suggest/a.jsonl')});
+  await waitFor(()=>expect(box().placeholder).toBe('commit this'));
+  await settled();expect(box().value).toBe('');expect(screen.queryByText(t('agentMirrorSynced'))).toBeNull();
+  expect(screen.getByRole('button',{name:t('agentComposerUseSuggestionOf',{text:'commit this'})})).toBeTruthy();
+  fireEvent.keyDown(box(),{key:'Tab'});
+  expect(box().value).toBe('commit this');expect(box().selectionStart).toBe(11);
+  expect(screen.queryByRole('button',{name:t('agentComposerUseSuggestionOf',{text:'commit this'})})).toBeNull();
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect((inputs()[0].input as {text:string}).text).toBe('commit this'));
+});
+
+it('takes the suggestion with Right Arrow or the Use suggestion chip, and leaves other keys alone',async()=>{
+  const pane=paneScreen(claudeBox('commit this'),[2]);mount({screen:pane.source,conversation:mirrorOf('/suggest/b.jsonl')});
+  await waitFor(()=>expect(box().placeholder).toBe('commit this'));
+  fireEvent.keyDown(box(),{key:'Tab',shiftKey:true});fireEvent.keyDown(box(),{key:'ArrowLeft'});expect(box().value).toBe('');
+  fireEvent.keyDown(box(),{key:'ArrowRight'});expect(box().value).toBe('commit this');
+  type('');
+  await waitFor(()=>expect(screen.getByRole('button',{name:t('agentComposerUseSuggestionOf',{text:'commit this'})})).toBeTruthy());
+  fireEvent.click(screen.getByText(t('agentComposerUseSuggestion')));
+  expect(box().value).toBe('commit this');
+});
+
+it('drops the suggestion when the agent starts a turn, and offers none for text typed in the terminal, a backend without faint cells or a draft',async()=>{
+  const pane=paneScreen(claudeBox('commit this'),[2]);mount({screen:pane.source,conversation:mirrorOf('/suggest/c.jsonl')});
+  await waitFor(()=>expect(box().placeholder).toBe('commit this'));
+  type('mine');expect(box().placeholder).toBe(t('agentComposerLabel'));type('');expect(box().placeholder).toBe('commit this');
+  pane.show(claudeBox(''),[]);
+  await waitFor(()=>expect(box().placeholder).toBe(t('agentComposerLabel')));
+  expect(screen.queryByText(t('agentComposerUseSuggestion'))).toBeNull();
+  // The same words, not faint: typed in the terminal, so mirrored.
+  pane.show(claudeBox('commit this'),[]);
+  await waitFor(()=>expect(box().value).toBe('commit this'));
+  cleanup();
+  mount({screen:paneScreen(claudeBox('commit this')).source,conversation:mirrorOf('/suggest/d.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('commit this'));expect(box().placeholder).toBe(t('agentComposerLabel'));
 });
 
 // Drafts are stored per host, agent and the agent's own session, so they outlive a reload, a reconnect and a switch of conversation.
