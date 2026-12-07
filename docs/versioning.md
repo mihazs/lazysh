@@ -1,6 +1,6 @@
 # Versioning and milestone releases
 
-lazysh uses Changesets 3.0.3 under Bun 1.3.14 to prepare reviewed version PRs.
+lazysh uses Changesets 3.0.3 under Bun 1.4.5 to prepare reviewed version PRs.
 All owned private workspace packages listed in `.changeset/bun-lock.ts` form one fixed release group. Their
 generated package changelogs describe each release. Version preparation itself
 does not publish packages or installers. Merging the reviewed version transition
@@ -70,7 +70,7 @@ The App's About action and About description read the same client manifest
 version at build time; their translated labels do not embed an independent
 version or request it asynchronously from native code.
 
-Bun 1.3.14 leaves version-only workspace entries in `bun.lock` stale even after
+Bun 1.3.14 left version-only workspace entries in `bun.lock` stale even after
 ordinary install or `--lockfile-only --force`. The maintained
 `.changeset/bun-lock.ts` compatibility module validates exact owned paths/names,
 stable synchronized manifest/native-lock versions and the supported Bun lock
