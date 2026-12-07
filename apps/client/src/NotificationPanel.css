@@ -38,3 +38,5 @@
 .notification-panel .inbox-show-read input { width: 20px; height: 20px; accent-color: var(--accent); }
 .notification-panel .inbox-all-read { margin: 12px 18px; color: var(--muted); font-size: 13px; }
 .notification-panel .inbox-row[data-read="true"] .inbox-row-body strong { font-weight: 500; opacity: .75; }
+
+.notification-panel[data-embedded] { padding-bottom: 6px; }
