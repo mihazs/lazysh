@@ -439,7 +439,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {where && <span className="agent-view-where">{where}</span>}
           {state && <span className="agent-view-state" data-tone={state.tone} title={row && !selected?.status ? t('agentViewLastReportedState', {state: state.name}) : undefined}>{state.name}{waiting && waited && <> · <time dateTime={waited.waitingSince ?? waited.updatedAt}>{formatRelativeTime(waited.waitingSince ?? waited.updatedAt, now)}</time></>}</span>}
           {unlinked && <span className="agent-view-other">{t('agentViewOtherPane')}</span>}
-          {reader && <AgentHeaderPills session={info}/>}
+          {(reader || records) && <AgentHeaderPills session={info}/>}
         </AgentHeaderRegion>
       </div>
       <button ref={trigger} type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
@@ -529,7 +529,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot}
       modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
-    {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState}
+    {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState} onSession={setInfo}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
     {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}

@@ -164,6 +164,49 @@ fn kimi_code_discovers_and_reads_only_the_matching_main_journal() {
 }
 
 #[test]
+fn kimi_code_reports_the_permission_mode_the_journal_last_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let path = kimi_session(&root.join("wd_project/session_123"), "session_123");
+    let set =
+        |agent: &str, mode: &str| json!({"type":"permission.set_mode","agentId":agent,"mode":mode});
+    let metadata = json!({"type":"metadata","protocol_version":"1.5","min_protocol_version":"1.5"});
+    let prompt = |text: &str| json!({"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":text}],"origin":{"kind":"user"}}});
+    let mode = |path: &Path, offset: u64| {
+        serde_json::to_value(read_page(path, TranscriptAgent::KimiCode, offset, 50).unwrap())
+            .unwrap()
+    };
+    records(&path, &[metadata.clone(), prompt("Hello")]);
+    assert!(mode(&path, 0)["session"].is_null());
+    records(
+        &path,
+        &[
+            metadata.clone(),
+            set("main", "auto"),
+            set("agent-0", "yolo"),
+            prompt("Hello"),
+            set("main", "bad!mode"),
+        ],
+    );
+    let first = mode(&path, 0);
+    assert_eq!(first["session"]["mode"], "auto");
+    records(
+        &path,
+        &[
+            metadata,
+            set("main", "auto"),
+            prompt("Hello"),
+            set("main", "manual"),
+            set("main", "yolo"),
+        ],
+    );
+    let page = mode(&path, 0);
+    assert_eq!(page["session"]["mode"], "yolo");
+    let tail = page["nextOffset"].as_u64().unwrap();
+    assert!(mode(&path, tail)["session"].is_null());
+}
+
+#[test]
 fn kimi_code_discovery_keeps_projects_and_legacy_sessions_separate() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

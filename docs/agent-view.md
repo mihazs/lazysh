@@ -753,7 +753,9 @@ does not report is not drawn, never guessed from the last message.
 | Claude Code | Mode: Default, Plan mode, Accept edits, Auto, Bypass permissions | `permission-mode` transcript record, written at the next prompt after a change | Shift+Tab in the terminal, or **Permission mode** in the options |
 | Codex | Mode (collaboration mode), then approval policy and sandbox, such as `never · danger-full-access` | `turn_context` record: `collaboration_mode`, `approval_policy`, `sandbox_policy` | Codex's own `/approvals` and `/plan` commands |
 | OpenCode | Agent name as the mode (`build`, `plan`) | `agent` of the newest assistant message | OpenCode's agent switch (Tab) |
-| Gemini CLI, Grok Build, Copilot CLI, Kimi CLI, Droid | None | Their records carry no mode | Not shown |
+| Grok Build | Mode: `default`, `plan`, `ask` | ACP `current_mode_update` records in its session log; nothing before the first update | Grok Build's own plan-mode switch |
+| Kimi Code | Mode: `manual`, `auto`, `yolo` (shown as recorded) | The main agent's durable `permission.set_mode` journal record in `agents/main/wire.jsonl`, as written by Kimi Code 2.6.3; nothing before the first record. Shown in the header of the read-only records view, and kept until a later record changes it | Kimi Code's own permission-mode command |
+| Gemini CLI, Copilot CLI, Kimi CLI, Droid | None | Their records carry no mode (Gemini CLI's chat file records the model and tokens only) | Not shown |
 
 ## Input and control mapping
 

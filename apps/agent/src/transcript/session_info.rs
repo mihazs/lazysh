@@ -11,7 +11,7 @@ const MAX_LABEL: usize = 64;
 const MAX_NAME: usize = 128;
 
 /// A short identifier such as `claude-opus-5-5`, `plan` or `danger-full-access`.
-fn label(value: &Value) -> Option<&str> {
+pub(super) fn label(value: &Value) -> Option<&str> {
     value.as_str().and_then(label_text)
 }
 
