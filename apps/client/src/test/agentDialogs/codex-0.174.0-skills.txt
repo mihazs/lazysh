@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.174.0)
+     /tmp/lazysh-c/work-cx
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Skills
+  Choose an action
+
+
+› 1. List skills            Tip: press $ to open this list directly
+  2. Enable/Disable Skills  Enable or disable skills
+
+  enter select · esc back

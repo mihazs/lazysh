@@ -1,0 +1,127 @@
+import {describe, expect, it} from 'vitest';
+import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './agentDialogModel';
+import {corpus, fixtures, missing, unregistered} from './test/agentDialogFixtures';
+import {dialogScreen} from './test/agentDialogScreens';
+
+const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : 'Claude Code', dialogScreen(file));
+const dialog = (file: string): AgentDialog => {const found = read(file); if (!found) throw new Error(`${file}: no dialog`); return found;};
+
+describe('the registry of recorded screens', () => {
+  it('names every recorded screen and no screen that is gone', () => {
+    expect(unregistered(corpus())).toEqual([]);
+    expect(missing(corpus())).toEqual([]);
+  });
+  it('flags a screen that is recorded without an entry, and an entry without a screen', () => {
+    expect(unregistered([...corpus(), 'claude-9.9.9-new-dialog.txt'])).toEqual(['claude-9.9.9-new-dialog.txt']);
+    expect(missing(corpus().filter(file => file !== 'trust.txt'))).toEqual(['trust']);
+  });
+  it.each(fixtures.filter(entry => entry.agent !== 'OpenCode'))('reads $file as the model the registry expects', entry => {
+    const found = read(entry.file);
+    if (entry.kind === 'none') {expect(found, entry.note).toBeUndefined(); return;}
+    expect(found?.kind).toBe(entry.kind);
+    if (entry.kind === 'choice' || entry.kind === 'multi') expect(found).toMatchObject({id: entry.id, danger: entry.danger, selected: entry.selected, options: expect.any(Array)});
+    if (entry.kind === 'choice' || entry.kind === 'multi') expect(found?.options).toHaveLength(entry.options);
+    if (entry.kind === 'input') expect(found).toMatchObject({id: entry.id, input: {secret: entry.secret}});
+    // A dialog nothing reads still carries the terminal's own text, so it can be shown with a way to the terminal.
+    if (entry.kind === 'unknown') expect(found?.text.length).toBeGreaterThan(0);
+  });
+  it('has no reader for OpenCode yet, and says so for each recorded modal', () => {
+    for (const entry of fixtures.filter(candidate => candidate.agent === 'OpenCode')) expect(entry.kind).toBe('none');
+  });
+  // A dangerous row the vendor highlights by default would mean one Enter removes a safeguard: the guard flags it. A caution may be the vendor's default (Codex highlights
+  // "Trust and continue"), which is why a container never draws the TUI's highlight as the app's own default.
+  it('never finds the vendor highlighting a dangerous choice by default', () => {
+    for (const entry of fixtures) {
+      const found = entry.kind === 'choice' ? read(entry.file) : undefined;
+      if (found) expect(found.options[found.selected].danger, `${entry.file} highlights "${found.options[found.selected].label}"`).not.toBe('dangerous');
+    }
+  });
+  it('records that Codex highlights Trust and continue, a caution', () => {
+    const found = dialog('codex-0.174.0-trust');
+    expect(found.options[found.selected]).toMatchObject({label: 'Trust and continue', danger: 'caution'});
+  });
+});
+
+describe('danger levels', () => {
+  it('asks for a confirm step before bypass permissions, and never when the safe row is the one chosen', () => {
+    const found = dialog('claude-2.1.326-firstrun-bypass');
+    expect(found).toMatchObject({id: 'bypass-permissions', danger: 'dangerous', cancel: true});
+    expect(found.options.map(option => [option.label, option.danger])).toEqual([['No, exit', 'none'], ['Yes, I accept', 'dangerous']]);
+  });
+  it('treats trusting a folder as a caution, and as dangerous when it loads hooks and MCP servers', () => {
+    expect(dialog('trust').options[1].danger).toBe('caution');
+    expect(dialog('claude-2.1.326-firstrun-trust-hooks').options.map(option => option.danger)).toEqual(['none', 'dangerous']);
+    expect(dialog('codex-0.174.0-trust').options.map(option => option.danger)).toEqual(['caution', 'none']);
+  });
+  it('marks every future MCP server dangerous and one server a caution', () => {
+    expect(dialog('claude-2.1.326-firstrun-mcp-single').options.map(option => [option.label, option.danger])).toEqual([
+      ['Use this MCP server', 'caution'], ['Use this and all future MCP servers in this project', 'dangerous'], ['Continue without using this MCP server', 'none']]);
+  });
+  it('marks Codex Full Access dangerous, and a rule that is kept for later a caution', () => {
+    expect(dialog('codex-permissions').options.map(option => option.danger)).toEqual(['none', 'caution', 'dangerous', 'none']);
+    expect(dialog('codex-approval').options.map(option => option.danger)).toContain('caution');
+  });
+});
+
+describe('the keys that choose an option', () => {
+  it('moves the highlight to the row and presses Enter, from either side of it', () => {
+    const found = dialog('claude-2.1.326-firstrun-mcp-single');
+    expect(found.selected).toBe(2);
+    expect(keysFor(found, 0)).toEqual(['Up', 'Up', 'Enter']);
+    expect(keysFor(found, 2)).toEqual(['Enter']);
+    expect(keysFor(dialog('trust'), 1)).toEqual(['Down', 'Enter']);
+    expect(keysFor(dialog('codex-permissions'), 0)).toEqual(['Up', 'Up', 'Up', 'Enter']);
+    expect(keysFor(dialog('codex-permissions'), 2)).toEqual(['Up', 'Enter']);
+  });
+  it('gives no keys for an option outside the list, or for a dialog that is not a plain list', () => {
+    expect(keysFor(dialog('trust'), 2)).toEqual([]);
+    expect(keysFor(dialog('trust'), -1)).toEqual([]);
+    expect(keysFor(dialog('claude-2.1.326-firstrun-mcp'), 0)).toEqual([]);
+    expect(keysFor(dialog('claude-2.1.326-memory'), 0)).toEqual([]);
+  });
+});
+
+describe('a check list', () => {
+  const mcp = () => dialog('claude-2.1.326-firstrun-mcp');
+  it('reads the boxes the TUI shows ticked and the row that confirms them', () => {
+    expect(mcp()).toMatchObject({kind: 'multi', id: 'mcp-approval', selected: 0, submit: {label: 'Enable selected', danger: 'caution'}});
+    expect(mcp().options.map(option => [option.label, option.checked])).toEqual([['demo', true], ['demo2', true]]);
+  });
+  it('ticks a box with Space after the arrows, and confirms from the row below them', () => {
+    expect(toggleKeys(mcp(), 1)).toEqual(['Down', 'Space']);
+    expect(toggleKeys(mcp(), 0)).toEqual(['Space']);
+    expect(toggleKeys(mcp(), 2)).toEqual([]);
+    expect(submitKeys(mcp())).toEqual(['Down', 'Down', 'Enter']);
+  });
+  it('follows the highlight onto the confirming row', () => {
+    const onSubmit = dialogScreen('claude-2.1.326-firstrun-mcp').map(row => row.replace('❯ [✔] demo', '  [✔] demo').replace('     Enable selected', '   ❯ Enable selected'));
+    const found = readDialog('Claude Code', onSubmit);
+    expect(found?.selected).toBe(2);
+    expect(submitKeys(found!)).toEqual(['Enter']);
+  });
+});
+
+describe('a text box', () => {
+  it('reads the directory path box as plain text and the API key box as a secret', () => {
+    expect(dialog('claude-2.1.326-add-dir')).toMatchObject({kind: 'input', input: {secret: false}, cancel: true});
+    expect(dialog('codex-0.174.0-signin-apikey').input?.secret).toBe(true);
+  });
+  it('is never a search box that filters a list', () => {
+    expect(dialog('config').kind).toBe('unknown');
+  });
+});
+
+describe('a dialog no reader takes exactly', () => {
+  it('is unknown, keeps the terminal text and has no keys', () => {
+    for (const file of ['claude-2.1.326-memory', 'claude-2.1.326-release-notes', 'codex-0.174.0-theme', 'permissions-tabs']) {
+      const found = dialog(file);
+      expect(found).toMatchObject({kind: 'unknown', id: 'unknown', options: [], rows: []});
+      expect(found.text).toMatch(/\S/);
+      expect(keysFor(found, 0)).toEqual([]);
+    }
+  });
+  it('changes signature when the text changes', () => {
+    const changed = readDialog('Claude Code', dialogScreen('claude-2.1.326-memory').map(row => row.replace('Open auto-memory folder', 'Open the folder')));
+    expect(changed?.signature).not.toBe(dialog('claude-2.1.326-memory').signature);
+  });
+});

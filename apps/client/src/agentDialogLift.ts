@@ -43,7 +43,7 @@ const checkbox = /^(?:\[.?\]|[☐☑☒])/;
 const firstRunPages = [{title: /^ {1,2}Choose the text style\b/, body: /^ {1,2}To change this later\b/}];
 export const limits = {options: 12, body: 12, hint: 4, text: 300};
 const indent = (line: string) => line.length - line.trimStart().length;
-const lastWhere = <T>(items: readonly T[], test: (item: T, index: number) => boolean) => { let index = items.length; while (--index >= 0 && !test(items[index], index)); return index; };
+export const lastWhere = <T>(items: readonly T[], test: (item: T, index: number) => boolean) => { let index = items.length; while (--index >= 0 && !test(items[index], index)); return index; };
 export const clip = (text: string) => text.length > limits.text ? `${text.slice(0, limits.text - 1)}…` : text;
 
 export function liftDialog(screen: readonly string[]): Lift {

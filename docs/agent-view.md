@@ -924,6 +924,48 @@ conversation binds and the view used to say only "No agent conversation for this
 - **Still read-only.** Herdr and Zellij read the agent pane through the host and need a pane without a session id first, so a fresh pane there shows no card yet. Pages that take text, multi-selects and unknown footers stay in
   the terminal. The remaining slices of [#3670](https://github.com/mihazs/lazysh/issues/3670) are the Codex hook-review and update dialogs, which were not captured.
 
+### Dialog model and registry
+
+Every reader returns one typed `AgentDialog` (`agentDialogModel.ts`, `readDialog(agent, screen)`): `kind` (`choice`, `multi`, `input` or `unknown`), `id` (`folder-trust`,
+`bypass-permissions`, `permissions`, ...), title, body, options (label, detail, `danger`, `checked`), the row the TUI highlights, the confirming row of a check list, the text box of an
+`input` dialog (`secret` for an API key, token or code), whether Esc leaves, the highest `danger`, the footer and the dialog's own rows as the terminal draws them. It draws
+nothing: a container (the dialog card now, the dock that replaces the composer next) renders it. `keysFor(dialog, index)` is the exact keys that choose an option (the arrows that
+move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Space) and `submitKeys` confirms the set; a dialog of any other kind has no keys.
+
+- **Danger is data** (`rules` in `agentDialogModel.ts`): `dangerous` for Bypass Permissions "Yes, I accept", Codex Full Access, "Use this and all future MCP servers" and trusting a folder whose
+  text says it loads `.claude/settings.json` hooks or MCP servers; `caution` for trusting a folder, using a custom API key, one MCP server, Codex's "Approve for me" and any option that keeps a
+  rule ("don't ask again"). A container must ask one more tap that names the consequence for either level ([#4113](https://github.com/mihazs/lazysh/issues/4113); today's card does it only for an option that keeps a rule) and must never draw the TUI's highlight as its own default: Codex highlights "Trust and continue"
+  by default, and the registry test fails if a vendor ever highlights a `dangerous` row.
+- **Nothing is hidden.** A dialog no reader takes exactly (tabs, a search box, a table, a footer that was not recorded, a login code) is `unknown` and keeps the terminal's own text (or the last
+  rows of the screen) for the read-only fallback with **Show terminal**; it has no keys and no rows to answer from.
+- **Registry and drift guard.** `src/test/agentDialogFixtures.ts` lists every recorded screen in `src/test/agentDialogs` with the agent and version that drew it and the model the reader must return
+  (`unregistered` and `missing` fail the test for a screen without an entry or an entry without a screen), so a vendor redraw or a new recorded screen fails a test before a card disappears.
+  Redact a recorded screen (no tokens, e-mails or home paths) before it is committed.
+
+| Agent (version) | Dialog | Model | Danger | Native card |
+| --- | --- | --- | --- | --- |
+| Claude Code 2.1.326 | Text style (theme), `/theme` | choice | none | yes |
+| Claude Code 2.1.326 | Login method (first run, `/login`) | unknown (no Enter footer) | none | terminal text |
+| Claude Code 2.1.326 | Folder trust (with the hooks and MCP wording) | choice `folder-trust` | dangerous | yes |
+| Claude Code 2.1.326 | Project MCP approval, one server | choice `mcp-approval` | dangerous (all future) | yes |
+| Claude Code 2.1.326 | Project MCP approval, several servers | multi `mcp-approval` | caution | model only, terminal |
+| Claude Code 2.1.326 | Custom API key approval | choice `api-key` | caution | yes |
+| Claude Code 2.1.326 | Bypass Permissions warning | choice `bypass-permissions` | dangerous | yes |
+| Claude Code 2.1.326 | `/model`, `/resume`, `/rewind`, `/export` | choice | none | yes |
+| Claude Code 2.1.326 | `/add-dir` | input (path) | none | model only, terminal |
+| Claude Code 2.1.326 | `/memory`, `/hooks`, `/release-notes`, `/config`, `/permissions`, `/status` | unknown | none | terminal text |
+| Codex 0.174.0 | Sign-in pages | choice `sign-in` / unknown (link) / input (API key, secret) | none | choice yes |
+| Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
+| Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
+| Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
+| Codex 0.174.0 | `/theme`, `/status`, `/resume` | unknown or none | none | terminal text |
+| OpenCode 2.3.2 | Update available (Skip, Update), models | none (no reader; highlight is a background colour only) | none | terminal |
+| Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
+
+Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of an npm or brew install (a banner under a source build), any
+permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI, Grok Build and Cline. The epic is
+[#4111](https://github.com/mihazs/lazysh/issues/4111).
+
 ## Schedule the dialog drift check on a development host
 
 Use a systemd user timer on a Linux development host with a dedicated checkout and the

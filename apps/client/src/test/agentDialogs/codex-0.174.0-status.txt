@@ -1,0 +1,39 @@
+
+  >_ OpenAI Codex (v0.174.0)
+     /tmp/lazysh-c/work-cx
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  >_ Session status                                                                       v0.174.0
+
+   Overview   Configuration   Session
+
+  Server:              Local background server
+  Model:               GPT-6.2-Sol (reasoning low)
+  Token usage:         0 total  (0 input + 0 output)
+  Limits:              data not available yet
+
+
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close
