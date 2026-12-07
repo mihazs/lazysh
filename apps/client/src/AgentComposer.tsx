@@ -137,7 +137,12 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const holdSend=useDialogOpen(sessionId) || dialogReported;
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
+  // Agent to TUI is written through tmux's guarded keys and paste only, for the text the agent would receive as typed (no attachment expanded, none queued).
+  const answer=control?.answer;
+  const boxWriter=useMemo(()=>answer && control?.ready && labels?.backend==='tmux' && guarded && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit('tmux',true)))
+    ? {clear:(lines:number)=>answer({kind:'clear_input',lines}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
+    [answer,control?.ready,labels?.backend,guarded,text,draft,queuedPrompts?.length]);
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,writer:boxWriter,
     adopt:text=>{edit(text);wantCaret.current=text.length;}});
   const live=shown && !!labels && !!source && access.current();
   const ready=!!control?.ready;
