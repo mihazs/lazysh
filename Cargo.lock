@@ -4142,6 +4142,7 @@ name = "lazysh-notification-client"
 version = "2.2.1"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "lazysh-common",
  "rand 0.10.3",
@@ -4151,6 +4152,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "uuid",
+ "web-push-native",
  "zeroize",
 ]
 
