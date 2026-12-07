@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { join, relative, resolve } from 'node:path';
 import { gitFixtureRoots, project } from './support/gitFixture';
 import { document, executedSteps, interpolate, type Context } from './support/workflowGraph';
@@ -189,6 +191,43 @@ test('the Parakeet action supplies Eigen over bounded verified HTTP/1.1 and reje
   ]));
   expect(await read(githubEnv)).toBe(`LAZYSH_PARAKEET_EIGEN_ARCHIVE=${join(directory, 'lazysh-parakeet-onnxruntime', eigenStep.env.EIGEN_NAME)}\n`);
 });
+
+/** Run the Eigen step with the real curl against a local HTTPS server whose first `dropped` connections are reset. */
+async function fetchEigenThroughDroppedConnections(dropped: number) {
+  const { root: directory } = await roots.create();
+  const key = join(directory, 'key.pem'), cert = join(directory, 'cert.pem'), bin = join(directory, 'bin');
+  const openssl = Bun.spawn(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
+    '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdout: 'ignore', stderr: 'ignore' });
+  expect(await openssl.exited).toBe(0);
+  await mkdir(bin);
+  // Trust only the fixture certificate and skip the pinned 5 s retry delay; every other flag is the action's own.
+  await writeFile(join(bin, 'curl'), `#!/bin/sh\nexec "${Bun.which('curl')}" "$@" --cacert "${cert}" --retry-delay 0\n`, { mode: 0o700 });
+  const versions: string[] = [];
+  const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, (request, response) => {
+    versions.push(request.httpVersion);
+    if (versions.length <= dropped) return request.socket.destroy();
+    response.setHeader('Content-Length', pinned.length).end(pinned);
+  }).listen(0, '127.0.0.1');
+  await new Promise(done => server.once('listening', done));
+  try {
+    const githubEnv = join(directory, 'github-env');
+    const child = Bun.spawn(['bash', '-e', '-c', eigenStep.run], { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...eigenStep.env,
+      PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv, EIGEN_SHA256: sha, EIGEN_SIZE: String(pinned.length),
+      EIGEN_URL: `https://localhost:${(server.address() as AddressInfo).port}/eigen.tar.gz` } });
+    const exit = await child.exited;
+    const archive = join(directory, 'lazysh-parakeet-onnxruntime', eigenStep.env.EIGEN_NAME);
+    return { exit, versions, archive: await read(archive), env: await read(githubEnv) };
+  } finally { server.close(); }
+}
+
+test('the Eigen step recovers from reset HTTPS connections within its retry bound and fails once recovery is exhausted', async () => {
+  const recovered = await fetchEigenThroughDroppedConnections(3);
+  expect(recovered).toMatchObject({ exit: 0, archive: pinned, versions: ['1.1', '1.1', '1.1', '1.1'] });
+  expect(recovered.env).toMatch(/^LAZYSH_PARAKEET_EIGEN_ARCHIVE=.*eigen-5\.0\.1\.tar\.gz\n$/);
+  const exhausted = await fetchEigenThroughDroppedConnections(4);
+  expect(exhausted.exit).not.toBe(0);
+  expect(exhausted).toMatchObject({ env: undefined, versions: ['1.1', '1.1', '1.1', '1.1'] });
+}, 60_000);
 
 /** Run the action's provisioning step with fixture bytes pinned in place of the real archive's. */
 async function provisionOrt({ cached, served = pinned }: { cached?: string; served?: string } = {}) {
