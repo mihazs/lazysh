@@ -2794,6 +2794,8 @@ const translations = {
   agentMirrorSynced: ["Espelhado do terminal. Continue digitando para seguir o texto.", "Reflejado desde la terminal. Sigue escribiendo para continuarlo."],
   agentMirrorSkipped: ["Não espelhado: a caixa de mensagem do terminal tem outro texto além deste rascunho.", "No reflejado: el cuadro de mensaje de la terminal tiene otro texto además de este borrador."],
   agentComposerInsert: ["Inserir", "Insertar"],
+  agentComposerUseSuggestion: ["Usar sugestão", "Usar sugerencia"],
+  agentComposerUseSuggestionOf: ["Usar sugestão: {{text}}", "Usar sugerencia: {{text}}"],
   agentComposerChipCommands: ["Comandos", "Comandos"],
   agentComposerChipFiles: ["Arquivos", "Archivos"],
   agentComposerChipHistory: ["Histórico", "Historial"],

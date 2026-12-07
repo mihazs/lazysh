@@ -90,6 +90,9 @@ common hook input, and the companion keeps them under the same limits as Claude'
 
 ### Agent view
 
+Claude Code's suggested next prompt is read from the terminal screen by the Agent view, in faint text in the input box (see [Prompt suggestions](agent-view.md#prompt-suggestions)). The companion has nothing to supply: Claude Code writes it to neither the transcript nor a hook payload, so an older companion and a host with no companion behave the same.
+
+
 Every remote session has a **Terminal | Agent** switch in the header; on desktop,
 **Both** appears when the session area is at least 1100 px wide. The terminal keeps
 running unchanged and stays mounted, so switching never reconnects, writes to it or

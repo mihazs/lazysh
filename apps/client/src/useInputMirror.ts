@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {liftInputBox, type InputBox} from './agentInputLift';
+import {readScreenBox, type InputBox} from './agentInputLift';
 import type {ScreenSource} from './AgentPickerDock';
 
 /** What each conversation's composer and the agent's input box last agreed on, as text: it outlives the composer, as its draft does. */
@@ -39,8 +39,7 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       timer = undefined;
       const now = latest.current;
       if (gone || now.hold || now.paused) return;
-      const {length, rows} = screen.viewport();
-      const step = mirrorStep(liftInputBox(agent, screen.readRows!(length - rows, rows)), now.draft, synced.get(now.mirrorKey) ?? '');
+      const step = mirrorStep(readScreenBox(screen, agent).box, now.draft, synced.get(now.mirrorKey) ?? '');
       if (!step) return;
       synced.set(now.mirrorKey, step.last);
       if (step.set !== undefined) now.adopt(step.set);

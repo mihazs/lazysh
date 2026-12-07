@@ -265,6 +265,21 @@ export class XtermTerminalAdapter implements TerminalAdapter {
     return rows;
   }
 
+  readFaintRows(first: number, count: number, columns?: {start: number; end: number}) {
+    const buffer = this.xterm.buffer.active, cell = buffer.getNullCell();
+    return Array.from({length: Math.max(0, count)}, (_, i) => {
+      const line = buffer.getLine(first + i);
+      let text = false;
+      for (let x = columns?.start ?? 0; line && x < Math.min(columns?.end ?? line.length, line.length); x++) {
+        const c = line.getCell(x, cell);
+        if (!c?.getChars().trim()) continue;
+        if (!c.isDim()) return false;
+        text = true;
+      }
+      return text;
+    });
+  }
+
   search(query: string, direction: 1 | -1, from?: number): TerminalSearchHit | undefined {
     const buffer = this.xterm.buffer.active;
     return searchRows(buffer.length, row => buffer.getLine(row)?.translateToString(true) ?? '', query, direction, from);

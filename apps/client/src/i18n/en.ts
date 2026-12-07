@@ -2795,6 +2795,8 @@ export const english = {
   agentMirrorSynced: "Mirrored from the terminal. Keep typing to continue it.",
   agentMirrorSkipped: "Not mirrored: the terminal's message box holds other text than this draft.",
   agentComposerInsert: "Insert",
+  agentComposerUseSuggestion: "Use suggestion",
+  agentComposerUseSuggestionOf: "Use suggestion: {{text}}",
   agentComposerChipCommands: "Commands",
   agentComposerChipFiles: "Files",
   agentComposerChipHistory: "History",

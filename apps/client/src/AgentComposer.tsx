@@ -31,6 +31,8 @@ import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendRecei
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
 import {settleMirror,useInputMirror} from './useInputMirror';
+import {usePromptSuggestion} from './usePromptSuggestion';
+import AgentComposerSuggestion from './AgentComposerSuggestion';
 import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
@@ -139,6 +141,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const holdSend=useDialogOpen(sessionId) || dialogReported;
   const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
     adopt:text=>{edit(text);wantCaret.current=text.length;}});
+  // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
+  const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
+  const suggestion=draft?undefined:suggested;
+  const useSuggestion=()=>{if(!suggestion)return;edit(suggestion);wantCaret.current=suggestion.length;field.current?.focus({preventScroll:true});};
   const live=shown && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
@@ -276,9 +282,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
     {ready && !typed && !attachmentOptions && !terminalOpen && <AgentComposerInsert commands={!draft && !historyOpen} files={!!cwd && !mention && !historyOpen} history={history.length ? chips : undefined}
       onCommand={()=>insert('/',0)} onFile={()=>insert(draft.slice(0,caret).match(/(^|\s)$/)?'@':' @',caret)}/>}
+    {suggestion && <AgentComposerSuggestion text={suggestion} onUse={useSuggestion}/>}
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <div className="agent-composer-field">
-      <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={t('agentComposerLabel')}
+      <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={suggestion??t('agentComposerLabel')} data-suggestion={suggestion?'':undefined}
         onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);saveDraft(storedKey.current,{text:event.currentTarget.value});attach.compose.end(event.currentTarget.value);}}
@@ -293,6 +300,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
             if(event.key==='Tab' || (event.key==='Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey)){event.preventDefault();popup.pick(active);return;}
             if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setSlashClosed(true);setHistoryOpen(false);return;}
           }
+          // Tab and Right Arrow take the suggestion into the field, as in the agent's own box; the Enter that sends it is the next key.
+          if(suggestion && (event.key==='Tab' || event.key==='ArrowRight') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey){event.preventDefault();useSuggestion();return;}
           if((event.key==='ArrowUp' || event.key==='ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey){
             const next=recall(history,walk.current,draft,event.key==='ArrowUp'?'up':'down');
             if(next){event.preventDefault();walk.current=next;edit(next.text,false);}
