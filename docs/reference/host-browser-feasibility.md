@@ -191,11 +191,17 @@ Chromium with a disposable profile and no screencast, set a 412 × 915 viewport 
 for 3 seconds after a 1-second warmup. Four runs measured **40%, 41%, 41% and 40%** of one core. Unlike the
 relay run, this control uses a loopback DevTools port and a Playwright connection, keeps an extra blank tab,
 and excludes relay CPU. It is a useful comparison, not an isolated measurement of the cause of the lower
-paused values. The capture stops sending frames, but the measurement does not establish zero browser CPU or
-a universal definition of idle.
+paused values. The capture stops sending frames, but the measurement does not establish zero browser CPU: the
+page keeps running while hidden.
+
+**Idle** is defined here as at most half of the same run's active CPU, or 10% of one core when that is higher.
+The measurement test asserts that the mean of the two half-second windows between 1 and 2 seconds after the
+pause, and the following 2-second window, are idle by that definition. On the same host and page, a busy-page
+run gave active 50%, hidden 21%, 16%, 13%, 13% and later 14% (limit 25%); a light-page run gave active 7%,
+hidden 0%, 4%, 0%, 2% and later 1% (limit 10%). The test is still opt-in and Linux only.
 
 The measured active High rung stayed below the one-core budget for these pages. Hidden samples were
-low, but the test does not define a universal idle threshold or establish an exact transition time. `/proc`
+idle by the definition above within two seconds of the pause; the test does not measure the exact transition time. `/proc`
 uses 100 ticks per second here, so short windows are coarse; a child that starts and exits between snapshots
 can be missed. These figures include relay overhead and do not measure a physical phone, a real network,
 energy, another browser build, or other pages.
