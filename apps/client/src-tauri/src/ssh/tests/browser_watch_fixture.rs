@@ -197,8 +197,22 @@ async fn verify_setup(app: &App, id: &str, directory: &Path) {
             .unwrap();
         serde_json::to_value(outcome).unwrap()
     };
+    // A companion that predates `setup` answers with a usage error: that is "too old", not a failure.
+    let executable = directory.join("bin/lazysh-agent");
+    let held = directory.join("bin/held-setup-companion");
+    fs::rename(&executable, &held).unwrap();
+    fs::write(&executable, "#!/bin/sh\nexit 2\n").unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    let old = setup(serde_json::json!({"action": "apply", "shim": true})).await;
+    fs::remove_file(&executable).unwrap();
+    fs::rename(&held, &executable).unwrap();
+    assert_eq!(old, serde_json::json!({"status": "companionTooOld"}));
     let shim = |report: &Value| report["items"]["shim"]["state"].clone();
     let checked = setup(serde_json::json!({"action": "check"})).await;
+    if checked["status"] == "companionTooOld" {
+        // The companion this fixture runs was built without `setup` (the command and this client slice land independently).
+        return;
+    }
     assert_eq!(checked["status"], "report");
     assert_eq!(
         (shim(&checked), checked["recorded"]["shim"].clone()),
@@ -243,15 +257,4 @@ async fn verify_setup(app: &App, id: &str, directory: &Path) {
         setup(serde_json::json!({"action": "check"})).await["recorded"]["shim"],
         false
     );
-
-    // A companion that predates `setup` answers with a usage error: that is "too old", not a failure.
-    let executable = directory.join("bin/lazysh-agent");
-    let held = directory.join("bin/held-setup-companion");
-    fs::rename(&executable, &held).unwrap();
-    fs::write(&executable, "#!/bin/sh\nexit 2\n").unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    let old = setup(serde_json::json!({"action": "apply", "shim": true})).await;
-    fs::remove_file(&executable).unwrap();
-    fs::rename(&held, &executable).unwrap();
-    assert_eq!(old, serde_json::json!({"status": "companionTooOld"}));
 }
