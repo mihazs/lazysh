@@ -35,6 +35,36 @@ export const sshParityCases=[
   'ownedSshGeneratesKeyCopiesPublicKeyAndLogsIn',
 ] as const;
 const nativeClass='app.lazysh.client.NativeWorkspaceTest';
+const caseNames:readonly string[]=sshParityCases;
+
+/**
+ * Follows the instrumentation runner's `TestRunner` logcat lines (`started: name(class)`, `finished: name(class)`), so the one
+ * Gradle deadline can name the case that was running and every case reports its duration. Only fixed case names are kept.
+ */
+export class ParityProgress {
+  private running?:{name:string;start:number};
+  private pending='';
+  readonly durations=new Map<string,number>();
+  constructor(private readonly now:()=>number=()=>performance.now()) {}
+  push(text:string) {
+    const lines=(this.pending+text).split('\n');
+    this.pending=lines.pop()!;
+    for(const line of lines) {
+      const [,event,name]=/TestRunner.*?\b(started|finished): (\w+)\(app\.lazysh\.client\.NativeWorkspaceTest\)/.exec(line)??[];
+      if(!caseNames.includes(name))continue;
+      if(event==='started')this.running={name,start:this.now()};
+      else if(this.running?.name===name){this.durations.set(name,this.now()-this.running.start);this.running=undefined;}
+    }
+  }
+  /** Where a failed or timed-out run stood: the running case and how long it had run. */
+  stalled() {
+    const now=this.now();
+    return this.running?`stage ${this.running.name} had run ${Math.round((now-this.running.start)/1000)} s`:'no parity case was running';
+  }
+  summary() {
+    return [...this.durations].map(([name,ms])=>`${name} ${(ms/1000).toFixed(1)} s`).join('\n')||'no parity case finished';
+  }
+}
 type ParityServer='primary'|'bastion'|'rotated'|'preview'|'files'|'devices';
 /** The password sshds every case shares; the preview, files and devices sshds run commands and are started apart. */
 const servers:readonly ParityServer[]=['primary','bastion','rotated'];
@@ -314,10 +344,21 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
     const android=join(root,'apps/client/src-tauri/gen/android');
     const report=join(android,'app/build/outputs/androidTest-results/ssh-parity-ui');
     await rm(report,{recursive:true,force:true});
+    const progress=new ParityProgress();
+    const logcat=new OwnedProcess(adb,['-s',serial,'logcat','-v','brief','-T','1','TestRunner:I','*:S'],undefined,process.env,false);
+    void logcat.done.catch(()=>{});
+    logcat.child.stdout!.on('data',(chunk:Buffer)=>progress.push(String(chunk)));
+    try {
     await new OwnedProcess(join(android,'gradlew'),['-p',android,':app:connectedUniversalDebugAndroidTest','--no-daemon',
       '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug','-PlazyshSshParityAcceptance=true',
       '-Pandroid.testInstrumentationRunnerArguments.class='+sshParityCases.map(name=>`${nativeClass}#${name}`).join(','),
       `-Pandroid.testInstrumentationRunnerArguments.lazyshSshFixture=${remote}/fixture.json`],root).finish('actual Android SSH parity instrumentation',900_000);
+    } catch(error) {
+      throw new Error(`${(error as Error).message}; ${progress.stalled()}`,{cause:error});
+    } finally {
+      console.log(`Owned Android SSH parity case durations:\n${progress.summary()}`);
+      await logcat.stop().catch(()=>{});
+    }
     const reports=(await readdir(report,{recursive:true})).filter(name=>name.endsWith('.xml')).map(name=>join(report,name));
     if(reports.length!==1)throw new Error('Expected one owned SSH parity native report');
     console.log(`Owned Android SSH parity: ${validateSshParityReport(await readFile(reports[0],'utf8'))} native cases passed against owned OpenSSH`);
