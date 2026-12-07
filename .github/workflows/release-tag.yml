@@ -97,6 +97,12 @@ jobs:
             tar --exclude='*.lock' --exclude=gc.properties -C "$cache" -cf - modules-2 |
               docker exec --interactive --user vagrant "$BUILD_CONTAINER" tar -xf - -C /home/vagrant/.gradle/caches
           fi
+      - name: Install the Maven Central mirror in the container Gradle home
+        if: *admitted
+        run: |
+          docker exec --interactive --user vagrant "$BUILD_CONTAINER" sh -c \
+            'mkdir -p /home/vagrant/.gradle/init.d && cat > /home/vagrant/.gradle/init.d/maven-mirror.init.gradle' \
+            < .github/gradle/maven-mirror.init.gradle
       - name: Source scan exact candidate, then build with binary scans
         if: *admitted
         env: &version-code
