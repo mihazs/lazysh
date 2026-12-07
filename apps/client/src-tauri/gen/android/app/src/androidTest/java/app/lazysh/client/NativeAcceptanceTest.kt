@@ -164,6 +164,19 @@ class NativeAcceptanceTest {
         }
     }
 
+    /** Puts the shell into or out of bracketed-paste mode, taps the toolbar's Paste and returns once the exact bytes the program read hash to `expected`. */
+    private fun toolbarPasteReceived(bracketed: Boolean, copied: ByteArray) {
+        val expected = if (bracketed) "\u001b[200~".toByteArray() + copied + "\u001b[201~".toByteArray() else copied
+        val tag = "BP" + java.util.UUID.randomUUID().toString().take(6)
+        awaitPrompt()
+        driver.typeIntoTheSurface("saved=\$(stty -g); stty raw -echo; printf '\\033[?2004${if (bracketed) "h" else "l"}$tag-READY\\r\\n'; head -c ${expected.size} > $tag.bin; stty \"\$saved\"; printf '\\033[?2004l$tag='; sha256sum $tag.bin")
+        awaitRow("the shell ready to read the paste", { it == "$tag-READY" })
+        fingerTap(".terminal-keys button", "paste")
+        PageDriver.poll("the exact bytes the program read after Paste", 35) { core().replace("\n", "").takeIf { it.contains("$tag=${sha256Hex(expected)}") } }
+    }
+
+    private fun sha256Hex(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+
     private fun clearScreen() {
         driver.typeIntoTheSurface("\u0015clear")
         PageDriver.poll("a cleared screen", 30) { core().takeIf { text -> text.lines().count { it.isNotBlank() } <= 2 } }
@@ -363,6 +376,13 @@ class NativeAcceptanceTest {
                 }
                 fingerTap(".terminal-keys button", "ctrl")
                 driver.typeIntoTheSurfaceWithoutEnter("u")
+            }
+            case("paste-from-toolbar-bracketing", "Toolbar paste is wrapped in bracketed-paste markers only when the program asked", "P1") {
+                val copied = (clipboardText() ?: throw AssertionError("nothing on the clipboard to paste")).toByteArray()
+                clearScreen()
+                toolbarPasteReceived(true, copied)
+                toolbarPasteReceived(false, copied)
+                put("bracketedWhenRequested", true).put("rawWhenNotRequested", true)
             }
             case("link-hold", "Holding a printed URL opens the link menu with its full target", "P1") {
                 clearScreen()
