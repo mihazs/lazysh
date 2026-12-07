@@ -468,6 +468,7 @@ pub fn run() {
                 companion::companion_version,
                 companion::hooks::companion_hooks,
                 companion::hooks::companion_hook_discovery,
+                companion::setup::companion_setup,
                 companion_settings::get_companion_schedule,
                 companion_settings::update_companion_schedule,
                 companion_settings::set_companion_timer,

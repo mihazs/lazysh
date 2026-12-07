@@ -1,0 +1,56 @@
+/** Host setup (#3939): the companion's `setup` command as the app reads it. Every state is a closed set; anything else is refused. */
+export type SetupAgent='claude'|'codex'|'droid'|'gemini'|'cursor'|'opencode'|'cline'|'copilot'|'amp'|'kimi-code'|'grok'|'antigravity';
+export type HostSetupRequest=
+  | {action:'check'}
+  | {action:'repair'}
+  /** Name at least one item: the shim, or the hooks of detected agents. */
+  | {action:'apply';shim?:boolean;hooks?:SetupAgent[]};
+export type ShimState='installed'|'partial'|'absent'|'failed'|'unsupported';
+export type HookState='absent'|'prepared'|'configured'|'removed'|'installed'|'conflict'|'unsupported'|'missingProfile'|'failed';
+export type HostSetupReport={
+  schemaVersion:1;action:'check'|'apply'|'repair';
+  /** The companion's version. */
+  version:string;
+  /** False when an item did not end as asked; the items say which. */
+  complete:boolean;
+  /** What the user opted into on this host. */
+  recorded:{shim:boolean;hooks:SetupAgent[]};
+  items:{
+    /** `null` when this run did not touch the shim. */
+    shim:{state:ShimState;reason:string|null}|null;
+    hooks:{agent:SetupAgent;state:HookState;profileRoot:string|null}[];
+  };
+};
+/** `companionTooOld`: the host's companion has no `setup`, and nothing was changed. */
+export type HostSetupOutcome={status:'companionTooOld'}|({status:'report'}&HostSetupReport);
+
+const AGENTS:readonly string[]=['claude','codex','droid','gemini','cursor','opencode','cline','copilot','amp','kimi-code','grok','antigravity'];
+const SHIM:readonly string[]=['installed','partial','absent','failed','unsupported'];
+const HOOKS:readonly string[]=['absent','prepared','configured','removed','installed','conflict','unsupported','missingProfile','failed'];
+const MAX_HOOKS=16;
+const bad=():never=>{throw new Error('Invalid host setup response');};
+const record=(value:unknown,keys:string[]):Record<string,unknown>=>{
+  if(typeof value!=='object'||value===null||Array.isArray(value)||Object.keys(value).sort().join()!==[...keys].sort().join())return bad();
+  return value as Record<string,unknown>;
+};
+const member=<T extends string>(value:unknown,set:readonly string[]):T=>typeof value==='string'&&set.includes(value)?value as T:bad();
+const list=<T>(value:unknown,read:(item:unknown)=>T):T[]=>Array.isArray(value)&&value.length<=MAX_HOOKS?value.map(read):bad();
+const text=(value:unknown,max:number):string=>typeof value==='string'&&value.length>0&&value.length<=max&&!/[\u0000-\u001f\u007f]/.test(value)?value:bad();
+
+export function parseHostSetup(value:unknown):HostSetupOutcome {
+  if(typeof value==='object'&&value!==null&&(value as {status?:unknown}).status==='companionTooOld'){record(value,['status']);return {status:'companionTooOld'};}
+  const {status,schemaVersion,action,version,complete,recorded,items}=record(value,['status','schemaVersion','action','version','complete','recorded','items']);
+  if(status!=='report'||schemaVersion!==1||typeof complete!=='boolean')return bad();
+  const known=record(recorded,['shim','hooks']);
+  const rows=record(items,['shim','hooks']);
+  if(typeof known.shim!=='boolean')return bad();
+  const shim=rows.shim===null?null:(()=>{const row=record(rows.shim,['state','reason']);return {state:member<ShimState>(row.state,SHIM),reason:row.reason===null?null:text(row.reason,64)};})();
+  return {
+    status:'report',schemaVersion:1,action:member<'check'|'apply'|'repair'>(action,['check','apply','repair']),version:text(version,64),complete,
+    recorded:{shim:known.shim,hooks:list(known.hooks,agent=>member<SetupAgent>(agent,AGENTS))},
+    items:{shim,hooks:list(rows.hooks,item=>{
+      const row=record(item,['agent','state','profileRoot']);
+      return {agent:member<SetupAgent>(row.agent,AGENTS),state:member<HookState>(row.state,HOOKS),profileRoot:row.profileRoot===null?null:text(row.profileRoot,4096)};
+    })},
+  };
+}

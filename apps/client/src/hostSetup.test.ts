@@ -1,0 +1,31 @@
+import {expect,it} from 'vitest';
+import {parseHostSetup} from './hostSetup';
+
+const report={
+  status:'report',schemaVersion:1,action:'check',version:'1.2.3',complete:true,
+  recorded:{shim:true,hooks:['claude']},
+  items:{shim:{state:'installed',reason:null},hooks:[{agent:'claude',state:'configured',profileRoot:'/home/me/.claude'},{agent:'codex',state:'missingProfile',profileRoot:null}]},
+};
+const without=(edit:(value:any)=>void)=>{const copy=structuredClone(report);edit(copy);return copy;};
+
+it('reads a setup report with every item state the companion can give',()=>{
+  expect(parseHostSetup(report)).toEqual(report);
+  expect(parseHostSetup(without(value=>{value.items.shim=null;value.action='apply';}))).toMatchObject({items:{shim:null},action:'apply'});
+});
+it('reads a companion that has no setup yet as its own result',()=>{
+  expect(parseHostSetup({status:'companionTooOld'})).toEqual({status:'companionTooOld'});
+});
+it('refuses a response that is not exactly a setup report',()=>{
+  for(const value of [
+    null,'report',[],{},{status:'companionTooOld',extra:1},{...report,schemaVersion:2},{...report,extra:true},{...report,complete:'yes'},{...report,action:'uninstall'},
+    without(value=>{value.version='';}),
+    without(value=>{value.items.shim.state='running';}),
+    without(value=>{value.items.shim.reason='x'.repeat(65);}),
+    without(value=>{value.items.hooks[0].agent='vim';}),
+    without(value=>{value.items.hooks[0].state='maybe';}),
+    without(value=>{value.items.hooks[0].profileRoot='/a\nb';}),
+    without(value=>{value.items.hooks[0].detail={};}),
+    without(value=>{value.recorded.hooks=Array(17).fill('claude');}),
+    without(value=>{delete value.recorded;}),
+  ])expect(()=>parseHostSetup(value)).toThrow('Invalid host setup response');
+});
