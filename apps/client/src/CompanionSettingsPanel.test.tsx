@@ -17,7 +17,7 @@ it("saves actual host settings with the fetched revision and explicit booleans",
   const usage=await screen.findByLabelText("Recorded usage inspection");fireEvent.click(usage);fireEvent.click(screen.getByRole("button",{name:"Save host settings"}));
   await screen.findByText("Host settings saved for new operations.");
   expect(calls("update_companion_settings")).toEqual([["update_companion_settings",{sessionId:"host-a",settings:{expectedRevision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:false,deviceToolsEnabled:true}}, { headers: { "X-Lazysh-Access": expect.any(String) } }]]);
-  expect(screen.getByText(/Existing previews and streams continue until stopped/)).toBeTruthy();
+  expect(screen.getByText(/running previews continue/)).toBeTruthy();
   expect(screen.getByText(/Port discovery is a separate SSH feature of this app/)).toBeTruthy();
 });
 it("shows the update policy only for a companion that has one, and saves a change with the fetched revision",async()=>{
@@ -26,7 +26,7 @@ it("shows the update policy only for a companion that has one, and saves a chang
   answer({get_companion_settings:[{...settings,autoUpdate:{revision:2,policy:"install"}}],update_companion_settings:[{...settings,revision:1,autoUpdate:{revision:3,policy:"off"}}]});
   render(<CompanionSettingsPanel sessionId="host-a"/>);
   expect(((await screen.findByLabelText("Update automatically")) as HTMLInputElement).checked).toBe(true);
-  expect(screen.getByText(/updates itself to this app's version/)).toBeTruthy();
+  expect(screen.getByText(/Updates to this app's version after verifying the download/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Never"));fireEvent.click(screen.getByRole("button",{name:"Save host settings"}));
   await screen.findByText("Host settings saved for new operations.");
   expect(calls("update_companion_settings").at(-1)).toEqual(["update_companion_settings",{sessionId:"host-a",settings:{expectedRevision:0,transcriptDiscoveryEnabled:true,recordedUsageEnabled:true,deviceToolsEnabled:true,autoUpdate:{expectedRevision:2,policy:"off"}}}, { headers: { "X-Lazysh-Access": expect.any(String) } }]);
