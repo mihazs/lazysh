@@ -1,8 +1,10 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
-import {Camera,FilePlus2,LoaderCircle,Paperclip,SendHorizontal,Square,Terminal} from 'lucide-react';
+import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
 import {publishComposerControl,useDialogOpen} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
+import AgentComposerAttachMenu from './AgentComposerAttachMenu';
+import AgentMenuItem from './AgentMenuItem';
 import {captureUiError,type UiErrorCause} from './i18n/localError';
 import AgentComposerChips from './AgentComposerChips';
 import AgentComposerInsert,{type PromptHistoryChips} from './AgentComposerInsert';
@@ -78,11 +80,12 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const [attachmentOpen,setAttachmentOpen]=useState(false);
   const [terminalOpen,setTerminalOpen]=useState(false);
   const [started,setStarted]=useState<{name:string;tab?:string}>();
-  const terminalButton=useRef<HTMLButtonElement>(null);
+  const terminalButton=useRef<HTMLButtonElement>(null),clipButton=useRef<HTMLButtonElement>(null),fileInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
   const [attachmentOptions,setAttachmentOptions]=useState(false);
   const [clipboardError,setClipboardError]=useState<UiErrorCause>('');
   const [clipboardBusy,setClipboardBusy]=useState(false);
   const clipboardPlatform=useClipboardPlatform();
+  const closeMenu=useCallback((restoreFocus:boolean)=>{setAttachmentOpen(false);if(restoreFocus)clipButton.current?.focus({preventScroll:true});},[]);
   const clipboardRead=useRef<AbortController|null>(null);
   useEffect(()=>{setClipboardBusy(false);setClipboardError('');return ()=>{clipboardRead.current?.abort();clipboardRead.current=null;};},[key]);
   const [control,setControl]=useState<TerminalControl>();
@@ -244,30 +247,34 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // A conversation that can neither take input nor be staged has nothing to compose; the options menu says why.
   if(!labels && !stage)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
-  return <section ref={box} className="agent-composer" data-attachment-open={attachmentOpen || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
+  return <section ref={box} className="agent-composer" data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
     onDragOver={event=>{if(dropping(event))event.preventDefault();}} onDrop={event=>{if(!dropping(event))return;event.preventDefault();void attach.upload([...event.dataTransfer.files]);}}>
-    {attachmentOpen && access.current() && <div className="agent-composer-attach" role="group" aria-label={t('chatAddAttachment')}>
-      <label><FilePlus2 size={18} aria-hidden="true"/>{t('attachmentChoose')}<input aria-label={t('attachmentChooseLabel')} type="file" multiple disabled={attach.busy || clipboardBusy} onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files).then(ok=>{if(ok)setAttachmentOpen(false);});}} /></label>
-      <label><Camera size={18} aria-hidden="true"/>{t('attachmentPhoto')}<input aria-label={t('attachmentPhotoLabel')} type="file" accept="image/*" capture="environment" disabled={attach.busy || clipboardBusy} onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files).then(ok=>{if(ok)setAttachmentOpen(false);});}} /></label>
-      <button type="button" disabled={attach.busy || clipboardBusy || clipboardPlatform.phase==='loading'} onClick={()=>{
+    {access.current() && ['file','photo'].map(kind=><input key={kind} ref={kind==='file'?fileInput:photoInput} className="agent-composer-file" type="file" tabIndex={-1} aria-label={t(kind==='file'?'attachmentChooseLabel':'attachmentPhotoLabel')} {...(kind==='file'?{multiple:true}:{accept:'image/*',capture:'environment'})} disabled={attach.busy || clipboardBusy}
+      onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files);}}/>)}
+    {attachmentOpen && access.current() && <AgentComposerAttachMenu anchor={clipButton} label={t('chatAddAttachment')} onClose={closeMenu}>
+      <AgentMenuItem icon={FilePlus2} role="menuitem" disabled={attach.busy || clipboardBusy} onClick={()=>{closeMenu(true);fileInput.current?.click();}}>{t('attachmentChoose')}</AgentMenuItem>
+      <AgentMenuItem icon={Camera} role="menuitem" disabled={attach.busy || clipboardBusy} onClick={()=>{closeMenu(true);photoInput.current?.click();}}>{t('attachmentPhoto')}</AgentMenuItem>
+      <AgentMenuItem icon={ClipboardPaste} role="menuitem" disabled={attach.busy || clipboardBusy || clipboardPlatform.phase==='loading'} onClick={()=>{
         if(clipboardPlatform.phase!=='ready'){void clipboardPlatform.retry();return;}
         if(clipboardRead.current)return;
+        closeMenu(true);
         const read=new AbortController();clipboardRead.current=read;setClipboardBusy(true);setClipboardError('');
-        void readClipboardImage(read.signal).then(file=>{if(!read.signal.aborted)return attach.upload([file]);return false;}).then(ok=>{if(ok && !read.signal.aborted)setAttachmentOpen(false);}).catch(error=>{if(!read.signal.aborted)setClipboardError(captureUiError(error));}).finally(()=>{if(clipboardRead.current===read){clipboardRead.current=null;setClipboardBusy(false);}});
-      }}>{t(clipboardPlatform.phase==='ready'?'attachmentPaste':clipboardPlatform.phase==='loading'?'clipboardChecking':'clipboardRetry')}</button>
-      <details className="agent-composer-attach-options" onToggle={event=>setAttachmentOptions(event.currentTarget.open)}><summary>{t('attachmentOptions')}</summary>
-        {attachmentOptions && <AttachmentPanel key={sessionId} sessionId={sessionId} onAttach={(path,uploaded)=>{
-          if(!access.current() || current.current!==key || composing.current)return;
-          attach.add({path,...uploaded});setAttachmentOpen(false);setAttachmentOptions(false);field.current?.focus({preventScroll:true});
-        }}/> }
-      </details>
+        void readClipboardImage(read.signal).then(file=>{if(!read.signal.aborted)return attach.upload([file]);return false;}).catch(error=>{if(!read.signal.aborted)setClipboardError(captureUiError(error));}).finally(()=>{if(clipboardRead.current===read){clipboardRead.current=null;setClipboardBusy(false);}});
+      }}>{t(clipboardPlatform.phase==='ready'?'attachmentPaste':clipboardPlatform.phase==='loading'?'clipboardChecking':'clipboardRetry')}</AgentMenuItem>
+      <AgentMenuItem icon={SlidersHorizontal} role="menuitem" onClick={()=>{setAttachmentOpen(false);setAttachmentOptions(true);}}>{t('attachmentOptions')}</AgentMenuItem>
+    </AgentComposerAttachMenu>}
+    {attachmentOptions && access.current() && <div className="agent-composer-attach" role="group" aria-label={t('attachmentOptions')}>
+      <AttachmentPanel key={sessionId} sessionId={sessionId} onAttach={(path,uploaded)=>{
+        if(!access.current() || current.current!==key || composing.current)return;
+        attach.add({path,...uploaded});setAttachmentOptions(false);field.current?.focus({preventScroll:true});
+      }}/>
     </div>}
     {terminalOpen && quickTerminal && access.current() && <AgentComposerTerminal sessionId={sessionId} invoke={invoke} access={access} cwd={cwd} target={quickTerminal}
       onStarted={result=>{setStarted(result);setTerminalOpen(false);}} onClose={()=>{setTerminalOpen(false);terminalButton.current?.focus({preventScroll:true});}}/>}
     {popup && <AgentComposerPalette id={paletteId} className={historyOpen?'agent-composer-history':undefined} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
     {mode && <span className="agent-composer-mode" data-mode={mode}>{t(mode==='bash'?'agentModeBash':'agentModeMemory')}</span>}
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
-    {ready && !typed && !attachmentOpen && !terminalOpen && <AgentComposerInsert commands={!draft && !historyOpen} files={!!cwd && !mention && !historyOpen} history={history.length ? chips : undefined}
+    {ready && !typed && !attachmentOptions && !terminalOpen && <AgentComposerInsert commands={!draft && !historyOpen} files={!!cwd && !mention && !historyOpen} history={history.length ? chips : undefined}
       onCommand={()=>insert('/',0)} onFile={()=>insert(draft.slice(0,caret).match(/(^|\s)$/)?'@':' @',caret)}/>}
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <div className="agent-composer-field">
@@ -293,7 +300,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
           }
           if(event.key==='Enter' && !event.shiftKey && (event.metaKey || event.ctrlKey || !coarse())){event.preventDefault();submit();}
         }}/>
-      <button type="button" className="icon-button" disabled={!access.current()} aria-expanded={attachmentOpen} aria-label={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} title={t(attachmentOpen?'chatCloseAttachment':'chatAddAttachment')} onClick={()=>{setAttachmentOpen(open=>!open);setAttachmentOptions(false);setTerminalOpen(false);}}><Paperclip size={18} aria-hidden="true"/></button>
+      <button ref={clipButton} type="button" className="icon-button agent-composer-clip" disabled={!access.current()} aria-haspopup="menu" aria-expanded={attachmentOpen || attachmentOptions} aria-label={t(attachmentOptions?'chatCloseAttachment':'chatAddAttachment')} title={t(attachmentOptions?'chatCloseAttachment':'chatAddAttachment')} onClick={()=>{if(attachmentOptions)setAttachmentOptions(false);else setAttachmentOpen(open=>!open);setTerminalOpen(false);}}><Paperclip size={18} aria-hidden="true"/></button>
       {quickTerminal && <button ref={terminalButton} type="button" className="icon-button" disabled={!access.current()} aria-expanded={terminalOpen} aria-label={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} title={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} onClick={()=>{setTerminalOpen(open=>!open);setStarted(undefined);setAttachmentOpen(false);setAttachmentOptions(false);}}><Terminal size={18} aria-hidden="true"/></button>}
       {modeSwitch.button}
       {stoppable && <button type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}

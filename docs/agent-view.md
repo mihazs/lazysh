@@ -361,6 +361,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   a file inserts `@path ` and picking a folder goes one level deeper; nothing is sent by it.
   A conversation without a known folder, or a listing that fails, offers no picker and the
   text is still sent as typed.
+- The paperclip opens a context menu anchored to the button, not a panel above the field: a popover with an arrow,
+  above the button (below it when there is no room), kept inside the visible screen and scrolling inside itself when
+  short of height. It is drawn over the page, so the composer never changes height and nothing moves. Its 44 px rows
+  carry an icon: **Choose file**, **Photo or camera**, **Paste clipboard image** and **Upload options** (the crop,
+  draw and destination panel, which opens above the field only when asked for). The arrow keys, Home and End move
+  through the rows; Escape closes the menu and gives the focus back to the button, as does a choice; Tab leaves it; a
+  press outside, or a wheel or touch drag elsewhere, closes it. The button is named **Add attachment** and reports
+  `aria-haspopup="menu"` and `aria-expanded`.
 - Files join a message as the terminal composer does. The paperclip, a paste of a file or
   image from the clipboard, or a drop on the composer uploads it through the existing
   attachment path (a private copy under the host's `/tmp`, at most 10 MiB) and inserts a
@@ -374,7 +382,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   swallows file drops, use the paperclip.
 - A **Terminal** button beside the paperclip runs one command in a new terminal tab (see
   [Run a command in a new terminal tab](#run-a-command-in-a-new-terminal-tab)). Its panel takes
-  the attachment panel's slot, so opening one closes the other, and it never reads or writes the draft.
+  the upload options panel's slot, so opening one closes the other, and opening it closes the paperclip menu, and it never reads or writes the draft.
 - A message may be longer than a screen. Up to 4,096 bytes it is sent as before; on tmux a
   longer one (up to 65,536 bytes) goes as one guarded paste and one Enter, so it is one
   message and never several turns. Past the bound, or on a guarded Herdr pane (4,096
