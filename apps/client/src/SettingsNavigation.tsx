@@ -1,4 +1,4 @@
-import {Bell,Bot,ChevronLeft,ChevronRight,CloudUpload,Globe,Hand,Inbox,Info,Keyboard,KeyRound,MessageSquareText,Mic,Palette,RefreshCw,RotateCcw,Search,Server,ShieldCheck,SquareTerminal,type LucideIcon} from 'lucide-react';
+import {Bell,BellRing,Bot,ChevronLeft,ChevronRight,Cloud,CloudUpload,FlaskConical,Gauge,Globe,Hand,Image,Inbox,Info,Keyboard,KeyRound,LogIn,MessageSquareText,Mic,Palette,RefreshCw,RotateCcw,Search,Server,Settings2,ShieldCheck,SquareTerminal,type LucideIcon} from 'lucide-react';
 import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {formatNumber,t,useUi} from './i18n/core';
 import './SettingsNavigation.css';
@@ -13,10 +13,12 @@ export type SettingsPage={id:string;title:string;parent?:string;section?:string;
 export type SettingsSection={id:string;title?:string;footer?:string};
 type SearchResult={page:SettingsPage;label:string;match?:string};
 
-/** Leading tiles follow platform settings lists; unknown pages simply omit one. */
+/** Leading tiles follow platform settings lists; a page without an entry gets the neutral `fallback`, so no row is ever bare. */
 const icons:Record<string,[LucideIcon,number]>={connections:[Server,0],language:[Globe,1],appearance:[Palette,2],terminal:[SquareTerminal,3],input:[Keyboard,4],reset:[RotateCcw,5],security:[ShieldCheck,0],notifications:[Bell,5],
   preferencesTerminalTouchGestures:[Hand,2],preferencesToolbarKeysAndOrder:[Keyboard,1],preferencesTextSnippets:[MessageSquareText,3],preferencesKeyboardChords:[KeyRound,4],
-  agents:[Bot,2],voice:[Mic,4],'cloud-voice':[Mic,4],inbox:[Inbox,5],sync:[RefreshCw,1],sharing:[CloudUpload,0],about:[Info,3]};
+  agents:[Bot,2],voice:[Mic,4],'cloud-voice':[Cloud,4],inbox:[Inbox,5],sync:[RefreshCw,1],sharing:[CloudUpload,0],about:[Info,3],
+  accountUsage:[Gauge,1],'agent-images':[Image,2],'android-notifications':[BellRing,5],'auth-signin':[LogIn,0],gestures:[Hand,3],gestureTestTitle:[FlaskConical,3]};
+const fallback:[LucideIcon,number]=[Settings2,3];
 /** Setting names inside a page. Prose, chosen values and nested editors' keys are not names. */
 const names='label, summary, legend, h3, :scope > button';
 const notNames='select, textarea, input, option, ul, .sr-only, [aria-hidden="true"]';
@@ -108,8 +110,7 @@ export default function SettingsNavigation({pages,sections=[],footer,initialPage
     return()=>{window.removeEventListener('lazysh-workspace-back',nativeBack,true);window.removeEventListener('keydown',keydown,true);};
   },[]);
   function icon(id:string) {
-    const entry=icons[id];if(!entry)return null;
-    const [Icon,tone]=entry;
+    const [Icon,tone]=icons[id]??fallback;
     return <span className="settings-icon" data-tone={tone} aria-hidden="true"><Icon size={17}/></span>;
   }
   /** The accessible name stays the setting's title; its value preview is the description. */
