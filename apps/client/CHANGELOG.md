@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 2.7.1
+
+### Patch Changes
+
+- test(native-gui): retype the Zellij pane probe when a cold pane swallows it ([#3955](https://github.com/mihazs/lazysh/pull/3955))
+
 ## 2.7.0
 
 ### Minor Changes
