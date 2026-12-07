@@ -2,6 +2,7 @@ import {t, useUi} from './i18n/core';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
 import { useProtectedInvoke } from './access';
 import { useEffect, useRef, useState } from "react";
+import {RefreshCw} from 'lucide-react';
 import HostBrowserSwitch from './HostBrowserSwitch';
 import CompanionSchedule from './CompanionSchedule';
 import NotificationSwitches from './NotificationSwitches';
@@ -83,8 +84,9 @@ export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visi
     const value=parseHostFeatures(await invoke("update_host_features",{sessionId,features:{expectedRevision:features!.revision,simulatorStreamingEnabled:featuresDraft!.simulatorStreamingEnabled,portScanEnabled:featuresDraft!.portScanEnabled}}));
     return ()=>{setFeatures(value);setFeaturesDraft(value);};
   });
-  return <section hidden={!visible} style={visible?undefined:{display:'none'}} className="tool-panel" aria-label={t('companionSettingsTitle')}>
-    <div className="tool-bar"><h3>{t('companionSettingsTitle')}</h3><button disabled={busy || !visible} onClick={()=>{setReload(count=>count+1);void refresh();}}>{t('companionRefresh')}</button></div>
+  return <section hidden={!visible} style={visible?undefined:{display:'none'}} className="settings-flow" aria-label={t('companionSettingsTitle')}>
+    <h3 className="settings-group-title">{t('companionSettingsTitle')}</h3>
+    <button type="button" disabled={busy || !visible} onClick={()=>{setReload(count=>count+1);void refresh();}}><RefreshCw size={18} aria-hidden="true"/>{t('companionRefresh')}</button>
     <p className="agent-note">{t('companionScope')}</p>
     {busy&&<p role="status">{t('companionBusy')}</p>}
     {error&&<p role="alert" className="inline-error">{typeof error==='object'&&'refresh' in error?t('companionRefreshWarning',{error:uiErrorText(error.refresh)}):typeof error==='object'&&'review' in error?t('companionReviewWarning',{error:uiErrorText(error.review)}):uiErrorText(error)}</p>}
@@ -101,7 +103,7 @@ export default function CompanionSettingsPanel({sessionId,hostKey=sessionId,visi
         <legend>{t('companionAutoUpdate')}</legend>
         <CompanionUpdateNotice sessionId={sessionId} visible={visible} onOpen={onOpenInstall} refresh={settings?.autoUpdate?.policy}/>
         <p>{t('companionAutoUpdateHint')}</p>
-        {policies.map(policy=><label key={policy}><input type="radio" name="companion-auto-update" value={policy} checked={draft.autoUpdate?.policy===policy} onChange={()=>{setSaved(false);setDraft({...draft,autoUpdate:{revision:draft.autoUpdate!.revision,policy}});}}/>{t(policyLabels[policy])}</label>)}
+        <div className="cursor-picker"><div>{policies.map(policy=><label key={policy}><input type="radio" name="companion-auto-update" value={policy} checked={draft.autoUpdate?.policy===policy} onChange={()=>{setSaved(false);setDraft({...draft,autoUpdate:{revision:draft.autoUpdate!.revision,policy}});}}/><span>{t(policyLabels[policy])}</span></label>)}</div></div>
         <p>{t(policyHints[draft.autoUpdate.policy])}</p>
         <CompanionSchedule key={sessionId} sessionId={sessionId} visible={visible} revision={settings?.autoUpdate?.revision??0} reload={reload} onRevision={(revision,policy)=>{
           if(settings?.autoUpdate?.policy!==policy)return;

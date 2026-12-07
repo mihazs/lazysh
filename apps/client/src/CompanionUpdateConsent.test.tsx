@@ -93,7 +93,7 @@ describe('a host whose companion cannot update itself',()=>{
     await waitFor(()=>expect(versions()).toHaveLength(2));
     expect(screen.queryByRole('heading',{name:'Update the host companion to match this app?'})).toBeNull();
     // The choice is shown so that it can be changed; asking again brings the question back.
-    fireEvent.change(screen.getByLabelText(/older than the app and cannot update itself/),{target:{value:'ask'}});
+    fireEvent.change(screen.getByLabelText('Update an outdated companion'),{target:{value:'ask'}});
     await prompt();expect(readConsent('host-a')).toBeUndefined();
   });
   it('keeps one host\'s answer from deciding for another',async()=>{

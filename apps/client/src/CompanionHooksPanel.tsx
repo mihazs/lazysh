@@ -3,6 +3,7 @@ import {api as nativeApi} from './bridge';
 import {formatDateTime,t,useUi} from './i18n/core';
 import {captureUiError,LocalUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
 import {useEffect,useRef,useState} from 'react';
+import {Webhook} from 'lucide-react';
 type Agent='claude'|'codex'|'droid'|'gemini'|'cursor'|'opencode'|'cline'|'copilot'|'amp'|'kimi-code'|'grok'|'antigravity';
 const providers={claude:'Claude Code',codex:'Codex',droid:'Droid',gemini:'Gemini CLI',cursor:'Cursor CLI',opencode:'OpenCode',cline:'Cline',kimi:'Kimi',copilot:'GitHub Copilot',amp:'Amp',grok:'Grok Build',antigravity:'Antigravity',aider:'Aider'} as const;
 type DetectedAgent=keyof typeof providers;
@@ -140,7 +141,7 @@ export default function CompanionHooksPanel({sessionId,visible,reveal}:{sessionI
     finally {if(owns())setBusy(false);if(flight.current===id)flight.current=null;}
   }
   return <details ref={disclosure} className="companion-install" onToggle={()=>setOpened(disclosure.current?.open??false)} hidden={!visible} aria-label={t('hooksTitle')}>
-    <summary>{t('hooksTitle')}</summary>
+    <summary><span className="settings-icon" data-tone="2" aria-hidden="true"><Webhook size={17}/></span>{t('hooksTitle')}</summary>
     <section aria-label={t('hooksDetected')}>
       {detecting&&<p className="agent-note" role="status">{t('hooksDetecting')}</p>}
       {discoveryError&&<p className="agent-note" role="status">{t('hooksDetectionUnavailable')}</p>}
