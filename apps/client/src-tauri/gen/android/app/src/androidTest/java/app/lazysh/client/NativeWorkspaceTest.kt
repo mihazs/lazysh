@@ -3774,36 +3774,8 @@ class NativeWorkspaceTest {
         assertTrue("The copied line must not reach the clipboard before Allow", copied() != line)
         // navigator.clipboard.writeText needs the user activation of a real touch, which a scripted click does not give.
         closeSoftKeyboard()
-        var tapReturned = false
-        var observedClipboard = "unread"
-        try {
+        awaitConsentClipboardWrite(scenario, "the copied tmux line", line, marker, ::copied) {
             tap("Array.from(document.querySelectorAll('button')).filter(x=>x.textContent.trim()==='Allow this copy')")
-            tapReturned = true
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-            while (true) {
-                val value = copied()
-                if (value == line) break
-                observedClipboard = when (value) {
-                    null -> "missing"
-                    marker -> "marker-without-newline"
-                    else -> "different"
-                }
-                assertTrue("Allow did not write the copied tmux line to the system clipboard", System.nanoTime() < deadline)
-                Thread.sleep(100)
-            }
-        } catch (failure: Throwable) {
-            val document = runCatching {
-                evaluate(scenario, """
-                    (()=>{const consent=document.querySelector('.terminal-consent[aria-label="Remote clipboard request"]');
-                      const allow=Array.from(consent?.querySelectorAll('button')??[]).find(button=>button.textContent.trim()==='Allow this copy');
-                      const alert=document.querySelector('.global-error[role=alert] span');
-                      return JSON.stringify({focused:document.hasFocus(),consent:!!consent,allow:!!allow,
-                        allowEnabled:!!allow&&!allow.disabled,
-                        copyError:alert?.textContent==='Clipboard access was unavailable. Use your system copy menu.'});})()
-                """.trimIndent(), 1_000)
-            }.getOrDefault("unavailable")
-            failure.addSuppressed(AssertionError("Owned tmux clipboard after failure: tapReturned=$tapReturned clipboard=$observedClipboard document=$document"))
-            throw failure
         }
         // With the IME and consent open, the native viewport can shrink to a blank row.
         awaitCopyMode(false)
@@ -7264,17 +7236,53 @@ class NativeWorkspaceTest {
         return command
     }
 
+    /**
+     * Taps Allow through `tapAllow` and waits ten seconds for the system clipboard (`read`) to hold `expected`. A failure carries the
+     * stage reached: whether the tap returned, what the clipboard held (never its bytes), and whether the consent button, document
+     * focus and the browser's clipboard error were present, so a hosted failure says if the tap, the consent or the write was lost.
+     */
+    private fun awaitConsentClipboardWrite(
+        scenario: ActivityScenario<MainActivity>, what: String, expected: String, marker: String, read: () -> String?, tapAllow: () -> Unit,
+    ) {
+        var tapReturned = false
+        var observedClipboard = "unread"
+        try {
+            tapAllow()
+            tapReturned = true
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (true) {
+                val value = read()
+                if (value == expected) break
+                observedClipboard = when (value) {
+                    null -> "missing"
+                    marker -> "marker-without-newline"
+                    else -> "different"
+                }
+                assertTrue("Allow did not write $what to the system clipboard", System.nanoTime() < deadline)
+                Thread.sleep(100)
+            }
+        } catch (failure: Throwable) {
+            val document = runCatching {
+                evaluate(scenario, """
+                    (()=>{const consent=document.querySelector('.terminal-consent[aria-label="Remote clipboard request"]');
+                      const allow=Array.from(consent?.querySelectorAll('button')??[]).find(button=>button.textContent.trim()==='Allow this copy');
+                      const alert=document.querySelector('.global-error[role=alert] span');
+                      return JSON.stringify({focused:document.hasFocus(),consent:!!consent,allow:!!allow,
+                        allowEnabled:!!allow&&!allow.disabled,
+                        copyError:alert?.textContent==='Clipboard access was unavailable. Use your system copy menu.'});})()
+                """.trimIndent(), 1_000)
+            }.getOrDefault("unavailable")
+            failure.addSuppressed(AssertionError("Clipboard consent after failure: tapReturned=$tapReturned clipboard=$observedClipboard document=$document"))
+            throw failure
+        }
+    }
+
     /** Requires the consent region for `copied`, proves the clipboard is untouched before Allow, taps Allow and waits for the system clipboard to hold it. */
     private fun allowRemoteClipboardCopy(scenario: ActivityScenario<MainActivity>, copied: String) {
         awaitDocument(scenario, "owned OSC 52 consent", regionShows("Remote clipboard request", copied))
         // The composer's own paste left the command on the clipboard; the remote text must not replace it before consent.
         assertTrue("The OSC 52 text must not reach the clipboard before Allow", systemClipboardText() != copied)
-        tapCss { buttonCenter(scenario, "Allow this copy") }
-        val copyDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (systemClipboardText() != copied) {
-            assertTrue("Allow did not write the OSC 52 text to the system clipboard", System.nanoTime() < copyDeadline)
-            Thread.sleep(100)
-        }
+        awaitConsentClipboardWrite(scenario, "the OSC 52 text", copied, copied, ::systemClipboardText) { tapCss { buttonCenter(scenario, "Allow this copy") } }
         // SystemUI previews the copied clip over the bottom-left for a few seconds; wait it out before the next tap.
         awaitClipboardPreviewGone(System.nanoTime())
     }
