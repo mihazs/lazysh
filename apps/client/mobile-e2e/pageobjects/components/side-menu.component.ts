@@ -40,6 +40,7 @@ class SideMenuComponent extends Page {
   async close() { await this.tap(() => this.returnToTerminal); }
   /** Choosing a view ends the visit: the menu closes over the view it chose. */
   async chooseTerminalView() { await this.tap(() => this.terminalView); }
+  async chooseTool(name: 'Sessions' | 'Terminal') { await this.tap(() => $(`.mobile-session-views button[title="${name}"]`)); }
   async chooseAgentView() { await this.tap(() => this.agentView); }
   /** The Usage view of the menu header: it shows the status bar, which the terminal view hides on a phone window this short. */
   async openUsage() { await this.tap(() => this.usageShortcut); }
