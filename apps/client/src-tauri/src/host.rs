@@ -21,66 +21,22 @@ pub(crate) enum Host {
     Local(LocalHost),
 }
 
-/// A native-built command: constant environment plus argv. Remote hosts receive it
-/// rendered as a POSIX command line; local hosts execute the argv itself.
-pub(crate) struct Cmd {
-    env: &'static [(&'static str, &'static str)],
-    argv: Vec<String>,
-    /// Runs Herdr: it may live in the user install directory off the PATH.
-    herdr: bool,
-}
-impl Cmd {
-    pub(crate) fn new(env: &'static [(&'static str, &'static str)], argv: &[&str]) -> Self {
-        Self {
-            env,
-            argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
-            herdr: false,
-        }
-    }
-    /// Marks a Herdr command: its owner-checked user install is searched after the PATH.
-    pub(crate) fn herdr(mut self) -> Self {
-        self.herdr = true;
-        self
-    }
-    pub(crate) fn arg(mut self, arg: &str) -> Self {
-        self.argv.push(arg.to_owned());
-        self
-    }
-    /// Runs on an SSH session: a Herdr command first resolves its owner-checked user install.
-    pub(crate) async fn exec_ssh(
-        &self,
-        session: &ssh::Session,
-        lease: &AccessLease,
-        deadline: Duration,
-        limit: usize,
-    ) -> Result<String> {
-        let line = if self.herdr {
-            crate::herdr_backend::resolve(session, lease, &self.render()).await?
-        } else {
-            self.render()
-        };
-        ssh::exec_bounded(session, line, lease, deadline, limit, None).await
-    }
-    /// The POSIX command line sent over SSH; every argument is one shell word.
-    pub(crate) fn render(&self) -> String {
-        self.env
-            .iter()
-            .map(|(name, value)| format!("{name}={value}"))
-            .chain(self.argv.iter().map(|arg| {
-                // No `=`: zsh expands a word that starts with it (EQUALS).
-                if !arg.is_empty()
-                    && arg
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"-_./:,+@".contains(&b))
-                {
-                    arg.clone()
-                } else {
-                    ssh::quote(arg)
-                }
-            }))
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
+pub(crate) use lazysh_host_base::Cmd;
+
+/// Runs a native-built command on an SSH session: a Herdr command first resolves its owner-checked user install.
+pub(crate) async fn exec_ssh(
+    cmd: &Cmd,
+    session: &ssh::Session,
+    lease: &AccessLease,
+    deadline: Duration,
+    limit: usize,
+) -> Result<String> {
+    let line = if cmd.is_herdr() {
+        crate::herdr_backend::resolve(session, lease, &cmd.render()).await?
+    } else {
+        cmd.render()
+    };
+    ssh::exec_bounded(session, line, lease, deadline, limit, None).await
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -291,7 +247,7 @@ impl Host {
         limit: usize,
     ) -> Result<String> {
         match self {
-            Self::Remote(session) => cmd.exec_ssh(session, lease, deadline, limit).await,
+            Self::Remote(session) => exec_ssh(cmd, session, lease, deadline, limit).await,
             #[cfg(desktop)]
             Self::Local(host) => ssh::command_text(host.exec(lease, cmd, deadline, limit).await?),
         }
@@ -746,12 +702,7 @@ impl LocalHost {
                 "Invalid companion command",
             ));
         }
-        let original = Cmd {
-            env: &[],
-            argv: words,
-            herdr: false,
-        }
-        .render();
+        let original = Cmd::from_argv(words).render();
         let probe = Cmd::new(&[], &["sh", "-c", crate::companion::resolve::PROBE]);
         let text = ssh::command_text(self.exec(lease, &probe, OP_TIMEOUT, 8192).await?)?;
         let unix = crate::companion::resolve::parse(&text)
@@ -763,11 +714,7 @@ impl LocalHost {
                 )
             })?;
         let resolved = unix.command(&original)?;
-        Ok(Cmd {
-            env: &[],
-            argv: crate::companion::words(&resolved)?,
-            herdr: false,
-        })
+        Ok(Cmd::from_argv(crate::companion::words(&resolved)?))
     }
     /// The command with its constant environment, without the multiplexer variables a lazysh
     /// started inside one would leak, on the login PATH and starting in the home directory (as a
@@ -776,18 +723,14 @@ impl LocalHost {
         let wrapped;
         let cmd = match &self.wsl {
             Some(wsl) => {
-                wrapped = Cmd {
-                    env: &[],
-                    argv: wsl.argv(cmd.env, &cmd.argv),
-                    // The Windows user's Herdr install directory is not on the distribution's PATH.
-                    herdr: false,
-                };
+                // The Windows user's Herdr install directory is not on the distribution's PATH.
+                wrapped = Cmd::from_argv(wsl.argv(cmd.env(), cmd.argv()));
                 &wrapped
             }
             None => cmd,
         };
         let (program, args) = cmd
-            .argv
+            .argv()
             .split_first()
             .ok_or_else(|| SshError::new("invalid_command", "Empty command"))?;
         // Windows keeps the process PATH (`login_path` is None there), which is what is searched.
@@ -797,7 +740,7 @@ impl LocalHost {
             std::env::var_os("PATHEXT").as_deref(),
             program,
         ));
-        command.args(args).envs(cmd.env.iter().copied());
+        command.args(args).envs(cmd.env().iter().copied());
         for name in INHERITED {
             command.env_remove(name);
         }
@@ -813,7 +756,7 @@ impl LocalHost {
                     error
                 }
             })?;
-        let path = if cmd.herdr {
+        let path = if cmd.is_herdr() {
             with_herdr_install(path.cloned(), crate::local::home_dir())
         } else {
             path.cloned()
