@@ -1,10 +1,11 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
-import {Ellipsis,MessageSquare,Search,TerminalSquare} from 'lucide-react';
+import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare} from 'lucide-react';
+import AgentMenuItem from './AgentMenuItem';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {agentNames, storedImages} from './agentImagePreferences';
 import AgentComposer, {type ComposerProof} from './AgentComposer';
 import HerdrAgentsPanel, {EnterSessionButton} from './HerdrAgentsPanel';
-import {AgentLaunch,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type AgentLaunchRequest} from './HerdrWorkspaceCreateDialog';
+import {AgentLaunch,AgentLaunchFlow,AgentResume,HerdrWorkspaceCreate,HerdrWorktreeCreate,resumeRequest,type AgentLaunchRequest} from './HerdrWorkspaceCreateDialog';
 import AgentStartFolder from './AgentStartFolder';
 import AgentStarting from './AgentStarting';
 import {startingDone,type Starting} from './startingProgress';
@@ -41,7 +42,7 @@ import type {HerdrNavigationTarget} from './bridge';
 import {formatNumber, t, useUi} from './i18n/core';
 import './AgentTokens.css';
 import './AgentView.css';
-import {CompanionUpdateNoticeView,useCompanionUpdateNotice} from './CompanionUpdateNotice';
+import {CompanionMenuRows,useCompanionUpdateNotice} from './CompanionUpdateNotice';
 import './AgentChrome.css';
 
 const goalStatuses = {active:'agentGoalActive', paused:'agentGoalPaused', complete:'agentGoalComplete', completed:'agentGoalComplete', blocked:'agentGoalBlocked', budget_limited:'agentGoalBudgetLimited', usage_limited:'agentGoalUsageLimited'} as const;
@@ -82,6 +83,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [choosing,setChoosing] = useState(false);
   const [unavailable,setUnavailable] = useState(false);
   const [menu,setMenu] = useState(false);
+  const [launching,setLaunching] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const companionNotice=useCompanionUpdateNotice({sessionId,visible:shown});
   const [resuming,setResuming] = useState<ReturnType<typeof resumeRequest>>();
   const [starting,setStarting] = useState<Starting>();
@@ -176,7 +179,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   useEffect(()=>{
     if(!menu)return;
     if(!shown){setMenu(false);return;}
-    const close=(event:Event)=>{if(event.type==='keydown'?(event as KeyboardEvent).key==='Escape':!(event.target as Element).closest('.agent-view-menu,.agent-view-header'))setMenu(false);};
+    const close=(event:Event)=>{const escape=event.type==='keydown';if(escape?(event as KeyboardEvent).key==='Escape':!(event.target as Element).closest('.agent-view-menu,.agent-view-header')){setMenu(false);if(escape)trigger.current?.focus();}};
     document.addEventListener('keydown',close);document.addEventListener('pointerdown',close);
     return()=>{document.removeEventListener('keydown',close);document.removeEventListener('pointerdown',close);};
   },[menu,shown]);
@@ -371,7 +374,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
   };
   const launch=multiplexer ? {multiplexer} : !tmux && !zellijSession && !herdrSession && onOpenTerminal ? {openTerminal:onOpenTerminal} : undefined;
-  const newAgent=(compact:boolean)=>launch && <AgentLaunch sessionId={sessionId} lease={access} {...launch} tree={navigation.data?.snapshot} projects={known} disabled={!shown} label={t('agentViewNewAgent')} compact={compact} onCreated={created}/>;
+  const launchProps=launch && {sessionId,lease:access,...launch,tree:navigation.data?.snapshot,projects:known,onCreated:created};
   // A tab for a one-off command is made in the same multiplexer; Herdr also names the workspace of the followed pane (else the focused one).
   const herdrPanes=navigation.data?.snapshot?.panes;
   const quickWorkspace=multiplexer?.kind==='herdr' ? (herdrPanes?.find(pane=>pane.pane_id===selected?.conversation.herdr?.paneId) ?? herdrPanes?.find(pane=>pane.focused))?.workspace_id : undefined;
@@ -402,38 +405,37 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
           {reader && <AgentHeaderPills session={info}/>}
         </AgentHeaderRegion>
       </div>
-      <CompanionUpdateNoticeView value={companionNotice} onOpen={onOpenCompanionUpdate}/>
-      {newAgent(true)}
-      {reader && <button type="button" className="icon-button agent-header-search" aria-label={t('agentSearch')} title={t('agentSearch')} aria-pressed={reading.search} onClick={()=>changeReading({...reading,search:!reading.search,query:''})}><Search size={18} aria-hidden="true"/></button>}
-      <button type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
-      <button type="button" className="icon-button" aria-label={t('agentViewTerminal')} title={t('agentViewTerminal')} onClick={onShowTerminal}><TerminalSquare size={18} aria-hidden="true"/></button>
+      <button ref={trigger} type="button" className="icon-button" aria-label={t('agentViewOptions')} title={t('agentViewOptions')} aria-expanded={menu} aria-controls={menuId} onClick={()=>setMenu(value=>!value)}><Ellipsis size={18} aria-hidden="true"/></button>
     </header>
     {menu && <div id={menuId} className="agent-view-menu" role="group" aria-label={t('agentViewOptions')}>
-      {companionNotice?.version && <p className="agent-menu-companion-version">{t('companionNoticeVersion',{version:companionNotice.version})}</p>}
-      {reader && <button type="button" className="agent-menu-search" aria-pressed={reading.search} onClick={()=>{changeReading({...reading,search:!reading.search,query:''});setMenu(false);}}>{t('agentSearch')}</button>}
-      {!selected && !herdrSession && (reader || binding.kind==='partial') && <button type="button" aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</button>}
-      {herdrSession && (selected?.linked || pending) && <button type="button" onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</button>}
-      {herdrSession && !selected && linked && <button type="button" onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</button>}
-      {selected?.history && <button type="button" onClick={()=>{request.current++;setPicked(undefined);setHistory(selected.cwd);setMenu(false);}}>{t('agentHistoryBack')}</button>}
+      {reader && <AgentMenuItem icon={Search} className="agent-menu-search" aria-pressed={reading.search} onClick={()=>{changeReading({...reading,search:!reading.search,query:''});setMenu(false);}}>{t('agentSearch')}</AgentMenuItem>}
+      {launchProps && <AgentMenuItem icon={SquarePlus} disabled={!shown} onClick={()=>{setMenu(false);setLaunching(true);}}>{t('agentViewNewAgent')}</AgentMenuItem>}
+      <AgentMenuItem icon={TerminalSquare} onClick={()=>{setMenu(false);onShowTerminal();}}>{t('agentViewTerminal')}</AgentMenuItem>
+      <CompanionMenuRows value={companionNotice} onOpen={onOpenCompanionUpdate && (()=>{setMenu(false);onOpenCompanionUpdate();})}/>
+      {!selected && !herdrSession && (reader || binding.kind==='partial') && <AgentMenuItem icon={List} aria-expanded={choosing} onClick={()=>{setChoosing(value=>!value);setMenu(false);}}>{t('agentViewSessions')}</AgentMenuItem>}
+      {herdrSession && (selected?.linked || pending) && <AgentMenuItem icon={ListChecks} onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</AgentMenuItem>}
+      {herdrSession && !selected && linked && <AgentMenuItem icon={Crosshair} onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</AgentMenuItem>}
+      {selected?.history && <AgentMenuItem icon={ArrowLeft} onClick={()=>{request.current++;setPicked(undefined);setHistory(selected.cwd);setMenu(false);}}>{t('agentHistoryBack')}</AgentMenuItem>}
       {/* Resume runs the agent's own command in a new pane of the multiplexer once the commands are reviewed. Without a launcher it stages the command in the terminal composer, like Start, and is never offered over a running agent. */}
-      {resumable && <button type="button" onClick={()=>{setResuming(resumeRequest(selected.resume!.agent,selected.resume!.id,selected.cwd!));setMenu(false);}}>{t('agentHistoryResumeNew')}</button>}
-      {selected?.history && selected.resume && !resumable && !paneHasAgent && <button type="button" onClick={()=>{window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text:resumeCommand(selected.resume!.agent,selected.resume!.id)}}));setMenu(false);onShowTerminal();}}>{t('agentHistoryResume')}</button>}
-      {selected && !selected.linked && <button type="button" onClick={back}>{t(herdrSession && linked ? 'agentViewThisPane' : 'agentViewBackSessions')}</button>}
-      {onToggleFull && <button type="button" aria-pressed={!!full} onClick={()=>{onToggleFull();setMenu(false);}}>{t('agentViewFull')}</button>}
-      {reader && viewFolder && !selected?.history && <button type="button" onClick={()=>{setHistory(viewFolder);setMenu(false);}}>{t('agentHistoryOpen')}</button>}
-      {enter && <EnterSessionButton server={selected.enter!.server} target={selected.enter!.target} lease={access} enabled={shown} onEnterHerdr={onEnterHerdr} owner={()=>()=>active.current.shown && active.current.sessionId===sessionId && access.current()}/>}
-      {reader && <button type="button" aria-pressed={!reading.full} onClick={()=>changeReading({...reading,full:!reading.full})}>{t('agentConversationOnly')}</button>}
+      {resumable && <AgentMenuItem icon={Play} onClick={()=>{setResuming(resumeRequest(selected.resume!.agent,selected.resume!.id,selected.cwd!));setMenu(false);}}>{t('agentHistoryResumeNew')}</AgentMenuItem>}
+      {selected?.history && selected.resume && !resumable && !paneHasAgent && <AgentMenuItem icon={Play} onClick={()=>{window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text:resumeCommand(selected.resume!.agent,selected.resume!.id)}}));setMenu(false);onShowTerminal();}}>{t('agentHistoryResume')}</AgentMenuItem>}
+      {selected && !selected.linked && <AgentMenuItem icon={ArrowLeft} onClick={back}>{t(herdrSession && linked ? 'agentViewThisPane' : 'agentViewBackSessions')}</AgentMenuItem>}
+      {onToggleFull && <AgentMenuItem icon={Maximize2} aria-pressed={!!full} onClick={()=>{onToggleFull();setMenu(false);}}>{t('agentViewFull')}</AgentMenuItem>}
+      {reader && viewFolder && !selected?.history && <AgentMenuItem icon={History} onClick={()=>{setHistory(viewFolder);setMenu(false);}}>{t('agentHistoryOpen')}</AgentMenuItem>}
+      {enter && <EnterSessionButton icon={LogIn} server={selected.enter!.server} target={selected.enter!.target} lease={access} enabled={shown} onEnterHerdr={onEnterHerdr} owner={()=>()=>active.current.shown && active.current.sessionId===sessionId && access.current()}/>}
+      {reader && <AgentMenuItem icon={MessagesSquare} aria-pressed={!reading.full} onClick={()=>changeReading({...reading,full:!reading.full})}>{t('agentConversationOnly')}</AgentMenuItem>}
       {/* The safety rule is unchanged: a shown conversation grants no terminal input beyond the confirmed-input flow. */}
       {selected?.linked && <p>{t('agentViewLinkedNote',{place:selected.place??''})}</p>}
       {selected && !selected.linked && <p>{t(selected.history ? resumable ? 'agentHistoryReadOnlyLaunch' : 'agentHistoryReadOnly' : 'agentViewSelectedNoStage')}</p>}
       {selected?.history && selected.resume && !resumable && paneHasAgent && <p>{t('agentHistoryResumeBusy')}</p>}
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
-      {reader && info?.info && <button type="button" aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</button>}
-      {tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && <button type="button" disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</button>}
+      {reader && info?.info && <AgentMenuItem icon={Info} aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</AgentMenuItem>}
+      {tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && <AgentMenuItem icon={Cpu} disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</AgentMenuItem>}
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
+    {launching && launchProps && <AgentLaunchFlow {...launchProps} close={()=>setLaunching(false)}/>}
     {starting && <AgentStarting starting={starting} onShowTerminal={onShowTerminal} onDismiss={()=>setStarting(undefined)}/>}
     {reader && info?.goal && <details className="agent-goal">
       <summary>{t('agentGoal')} · {Object.hasOwn(goalStatuses, info.goal.status) ? t(goalStatuses[info.goal.status as keyof typeof goalStatuses]) : info.goal.status.replaceAll('_', ' ')} · {info.goal.objective}</summary>
@@ -452,7 +454,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
-        {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{launch ? newAgent(false) : startFolder}</>}
+        {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}</>}
       </div>
     </div>}
     {!selected && !herdrSession && (binding.kind==='none' || choosing) && access.current() && sessions.length>0 && <section className="agent-view-picker" aria-label={t('agentViewSessions')}><h3>{t('agentViewSessions')}</h3>

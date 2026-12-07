@@ -60,15 +60,18 @@ export function HerdrWorktreeCreate({label,tree,...props}:Shared&{tree:HerdrTree
 }
 /** The session's multiplexer as the flow addresses it: Herdr by `server`, tmux and Zellij by `multiplexer`. */
 const flowHost=(multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string})=>({server:multiplexer.name,multiplexer:multiplexer.kind==='herdr'?undefined:{kind:multiplexer.kind,name:multiplexer.name}});
+type LaunchProps=Omit<Shared,'server'|'disabled'>&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal});
 /** The Agent view's New agent flow: the attached multiplexer, or a new terminal session when there is none (`openTerminal`), an existing or new folder or a new worktree, and an agent that must be chosen. Nothing runs before the reviewed commands are confirmed. */
-export function AgentLaunch({label,compact,multiplexer,openTerminal,...props}:Omit<Shared,'server'>&{label:string;/** An icon button for a toolbar. */compact?:boolean}&({multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};openTerminal?:undefined}|{multiplexer?:undefined;openTerminal:OpenTerminal})) {
+export function AgentLaunchFlow({multiplexer,openTerminal,close,...props}:LaunchProps&{close:()=>void}) {
+  return <CreateFlow {...props} disabled={false} {...(multiplexer?flowHost(multiplexer):{server:''})} openTerminal={openTerminal} launcher close={close}/>;
+}
+/** A New agent button that opens the flow. */
+export function AgentLaunch({label,disabled,...props}:LaunchProps&{label:string;disabled:boolean}) {
   useUi();
   const [open,setOpen]=useState(false);
   return <>
-    {compact
-      ? <button type="button" className="icon-button" title={label} aria-label={label} disabled={props.disabled} onClick={()=>setOpen(true)}><SquarePlus size={18} aria-hidden="true"/></button>
-      : <button type="button" className="subtle-button herdr-create-trigger" disabled={props.disabled} onClick={()=>setOpen(true)}><SquarePlus size={16} aria-hidden="true"/>{label}</button>}
-    {open && <CreateFlow {...props} {...(multiplexer?flowHost(multiplexer):{server:''})} openTerminal={openTerminal} launcher close={()=>setOpen(false)}/>}
+    <button type="button" className="subtle-button herdr-create-trigger" disabled={disabled} onClick={()=>setOpen(true)}><SquarePlus size={16} aria-hidden="true"/>{label}</button>
+    {open && <AgentLaunchFlow {...props} close={()=>setOpen(false)}/>}
   </>;
 }
 /** The launch that continues an earlier session with the agent's own resume command, in a new pane of its folder; nothing when the ID or the folder is not valid on the host. */

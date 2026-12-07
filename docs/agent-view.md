@@ -221,9 +221,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - The session header shows a two-segment **Terminal | Agent** switch. The terminal
   toolbar and gestures belong to the terminal view only.
 - The Agent view is full screen: a header strip (agent, model, mode, state dot and
-  word, elapsed time, and its buttons: New agent, Search, Options and **Terminal**, which touch each other
-  as one group of 44 px targets with 22 px icons), the timeline, a dock for the pending
+  word, elapsed time, and one 44 px **Agent view options** button), the timeline, a dock for the pending
   interaction, a pinned plan chip, and the composer.
+- The **Agent view options** menu holds everything else, one 44 px row per entry with an icon beside its label:
+  **Search conversation**, **New agent** (when the session can launch), **Terminal**, the companion rows (an
+  **Update available: x.y.z** row that opens the companion installation, and a **Companion x.y.z** status row), then the
+  entries and notes of the open conversation (earlier sessions, the choice of conversation, **Conversation only**, session
+  details and token use). Choosing a row closes the menu; Escape closes it and returns focus to the options button.
 - A turn that ended is not a finished session. When the companion's report says the session still runs
   background work (`background` on its snapshot row: sub-agents, workflows, shell commands and monitors), the
   header and the row below the composer read **Working in the background** with what runs ("2 sub-agents, 1
@@ -498,8 +502,8 @@ Not covered: names for the notification inbox rows (they come from their own jou
 
 ### New agent
 
-**New agent** starts a coding agent without typing a command. It is the plus button in the Agent
-view's header (always there when the session can launch: a multiplexer, or a plain terminal over SSH) and a button in the empty
+**New agent** starts a coding agent without typing a command. It is a row of the Agent
+view's options menu (always there when the session can launch: a multiplexer, or a plain terminal over SSH) and a button in the empty
 states, on phone and desktop. It opens a dialog that follows the session's multiplexer:
 
 | Session | Under the hood |

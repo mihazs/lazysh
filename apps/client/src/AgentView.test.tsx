@@ -1031,7 +1031,8 @@ describe('reading tools',()=>{
     await mount();
     const activity=document.querySelector('details.agent-turn-activity')!;
     expect(activity.hasAttribute('open')).toBe(false);
-    fireEvent.click(screen.getByRole('button',{name:'Search conversation'}));
+    fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));
+    fireEvent.click(within(screen.getByRole('group',{name:'Agent view options'})).getByRole('button',{name:'Search conversation'}));
     const search=screen.getByRole('search',{name:'Search conversation'});
     fireEvent.change(within(search).getByRole('searchbox'),{target:{value:'NEEDLE'}});
     expect(within(search).getByRole('status').textContent).toBe('1 of 1');
@@ -2067,16 +2068,67 @@ describe('draw cost of a long conversation',()=>{
   });
 });
 
+describe('the options menu',()=>{
+  const open=async(update:{version:string|null;available:string|null}|undefined,onOpenCompanionUpdate?:()=>void)=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('Fix it','Done')]);
+    answering(update?{companion_update_notice:()=>update}:{});
+    const onShowTerminal=vi.fn();
+    render(<AgentView sessionId="ssh" shown tmux tmuxSession="work" onShowTerminal={onShowTerminal} onOpenCompanionUpdate={onOpenCompanionUpdate}/>);await advance(0);
+    return onShowTerminal;
+  };
+  const header=()=>screen.getByRole('region',{name:'Agent view'}).querySelector('header')!;
+
+  it('leaves only the options button in the header and holds Search, New agent and Terminal as rows with an icon beside each label',async()=>{
+    const onShowTerminal=await open(undefined);
+    expect(within(header()).getAllByRole('button').map(button=>button.getAttribute('aria-label'))).toEqual(['Agent view options']);
+    const menu=options();
+    for(const name of ['Search conversation','New agent','Terminal'])expect(within(menu).getByRole('button',{name}).querySelector(':scope > svg[aria-hidden="true"]')).toBeTruthy();
+    // Every button of the menu has its icon.
+    for(const button of within(menu).getAllByRole('button'))expect(button.querySelector(':scope > svg[aria-hidden="true"]'),button.textContent??'').toBeTruthy();
+    fireEvent.click(within(menu).getByRole('button',{name:'Terminal'}));
+    expect(onShowTerminal).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('group',{name:'Agent view options'})).toBeNull();
+  });
+
+  it('shows the companion version as a status row and its update as a row that opens the installation',async()=>{
+    const onOpenCompanionUpdate=vi.fn();
+    await open({version:'1.2.3',available:'1.3.0'},onOpenCompanionUpdate);
+    expect(within(header()).queryByText('Companion 1.2.3')).toBeNull();
+    const menu=options();
+    expect(within(menu).getByText('Companion 1.2.3').closest('p')!.querySelector('svg')).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('button',{name:'Update available: 1.3.0'}));
+    expect(onOpenCompanionUpdate).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('group',{name:'Agent view options'})).toBeNull();
+  });
+
+  it('shows the version without an update row when no update is available, and returns focus to the options button on Escape',async()=>{
+    await open({version:'1.2.3',available:null},vi.fn());
+    const menu=options();
+    expect(within(menu).getByText('Companion 1.2.3')).toBeTruthy();
+    expect(within(menu).queryByRole('button',{name:/Update available/})).toBeNull();
+    within(menu).getByRole('button',{name:'Terminal'}).focus();
+    fireEvent.keyDown(document,{key:'Escape'});
+    expect(screen.queryByRole('group',{name:'Agent view options'})).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button',{name:'Agent view options'}));
+  });
+});
+
 describe('the New agent entry',()=>{
   const launching={
     herdr_agent_kinds:()=>[{kind:'codex',label:'Codex',executable:'codex',prompt:true,installed:true}],
     multiplexer_launch_plan:()=>({steps:[{stage:'window',argv:['tmux'],command:"'tmux' 'new-window'"}]}),
     multiplexer_launch:()=>({paneId:'%9'}),
   };
+  /** The buttons outside the options menu: the empty state's. */
   const entries=()=>screen.queryAllByRole('button',{name:'New agent'});
-  /** Opens the dialog from the first entry, picks Codex and the folder, and stops at the review. */
+  /** The options menu's row, opening the menu when it is closed. */
+  const menuEntry=()=>{
+    if(!screen.queryByRole('group',{name:'Agent view options'}))fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));
+    return within(screen.getByRole('group',{name:'Agent view options'})).queryByRole('button',{name:'New agent'});
+  };
+  /** Opens the dialog from the options menu's row, picks Codex and the folder, and stops at the review. */
   const reviewLaunch=async(folder:string)=>{
-    fireEvent.click(entries()[0]);await advance(0);
+    fireEvent.click(menuEntry()!);await advance(0);
     const dialog=screen.getByRole('dialog',{name:'New agent'});
     fireEvent.change(within(dialog).getByRole('combobox',{name:'Agent'}),{target:{value:'codex'}});
     fireEvent.change(within(dialog).getByRole('textbox',{name:'Host folder'}),{target:{value:folder}});
@@ -2089,8 +2141,8 @@ describe('the New agent entry',()=>{
   it('is offered in the tmux session the terminal is attached to, in place of the staged folder command',async()=>{
     host('codex',[],'missing',[[]]);answering(launching);
     render(<AgentView sessionId="ssh" shown tmux tmuxSession="work" onShowTerminal={()=>{}}/>);await advance(0);
-    // The header's icon and the empty state's button.
-    expect(entries()).toHaveLength(2);expect(screen.queryByRole('button',{name:'Start in a folder'})).toBeNull();
+    // The options menu's row and the empty state's button.
+    expect(entries()).toHaveLength(1);expect(menuEntry()).toBeTruthy();expect(screen.queryByRole('button',{name:'Start in a folder'})).toBeNull();
     const dialog=await reviewLaunch('/work/app');
     expect(calls('multiplexer_launch')).toEqual([]);
     await confirmLaunch(dialog);
@@ -2103,13 +2155,13 @@ describe('the New agent entry',()=>{
   it('is offered in a Zellij session and not in a terminal without a multiplexer',async()=>{
     host('codex',[],'missing',[[]]);answering(launching);
     const rendered=render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="main" onShowTerminal={()=>{}}/>);await advance(0);
-    expect(entries()).toHaveLength(2);
-    fireEvent.click(entries()[1]);await advance(0);
+    expect(entries()).toHaveLength(1);
+    fireEvent.click(menuEntry()!);await advance(0);
     expect(screen.getByRole('dialog',{name:'New agent'})).toBeTruthy();
     cleanup();
     rendered.unmount();
     render(<AgentView sessionId="ssh" shown tmux={false} onShowTerminal={()=>{}}/>);await advance(0);
-    expect(entries()).toHaveLength(0);expect(screen.getByRole('button',{name:'Start in a folder'})).toBeTruthy();
+    expect(entries()).toHaveLength(0);expect(menuEntry()).toBeNull();expect(screen.getByRole('button',{name:'Start in a folder'})).toBeTruthy();
   });
 
   it('opens a new terminal session in place of the staged folder command when the app can open one and there is no multiplexer',async()=>{
@@ -2120,7 +2172,7 @@ describe('the New agent entry',()=>{
     });
     const openTerminal=vi.fn().mockResolvedValue(undefined);
     render(<AgentView sessionId="ssh" shown tmux={false} onShowTerminal={()=>{}} onOpenTerminal={openTerminal}/>);await advance(0);
-    expect(entries()).toHaveLength(2);expect(screen.queryByRole('button',{name:'Start in a folder'})).toBeNull();
+    expect(entries()).toHaveLength(1);expect(menuEntry()).toBeTruthy();expect(screen.queryByRole('button',{name:'Start in a folder'})).toBeNull();
     const dialog=await reviewLaunch('/work/app');
     expect(openTerminal).not.toHaveBeenCalled();
     await confirmLaunch(dialog);
@@ -2139,7 +2191,7 @@ describe('the New agent entry',()=>{
   it('is offered under Herdr only when its launcher is available, and focuses the new workspace',async()=>{
     server({focus:'w2E:p1'});
     const rendered=render(quiet());await advance(0);
-    expect(entries()).toHaveLength(0);
+    expect(entries()).toHaveLength(0);expect(menuEntry()).toBeNull();
     rendered.unmount();
     answering({...launching,herdr_workspace_plan:()=>({steps:[{stage:'workspace',argv:['herdr'],command:"'herdr' 'workspace' 'create'"}]}),herdr_workspace_create:()=>({workspaceId:'wNEW',paneId:'wNEW:p1'}),herdr_action:()=>({})});
     render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" herdrLaunch onEnterHerdr={vi.fn()} onShowTerminal={()=>{}}/>);await advance(0);
