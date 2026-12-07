@@ -21,6 +21,12 @@ const showTerminal=async(agent:ReportingAgent)=>{
   await agent.terminal.waitForDisplayed({timeout:20_000});
 };
 
+/** Waits until the Agent view header says the held turn is working. */
+async function waitWorking(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>) {
+  const header=await view.$('header');
+  await agent.browser.waitUntil(async()=>String(await header.getProperty('textContent')).includes('Working'),{timeout:20_000,timeoutMsg:`The Agent view does not show the held turn as working: ${await header.getText()}`});
+}
+
 async function openWithFirstPrompt(agent:ReportingAgent) {
   await agent.typePrompt('first question');
   await agent.browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000,timeoutMsg:'The first prompt did not reach the agent'});
@@ -44,8 +50,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await terminal.waitForDisplayed({reverse:true});
       // The turn is still running: the multiplexer's state for the pane says working (a hook report, or Herdr's own read of the
       // screen) and the conversation has no answer yet.
-      const header=await view.$('header');
-      await browser.waitUntil(async()=>String(await header.getProperty('textContent')).includes('Working'),{timeout:20_000,timeoutMsg:`The Agent view does not show the held turn as working: ${await header.getText()}`});
+      await waitWorking(agent,view);
       expect(await (await view.$(turns)).getAttribute('data-running')).toBe('true');
 
       agent.gui.stage='owned terminal after the mid-turn Agent view';
@@ -100,6 +105,38 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await browser.waitUntil(async()=>(await terminal.getText()).includes('> Add a test'),{timeout:20_000,timeoutMsg:'The sent prompt is not shown in the pane'});
       expect((await terminal.getText()).split('> Add a test')).toHaveLength(2);
       expect((await agent.pane()).count).toBe(1);
+    },180_000);
+
+    it('stops the running turn with one confirmed Stop from the Agent view, shows the stopped agent in the pane, and does not resend it when the views switch',async()=>{
+      const agent=await start(),{browser}=agent;
+      await agent.typePrompt('hold the build');
+      await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
+      const view=await showAgent(agent,'hold the build');
+      await waitWorking(agent,view);
+      const keysBefore=(await agent.keys()).length;
+
+      agent.gui.stage='owned Stop from the Agent view';
+      const stop=await view.$('button[aria-label="Request stop"]');
+      await browser.waitUntil(()=>stop.isEnabled(),{timeout:20_000,timeoutMsg:'The Agent view composer did not bind to the pane'});
+      // The first press only arms the button: nothing reaches the pane before the confirmation.
+      await stop.click();
+      const confirm=await view.$('button[aria-label="Tap again to stop the agent"]');
+      await confirm.waitForDisplayed({timeout:5_000});
+      expect((await agent.keys()).length).toBe(keysBefore);
+      expect((await agent.log()).filter(row=>row==='INTERRUPT')).toHaveLength(0);
+      await confirm.click();
+      await browser.waitUntil(async()=>(await agent.log()).includes('INTERRUPT'),{timeout:30_000,timeoutMsg:`The pane never received the interrupt; key codes ${(await agent.keys()).slice(keysBefore).join(' ')}`});
+      await browser.waitUntil(async()=>(await view.getText()).includes('Interrupted by the user.'),{timeout:30_000,timeoutMsg:'The interrupted turn did not reach the Agent view'});
+      await browser.waitUntil(async()=>(await (await view.$(turns)).getAttribute('data-running'))===null,{timeout:20_000,timeoutMsg:'The Agent view still shows the stopped turn as running'});
+
+      // A bare Escape is the whole interrupt; switching views must not send it again.
+      await showTerminal(agent);
+      await browser.waitUntil(async()=>(await agent.terminal.getText()).includes('Interrupted by the user.'),{timeout:20_000,timeoutMsg:'The pane does not show the stopped agent'});
+      await showAgent(agent,'Interrupted by the user.');
+      await showTerminal(agent);
+      expect((await agent.keys()).slice(keysBefore)).toEqual(['27']);
+      expect((await agent.log()).filter(row=>row==='INTERRUPT')).toHaveLength(1);
+      await agent.expectSubmitted(['hold the build']);
     },180_000);
 
     it('shows a prompt typed in the terminal as a new turn of the Agent view within one follow interval',async()=>{
