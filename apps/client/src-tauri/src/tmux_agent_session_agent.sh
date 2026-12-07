@@ -4,7 +4,7 @@
 # prompt, answered question, interrupt and mode change to a second file. No provider, network or account is used.
 # With a fifth argument it also acts as a reporting agent: it shows each prompt in its pane, logs every key it reads to
 # `$log.keys`, and a `hold ...` prompt keeps its turn running until `$log.release` exists or the next prompt is submitted, as a real agent
-# finishes or abandons its work when told something new. The value `report` also runs the
+# finishes or abandons its work when told something new. A `background ...` or `subagent ...` prompt that contains `hold` keeps that work running until `$log.end` exists. The value `report` also runs the
 # companion's `ingest --reported-history` hook the way Claude Code's hooks do (a tmux pane names itself through TMUX_PANE);
 # any other value (`keys`) leaves the report to the multiplexer that hosts the pane, as Herdr's own session report does.
 # The value `opencode` makes it OpenCode 2.2 instead: `$transcript` is then the SQLite database that agent keeps every session in
@@ -120,8 +120,9 @@ while true; do
   if [[ -n $pending ]]; then key=$pending; pending=''; status=0
   else IFS= read -rsn1 -d '' -t 0.2 key; status=$?; fi
   if ((status > 128)); then
-    # No key: the background command the agent started finishes on its own a moment later.
+    # No key: the background command the agent started finishes on its own a moment later, or, for a `hold` prompt, when a test writes `$log.end`.
     now=$((${EPOCHREALTIME/./} / 1000))
+    if [[ -e $log.end ]]; then rm -f "$log.end"; ((due)) && due=1; ((sub_due)) && sub_due=1; fi
     if ((due && now >= due)); then due=0; note BACKGROUND_ENDED; ended; fi
     if ((sub_due && now >= sub_due)); then sub_due=0; note SUBAGENT_ENDED; subagent_ended; fi
     if ((flow_due && now >= flow_due)); then flow_due=0; note WORKFLOW_ENDED; workflow_ended; fi
@@ -164,9 +165,9 @@ while true; do
           *'"behavior":"allow"'*) note 'PERMISSION allow'; text 'Ran the command.' ;;
           *) note 'PERMISSION deny'; text 'Not allowed.' ;;
         esac ;;
-      subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
+      subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)) ;;
       workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
-      background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)) ;;
+      background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)) ;;
       *) text "Answered: ${buf:0:40}"; hook Stop '' ;;
     esac
     buf=
