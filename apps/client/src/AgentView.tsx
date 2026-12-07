@@ -20,7 +20,7 @@ import AgentOpenCodeDock from './AgentOpenCodeDock';
 import AgentFreshInput from './AgentFreshInput';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
-import {publishAnswerGuard, publishAnswerScreen, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
+import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {modelAgent, reportedModelAgent} from './agentModels';
@@ -420,6 +420,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // the card reads the terminal's screen, for an agent the pane names itself or a report names without a conversation. Read-only until the host can prove the pane.
   const freshAgent = tmux && !herdrSession && !zellijSession && !selected && !reader && !records
     ? binding.kind === 'partial' ? (hasDialogProfile(binding.row.agent) ? binding.row.agent : undefined) : binding.kind === 'none' && paneCommand ? paneAgents[paneCommand] : undefined : undefined;
+  const dockRef = useCallback((element: HTMLDivElement | null) => {publishDockSlot(sessionId, element ?? undefined);}, [sessionId]);
   const freshDialog = useDialogOpen(sessionId) && !!freshAgent;
   // The card answers through a dialog-only input bound to the pane the host named, and every key re-checks that this pane still runs the agent the card was read for.
   const freshName = freshAgent === agentNames.claude ? 'claude' : freshAgent === agentNames.codex ? 'codex' : undefined;
@@ -531,6 +532,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState} onSession={setInfo}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
+    {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
+    <div className="agent-dialog-dock" ref={dockRef}/>
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
     {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}

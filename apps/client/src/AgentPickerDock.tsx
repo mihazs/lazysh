@@ -5,7 +5,7 @@ import {dialogCopy} from './agentDialogScreen';
 import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDialogAnswer';
 import {t} from './i18n/core';
 import type {TerminalAdapter} from './terminalAdapter';
-import './AgentPickerDock.css';
+import DialogDock from './AgentDialogDock';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
 export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'viewport' | 'subscribe'> & {
@@ -135,53 +135,32 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   useEffect(() => setConfirm(undefined), [signature]);
   // An option that keeps a permission rule is never one tap: it first shows what it keeps.
   const choose = (index: number) => {if (dialog?.options[index]?.remember && confirm !== index) setConfirm(index); else {setConfirm(undefined); void answer(index);}};
-  // On a desktop keyboard the digits pick the options of the open dialog, as they do in the terminal.
-  useEffect(() => {
-    if (!dialog || busy) return;
-    const key = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const index = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
-      if (index >= 0 && index < dialog.options.length) {event.preventDefault(); choose(index);}
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  });
-
-  if (dialog) return <section className="agent-picker" aria-label={t('agentPickerTitle')} data-readonly={!live || undefined} data-fresh={fresh || undefined}>
-    <h4>{dialog.title}</h4>
-    {dialog.body.length > 0 && <div className="agent-picker-body">{dialog.body.map((line, index) => <p key={index}>{line}</p>)}</div>}
-    <ol className="agent-picker-options">{dialog.options.map((option, index) => <li key={index}>
-      {live ? <button type="button" disabled={busy} aria-current={index === dialog.highlighted || undefined} onClick={() => choose(index)}>
-        <span>{option.label}</span>{option.detail && <small>{option.detail}</small>}
-      </button> : <p aria-current={index === dialog.highlighted || undefined}><span>{option.label}</span>{option.detail && <small>{option.detail}</small>}</p>}
-    </li>)}</ol>
-    {dialog.more && <p className="agent-picker-hint">{t('agentPickerMore')}</p>}
-    {confirm !== undefined && dialog.options[confirm] && <section className="agent-picker-confirm" aria-label={t('agentPickerRememberTitle')}>
+  const actions = [
+    ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    {id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal},
+  ];
+  if (dialog) return <DialogDock sessionId={sessionId} dialog={{
+    id: 'list', title: dialog.title, label: t('agentPickerTitle'), body: dialog.body, fresh,
+    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted, ...live ? {disabled: busy, onSelect: () => choose(index)} : {}})),
+    hints: [...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !live ? t('agentPickerTerminalOnly') : undefined,
+    alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
+    children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t('agentPickerRememberTitle')}>
       <p>{t('agentPickerRemember')}</p>
       <p><code>{dialog.options[confirm].label}</code></p>
       <div className="button-row">
         <button type="button" onClick={() => setConfirm(undefined)}>{t('agentPickerRememberCancel')}</button>
         <button type="button" disabled={busy} onClick={() => choose(confirm)}>{t('agentPickerRememberApply')}</button>
       </div>
-    </section>}
-    {dialog.hint.length > 0 && <p className="agent-picker-hint">{dialog.hint.join(' ')}</p>}
-    {!live && <p role="note">{t('agentPickerTerminalOnly')}</p>}
-    {phase !== 'idle' && phase !== 'sending' && <p role="alert">{phaseNote(phase)}</p>}
-    <div className="button-row">
-      {live && !dialog.noCancel && <button type="button" disabled={busy} onClick={() => void answer()}>{t('agentPickerCancel')}</button>}
-      <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
-    </div>
-  </section>;
+    </section>,
+  }}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): the terminal has it.
   const unreadable = !hasDialogProfile(agent) && (waiting === 'approval' || waiting === 'plan');
   // A question is shown as it is drawn; any other dialog the profile cannot read exactly shows its own rows, read-only.
   const question = questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
-  if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <section className="agent-picker" aria-label={t('agentPickerTitle')} data-fresh={fresh || undefined}>
-    {question && <pre className="agent-picker-screen">{question}</pre>}
-    <p role="status">{t('agentWaitingInTerminal')}</p>
-    <div className="button-row"><button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button></div>
-  </section>;
+  if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <DialogDock sessionId={sessionId} dialog={{
+    id: 'terminal', title: t('agentPickerTitle'), fresh, status: t('agentWaitingInTerminal'),
+    children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onShowTerminal}],
+  }}/>;
   return null;
 }

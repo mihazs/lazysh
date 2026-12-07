@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
 import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
-import {publishComposerControl,useDialogOpen} from './agentDialogAnswer';
+import {publishComposerControl,takeRefocus,useDialogOpen,useDocked} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
 import AgentComposerAttachMenu from './AgentComposerAttachMenu';
@@ -137,6 +137,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const holdSend=useDialogOpen(sessionId) || dialogReported;
+  // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
+  const docked=useDocked(sessionId),wasDocked=useRef(false);
+  useEffect(()=>{if(wasDocked.current && !docked && takeRefocus(sessionId))field.current?.focus({preventScroll:true});wasDocked.current=docked;},[docked,sessionId]);
   const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
     adopt:text=>{edit(text);wantCaret.current=text.length;}});
   const live=shown && !!labels && !!source && access.current();
@@ -247,7 +250,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // A conversation that can neither take input nor be staged has nothing to compose; the options menu says why.
   if(!labels && !stage)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
-  return <section ref={box} className="agent-composer" data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
+  return <section ref={box} className="agent-composer" hidden={docked || undefined} data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
     onDragOver={event=>{if(dropping(event))event.preventDefault();}} onDrop={event=>{if(!dropping(event))return;event.preventDefault();void attach.upload([...event.dataTransfer.files]);}}>
     {access.current() && ['file','photo'].map(kind=><input key={kind} ref={kind==='file'?fileInput:photoInput} className="agent-composer-file" type="file" tabIndex={-1} aria-label={t(kind==='file'?'attachmentChooseLabel':'attachmentPhotoLabel')} {...(kind==='file'?{multiple:true}:{accept:'image/*',capture:'environment'})} disabled={attach.busy || clipboardBusy}
       onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files);}}/>)}

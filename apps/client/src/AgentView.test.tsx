@@ -1541,8 +1541,8 @@ describe('answering the open question of the agent',()=>{
   });
   it('goes through several questions in order and ends on the review page',async()=>{
     await open(question([single,{...single,question:'Pick a size',options:[{label:'Small'},{label:'Large'}]}]));await bind();await advance(400);
-    expect(within(card()).getByText('Question 1 of 2')).toBeTruthy();await click('Red');
-    await advance(400);expect(within(card()).getByText('Question 2 of 2')).toBeTruthy();
+    expect(within(card()).getByText('1 of 3')).toBeTruthy();await click('Red');
+    await advance(400);expect(within(card()).getByText('2 of 3')).toBeTruthy();
     // The page sent stays as one line; only the current page's choices are drawn, each once.
     expect(within(card()).getByText('Color: Pick a color Red')).toBeTruthy();expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getAllByText('Large')).toHaveLength(1);
     await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:'Large'}));await vi.advanceTimersByTimeAsync(800);});
@@ -1581,13 +1581,13 @@ describe('answering the open question of the agent',()=>{
     });
     it('answers each question of a batch by its digit, with no review page',async()=>{
       await codex([single,{...single,question:'Pick a size',options:[{label:'Small'},{label:'Large'}]}]);await bind();await advance(400);
-      await click('Red');await advance(400);expect(within(card()).getByText('Question 2 of 2')).toBeTruthy();
+      await click('Red');await advance(400);expect(within(card()).getByText('2 of 2')).toBeTruthy();
       await click('Large');
       expect(sent()).toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2}]);
     });
     it('leaves a multi-select question to the terminal, which Codex never asks',async()=>{
       await codex([multi]);await bind();await advance(400);
-      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal']);
+      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal','Request stop']);
     });
   });
   // Regression: the dock under the conversation sent a person to the terminal for a question the conversation already shows as a card with its options.
@@ -1631,7 +1631,7 @@ describe('answering the open question of the agent',()=>{
     const cards=screen.getAllByRole('region',{name:'Question'});
     expect(cards).toHaveLength(2);
     expect(within(cards[0]).getAllByRole('group').map(group=>group.querySelector('legend')?.textContent)).toEqual(['Explain your preference','Color: Pick a color']);
-    expect(within(cards[1]).getByRole('group',{name:'Color: Pick a size'})).toBeTruthy();
+    expect(within(cards[1]).getByRole('heading',{name:'Color: Pick a size'})).toBeTruthy();
     expect(within(cards[1]).queryByRole('button',{name:'Small'})).toBeNull();
     expect(sent()).toEqual([]);
   });
@@ -1804,18 +1804,34 @@ describe('a list dialog open on the terminal',()=>{
   });
   it('holds the message box while the dialog is open, so Enter cannot choose a row of it, and releases the kept draft when it closes',async()=>{
     const screenOf=await open(modelScreen(5));
-    const draft=()=>screen.getByRole('textbox',{name:'Draft for this terminal'}) as HTMLTextAreaElement;
-    const send=()=>screen.getByRole('button',{name:'Send to the agent'}) as HTMLButtonElement;
+    const draft=()=>screen.getByRole('textbox',{name:'Draft for this terminal',hidden:true}) as HTMLTextAreaElement;
+    const send=()=>screen.getByRole('button',{name:'Send to the agent',hidden:true}) as HTMLButtonElement;
     fireEvent.change(draft(),{target:{value:'Run the tests'}});await advance(0);
-    expect(screen.getByText(/The agent is waiting for your answer/)).toBeTruthy();
+    // The dialog takes the box's place: the box is hidden, with its draft, until the dialog closes.
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();expect(screen.queryByRole('button',{name:'Send to the agent'})).toBeNull();
     expect(send().disabled).toBe(true);
     fireEvent.keyDown(draft(),{key:'Enter'});await advance(0);
     expect(keys()).toEqual([]);expect(draft().value).toBe('Run the tests');
     screenOf.set(dialogScreen('model-closed'));await advance(400);
     expect(screen.queryByText(/The agent is waiting for your answer/)).toBeNull();
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(draft());
     expect(send().disabled).toBe(false);
     fireEvent.click(send());await advance(0);
     expect(keys()).toEqual([{kind:'send',text:'Run the tests'}]);
+  });
+  it('takes the message box\'s place while the dialog is open and gives it back with its draft and focus',async()=>{
+    const screenOf=await open(dialogScreen('model-closed'));
+    const draft=()=>screen.getByRole('textbox',{name:'Draft for this terminal'}) as HTMLTextAreaElement;
+    fireEvent.change(draft(),{target:{value:'Run the tests'}});draft().focus();await advance(0);
+    expect(document.activeElement).toBe(draft());
+    screenOf.set(modelScreen(5));await advance(400);
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Add attachment'})).toBeNull();
+    expect(within(screen.getByRole('region',{name:'Dialog in the terminal'})).getByRole('button',{name:'Request stop'})).toBeTruthy();
+    expect(document.activeElement?.closest('.agent-dialog')).toBeTruthy();
+    screenOf.set(dialogScreen('model-closed'));await advance(400);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+    expect(draft().value).toBe('Run the tests');expect(document.activeElement).toBe(draft());
   });
   it('leaves a permission prompt to the approval card, which the hook report names',async()=>{
     await open(dialogScreen('permission'),'needs_attention');

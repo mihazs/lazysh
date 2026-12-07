@@ -1,0 +1,55 @@
+/* The dialog dock: where the message box is. While the agent has a dialog open the dialog is drawn here and the box is hidden. */
+.agent-dialog-dock { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 75%; }
+.agent-dialog-dock:empty { display: none; }
+/* Two things waiting at once (a permission request and a question) stack and scroll together instead of squeezing each other. */
+.agent-dialog-dock:has(> :nth-child(2)) { overflow: auto; overscroll-behavior: contain; }
+.agent-dialog-dock:has(> :nth-child(2)) > * { flex: none; max-height: none; }
+.agent-dialog-dock:has(> .agent-dialog[data-fresh]) { flex: 1 1 auto; max-height: 100%; }
+.agent-composer[hidden] { display: none; }
+
+.agent-dialog { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; min-width: 0; max-height: 100%; margin: 6px 10px 10px; padding: 12px; box-sizing: border-box; border: 0; border-radius: 16px; background: var(--av-row, transparent); }
+.agent-dialog:focus { outline: none; }
+.agent-dialog:focus-visible { outline: 2px solid var(--ui-focus-ring, var(--accent)); outline-offset: 2px; }
+.agent-dialog > * { flex: none; }
+.agent-dialog > .agent-dialog-scroll { flex: 1 1 auto; min-height: 0; }
+.agent-dialog-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.agent-dialog-head h4 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.35; }
+.agent-dialog-progress { flex: none; margin: 0; padding: 2px 10px; border-radius: 999px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--theme-text, currentColor) 8%, transparent); }
+.agent-dialog-scroll { display: grid; gap: 8px; align-content: start; overflow: auto; overscroll-behavior: contain; scroll-padding-block: 8px; }
+.agent-dialog-body { display: grid; gap: 4px; max-height: 7.5em; overflow: auto; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.agent-dialog-body > p, .agent-dialog-note { margin: 0; }
+.agent-dialog[data-fresh] .agent-dialog-body { max-height: 40vh; }
+.agent-dialog-options { counter-reset: row; display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.agent-dialog-options > li { counter-increment: row; }
+.agent-dialog-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; column-gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 8px 12px; box-sizing: border-box; text-align: start; white-space: normal; overflow-wrap: anywhere; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--theme-text, currentColor) 7%, transparent); color: inherit; font: inherit; }
+label.agent-dialog-row { cursor: pointer; }
+label.agent-dialog-row:has(> input) { grid-template-columns: 24px 28px minmax(0, 1fr); }
+.agent-dialog-row > input { order: -1; }
+.agent-dialog-row > input { width: 20px; height: 20px; margin: 0; }
+/* The number shortcut of a row is drawn, not written, so it is not part of the row's text. */
+.agent-dialog-row::before { content: counter(row); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); background: color-mix(in srgb, var(--theme-text, currentColor) 8%, transparent); }
+.agent-dialog-text { display: grid; gap: 2px; min-width: 0; }
+.agent-dialog-text small { color: var(--muted); font-size: 12px; }
+.agent-dialog-row[aria-current] { box-shadow: inset 4px 0 0 var(--accent); }
+.agent-dialog-options [data-checked] > .agent-dialog-row { box-shadow: inset 0 0 0 2px var(--accent); }
+.agent-dialog-options :is(button, label):not(:disabled):hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.agent-dialog-other { display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-dialog-other > input { flex: 1 1 10rem; min-width: 0; min-height: 44px; font-size: 16px; border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-text, currentColor) 18%, transparent); }
+.agent-dialog-other > input:focus-visible { box-shadow: inset 0 0 0 2px var(--ui-focus-ring, var(--accent)); outline: none; }
+.agent-dialog-actions > button { min-height: 44px; }
+.agent-dialog-other > button, .agent-dialog-actions > button:not(.primary-button) { border: 0; border-radius: 12px; background: color-mix(in srgb, var(--theme-text, currentColor) 10%, transparent); color: inherit; font: inherit; }
+.agent-dialog-note { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.agent-dialog-note[role="alert"] { color: var(--theme-danger, var(--danger, inherit)); }
+.agent-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-dialog-actions:empty { display: none; }
+.agent-dialog-actions > button { flex: 1 1 8rem; }
+.agent-dialog-stop { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.agent-dialog-stop[data-armed] { box-shadow: inset 0 0 0 2px var(--theme-danger, var(--danger, currentColor)); }
+.agent-dialog-confirm { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--theme-warning, #ead397) 16%, transparent); }
+.agent-dialog-confirm p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.agent-dialog-screen { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-dialog-sent { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .agent-dialog { animation: agent-dialog-in 140ms ease-out; }
+  @keyframes agent-dialog-in { from { opacity: 0; transform: translateY(6px); } }
+}

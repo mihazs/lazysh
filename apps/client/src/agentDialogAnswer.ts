@@ -7,7 +7,7 @@ import type {DialogAnswerer, TerminalControl} from './ChatTerminalInput';
  * and the conversation reads the combination. One entry per terminal session. A second guard, which only needs the pane to
  * still belong to the same reported session, lets the background-work panel send one message (a request to stop a task). */
 export type TaskStopper = (text: string) => Promise<boolean>;
-type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; open?: boolean; questionCard?: boolean; screen?: ScreenSource};
+type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; open?: boolean; questionCard?: boolean; screen?: ScreenSource; slot?: HTMLElement; docked?: readonly string[]; refocus?: boolean};
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
@@ -15,8 +15,10 @@ function update(sessionId: string, change: Partial<Entry>) {
   const entry = {...entries.get(sessionId), ...change};
   const {control, guard, taskGuard} = entry;
   // A new answerer only when its inputs change, so subscribers do not re-render for nothing.
-  entry.answerer = control?.ready && guard ? async answer => await guard() && control.answer(answer) : undefined;
-  entry.stopper = control?.ready && taskGuard ? async text => await taskGuard() && control.answer({kind: 'send', text}) : undefined;
+  if ('control' in change || 'guard' in change || 'taskGuard' in change || !('answerer' in entry)) {
+    entry.answerer = control?.ready && guard ? async answer => await guard() && control.answer(answer) : undefined;
+    entry.stopper = control?.ready && taskGuard ? async text => await taskGuard() && control.answer({kind: 'send', text}) : undefined;
+  }
   entries.set(sessionId, entry);
   listeners.forEach(listener => listener());
 }
@@ -33,6 +35,18 @@ export const useQuestionCard = (sessionId: string): boolean => useSyncExternalSt
 /** The pane's screen, which the question card reads to follow the page the agent's dialog shows. */
 export const publishAnswerScreen = (sessionId: string, screen?: ScreenSource) => update(sessionId, {screen});
 export const useAnswerScreen = (sessionId: string): ScreenSource | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.screen);
+/** Where the Agent view puts the dialog the agent has open, in the place of the message box (the dialog dock). Without one a dialog draws where it is. */
+export const publishDockSlot = (sessionId: string, slot?: HTMLElement) => {if (entries.get(sessionId)?.slot !== slot) update(sessionId, {slot});};
+export const useDockSlot = (sessionId: string): HTMLElement | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.slot);
+/** A dialog (by id) is shown in the dock: the message box stays hidden for as long as any is. */
+export const publishDocked = (sessionId: string, id: string, on: boolean) => {
+  const now = entries.get(sessionId)?.docked ?? [];
+  // The message box gives way to the first dialog: whether the person was typing in it is read before the dialog takes the focus.
+  if (now.includes(id) !== on) update(sessionId, {docked: on ? [...now, id] : now.filter(item => item !== id), ...(on && !now.length ? {refocus: !!entries.get(sessionId)?.refocus || document.activeElement instanceof HTMLTextAreaElement && !!document.activeElement.closest('.agent-composer')} : {})});
+};
+/** Once, after the last dialog closed: whether the message box had the focus when the first one replaced it. */
+export const takeRefocus = (sessionId: string): boolean => {const entry = entries.get(sessionId); const refocus = !!entry?.refocus; if (entry) entry.refocus = false; return refocus;};
+export const useDocked = (sessionId: string): boolean => useSyncExternalStore(subscribe, () => !!entries.get(sessionId)?.docked?.length);
 export const publishTaskGuard = (sessionId: string, taskGuard?: () => Promise<boolean>) => update(sessionId, {taskGuard});
 const subscribe = (listener: () => void) => {listeners.add(listener); return () => {listeners.delete(listener);};};
 export const useDialogAnswerer = (sessionId: string): DialogAnswerer | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.answerer);

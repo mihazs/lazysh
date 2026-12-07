@@ -447,7 +447,7 @@ async function answerBlue(page:Page,card:Locator) {
   expect((await blue.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // The choices are drawn once: the buttons, with no second list of the same options above them.
   await expect(card.getByText('Blue',{exact:true})).toHaveCount(1);
-  await expect(card.getByRole('listitem')).toHaveCount(0);
+  await expect(card.getByRole('listitem')).toHaveCount(2);
   await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
   await blue.click();
   await expect(card.getByRole('status')).toContainText('Sent to the terminal');
@@ -491,11 +491,11 @@ async function askCard(page:Page,messages:object[],state='needs_attention') {
 }
 test('walks a two-question dialog one page at a time and keeps the page already sent as one line',async({page})=>{
   const card=await askCard(page,askMessages([colorQuestion,sizeQuestion]));
-  await expect(card).toContainText('Question 1 of 2',{timeout:8000});
+  await expect(card).toContainText('1 of 3',{timeout:8000});
   await expect(card.getByRole('button',{name:'Small',exact:true})).toHaveCount(0);
   await expect(card.getByRole('button',{name:'Red',exact:true})).toBeEnabled();
   await card.getByRole('button',{name:'Red',exact:true}).click();
-  await expect(card).toContainText('Question 2 of 2');
+  await expect(card).toContainText('2 of 3');
   await expect(card.getByRole('button',{name:'Red',exact:true})).toHaveCount(0);
   await expect(card.getByText('Color: Pick a color Red')).toBeVisible();
   const large=card.getByRole('button',{name:'Large',exact:true});
@@ -510,13 +510,76 @@ test('shows the answer the agent recorded, a typed one included, instead of only
   await expect(card.getByText(/your answer/)).toBeVisible();
   await expect(card.getByRole('button')).toHaveCount(0);
   await expect(card.getByText('An answer is recorded.')).toHaveCount(0);
+  // Nothing is pending any more: the message box is back.
+  await expect(agentView(page).getByRole('textbox',{name:'Draft for this terminal',exact:true})).toBeVisible();
 });
 test('a question the card cannot answer shows its options once and one way to the terminal',async({page})=>{
   const card=await askCard(page,askMessages([colorQuestion]),'working');
   await expect(card.getByText('Blue',{exact:true})).toHaveCount(1,{timeout:8000});
-  await expect(card.getByRole('button')).toHaveCount(1);
+  await expect(card.getByRole('button')).toHaveText(['Show terminal','Request stop']);
   await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
   await expect(card.getByText(/Answer in the terminal/)).toHaveCount(0);
+});
+
+/** The message box of the open Agent view and the dialog dock that replaces it while the agent has a dialog open. */
+const draftOf=(page:Page)=>agentView(page).getByRole('textbox',{name:'Draft for this terminal',exact:true});
+/** Every control of the dock is at least 44 px, and the dock stays inside the screen, at any of the sizes a phone has with and without its keyboard. */
+async function dockFits(page:Page,dialog:Locator) {
+  const view=page.viewportSize()!;
+  const box=(await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(view.width);expect(box.y+box.height).toBeLessThanOrEqual(view.height);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  for(const control of await dialog.getByRole('button').all()) {
+    if(!await control.isVisible())continue;
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+}
+for(const [width,height] of [[390,844],[390,500],[320,480]]) {
+  test(`${width}x${height}: a dialog of the agent replaces the message box until it closes in the terminal, which returns it with the draft and the focus`,async({page})=>{
+    await page.setViewportSize({width,height});
+    await open(page);await asClaude(page);
+    const agent=await showAgent(page);
+    const draft=draftOf(page);
+    await expect(draft).toBeVisible({timeout:8000});
+    await draft.fill('Run the tests');await draft.focus();
+    await showDialog(page,1);
+    const dialog=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
+    await expect(dialog.getByRole('heading',{name:'Select model'})).toBeVisible({timeout:8000});
+    // The dialog is where the message box was: no text field, no attach, mode or send, and a Stop that stays.
+    await expect(draft).toBeHidden();
+    await expect(agent.getByRole('button',{name:'Add attachment'})).toBeHidden();
+    await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeHidden();
+    await expect(dialog.getByRole('button',{name:'Request stop'})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:/^Haiku/})).toBeVisible();
+    await dockFits(page,dialog);
+    // Esc in the terminal closes it: the Agent view follows and the box comes back as it was.
+    await page.evaluate(()=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode('\x1b[2J\x1b[H> /model\r\nSet model\r\n$ ')]}));
+    await expect(dialog).toHaveCount(0);
+    await expect(draft).toBeVisible();await expect(draft).toHaveValue('Run the tests');await expect(draft).toBeFocused();
+  });
+}
+test('a multi-page dialog keeps the message box away through every page, including the review page',async({page})=>{
+  const card=await askCard(page,askMessages([colorQuestion,sizeQuestion]));
+  const draft=draftOf(page);
+  await expect(card).toContainText('1 of 3',{timeout:8000});
+  await expect(draft).toBeHidden();
+  await expect(card.getByRole('button',{name:'Red',exact:true})).toBeEnabled();
+  await card.getByRole('button',{name:'Red',exact:true}).click();
+  await expect(card).toContainText('2 of 3');await expect(draft).toBeHidden();
+  const large=card.getByRole('button',{name:'Large',exact:true});
+  await expect(large).toBeEnabled();await large.click();
+  await expect(draft).toBeHidden();
+});
+test('a question offers its own free-text answer and the message box stays away while it is typed',async({page})=>{
+  const card=await askCard(page,askMessages([colorQuestion]));
+  const other=card.getByRole('textbox',{name:'Or type your own answer'});
+  await expect(other).toBeVisible({timeout:8000});
+  await expect(other).toHaveAttribute('placeholder','Other…');
+  expect((await other.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await other.fill('Teal');await other.press('Enter');
+  await expect.poll(async()=>(await page.evaluate(()=>window.agentView.inputs)).filter(action=>action.kind==='input').map(action=>(action as {input:object}).input))
+    .toEqual([{kind:'select',option:3,of:3},{kind:'send',text:'Teal'}]);
+  await expect(draftOf(page)).toBeHidden();
 });
 
 test('a Gemini CLI pane binds its conversation and sends a prompt through the confirmed tmux input',async({page})=>{
@@ -672,7 +735,7 @@ test('says the agent waits in the terminal for a dialog it cannot read exactly, 
   await showDialog(page,undefined);
   const notice=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
   await expect(notice.getByRole('status')).toHaveText('The agent is waiting for you in the terminal.',{timeout:8000});
-  expect(await notice.getByRole('button').allTextContents()).toEqual(['Show terminal']);
+  expect(await notice.getByRole('button').allTextContents()).toEqual(['Show terminal','Request stop']);
   await notice.getByRole('button',{name:'Show terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toHaveLength(before);
