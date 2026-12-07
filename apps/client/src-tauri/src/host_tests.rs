@@ -1686,11 +1686,46 @@ mod herdr_install {
 mod sdk {
     use std::{ffi::OsString, fs, path::Path};
 
-    #[test]
+    fn assert_owned_device(output: &[u8]) {
+        let json: serde_json::Value = serde_json::from_slice(output).unwrap();
+        assert!(
+            json["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|device| device["id"] == "owned-device"),
+            "{json}"
+        );
+    }
+
+    #[tokio::test]
     #[ignore = "requires LAZYSH_TEST_AGENT_BIN pointing to a built companion"]
-    fn relative_sdk_and_path_match_the_real_companion_child_directory() {
-        use crate::host::adb_resolves;
+    async fn relative_sdk_and_path_match_the_real_companion_child_directory() {
+        use crate::host::{adb_resolves, local_devices, Cmd, Host};
         use std::process::Command;
+
+        const CHILD_AGENT: &str = "LAZYSH_SDK_MISSING_HOME_CHILD";
+        if let Some(agent) = std::env::var_os(CHILD_AGENT) {
+            assert!(crate::local::home_dir().is_none());
+            assert!(local_devices().await);
+            let (_keep_open, closed) = tokio::sync::watch::channel(false);
+            let host = Host::device(&crate::local::LocalState::default(), closed);
+            let command = Cmd::new(
+                &[],
+                &[
+                    agent.to_str().unwrap(),
+                    "devices",
+                    "list",
+                    "--platform",
+                    "android",
+                ],
+            );
+            let output = Box::pin(host.run(&super::local::lease(), &command))
+                .await
+                .unwrap();
+            assert_owned_device(output.as_bytes());
+            return;
+        }
 
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
@@ -1750,16 +1785,33 @@ mod sdk {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert!(
-                json["devices"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|device| device["id"] == "owned-device"),
-                "SDK variable {sdk_variable:?}, PATH {path:?}: {json}"
-            );
+            assert_owned_device(&output.stdout);
         }
+
+        // Only the child test sees an unavailable home and inherits our fixture working directory.
+        let case = format!(
+            "{}::relative_sdk_and_path_match_the_real_companion_child_directory",
+            module_path!().split_once("::").unwrap().1
+        );
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([&case, "--ignored", "--exact"])
+            .current_dir(&home)
+            .env(CHILD_AGENT, &agent)
+            .env(
+                if cfg!(windows) { "USERPROFILE" } else { "HOME" },
+                temp.path().join("missing"),
+            )
+            .env("LAZYSH_STATE_DIR", temp.path().join("missing-home-state"))
+            .env("ANDROID_HOME", "sdk")
+            .env_remove("ANDROID_SDK_ROOT")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     fn adb_in(directory: &Path) {
