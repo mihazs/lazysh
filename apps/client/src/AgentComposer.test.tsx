@@ -602,7 +602,7 @@ it('pastes an image into the draft as a numbered token and delivers the uploaded
   await waitFor(()=>expect(box().value).toBe('[Image #1] '));
 });
 
-it('adds selected files directly to the prompt and keeps the source picker compact',async()=>{
+it('adds selected files directly to the prompt and opens no panel above the field',async()=>{
   await bound(own());const sent=uploads();
   fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));
   const picker=screen.getByLabelText(t('attachmentChooseLabel'));
@@ -610,7 +610,44 @@ it('adds selected files directly to the prompt and keeps the source picker compa
   fireEvent.change(picker,{target:{files:[png('one.png'),attachmentFile(undefined,'notes.txt','text/plain')]}});
   await waitFor(()=>expect(box().value).toBe('[Image #1] [File #2] '));
   expect(sent).toEqual(['one.png','notes.txt']);
-  expect(screen.queryByLabelText(t('attachmentChooseLabel'))).toBeNull();
+});
+
+it('opens the paperclip as a keyboard-reachable menu that closes on Escape, Tab, a press outside or a choice and hands focus back',async()=>{
+  await bound(own());
+  const clip=screen.getByRole('button',{name:t('chatAddAttachment')});
+  expect(clip.getAttribute('aria-haspopup')).toBe('menu');expect(clip.getAttribute('aria-expanded')).toBe('false');
+  const open=()=>{fireEvent.click(clip);return screen.getByRole('menu',{name:t('chatAddAttachment')});};
+  let menu=open();
+  expect(clip.getAttribute('aria-expanded')).toBe('true');
+  const rows=()=>within(menu).getAllByRole('menuitem') as HTMLButtonElement[];
+  expect(rows().map(row=>row.textContent)).toEqual([t('attachmentChoose'),t('attachmentPhoto'),t('attachmentPaste'),t('attachmentOptions')]);
+  await waitFor(()=>expect(document.activeElement).toBe(rows()[0]));
+  fireEvent.keyDown(rows()[0],{key:'ArrowDown'});expect(document.activeElement).toBe(rows()[1]);
+  fireEvent.keyDown(rows()[1],{key:'End'});expect(document.activeElement).toBe(rows()[3]);
+  fireEvent.keyDown(rows()[3],{key:'ArrowDown'});expect(document.activeElement).toBe(rows()[0]);
+  fireEvent.keyDown(rows()[0],{key:'ArrowUp'});expect(document.activeElement).toBe(rows()[3]);
+  fireEvent.keyDown(rows()[3],{key:'Home'});expect(document.activeElement).toBe(rows()[0]);
+  for(const close of [()=>fireEvent.keyDown(document.activeElement!,{key:'Escape'}),()=>fireEvent.keyDown(document.activeElement!,{key:'Tab'})]){
+    close();expect(screen.queryByRole('menu')).toBeNull();expect(document.activeElement).toBe(clip);expect(clip.getAttribute('aria-expanded')).toBe('false');menu=open();
+  }
+  fireEvent.pointerDown(box());expect(screen.queryByRole('menu')).toBeNull();
+  menu=open();fireEvent.wheel(box());expect(screen.queryByRole('menu')).toBeNull();
+  menu=open();fireEvent.click(clip);expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('runs the chosen paperclip row once and closes the menu: a file or photo picker, or the upload options',async()=>{
+  await bound(own());const picked:string[]=[];
+  vi.spyOn(HTMLInputElement.prototype,'click').mockImplementation(function(this:HTMLInputElement){picked.push(this.getAttribute('aria-label')!);});
+  const clip=screen.getByRole('button',{name:t('chatAddAttachment')});
+  fireEvent.click(clip);fireEvent.click(screen.getByRole('menuitem',{name:t('attachmentChoose')}));
+  expect(screen.queryByRole('menu')).toBeNull();expect(document.activeElement).toBe(clip);
+  fireEvent.click(clip);fireEvent.click(screen.getByRole('menuitem',{name:t('attachmentPhoto')}));
+  expect(picked).toEqual([t('attachmentChooseLabel'),t('attachmentPhotoLabel')]);
+  fireEvent.click(clip);fireEvent.click(screen.getByRole('menuitem',{name:t('attachmentOptions')}));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(screen.getByRole('group',{name:t('attachmentOptions')})).toBeTruthy();
+  expect(clip.getAttribute('aria-label')).toBe(t('chatCloseAttachment'));
+  fireEvent.click(clip);expect(screen.queryByRole('group',{name:t('attachmentOptions')})).toBeNull();
 });
 
 it('waits for IME composition to commit before inserting an uploaded file',async()=>{
@@ -634,7 +671,6 @@ it('shows upload failures and leaves the draft unchanged',async()=>{
   fireEvent.change(screen.getByLabelText(t('attachmentChooseLabel')),{target:{files:[png()]}});
   expect((await screen.findByRole('alert')).textContent).toContain('Upload failed');
   expect(box().value).toBe('');expect(chips()).toEqual([]);
-  expect(screen.getByLabelText(t('attachmentChooseLabel'))).toBeTruthy();
 });
 
 async function releaseWithoutAttachment(hold:{release?:()=>void}) {

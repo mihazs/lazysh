@@ -1712,9 +1712,9 @@ test('a pasted or picked file becomes a token chip that survives edits and reach
   await expect(draft).toHaveValue('compare [Image #1] ');
   // Pick through the paperclip, the only way on a phone.
   await agent.getByRole('button',{name:'Add attachment',exact:true}).click();
-  const choices=agent.getByRole('group',{name:'Add attachment',exact:true});
+  const choices=agent.getByRole('menu',{name:'Add attachment',exact:true});
   await expect(choices).toBeVisible();
-  expect((await choices.boundingBox())!.height).toBeLessThan(160);
+  expect((await choices.boundingBox())!.height).toBeLessThan(260);
   await expect(draft).toBeVisible();
   await page.getByLabel('Choose attachment',{exact:true}).setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('notes')});
   await expect(draft).toHaveValue('compare [Image #1] [File #2] ');
