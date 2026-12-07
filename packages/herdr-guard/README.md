@@ -18,7 +18,7 @@ Client-local eligibility is true **at commit**. Server-owned identity is true **
 
 ## Bounded input and compatibility
 
-Send accepts nonempty text up to 4096 UTF-8 bytes. LF and TAB are permitted; all other control characters and Unicode U+2028/U+2029 are rejected, matching confirmed tmux Chat. Herdr's existing target-runtime bracketed-paste behavior encodes multiline/TAB text. Encoded text and the final CR are admitted together once. Request-stop sends fixed Escape. Request envelopes are at most 32 KiB. No arbitrary key sequence or agent spawn is supported.
+Send accepts nonempty text up to 4096 UTF-8 bytes. LF and TAB are permitted; all other control characters and Unicode U+2028/U+2029 are rejected, matching confirmed tmux Chat. Herdr's existing target-runtime bracketed-paste behavior encodes multiline/TAB text. Encoded text and the final CR are admitted together once. Insert takes the same text and rides the same queued write without the final CR, so it never submits. Request-stop sends fixed Escape. Request envelopes are at most 32 KiB. No arbitrary key sequence or agent spawn is supported.
 
 Capability absence, unavailable entropy or uncertain local state fails closed. OS entropy uses the explicitly pinned, already-locked portable getrandom 0.3.4 dependency. Platform support remains unverified until exercised; unavailable entropy retains stock attachment and Stage/terminal fallback. Guarded machine startup uses one absolute receive deadline across welcome/registration, rejects unsupported receive-timeout transports, and excludes saved-catalog loading/watch/application and supervisor startup. It rejects federation, recovery and direct-terminal mode rather than silently acquiring a different client. No user host is installed or changed.
 

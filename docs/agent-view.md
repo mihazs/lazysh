@@ -94,7 +94,7 @@ the screen, and the caret position inside the box is not either.
 | Backend | TUI to Agent view | Agent view to TUI |
 | --- | --- | --- |
 | tmux | Yes | Not yet |
-| Herdr | Yes | Not yet (needs the guarded insert of #3185) |
+| Herdr | Yes | Managed guarded host only (the guarded insert of #3185); stock Herdr not yet |
 | Zellij | Yes | Not yet (needs the guarded insert of #3185) |
 
 **Layout.** The line ("Mirrored from the terminal" or "Not mirrored") is a note under

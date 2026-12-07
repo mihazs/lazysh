@@ -237,7 +237,11 @@ and viewport geometry. These labels do not establish agent or provider identity.
 Confirmation reprepares and checks the same destination. Send preserves the same
 4,096-byte UTF-8/LF/TAB boundary; Request stop queues Escape. Acknowledgements mean
 queue admission, not execution, agent processing or that a process stopped. The
-Herdr path does not use tmux server-global paste buffers.
+Herdr path does not use tmux server-global paste buffers. A managed guarded host also takes
+`insert` (1 to 4,096 bytes, the same text rules as Send) as the same single queued write
+without the final carriage return, so the text lands on the input line and is not
+submitted. It passes the same live-runtime check as Send, so a pane replaced after the
+binding receives nothing, and it is refused on stock Herdr, which has no such check.
 
 An unconfirmed preparation candidate is already native-owned authority. Cancel,
 Clear, source/selector/view/image changes, transcript refresh, session/backend
