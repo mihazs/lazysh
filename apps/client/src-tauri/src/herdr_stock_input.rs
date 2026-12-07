@@ -56,7 +56,10 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             input.dialog_keys().join(" ").to_lowercase()
         ),
         // Stock input has no long-paste path and no mode key profile: those stay in the terminal.
-        Input::SendLong { .. } | Input::Insert { .. } | Input::CycleMode {} => return None,
+        Input::SendLong { .. }
+        | Input::Insert { .. }
+        | Input::Clear { .. }
+        | Input::CycleMode {} => return None,
     };
     Some(format!(
         "herdr --session {} {rest}",
