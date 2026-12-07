@@ -92,6 +92,8 @@ you tap. The tokens (`--av-row`, `--av-row-hover`, `--av-code`, `--av-rule`, `--
 | Plan, question, failure | a tonal card with a small title; a plan is a checklist (a mark per step: empty, dotted for the current one, filled with a tick when done; the step's state is still read aloud); a failure is tinted with the danger colour |
 | Chips above the composer | one tonal pill each for running work (**2 running**, **1 shell**, **1 monitor**) and the plan (**1 of 3** with the pill filling from the start as steps finish). The model chip and the running-work pills (and any note under the chip) stay on one row that scrolls sideways when they do not fit, with a soft fade at the clipped edge; the row never wraps, so it stays one pill tall |
 
+| Dialog dock | the spot of the message box while the agent has a dialog open (the box is hidden meanwhile): a rounded card (16 px) with a 1 px border on the row fill, the title (16 px, 600) and the page as a pill (`2 of 3`, 12 px) on one line, the options as 48 px rows (12 px radius, 1 px border) that start with their number in a 28 px tonal square, the highlighted one with a 4 px accent edge and a checked one with an accent border; **Other…** is a 44 px field with its button; the actions (44 px, wrapping) and the quiet **Request stop** close the card. It scrolls inside itself, takes at most 75% of the view (the whole view for a fresh agent's first dialog), and fades in over 140 ms only when the person has not asked for reduced motion |
+
 The result of a plan call (*Todos have been modified successfully*) is not a row of its own: the plan chip already shows it.
 
 ## Composer (slice 3)

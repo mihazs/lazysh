@@ -151,8 +151,10 @@ test.describe('the conversation reads as a calm column on a phone',()=>{
     const card=asked.getByRole('region',{name:'Question'});
     await expect(card).toContainText('Which registry should the release publish to?');
     await expect(card).toContainText('GitHub Packages');
+    // The open question is drawn in the dialog dock, as tonal rows with no border; the turn keeps the record of what was asked.
     expect(await card.evaluate(node=>getComputedStyle(node).borderTopWidth)).toBe('0px');
-    expect(await card.locator('fieldset').evaluate(node=>getComputedStyle(node).borderTopWidth)).toBe('0px');
+    expect(await card.locator('.agent-dialog-row').first().evaluate(node=>getComputedStyle(node).borderTopWidth)).toBe('0px');
+    await expect(asked.locator('.chat-question-card')).toContainText('Which registry should the release publish to?');
   });
 
   for(const theme of ['forest','midnight','paper'] as const)test(`the work rows keep 4.5:1 text and add no border or cyan in the ${theme} theme`,async({page})=>{

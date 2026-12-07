@@ -1,3 +1,4 @@
+import {DockPortal} from './AgentDialogDock';
 import {t, useUi, formatDateTime, formatNumber} from './i18n/core';
 import { Clock, RefreshCw, ShieldAlert, SquareTerminal } from 'lucide-react';
 import { formatCountdown, formatRelativeTime, pathBasename, useNow } from './relativeTime';
@@ -68,7 +69,7 @@ export function parseApprovals(value: unknown): Approval[] {
 /** Opens the terminal whose pane raised a request; resolves false, with nothing opened, unless the connected terminal is that pane on that server. */
 export type ApprovalTerminalOpener = (target: {paneId: string; paneServer?: string}) => Promise<boolean>;
 /** `onOpenTerminal` adds an explicit Open terminal action to each card; `match` shows only the requests of one agent (the approvals store's `claude` or `codex`) session in one pane (any pane when it names none; with `unnamed`, also the requests that name no pane: a companion older than the exact-pane approvals); `validate` must hold again when a decision is sent. */
-export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=false, match, validate, delay=0, onOpenTerminal }: { sessionId: string; visible?:boolean; compactEmpty?:boolean; match?:{agent:'claude'|'codex';agentSessionId:string;paneId?:string;unnamed?:boolean}; validate?:()=>Promise<boolean>; delay?:number; onOpenTerminal?:ApprovalTerminalOpener }) {
+export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=false, match, validate, delay=0, onOpenTerminal, dock=false }: { sessionId: string; /** Draw a pending request in the Agent view's dialog dock, in place of the message box. */ dock?:boolean; visible?:boolean; compactEmpty?:boolean; match?:{agent:'claude'|'codex';agentSessionId:string;paneId?:string;unnamed?:boolean}; validate?:()=>Promise<boolean>; delay?:number; onOpenTerminal?:ApprovalTerminalOpener }) {
   useUi();
   const invoke = useProtectedInvoke();
   const [requests, setRequests] = useState<Approval[]>([]);
@@ -185,6 +186,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
   useEffect(()=>{if(!elsewhere)return;const timer=window.setTimeout(()=>setElsewhere(false),8000);return ()=>window.clearTimeout(timer);},[elsewhere]);
   if(compactEmpty && requests.length===0 && !error && !elsewhere)return null;
   return (
+    <DockPortal sessionId={dock ? sessionId : undefined} id="approval" pending={visible && requests.length>0}>
     <section hidden={!visible} style={visible?undefined:{display:'none'}} aria-label={t('approvalsTitle')} className="approval-panel">
       <div className="approval-header">
         <h3>{t('approvalsTitle')}{requests.length>0 && <span className="approval-count">{formatNumber(requests.length)}</span>}</h3>
@@ -236,6 +238,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
         );
       })}
     </section>
+    </DockPortal>
   );
 }
 
