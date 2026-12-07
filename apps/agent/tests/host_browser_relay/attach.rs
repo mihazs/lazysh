@@ -221,12 +221,12 @@ impl Fixture {
         assert!(self.commands().is_empty(), "the browser was contacted");
         assert!(browser.alive());
     }
-    /// An attach that ends with `AttachRefused` after one connection and before a single command is sent: it does not
-    /// try again, because each attempt raises a dialog on the host's screen.
-    pub(super) fn assert_refused_on_one_connection(&self, browser: &UserBrowser) {
+    /// An attach that ends with `reason` after one connection and before a single command is sent: it does not try
+    /// again, because each attempt raises a dialog on the host's screen.
+    pub(super) fn assert_ends_on_one_connection(&self, browser: &UserBrowser, reason: &str) {
         let mut relay = self.attach_relay();
         relay.send(open_attach(&browser.id(), true));
-        assert_eq!(closed(&relay)["reason"], "AttachRefused");
+        assert_eq!(closed(&relay)["reason"], reason);
         assert!(!relay.exit().success());
         std::thread::sleep(QUIET);
         assert_eq!(self.recorded("connections").unwrap().lines().count(), 1);
@@ -462,7 +462,7 @@ fn a_refused_connection_ends_the_attempt_and_cancelling_while_waiting_leaves_at_
         &fixture.standard_profile("chromium"),
         &[("FAKE_APPROVAL", "deny")],
     );
-    fixture.assert_refused_on_one_connection(&denied);
+    fixture.assert_ends_on_one_connection(&denied, "AttachRefused");
 
     let waiting = UserBrowser::start(
         &fixture,
@@ -482,14 +482,29 @@ fn a_refused_connection_ends_the_attempt_and_cancelling_while_waiting_leaves_at_
 }
 
 #[test]
-fn a_server_that_does_not_answer_the_upgrade_with_the_accept_key_is_refused_before_any_command() {
+fn a_server_that_does_not_answer_the_upgrade_with_the_accept_key_is_an_invalid_endpoint_not_a_refusal(
+) {
     let fixture = Fixture::enabled();
     let browser = UserBrowser::start(
         &fixture,
         &fixture.standard_profile("chromium"),
         &[("FAKE_WS_ACCEPT", "wrong")],
     );
-    fixture.assert_refused_on_one_connection(&browser);
+    fixture.assert_ends_on_one_connection(&browser, "BrowserEndpointInvalid");
+}
+
+#[test]
+fn a_browser_that_quits_after_discovery_is_unreachable_not_a_refusal() {
+    let fixture = Fixture::enabled();
+    let browser = UserBrowser::start(
+        &fixture,
+        &fixture.standard_profile("chromium"),
+        &[("FAKE_APPROVAL", "quit")],
+    );
+    let mut relay = fixture.attach_relay();
+    relay.send(open_attach(&browser.id(), true));
+    assert_eq!(closed(&relay)["reason"], "BrowserEndpointUnreachable");
+    assert!(!relay.exit().success());
 }
 
 #[test]

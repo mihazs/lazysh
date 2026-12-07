@@ -784,6 +784,17 @@ it('names why an attach ended and offers the chooser again instead of starting i
   expect(screen.getByRole('button', {name: 'Attach'}).hasAttribute('disabled')).toBe(true);
 });
 
+it.each([
+  ['BrowserEndpointUnreachable', 'The browser stopped answering on the host. It may have quit; start it again with remote debugging on, then pick it again.'],
+  ['BrowserEndpointInvalid', 'Something other than the browser answered on its debugging port, so nothing was connected. Check that remote debugging is still on, then pick it again.'],
+])('says %s in its own words, not as a refusal on the host', async (reason, text) => {
+  const bridge = await chooser([chromeFound]);
+  await attachChrome();
+  await vi.waitFor(() => expect(bridge.pulls()).toBe(2));
+  bridge.push(jsonBytes({type: 'closed', reason}));
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', text);
+});
+
 it('explains how to launch a debuggable browser when none is found, with copy buttons, and keeps the blank session', async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal('navigator', {...navigator, clipboard: {writeText}});
