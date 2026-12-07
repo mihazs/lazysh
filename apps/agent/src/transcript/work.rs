@@ -251,6 +251,13 @@ pub(super) fn tasks<T: std::borrow::Borrow<Value>>(
         let record = value.borrow();
         let at = record["timestamp"].as_str();
         let content = &record["message"]["content"];
+        // A notice that arrives while a turn runs is an `attachment` record, not a message (every sub-agent's notices are).
+        if let Some(body) = record["attachment"]["prompt"].as_str().filter(|body| {
+            record["attachment"]["type"] == "queued_command"
+                && body.starts_with("<task-notification>")
+        }) {
+            notice(&mut tasks, &index, body, at);
+        }
         if let Some(body) = content.as_str() {
             if body.starts_with("<task-notification>") {
                 notice(&mut tasks, &index, body, at);
@@ -697,7 +704,11 @@ fn attach_from(
         }
         for mut nested in items
             .iter()
-            .filter(|item| item["kind"] == "workflow")
+            .filter(|item| {
+                item["kind"] == "workflow"
+                    || (item["state"] == "running"
+                        && matches!(item["kind"].as_str(), Some("shell" | "monitor")))
+            })
             .cloned()
         {
             let Some(call) = nested["id"].as_str().filter(|call| valid_id(call)) else {
