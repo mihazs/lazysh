@@ -4,7 +4,7 @@ import { formatRelativeTime, pathBasename, useNow } from './relativeTime';
 import { StatusRing, reportedTones } from './AgentStatus';
 import './NotificationPanel.css';
 import { bindProtectedInvoke, captureAccess, useProtectedInvoke } from './access';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { isAndroidApp } from './isAndroidApp';
 import { isPermissionGranted, onAction, registerActionTypes, requestPermission } from '@tauri-apps/plugin-notification';
@@ -103,9 +103,11 @@ export function NotificationMonitor({ sessions }: { sessions: InboxSession[] }) 
   return null;
 }
 
-export default function NotificationPanel({ sessions }: { sessions: InboxSession[] }) {
+/** `embedded` shows just the events (Agents Activity); monitoring and system-notification settings stay in Settings. */
+export default function NotificationPanel({ sessions, embedded = false }: { sessions: InboxSession[]; embedded?: boolean }) {
   const invoke = useProtectedInvoke();
   useUi();
+  const idPrefix = useId();
   const state = useInbox();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'' | 'inboxEnabled' | 'inboxPermissionDenied' | 'inboxTestSubmitted' | 'inboxConnectionEnded'>('');
@@ -130,14 +132,15 @@ export default function NotificationPanel({ sessions }: { sessions: InboxSession
   const now = useNow(30000, state.rows.length > 0);
   const listed = showRead ? state.rows : state.rows.filter(isUnread);
   const groups = inboxGroups.map(([group, label]) => [group, label, listed.filter(row => row.state === group)] as const).filter(([, , rows]) => rows.length);
-  return <section className="tool-panel notification-panel" aria-label={t("inboxTitle")}>
+  if (embedded && state.rows.length === 0) return null;
+  return <section className="tool-panel notification-panel" data-embedded={embedded || undefined} aria-label={t("inboxTitle")}>
     <div className="inbox-header">
       <h3>{t("inboxTitle")}</h3>
       <label className="inbox-show-read"><input type="checkbox" checked={showRead} onChange={event => setShowRead(event.target.checked)} />{t("inboxShowRead")}</label>
       <button type="button" className="icon-button" aria-label={t("inboxRefresh")} title={t("inboxRefresh")} disabled={!state.monitoring || !isTauri()} onClick={() => window.dispatchEvent(new Event('lazysh-inbox-refresh'))}><RefreshCw size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button" aria-label={t("inboxClear")} title={t("inboxClear")} disabled={!state.rows.length} onClick={() => updateInbox({ rows: [] })}><Trash2 size={16} aria-hidden="true" /></button>
     </div>
-    <p className="inbox-status" data-monitoring={state.monitoring ? 'true' : 'false'}>{state.monitoring ? t("inboxMonitoringOn") : t("inboxMonitoringOff")}</p>
+    {!embedded && <p className="inbox-status" data-monitoring={state.monitoring ? 'true' : 'false'}>{state.monitoring ? t("inboxMonitoringOn") : t("inboxMonitoringOff")}</p>}
     {state.error && <p className="inline-error" role="alert">{state.error}</p>}
     {status && <p role="status">{t(status)}</p>}
     {state.rows.length === 0 && <div className="inbox-empty"><Inbox size={28} aria-hidden="true" /><strong>{t("inboxEmptyTitle")}</strong><span>{t("inboxEmpty")}</span></div>}
@@ -148,10 +151,10 @@ export default function NotificationPanel({ sessions }: { sessions: InboxSession
       </button></h4>
       {!collapsed[group] && <div className="notification-list">{rows.map(row => {
         const connected = sessions.some(session => session.id === row.sessionId && session.hostId === row.hostId && session.connected);
-        return <article className="inbox-row" key={row.id} data-state={row.state} data-read={isUnread(row) ? undefined : 'true'} aria-labelledby={`inbox-${row.id}`}>
+        return <article className="inbox-row" key={row.id} data-state={row.state} data-read={isUnread(row) ? undefined : 'true'} aria-labelledby={`${idPrefix}-${row.id}`}>
           <StatusRing tone={reportedTones[row.state]} />
           <div className="inbox-row-body">
-            <strong id={`inbox-${row.id}`}>{row.agent}</strong>
+            <strong id={`${idPrefix}-${row.id}`}>{row.agent}</strong>
             <span className="inbox-row-context"><span className="inbox-project">{pathBasename(row.project)}</span><span>{row.hostName}</span>{!isUnread(row) && <span>{t("inboxRead")}</span>}<time dateTime={row.updatedAt} title={formatDateTime(new Date(row.updatedAt))}>{formatRelativeTime(row.updatedAt, now)}</time></span>
             <code>{row.project}</code>
           </div>
@@ -162,7 +165,7 @@ export default function NotificationPanel({ sessions }: { sessions: InboxSession
         </article>;
       })}</div>}
     </div>)}
-    <details className="inbox-settings" open={settingsOpen} onToggle={event => setSettingsOpen(event.currentTarget.open)}>
+    {!embedded && <details className="inbox-settings" open={settingsOpen} onToggle={event => setSettingsOpen(event.currentTarget.open)}>
       <summary><Settings2 size={16} aria-hidden="true" />{t("inboxSettings")}</summary>
       <p>{t("inboxExplanation")}</p>
       <label className="inbox-switch"><input type="checkbox" checked={state.monitoring} disabled={!isTauri()} onChange={event => updateInbox({ monitoring: event.target.checked })} />{t("inboxMonitor")}</label>
@@ -173,6 +176,6 @@ export default function NotificationPanel({ sessions }: { sessions: InboxSession
       </div>
       <p>{t("inboxPrivacy")}</p>
       {!isTauri() && <p>{t("inboxNativeRequired")}</p>}
-    </details>
+    </details>}
   </section>;
 }

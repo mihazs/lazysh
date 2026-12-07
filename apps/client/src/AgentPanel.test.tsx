@@ -9,6 +9,7 @@ import HerdrAgentsPanel,{parseHerdrAgents} from './HerdrAgentsPanel';
 import HerdrNavigation from './HerdrNavigation';
 import {herdrNavigationTree as tree} from './test/herdrNavigation';
 import {t,uiI18n} from './i18n/core';
+import {updateInbox,getInbox,type InboxRow} from './notificationStore';
 
 vi.mock('@tauri-apps/api/core', async original => ({...await original<typeof import('@tauri-apps/api/core')>(), invoke: vi.fn(),Channel:class {onmessage?:unknown;}}));
 vi.mock('./ApprovalPanel', () => ({default: () => null}));
@@ -42,6 +43,32 @@ it('does not report companion readiness after access is revoked',async()=>{
   render(<AgentPanel sessionId="owned" onCompanionReady={ready}/>);
   await act(async()=>{access(true);access();pending.resolve({schemaVersion:1,sessions:[]});});
   expect(ready).not.toHaveBeenCalled();
+});
+it('lists unread notifications in Activity, opens the originating session on tap and marks it read',async()=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  vi.mocked(invoke).mockImplementation(command=>command==='agent_snapshot'?Promise.resolve({schemaVersion:1,sessions:[]}):Promise.resolve({}));
+  const row=(id:string,agent:string,sessionId:string,read:boolean):InboxRow=>({id:id.repeat(64),eventId:id.repeat(64),sessionId,hostId:sessionId,hostName:sessionId,agent,project:'/work',agentSessionId:'s',state:'done',updatedAt:'2026-10-24T22:00:00.000Z',paneId:'%1',...(read?{readEventId:id.repeat(64)}:{})});
+  updateInbox({rows:[row('a','Fresh','ssh1',false),row('b','Seen','ssh1',true),row('c','Stranded','gone',false)]});
+  const opened=vi.fn();window.addEventListener('lazysh-inbox-open',opened);
+  render(<AgentPanel sessionId="ssh1" inboxSessions={[{id:'ssh1',hostId:'ssh1',name:'Dev',connected:true}]}/>);
+  expect(screen.getByRole('article',{name:'Fresh'})).toBeTruthy();
+  expect(screen.queryByRole('article',{name:'Seen'})).toBeNull();
+  expect((within(screen.getByRole('article',{name:'Stranded'})).getByRole('button',{name:'Open connected session'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(screen.getByRole('article',{name:'Fresh'})).getByRole('button',{name:'Open connected session'}));
+  expect(opened).toHaveBeenCalledOnce();
+  expect((opened.mock.calls[0][0] as CustomEvent).detail).toMatchObject({sessionId:'ssh1',paneId:'%1'});
+  expect(getInbox().rows.find(item=>item.agent==='Fresh')?.readEventId).toBe('a'.repeat(64));
+  expect(screen.queryByRole('article',{name:'Fresh'})).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox',{name:'Show read'}));
+  expect(screen.getByRole('article',{name:'Seen'})).toBeTruthy();
+  window.removeEventListener('lazysh-inbox-open',opened);updateInbox({rows:[]});
+});
+it('leaves the inbox out of Activity when no notifications exist',async()=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  vi.mocked(invoke).mockImplementation(command=>command==='agent_snapshot'?Promise.resolve({schemaVersion:1,sessions:[]}):Promise.resolve({}));
+  updateInbox({rows:[]});
+  render(<AgentPanel sessionId="ssh1" inboxSessions={[]}/>);
+  expect(screen.queryByRole('checkbox',{name:'Show read'})).toBeNull();
 });
 /** These tests count tree reads: a host without an event stream is the case they cover, so the stream cannot open. */
 const noStream=<T,>(answer:(command:string)=>T)=>(command:string)=>command==='agent_watch_start'?Promise.reject(new Error('no stream')):answer(command);

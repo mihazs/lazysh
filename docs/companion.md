@@ -207,6 +207,8 @@ flow; the user must choose and confirm its destination explicitly.
 
 On windows at least 1100 pixels wide, reported activity opens over the workspace in Attention, Working and Done columns. Return to the terminal from the navigation header; the connected terminal remains mounted. Narrower windows retain the stacked navigation layout.
 
+The Activity section starts with the agent inbox, the same events as **Settings > Notifications**: unread events first, a **Show read** switch for the rest, and **Open connected session** on a row marks the event read and opens its session and pane (disabled while that host is disconnected). It stays hidden until the inbox holds an event, and the reported-session board follows it.
+
 The displayed status is the last reported event, not proof that a process is still running. The visible Agents board refreshes every five seconds while the app is in the foreground; hidden boards and background windows do not start automatic reads. A pending snapshot is never duplicated. To read again at once, pull the Agents list down with a finger when it is scrolled to the top, or choose **Refresh** in Settings, Agents; the Agents page itself has no Refresh button. Automatic refresh does not scan transcripts, load history or reload host settings. Respond to prompts in the live terminal until race-safe approvals are implemented.
 
 ### Session title
