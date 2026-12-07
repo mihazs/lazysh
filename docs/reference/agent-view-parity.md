@@ -182,6 +182,8 @@ lives in the companion (`apps/agent/src/transcript/interaction.rs` for plans and
 
 OpenCode goal status is read from the selected session's namespaced SQLite KV entry when present. The shape follows the pinned upstream [goal schema](https://github.com/anomalyco/opencode/blob/df92333cbb0d67ab639ec0252afebfd361d5d16a/packages/schema/src/goal.ts) and [writer](https://github.com/anomalyco/opencode/blob/df92333cbb0d67ab639ec0252afebfd361d5d16a/packages/core/src/plugin/goal.ts); source-shaped tests are synthetic and real-session acceptance remains open. Older databases without the entry show no goal.
 
+Kimi Code goal status is folded from the main agent's durable `goal.create`, `goal.update`, `goal.clear` and `forked` journal records, as in the pinned upstream [replay fold](https://github.com/MoonshotAI/kimi-code/blob/af185099019e8995adaf286ec0dfcc67fbba70c5/packages/agent-core-v2/src/agent/replayBuilder/fold.ts) and [event schema](https://github.com/MoonshotAI/kimi-code/blob/af185099019e8995adaf286ec0dfcc67fbba70c5/packages/agent-core-v2/src/features/goal/goalOps.ts). The records view shows it once the journal has been read to its end. Tests are synthetic and real-session acceptance remains open.
+
 What the cells that stay unmapped rest on ([#1847](https://github.com/mihazs/lazysh/issues/1847)). Grok Build and Gemini CLI
 are not installed on the development host and no account exists to run them, so no session of either was captured. The Grok
 Build cells are read from the official writer source at the commit the Grok fixtures already pin (`2bdd1d6a`), which
