@@ -3972,6 +3972,7 @@ dependencies = [
  "lazysh-common",
  "lazysh-companion-release",
  "lazysh-et-transport",
+ "lazysh-host-base",
  "lazysh-mosh-transport",
  "lazysh-notification-client",
  "lazysh-parakeet-runtime",
@@ -4121,6 +4122,14 @@ dependencies = [
  "tokio",
  "xsalsa20poly1305",
  "zeroize",
+]
+
+[[package]]
+name = "lazysh-host-base"
+version = "2.2.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
