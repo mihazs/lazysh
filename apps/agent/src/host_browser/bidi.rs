@@ -324,7 +324,9 @@ mod tests {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream);
             let mut line = String::new();
-            while reader.read_line(&mut line).is_ok_and(|read| read > 0) && !line.ends_with("\r\n\r\n") {}
+            while reader.read_line(&mut line).is_ok_and(|read| read > 0)
+                && !line.ends_with("\r\n\r\n")
+            {}
         });
         assert_eq!(
             connect(port, "/session").err().unwrap().kind(),
