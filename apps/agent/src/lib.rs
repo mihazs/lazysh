@@ -993,8 +993,20 @@ fn write_event(
             event.agent.as_str(),
             "Claude Code" | "Codex" | "Grok Build" | "Cursor CLI"
         );
-    event_journal::record(transaction, event, waiting, interrupted, now)
-        .map_err(|e| storage_failure(StoragePhase::SessionWrite, e))?;
+    // A report that repeats the stored state with no other report between is a provider retry, not a new event.
+    let transition = prior.as_ref().map(|(state, _)| state.as_str()) != Some(event.state.as_str())
+        || (interrupted
+            && prior
+                .as_ref()
+                .is_some_and(|(_, summary)| summary != "Turn interrupted"))
+        || (event.state == SessionState::NeedsAttention
+            && previous_waiting.is_some_and(|previous| previous != Waiting::Unknown)
+            && waiting.is_some_and(|current| current != Waiting::Unknown)
+            && previous_waiting != waiting);
+    if transition {
+        event_journal::record(transaction, event, waiting, interrupted, now)
+            .map_err(|e| storage_failure(StoragePhase::SessionWrite, e))?;
+    }
     let kind = match event.state {
         SessionState::Done if interrupted => lazysh_notification_client::Kind::NeedsAttention,
         SessionState::Working => lazysh_notification_client::Kind::Working,
@@ -1005,16 +1017,7 @@ fn write_event(
         transaction,
         kind,
         event,
-        (prior.as_ref().map(|(state, _)| state.as_str()) != Some(event.state.as_str())
-            || (interrupted
-                && prior
-                    .as_ref()
-                    .is_some_and(|(_, summary)| summary != "Turn interrupted"))
-            || (event.state == SessionState::NeedsAttention
-                && previous_waiting.is_some_and(|previous| previous != Waiting::Unknown)
-                && waiting.is_some_and(|current| current != Waiting::Unknown)
-                && previous_waiting != waiting))
-            && admission == notification_policy::Admission::Queue,
+        transition && admission == notification_policy::Admission::Queue,
         now as i64,
     )
     .map_err(|e| storage_failure(StoragePhase::RelayAdmission, e))?;

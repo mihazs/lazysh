@@ -1,4 +1,4 @@
-//! Bounded, prompt-free lifecycle observations. An observation ID is not a provider event ID.
+//! Bounded, prompt-free lifecycle observations. An observation ID is not a provider event ID; a report that repeats the stored state is a retry and is not recorded (see `write_event`).
 use crate::{Event, Result, SessionState, Store, Waiting};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
@@ -204,8 +204,12 @@ mod tests {
         }
     }
 
+    fn ingest_at(store: &mut Store, state: SessionState, summary: &str, at: DateTime<Utc>) {
+        store.ingest(&report(state, None, summary), at).unwrap();
+    }
+
     #[test]
-    fn observations_survive_reopen_and_paginate_without_claiming_provider_deduplication() {
+    fn observations_survive_reopen_and_paginate_and_a_retry_is_not_a_second_one() {
         let dir = tempfile::tempdir().unwrap();
         let now = Utc::now();
         let mut store = Store::open(dir.path()).unwrap();
@@ -215,16 +219,33 @@ mod tests {
             "PRIVATE PROMPT",
         );
         store.ingest(&question, now).unwrap();
+        // The same report again, with nothing in between, is a retry.
         store.ingest(&question, now + Duration::seconds(1)).unwrap();
-        store
-            .ingest(
-                &report(SessionState::Done, None, "Turn interrupted"),
-                now + Duration::seconds(2),
-            )
-            .unwrap();
+        // The agent resumed and asked the same question again: a distinct event.
+        ingest_at(
+            &mut store,
+            SessionState::Working,
+            "resumed",
+            now + Duration::seconds(2),
+        );
+        store.ingest(&question, now + Duration::seconds(3)).unwrap();
+        ingest_at(
+            &mut store,
+            SessionState::Done,
+            "Turn interrupted",
+            now + Duration::seconds(4),
+        );
         let first = serde_json::to_value(store.event_journal(2, 0, None, now).unwrap()).unwrap();
         let identity = first["journalId"].as_str().unwrap().to_owned();
         assert_eq!(first["events"].as_array().unwrap().len(), 2);
+        let reasons: Vec<_> = store
+            .event_journal(10, 0, None, now)
+            .unwrap()
+            .events
+            .into_iter()
+            .map(|event| event.reason)
+            .collect();
+        assert_eq!(reasons, ["question", "question", "interrupted"]);
         assert_ne!(first["events"][0]["id"], first["events"][1]["id"]);
         assert_eq!(first["hasMore"], true);
         assert_eq!(first["gap"], false);
@@ -254,9 +275,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let now = Utc::now();
         let mut store = Store::open(dir.path()).unwrap();
-        let event = report(SessionState::Done, None, "Turn finished");
         for _ in 0..=MAX_EVENTS {
-            store.ingest(&event, now).unwrap();
+            ingest_at(&mut store, SessionState::Working, "working", now);
+            ingest_at(&mut store, SessionState::Done, "Turn finished", now);
         }
         let first = serde_json::to_value(store.event_journal(1, 0, None, now).unwrap()).unwrap();
         assert_eq!(first["prunedThrough"], "1");
@@ -336,9 +357,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let now = Utc::now();
         let mut store = Store::open(dir.path()).unwrap();
-        store
-            .ingest(&report(SessionState::Done, None, "done"), now)
-            .unwrap();
+        ingest_at(&mut store, SessionState::Done, "done", now);
         let writer = rusqlite::Connection::open(dir.path().join("events.sqlite3")).unwrap();
         writer.execute_batch("BEGIN IMMEDIATE").unwrap();
         let page = store.event_journal(10, 0, None, now);
@@ -347,20 +366,24 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_writers_keep_distinct_observations() {
+    fn concurrent_writers_keep_each_sessions_observations() {
         let dir = tempfile::tempdir().unwrap();
         drop(Store::open(dir.path()).unwrap());
         let barrier = std::sync::Barrier::new(4);
         std::thread::scope(|scope| {
             let workers: Vec<_> = (0..4)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut store = Store::open(dir.path()).unwrap();
+                .map(|worker| {
+                    let barrier = &barrier;
+                    let path = dir.path();
+                    scope.spawn(move || {
+                        let mut store = Store::open(path).unwrap();
                         barrier.wait();
                         for _ in 0..3 {
-                            store
-                                .ingest(&report(SessionState::Done, None, "done"), Utc::now())
-                                .unwrap();
+                            for state in [SessionState::Working, SessionState::Done] {
+                                let mut event = report(state, None, "done");
+                                event.session_id = format!("worker-{worker}");
+                                store.ingest(&event, Utc::now()).unwrap();
+                            }
                         }
                     })
                 })
@@ -381,9 +404,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let now = Utc::now();
         let mut store = Store::open(dir.path()).unwrap();
-        let event = report(SessionState::Done, None, "done");
-        store.ingest(&event, now).unwrap();
-        store.ingest(&event, now - Duration::days(40)).unwrap();
+        let old = now - Duration::days(40);
+        ingest_at(&mut store, SessionState::Done, "done", now);
+        ingest_at(&mut store, SessionState::Working, "working", old);
+        ingest_at(&mut store, SessionState::Done, "done", old);
         let page = serde_json::to_value(store.event_journal(10, 0, None, now).unwrap()).unwrap();
         assert_eq!(page["gap"], true);
         assert_eq!(page["prunedThrough"], "2");
