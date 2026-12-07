@@ -803,6 +803,33 @@ mod runtime {
         assert!(call(input).await.is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"owned message\r");
         assert!(std::fs::read(&untouched).unwrap().is_empty());
+        // Two servers with one label-free pane id are told apart by the live process, not by the label.
+        let live = |name: &str| {
+            let row = text(home.command("tmux").args([
+                "-L",
+                name,
+                "display-message",
+                "-p",
+                "#{pid}|#{socket_path}",
+            ]));
+            let (pid, socket) = row.split_once('|').unwrap();
+            lazysh_common::tmux_server_instance::identify(
+                pid.parse().unwrap(),
+                std::path::Path::new(socket),
+            )
+        };
+        let bound = crate::tmux_jump::chat::server_instance(&id, &lease, &app, &state)
+            .await
+            .unwrap();
+        assert!(bound.is_some());
+        assert_eq!(bound, live(&server));
+        assert_ne!(bound, live(&other));
+        let row = |instance: &Option<String>| json!({"sessionId":"s","paneId":snapshot["destination"]["paneId"],"paneServer":"tmux:default","paneServerInstance":instance});
+        let mut reports = json!({"sessions":[row(&bound), row(&live(&other))]});
+        crate::tmux_jump::chat::retain_attached_server(&mut reports, &id, &lease, &app, &state)
+            .await
+            .unwrap();
+        assert_eq!(reports["sessions"], json!([row(&bound)]));
         desktop::disconnect(&state, &id);
         assert!(call(json!({"kind":"snapshot"})).await.is_err());
         home.stop_tmux(&server);
