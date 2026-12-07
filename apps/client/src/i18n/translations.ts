@@ -2851,7 +2851,7 @@ const translations = {
   agentModelReasonTimeout: ["sem resposta a tempo", "sin respuesta a tiempo"],
   agentModelConfiguredHint: ["Definido nas configurações do {{agent}}; a sessão em execução pode usar outro.", "Definido en los ajustes de {{agent}}; la sesión en curso puede usar otro."],
   agentModelReadOnlyAgent: ["{{agent}} não permite trocar o modelo por aqui.", "{{agent}} no permite cambiar el modelo desde aquí."],
-  agentModelReadOnlyNoInput: ["Esta tela não consegue digitar no {{agent}}, então o modelo não pode ser trocado por aqui. Use um painel tmux.", "Esta vista no puede escribir en {{agent}}, así que no se puede cambiar el modelo desde aquí. Usa un panel de tmux."],
+  agentModelReadOnlyNoInput: ["Esta tela não consegue digitar no {{agent}}, então o modelo não pode ser trocado por aqui. Use um painel tmux, Zellij ou Herdr.", "Esta vista no puede escribir en {{agent}}, así que no se puede cambiar el modelo desde aquí. Usa un panel de tmux, Zellij o Herdr."],
   agentModelReadOnlyVersion: ["Esta versão do {{agent}} ainda não foi verificada para trocar o modelo.", "Esta versión de {{agent}} aún no se ha verificado para cambiar el modelo."],
   agentModelReadOnlyCatalog: ["O {{agent}} ainda não listou seus modelos neste host.", "{{agent}} aún no ha listado sus modelos en este host."],
   agentModelNoEffort: ["{{agent}} não tem ajuste de esforço de raciocínio.", "{{agent}} no tiene un ajuste de esfuerzo de razonamiento."],

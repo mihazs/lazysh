@@ -2853,7 +2853,7 @@ export const english = {
   agentModelReasonTimeout: "no answer in time",
   agentModelConfiguredHint: "Set in {{agent}}'s settings; the running session may use another.",
   agentModelReadOnlyAgent: "{{agent}} can't change model from here.",
-  agentModelReadOnlyNoInput: "This view can't type into {{agent}}, so the model can't be changed from here. Use a tmux pane.",
+  agentModelReadOnlyNoInput: "This view can't type into {{agent}}, so the model can't be changed from here. Use a tmux, Zellij or Herdr pane.",
   agentModelReadOnlyVersion: "This version of {{agent}} has not been checked for model changes.",
   agentModelReadOnlyCatalog: "{{agent}} has not listed its models on this host yet.",
   agentModelNoEffort: "{{agent}} has no reasoning-effort setting.",

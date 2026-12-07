@@ -40,17 +40,19 @@ fn option(name: &str, value: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-/// The arguments naming the agent and, when there is one, the pane and session the request is about.
+/// The arguments naming the agent and, when there is one, the pane and session the request is about. A pane is named as the
+/// agent's hook report names it: `%7` (with the `tmux:<label>` server it is on), `zellij:<session>:<n>` or `herdr:<session>:<pane>`.
 fn target(
     agent: &str,
     pane_id: Option<&str>,
     server: Option<&str>,
     agent_session_id: Option<&str>,
 ) -> Result<String> {
-    let pane_ok = pane_id.is_none_or(|pane| {
+    let tmux_pane = pane_id.is_some_and(|pane| {
         pane.strip_prefix('%')
             .is_some_and(|rest| word(rest, 12, |b| b.is_ascii_digit()))
     });
+    let pane_ok = pane_id.is_none_or(|pane| tmux_pane || lazysh_common::valid_pane_identity(pane));
     let server_ok = server.is_none_or(|server| {
         server.strip_prefix("tmux:").is_some_and(|label| {
             word(label, 64, |b| {
@@ -64,7 +66,7 @@ fn target(
         || !pane_ok
         || !server_ok
         || !session_ok
-        || (server.is_some() && pane_id.is_none())
+        || (server.is_some() && !tmux_pane)
     {
         return Err(invalid());
     }
@@ -175,6 +177,18 @@ mod tests {
     }
 
     #[test]
+    fn a_zellij_or_herdr_pane_is_named_by_its_identity_and_quoted_whole() {
+        assert_eq!(
+            list_command("claude", Some("zellij:my:odd name:12"), None, None).unwrap(),
+            "lazysh-agent models --agent=claude --pane-id='zellij:my:odd name:12'"
+        );
+        assert_eq!(
+            set_command("codex", "herdr:work:w1:p1", None, Some("abc-1"), Some("m"), None).unwrap(),
+            "lazysh-agent set-model --agent=codex --pane-id='herdr:work:w1:p1' --session-id='abc-1' --model='m'"
+        );
+    }
+
+    #[test]
     fn a_change_carries_ids_only_and_never_an_effort_without_its_model() {
         assert_eq!(
             set_command("claude", Some("%7"), None, None, Some("claude-opus-5-5"), Some("max")).unwrap(),
@@ -201,6 +215,18 @@ mod tests {
             list_command("claude", Some("7"), None, None),
             list_command("claude", None, Some("tmux:work"), None),
             list_command("claude", Some("%7"), Some("zellij:work"), None),
+            // A Zellij or Herdr pane names its own session: a tmux server beside it is a mistake, and so is a pane no hook reports.
+            list_command("claude", Some("zellij:work:3"), Some("tmux:work"), None),
+            list_command("claude", Some("herdr:work:w1:p1"), Some("tmux:work"), None),
+            list_command("claude", Some("zellij:work"), None, None),
+            list_command("claude", Some("herdr:work:3"), None, None),
+            list_command("claude", Some("terminal_3"), None, None),
+            list_command(
+                "claude",
+                Some("lazysh:0123456789abcdef0123456789abcdef"),
+                None,
+                None,
+            ),
             list_command("claude", Some("%7"), Some("tmux:../x"), None),
             list_command("claude", Some("%7"), None, Some("a b")),
             set_command("claude", Some("%7"), None, None, Some("a b"), None),
