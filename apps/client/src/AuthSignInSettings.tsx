@@ -1,9 +1,13 @@
 import {Fragment, useCallback, useEffect, useState, type ReactNode} from 'react';
+import {Download, Power, RefreshCw, Wrench} from 'lucide-react';
 import {formatDateTime, t, useUi, type UiKey} from './i18n/core';
 import {clearAuthAudit, useAuthAudit, type AuditDecision, type AuditOutcome} from './authAudit';
 import {authChoices, defaultAuthChoice, ownAuthChoice, setDefaultAuthChoice, setHostAuthChoice, useAuthPolicy, type AuthChoice, type AuthPolicyKind} from './authPolicy';
 import {api, type BrowserShimStatus} from './bridge';
 import {browserWatches, useBrowserWatchStates, type WatchState} from './browserWatch';
+import {companionInstallError} from './CompanionInstallPanel';
+import {setUpHost} from './hostSetupFlow';
+import {uiErrorText, type UiErrorCause} from './i18n/localError';
 
 const choiceKeys = {ask: 'authChoiceAsk', always: 'authChoiceAlways', never: 'authChoiceNever'} as const satisfies Record<AuthChoice, UiKey>;
 /** The target stores Ask for this device and Always for the Host browser, and has no Never (see `AuthPolicyKind`). */
@@ -26,7 +30,7 @@ const watchKeys = {
 } as const satisfies Record<WatchState, UiKey>;
 
 type Shim = {phase: 'checking'} | {phase: 'failed'} | {phase: 'ready'; status: BrowserShimStatus};
-/** The host's own answer, read when the page opens and whenever the user asks again; never changed from here. */
+/** The host's own answer, read when the page opens and whenever the user asks again. */
 function useShim(sessionId: string | undefined) {
   const [shim, setShim] = useState<Shim>({phase: 'checking'});
   const [round, setRound] = useState(0);
@@ -42,15 +46,26 @@ function useShim(sessionId: string | undefined) {
 function ShimState({session}: {session?: {id: string; hostName: string}}) {
   const watch = useBrowserWatchStates();
   const [shim, check] = useShim(session?.id);
+  const [work, setWork] = useState<{phase: 'idle' | 'running' | 'done'; error?: UiErrorCause}>({phase: 'idle'});
   if (!session) return <p>{t('authShimNoSession')}</p>;
   const host = session.hostName;
   const state = watch[session.id];
   const status = shim.phase === 'checking' ? t('authShimChecking', {host}) : shim.phase === 'failed' ? t('authShimFailed', {host})
     : shim.status === null ? t('authShimNeedsCompanion', {host}) : t(shim.status.installed ? 'authShimInstalled' : 'authShimNotInstalled', {host});
+  const act = shim.phase !== 'ready' ? undefined : shim.status === null
+    ? {plan: {companion: true, shim: true}, label: 'authShimSetUp', Icon: Download} as const
+    : {plan: {companion: false, shim: true}, label: shim.status.installed ? 'authShimRepair' : 'authShimEnable', Icon: shim.status.installed ? Wrench : Power} as const;
+  const run = async (plan: {companion: boolean; shim: boolean}) => {
+    setWork({phase: 'running'});
+    try { await setUpHost(api, session.id, plan, 'host'); setWork({phase: 'done'}); check(); } catch (cause) { setWork({phase: 'idle', error: companionInstallError(cause)}); }
+  };
   return <>
     <p role="status">{status}</p>
+    {work.phase === 'done' && <p role="status">{t('authShimRestart', {host})}</p>}
+    {work.error && <p role="alert">{uiErrorText(work.error)}</p>}
+    {act && <button type="button" disabled={work.phase === 'running'} aria-busy={work.phase === 'running'} onClick={() => void run(act.plan)}><act.Icon size={15} aria-hidden="true"/>{t(act.label)}</button>}
     <p>{state ? t(watchKeys[state], {host}) : t('authShimWatchOff', {host})}</p>
-    <button type="button" onClick={() => { browserWatches.retry(session.id); check(); }}>{t(state === 'replaced' ? 'authShimUseThisDevice' : 'authShimRecheck')}</button>
+    <button type="button" onClick={() => { browserWatches.retry(session.id); check(); }}><RefreshCw size={15} aria-hidden="true"/>{t(state === 'replaced' ? 'authShimUseThisDevice' : 'authShimRecheck')}</button>
   </>;
 }
 

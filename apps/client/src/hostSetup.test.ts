@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {parseHostSetup} from './hostSetup';
+import {parseHostSetup,planHostSetup} from './hostSetup';
 
 const report={
   status:'report',schemaVersion:1,action:'check',version:'1.2.3',complete:true,
@@ -28,4 +28,12 @@ it('refuses a response that is not exactly a setup report',()=>{
     without(value=>{value.recorded.hooks=Array(17).fill('claude');}),
     without(value=>{delete value.recorded;}),
   ])expect(()=>parseHostSetup(value)).toThrow('Invalid host setup response');
+});
+
+it('offers the companion when the host has no setup, and the shim only while it is not enabled or cannot be',()=>{
+  const shim=(state:string)=>parseHostSetup(without(value=>{value.items.shim={state,reason:null};}));
+  expect(planHostSetup({status:'companionTooOld'})).toEqual({companion:true,shim:true});
+  expect(['absent','partial','failed'].map(state=>planHostSetup(shim(state)))).toEqual(Array(3).fill({companion:false,shim:true}));
+  expect(['installed','unsupported'].map(state=>planHostSetup(shim(state)))).toEqual([undefined,undefined]);
+  expect(planHostSetup(parseHostSetup(without(value=>{value.items.shim=null;})))).toBeUndefined();
 });
