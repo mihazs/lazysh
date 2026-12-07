@@ -1,0 +1,2 @@
+- move the Agent view's Stop button into the message field so the text keeps the row's width
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.1.0
