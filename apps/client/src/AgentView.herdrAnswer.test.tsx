@@ -82,6 +82,7 @@ describe('permission requests of the agent followed in a Herdr pane',()=>{
 });
 
 describe('the open question of the agent followed in a Herdr pane',()=>{
+  const fruitsScreen=(review:boolean)=>[`←  ${review?'☒':'☐'} Fruits  ✔ Submit  →`,...review?['Review your answers',' ● Pick fruits','   → Pear','Ready to submit your answers?','❯ 1. Submit answers','  2. Cancel']:['Pick fruits','❯ 1. [ ] Apple','  2. [ ] Pear']];
   const card=()=>screen.getByRole('region',{name:'Question'});
   const click=async(name:string)=>{await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name}));await vi.advanceTimersByTimeAsync(0);});};
   it.each([['stock',false],['guarded',true]])('sends the digit of the chosen option once through Herdr\'s own agent input on a %s host',async(_,guard)=>{
@@ -102,7 +103,9 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
     expect(keys().some(key=>(key as {kind:string}).kind==='send')).toBe(false);
   });
   it('confirms a multi-select list with the Submit row and then the review page',async()=>{
-    herdr({messages:ask([{question:'Pick fruits',multiple:true,options:[{label:'Apple'},{label:'Pear'}]}])});
+    const host=herdr({messages:ask([{question:'Pick fruits',multiple:true,options:[{label:'Apple'},{label:'Pear'}]}]),screen:fruitsScreen(false)});
+    // The terminal moves to Claude Code's review page when the Submit row is pressed.
+    host.press=input=>{if(input.kind==='submit')host.screen=fruitsScreen(true);};
     await mount();await advance(400);
     fireEvent.click(within(card()).getByLabelText('Pear'));
     await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:'Send answer'}));await vi.advanceTimersByTimeAsync(800);});
