@@ -19,7 +19,7 @@ const hostPath=/^\/[^\x00-\x1f\x7f-\x9f]{1,4095}$/;
 export function parseManagedHerdrInstall(value:unknown):Outcome {
   try {
     const result=parseCompanionInstall(value);
-    if(hostPath.test(result.path))return {status:result.status,version:result.version,path:result.path,residue:result.cleanup==='residue'};
+    if(hostPath.test(result.path) && result.status!=='rolledBack')return {status:result.status,version:result.version,path:result.path,residue:result.cleanup==='residue'};
   } catch {/* The same invalid answer below. */}
   throw new LocalUiError('managedHerdrInvalid');
 }

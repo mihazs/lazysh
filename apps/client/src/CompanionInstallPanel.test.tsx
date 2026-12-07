@@ -4,13 +4,14 @@ import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 const install=vi.hoisted(()=>vi.fn());
 const fromDevice=vi.hoisted(()=>vi.fn());
 const check=vi.hoisted(()=>vi.fn());
-vi.mock('./bridge',()=>({api:{installCompanion:install,installCompanionFromDevice:fromDevice,checkCompanionUpdate:check}}));
+const rollback=vi.hoisted(()=>vi.fn());
+vi.mock('./bridge',()=>({api:{installCompanion:install,installCompanionFromDevice:fromDevice,checkCompanionUpdate:check,rollbackCompanion:rollback}}));
 import CompanionInstallPanel,{companionInstallStage,companionInstallProgress,companionInstallFailure,parseCompanionInstall,parseCompanionCheck} from './CompanionInstallPanel';
 import {applyAccessStatus} from './access';
 import {uiI18n} from './i18n/core';
 const result={schemaVersion:1,status:'installed',version:'1.0.0',path:'/owned/lazysh-agent',cleanup:'complete'};
 let generation=0;
-beforeEach(async()=>{install.mockReset();fromDevice.mockReset();check.mockReset();await uiI18n.changeLanguage('en');applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++generation),nonce:'a'.repeat(64)});});
+beforeEach(async()=>{install.mockReset();fromDevice.mockReset();check.mockReset();rollback.mockReset();await uiI18n.changeLanguage('en');applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++generation),nonce:'a'.repeat(64)});});
 afterEach(()=>cleanup());
 
 it('reveals and focuses the update action only when requested',()=>{
@@ -29,6 +30,7 @@ it('accepts only finite progress and complete installation results',()=>{
   for(const path of ['/owned/世界 agent','C:\\Users\\owned\\agent.exe','\\\\server\\share\\agent.exe'])expect(parseCompanionInstall({...result,path}).path).toBe(path);
   expect(parseCompanionInstall({...result,status:'reused',cleanup:'residue'}).status).toBe('reused');
   for(const reason of ['committedDurabilityUnknown','commitResponseLost','verificationUnavailable'])expect(parseCompanionInstall({...result,status:'uncertain',reason}).status).toBe('uncertain');
+  expect(parseCompanionInstall({...result,status:'rolledBack'}).status).toBe('rolledBack');
   for(const patch of [{schemaVersion:2},{status:'complete'},{version:'1.0.0-beta'},{path:'relative'},{path:'/owned\nprivate'},{path:'/'.repeat(4097)},{cleanup:'unknown'},{status:'uncertain'},{reason:'commitResponseLost'},{status:'uncertain',reason:'private-message'},{bytes:[1,2,3]}])expect(()=>parseCompanionInstall({...result,...patch})).toThrow('Invalid companion installation response.');
 });
 
@@ -303,6 +305,46 @@ it.each([
   await act(async()=>{});
   expect(screen.getByText(message)).toBeTruthy();expect(check).toHaveBeenCalledWith('checking');
   expect(install).not.toHaveBeenCalled();expect(fromDevice).not.toHaveBeenCalled();
+});
+it('rolls back to the kept version the check showed, with only that version sent, and refreshes the host state',async()=>{
+  check.mockResolvedValue(checked);
+  rollback.mockImplementation(async(_session:string,_version:string,progress:(value:unknown)=>void)=>{progress({stage:'selfTesting'});return {...result,status:'rolledBack',version:'1.50.0'};});
+  const refreshed=vi.fn();
+  render(<CompanionInstallPanel sessionId="rolling" ready onInstalled={refreshed}/>);
+  expect(screen.queryByRole('button',{name:/Roll back/})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Check for updates'}));await act(async()=>{});
+  fireEvent.click(screen.getByRole('button',{name:'Roll back to 1.50.0'}));await act(async()=>{});
+  expect(rollback).toHaveBeenCalledTimes(1);expect(rollback.mock.calls[0].slice(0,2)).toEqual(['rolling','1.50.0']);
+  expect(screen.getByText('Host companion rolled back to 1.50.0.')).toBeTruthy();
+  expect(document.querySelector('details')?.dataset).toMatchObject({installRoute:'rollback',installOutcome:'rolledBack'});
+  expect(refreshed).toHaveBeenCalledTimes(1);expect(install).not.toHaveBeenCalled();expect(fromDevice).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:/Roll back/}),'the check is stale after a rollback').toBeNull();
+});
+it('offers no rollback to a companion that cannot update itself',async()=>{
+  check.mockResolvedValue({...checked,via:'bootstrap'});
+  render(<CompanionInstallPanel sessionId="legacy" ready onInstalled={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Check for updates'}));await act(async()=>{});
+  expect(screen.queryByRole('button',{name:/Roll back/})).toBeNull();
+});
+it.each([
+  ['companion_previous_changed','The previous companion kept on the host changed, so nothing was replaced. Check for updates again.'],
+  ['companion_no_previous','The host has no previous companion to restore.'],
+])('names a rollback the host refused (%s), never offers the device download and keeps the panel usable',async(kind,message)=>{
+  check.mockResolvedValue(checked);
+  rollback.mockRejectedValue({kind,phase:'preflight',message:'Native diagnostic text'});
+  render(<CompanionInstallPanel sessionId="refused-rollback" ready onInstalled={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Check for updates'}));await act(async()=>{});
+  fireEvent.click(screen.getByRole('button',{name:'Roll back to 1.50.0'}));await act(async()=>{});
+  expect(screen.getByRole('alert').textContent).toBe(message);
+  expect(document.querySelector('details')?.dataset).toMatchObject({installFailure:kind,installRoute:'rollback',installOutcome:'failed'});
+  expect(screen.queryByText('Install through this device')).toBeNull();
+  expect(screen.getByRole('button',{name:'Check for updates'})).toHaveProperty('disabled',false);
+});
+it.each([['pt-BR','Voltar para 1.50.0'],['es','Volver a 1.50.0']])('shows the rollback action in %s',async(language,label)=>{
+  await uiI18n.changeLanguage(language);check.mockResolvedValue(checked);
+  render(<CompanionInstallPanel sessionId={`rollback-${language}`} onInstalled={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:language==='pt-BR'?'Verificar atualizações':'Buscar actualizaciones'}));await act(async()=>{});
+  expect(screen.getByRole('button',{name:label})).toBeTruthy();
 });
 it('names a host without a companion and offers no rollback when none is kept',async()=>{
   check.mockResolvedValue({...checked,via:'bootstrap',installed:null,previous:null,state:'notInstalled'});

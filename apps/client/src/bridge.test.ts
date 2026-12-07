@@ -64,6 +64,13 @@ it('sends the read-only check through a protected command',async()=>{
   await expect(api.checkCompanionUpdate('local:owned')).rejects.toThrow('SSH connection');
   expect(invoke).not.toHaveBeenCalled();
 });
+it('sends the rollback through its own protected command with only the session, the version shown and a progress channel',async()=>{
+  const progress=vi.fn();
+  await api.rollbackCompanion('ssh-installer','1.50.0',progress);
+  expect(invoke).toHaveBeenCalledWith('rollback_companion',{sessionId:'ssh-installer',expectedPrevious:'1.50.0',progress:expect.any(Object)},expect.anything());
+  expect(Object.keys(invoke.mock.calls[0][1]).sort()).toEqual(['expectedPrevious','progress','sessionId']);
+  invoke.mockClear();await expect(api.rollbackCompanion('local:owned','1.50.0',progress)).rejects.toThrow('SSH connection');expect(invoke).not.toHaveBeenCalled();
+});
 it('sends the managed Herdr install and removal as protected commands that carry only the session and never a path or command',async()=>{
   const progress=vi.fn();
   await api.installManagedHerdr('ssh-herdr',progress);
