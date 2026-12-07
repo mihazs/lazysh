@@ -63,6 +63,14 @@ How each signal works:
   open: a scan of 250 recorded sessions finds hundreds of launches with no recorded end (the person killed
   the shell, the session was resumed, the notice was never written). It feeds the Agent view's panel, not
   the status.
+  Two forms matter for the counts. A `<task-notification>` that arrives while a turn runs is written as an
+  `attachment` record (`attachment.type: "queued_command"`, `attachment.prompt`), not as a message: all 132 notices in
+  the sub-agent files of one checked session and 353 in its main file, so reading messages only left those tasks
+  running. And the shells and monitors a sub-agent starts are in its own file, `<session>/subagents/agent-<id>.jsonl`,
+  not the main one: the Claude Code footer counts them (one row per sub-agent, `waiting on 1 shell`), also after the
+  sub-agent finished, so the parent's `work` lists them (id `subagent:<agent id>:<tool_use id>`) until a notice or
+  `TaskStop` ends them ([#3932](https://github.com/mihazs/lazysh/issues/3932)). The client's loaded-window fallback only
+  sees the main conversation and cannot count them; it needs a companion that sends `work`.
 - **Hooks.** `SubagentStart` and `SubagentStop` exist but the managed profiles do not install them, and no
   hook fires when a shell or a monitor ends. A finished task wakes the agent for a new turn, which sends
   hooks again, but only at its first tool call or `Stop`: the registry's `busy` is the earlier signal.
@@ -95,5 +103,9 @@ with a recorded session or a pinned writer source, never by inference.
   `shell` while their last `turn_duration` carried no pending agent, and the `turn_duration` counts across
   250 recorded conversations (agents up to 15, workflows up to 26).
 - The snapshot behaviour of the Claude Code evidence is [#2958](https://github.com/mihazs/lazysh/issues/2958); the other agents are [#2961](https://github.com/mihazs/lazysh/issues/2961). Until they land, the snapshot reports the hook state as before.
+- The footer of one live session (`4 shells, 4 monitors`) against its own files: the main file held 1 shell and 1 monitor,
+  two sub-agents held 1 shell and 3 monitors that nothing had ended, and the Agent view showed `1 shell`, `1 monitor`;
+  with sub-agent tasks and attachment notices read it is 2 shells and 4 monitors. Two more `waiting on 1 shell` rows of
+  older sub-agents are not explained by the files.
 - Not checked: macOS and Windows registry behaviour, Claude Code versions before 2.1.326, a real Codex,
   OpenCode, Grok or Gemini session with background work.
