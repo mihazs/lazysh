@@ -206,8 +206,15 @@ Shipped in #1667 (part of #1132): the host key is `local:default` and the label 
   grouped under **This device**. The Agent view switch, **Both** layout, remembered
   choice and launcher behave as in the Agent view spec. The launcher's
   **No multiplexer** choice opens a new local terminal in that directory with the agent.
-- **Companion setup.** For local targets the companion panel shows **Bundled** (or
-  **Install in WSL** for a WSL target) instead of an SSH install.
+- **Companion setup.** For local targets the companion panel shows the companion's source
+  (**Bundled**, **Managed** or **PATH**) instead of an SSH install. A WSL session whose
+  distribution has no companion shows **Install in WSL** under the session note: the
+  distribution runs the same pinned script as the SSH host route (`wsl.exe -d <distro> -e sh -c …`),
+  downloads the release itself, checks its size and SHA-256, self-tests it and places it in its
+  own `~/.local/share/lazysh/companion`, then the app asks for the version again and reads the
+  target's capabilities, so the Agents board appears. There is no update check and no upload through
+  this device for a distribution. The host tests run the script against a fake `wsl.exe`; a real
+  distribution is unverified until a Windows machine with WSL runs it.
 - **Restore.** A local intent saves `{ local: true, target, attached? }`, so restore
   reattaches the same local multiplexer session. The working directory is still not
   saved; the multiplexer session keeps its own.

@@ -48,7 +48,8 @@ it('sends installation through one protected native command with no renderer URL
   expect(Object.keys(invoke.mock.calls[0][1]).sort()).toEqual(['progress','sessionId']);
   const channel=invoke.mock.calls[0][1].progress;
   channel.onmessage({stage:'uploading'});expect(progress).not.toHaveBeenCalled();
-  invoke.mockClear();await expect(api.installCompanion('local:owned',progress)).rejects.toThrow('SSH connection');expect(invoke).not.toHaveBeenCalled();
+  invoke.mockClear();await api.installCompanion('local:wsl:Ubuntu',progress);expect(invoke).toHaveBeenCalledWith('install_companion',{sessionId:'local:wsl:Ubuntu',progress:expect.any(Object)},expect.anything());
+  invoke.mockClear();await expect(api.installManagedHerdr('local:owned',progress)).rejects.toThrow('SSH connection');expect(invoke).not.toHaveBeenCalled();
 });
 it('sends the offline fallback through its own protected command so the default never downloads on the device',async()=>{
   const progress=vi.fn();
