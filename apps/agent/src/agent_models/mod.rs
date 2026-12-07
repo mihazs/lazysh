@@ -103,6 +103,17 @@ pub struct Effort {
     pub name: Option<String>,
     pub description: Option<String>,
 }
+#[cfg(test)]
+impl Effort {
+    /// A level that has only its id, as a test list needs it.
+    fn plain(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: None,
+            description: None,
+        }
+    }
+}
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
@@ -246,14 +257,18 @@ impl Outcome {
 /// One agent's way of listing and switching models. Adding an agent kind is one implementation and one arm of `adapter`.
 pub(crate) trait ModelAdapter {
     fn list(&self, target: &Target) -> Result<ModelList>;
-    /// Switches the session. The default is for an adapter with no verified mechanism: it refuses with its read-only reason.
-    fn set(&self, target: &Target, _change: &Change) -> Result<Outcome> {
-        let reason = self
-            .list(target)?
-            .capability
-            .read_only
-            .unwrap_or("agent_cannot_switch");
-        Ok(Outcome::refused(reason, None))
+    /// Switches the session to `model`, already checked against a fresh list that is not read-only. The default is for an
+    /// adapter with no mechanism.
+    fn switch(&self, _: &Target, _: &ModelList, _: &Model, _: &Change) -> Result<Outcome> {
+        Ok(Outcome::refused("agent_cannot_switch", None))
+    }
+    /// Answers a change: refused when the list is read-only (with its reason) or lacks the model, otherwise `switch`.
+    fn set(&self, target: &Target, change: &Change) -> Result<Outcome> {
+        let list = self.list(target)?;
+        match chosen(&list, change) {
+            Ok(model) => self.switch(target, &list, model, change),
+            Err(refusal) => Ok(refusal),
+        }
     }
 }
 
@@ -292,6 +307,17 @@ pub fn set(agent: ModelAgent, target: &Target, change: &Change) -> Result<Outcom
         return Err(Error::InvalidArgument);
     }
     adapter(agent).set(target, change)
+}
+
+/// The model a change names, out of a fresh list; or the refusal to answer with when the list is read-only or lacks it.
+fn chosen<'a>(list: &'a ModelList, change: &Change) -> std::result::Result<&'a Model, Outcome> {
+    if let Some(reason) = list.capability.read_only {
+        return Err(Outcome::refused(reason, None));
+    }
+    list.models
+        .iter()
+        .find(|model| Some(&model.id) == change.model.as_ref())
+        .ok_or_else(|| Outcome::refused("unknown_model", None))
 }
 
 /// Text taken from an agent's file: non-empty, bounded and free of control characters.
