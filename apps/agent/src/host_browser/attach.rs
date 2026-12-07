@@ -147,25 +147,48 @@ fn debuggable_processes() -> Vec<PathBuf> {
         })
         .filter(|process| process.metadata().is_ok_and(|meta| mine(&meta)))
         .filter_map(|process| fs::read(process.path().join("cmdline")).ok())
-        .filter_map(|cmdline| {
-            let args: Vec<&[u8]> = cmdline.split(|byte| *byte == 0).collect();
-            args.iter()
-                .any(|arg| arg.starts_with(b"--remote-debugging-port"))
-                .then(|| {
-                    args.iter()
-                        .find_map(|arg| arg.strip_prefix(b"--user-data-dir="))
-                        .or_else(|| {
-                            args.windows(2)
-                                .find(|pair| matches!(pair[0], b"--profile" | b"-profile"))
-                                .map(|pair| pair[1])
-                        })
-                        .and_then(|dir| std::str::from_utf8(dir).ok())
-                        .map(PathBuf::from)
-                        .filter(|dir| dir.is_absolute() && !profile::is_managed(dir))
-                })
-                .flatten()
-        })
+        .filter_map(|cmdline| debug_profile(&cmdline))
+        .filter(|dir| !profile::is_managed(dir))
         .collect()
+}
+
+/// The user-data or profile directory in the command line of a browser that asks for a debug port. Chromium
+/// rewrites its process title, so its `cmdline` is one space-joined string instead of NUL-separated arguments;
+/// that form is cut at each ` --`.
+// shortcut: a directory whose own name contains ` --` is cut short in the joined form; only an absent browser is
+// lost, never a wrong one attached, because discovery still needs the port file there.
+#[cfg(target_os = "linux")]
+fn debug_profile(cmdline: &[u8]) -> Option<PathBuf> {
+    let text = String::from_utf8_lossy(cmdline);
+    let mut args: Vec<String> = text
+        .split('\0')
+        .filter(|arg| !arg.is_empty())
+        .map(String::from)
+        .collect();
+    if let [only] = &args[..] {
+        args = only
+            .split(" --")
+            .enumerate()
+            .map(|(at, part)| match at {
+                0 => part.to_string(),
+                _ => format!("--{part}"),
+            })
+            .collect();
+    }
+    args.iter()
+        .any(|arg| arg.starts_with("--remote-debugging-port"))
+        .then(|| {
+            args.iter()
+                .find_map(|arg| arg.strip_prefix("--user-data-dir="))
+                .or_else(|| {
+                    args.windows(2)
+                        .find(|pair| matches!(pair[0].as_str(), "--profile" | "-profile"))
+                        .map(|pair| pair[1].as_str())
+                })
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+        })
+        .flatten()
 }
 #[cfg(not(target_os = "linux"))]
 fn debuggable_processes() -> Vec<PathBuf> {
@@ -391,5 +414,40 @@ mod tests {
         assert!(listener_is_mine(port));
         drop(listener);
         assert!(!listener_is_mine(port));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_debug_profile_is_read_from_either_form_of_a_command_line() {
+        let dir = Some(PathBuf::from("/home/me/my profile"));
+        // Separate arguments, as Firefox and a stand-in browser have them.
+        assert_eq!(
+            debug_profile(
+                b"chromium\0--user-data-dir=/home/me/my profile\0--remote-debugging-port=0\0"
+            ),
+            dir
+        );
+        // One string with spaces, which is what every Chromium process shows after it rewrites its title.
+        assert_eq!(
+            debug_profile(
+                b"/usr/lib/chromium/chromium --headless=new --user-data-dir=/home/me/my profile --remote-debugging-port=0 about:blank"
+            ),
+            dir
+        );
+        assert_eq!(
+            debug_profile(
+                b"firefox\0-profile\0/home/me/my profile\0--remote-debugging-port\x000\0"
+            ),
+            dir
+        );
+        for other in [
+            &b"/usr/lib/chromium/chromium --user-data-dir=/home/me/x"[..],
+            b"chromium\0--remote-debugging-port=0\0",
+            b"chromium\0--remote-debugging-port=0\0--user-data-dir=relative\0",
+            b"/usr/lib/chromium/chromium --type=renderer --user-data-dir=/home/me/x",
+            b"",
+        ] {
+            assert_eq!(debug_profile(other), None, "{other:?}");
+        }
     }
 }
