@@ -58,7 +58,7 @@ fn recorded_notices_follow_replay_and_show_only_display_text() {
         ],
     );
     let page = read(&path);
-    assert_eq!(page.messages.len(), 3);
+    assert_eq!(page.messages.len(), 4);
     assert_eq!(
         page.messages[0]["blocks"][0]["text"],
         "Gemini CLI: info\nVisible information"
@@ -77,8 +77,40 @@ fn recorded_notices_follow_replay_and_show_only_display_text() {
             .count(),
         2000
     );
+    // An unknown type is shown by its label only: its raw content stays private.
+    assert_eq!(
+        page.messages[3]["event"],
+        json!({"kind":"unmapped","text":"internal_future_type"})
+    );
     let serialized = serde_json::to_string(&page).unwrap();
     assert!(!serialized.contains("PRIVATE") && !serialized.contains("rewound error"));
+}
+
+#[test]
+fn a_message_type_the_adapter_does_not_know_is_a_labelled_line_with_its_display_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = session(
+        directory.path(),
+        &[
+            metadata(),
+            user("u", "hello"),
+            json!({"id":"x","timestamp":"2026-11-13T01:00:03.000Z","type":"plugin_status","content":"PRIVATE RAW","displayContent":[{"text":"build: 3 jobs running"}]}),
+            model("m", "done", json!({})),
+        ],
+    );
+    let page = read(&path);
+    let roles: Vec<_> = page
+        .messages
+        .iter()
+        .map(|m| m["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(roles, ["user", "event", "assistant"]);
+    assert_eq!(
+        page.messages[1],
+        json!({"id":"x","role":"event","blocks":[],"timestamp":"2026-11-13T01:00:03.000Z",
+            "event":{"kind":"unmapped","text":"plugin_status","detail":"build: 3 jobs running"}})
+    );
+    assert!(!serde_json::to_string(&page).unwrap().contains("PRIVATE"));
 }
 
 #[test]

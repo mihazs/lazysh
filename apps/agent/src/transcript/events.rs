@@ -128,6 +128,16 @@ fn message(id: &str, event: Value, timestamp: &Value) -> Value {
     message
 }
 
+/// A recorded message of a type the adapter does not map: its type as the label, the text the agent marks for display as the detail.
+pub(super) fn unmapped_message(id: &str, kind: &str, display: &str, timestamp: &Value) -> Value {
+    let detail = display.trim();
+    let mut event = json!({"kind":"unmapped","text":kind.chars().take(120).collect::<String>()});
+    if !detail.is_empty() {
+        event["detail"] = json!(detail.chars().take(MAX_TEXT).collect::<String>());
+    }
+    message(id, event, timestamp)
+}
+
 /// The conversation was summarized: a Codex `compacted` record or an OpenCode `compaction` part.
 pub(super) fn compacted(id: &str, timestamp: &Value) -> Value {
     message(id, json!({"kind":"compacted","text":""}), timestamp)
