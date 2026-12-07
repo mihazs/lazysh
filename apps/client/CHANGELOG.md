@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.3.3
+
+### Patch Changes
+
+- fix(agents): keep the Agent composer's button row inside the message field at its height limit ([#3921](https://github.com/mihazs/lazysh/pull/3921))
+
+  <details><summary>Details</summary>
+
+  A long draft now scrolls inside its own box while attach, terminal, mode and Stop stay in the field under it, above the keyboard. On a window under 620 px tall the field stops at 30% of the screen, not 40%.
+
+  </details>
+
 ## 2.3.2
 
 ### Patch Changes
