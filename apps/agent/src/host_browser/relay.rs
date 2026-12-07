@@ -320,7 +320,13 @@ pub(super) fn connect_when_allowed(
     loop {
         match connected.recv_timeout(Duration::from_millis(25)) {
             Ok(Ok(link)) => return Ok(link),
-            Ok(Err(_)) => return Err(Error::Browser("AttachRefused")),
+            Ok(Err(error)) => {
+                return Err(Error::Browser(match error.kind() {
+                    bidi::REFUSED => "AttachRefused",
+                    io::ErrorKind::InvalidData => "BrowserEndpointInvalid",
+                    _ => "BrowserEndpointUnreachable",
+                }))
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(Error::Browser("BrowserEndpointUnreachable"))
             }

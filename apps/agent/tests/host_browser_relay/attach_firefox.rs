@@ -154,10 +154,11 @@ fn an_attach_that_is_not_acknowledged_or_names_another_browser_contacts_nothing(
 }
 
 #[test]
-fn a_server_that_does_not_answer_the_upgrade_with_the_accept_key_is_refused_before_any_command() {
+fn a_server_that_does_not_answer_the_upgrade_with_the_accept_key_is_an_invalid_endpoint_not_a_refusal(
+) {
     let fixture = fixture();
     let browser = user_firefox(&fixture, &[("FAKE_WS_ACCEPT", "wrong")]);
-    fixture.assert_refused_on_one_connection(&browser);
+    fixture.assert_ends_on_one_connection(&browser, "BrowserEndpointInvalid");
 }
 
 /// The real browser: a Firefox the user started with a debug port is found, shown and left running, its session
