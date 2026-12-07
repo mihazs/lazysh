@@ -34,7 +34,9 @@ pub mod nested_agent;
 pub mod notification_policy;
 pub mod opencode_service;
 mod pane_server;
+mod pane_tty;
 pub use pane_server::{instance as pane_server_instance, pane_server};
+pub use pane_tty::{pane_tty, PaneTty};
 mod private_json;
 pub mod rejected_dialog;
 pub mod relay;
@@ -259,6 +261,9 @@ pub struct Event {
     /// Opaque tmux process and socket generation; absent where it cannot be verified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_server_instance: Option<String>,
+    /// The terminal a launched terminal's agent owns, for a session with no multiplexer pane; absent where it cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_tty: Option<PaneTty>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<Waiting>,
     /// What the session is about, from its first prompt or the agent's own title; absent from a companion that predates it.
@@ -282,6 +287,7 @@ fn lifecycle_event(
         pane_id: pane.map(str::to_owned),
         pane_server: None,
         pane_server_instance: None,
+        pane_tty: None,
         waiting: state.2,
         title,
     }
@@ -321,6 +327,15 @@ impl Event {
                         .is_none_or(|pane| !pane_server::valid_pane(pane))
             })
         {
+            return Err(Error::InvalidEvent);
+        }
+        if self.pane_tty.as_ref().is_some_and(|tty| {
+            !tty.valid()
+                || !self
+                    .pane_id
+                    .as_deref()
+                    .is_some_and(|pane| pane.starts_with("lazysh:"))
+        }) {
             return Err(Error::InvalidEvent);
         }
         Ok(())
@@ -402,6 +417,10 @@ pub fn normalize(payload: &Value, agent: Agent, pane: Option<&str>) -> Result<Op
                 .as_object_mut()
                 .ok_or(Error::InvalidEvent)?
                 .remove("paneServerInstance");
+            input
+                .as_object_mut()
+                .ok_or(Error::InvalidEvent)?
+                .remove("paneTty");
             let mut event =
                 serde_json::from_value::<Event>(input).map_err(|_| Error::InvalidEvent)?;
             // A title the agent reports is cleaned and bounded, never a reason to drop the report.
@@ -777,6 +796,20 @@ CREATE TRIGGER IF NOT EXISTS clear_pane_server_instance_delete AFTER DELETE ON s
     DELETE FROM session_pane_server_instance WHERE agent=OLD.agent AND session_id=OLD.session_id;
 END;";
 
+// Replaced with the session's sessions row, like the instance above; a report that names no terminal leaves none behind.
+const PANE_TTY_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS session_pane_tty (
+    agent TEXT NOT NULL, session_id TEXT NOT NULL, device TEXT NOT NULL, pgrp INTEGER NOT NULL, start INTEGER NOT NULL,
+    PRIMARY KEY (agent,session_id));
+CREATE TRIGGER IF NOT EXISTS clear_pane_tty_insert AFTER INSERT ON sessions BEGIN
+    DELETE FROM session_pane_tty WHERE agent=NEW.agent AND session_id=NEW.session_id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_pane_tty_update AFTER UPDATE ON sessions BEGIN
+    DELETE FROM session_pane_tty WHERE agent=OLD.agent AND session_id=OLD.session_id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_pane_tty_delete AFTER DELETE ON sessions BEGIN
+    DELETE FROM session_pane_tty WHERE agent=OLD.agent AND session_id=OLD.session_id;
+END;";
+
 fn apply_schema(
     transaction: &rusqlite::Transaction<'_>,
 ) -> std::result::Result<(), (StoragePhase, Error)> {
@@ -789,6 +822,7 @@ fn apply_schema(
         kimi_code::SCHEMA,
         PANE_SERVER_SCHEMA,
         PANE_SERVER_INSTANCE_SCHEMA,
+        PANE_TTY_SCHEMA,
         session_title::SCHEMA,
         event_journal::SCHEMA,
     ] {
@@ -943,6 +977,15 @@ fn write_event(
             )
             .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
     }
+    if let Some(tty) = &event.pane_tty {
+        transaction
+            .execute(
+                "INSERT INTO session_pane_tty VALUES (?1,?2,?3,?4,?5)
+            ON CONFLICT(agent,session_id) DO UPDATE SET device=excluded.device,pgrp=excluded.pgrp,start=excluded.start",
+                params![event.agent, event.session_id, tty.device, tty.pgrp, tty.start as i64],
+            )
+            .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    }
     // These provider-owned lifecycle reports distinguish an interruption from a completed turn locally.
     let interrupted = event.state == SessionState::Done
         && event.summary == "Turn interrupted"
@@ -997,6 +1040,7 @@ fn apply_retention(transaction: &rusqlite::Transaction<'_>, now: f64) -> Result<
         "session_waiting",
         "session_pane_server",
         "session_pane_server_instance",
+        "session_pane_tty",
         "session_title",
     ] {
         transaction
@@ -1229,7 +1273,7 @@ impl Store {
             "DELETE FROM sessions WHERE typeof(state) = 'text' AND state IN ('working','done','needs_attention') AND typeof(updated_at) IN ('real','integer') AND updated_at BETWEEN -62135596800 AND 253402300799 AND updated_at < ?1",
             [now.timestamp_micros() as f64 / 1_000_000.0 - RETENTION_SECONDS],
         )?;
-        let mut statement=self.connection.prepare("SELECT session_id,agent,project,state,summary,pane_id,updated_at,event_count,kind,since,server,title,instance FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_title USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) ORDER BY updated_at DESC,sessions.rowid DESC LIMIT ?1")?;
+        let mut statement=self.connection.prepare("SELECT session_id,agent,project,state,summary,pane_id,updated_at,event_count,kind,since,server,title,instance,device,pgrp,start FROM sessions LEFT JOIN session_waiting USING (agent,session_id) LEFT JOIN session_pane_server USING (agent,session_id) LEFT JOIN session_title USING (agent,session_id) LEFT JOIN session_pane_server_instance USING (agent,session_id) LEFT JOIN session_pane_tty USING (agent,session_id) ORDER BY updated_at DESC,sessions.rowid DESC LIMIT ?1")?;
         let mut rows = statement.query([limit])?;
         let mut sessions = Vec::new();
         while let Some(row) = rows.next()? {
@@ -1265,6 +1309,24 @@ impl Store {
                             .is_some_and(|server| server.starts_with("tmux:"))
                         && pane_id.as_deref().is_some_and(pane_server::valid_pane)
                 });
+            let pane_tty = match (
+                row.get::<_, Option<String>>(13)?,
+                row.get::<_, Option<u32>>(14)?,
+                row.get::<_, Option<i64>>(15)?,
+            ) {
+                (Some(device), Some(pgrp), Some(start)) => Some(PaneTty {
+                    device,
+                    pgrp,
+                    start: start as u64,
+                })
+                .filter(|tty| {
+                    tty.valid()
+                        && pane_id
+                            .as_deref()
+                            .is_some_and(|pane| pane.starts_with("lazysh:"))
+                }),
+                _ => None,
+            };
             sessions.push(SessionSummary {
                 event: Event {
                     session_id: row.get(0)?,
@@ -1275,6 +1337,7 @@ impl Store {
                     pane_id,
                     pane_server,
                     pane_server_instance,
+                    pane_tty,
                     waiting,
                     title: row.get::<_, Option<String>>(11)?.map(Title::from),
                 },
@@ -1498,6 +1561,53 @@ mod tests {
             }
             assert_eq!(store.snapshot(10, now).unwrap().sessions[0].event.pane_server_instance, None);
         }
+    }
+
+    #[test]
+    fn a_launched_terminals_tty_is_kept_only_while_each_report_names_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let now = Utc::now();
+        let tty = PaneTty {
+            device: "pts/4".into(),
+            pgrp: 4242,
+            start: 99,
+        };
+        let mut event = fixture_event("plain-shell");
+        event.pane_id = Some(format!("lazysh:{}", "a".repeat(32)));
+        event.pane_tty = Some(tty.clone());
+        store.ingest(&event, now).unwrap();
+        assert_eq!(
+            store.snapshot(10, now).unwrap().sessions[0].event.pane_tty,
+            Some(tty)
+        );
+        // A later report that cannot read the terminal must not leave the earlier one as proof.
+        event.pane_tty = None;
+        store.ingest(&event, now).unwrap();
+        assert_eq!(
+            store.snapshot(10, now).unwrap().sessions[0].event.pane_tty,
+            None
+        );
+        // A multiplexer pane, a malformed device and a payload that names its own terminal are refused or dropped.
+        for (pane, device) in [
+            ("%1", "pts/4"),
+            ("lazysh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "pts/04"),
+            ("lazysh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "../etc"),
+        ] {
+            let mut bad = event.clone();
+            bad.pane_id = Some(pane.into());
+            bad.pane_tty = Some(PaneTty {
+                device: device.into(),
+                pgrp: 1,
+                start: 1,
+            });
+            assert!(bad.validate().is_err(), "{pane} {device}");
+        }
+        let mut payload = serde_json::to_value(&event).unwrap();
+        payload["schemaVersion"] = 1.into();
+        payload["paneTty"] = serde_json::json!({"device":"pts/9","pgrp":7,"start":1});
+        let generic = normalize(&payload, Agent::Generic, None).unwrap().unwrap();
+        assert_eq!(generic.pane_tty, None);
     }
 
     #[test]
@@ -2065,6 +2175,7 @@ mod tests {
                         summary: "Done".into(),
                         pane_id: None,
                         pane_server: None,
+                        pane_tty: None,
                         pane_server_instance: None,
                         waiting: None,
                         title: None,
