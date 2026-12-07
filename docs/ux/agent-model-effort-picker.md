@@ -147,7 +147,7 @@ and this table is updated then. Until a row is confirmed, the chip is read-only 
 | Codex | Yes | Yes, *to observe* the levels | `/model` list (model, then reasoning effort) with guarded keys; the app-server daemon's settings where attached; read back from the rollout's `turn_context` (`model`, `reasoning_effort`) | Idle only, *to observe* whether the daemon allows mid-turn | The companion reads `model` and `reasoning_effort` from `turn_context` (`apps/agent/src/transcript/session_info.rs`) |
 | OpenCode | *To observe* | *To observe* | The OpenCode 2.x background service where usable; its `/models` list cannot be read from the screen (colour-only highlight) | *To observe* | [Agent view, shipped per agent](../agent-view.md#what-is-shipped-per-agent) |
 | Gemini CLI | *To observe* | *To observe* | *To observe* | — | Model read from its transcript |
-| Grok Build | *To observe* | *To observe* | *To observe* | — | Its log records no model |
+| Grok Build | *To observe* | *To observe* | *To observe*. Documented, not observed: `/model <name\|id> [window] [effort]`, `/effort <low\|medium\|high\|xhigh>`, `grok models`, and ACP `session/set_config_option` (only for a process lazysh does not own). Whether they persist to `~/.grok/config.toml` and what a mid-turn `/model` does are unknown | — | Its log records no model; the chip is read-only (`agent_cannot_switch`) until the run in [#3930](https://github.com/mihazs/lazysh/issues/3930) |
 | GitHub Copilot CLI | *To observe* | *To observe* | *To observe* | — | Read-only records, no composer |
 | Kimi CLI | *To observe* | *To observe* | *To observe* | — | Read-only records, no composer |
 | Droid | *To observe* | *To observe* | *To observe* | — | Read-only records, no composer |

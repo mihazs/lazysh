@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {cleanup,screen} from '@testing-library/react';
+import {cleanup,screen,within} from '@testing-library/react';
 import type {BoundConversation} from './ChatPanel';
 import {answerTranscripts,openBound} from './test/boundTranscript';
 import {openFolds} from './test/openFolds';
@@ -56,6 +56,9 @@ describe('a Grok Build conversation with work records in the Agent view',()=>{
     reply=page();
     await openBound(bound);
     expect(screen.getByText('The sum is fixed.')).toBeTruthy();
-    expect(screen.queryByRole('region',{name:'Background work'})).toBeNull();
+    // The panel holds only the model badge: no running count and no shell counter.
+    const panel=screen.getByRole('region',{name:'Background work'});
+    expect(within(panel).getByRole('button',{name:/Unknown model/})).toBeTruthy();
+    expect(panel.textContent).not.toMatch(/running|shell/);
   });
 });
