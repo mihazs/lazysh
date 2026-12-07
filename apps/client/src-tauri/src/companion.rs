@@ -135,6 +135,7 @@ pub(crate) fn words(line: &str) -> Result<Vec<String>> {
     Ok(words)
 }
 
+#[cfg(test)]
 pub(crate) async fn exec(
     session: &Session,
     original: String,
