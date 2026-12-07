@@ -7,7 +7,7 @@ import {t,useUi,formatNumber} from './i18n/core';
 export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';inlineImages:boolean} & (
   {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
   | {agent:'hermes'|'opencode';transcriptSessionId:string}
-)>;
+) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once. */
 export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'request_stop'}>;
@@ -83,6 +83,8 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
   if(!value || typeof value!=='object' || Array.isArray(value))return false;
   const source=value as Record<string,unknown>;
   if(typeof source.agent!=='string' || !Object.hasOwn(transcriptAgents,source.agent))return false;
+  // A pane with no transcript yet: the host takes only a guarded dialog pick or dismiss for it.
+  if(source.view==='dialog')return Object.keys(value).length===4 && source.path==='' && source.inlineImages===false && (source.agent==='claude' || source.agent==='codex');
   const database=source.agent==='hermes'||source.agent==='opencode';
   const keys=database?['agent','path','view','inlineImages','transcriptSessionId']:['agent','path','view','inlineImages'];
   if(Object.keys(value).length!==keys.length || keys.some(key=>!Object.hasOwn(value,key))
