@@ -6,7 +6,7 @@
  */
 import {Terminal} from '@xterm/headless';
 import {decodeClipboardRequest} from '../preferences';
-import type {CoreMouseInput, NativeCoreBridge, NativeCoreEvent, NativeCoreSnapshot} from '../nativeCoreBridge';
+import type {CoreMouseInput, NativeCoreBridge, NativeCoreEvent, NativeCoreQuery, NativeCoreSnapshot} from '../nativeCoreBridge';
 import {cwdFromOsc7} from '../terminalText';
 import type {CanonicalResize, TerminalModes} from '../terminalAdapter';
 import type {CoreKeyInput} from '../terminalPlatformKeys';
@@ -18,6 +18,8 @@ export type HeadlessCoreOptions = {
   window?: number;
   /** The WebView hands transport bytes to the core (`feed`); without it the test pushes output with `output()` like a runtime. */
   feed?: boolean;
+  /** Answer the questions about soft-wrapped lines and the text of a range (`selectionText`, `lineAt`, `lineOrdinal`, `lineNth`) and refuse every other one, as a core that has only those would. */
+  lines?: boolean;
 };
 
 export type HeadlessCore = NativeCoreBridge & {
@@ -34,7 +36,7 @@ export type HeadlessCore = NativeCoreBridge & {
   readonly mice: CoreMouseInput[];
 };
 
-export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: opened = 200, window = 256, feed = true}: HeadlessCoreOptions = {}): HeadlessCore {
+export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: opened = 200, window = 256, feed = true, lines = false}: HeadlessCoreOptions = {}): HeadlessCore {
   let scrollbackLines = opened;
   const terminal = new Terminal({cols: columns, rows, scrollback: scrollbackLines, allowProposedApi: true});
   const listeners = new Set<(event: NativeCoreEvent) => void>();
@@ -95,5 +97,22 @@ export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: ope
       canonical = installMoshResize(terminal as never);
     };
   }
+  if (lines) core.query = (async (query: NativeCoreQuery) => {
+    const buffer = terminal.buffer.active, last = terminal.cols - 1;
+    const first = (row: number) => { while (row > 0 && buffer.getLine(row)?.isWrapped) row--; return row; };
+    const chain = (row: number) => { let end = first(row); while (buffer.getLine(end + 1)?.isWrapped) end++; return {start: {x: 0, y: first(row)}, end: {x: last, y: end}}; };
+    const starts = (below: number) => Array.from({length: below}, (_, y) => y).filter(y => !buffer.getLine(y)?.isWrapped);
+    switch (query.kind) {
+      case 'lineAt': return chain(query.row);
+      case 'lineOrdinal': return starts(first(query.row)).length;
+      case 'lineNth': { const row = starts(buffer.length)[query.ordinal]; return row === undefined ? null : chain(row); }
+      case 'selectionText': {
+        const {start, end} = query.range, rows: string[] = [];
+        for (let y = start.y; y <= end.y; y++) rows.push((buffer.getLine(y)?.translateToString(true, y === start.y ? start.x : 0, y === end.y ? end.x + 1 : terminal.cols) ?? '') + (y < end.y && !buffer.getLine(y + 1)?.isWrapped ? '\n' : ''));
+        return rows.join('');
+      }
+      default: throw new Error(`The headless core does not answer ${query.kind}.`);
+    }
+  }) as NativeCoreBridge['query'];
   return core;
 }
