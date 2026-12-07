@@ -383,7 +383,7 @@ mod real {
         let name = unique("lazysh-");
         let (id, mut rx, _lease) = attach(
             &app.state::<LocalState>(),
-            json!({"kind":"herdr","name":name}),
+            json!({"kind":"herdr","name":name,"createIfMissing":true}),
         )
         .await;
         attached_screen(&mut rx).await;
@@ -394,7 +394,7 @@ mod real {
                 .then_some(())
         })
         .await;
-        // The workspace action of `herdr_action`, run through the same host context (that command reaches SSH sessions only).
+        // Seed a workspace through the same local host context used by the navigation commands.
         let herdr = |args: &[&str]| {
             let mut argv = vec!["herdr", "--session", &name];
             argv.extend_from_slice(args);
@@ -425,6 +425,42 @@ mod real {
                 .then_some(())
         })
         .await;
+        let tree = ok(crate::herdr::herdr_tree(
+            app.state(),
+            app.state(),
+            id.clone(),
+            name.clone(),
+            lease(),
+        ))
+        .await;
+        let workspace = tree
+            .workspaces
+            .iter()
+            .find(|item| item.label == label)
+            .unwrap();
+        ok(crate::herdr::herdr_action(
+            app.state(),
+            app.state(),
+            id.clone(),
+            name.clone(),
+            crate::herdr::HerdrAction::FocusWorkspace {
+                target: workspace.workspace_id.clone(),
+            },
+            lease(),
+        ))
+        .await;
+        let focused = ok(crate::herdr::herdr_tree(
+            app.state(),
+            app.state(),
+            id.clone(),
+            name.clone(),
+            lease(),
+        ))
+        .await;
+        assert!(focused
+            .workspaces
+            .iter()
+            .any(|item| item.workspace_id == workspace.workspace_id && item.focused));
         desktop::disconnect(&app.state::<LocalState>(), &id);
         herdr(&["server", "stop"]).await;
     }
