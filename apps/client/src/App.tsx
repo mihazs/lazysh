@@ -1667,8 +1667,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   // A tap on "Open in host browser" shows the Host browser, which loads that page: a new start, or a restart of a running one.
   const [hostBrowserOpen,setHostBrowserOpen]=useState<{sessionId:string;url:string;id:number}>();
   useEffect(()=>onHostBrowserOpenRequest(request=>{
-    if(request.sessionId!==active?.id || !remoteActive || !hostBrowserOffered)return;
-    setHostBrowserOpen(before=>({...request,id:(before?.id??0)+1}));setView('hostBrowser');
+    if(request.sessionId!==active?.id || !remoteActive || !hostBrowserOffered)return false;
+    setHostBrowserOpen(before=>({...request,id:(before?.id??0)+1}));setView('hostBrowser');return true;
   }),[active?.id,remoteActive,hostBrowserOffered]);
   const voiceReady=sessionViews.some(tool=>tool.id==='voice');
   const primaryToolIds:View[]=['terminal','agents','files','sessions','usage','attachments'];

@@ -421,6 +421,37 @@ it('Always for pages opens one at once with a notice, and still asks when the pa
   expect(both.deps.openAuth).toHaveBeenCalledTimes(1);
 });
 
+it('with the host browser as the target, Always opens a plain page there and says so; Ask, a callback port or an off tool keep it on this device', async () => {
+  setHostAuthChoice('host-1', 'hostBrowser', 'always');
+  const run = (ports: number[], taken: boolean) => {
+    const {deps} = harness();
+    deps.inspect.mockResolvedValue(page(ports));
+    const openHost = vi.fn(() => taken);
+    return {deps, openHost, signIn: createSignIn({...deps, openHost})};
+  };
+  // Ask never opens without a tap, wherever the target points.
+  const asking = run([], true);
+  await asking.signIn.browserOpen(context, frame());
+  expect(asking.openHost).not.toHaveBeenCalled();
+  expect(only(asking.signIn)).toMatchObject({phase: 'asking'});
+  setHostAuthChoice('host-1', 'browser', 'always');
+  const hosted = run([], true);
+  await hosted.signIn.browserOpen(context, frame());
+  expect(hosted.openHost).toHaveBeenCalledWith('session-1', 'https://github.com/login/device');
+  expect(hosted.deps.openAuth).not.toHaveBeenCalled();
+  expect(only(hosted.signIn)).toMatchObject({visible: true, phase: 'ended', reason: 'opened', opened: 'hostBrowser'});
+  expect(authAuditSnapshot().entries[0]).toMatchObject({decision: 'automatic', outcome: 'opened'});
+  // A page that returns to a device port cannot sign in from the host, and a tool that is off must not lose the page.
+  const callback = run([8085], true);
+  await callback.signIn.browserOpen(context, frame('r2'));
+  expect(callback.openHost).not.toHaveBeenCalled();
+  const off = run([], false);
+  await off.signIn.browserOpen(context, frame('r3'));
+  await settle();
+  expect(off.deps.openAuth).toHaveBeenCalledTimes(1);
+  expect(only(off.signIn)).toMatchObject({phase: 'ended', opened: 'opened'});
+});
+
 it('Always for this host on a page remembers the page and its tunnel for that host', async () => {
   const {signIn, deps} = harness();
   deps.inspect.mockResolvedValue(page([8085]));

@@ -29,7 +29,8 @@ function failureText(request: SignInRequest) {
     default: return [t('authFailGeneric', {port}), request.detail].filter(Boolean).join(' ');
   }
 }
-const openedText = (request: SignInRequest) => t(request.opened === 'notified' ? 'authPageNotified' : 'authPageOpened', {page: request.page?.host ?? ''});
+const openedKeys = {opened: 'authPageOpened', notified: 'authPageNotified', hostBrowser: 'authPageOpenedHostBrowser'} as const satisfies Record<NonNullable<SignInRequest['opened']>, UiKey>;
+const openedText = (request: SignInRequest) => t(openedKeys[request.opened ?? 'opened'], {page: request.page?.host ?? ''});
 /** What the request says now: one sentence, the same one the screen reader hears. */
 function statusText(request: SignInRequest) {
   const {hostName: host, hint: {port}, page} = request;
