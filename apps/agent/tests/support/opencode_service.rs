@@ -16,13 +16,72 @@ use std::{
 pub const PASSWORD: &str = "fixture-password-1d4c";
 pub const SESSION: &str = "ses_fixture1";
 
-#[derive(Default)]
+pub const API_KEY: &str = "sk-fixture-secret-77e1";
+
+/// What `GET /api/model` lists on a real 2.3.2 service: a key and base URL in `settings` (which must never reach a client),
+/// variants that differ per model, one model offered by two providers and one that is disabled.
+fn catalog() -> Vec<Value> {
+    let model = |provider: &str, id: &str, name: &str, variants: &[&str], extra: Value| {
+        let mut model = json!({"id": id, "modelID": id, "providerID": provider, "type": "chat", "name": name, "family": "f",
+            "settings": {"apiKey": API_KEY, "baseURL": "https://inference.invalid/v1"}, "headers": {"x-key": API_KEY}, "status": "active", "enabled": true,
+            "variants": variants.iter().map(|variant| json!({"id": variant, "settings": {"reasoningEffort": variant, "apiKey": API_KEY}})).collect::<Vec<_>>()});
+        model
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        model
+    };
+    vec![
+        model("openai", "gpt-5", "GPT-5", &["low", "high"], json!({})),
+        model(
+            "openai",
+            "legacy-1",
+            "Legacy 1",
+            &[],
+            json!({"status": "deprecated"}),
+        ),
+        model(
+            "github-copilot",
+            "gpt-5",
+            "GPT-5 (Copilot)",
+            &["none", "low", "high", "max"],
+            json!({}),
+        ),
+        model(
+            "opencode",
+            "off",
+            "Switched off",
+            &["low"],
+            json!({"enabled": false}),
+        ),
+    ]
+}
+
 struct State {
     permissions: Vec<Value>,
     forms: Vec<Value>,
     running: Vec<String>,
     posts: Vec<(String, Value)>,
     pause: Option<Pause>,
+    models: Vec<Value>,
+    /// The model the session selects now; `None` falls back to the service default.
+    model: Option<Value>,
+    /// A service that answers 204 and keeps the old model, as another client switching at the same moment would.
+    keep_model: bool,
+}
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            permissions: Vec::new(),
+            forms: Vec::new(),
+            running: Vec::new(),
+            posts: Vec::new(),
+            pause: None,
+            models: catalog(),
+            model: Some(json!({"id": "gpt-5", "providerID": "openai", "variant": "low"})),
+            keep_model: false,
+        }
+    }
 }
 
 struct Pause {
@@ -98,6 +157,15 @@ impl Service {
         let mut state = self.state.lock().unwrap();
         state.permissions.retain(|item| item["id"] != id);
         settle(&mut state.forms, id);
+    }
+    pub fn session_model(&self, model: Option<Value>) {
+        self.state.lock().unwrap().model = model;
+    }
+    pub fn keep_model(&self) {
+        self.state.lock().unwrap().keep_model = true;
+    }
+    pub fn current_model(&self) -> Option<Value> {
+        self.state.lock().unwrap().model.clone()
     }
     pub fn posts(&self) -> Vec<(String, Value)> {
         self.state.lock().unwrap().posts.clone()
@@ -188,15 +256,28 @@ fn route(method: &str, path: &str, body: &[u8], state: &Mutex<State>) -> (u16, V
     let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let sent: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     if method == "POST" {
-        state.posts.push((path.to_owned(), sent));
+        state.posts.push((path.to_owned(), sent.clone()));
     }
     match (method, parts.as_slice()) {
         ("GET", ["api", "session", "active"]) => (
             200,
             json!({"data": state.running.iter().map(|id| (id.clone(), json!({"type": "running"}))).collect::<serde_json::Map<_, _>>()}),
         ),
+        ("GET", ["api", "model"]) => (200, json!({"data": state.models})),
+        ("GET", ["api", "model", "default"]) => (200, json!({"data": state.models[0]})),
         (_, ["api", "session", session, ..]) if *session != SESSION => {
             (404, json!({"_tag": "SessionNotFoundError"}))
+        }
+        ("GET", ["api", "session", _]) => (
+            200,
+            json!({"data": {"id": SESSION, "model": state.model.clone().unwrap_or(Value::Null)}}),
+        ),
+        ("POST", ["api", "session", _, "model"]) => {
+            // The real service accepts any variant string.
+            if !state.keep_model {
+                state.model = Some(sent["model"].clone());
+            }
+            (204, Value::Null)
         }
         ("GET", ["api", "session", _, "permission"]) => (200, json!({"data": state.permissions})),
         ("GET", ["api", "session", _, "form"]) => (

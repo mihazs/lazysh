@@ -686,3 +686,27 @@ fn the_footer_facts_come_from_the_assistant_messages_and_stay_absent_when_unreco
     f.message("msg_b", 2, "assistant", json!({"content":[]}));
     assert!(f.page(50).get("session").is_none());
 }
+
+#[test]
+fn the_effort_is_the_variant_the_newest_reply_ran_with_and_never_an_older_replys() {
+    let f = Fixture::new(true);
+    f.message("msg_a", 1, "user", json!({"text":"hi"}));
+    let reply = |model: Value| json!({"agent":"build","model":model,"content":[]});
+    f.message(
+        "msg_b",
+        2,
+        "assistant",
+        reply(json!({"id":"gpt-5","providerID":"openai","variant":"xhigh"})),
+    );
+    assert_eq!(f.page(50)["session"]["effort"], "xhigh");
+    // Default settings carry no variant: the chip shows no effort rather than the one before the switch.
+    f.message(
+        "msg_c",
+        3,
+        "assistant",
+        reply(json!({"id":"gpt-5","providerID":"openai"})),
+    );
+    let session = &f.page(50)["session"];
+    assert_eq!(session["model"], "gpt-5");
+    assert!(session.get("effort").is_none());
+}

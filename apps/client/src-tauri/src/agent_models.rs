@@ -95,7 +95,7 @@ fn list_command(
 
 fn set_command(
     agent: &str,
-    pane_id: &str,
+    pane_id: Option<&str>,
     server: Option<&str>,
     agent_session_id: Option<&str>,
     model: Option<&str>,
@@ -107,7 +107,7 @@ fn set_command(
     }
     Ok(format!(
         "lazysh-agent set-model {}{}{}",
-        target(agent, Some(pane_id), server, agent_session_id)?,
+        target(agent, pane_id, server, agent_session_id)?,
         option("model", model),
         option("effort", effort)
     ))
@@ -140,7 +140,7 @@ pub async fn agent_models_set(
     local: State<'_, LocalState>,
     session_id: String,
     agent: String,
-    pane_id: String,
+    pane_id: Option<String>,
     server: Option<String>,
     agent_session_id: Option<String>,
     model: Option<String>,
@@ -149,7 +149,7 @@ pub async fn agent_models_set(
 ) -> Reply {
     let command = set_command(
         &agent,
-        &pane_id,
+        pane_id.as_deref(),
         server.as_deref(),
         agent_session_id.as_deref(),
         model.as_deref(),
@@ -177,11 +177,19 @@ mod tests {
     #[test]
     fn a_change_carries_ids_only_and_never_an_effort_without_its_model() {
         assert_eq!(
-            set_command("claude", "%7", None, None, Some("claude-opus-5-5"), Some("max")).unwrap(),
+            set_command("claude", Some("%7"), None, None, Some("claude-opus-5-5"), Some("max")).unwrap(),
             "lazysh-agent set-model --agent=claude --pane-id='%7' --model='claude-opus-5-5' --effort='max'"
         );
-        assert!(set_command("claude", "%7", None, None, None, Some("max")).is_err());
-        assert!(set_command("claude", "%7", None, None, None, None).is_err());
+        assert!(set_command("claude", Some("%7"), None, None, None, Some("max")).is_err());
+        assert!(set_command("claude", Some("%7"), None, None, None, None).is_err());
+    }
+
+    #[test]
+    fn a_change_for_an_agent_with_a_service_needs_no_pane() {
+        assert_eq!(
+            set_command("opencode", None, None, Some("ses_9"), Some("openai/gpt-5"), Some("high")).unwrap(),
+            "lazysh-agent set-model --agent=opencode --session-id='ses_9' --model='openai/gpt-5' --effort='high'"
+        );
     }
 
     #[test]
@@ -195,11 +203,11 @@ mod tests {
             list_command("claude", Some("%7"), Some("zellij:work"), None),
             list_command("claude", Some("%7"), Some("tmux:../x"), None),
             list_command("claude", Some("%7"), None, Some("a b")),
-            set_command("claude", "%7", None, None, Some("a b"), None),
-            set_command("claude", "%7", None, None, Some("x\n"), None),
+            set_command("claude", Some("%7"), None, None, Some("a b"), None),
+            set_command("claude", Some("%7"), None, None, Some("x\n"), None),
             set_command(
                 "claude",
-                "%7",
+                Some("%7"),
                 None,
                 None,
                 Some("m"),
@@ -209,8 +217,10 @@ mod tests {
             assert!(refused.is_err());
         }
         // A quote in an id is quoted, never closes the argument.
-        assert!(set_command("claude", "%7", None, None, Some("it's"), None)
-            .unwrap()
-            .contains("--model='it'\\''s'"));
+        assert!(
+            set_command("claude", Some("%7"), None, None, Some("it's"), None)
+                .unwrap()
+                .contains("--model='it'\\''s'")
+        );
     }
 }

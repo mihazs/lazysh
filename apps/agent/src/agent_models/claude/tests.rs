@@ -61,6 +61,7 @@ fn models() -> Vec<Model> {
                     description: None,
                 })
                 .collect(),
+            ..Model::default()
         })
         .collect()
 }
@@ -398,6 +399,7 @@ fn a_model_the_dialog_does_not_show_leaves_the_dialog_without_choosing() {
         section: Some("main"),
         default_effort: None,
         efforts: vec![],
+        ..Model::default()
     };
     let mut fake = Fake::new();
     let outcome = drive(&mut fake, &models, &ghost, None).unwrap();

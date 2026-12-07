@@ -222,12 +222,18 @@ impl Session {
     ) -> Self {
         let mut session = Self::default();
         session.set("goal", goal);
+        // The effort is the variant the same newest reply ran with; an older reply's variant is not this model's.
+        let newest = newest_first.iter().find_map(|data| {
+            label(&data["model"]["id"])
+                .or_else(|| label(&data["modelID"]))
+                .map(|model| (model, label(&data["model"]["variant"])))
+        });
+        session.set("model", newest.as_ref().map(|(model, _)| json!(model)));
         session.set(
-            "model",
-            newest_first
-                .iter()
-                .find_map(|data| label(&data["model"]["id"]).or_else(|| label(&data["modelID"])))
-                .map(|model| json!(model)),
+            "effort",
+            newest
+                .and_then(|(_, effort)| effort)
+                .map(|effort| json!(effort)),
         );
         session.set(
             "mode",
