@@ -144,10 +144,13 @@ test('the acceptance runs on the sealed executable, and the coexistence case bes
   const test = '+1.96.1 test --locked --release --features lazysh-managed --test guarded_input';
   expect(result.exit).toBe(0);
   expect(result.calls).toEqual([`${test} acceptance::`, `${test} managed_and_stock -- --list --ignored`,
-    `${test} managed_and_stock -- --ignored`, `${test} managed_and_stock -- --ignored`]);
+    `${test} managed_and_stock -- --ignored`, `${test} managed_and_stock -- --ignored`,
+    `${test} managed_client_attaches -- --list --ignored`, `${test} managed_client_attaches -- --ignored`]);
   const seen = (await readFile(join(runner.temp, 'calls.env'), 'utf8')).trim().split('\n');
-  expect(seen.map(line => line.split(' ')[0])).toEqual(Array(4).fill(join(runner.sealed, 'herdr')));
-  expect(seen.slice(2)).toEqual([`${join(runner.sealed, 'herdr')} ${stock}/debug/herdr herdr-dev`, `${join(runner.sealed, 'herdr')} ${stock}/release/herdr herdr`]);
+  expect(seen.map(line => line.split(' ')[0])).toEqual(Array(6).fill(join(runner.sealed, 'herdr')));
+  expect(seen.slice(2, 4)).toEqual([`${join(runner.sealed, 'herdr')} ${stock}/debug/herdr herdr-dev`, `${join(runner.sealed, 'herdr')} ${stock}/release/herdr herdr`]);
+  // The remote-attach case runs beside the release stock, which has no namespace of its own to name.
+  expect(seen[5].split(' ')[1]).toBe(`${stock}/release/herdr`);
 });
 
 test.each([
@@ -165,6 +168,12 @@ test('the sealed acceptance fails when the coexistence case is renamed and lists
   const runner = await sealedRunner(':'), result = await runner.run();
   expect(result.exit).not.toBe(0);
   expect(result.calls).toHaveLength(2);
+});
+
+test('the sealed acceptance fails when the remote-attach case is renamed and lists no test', async () => {
+  const runner = await sealedRunner('case "$*" in *managed_client_attaches*) ;; *--list*) echo "a: test" ;; esac'), result = await runner.run();
+  expect(result.exit).not.toBe(0);
+  expect(result.calls).toHaveLength(5);
 });
 
 test('the receipt step seals the release executable, never the debug one, beside a receipt for those bytes', async () => {
