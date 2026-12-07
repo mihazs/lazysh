@@ -3,12 +3,18 @@ import {createHash} from 'node:crypto';
 import {chmod,mkdir,readFile,stat,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {NativeGui} from './fixture';
+import type {HerdrFixture} from '../../../tests/support/androidHerdr';
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {identity,type OwnedPid} from '../../../tests/support/ownedProcess';
 
 type Terminal=Awaited<ReturnType<NonNullable<NativeGui['browser']>['$']>>;
 type Owner=Awaited<ReturnType<NativeGui['appOwner']>>;
 type OwnedHostLabel=string;
+
+export async function expectManagedHerdrClient(browser:NonNullable<NativeGui['browser']>,herdr:HerdrFixture,managed:string,transport:'ssh'|'mosh'='ssh') {
+  await browser.waitUntil(async()=>await herdr.displayClients(managed,transport)===1,{timeout:10_000,timeoutMsg:'Owned guarded display did not use the installed managed executable'});
+  expect(await herdr.displayClients(join(herdr.ssh.directory,'bin/herdr'),transport)).toBe(0);
+}
 
 /** What the page shows right now: its dialogs, alerts and focused control, for a failure message that says what was on screen. */
 export async function describeUi(gui:NativeGui) {
@@ -120,6 +126,7 @@ export async function saveOwnedSshHost(gui:NativeGui,ssh:SshFixture,transport:'s
   await (await editor.$('input[placeholder="Your SSH username"]')).setValue(ssh.username);
   if(entry) {
     await (await (await editor.$('label*=Default multiplexer')).$('select')).selectByAttribute('value',entry.kind);
+    if(entry.backend) await (await (await editor.$('label*=Herdr backend')).$('select')).selectByAttribute('value',entry.backend);
     await (await editor.$('input[maxlength="200"]')).setValue(entry.name);
   }
   await (await editor.$('[data-testid=host-transport-open]')).click();

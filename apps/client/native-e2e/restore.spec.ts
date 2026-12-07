@@ -1,9 +1,10 @@
 import {ownedRmux,rmux,rmuxClients,rmuxProbe,rmuxSocketExists} from './rmuxPane';
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {expect,it} from 'vitest';
-import {NativeGui} from './fixture';
-import {openOwnedRememberedSsh,ownedSshGui,typeText,workspaceAction} from './sshUi';
+import {join} from 'node:path';
 import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
+import {NativeGui} from './fixture';
+import {expectManagedHerdrClient,openOwnedRememberedSsh,ownedSshGui,typeText,workspaceAction} from './sshUi';
 import {probePane} from './tmuxPane';
 import {muxKits,type MuxKit} from './muxKits';
 import {observeZellijRedraw,zellijSessions} from './zellijPane';
@@ -177,3 +178,48 @@ it('offers to recreate a vanished rmux session only after explicit restore',asyn
   expect((await rmux(ssh,['list-sessions','-F','#{session_name}'])).split('\n')).toContain(name);
   expect(await rmuxClients(ssh)).toBe(1);
 });
+
+const managedBinary=process.env.LAZYSH_TEST_HERDR_MANAGED;
+it.skipIf(!managedBinary)('restores the same guarded managed Herdr pane after the app is killed',async()=>{
+  fixture.captureSafe=false;
+  const herdr=await HerdrFixture.start({...herdrTools(),herdrBinary:managedBinary!},undefined,false,true);
+  fixture.ssh=herdr;
+  const {ssh,name}=herdr,managed=await herdr.installManagedBinary(managedBinary!);
+  const gui=fixture.gui=await NativeGui.startWithDisposableVault();
+  gui.stage='owned managed Herdr attachment before kill';
+  const {browser,terminal}=await openOwnedRememberedSsh(gui,ssh,{kind:'herdr',name,backend:'managed'});
+  await gui.assertDisposableCredential('saved');
+  await expectManagedHerdrClient(browser,herdr,managed);
+  await terminal.click();
+  await typeText(browser,'before');
+  await herdr.expectBytes(Buffer.from('before'));
+
+  const key='lazysh.workspace.v1';
+  const descriptor=await browser.execute(key=>localStorage.getItem(key),key);
+  expect(JSON.parse(descriptor??'[]')).toContainEqual(expect.objectContaining({attached:{kind:'herdr',name,backend:'managed'}}));
+  await browser.waitUntil(()=>gui.profileContains(key),{timeout:20_000,timeoutMsg:'Managed workspace descriptor was not written to disk'});
+
+  gui.stage='owned managed Herdr application kill and relaunch';
+  const owner=await gui.killAndRelaunch();
+  const relaunched=gui.browser!;
+  await relaunched.waitUntil(async()=>await herdr.displayClients(managed,'ssh')===0,{timeout:20_000,timeoutMsg:'Killed application left its guarded managed Herdr client attached'});
+  const banner=await relaunched.$('.workspace-restore');
+  await banner.waitForDisplayed({timeout:30_000});
+  const restore=await banner.$('button=Restore previous workspace');
+  await restore.waitForEnabled({timeout:20_000});
+  expect(await herdr.displayClients(managed,'ssh')).toBe(0);
+  expect(await herdr.displayClients(join(ssh.directory,'bin/herdr'),'ssh')).toBe(0);
+  for(const canvas of await relaunched.$$('.terminal-canvas .xterm-screen'))expect(await canvas.isDisplayed()).toBe(false);
+  await herdr.expectBytes(Buffer.from('before'));
+
+  gui.stage='owned explicit managed Herdr restore';
+  await restore.click();
+  const restored=await relaunched.$(`.terminal-canvas[aria-label=${JSON.stringify(`Terminal for Owned SSH GUI host / ${name}`)}] .xterm-screen`);
+  await restored.waitForDisplayed({timeout:20_000});
+  await expectManagedHerdrClient(relaunched,herdr,managed);
+  await restored.click();
+  await typeText(relaunched,'after');
+  await herdr.expectBytes(Buffer.from('beforeafter'));
+  await gui.assertDisposableCredential('unchanged');
+  expect(await gui.appOwner()).toEqual(owner);
+},180_000);
