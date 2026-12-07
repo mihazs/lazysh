@@ -3,7 +3,7 @@ import {mkdir,mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {SshFixture,OwnedProcess} from './support/androidSsh';
-import {androidSshParityAcceptance,etBinary,etTerminalCount,moshRanges,parityControl,previewListener,sshdLogFacts,startOwnedEt,startOwnedMosh,validateSshParityReport,sshParityCases} from './support/androidSshParity';
+import {androidSshParityAcceptance,etBinary,etTerminalCount,moshRanges,parityControl,previewListener,sshdLogFacts,startOwnedEt,startOwnedMosh,validateSshParityReport,sshParityCases,ParityProgress} from './support/androidSshParity';
 import {sshCommand} from './support/sshFixture';
 import {sftpListingNames,writeFilesFixture} from './support/androidFilesFixture';
 import {ShareService} from './support/androidShare';
@@ -288,6 +288,21 @@ test('parity report counts only every expected native case passing exactly once'
   for(const rows of [sshParityCases.slice(1).map(name=>row(name)),[...sshParityCases,sshParityCases[0]].map(name=>row(name)),
     sshParityCases.map((name,index)=>row(name,index?'':'<skipped/>')),sshParityCases.map((name,index)=>row(name,index?'':'<failure message="x"/>'))])
     expect(()=>validateSshParityReport(report(rows))).toThrow();
+});
+
+test('parity progress names the case a deadline interrupts and reports each finished case duration',()=>{
+  let clock=0;
+  const progress=new ParityProgress(()=>clock);
+  const line=(event:string,name:string)=>`I/TestRunner( 4242): ${event}: ${name}(app.lazysh.client.NativeWorkspaceTest)\n`;
+  expect(progress.stalled()).toBe('no parity case was running');
+  progress.push(line('started',sshParityCases[0]));clock=28_568;
+  // A line split across two reads and an unrelated class and case are tolerated.
+  progress.push(line('finished',sshParityCases[0]).slice(0,20));
+  progress.push(line('finished',sshParityCases[0]).slice(20)+line('started','somethingElse'));
+  progress.push(line('started',sshParityCases[1]));clock+=900_000;
+  expect(progress.stalled()).toBe(`stage ${sshParityCases[1]} had run 900 s`);
+  expect(progress.summary()).toBe(`${sshParityCases[0]} 28.6 s`);
+  expect(new ParityProgress().summary()).toBe('no parity case finished');
 });
 
 test('the shared Android runtime job leaves every owned parity case to the parity job',async()=>{
