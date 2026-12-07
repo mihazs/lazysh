@@ -1,0 +1,2 @@
+- move the Agent view header buttons and the companion text into the options menu, with an icon beside every row
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.3.0
