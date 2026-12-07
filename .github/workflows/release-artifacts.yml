@@ -156,6 +156,8 @@ jobs:
       # Java 21, the pinned SDK platforms, build tools and NDK, plus restore-only Gradle
       # dependency jars and wrapper distributions saved from main.
       - uses: ./.github/actions/android-toolchains
+        with:
+          maven-mirror: 'true'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android

@@ -1,0 +1,19 @@
+// Release builds only (installed into GRADLE_USER_HOME/init.d by the workflows). Maven Central answers
+// 429 to shared CI runner addresses for minutes at a time, and Gradle moves on to the next repository
+// only on "not found", never on 429 or 5xx. So the byte-identical Google mirror of Maven Central goes
+// first: it serves what Central has, answers 404 for the rest (Google Maven, plugin portal), and
+// Central stays listed as the fallback. Gradle still checks every download against the repository's
+// published checksum, and no dependency version changes. LAZYSH_MAVEN_MIRROR_URL overrides the mirror.
+def mirror = uri(System.getenv('LAZYSH_MAVEN_MIRROR_URL') ?: 'https://maven-central.storage-download.googleapis.com/maven2/')
+def first = { repositories ->
+  repositories.maven {
+    name = 'lazyshMavenCentralMirror'
+    url = mirror
+    allowInsecureProtocol = mirror.scheme == 'http'
+  }
+}
+beforeSettings { settings -> first(settings.pluginManagement.repositories) }
+allprojects {
+  first(buildscript.repositories)
+  first(repositories)
+}
