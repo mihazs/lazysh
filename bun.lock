@@ -160,6 +160,10 @@
         "@lazysh/common": "workspace:*",
       },
     },
+    "packages/host-base": {
+      "name": "@lazysh/host-base",
+      "version": "2.3.1",
+    },
     "packages/mosh-transport": {
       "name": "@lazysh/mosh-transport",
       "version": "2.8.0",
@@ -524,6 +528,8 @@
     "@lazysh/display-idle": ["@lazysh/display-idle@workspace:packages/display-idle"],
 
     "@lazysh/et-transport": ["@lazysh/et-transport@workspace:packages/et-transport"],
+
+    "@lazysh/host-base": ["@lazysh/host-base@workspace:packages/host-base"],
 
     "@lazysh/mosh-transport": ["@lazysh/mosh-transport@workspace:packages/mosh-transport"],
 

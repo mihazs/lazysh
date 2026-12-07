@@ -47,6 +47,7 @@
     "packages/credential-vault/CHANGELOG.md",
     "packages/display-idle/CHANGELOG.md",
     "packages/et-transport/CHANGELOG.md",
+    "packages/host-base/CHANGELOG.md",
     "packages/mosh-transport/CHANGELOG.md",
     "packages/notification-client/CHANGELOG.md",
     "packages/parakeet-runtime/CHANGELOG.md",

@@ -28,6 +28,18 @@ Audit of what the Rust workspace's dependency graph costs to compile, run for ep
 | 8 | The agent has 62 integration test binaries. | 62 test units are 283 CPU-s of 518 (55 %); each links a 100 to 200 MB debug executable (87 s of the 470 CPU-s is kernel time). | **Follow-up** [#2744](https://github.com/mihazs/lazysh/issues/2744): consolidation changes test isolation and the test names CI lists, so it needs its own measurement after the linker and dev-profile work ([#2739](https://github.com/mihazs/lazysh/issues/2739), [#2740](https://github.com/mihazs/lazysh/issues/2740)). |
 | 9 | `cargo deny` and `cargo audit`. | No `deny.toml` or audit step exists in the repository, so there is no gate to protect. Finding 1 removes three packages and adds none; licences and advisories can only shrink. | Recorded for the record. |
 
+## Extracting the multiplexer logic ([#2743](https://github.com/mihazs/lazysh/issues/2743))
+
+The cut line in finding 7 was wrong: `multiplexer.rs`, `herdr.rs`, `zellij.rs` and `tmux_chat.rs` barely mention `tauri`, but each depends on client-internal types (`SshError`, `quote`, `Cmd`, `Host`, `AccessLease`, `LocalState`). The extraction therefore runs in three slices, each a pull request from `main`:
+
+| Slice | Content | State |
+| --- | --- | --- |
+| 1 | `packages/host-base` (`lazysh-host-base`, depends on `serde` only): `SshError`, `ConnectReason`, `Result`, `quote` and the native-built `Cmd`. The client re-exports them, so no call site changes except `Cmd::exec_ssh`, now `host::exec_ssh(&cmd, ...)`. | Done |
+| 2 | `AccessLease` and an exec trait over the SSH session and the local host (`AccessLease` is defined in `tauri-plugin-lazysh-vault` beside its Tauri `CommandArg` impl, so it needs splitting first), then the pure parsers, command builders and types (`parse_tree`, `action_cmd`, Herdr and Zellij parsing, `tmux_server`) with their pure tests. | Open |
+| 3 | The glue, the before/after measurements of `cargo test -p <crate> --no-run` and `cargo test -p lazysh --lib --no-run`, `cargo tree -p <crate>` showing no `tauri`, `wry`, `webkit2gtk` or `gtk`, and the moon graph update. | Open |
+
+Slice 1 moves no compile time yet: it only creates the Tauri-free base the later slices build on.
+
 ## Not measured
 
 - Windows, macOS, Android and iOS graphs: only the host (Linux x86_64) was built. Their target-specific dependencies were checked with `cargo tree` only.

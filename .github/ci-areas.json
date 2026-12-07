@@ -67,6 +67,9 @@
     "et-transport": [
       "client"
     ],
+    "host-base": [
+      "client"
+    ],
     "parakeet-runtime": [
       "client"
     ],

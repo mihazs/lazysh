@@ -17,6 +17,7 @@ export const ownedWorkspaces = {
   'packages/credential-vault': '@lazysh/credential-vault',
   'packages/display-idle': '@lazysh/display-idle',
   'packages/et-transport': '@lazysh/et-transport',
+  'packages/host-base': '@lazysh/host-base',
   'packages/mosh-transport': '@lazysh/mosh-transport',
   'packages/notification-client': '@lazysh/notification-client',
   'packages/parakeet-runtime': '@lazysh/parakeet-runtime',
