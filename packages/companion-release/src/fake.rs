@@ -117,6 +117,8 @@ pub struct Logged {
     pub user_agent: String,
     /// The `If-None-Match` the client sent, if any.
     pub if_none_match: Option<String>,
+    /// The `Authorization` the client sent, if any.
+    pub authorization: Option<String>,
 }
 struct Inner {
     releases: Vec<Release>,
@@ -204,6 +206,11 @@ fn logged(state: &Shared, request: &Request) -> Option<Fault> {
         if_none_match: request
             .headers()
             .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned),
+        authorization: request
+            .headers()
+            .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned),
     });
