@@ -292,7 +292,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   destination must carry that pane and terminal. A conversation picked by hand keeps
   the explicit confirmation (tmux) or has no composer (Herdr). Enter sends on a hardware keyboard, Shift+Enter inserts a
   line, a coarse-pointer keyboard keeps Enter as a line break and sends with the button,
-  and Enter is ignored during IME composition. Drafts are kept on this device per
+  and Enter is ignored during IME composition. Once a draft is taller than the field's height limit, an **Expand editor** button joins the button row
+  (attach, terminal, mode, Stop). It lifts the same composer into a full-viewport layer: the one text field fills it and scrolls
+  inside itself, and Send, Stop, attach and the mode switch stay in its button row, above the on-screen keyboard (on WebKit, which
+  only shrinks the visual viewport, the layer reserves the covered part). It is the same field, so the draft, caret, scroll,
+  per-conversation draft and prompt history are untouched. **Collapse editor**, Escape (a slash or file menu takes the first one) or
+  the Android Back returns to the composer with the focus on its field; a send from the editor closes it too. While it is open the
+  page behind it is inert. Drafts are kept on this device per
   host and conversation (the agent's own session, not the connection), so a reload, an app restart or
   a reconnect brings the text back and switching to another conversation and back recovers each one.
   They are written shortly after typing and when the app goes to the background, never focus the

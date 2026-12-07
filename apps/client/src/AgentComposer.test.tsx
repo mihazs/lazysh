@@ -962,3 +962,54 @@ it('restores an uploaded file with its token and drops a token whose file record
   expect(box().value.trim()).toBe('see');
   expect(chips()).toEqual([]);
 });
+
+// jsdom has no layout: a field whose text is taller than its box is played by these two sizes.
+function overflowing(on:boolean) {
+  for(const [name,value] of [['scrollHeight',400],['clientHeight',on?100:400]] as const)Object.defineProperty(HTMLTextAreaElement.prototype,name,{configurable:true,get:()=>value});
+}
+afterEach(()=>{for(const name of ['scrollHeight','clientHeight'])Reflect.deleteProperty(HTMLTextAreaElement.prototype,name);});
+const expandButton=()=>screen.queryByRole('button',{name:t('agentComposerExpand')});
+const ready=()=>waitFor(()=>expect(actions().map(action=>action.kind)).toContain('bind')).then(()=>waitFor(()=>expect(screen.queryByText(t('chatTerminalPending'))).toBeNull()));
+
+it('offers the full-screen editor only once the draft is taller than its field',async()=>{
+  overflowing(false);mount();await ready();type('one line');expect(box().closest('.agent-composer')!.hasAttribute('data-capped')).toBe(false);
+  cleanup();flushDrafts();localStorage.clear();overflowing(true);mount();await ready();expect(box().closest('.agent-composer')!.hasAttribute('data-capped')).toBe(false);type('a long\nprompt');
+  expect(box().closest('.agent-composer')!.hasAttribute('data-capped')).toBe(true);expect(expandButton()!.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('expands the same field with its text, caret and focus, and Escape collapses it with the draft intact and the focus back on the field',async()=>{
+  overflowing(true);const {view}=mount();await ready();
+  const sibling=document.createElement('p');view.container.append(sibling);
+  type('first\nsecond\nthird');const field=box();field.setSelectionRange(8,8);
+  fireEvent.click(expandButton()!);
+  const layer=screen.getByRole('dialog',{name:t('agentComposerTitle')});
+  expect(layer.getAttribute('aria-modal')).toBe('true');expect(box()).toBe(field);expect(field.value).toBe('first\nsecond\nthird');expect(field.selectionStart).toBe(8);
+  expect(document.activeElement).toBe(field);
+  // The page behind it takes no focus while it is open.
+  expect(sibling.hasAttribute('inert')).toBe(true);
+  // The controls of the composer are the editor's controls.
+  for(const name of [t('agentComposerSend'),t('chatAddAttachment'),t('agentComposerCollapse')])expect(within(layer).getByRole('button',{name})).toBeTruthy();
+  fireEvent.keyDown(field,{key:'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();expect(box()).toBe(field);expect(field.value).toBe('first\nsecond\nthird');expect(field.selectionStart).toBe(8);
+  expect(document.activeElement).toBe(field);expect(expandButton()).not.toBeNull();expect(sibling.hasAttribute('inert')).toBe(false);
+});
+
+it('closes on the Android Back, and a slash palette takes the first Escape',async()=>{
+  overflowing(true);mount();await ready();
+  type('/');fireEvent.click(expandButton()!);expect(screen.getByRole('listbox')).toBeTruthy();
+  fireEvent.keyDown(box(),{key:'Escape'});expect(screen.queryByRole('listbox')).toBeNull();expect(screen.getByRole('dialog')).toBeTruthy();
+  const back=new Event('lazysh-workspace-back',{cancelable:true});
+  act(()=>{window.dispatchEvent(back);});
+  expect(back.defaultPrevented).toBe(true);expect(screen.queryByRole('dialog')).toBeNull();
+  const unhandled=new Event('lazysh-workspace-back',{cancelable:true});window.dispatchEvent(unhandled);expect(unhandled.defaultPrevented).toBe(false);
+});
+
+it('sends from the editor, clears the draft and closes the layer',async()=>{
+  overflowing(true);mount();await ready();
+  type('Add a test');fireEvent.click(expandButton()!);
+  await waitFor(()=>expect(sendButton().disabled).toBe(false));
+  fireEvent.click(sendButton());
+  await waitFor(()=>expect(box().value).toBe(''));
+  expect(inputs()).toEqual([expect.objectContaining({input:{kind:'send',text:'Add a test'}})]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

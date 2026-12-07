@@ -3,6 +3,7 @@ import {Fragment,useEffect,useId,useLayoutEffect,useRef,useState,type KeyboardEv
 import {t,useUi} from './i18n/core';
 import {shellPath} from './attachment';
 import {useFloatingComposer} from './useFloatingComposer';
+import {useKeyboardInset} from './useKeyboardInset';
 import {atomicComposerEdit,composerTokenSpans,composerTokenText,removeComposerToken,snapComposerSelection,type ComposerAttachment} from './composerTokens';
 import './TerminalComposerSheet.css';
 
@@ -89,23 +90,8 @@ export default function TerminalComposer({value,onChange,onSubmit,onClose,disabl
     const observer=new ResizeObserver(sync);observer.observe(element);
     return()=>observer.disconnect();
   },[value,spans.length>0]);
-  // WebKit keeps the layout viewport under the soft keyboard; reserve the covered part.
-  useEffect(()=>{
-    const viewport=window.visualViewport;
-    // A floating panel lifts itself, from its terminal area rather than from its own edge.
-    if(!viewport||floating)return;
-    let frameId=0;
-    const update=()=>{
-      const element=sheet.current;
-      if(!element)return;
-      const covered=Math.max(0,Math.round(element.getBoundingClientRect().bottom-(viewport.offsetTop+viewport.height)));
-      element.style.setProperty('--terminal-composer-keyboard',`${covered}px`);
-    };
-    const schedule=()=>{cancelAnimationFrame(frameId);frameId=requestAnimationFrame(update);};
-    update();
-    viewport.addEventListener('resize',schedule);viewport.addEventListener('scroll',schedule);
-    return()=>{cancelAnimationFrame(frameId);viewport.removeEventListener('resize',schedule);viewport.removeEventListener('scroll',schedule);};
-  },[floating]);
+  // A floating panel lifts itself, from its terminal area rather than from its own edge.
+  useKeyboardInset(sheet,!floating,'--terminal-composer-keyboard');
   const sendReady=!disabled&&composerDraftReady(value,true),insertReady=!disabled&&composerDraftReady(value,false);
   const characters=Array.from(value).length, lines=value?value.split('\n').length:0;
   const keys=`${appleShortcut()?'⌘':'Ctrl'}+Enter`,otherKeys=`${appleShortcut()?'⌘':'Ctrl'}+Shift+Enter`;
