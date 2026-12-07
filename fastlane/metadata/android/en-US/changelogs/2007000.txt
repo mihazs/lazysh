@@ -1,0 +1,2 @@
+- show the model of an Antigravity session on the Agent view's model badge
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.7.0
