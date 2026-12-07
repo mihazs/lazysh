@@ -116,3 +116,43 @@ fn hook_ingestion_reaches_snapshot() {
     assert_eq!(body["sessions"][0]["sessionId"], "conversation-1");
     assert_eq!(body["sessions"][0]["state"], "working");
 }
+
+#[test]
+fn the_reported_model_reaches_the_snapshot_and_a_later_hook_replaces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for (kind, model) in [
+        (
+            "PreInvocation",
+            json!({"modelName":"gemini-3.6-flash-medium"}),
+        ),
+        ("PostToolUse", json!({"modelName":"claude-sonnet-4.6"})),
+        // No modelName, or one that is not a plain identifier, keeps the last good value and never refuses the report.
+        ("PostToolUse", json!({})),
+        ("PostToolUse", json!({"modelName":"x\u{1b}[31m"})),
+        ("PostToolUse", json!({"modelName":"m".repeat(65)})),
+    ] {
+        let output = pane::run(
+            dir.path(),
+            &["ingest", "--agent", "antigravity"],
+            &event(kind, model),
+        );
+        assert!(output.status.success());
+    }
+    let snapshot = pane::run(dir.path(), &["snapshot"], &Value::Null);
+    let body: Value = serde_json::from_slice(&snapshot.stdout).unwrap();
+    assert_eq!(body["sessions"][0]["model"], "claude-sonnet-4.6");
+    assert_eq!(body["sessions"][0]["eventCount"], 5);
+}
+
+#[test]
+fn a_session_that_never_reported_a_model_has_none() {
+    let dir = tempfile::tempdir().unwrap();
+    pane::run(
+        dir.path(),
+        &["ingest", "--agent", "antigravity"],
+        &event("PreInvocation", json!({})),
+    );
+    let snapshot = pane::run(dir.path(), &["snapshot"], &Value::Null);
+    let body: Value = serde_json::from_slice(&snapshot.stdout).unwrap();
+    assert!(body["sessions"][0].get("model").is_none());
+}

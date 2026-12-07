@@ -29,6 +29,7 @@ fn event() -> Event {
         pane_server_instance: None,
         pane_tty: None,
         title: None,
+        model: None,
         waiting: None,
     }
 }

@@ -201,6 +201,7 @@ mod tests {
             pane_tty: None,
             waiting,
             title: None,
+            model: None,
         }
     }
 

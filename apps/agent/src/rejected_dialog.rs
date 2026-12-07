@@ -133,6 +133,7 @@ impl Store {
                         pane_tty: None,
                         waiting: None,
                         title: None,
+                        model: None,
                     },
                     row.get::<_, f64>(3)?,
                 ))

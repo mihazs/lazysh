@@ -409,6 +409,7 @@ fn waiting_event(request: &Request, agent: ApprovalAgent) -> Result<Option<crate
         pane_server_instance: None,
         pane_tty: None,
         title: None,
+        model: None,
         waiting: Some(crate::Waiting::for_tool(Some(&request.tool_name))),
     }))
 }

@@ -201,6 +201,7 @@ mod tests {
             pane_tty: None,
             waiting: None,
             title: None,
+            model: None,
         };
         let transaction = connection.unchecked_transaction().unwrap();
         write(

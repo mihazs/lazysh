@@ -20,6 +20,8 @@ export type AgentSession = {
   title?: string;
   /** What the session still runs after its turn ended (the row then reads working); from a companion that records it. */
   background?: Background;
+  /** The model the agent's hook reports for the session (Antigravity), for an agent with no conversation to read it from; from a companion that records it. */
+  model?: string;
 };
 export const maxTitle = 80;
 /** Markup the agent harness injects as a prompt (task notices, messages from other sessions, reminders, command echoes): never a name. */
@@ -61,9 +63,11 @@ export function parseSnapshot(value: unknown): AgentSession[] {
       || (row.waitingSince !== undefined && (typeof row.waitingSince !== 'string' || !Number.isFinite(Date.parse(row.waitingSince))))
       || (row.background !== undefined && !validBackground(row.background))) throw new LocalUiError('agentsInvalidSession');
     // A title is a convenience: an unusable one is dropped, never a reason to reject the report.
-    const {title, ...report} = row;
+    // A model is a convenience too: anything but a short identifier is dropped.
+    const {title, model, ...report} = row;
     const clean = cleanTitle(title);
-    return (clean === undefined ? report : {...report, title: clean}) as AgentSession;
+    const label = typeof model === 'string' && /^[\w.:/ -]{1,64}$/.test(model) ? model : undefined;
+    return {...report, ...(clean === undefined ? {} : {title: clean}), ...(label === undefined ? {} : {model: label})} as AgentSession;
   });
 }
 
