@@ -1956,6 +1956,28 @@ mod tests {
     }
     const RMUX_CAPABILITIES: &str = r#"{"version":"0.10.0","binary_contract_version":1,"wire_version":8,"public_contract":["cli","json-output","format-tokens","control-mode"],"capabilities":["rpc.detached"],"control_mode":{"entrypoint":"rmux -C"}}"#;
     #[test]
+    fn only_the_qualified_rmux_release_binds_a_jump_control_client() {
+        let wire_nine = RMUX_CAPABILITIES
+            .replace("0.10.0", "0.11.0")
+            .replace("\"wire_version\":8", "\"wire_version\":9");
+        for (capabilities, verified) in [
+            (RMUX_CAPABILITIES, false),
+            (wire_nine.as_str(), true),
+            (&wire_nine.replace("0.11.0", "0.11.1"), false),
+            (
+                &wire_nine.replace("\"wire_version\":9", "\"wire_version\":8"),
+                false,
+            ),
+            (&wire_nine.replace("rmux -C", "rmux"), false),
+        ] {
+            assert_eq!(
+                rmux_has_verified_control(capabilities),
+                verified,
+                "{capabilities}"
+            );
+        }
+    }
+    #[test]
     fn rmux_is_admitted_by_its_capability_record_and_never_by_a_version_line() {
         use Support::*;
         let no_control_mode = RMUX_CAPABILITIES.replace("control-mode", "cli");
