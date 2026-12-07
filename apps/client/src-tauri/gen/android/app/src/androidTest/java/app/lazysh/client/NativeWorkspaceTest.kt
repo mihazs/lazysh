@@ -2310,12 +2310,41 @@ class NativeWorkspaceTest {
             }
         }
         // Runs `block` with Preferences > Agents open over the board, then closes it again.
-        fun inSettings(block: () -> Unit) {
+        fun openSettings() {
             onWebView().withElement(findElement(Locator.CSS_SELECTOR,
                 ".agent-section-jumps:not([hidden]) button[aria-label='Reported agent activity']"))
                 .perform(webScrollIntoView()).perform(webClick())
             openAgentPreferences(scenario)
             awaitDocument(scenario, "agent settings page", "Boolean(document.querySelector('$checkbox'))")
+        }
+        // #3292: the checkbox was seen by the readiness wait and gone by the lookup, with neither the board nor
+        // Preferences left in the document. One lookup failure is recorded and recovered by opening Preferences again;
+        // a second one fails the case with both samples.
+        fun findCheckbox(): androidx.test.espresso.web.sugar.Web.WebInteraction<*> {
+            try {
+                return onWebView().withElement(findElement(Locator.CSS_SELECTOR, checkbox))
+            } catch (first: RuntimeException) {
+                if (evaluate(scenario, "Boolean(document.querySelector('$checkbox'))") == "true") throw first
+                val sample = runCatching { BoardReadinessObservation.collect(observedActivity, ::webView) }.getOrDefault("unavailable")
+                println("lazysh board keep-awake: checkbox left the document before lookup, reopening Preferences once: $sample")
+                try {
+                    if (evaluate(scenario, "Boolean(document.querySelector(\"button[aria-label='Close Preferences']\"))") == "true")
+                        preferencesCategory(scenario, "agents", diagnoseClick = true)
+                    else {
+                        sessionView(scenario, "Agents")
+                        openSettings()
+                    }
+                    awaitDocument(scenario, "agent settings page after lookup recovery", "Boolean(document.querySelector('$checkbox'))")
+                    return onWebView().withElement(findElement(Locator.CSS_SELECTOR, checkbox))
+                } catch (second: Throwable) {
+                    second.addSuppressed(first)
+                    second.addSuppressed(AssertionError("Board readiness at the first failed lookup: $sample"))
+                    throw second
+                }
+            }
+        }
+        fun inSettings(block: () -> Unit) {
+            openSettings()
             try {
                 block()
             } catch (failure: Throwable) {
@@ -2328,7 +2357,7 @@ class NativeWorkspaceTest {
         }
         // Flips the switch in Preferences, lets `settle` observe the result there, and returns to the board.
         fun toggle(settle: () -> Unit) = inSettings {
-            val control = onWebView().withElement(findElement(Locator.CSS_SELECTOR, checkbox))
+            val control = findCheckbox()
             control.perform(webScrollIntoView())
             assertEquals("Current keep-awake checkbox must be hit-testable", "true", evaluate(scenario,
                 workspaceElementVisible(checkbox, true)))
