@@ -2325,7 +2325,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     open: (api: typeof nativeApi, onEvent: (event: SshEvent) => void) => Promise<{sessionId: string}>,
     target: LiveSession["attached"],
     owner:AccessLease=lease,
-    beforePublish?:()=>void,
+    beforePublish?:(session:LiveSession)=>void,
     attached?:(session:LiveSession)=>void,
     /** False when a switch from navigation, not the user opening this terminal to type, attaches it. */
     typing=true,
@@ -2345,7 +2345,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
       ownership.add(result.sessionId);
       if (target) pending.session.attached = target;
       owner.assert();
-      beforePublish?.();
+      beforePublish?.(pending.session);
       sessionConnected(pending.session,undefined,typing);
       attached?.(pending.session);
       ownership.delete(result.sessionId);
@@ -2375,7 +2375,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   }
   /** After a confirmed launch in a session with no multiplexer: a new terminal on the same connection runs the agent, opens as a session tab and shows its Agent view. */
   const openAgentTerminal=(source:LiveSession,request:AgentLaunchRequest)=>openChildSession(source,request.target.type==='worktree'?request.target.branch:request.target.label,
-    (api,onEvent)=>api.agentTerminal(source.id,request,onEvent),undefined,lease,undefined,session=>chooseSessionView(session,'agent'),false);
+    (api,onEvent)=>api.agentTerminal(source.id,request,onEvent),undefined,lease,session=>{session.launchedTerminal=request.terminalId;},session=>chooseSessionView(session,'agent'),false);
   async function openHerdrTarget(source:LiveSession,name:string,target:HerdrNavigationTarget|undefined,owner:AccessLease,visible:()=>boolean,fromAgent=false) {
     const keepAgentView=sessionViewOf(source)!=='terminal';
     const selectedNavigation=navigationState.current[source.id];
@@ -2877,7 +2877,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                 {sessions.filter(session=>agentMounted.includes(session.id) && session.connected && !session.local).map(session=>(
                   <Suspense key={session.id} fallback={null}>
                   <AgentView images={agentImages} sessionId={session.id} hostKey={session.hostId} full={fullAgent} onToggleFull={toggleAgentFull} shown={activeId === session.id && view === "terminal" && (sessionViewOf(session) !== "terminal" || swipeFrom!==null)}
-                    tmux={native && session.attached?.kind==='tmux'} paneServer={attachedPaneServer(session.attached)} tmuxSession={native && session.attached?.kind==='tmux' ? session.attached.name : undefined} zellijSession={native && session.attached?.kind==='zellij' ? session.attached.name : undefined} herdrSession={native && session.attached?.kind==='herdr' ? session.attached.name : undefined} herdrLaunch={!!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} terminalInput={terminalInputFor(session,muxTools[session.id],true)} terminal={session.adapter} onShowTerminal={()=>chooseSessionView(session,'terminal')}
+                    tmux={native && session.attached?.kind==='tmux'} paneServer={attachedPaneServer(session.attached)} tmuxSession={native && session.attached?.kind==='tmux' ? session.attached.name : undefined} zellijSession={native && session.attached?.kind==='zellij' ? session.attached.name : undefined} launchedTerminal={session.launchedTerminal} herdrSession={native && session.attached?.kind==='herdr' ? session.attached.name : undefined} herdrLaunch={!!muxTools[session.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} terminalInput={terminalInputFor(session,muxTools[session.id],true)} terminal={session.adapter} onShowTerminal={()=>chooseSessionView(session,'terminal')}
                     onEnterHerdr={(name,target,owner,current)=>openHerdrTarget(session,name,target,owner,current,true)} onOpenCompanion={()=>showAgentSetup(session)} onOpenCompanionUpdate={session.local?undefined:()=>showAgentSetup(session,true)} onOpenTerminal={request=>openAgentTerminal(session,request)} />
                   </Suspense>
                 ))}

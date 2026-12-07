@@ -186,6 +186,10 @@ pub struct CreateRequest {
     placement: Placement,
     #[serde(default)]
     agent: Option<AgentRequest>,
+    /// A new terminal session only: the random identifier exported as `LAZYSH_TERMINAL` to the agent, which the
+    /// companion's hooks report as the pane identity so the Agent view can tell which report is this terminal's.
+    #[serde(default)]
+    terminal_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -396,6 +400,15 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
         }
         (Placement::Tab { .. }, _) => return Err(invalid("Only Herdr starts an agent in a tab")),
     };
+    let terminal_id = match (host, request.terminal_id.as_deref()) {
+        (_, None) => None,
+        (Host::Terminal, Some(id))
+            if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+        {
+            Some(id)
+        }
+        _ => return Err(invalid("Invalid terminal identifier")),
+    };
     let mut steps = vec![];
     // A missing agent fails before anything exists on the host.
     if let Some((_, executable, _, _)) = &valid.agent {
@@ -458,7 +471,10 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
             return Ok(steps);
         }
         Host::Terminal => {
-            steps.push(step("terminal", terminal_argv(valid.directory, launch)));
+            steps.push(step(
+                "terminal",
+                terminal_argv(valid.directory, terminal_id, launch),
+            ));
             return Ok(steps);
         }
     };
@@ -512,8 +528,12 @@ fn plan_steps(host: &Host, request: &CreateRequest, pane: &str) -> Result<Vec<St
 /// Changes into the folder, then becomes the agent: the folder and every agent word are separate
 /// arguments of `sh`, so none is parsed as shell syntax.
 const TERMINAL_WRAPPER: &str = r#"cd "$1" && shift && exec "$@""#;
-fn terminal_argv(directory: &str, launch: Vec<String>) -> Vec<String> {
+/// With an `id`, the agent starts under `env LAZYSH_TERMINAL=<id>`, so its hooks report `lazysh:<id>`.
+fn terminal_argv(directory: &str, id: Option<&str>, launch: Vec<String>) -> Vec<String> {
     let mut argv = args(&["sh", "-c", TERMINAL_WRAPPER, "sh", directory]);
+    if let Some(id) = id {
+        argv.extend(args(&["env", &format!("LAZYSH_TERMINAL={id}")]));
+    }
     argv.extend(launch);
     argv
 }

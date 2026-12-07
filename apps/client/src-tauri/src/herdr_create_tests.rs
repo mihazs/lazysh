@@ -1444,6 +1444,56 @@ fn a_terminal_plan_ends_with_one_sh_whose_arguments_are_the_folder_and_the_agent
     );
 }
 
+const TERMINAL_ID: &str = "0123456789abcdef0123456789abcdef";
+fn identified(id: &str) -> CreateRequest {
+    request(serde_json::json!({
+        "target":{"type":"directory","label":"x","directory":"/srv/x"},
+        "agent":{"kind":"claude","name":"claude-1a2b"},
+        "terminalId":id,
+    }))
+}
+
+#[test]
+fn a_terminal_launch_exports_its_identifier_to_the_agent_and_no_other_launch_accepts_one() {
+    let plan = terminal_plan(identified(TERMINAL_ID)).unwrap();
+    assert_eq!(
+        plan.last().unwrap().1,
+        args(&[
+            "sh",
+            "-c",
+            TERMINAL_WRAPPER,
+            "sh",
+            "/srv/x",
+            "env",
+            &format!("LAZYSH_TERMINAL={TERMINAL_ID}"),
+            "claude",
+        ])
+    );
+    // The review shows the identifier, and the command the new terminal runs carries it.
+    let shown = terminal_launch_plan(identified(TERMINAL_ID)).unwrap().steps;
+    assert!(shown[2]
+        .command
+        .contains(&format!("'LAZYSH_TERMINAL={TERMINAL_ID}'")));
+    assert!(terminal_command(&identified(TERMINAL_ID))
+        .unwrap()
+        .contains(&format!("'LAZYSH_TERMINAL={TERMINAL_ID}'")));
+    // Without one, the plan is what older clients got.
+    assert!(!terminal_command(&hostile_launch())
+        .unwrap()
+        .contains("LAZYSH_TERMINAL"));
+    for id in [
+        "",
+        &TERMINAL_ID.to_uppercase(),
+        &TERMINAL_ID[1..],
+        &format!("{TERMINAL_ID}0"),
+        "0123456789abcdef0123456789abcde;",
+    ] {
+        assert!(terminal_plan(identified(id)).is_err(), "{id:?}");
+    }
+    let multiplexer = serde_json::json!({"kind":"tmux","name":"w"});
+    assert!(plan_of(multiplexer, identified(TERMINAL_ID)).is_err());
+}
+
 #[test]
 fn a_terminal_launch_needs_an_agent_and_refuses_what_a_multiplexer_launch_refuses() {
     let bare =

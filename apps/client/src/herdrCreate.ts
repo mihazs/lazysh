@@ -48,6 +48,8 @@ export function suggestWorktreePath(repository:{main:string;worktrees:readonly s
   return `${directory}/${leaf}`;
 }
 /** Herdr agent names are `[a-z][a-z0-9_-]{0,31}` and unique per server. */
+/** The identifier a launched terminal exports as `LAZYSH_TERMINAL`: 32 random lowercase hex digits, the form the companion reports as `lazysh:<id>`. */
+export const newTerminalId=(random:Uint8Array=crypto.getRandomValues(new Uint8Array(16)))=>Array.from(random,byte=>byte.toString(16).padStart(2,'0')).join('');
 export function agentName(kind:string,random:Uint8Array=crypto.getRandomValues(new Uint8Array(4))) {
   return `${kind}-${[...random].map(value=>value.toString(16).padStart(2,'0')).join('')}`;
 }
