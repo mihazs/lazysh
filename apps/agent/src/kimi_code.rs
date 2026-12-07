@@ -75,6 +75,7 @@ fn observe(payload: &Value, pane: Option<&str>) -> Result<Option<Observation>> {
             pane_id: pane.map(str::to_owned),
             pane_server: None,
             pane_server_instance: None,
+            pane_tty: None,
             title: None,
             waiting: Some(Waiting::Approval),
         },

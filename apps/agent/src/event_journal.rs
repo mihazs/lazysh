@@ -198,6 +198,7 @@ mod tests {
             pane_id: Some("%1".into()),
             pane_server: Some("tmux:owned".into()),
             pane_server_instance: None,
+            pane_tty: None,
             waiting,
             title: None,
         }

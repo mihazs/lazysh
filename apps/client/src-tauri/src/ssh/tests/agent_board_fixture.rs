@@ -282,6 +282,7 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         pane_id: None,
         pane_server: None,
         pane_server_instance: None,
+        pane_tty: None,
         waiting: None,
         title: None,
     };

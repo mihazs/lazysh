@@ -198,6 +198,7 @@ mod tests {
             pane_id: None,
             pane_server: None,
             pane_server_instance: None,
+            pane_tty: None,
             waiting: None,
             title: None,
         };
