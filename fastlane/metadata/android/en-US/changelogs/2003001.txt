@@ -1,0 +1,2 @@
+- count the shells and monitors a sub-agent starts, and end tasks whose notice arrived mid-turn
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.3.1
