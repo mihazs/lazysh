@@ -1,0 +1,57 @@
+import {expect, test, type Page} from '@playwright/test';
+
+const efforts = (ids: string[]) => ids.map(id => ({id}));
+const catalog = {schemaVersion: 1, agent: 'claude', capability: {version: 1, canModel: true, canEffort: true, midTurn: 'refuse', mechanism: 'tmuxModelDialog'}, models: [
+  {id: 'claude-opus-5-5', name: 'Opus 5.5', description: 'For complex work and everyday tasks', section: 'main', defaultEffort: 'medium', efforts: efforts(['low', 'medium', 'high', 'xhigh', 'max'])},
+  {id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', description: 'Most efficient for simpler tasks', section: 'main', defaultEffort: 'medium', efforts: efforts(['low', 'medium', 'high', 'xhigh', 'max'])},
+  {id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', section: 'more', efforts: []},
+]};
+
+async function open(page: Page, answers: Record<string, unknown>) {
+  await page.goto('/');
+  await page.evaluate(async answers => {
+    const sent: unknown[] = [];
+    (window as unknown as {sent: unknown[]}).sent = sent;
+    const {mountAgentModelHarness} = await import('/e2e/fixtures/AgentModelHarness.tsx');
+    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return answers[command]; }) as never);
+  }, answers);
+}
+const sent = (page: Page) => page.evaluate(() => (window as unknown as {sent: [string, Record<string, unknown>][]}).sent);
+
+test('the badge opens the host list and applies one change, on a phone and a desktop', async ({page, isMobile}) => {
+  await open(page, {agent_models_list: catalog, agent_models_set: {schemaVersion: 1, result: 'applied', observed: {model: 'claude-opus-5-5', effort: 'medium'}}});
+  const chip = page.getByRole('button', {name: 'Model Sonnet 5.5, effort high. Change'});
+  await chip.click();
+  const dialog = page.getByRole('dialog', {name: 'Model and effort'});
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox(), viewport = page.viewportSize()!;
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+  if (isMobile) expect(box!.y + box!.height).toBeGreaterThan(viewport.height * .5); // a bottom sheet
+  await expect(dialog.getByRole('option')).toHaveCount(2);
+  await expect(dialog.getByRole('option', {name: /Sonnet 5.5/})).toHaveAttribute('aria-selected', 'true');
+  for (const target of [...await dialog.getByRole('option').all(), ...await dialog.getByRole('radio').all()]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(dialog.getByRole('radio')).toHaveText(['low', 'medium', 'high', 'extra high', 'max']);
+  await dialog.getByRole('option', {name: /Opus 5.5/}).click();
+  await expect(dialog).toBeHidden();
+  const [, set] = (await sent(page)).find(([command]) => command === 'agent_models_set')!;
+  expect(set).toMatchObject({paneId: '%7', model: 'claude-opus-5-5'});
+  await expect(page.getByRole('button', {name: 'Model Opus 5.5, effort medium. Change'})).toBeFocused();
+});
+
+test('Escape closes the picker and returns focus to the badge', async ({page}) => {
+  await open(page, {agent_models_list: catalog});
+  const chip = page.getByRole('button', {name: 'Model Sonnet 5.5, effort high. Change'});
+  await chip.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(chip).toBeFocused();
+});
+
+test('an agent that cannot switch shows its reason, not a list', async ({page}) => {
+  await open(page, {agent_models_list: {...catalog, models: [], capability: {...catalog.capability, canModel: false, canEffort: false, readOnly: 'agent_cannot_switch'}}});
+  await page.getByRole('button', {name: /^Model Sonnet 5.5, effort high\. Claude Code can't change model from here\.$/}).click();
+  await expect(page.locator('.agent-status-bar').getByRole('status')).toHaveText("Claude Code can't change model from here.");
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

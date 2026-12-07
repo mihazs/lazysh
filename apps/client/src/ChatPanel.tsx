@@ -35,6 +35,8 @@ import ChatHistoryEdge,{useSelectionIn} from './ChatHistoryEdge';
 import AgentStatusPanel from './AgentStatusPanel';
 import AgentWorkflowExplorer from './AgentWorkflowExplorer';
 import AgentModelChip from './AgentModelChip';
+import type {AgentModelPicker} from './useAgentModelPicker';
+import {agentNames} from './agentImagePreferences';
 import AgentPlanChip from './AgentPlanChip';
 import AgentToolCard from './AgentToolCard';
 import AgentFold from './AgentFold';
@@ -259,7 +261,7 @@ export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: R
 
 /** `shown` false keeps an opened reader, its position and the unsent draft while another session view is in front.
  * `bound` opens and follows that conversation without the picker; `timeline` groups messages by turn. */
-export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,statusSlot }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[])=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;statusSlot?:HTMLElement|null }) {
+export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[])=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null }) {
   useUi();
   const [access]=useState(()=>reportedHistory?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(access),[access]);
@@ -836,7 +838,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // The status block sits under the message field when AgentView offers a slot for it.
   const status = <>
   {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} onExplore={item => {holdView(); setExplorer(item.id);}} stop={agent === 'claude' ? stopper : undefined}
-    modelChip={sourceMatches && session && !isRecordsAgent(bound.agent) && <AgentModelChip session={session} action={modelAction} disabled={modelBusy} />} />}
+    modelChip={sourceMatches && session && !isRecordsAgent(bound.agent) && <AgentModelChip session={session} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
   {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
   </>;

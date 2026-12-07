@@ -27,9 +27,12 @@ const turn=(prompt:string,answer:string,start=Date.now()-72_000)=>[
   {id:`${prompt}-answer`,role:'assistant',timestamp:new Date(start+72_000).toISOString(),blocks:[{type:'text',text:answer}]},
 ];
 const page=(agent:string,messages:unknown[])=>({schemaVersion:1,agent,view:'active_branch',messages,nextOffset:0,hasMore:false});
+/** What the companion answers to the model picker's commands; by default one too old to know them, so the `/model` fallback applies. */
+let modelHost:(command:'agent_models_list'|'agent_models_set',args:unknown)=>unknown=()=>{throw new Error("error: unrecognized subcommand 'models'");};
 function host(agent:string,rows:unknown[],history:'available'|'missing'|('available'|'missing')[],pages:unknown[][]) {
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='tmux_chat')return tmuxChatReply(command,args);
+    if(command==='agent_models_list' || command==='agent_models_set')return modelHost(command,args);
     if(command==='agent_snapshot')return {schemaVersion:1,sessions:rows};
     if(command==='agent_reported_history_reference'){const id=(args as {agentSessionId:string}).agentSessionId;return (Array.isArray(history)?history.length>1?history.shift():history[0]:history)==='available'?{schemaVersion:1,sessionId:id,status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'}:{schemaVersion:1,sessionId:id,status:'missing'};}
     if(command==='agent_reported_conversation')return page(agent,pages.length>1?pages.shift()!:pages[0]);
@@ -54,7 +57,7 @@ const transcriptReads=()=>[...calls('agent_reported_conversation'),...calls('age
 const advance=async(ms:number)=>{await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});};
 /** The tmux pane the hook reports tie to a conversation, mounted and settled. */
 const mountTmux=async(tmuxSession?:string)=>{render(<AgentView sessionId="ssh" shown tmux tmuxSession={tmuxSession} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);};
-beforeEach(()=>{localStorage.clear();vi.useFakeTimers();vi.mocked(invoke).mockReset();access();Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});});
+beforeEach(()=>{localStorage.clear();vi.useFakeTimers();vi.mocked(invoke).mockReset();modelHost=()=>{throw new Error("error: unrecognized subcommand 'models'");};access();Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});});
 afterEach(()=>{cleanup();vi.useRealTimers();});
 
 describe.each([['Claude Code','claude'],['Codex','codex']] as const)('%s pane',(label,agent)=>{
@@ -184,7 +187,40 @@ async function openConversation(messages:unknown[]) {
   return screen.getByRole('region',{name:'Conversation messages'});
 }
 
-describe('Switch model in the options',()=>{
+describe('Model picker on the chip',()=>{
+  const catalog={schemaVersion:1,agent:'claude',models:[
+    {id:'claude-opus-4-7',name:'Opus 4.7',description:'Opus',section:'main',defaultEffort:'high',efforts:[{id:'low'},{id:'high'},{id:'max'}]},
+    {id:'claude-sonnet-4-6',name:'Sonnet 4.6',description:'Sonnet',section:'main',defaultEffort:'high',efforts:[{id:'low'},{id:'medium'},{id:'high'},{id:'max'}]}],
+    capability:{version:1,canModel:true,canEffort:true,midTurn:'refuse',mechanism:'tmuxModelDialog'},actions:{listModels:true,setModel:true,setEffort:true}};
+  const sessionPage=(session:unknown)=>{const base=vi.mocked(invoke).getMockImplementation()!;vi.mocked(invoke).mockImplementation(async(command,args)=>{const reply=await base(command,args);return command==='agent_reported_conversation'?{...(reply as object),session}:reply;});};
+  const mount=()=>render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+
+  it('lists the models for the bound pane, drops the /model menu entry and sets the chosen model by id without typing into the pane',async()=>{
+    host('claude',[row('Claude Code','%3','done')],'available',[turn('First prompt','First answer')]);
+    sessionPage({model:'claude-opus-4-7',effort:'high'});
+    modelHost=command=>command==='agent_models_list'?catalog:{schemaVersion:1,result:'applied',observed:{model:'claude-sonnet-4-6',effort:'high'}};
+    mount();await advance(0);
+    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'claude',paneId:'%3',server:'tmux:work',agentSessionId:'Claude Code-session'}]);
+    expect(within(options()).queryByRole('button',{name:'Switch model (/model)'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Model Opus 4.7, effort high. Change'}));await advance(0);
+    fireEvent.click(within(screen.getByRole('dialog',{name:'Model and effort'})).getByRole('option',{name:/Sonnet 4.6/}));await advance(0);
+    expect(calls('agent_models_set')).toEqual([{sessionId:'ssh',agent:'claude',paneId:'%3',server:'tmux:work',agentSessionId:'Claude Code-session',model:'claude-sonnet-4-6',effort:undefined}]);
+    expect(calls('tmux_chat').some(args=>(args as {action:{kind:string}}).action.kind==='input')).toBe(false);
+    expect(screen.getByRole('button',{name:'Model Sonnet 4.6, effort high. Change'})).toBeTruthy();
+  });
+
+  it('tells a Codex pane the model cannot be changed from here instead of the old dead end',async()=>{
+    host('codex',[row('Codex','%3','done')],'available',[turn('First prompt','First answer')]);
+    sessionPage({model:'gpt-6.2-sol',effort:'high'});
+    modelHost=()=>({...catalog,agent:'codex',models:[],capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'modelCache',readOnly:'agent_cannot_switch'},actions:{listModels:false,setModel:false,setEffort:false}});
+    mount();await advance(0);
+    fireEvent.click(screen.getByRole('button',{name:"Model gpt-6.2-sol, effort high. Codex can't change model from here."}));
+    expect(screen.getByText("Codex can't change model from here.")).toBeTruthy();
+    expect(calls('agent_models_set')).toEqual([]);
+  });
+});
+
+describe('Switch model in the options, for a companion that cannot switch models itself',()=>{
   const inputs=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;input?:unknown}}).action).filter(action=>action.kind==='input').map(action=>action.input);
   const mount=()=>render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
 

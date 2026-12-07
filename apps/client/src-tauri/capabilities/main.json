@@ -68,6 +68,8 @@
     "allow-sync-apply",
     "allow-agent-approvals",
     "allow-resolve-agent-approval",
+    "allow-agent-models-list",
+    "allow-agent-models-set",
     "allow-opencode-service-list",
     "allow-opencode-service-reply",
     "allow-opencode-service-abort",
