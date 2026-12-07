@@ -76,8 +76,38 @@ async function repository(files: Record<string, string>) {
   for (const [name, text] of Object.entries(files)) await write(name, text);
   await git('add', '-A'); await git('commit', '-q', '--allow-empty', '-m', 'fix: change');
   const head = (await git('rev-parse', 'HEAD')).stdout.trim();
-  return { repo, base, head, rerun: (title: string, body: string) => run(repo, ['sh', check, 'pr', title, body, base, head]) };
+  return { repo, base, head, git, write, rerun: (title: string, body: string) => run(repo, ['sh', check, 'pr', title, body, base, head]) };
 }
+
+const issueRecord = (number: number) =>
+  `| [#${number}](https://github.com/mihazs/lazysh/issues/${number}) | Symptom | Fix | Test | n/a |\n`;
+
+test('independent issue records satisfy the gate and compose in either merge order', async () => {
+  const leftPath = 'docs/regression-tests/1402.md';
+  const rightPath = 'docs/regression-tests/1403.md';
+  const { repo, base, head: left, git, write, rerun } = await repository({ [leftPath]: issueRecord(1402) });
+  const body = section(ticked.added);
+  expect((await rerun('fix: left', body)).code).toBe(0);
+  expect((await git('checkout', '--detach', base)).code).toBe(0);
+  await write(rightPath, issueRecord(1403));
+  expect((await git('add', rightPath)).code).toBe(0);
+  expect((await git('commit', '-qm', 'fix: right')).code).toBe(0);
+  const right = (await git('rev-parse', 'HEAD')).stdout.trim();
+  expect((await run(repo, ['sh', check, 'pr', 'fix: right', body, base, right])).code).toBe(0);
+  const forward = await git('merge-tree', '--write-tree', left, right);
+  const reverse = await git('merge-tree', '--write-tree', right, left);
+  expect(forward.code).toBe(0);
+  expect(reverse.code).toBe(0);
+  const merged = forward.stdout.trim();
+  expect(reverse.stdout.trim()).toBe(merged);
+  expect((await git('show', `${merged}:${leftPath}`)).stdout).toBe(issueRecord(1402));
+  expect((await git('show', `${merged}:${rightPath}`)).stdout).toBe(issueRecord(1403));
+});
+
+test.each(['', 'notes only', issueRecord(1403)])('a missing or mismatched issue record does not satisfy the PR gate (%j)', async row => {
+  const repo = await repository({ 'docs/regression-tests/1402.md': row });
+  expect((await repo.rerun('fix: x', section(ticked.added))).code).toBe(1);
+});
 
 test('an added regression test needs its row in the index within the same range', async () => {
   const without = await repository({ 'apps/client/src/a.test.ts': 'test' });
@@ -86,13 +116,42 @@ test('an added regression test needs its row in the index within the same range'
   expect(rejected.stderr).toContain('docs/regression-tests.md');
   // A not-applicable reason needs no row.
   expect((await without.rerun('fix: x', section(ticked.applicable))).code).toBe(0);
-  const withRow = await repository({ 'apps/client/src/a.test.ts': 'test', 'docs/regression-tests.md': '| row |' });
+  const withRow = await repository({ 'apps/client/src/a.test.ts': 'test', 'docs/regression-tests.md': issueRecord(1402) });
   expect((await withRow.rerun('fix: x', section(ticked.added))).code).toBe(0);
+});
+
+test('touching a heading or deleting regression evidence does not satisfy the PR gate', async () => {
+  const indexPath = 'docs/regression-tests.md';
+  const recordPath = 'docs/regression-tests/1402.md';
+  const row = issueRecord(1402);
+  const { repo, head, git, write } = await repository({ [indexPath]: row, [recordPath]: row });
+  await write(indexPath, `# Updated heading\n${row}`);
+  await write(recordPath, '');
+  expect((await git('commit', '-qam', 'fix: unrelated edits')).code).toBe(0);
+  const edited = (await git('rev-parse', 'HEAD')).stdout.trim();
+  const gate = await run(repo, ['sh', check, 'pr', 'fix: x', section(ticked.added), head, edited]);
+  expect(gate.code).toBe(1);
+});
+
+test.each([
+  issueRecord(1402).replace('/issues/1402', '/issues/1403'),
+  issueRecord(1402).replace('Symptom | Fix | Test | n/a', 'Symptom'),
+  issueRecord(1402).replace(' | Fix | ', ' |  | '),
+])('an added shared index row must contain matching links and evidence cells (%j)', async row => {
+  const repo = await repository({ 'docs/regression-tests.md': row });
+  expect((await repo.rerun('fix: x', section(ticked.added))).code).toBe(1);
+});
+
+test('the shared index can still record an issue and its pull request in one row', async () => {
+  const issue = issueRecord(1402).replace(' | Symptom', ', [#612](https://github.com/mihazs/lazysh/pull/612) | Symptom');
+  const repo = await repository({ 'docs/regression-tests.md': issue });
+  expect((await repo.rerun('fix: x', section(ticked.added))).code).toBe(0);
 });
 
 test('the index lists each Appium regression spec with its issue and fails on one that is not linked', async () => {
   const files = {
-    'docs/regression-tests.md': '| [#1402](https://github.com/mihazs/lazysh/issues/1402) | row |\n| [#99](https://github.com/mihazs/lazysh/pull/99) | row |',
+    'docs/regression-tests.md': '| [#99](https://github.com/mihazs/lazysh/pull/99) | row |',
+    'docs/regression-tests/1402.md': issueRecord(1402),
     'apps/client/mobile-e2e/specs/regression/scroll/1402-herdr-swipe.e2e.ts': 'x',
     'apps/client/mobile-e2e/specs/regression/scroll/99-another.e2e.ts': 'x',
   };
