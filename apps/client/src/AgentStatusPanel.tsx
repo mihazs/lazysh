@@ -61,7 +61,8 @@ export default function AgentStatusPanel({messages, work, onOpen, onExplore, sto
   const endedRows = endedMore ? ended : ended.slice(0, shown);
   return <section className="agent-status" aria-label={t('agentStatusTitle')}>
     <AgentWorkflowStrip items={items} now={now} onExplore={onExplore} />
-    <div className="agent-status-bar">
+    {/* A chip only partly in view is not scrolled into view by the browser's own focus, so the keyboard would land on a clipped chip. */}
+    <div className="agent-status-bar" onFocus={event => (event.target as HTMLElement).scrollIntoView?.({inline: 'nearest', block: 'nearest'})}>
       {modelChip}
       {live && <><button type="button" className="agent-status-toggle" aria-expanded={open} aria-controls={treeId} onClick={() => setOpen(value => !value)}>
         {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
