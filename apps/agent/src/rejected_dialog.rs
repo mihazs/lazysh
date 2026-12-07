@@ -134,6 +134,7 @@ impl Store {
                         waiting: None,
                         title: None,
                         model: None,
+                        process: None,
                     },
                     row.get::<_, f64>(3)?,
                 ))

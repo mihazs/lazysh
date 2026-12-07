@@ -273,6 +273,10 @@ pub struct Event {
     /// The model the agent's hook reports for the session; absent from a companion that predates it and from agents that do not report one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Box<str>>,
+    /// The agent process the hook observed at hook time. Never read from a payload, never sent to a peer or a client:
+    /// the spool and the store carry it on their own, so a companion that predates it is unaffected.
+    #[serde(skip)]
+    pub process: Option<live_agents::ProcessIdentity>,
 }
 fn lifecycle_event(
     session_id: String,
@@ -295,6 +299,7 @@ fn lifecycle_event(
         waiting: state.2,
         title,
         model: None,
+        process: None,
     }
 }
 
@@ -789,6 +794,9 @@ const EVICTED_WORKING_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS evicted_working
     id INTEGER PRIMARY KEY CHECK (id = 1), updated_at REAL NOT NULL);";
 
 // Additive like `session_waiting`: a companion that predates it never reads or writes this table.
+const PROCESS_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS session_process (
+    agent TEXT NOT NULL, session_id TEXT NOT NULL, pid INTEGER NOT NULL, start_time INTEGER NOT NULL,
+    uid INTEGER NOT NULL, PRIMARY KEY (agent,session_id));";
 const PANE_SERVER_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS session_pane_server (
     agent TEXT NOT NULL, session_id TEXT NOT NULL, server TEXT NOT NULL,
     PRIMARY KEY (agent,session_id));";
@@ -833,6 +841,7 @@ fn apply_schema(
         EVICTED_WORKING_SCHEMA,
         kimi_code::SCHEMA,
         PANE_SERVER_SCHEMA,
+        PROCESS_SCHEMA,
         PANE_SERVER_INSTANCE_SCHEMA,
         PANE_TTY_SCHEMA,
         session_title::SCHEMA,
@@ -973,6 +982,17 @@ fn write_event(
         ),
     }
     .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    // A report without the observation (a synthesized one, or a hook not under an agent) keeps the earlier one: the
+    // start time makes it fail revalidation once that process is gone, so it cannot name another.
+    if let Some(process) = &event.process {
+        transaction
+            .execute(
+                "INSERT INTO session_process VALUES (?1,?2,?3,?4,?5)
+                ON CONFLICT(agent,session_id) DO UPDATE SET pid=excluded.pid,start_time=excluded.start_time,uid=excluded.uid",
+                params![event.agent, event.session_id, process.pid, process.start_time as i64, process.uid],
+            )
+            .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    }
     if let Some(title) = &event.title {
         session_title::write(transaction, event, title)
             .map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
@@ -1063,6 +1083,7 @@ fn apply_retention(transaction: &rusqlite::Transaction<'_>, now: f64) -> Result<
         "session_pane_tty",
         "session_title",
         "session_model",
+        "session_process",
     ] {
         transaction
             .execute(&format!("DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.agent={table}.agent AND sessions.session_id={table}.session_id)"), [])
@@ -1286,6 +1307,27 @@ impl Store {
             |row| row.get(0),
         )?)
     }
+    /// The agent process a session's last report observed at hook time, if it carried one. A claim, not a session proof.
+    pub fn session_process(
+        &self,
+        agent: &str,
+        session_id: &str,
+    ) -> Result<Option<live_agents::ProcessIdentity>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT pid,start_time,uid FROM session_process WHERE agent=?1 AND session_id=?2",
+                params![agent, session_id],
+                |row| {
+                    Ok(live_agents::ProcessIdentity {
+                        pid: row.get(0)?,
+                        start_time: row.get::<_, i64>(1)? as u64,
+                        uid: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
     pub fn snapshot(&mut self, limit: u8, now: DateTime<Utc>) -> Result<Snapshot> {
         if !(1..=100).contains(&limit) {
             return Err(Error::InvalidArgument);
@@ -1362,6 +1404,7 @@ impl Store {
                     waiting,
                     title: row.get::<_, Option<String>>(11)?.map(Title::from),
                     model: row.get(16)?,
+                    process: None,
                 },
                 updated_at,
                 waiting_since,
@@ -2202,6 +2245,7 @@ mod tests {
                         waiting: None,
                         title: None,
                         model: None,
+                        process: None,
                     },
                     now + chrono::TimeDelta::microseconds(i),
                 )

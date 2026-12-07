@@ -31,6 +31,7 @@ fn event() -> Event {
         title: None,
         model: None,
         waiting: None,
+        process: None,
     }
 }
 
