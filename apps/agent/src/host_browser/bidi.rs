@@ -27,6 +27,10 @@ const CLOSE: u8 = 8;
 const PING: u8 = 9;
 const PONG: u8 = 10;
 
+/// What [`connect`] reports for an HTTP answer other than 101 (a browser that says no, such as 403): the kind that no
+/// failed connection or malformed answer carries, so that a caller can tell a refusal from the rest by it.
+pub const REFUSED: ErrorKind = ErrorKind::PermissionDenied;
+
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
 }
@@ -167,8 +171,12 @@ pub fn connect(port: u16, path: &str) -> io::Result<(Reader, Writer)> {
     let mut lines = (&mut stream).take(MAX_HEAD);
     // The status line, then headers up to the blank line; whatever follows belongs to the frame reader.
     lines.read_line(&mut head)?;
+    if head.is_empty() {
+        // The peer closed without answering: it is gone, not saying no.
+        return Err(ErrorKind::UnexpectedEof.into());
+    }
     if !head.starts_with("HTTP/1.1 101") {
-        return Err(io::Error::new(ErrorKind::ConnectionRefused, "no upgrade"));
+        return Err(io::Error::new(REFUSED, "no upgrade"));
     }
     let expected = accept_for(&key);
     let mut accepted = None;
@@ -304,7 +312,18 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
         });
-        assert!(connect(port, "/session").is_err());
+        assert_eq!(connect(port, "/session").err().unwrap().kind(), REFUSED);
+    }
+
+    #[test]
+    fn a_peer_that_closes_without_answering_is_not_a_refusal() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || drop(listener.accept()));
+        assert_eq!(
+            connect(port, "/session").err().unwrap().kind(),
+            ErrorKind::UnexpectedEof
+        );
     }
 
     #[test]

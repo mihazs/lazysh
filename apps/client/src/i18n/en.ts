@@ -2348,6 +2348,8 @@ export const english = {
   hostBrowserReasonAttachNotAcknowledged: "Confirm what attaching to your browser exposes before it connects.",
   hostBrowserReasonAttachNotFound: "That browser is no longer listening for a connection on the host. Check that remote debugging is still on, then pick it again.",
   hostBrowserReasonAttachRefused: "Refused on the host. Nothing was connected.",
+  hostBrowserReasonEndpointUnreachable: "The browser stopped answering on the host. It may have quit; start it again with remote debugging on, then pick it again.",
+  hostBrowserReasonEndpointInvalid: "Something other than the browser answered on its debugging port, so nothing was connected. Check that remote debugging is still on, then pick it again.",
   hostBrowserReasonAttachTimeout: "Nobody approved the connection on the host in time. Start again and approve it on the host's screen.",
   hostBrowserReasonBrowserUnsupported: "The host cannot attach to that kind of browser yet.",
   hostBrowserAttachOpen: "Attach to your browser",

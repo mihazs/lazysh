@@ -59,7 +59,7 @@ it('starts the browser the user picked and shows the wait for the host as a stat
 });
 
 it.each([
-  'AttachNotAcknowledged', 'AttachTargetNotFound', 'AttachRefused', 'AttachApprovalTimeout', 'BrowserUnsupported',
+  'AttachNotAcknowledged', 'AttachTargetNotFound', 'AttachRefused', 'BrowserEndpointUnreachable', 'BrowserEndpointInvalid', 'AttachApprovalTimeout', 'BrowserUnsupported',
 ])('ends with %s as the reason the relay gave', async reason => {
   const bridge = relayBridge();
   const {result, unmount} = run({id: 'chrome-9222', kind: 'chrome', acknowledged: true});
