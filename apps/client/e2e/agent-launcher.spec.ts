@@ -268,9 +268,10 @@ test('terminal: with no multiplexer the plan ends in a new terminal session, ope
   await dialog.getByRole('button',{name:'Review commands'}).click();
   await expect(dialog.locator('ol code').first()).toBeVisible();
   await fitsWidth(page);
-  const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/) as unknown as string}};
+  const request={target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/) as unknown as string},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/) as unknown as string};
   expect((await calls(page,'terminal_launch_plan')).at(-1)).toEqual({request});
-  expect(await commands(dialog)).toEqual(["'command' '-v' '--' 'codex'","'test' '-d' '/srv/api'","'sh' '-c' 'cd \"$1\" && shift && exec \"$@\"' 'sh' '/srv/api' 'codex'"]);
+  const {terminalId}=(await calls(page,'terminal_launch_plan')).at(-1)!.request as {terminalId:string};
+  expect(await commands(dialog)).toEqual(["'command' '-v' '--' 'codex'","'test' '-d' '/srv/api'",`'sh' '-c' 'cd \"$1\" && shift && exec \"$@\"' 'sh' '/srv/api' 'env' 'LAZYSH_TERMINAL=${terminalId}' 'codex'`]);
   await expect(dialog.getByText(/opens as its own tab/)).toBeVisible();
   // Reviewing ran nothing and opened no session.
   expect(await calls(page,'terminal_launch_prepare')).toEqual([]);
@@ -281,4 +282,7 @@ test('terminal: with no multiplexer the plan ends in a new terminal session, ope
   expect(await calls(page,'terminal_launch_prepare')).toEqual([{sessionId:'launcher-host',request:reviewed}]);
   expect(await page.evaluate(()=>window.agentLauncher.terminals)).toEqual([reviewed]);
   expect(await calls(page,'multiplexer_launch')).toEqual([]);
+  // The new terminal's Agent view binds the one report that names the identifier the launch exported, with no manual pick.
+  await expect(page.getByText('Hello from the new agent')).toBeVisible({timeout:15_000});
+  await expect(page.getByRole('region',{name:'Last-reported agent sessions'})).toHaveCount(0);
 });

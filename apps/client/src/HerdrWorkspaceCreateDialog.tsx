@@ -9,7 +9,7 @@ import DirectoryPicker,{type Load} from './DirectoryPicker';
 import Spinner from './Spinner';
 import type {Starting} from './startingProgress';
 import type {ReportedSessionSource} from './HerdrSessionDetails';
-import {agentName,branchFromLabel,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,validSessionId,workspaceDirectory,worktreeSource} from './herdrCreate';
+import {agentName,branchFromLabel,newTerminalId,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,validSessionId,workspaceDirectory,worktreeSource} from './herdrCreate';
 import {t,useUi} from './i18n/core';
 import {pathBasename} from './relativeTime';
 import {captureUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
@@ -22,7 +22,7 @@ type Stage='folder'|'folderCheck'|'worktree'|'workspace'|'tab'|'window'|'pane'|'
 type Step={stage:Stage;argv:string[];command:string};
 type Outcome={folder?:string;worktree?:string;workspaceId?:string;tabId?:string;paneId?:string;agent?:string;failure?:{stage:Stage;message:string}};
 type Target={type:'directory';label:string;directory:string;create?:boolean}|{type:'worktree';repository:string;branch:string;base:string;path:string};
-type Request={target:Target;/** Herdr only: a new tab of this workspace instead of a new workspace. */placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;resume?:string;args?:string[]}};
+type Request={target:Target;/** Herdr only: a new tab of this workspace instead of a new workspace. */placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;resume?:string;args?:string[]};/** A new terminal session only: the identifier the agent's hooks report back. */terminalId?:string};
 export type AgentLaunchRequest=Request;
 /** Opens the new terminal session of a launch that has no multiplexer; it rejects when the session cannot be opened. */
 type OpenTerminal=(request:Request)=>Promise<void>;
@@ -210,7 +210,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     if(check || typeof value==='string' || (launch && 'problem' in launch))return;
     // An old request has no `args`: they are sent only when there are some.
     const args=launch && 'args' in launch && launch.args.length>0 ? {args:launch.args} : {};
-    const request:Request={target:value,...(tabbed?{placement:{type:'tab',workspace:tabWorkspace}}:{}),...(startAgent && selected?{agent:{kind:selected.kind,name:nameFor(selected.kind),...(selected.prompt && prompt.trim()?{prompt}:{}),...args}}:{})};
+    const request:Request={target:value,...(tabbed?{placement:{type:'tab',workspace:tabWorkspace}}:{}),...(startAgent && selected?{agent:{kind:selected.kind,name:nameFor(selected.kind),...(selected.prompt && prompt.trim()?{prompt}:{}),...args}}:{}),...(openTerminal?{terminalId:newTerminalId()}:{})};
     await showPlan(request);
   }
   async function showPlan(request:Request) {
