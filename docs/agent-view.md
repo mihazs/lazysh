@@ -338,6 +338,11 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   second press within 4 s, because Escape interrupts a running turn.
 - The status block (workflow strip, model chip, background counters and the **Working** row)
   sits below the message field, so the field stays next to the timeline.
+  The model chip and the background counters share one row, however many there are: what does not
+  fit scrolls sideways (touch momentum, no scrollbar, a soft fade at the clipped edge, nothing passed on
+  to the page), so the block does not grow taller. A chip is never squeezed or wrapped, a focused chip is
+  scrolled into view, and a horizontal swipe on a row that overflows scrolls it instead of switching
+  between the terminal and the Agent view. The lists the counters open sit below the row, outside the scroll.
 - `@` in the composer opens a picker of the files and folders of the folder the agent works
   in (the project the hook report names, listed over the same SFTP read the Files explorer
   uses, at most 150 ms after the last key, one listing per folder per conversation). A

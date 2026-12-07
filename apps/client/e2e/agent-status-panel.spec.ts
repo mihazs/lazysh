@@ -55,3 +55,35 @@ test('the reported model shares the background-work row and says why it cannot b
   await chip.click();
   await expect(row.getByRole('status')).toHaveText("This view can't type into Claude Code, so the model can't be changed from here. Use a tmux pane.");
 });
+
+for(const [width,height] of [[390,844],[390,500],[320,480]])
+test(`the status chips stay on one row that scrolls sideways at ${width}x${height}`,async({page})=>{
+  await page.setViewportSize({width,height});
+  await openAgentWork(page,messages,{session:{model:'reported-'+'x'.repeat(49),effort:'high'}});
+  const panel=page.getByRole('region',{name:'Background work'});
+  const row=page.locator('.agent-status-bar');
+  const chips=row.getByRole('button');
+  await expect(chips).toHaveCount(4);
+  const tops=await chips.evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  const scroll=await row.evaluate(node=>({wide:node.scrollWidth>node.clientWidth,overflowX:getComputedStyle(node).overflowX,wrap:getComputedStyle(node).flexWrap,page:document.documentElement.scrollWidth>document.documentElement.clientWidth}));
+  expect(scroll).toEqual({wide:true,overflowX:'auto',wrap:'nowrap',page:false});
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(60);
+  // The last chip is reached by scrolling the row, not the page.
+  await row.evaluate(node=>{node.scrollLeft=node.scrollWidth;});
+  expect(await row.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);
+  const last=(await chips.last().boundingBox())!,bar=(await row.boundingBox())!;
+  expect(last.x+last.width).toBeLessThanOrEqual(bar.x+bar.width+1);
+  // A focused chip scrolls into view, and the list it opens sits under the row, whole.
+  await row.evaluate(node=>{node.scrollLeft=0;});
+  const monitor=row.getByRole('button',{name:'1 monitor'});
+  await monitor.focus();
+  expect(await row.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);
+  await monitor.click();
+  const list=panel.getByRole('list',{name:'1 monitor'});
+  await expect(list).toBeVisible();
+  const above=(await row.boundingBox())!,opened=(await list.boundingBox())!;
+  expect(opened.y).toBeGreaterThanOrEqual(above.y+above.height-1);
+  expect(opened.x).toBeGreaterThanOrEqual(0);
+  expect(opened.x+opened.width).toBeLessThanOrEqual(width);
+});
