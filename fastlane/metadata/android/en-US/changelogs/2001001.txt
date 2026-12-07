@@ -1,0 +1,2 @@
+- count shells Claude Code moves to the background itself
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.1.1
