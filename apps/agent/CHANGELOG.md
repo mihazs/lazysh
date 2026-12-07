@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.8.0
+
+### Minor Changes
+
+- feat(agents): show a Cline pane's configured model and effort on the Agent view badge ([#3953](https://github.com/mihazs/lazysh/pull/3953))
+
+  <details><summary>Details</summary>
+
+  A Cline pane now has a model badge. It shows the model and reasoning effort Cline's provider settings name, labelled as configured because the running session can differ, and says "Cline can't change model from here." instead of the generic text. Cline has no documented way to list or change models in a running session, so switching stays read-only until it has been observed on a real Cline. The companion's `lazysh-agent models --agent cline` returns the configured model; no credential leaves the host.
+
+  </details>
+
 ## 2.7.1
 
 No changes in this release.

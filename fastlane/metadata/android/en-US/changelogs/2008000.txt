@@ -1,0 +1,2 @@
+- show a Cline pane's configured model and effort on the Agent view badge
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.8.0
