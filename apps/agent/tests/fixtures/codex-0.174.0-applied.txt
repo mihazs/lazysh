@@ -1,0 +1,12 @@
+› s/model
+• Did you mean to switch models? If so, which model would you like?
+  Worked for 3s • 2:41 AM
+› Run the shell command: sleep 25
+▸ Worked for 28s • 2:42 AM
+• sleep 25 completed successfully.
+• Model changed to gpt-6.2-sol ultra for this session only
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+» Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6.2-Sol ultra · ~/work · Model substitution
+  ← for agents · ? for shortcuts                                                               ⚠ 1 warning · f2 to view
