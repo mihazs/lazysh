@@ -102,6 +102,7 @@ import {onHostBrowserOpenRequest} from "./hostBrowser/openRequest";
 import {usageTarget} from "./usageAgentProvider";
 import { FilesPanel, MuxPanel, errorMessage } from "./SessionTools";
 import HerdrNavigation,{type HerdrContentReceipt} from "./HerdrNavigation";
+import type {ReportedSessionSource} from './HerdrSessionDetails';
 import type {HerdrTree} from "./useHerdrNavigation";
 import {herdrFocusAction} from "./multiplexerTabs";
 import PullToRefresh from './PullToRefresh';
@@ -1631,6 +1632,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const accountUsage=useAccountUsage(active?.connected ? active.id : null,usageItem!=='hidden'||view==='usage',usageTarget(usageItem,usageProvider,paneAgent));
   const navigationState=useRef(navigation);navigationState.current=navigation;
   const remoteActive=!!active?.connected && !active.local;
+  const localHerdr=!!active?.connected && !!active.local && (active.target??'default')==='default' && localTool(localCapability,'herdr',active.target)===true;
   /** The Agents board, transcripts and usage run through the companion: the host's for a remote session, this device's for a local one that has it. */
   const companionActive=!!active?.connected && (!active.local || localView(localCapability,'agents',active.target));
   /** The inbox follows every connected session that has a companion; one poll serves all sessions of a host key. */
@@ -1697,7 +1699,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     const previous=boardFocusReturn.current;boardFocusReturn.current=null;
     if(previous?.isConnected && agentsMode && document.activeElement===agentsMode)previous.focus();
   },[wideBoard,agentsVisible,view]);
-  const herdrNavigationVisible=sidebarShown && !navigationCovered && remoteActive && navigationEntry.mode!=='connections' && !pendingMuxRequest;
+  const herdrNavigationVisible=sidebarShown && !navigationCovered && (remoteActive || localHerdr) && navigationEntry.mode!=='connections' && !pendingMuxRequest;
   const savedAgentOffset=agentDrawerOffset.current;
   if(savedAgentOffset && (!lease.current() || savedAgentOffset.source!==active || savedAgentOffset.mode!==navigationEntry.mode || (!savedAgentOffset.returning && savedAgentOffset.entry!==navigationEntry)
     || wideSidebar || !remoteActive || closingSessions.current.has(savedAgentOffset.source.id) || (view==='terminal' && !sidebar)))agentDrawerOffset.current=undefined;
@@ -2382,7 +2384,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     if(!selectedNavigation && !fromAgent)throw new LocalUiError('herdrNavigationChanged');
     if(fromAgent && (source.attached?.kind!=='herdr' || source.attached.name!==name || !target))throw new LocalUiError('herdrNavigationChanged');
     const matchingDisplay=(session:LiveSession)=>session.connected && !session.disposed && !closingSessions.current.has(session.id)
-      && session.hostId===source.hostId && session.destination===source.destination && session.attached?.kind==='herdr' && session.attached.name===name;
+      && session.hostId===source.hostId && session.destination===source.destination && !!session.local===!!source.local
+      && (!source.local || (session.target??'default')===(source.target??'default')) && session.attached?.kind==='herdr' && session.attached.name===name;
     let destination=matchingDisplay(source)?source:sessionsRef.current.find(matchingDisplay);
     let adopted=false;
     const intent={source:source.id,destination:undefined as string|undefined,navigation:selectedNavigation};
@@ -2513,6 +2516,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const endConnection = active && <div className="workspace-tools-danger">
               <button type="button" className="danger-button workspace-tools-end" disabled={closingIds.includes(active.id)} onClick={()=>{closeTools();void closeSession(active);}}>{t('appEndValue1Connection',{value1:active.name})}</button>
             </div>;
+  const renderHerdrNavigation=(reports?:ReportedSessionSource)=>active && <div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={active.local?undefined:reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>;
   return (
     <div className="app-shell" ref={shell}>
       <aside
@@ -2659,7 +2663,8 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <div ref={agentScroll} className="workspace-navigation-scroll" role={wideBoard && agentsVisible && view==='terminal'?'main':undefined} aria-label={wideBoard && agentsVisible && view==='terminal'?t('appAgents'):undefined} hidden={navigationEntry.mode==='connections'}>
         <PullToRefresh scroller={agentScroll} enabled={agentsVisible}/>
         <WorkspaceSessions sessions={sessions} activeId={activeId} compact={!wideSidebar} visible={navigationEntry.mode==='workspaces'} busy={pendingMuxRequest} onChoose={chooseLiveSession}/>{hostMultiplexers && active?.attached && !muxTools[active.id] && <p role="status">{t('muxVersionUnknown')}</p>}
-        {companionActive && active && <AgentPanel key={active.id} installRequest={companionInstallRequest} onCompanionReady={source=>{const session=sessionsRef.current.find(item=>item.id===source);if(mounted.current && lease.current() && session?.connected && !session.local && !session.disposed && currentView.current.activeId===source && !closingSessions.current.has(source))setFirstRunHost(session.hostId);}} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel(active.target):hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability,active.target)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:reports=><div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
+        {companionActive && active && <AgentPanel key={active.id} installRequest={companionInstallRequest} onCompanionReady={source=>{const session=sessionsRef.current.find(item=>item.id===source);if(mounted.current && lease.current() && session?.connected && !session.local && !session.disposed && currentView.current.activeId===source && !closingSessions.current.has(source))setFirstRunHost(session.hostId);}} settingsTarget={agentSettingsTarget} settingsActive={preferences && agentSettingsActive} onOpenSetup={()=>showAgentSetup(active)} hostKey={active.hostId} hostLabel={active.local?localHostLabel(active.target):hosts.find(host=>host.id===active.hostId)?.name ?? active.destination} hosts={boardHosts} local={active.local} companionSource={active.local?companionSourceOf(localTools(localCapability,active.target)?.companionSource):undefined} showHerdr={false} activityVisible={agentSection==='activity'} sessionId={active.id} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} activityRef={reportedAgentContent} activityId={`${agentContentId}-activity`} renderNavigation={active.local?undefined:renderHerdrNavigation} visible={agentsVisible} onUseReportedHistory={source=>openReportedHistory(source,historyNavigationGeneration)} />}
+        {localHerdr && navigationEntry.mode==='workspaces' && renderHerdrNavigation()}
         {navigationEntry.mode==='workspaces' && <div className="workspace-navigation-content">
           {hostMultiplexers && <>
             <button className="subtle-button" disabled={pendingMuxRequest} onClick={()=>visitView('sessions')}>{t('navigationManageSessions')}</button>
