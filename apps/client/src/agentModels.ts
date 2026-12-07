@@ -21,6 +21,10 @@ const optional = (value: unknown): string | undefined => text(value) ? value : u
 /** The Agent view's conversation kinds are named as the host names the agent. */
 export const modelAgent = (agent: BoundConversation['agent']) => agent === 'grok-acp' ? 'grok' : agent;
 
+/** Agents whose model list exists only on their own screen: the host opens their `/model` dialog to read it, so the list is asked
+ * for when the person opens the picker, never while they merely look at the session. */
+export const listsOnOpen = (agent: string) => agent === 'gemini';
+
 export function parseModelCatalog(value: unknown): ModelCatalog | undefined {
   const list = value as {schemaVersion?: number; agent?: unknown; models?: unknown; capability?: Record<string, unknown>} | null;
   const capability = list?.capability;

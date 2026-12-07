@@ -19,11 +19,13 @@ export type AgentModelPicker = {
   apply: (change: ModelChange) => void;
   retry: () => void;
   reload: () => void;
+  /** Called when the picker opens: an agent that lists on open (`listsOnOpen`) is asked for its models now. */
+  open: () => void;
 };
 
 /** The picker's state for one live pane: the host's model list, the change in flight and the value the agent confirmed.
  * `target` is absent when no live pane can be driven (a history view, Zellij, no multiplexer): the chip then says why. */
-export function useAgentModelPicker({target, session, turnRunning, invoke}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke}): AgentModelPicker {
+export function useAgentModelPicker({target, session, turnRunning, invoke, lazy = false}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke; lazy?: boolean}): AgentModelPicker {
   const key = target ? JSON.stringify(target) : '';
   const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
   const [confirmed, setConfirmed] = useState<{shown: Shown; baseline: Shown}>();
@@ -35,11 +37,13 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
   const latest = useRef({target, key, last: undefined as ModelChange | undefined});
   latest.current.target = target; latest.current.key = key;
   const flight = useRef(0);
+  const asked = useRef('');
 
   useEffect(() => {
     flight.current++;
     setConfirmed(undefined); setRequested(undefined); setPending(false); setNote(undefined); setQueued(undefined);
     if (!target) { setState({key, status: 'readonly', models: [], readOnly: 'no_input_path'}); return; }
+    if (lazy && asked.current !== key) { setState({key, status: 'loading', models: []}); return; }
     let alive = true;
     setState(previous => ({key, status: 'loading', models: previous.key === key ? previous.models : []}));
     listModels(invoke, target).then(catalog => {
@@ -50,7 +54,7 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
       else setState({key, status: 'ready', models: catalog.models, capability: catalog.capability});
     }).catch(error => { if (alive) setState(companionTooOld(error) ? {key, status: 'readonly', models: [], readOnly: 'companion_too_old'} : {key, status: 'error', models: []}); });
     return () => { alive = false; };
-  }, [key, reloads, invoke]); // eslint-disable-line react-hooks/exhaustive-deps -- `target` is represented by `key`.
+  }, [key, reloads, invoke, lazy]); // eslint-disable-line react-hooks/exhaustive-deps -- `target` is represented by `key`.
 
   // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived.
   const current = useMemo<Shown>(() => confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, [confirmed, session]);
@@ -92,5 +96,5 @@ export function useAgentModelPicker({target, session, turnRunning, invoke}: {tar
   useEffect(() => { if (note?.kind !== 'applied') return; const timer = setTimeout(() => setNote(undefined), 2500); return () => clearTimeout(timer); }, [note]);
 
   return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, current, requested, pending, note, apply,
-    retry: () => { if (latest.current.last) void run(latest.current.last); }, reload: () => setReloads(count => count + 1)};
+    retry: () => { if (latest.current.last) void run(latest.current.last); }, reload: () => setReloads(count => count + 1), open: () => { if (lazy) { asked.current = key; setReloads(count => count + 1); } }};
 }
