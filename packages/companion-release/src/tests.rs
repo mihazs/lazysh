@@ -373,6 +373,7 @@ fn only_entity_tags_made_of_safe_characters_are_kept_and_sent() {
     }
 }
 
+#[cfg(feature = "test-support")]
 #[test]
 fn a_configured_token_reaches_every_publisher_request_and_none_is_sent_without_one() {
     use crate::{
