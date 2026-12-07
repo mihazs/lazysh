@@ -205,7 +205,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing |
   | Codex | `model` of the newest `turn_context` | `collaboration_mode.settings.reasoning_effort` of the same record | From the next `turn_context` (not observed stale yet) |
   | Gemini CLI, OpenCode | newest message's model | not reported | Next message |
-  | Grok Build | not reported | not reported | n/a |
+  | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.
@@ -711,6 +711,12 @@ Grok Build is bound to its pane by evidence it reports itself: its hooks pass th
 process or from the newest file of a folder. The record format and the hook input are verified against the pinned source
 snapshot and synthetic fixtures only: the development host has no Grok Build binary and no account, so the runtime case
 against a real agent is still open ([#1842](https://github.com/mihazs/lazysh/issues/1842)).
+
+The model badge of a Grok Build session is always shown, because the badge is the way to see why the model cannot be
+changed: it reads "Unknown model" and, tapped, says "Grok Build can't change model from here." Nothing is typed into the pane
+and no model is guessed. Listing and switching stay read-only until a run on a real Grok Build records the `/model` picker,
+`/effort`, `grok models` and where a model change is logged ([#3930](https://github.com/mihazs/lazysh/issues/3930),
+per-agent row in [the picker spec](ux/agent-model-effort-picker.md#per-agent-capability-table)).
 
 ### Long titles and chips in the header
 
