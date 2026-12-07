@@ -149,6 +149,15 @@ The Agent view, the status bar's current-pane agent, the Agent view's reported-s
 rows ignore a report whose `paneServer` is another server than the attached one. A Herdr pane on
 a server the terminal is not attached to is left alone rather than attached on a tap.
 
+Real-pane evidence for tmux, rmux and Zellij is the owned-OpenSSH case
+`openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_and_zellij_panes`
+(`apps/client/src-tauri/src/ssh/tests/agent_pane_tap_fixture.rs`, a `native-linux-runtimes` step): the
+companion's hook runs in two panes each of a named-server tmux, an rmux and an attached Zellij client, the
+client's board lists each with its `paneServer` and pane, and the commands a tap invokes (`tmux_action`
+`selectPane` on that server, `zellij_action` `focusPane`) move the multiplexer's own focus to that pane
+(`display-message -p '#{pane_id}'`, `list-clients`). A real Herdr pane, the Linux GUI inbox tap and the
+Android tap are not covered by it.
+
 ## Capability table: remote hosts
 
 The multiplexer runs on a POSIX SSH or Mosh host (Linux or macOS). The client is
