@@ -97,4 +97,9 @@ test('Herdr joins the default hosts only when all three of its binaries are give
   expect(defaultHostKinds(tools)).toBe('ssh,sftp,herdr,herdr-agents');
   expect(defaultHostKinds({...tools, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,tmux-launch');
   expect(defaultHostKinds({LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp');
+  const guarded = {...tools, LAZYSH_TEST_HERDR_GUARDED: '/guarded'};
+  expect(defaultHostKinds(guarded)).toBe('ssh,sftp,herdr,herdr-agents,herdr-guarded');
+  expect(defaultHostKinds({...guarded, LAZYSH_TEST_HERDR: ''})).toBe('ssh,sftp,herdr-guarded');
+  expect(defaultHostKinds({...guarded, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh,sftp');
+  expect(defaultHostKinds({...guarded, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,herdr-guarded,tmux-launch');
 });
