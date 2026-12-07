@@ -21,7 +21,7 @@ create a short-lived branch from that exact main commit, for example
 rules in AGENTS.md. Linked worktrees belong under `~/dev/.worktrees/`.
 Never branch from another contributor's unfinished work.
 
-Use Bun **1.3.14** from the root package manifest. Run `bun install --frozen-lockfile`
+Use Bun **1.4.5** from the root package manifest. Run `bun install --frozen-lockfile`
 and `bun run hooks:install`. Native development additionally needs Rust stable,
 the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) and the
 platform tools listed in the [README](../../README.md).

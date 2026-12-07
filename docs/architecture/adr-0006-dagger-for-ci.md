@@ -14,7 +14,7 @@ Dagger does not fix the main CI constraint: only about three hosted jobs run at 
 
 A throwaway workflow (branch `ci/dagger-spike`, commit `5a2b7a4f`, never merged) ran the `main-verdict.yml` commands on `ubuntu-24.04`, once natively (control) and once through Dagger 0.21.12, in the same run. Run [44632222345](https://github.com/mihazs/lazysh/actions/runs/44632222345), four attempts: attempt 1 is cold (no saved engine state), attempts 2 to 4 are warm.
 
-- `client`: `bunx moon run client:build client:check` (Node 24, Bun 1.3.14).
+- `client`: `bunx moon run client:build client:check` (Node 24, Bun 1.4.5).
 - `agent`: `bunx moon run '#companion:check-rust' '#companion:lint' '#companion:format-check'` (`rust:1-bookworm`).
 - Dagger engine: the engine image run with `docker run -d --privileged -v /tmp/dagger-state:/var/lib/dagger`, reached through `_EXPERIMENTAL_DAGGER_RUNNER_HOST=docker-container://dagger-engine`, driven by `dagger/dagger-for-github@v8.4.1`.
 - State persistence: after the run the engine is stopped and `/var/lib/dagger` is archived with `sudo tar --zstd -cpf`, then stored with `actions/cache`; the next run extracts it with `sudo tar --zstd -xpf` before starting the engine.
