@@ -2,6 +2,7 @@ use super::*;
 use tokio::sync::{watch, OwnedSemaphorePermit};
 mod herdr;
 mod host;
+pub(crate) mod wsl;
 pub(crate) use herdr::remove as remove_herdr;
 pub(crate) use host::Checked;
 /// How an install reaches the host: the host downloads the companion (the default), this device downloads and uploads

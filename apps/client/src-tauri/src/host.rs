@@ -517,6 +517,39 @@ impl Host {
             Self::Local(host) => cfg!(windows) && host.wsl.is_none(),
         }
     }
+    /// A WSL session's distribution identity, for the installer; any other host is refused.
+    pub(crate) async fn wsl_unix(
+        &self,
+        lease: &AccessLease,
+    ) -> Result<crate::companion::resolve::Unix> {
+        match self {
+            #[cfg(desktop)]
+            Self::Local(host) if host.wsl.is_some() => host.wsl_unix(lease).await,
+            _ => Err(SshError::new(
+                "companion_install_unsupported",
+                "This installer runs only inside a WSL distribution",
+            )),
+        }
+    }
+    /// One fixed command line run as argv in a WSL session's distribution; the exit status is data.
+    pub(crate) async fn exec_line(
+        &self,
+        lease: &AccessLease,
+        line: &str,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<ssh::ExecOutput> {
+        match self {
+            #[cfg(desktop)]
+            Self::Local(host) if host.wsl.is_some() => {
+                host.exec_line(lease, line, deadline, limit).await
+            }
+            _ => Err(SshError::new(
+                "companion_install_unsupported",
+                "This installer runs only inside a WSL distribution",
+            )),
+        }
+    }
     pub(crate) fn refuse_in_wsl(&self, what: &str) -> Result<()> {
         match self {
             #[cfg(desktop)]
@@ -703,6 +736,34 @@ impl LocalHost {
             crate::companion::local::command(line).await
         }
     }
+    /// The distribution's positively identified Linux identity, read through its own shell.
+    pub(crate) async fn wsl_unix(
+        &self,
+        lease: &AccessLease,
+    ) -> Result<crate::companion::resolve::Unix> {
+        let probe = Cmd::new(&[], &["sh", "-c", crate::companion::resolve::PROBE]);
+        let text = ssh::command_text(self.exec(lease, &probe, OP_TIMEOUT, 8192).await?)?;
+        crate::companion::resolve::parse(&text)
+            .filter(|host| host.os == "linux")
+            .ok_or_else(|| {
+                SshError::new(
+                    "remote_command_failed",
+                    "Could not identify the WSL distribution",
+                )
+            })
+    }
+    /// Runs a fixed command line (split into argv, never a shell string) in the distribution and
+    /// returns its exit status as data, for the installer.
+    pub(crate) async fn exec_line(
+        &self,
+        lease: &AccessLease,
+        line: &str,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<ssh::ExecOutput> {
+        let cmd = Cmd::from_argv(crate::companion::words(line)?);
+        self.exec_status(lease, &cmd, deadline, limit).await
+    }
     /// Resolve the distribution's Linux identity, then use the same checked managed namespace as SSH.
     async fn wsl_companion_command(&self, lease: &AccessLease, line: &str) -> Result<Cmd> {
         let words = crate::companion::words(line)?;
@@ -713,16 +774,7 @@ impl LocalHost {
             ));
         }
         let original = Cmd::from_argv(words).render();
-        let probe = Cmd::new(&[], &["sh", "-c", crate::companion::resolve::PROBE]);
-        let text = ssh::command_text(self.exec(lease, &probe, OP_TIMEOUT, 8192).await?)?;
-        let unix = crate::companion::resolve::parse(&text)
-            .filter(|host| host.os == "linux")
-            .ok_or_else(|| {
-                SshError::new(
-                    "remote_command_failed",
-                    "Could not identify the WSL distribution",
-                )
-            })?;
+        let unix = self.wsl_unix(lease).await?;
         let resolved = unix.command(&original)?;
         Ok(Cmd::from_argv(crate::companion::words(&resolved)?))
     }

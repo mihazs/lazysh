@@ -77,7 +77,8 @@ export function parseCompanionCheck(value:unknown):Check {
     || !(checkStates as readonly unknown[]).includes(check.state))throw new LocalUiError('companionInstallInvalid');
   return check as Check;
 }
-export default function CompanionInstallPanel({sessionId,visible=true,ready=false,onInstalled,reveal}:{sessionId:string;visible?:boolean;ready?:boolean;onInstalled:()=>void;reveal?:number}) {
+/** `wsl`: a WSL distribution of this device. The distribution downloads and installs it itself, so there is no update check and no upload through this device. */
+export default function CompanionInstallPanel({sessionId,visible=true,ready=false,onInstalled,reveal,wsl=false}:{sessionId:string;visible?:boolean;ready?:boolean;onInstalled:()=>void;reveal?:number;wsl?:boolean}) {
   const details=useRef<HTMLDetailsElement>(null);
   const revealed=useRef(0);
   useEffect(()=>{if(visible && reveal && reveal!==revealed.current){revealed.current=reveal;details.current?.setAttribute("open","");details.current?.querySelector("button")?.focus();}},[visible,reveal]);
@@ -108,7 +109,7 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
       if(owns()){
         const failure=companionInstallFailure(error);
         setObservation(previous=>({...previous,...(failure.phase?{phase:failure.phase}:{}),failure:failure.failure,detail:failure.detail,recheck:failure.recheck,outcome:'failed'}));
-        setFallback(route==='host' && fallbackKinds.includes(failure.failure));
+        setFallback(!wsl && route==='host' && fallbackKinds.includes(failure.failure));
         setError(typeof kind==='string' && Object.hasOwn(failures,kind)?new LocalUiError(failures[kind as keyof typeof failures]):captureUiError(error));
       }
     }
@@ -129,13 +130,13 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
     finally {if(owns())setChecking(false);if(pending.current===current)pending.current=null;}
   }
   const busy=!!stage || checking;
-  return <details ref={details} data-install-recheck={observation.recheck} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t('companionInstallTitle')}>
-    <summary>{t('companionInstallTitle')}</summary>
-    <p className="agent-note">{t('companionInstallExplain')}</p>
-    <div className="tool-bar"><button className="subtle-button" disabled={!visible || busy || !access.current()} onClick={()=>void install('host')}>{stage?t('companionInstallBusy'):t(ready?'companionInstallUpdate':'companionInstallButton')}</button></div>
-    <div className="companion-actions">
+  return <details ref={details} data-install-recheck={observation.recheck} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t(wsl?'companionInstallWslTitle':'companionInstallTitle')}>
+    <summary>{t(wsl?'companionInstallWslTitle':'companionInstallTitle')}</summary>
+    <p className="agent-note">{t(wsl?'companionInstallWslExplain':'companionInstallExplain')}</p>
+    <div className="tool-bar"><button className="subtle-button" disabled={!visible || busy || !access.current()} onClick={()=>void install('host')}>{stage?t('companionInstallBusy'):t(wsl?'companionInstallWslButton':ready?'companionInstallUpdate':'companionInstallButton')}</button></div>
+    {!wsl && <div className="companion-actions">
       <button className="subtle-button" disabled={!visible || busy || !access.current()} onClick={()=>void check()}>{t(checking?'companionCheckBusy':'companionCheckButton')}</button>
-    </div>
+    </div>}
     {checked && <p className="agent-note" role="status">{t(checkMessages[checked.state],{installed:checked.installed??'',latest:checked.latest})}</p>}
     {stage && <p className="agent-note" role="status">{counted?t('companionInstallDownloadingBytes',{done:formatNumber(counted.bytes/1_048_576,{maximumFractionDigits:1}),total:formatNumber(counted.total/1_048_576,{maximumFractionDigits:1})}):t(stages[stage])}</p>}
     {error && <p className="agent-note inline-error" role="alert">{uiErrorText(error)}</p>}

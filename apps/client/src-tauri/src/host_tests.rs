@@ -1387,6 +1387,100 @@ exec "$@"
             );
         }
 
+        fn private_mode(file: &Path) -> u32 {
+            fs::metadata(file).unwrap().permissions().mode() & 0o777
+        }
+        /// The error kind of an install of 9.9.9 that the host refuses.
+        async fn refused(host: &Host) -> serde_json::Value {
+            let failure = crate::companion::install::wsl::run_owned(
+                host,
+                &lease(),
+                b"#!/bin/sh\necho 'lazysh-agent 9.9.9'\n".to_vec(),
+                "9.9.9",
+            )
+            .await
+            .unwrap_err();
+            serde_json::to_value(failure).unwrap()["kind"].clone()
+        }
+        /// The bootstrap script runs as argv through `wsl.exe`, with `curl` replaced by a copy of an owned asset.
+        fn installable(temp: &Path, app: &App<MockRuntime>, asset: &str) -> (PathBuf, PathBuf) {
+            let bin = temp.join("curlbin");
+            fs::create_dir_all(&bin).unwrap();
+            script(
+                &bin.join("curl"),
+                "#!/bin/sh\nfor a; do case $a in -o) next=1;; *) [ -z \"${next-}\" ] || { cp \"$ASSET\" \"$a\"; next=; };; esac; done\n",
+            );
+            let asset_file = temp.join("asset");
+            script(&asset_file, asset);
+            let data = temp.join("data");
+            let mut env = companion_env(temp, &data, &format!("{}:/usr/bin:/bin", path(&bin)));
+            env.push(("ASSET".into(), path(&asset_file)));
+            app.state::<LocalState>().set_test_env(env);
+            (asset_file, data.join("lazysh/companion/lazysh-agent"))
+        }
+        #[tokio::test]
+        async fn install_in_wsl_runs_the_pinned_bootstrap_inside_the_distribution_and_confirms_it()
+        {
+            let (temp, app, id) = session("/").await;
+            let (asset, managed) = installable(
+                temp.path(),
+                &app,
+                "#!/bin/sh\ncase \"$1\" in --version) echo 'lazysh-agent 9.9.9';; ingest) mkdir -p \"$LAZYSH_STATE_DIR\"; cat > \"$LAZYSH_STATE_DIR/e\";; snapshot) cat \"$LAZYSH_STATE_DIR/e\";; esac\n",
+            );
+            let host = host(&app, &id).await;
+            let (installed, stages) = crate::companion::install::wsl::run_owned(
+                &host,
+                &lease(),
+                fs::read(&asset).unwrap(),
+                "9.9.9",
+            )
+            .await
+            .unwrap();
+            let installed = serde_json::to_value(installed).unwrap();
+            assert_eq!(installed["status"], "installed");
+            assert_eq!(installed["version"], "9.9.9");
+            assert_eq!(fs::read(&managed).unwrap(), fs::read(&asset).unwrap());
+            assert_eq!(private_mode(&managed), 0o700);
+            assert!(
+                stages
+                    .iter()
+                    .any(|stage| stage.contains("checkingInstalled")),
+                "{stages:?}"
+            );
+            let calls = log(temp.path());
+            assert!(
+                calls.contains("-d\nUbuntu\n--cd\n~\n-e\nsh\n-c\n"),
+                "every command ran as argv through wsl.exe in the distribution: {calls}"
+            );
+            // A second run finds the pinned version in place and changes nothing.
+            let (again, _) = crate::companion::install::wsl::run_owned(
+                &host,
+                &lease(),
+                fs::read(&asset).unwrap(),
+                "9.9.9",
+            )
+            .await
+            .unwrap();
+            assert_eq!(serde_json::to_value(again).unwrap()["status"], "reused");
+        }
+
+        #[tokio::test]
+        async fn install_in_wsl_refuses_a_download_that_does_not_match_the_pin_and_a_downgrade() {
+            let (temp, app, id) = session("/").await;
+            let (asset, managed) =
+                installable(temp.path(), &app, "#!/bin/sh\necho 'lazysh-agent 9.9.9'\n");
+            let host = host(&app, &id).await;
+            // The distribution downloads other bytes than the release pins.
+            fs::write(&asset, "#!/bin/sh\necho tampered\n").unwrap();
+            assert_eq!(refused(&host).await, "companion_verification_failed");
+            assert!(!managed.exists(), "a refused download installs nothing");
+            // A newer managed companion is never replaced.
+            fs::create_dir_all(managed.parent().unwrap()).unwrap();
+            let newer = script(&managed, "#!/bin/sh\necho 'lazysh-agent 99.0.0'\n");
+            fs::set_permissions(&newer, fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(refused(&host).await, "companion_newer_installed");
+        }
+
         #[tokio::test]
         async fn wsl_missing_or_unsafe_companions_never_fall_through_to_the_device() {
             let (temp, app, id) = session("/").await;
