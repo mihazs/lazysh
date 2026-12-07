@@ -500,7 +500,7 @@ for(const size of [{width:390,height:844},{width:390,height:500},{width:320,heig
   const agent=await openWork(page,'forest');await settled(agent);
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'}),send=agent.getByRole('button',{name:'Send to the agent'}),stop=agent.getByRole('button',{name:'Request stop'});
   const pill=agent.locator('.agent-composer-field');
-  const geometry=async()=>({pill:await boxOf(pill),send:await boxOf(send),field:await boxOf(field),icons:await Promise.all(await agent.locator('.agent-composer-field > .icon-button').all().then(all=>all.map(boxOf)))});
+  const geometry=async()=>({pill:await boxOf(pill),send:await boxOf(send),field:await boxOf(field),icons:await Promise.all(await agent.locator('.agent-composer-field > .icon-button:visible').all().then(all=>all.map(boxOf)))});
   await field.focus();
   const one=await geometry();
   // Send is the only disc beside the pill, 6 px away and bottom-aligned with it. Stop (the agent works) is inside the pill, at the
