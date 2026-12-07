@@ -1,4 +1,6 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
+import type {ScreenSource} from './AgentPickerDock';
+import {questionPage, readScreen, rowsNow, type QuestionPage} from './agentQuestionPage';
 import type {DialogAnswer, DialogAnswerer} from './ChatTerminalInput';
 import {t} from './i18n/core';
 
@@ -50,41 +52,109 @@ export function QuestionReadOnly({questions, onOpenTerminal}: {questions: readon
   </>;
 }
 
-/** Answers the open AskUserQuestion dialog one page (question) at a time with the keys the terminal takes for it: an option's digit,
+/** Answers the open question dialog one page (question) at a time with the keys the terminal takes for it: an option's digit,
  * the Submit row, or the free-text row and the typed answer; then the review page's "Submit answers" when the dialog has one
- * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it. */
-export default function QuestionAnswers({questions, answerer, keys = 'claude'}: {questions: readonly Question[]; answerer: DialogAnswerer; keys?: QuestionKeys}) {
+ * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it.
+ * With the pane's `screen` the card follows the page the terminal shows (also one the person moved in the terminal), sends nothing to a page it is not on,
+ * and stops with a message when a key leaves the terminal on the same page. Without one it counts the pages itself. */
+export default function QuestionAnswers({questions, answerer, keys = 'claude', screen}: {questions: readonly Question[]; answerer: DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource}) {
   const [index, setIndex] = useState(0);
-  const [sent, setSent] = useState<readonly string[]>([]);
-  const review = keys === 'claude' && (questions.length > 1 || questions[0].multiple);
+  const [sent, setSent] = useState<Readonly<Record<number, string>>>({});
+  const [review, setReview] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const flying = useRef(false);
+  const hasReview = keys === 'claude' && (questions.length > 1 || questions[0].multiple);
+  const pageNow = () => screen ? questionPage(keys, rowsNow(screen), questions) : undefined;
+  useEffect(() => {
+    if (!screen) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => {
+      timer = undefined;
+      const page = pageNow();
+      if (page === undefined || flying.current) return;
+      setReview(page === 'review');
+      if (page !== 'review') setIndex(page);
+    };
+    follow();
+    const subscription = screen.subscribe(() => {timer ??= setTimeout(follow, 150);}, ['output']);
+    return () => {subscription.dispose(); clearTimeout(timer);};
+  }, [screen, keys, questions]);
+  /** Before a key: false (and the card moves to the page the terminal shows) when the terminal is not on `expected`. */
+  const onPage = async (expected: QuestionPage) => {
+    if (!screen) return true;
+    const page = questionPage(keys, await readScreen(screen), questions);
+    if (page === undefined || page === expected) return true;
+    setReview(page === 'review');
+    if (page !== 'review') setIndex(page);
+    return false;
+  };
+  /** After a key: whether the terminal reached `target`. A screen that shows no page is not a refusal, since nothing was read from it. */
+  const reached = async (target: QuestionPage, from: QuestionPage) => {
+    if (!screen) {if (target === 'review') await pause(600); return true;}
+    let page: QuestionPage | undefined = from;
+    for (let attempt = 0; attempt < 20 && page !== target; attempt++) {await pause(150); page = questionPage(keys, await readScreen(screen), questions);}
+    return page === target || page === undefined;
+  };
+  const last = index === questions.length - 1;
+  if (review) return <div className="chat-question-pages">
+    {questions.map((question, page) => sent[page] && <p key={page} className="chat-question-sent">{sent[page]}</p>)}
+    <div className="chat-question-answer">
+      <p className="chat-question-step">{t('agentQuestionReview')}</p>
+      <ReviewSubmit disabled={submitted} onSubmit={async () => {
+        if (!await onPage('review')) return false;
+        flying.current = true;
+        try {if (!await answerer({kind: 'select', option: 1, of: 2})) return false; setSubmitted(true); return true;} finally {flying.current = false;}
+      }}/>
+    </div>
+  </div>;
   return <div className="chat-question-pages">
-    {sent.map((line, page) => <p key={page} className="chat-question-sent">{line}</p>)}
-    <QuestionAnswer key={index} question={questions[index]} answerer={answerer} review={review && index === questions.length - 1} typed={keys === 'claude'}
-      onSent={line => {if (index < questions.length - 1) {setSent([...sent, `${title(questions[index])} ${line}`]); setIndex(index + 1);}}}
+    {questions.map((question, page) => page < index && sent[page] && <p key={page} className="chat-question-sent">{sent[page]}</p>)}
+    <QuestionAnswer key={index} question={questions[index]} answerer={answerer} review={hasReview && last} typed={keys === 'claude'}
+      before={() => onPage(index)} fly={on => {flying.current = on;}}
+      after={async () => last ? true : await reached(index + 1, index)}
+      reviewReady={() => reached('review', index)}
+      onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
       step={questions.length > 1 ? t('agentQuestionStep', {n: index + 1, m: questions.length}) : undefined}/>
   </div>;
 }
 
-function QuestionAnswer({question, answerer, review, typed, onSent, step}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean; onSent: (line: string) => void; step?: string}) {
+function ReviewSubmit({disabled, onSubmit}: {disabled: boolean; onSubmit: () => Promise<boolean>}) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>(disabled ? 'sent' : 'idle');
+  return <>
+    <button type="button" className="chat-question-submit" disabled={state === 'sending' || state === 'sent'}
+      onClick={() => {setState('sending'); void onSubmit().then(ok => setState(ok ? 'sent' : 'failed'));}}>{t('agentQuestionSubmitAnswers')}</button>
+    {state === 'sent' && <p role="status">{t('agentAnswerSent')}</p>}
+    {state === 'failed' && <p role="alert">{t('agentAnswerFailed')}</p>}
+  </>;
+}
+
+function QuestionAnswer({question, answerer, review, typed, before, fly, after, reviewReady, onSent, step}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean;
+  before: () => Promise<boolean>; fly: (on: boolean) => void; after: () => Promise<boolean>; reviewReady: () => Promise<boolean>; onSent: (line: string) => void; step?: string}) {
   const [ready, setReady] = useState(false);
   const [checked, setChecked] = useState<readonly number[]>([]);
   const [text, setText] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'stalled'>('idle');
   const of = question.options.length;
   // A tap that landed as the card appeared must not answer.
   useEffect(() => {const timer = setTimeout(() => setReady(true), 400); return () => clearTimeout(timer);}, []);
   async function send(steps: readonly (DialogAnswer | 'review')[], line: string) {
     if (state === 'sending' || state === 'sent') return;
     setState('sending');
-    for (const step of steps) {
-      // The review page needs a moment to draw before its digit means "Submit answers".
-      if (step === 'review') await pause(600);
-      if (!await answerer(step === 'review' ? {kind: 'select', option: 1, of: 2} : step)) {setState('failed'); return;}
-    }
+    fly(true);
+    try {
+      // The terminal may show another page than this card (moved there, or a key lost): nothing is sent to it, and the card moves to the page it shows.
+      if (!await before()) {setState('idle'); return;}
+      for (const step of steps) {
+        // The review page needs a moment to draw before its digit means "Submit answers".
+        if (step === 'review' && !await reviewReady()) {setState('stalled'); return;}
+        if (!await answerer(step === 'review' ? {kind: 'select', option: 1, of: 2} : step)) {setState('failed'); return;}
+      }
+      if (!await after()) {setState('stalled'); return;}
+    } finally {fly(false);}
     setState('sent');
     onSent(line);
   }
-  const busy = !ready || state === 'sending' || state === 'sent';
+  const busy = !ready || state === 'sending' || state === 'sent' || state === 'stalled';
   const tail = review ? ['review' as const] : [];
   return <div className="chat-question-answer">
     {step && <p className="chat-question-step">{step}</p>}
@@ -106,5 +176,6 @@ function QuestionAnswer({question, answerer, review, typed, onSent, step}: {ques
     </form>}
     {state === 'sent' && <p role="status">{t('agentAnswerSent')}</p>}
     {state === 'failed' && <p role="alert">{t('agentAnswerFailed')}</p>}
+    {state === 'stalled' && <p role="alert">{t('agentQuestionStalled')}</p>}
   </div>;
 }

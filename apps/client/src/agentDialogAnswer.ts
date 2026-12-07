@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from 'react';
+import type {ScreenSource} from './AgentPickerDock';
 import type {DialogAnswerer, TerminalControl} from './ChatTerminalInput';
 
 /** The Agent view answers a dialog through the composer's bound input without either component holding the other's props:
@@ -6,7 +7,7 @@ import type {DialogAnswerer, TerminalControl} from './ChatTerminalInput';
  * and the conversation reads the combination. One entry per terminal session. A second guard, which only needs the pane to
  * still belong to the same reported session, lets the background-work panel send one message (a request to stop a task). */
 export type TaskStopper = (text: string) => Promise<boolean>;
-type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; open?: boolean; questionCard?: boolean};
+type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; open?: boolean; questionCard?: boolean; screen?: ScreenSource};
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
@@ -29,6 +30,9 @@ export const useComposerControl = (sessionId: string): TerminalControl | undefin
 /** Whether the conversation draws an unanswered question as its own card, which then is the native surface for that question. */
 export const publishQuestionCard = (sessionId: string, questionCard: boolean) => {if (!!entries.get(sessionId)?.questionCard !== questionCard) update(sessionId, {questionCard});};
 export const useQuestionCard = (sessionId: string): boolean => useSyncExternalStore(subscribe, () => !!entries.get(sessionId)?.questionCard);
+/** The pane's screen, which the question card reads to follow the page the agent's dialog shows. */
+export const publishAnswerScreen = (sessionId: string, screen?: ScreenSource) => update(sessionId, {screen});
+export const useAnswerScreen = (sessionId: string): ScreenSource | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.screen);
 export const publishTaskGuard = (sessionId: string, taskGuard?: () => Promise<boolean>) => update(sessionId, {taskGuard});
 const subscribe = (listener: () => void) => {listeners.add(listener); return () => {listeners.delete(listener);};};
 export const useDialogAnswerer = (sessionId: string): DialogAnswerer | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.answerer);

@@ -792,8 +792,12 @@ timeline, and the card is where it is answered:
   which picks its free-text row and types the line; it never takes focus by itself, so the terminal input keeps it.
 - **One page at a time.** A call with several questions shows `Question 2 of 3` and only the current question's choices.
   A page already sent stays above as one line. Claude Code's review page is confirmed after the last page, and Codex takes
-  each digit as select and submit. The card follows its own taps: it does not read which page the terminal shows, so a page
-  answered in the terminal leaves the card behind until the agent records the answer.
+  each digit as select and submit. The card reads which page the terminal shows (Claude Code: the question under its tab row,
+  or `Review your answers`; Codex: `Question n/m`), so a page moved in the terminal moves the card, and a terminal on the
+  review page shows **Submit answers**. Before each answer the screen is read again: a terminal that is no longer on the
+  card's page gets nothing, and the card moves to the page it shows. After a page's keys the card waits for the next page to
+  appear; when the terminal stays on the same page it stops with a message and sends nothing more. A pane whose screen the
+  view cannot read (or shows no dialog it knows) falls back to counting the pages itself. A **Back** button is not drawn yet.
 - **The answer the agent recorded.** When the call has its result, the card shows each question with its answer, marks an
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
   agent says you declined). The answers are read from the result text (Claude Code `"Q"="A"`, Codex `{"answers":{id:{answers}}}`),
