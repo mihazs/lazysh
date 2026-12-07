@@ -731,12 +731,12 @@ fn a_redacted_recorded_failed_resume_keeps_its_script_and_run_identity() {
     assert_eq!(work[0]["state"], "failed");
 }
 
-#[test]
-fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
+/// Writes the redacted recorded journal under a launched workflow and, when `status` is given,
+/// the run's summary file with that terminal status; returns the parent transcript path.
+fn recorded_run(directory: &std::path::Path, status: Option<&str>) -> std::path::PathBuf {
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/claude-stopped-workflow.json")).unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let parent = directory.path().join("sess.jsonl");
+    let parent = directory.join("sess.jsonl");
     let mut log = Log(Vec::new());
     log.push("user", 0, json!("Run"));
     log.call(1, "workflow-call", "Workflow", json!({"name":"redacted"}));
@@ -760,26 +760,42 @@ fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
             .collect::<String>(),
     )
     .unwrap();
-    let active = read_work(&parent);
-    let active = active
-        .iter()
+    if let Some(status) = status {
+        let mut summary = fixture["summary"].clone();
+        summary["status"] = json!(status);
+        let path = session.join("workflows/wf_recorded.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, summary.to_string()).unwrap();
+    }
+    parent
+}
+
+fn workflow_row(parent: &std::path::Path) -> Value {
+    read_work(parent)
+        .into_iter()
         .find(|item| item["kind"] == "workflow")
-        .unwrap();
+        .unwrap()
+}
+
+fn count_agents(row: &Value, state: &str) -> usize {
+    row["workflow"]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|agent| agent["state"] == state)
+        .count()
+}
+
+#[test]
+fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = recorded_run(directory.path(), None);
+    let active = workflow_row(&parent);
     assert_eq!(active["state"], "running");
-    let active_agents = active["workflow"]["agents"].as_array().unwrap();
-    assert_eq!(active_agents.len(), 27);
-    assert_eq!(
-        active_agents
-            .iter()
-            .filter(|agent| agent["state"] == "running")
-            .count(),
-        1
-    );
-    let summary = session.join("workflows/wf_recorded.json");
-    fs::create_dir_all(summary.parent().unwrap()).unwrap();
-    fs::write(summary, fixture["summary"].to_string()).unwrap();
-    let work = read_work(&parent);
-    let row = work.iter().find(|item| item["kind"] == "workflow").unwrap();
+    assert_eq!(active["workflow"]["agents"].as_array().unwrap().len(), 27);
+    assert_eq!(count_agents(&active, "running"), 1);
+    let parent = recorded_run(directory.path(), Some("killed"));
+    let row = workflow_row(&parent);
     let expected: Value =
         serde_json::from_str(include_str!("fixtures/claude-stopped-projection.json")).unwrap();
     assert_eq!(row["workflow"], expected);
@@ -788,27 +804,22 @@ fn a_redacted_recorded_stopped_workflow_preserves_agent_order_and_outcomes() {
     assert_eq!(agents.len(), 27);
     assert_eq!(agents[0]["agentId"], "agent01");
     assert_eq!(agents[26]["agentId"], "agent27");
-    assert_eq!(
-        agents
-            .iter()
-            .filter(|agent| agent["state"] == "done")
-            .count(),
-        23
-    );
-    assert_eq!(
-        agents
-            .iter()
-            .filter(|agent| agent["state"] == "failed")
-            .count(),
-        3
-    );
-    assert_eq!(
-        agents
-            .iter()
-            .filter(|agent| agent["state"] == "unknown")
-            .count(),
-        1
-    );
+    assert_eq!(count_agents(&row, "done"), 23);
+    assert_eq!(count_agents(&row, "failed"), 3);
+    assert_eq!(count_agents(&row, "unknown"), 1);
+}
+
+// Structural variant of the recorded stopped run: the observed journal with a `failed` summary.
+// No real failed-run recording exists yet, so the summary status spelling is the code's own assumption.
+#[test]
+fn a_workflow_whose_summary_says_failed_ends_failed_and_keeps_its_agent_outcomes() {
+    let directory = tempfile::tempdir().unwrap();
+    let row = workflow_row(&recorded_run(directory.path(), Some("failed")));
+    assert_eq!(row["state"], "failed");
+    assert_eq!(count_agents(&row, "running"), 0);
+    assert_eq!(count_agents(&row, "done"), 23);
+    assert_eq!(count_agents(&row, "failed"), 3);
+    assert_eq!(count_agents(&row, "unknown"), 1);
 }
 
 #[test]
