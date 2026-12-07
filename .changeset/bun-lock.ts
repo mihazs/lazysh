@@ -1,6 +1,6 @@
 import { join, sep } from 'node:path';
 
-// Bun 1.3.14 leaves version-only workspace lock entries stale on install.
+// Bun 1.3.14 left version-only workspace lock entries stale on install (1.4.5 rewrites them); the module still validates the lock.
 // New/renamed packages require a reviewed release change, not inferred ownership.
 export const ownedWorkspaces = {
   'apps/agent': '@lazysh/agent',
