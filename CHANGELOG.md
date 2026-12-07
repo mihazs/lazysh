@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.2.0] - 2026-12-07
+
+### New
+
+- **agents:** change the model and effort from the Agent view's model badge, starting with Claude Code ([#3946](https://github.com/mihazs/lazysh/pull/3946))
+
+### Fixed
+
+- **settings:** show an icon beside every Preferences row ([#3936](https://github.com/mihazs/lazysh/pull/3936))
+
 ## [2.1.1] - 2026-12-07
 
 ### Fixed

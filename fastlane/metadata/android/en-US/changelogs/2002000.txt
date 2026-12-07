@@ -1,0 +1,3 @@
+- change the model and effort from the Agent view's model badge, starting with Claude Code
+- show an icon beside every Preferences row
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.2.0
