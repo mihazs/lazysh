@@ -361,6 +361,7 @@ fn read_records(
     let mut messages = Vec::new();
     let mut output_bytes = 0;
     let mut pending_tail = false;
+    let mut mode = None;
     while next_offset < length
         && next_offset - offset < MAX_SCAN
         && messages.len() < usize::from(limit)
@@ -401,6 +402,11 @@ fn read_records(
             output_bytes += size;
             messages.push(message);
         }
+        if matches!(agent, TranscriptAgent::KimiCode) {
+            mode = event_adapters::kimi_wire_mode(&record)
+                .map(str::to_owned)
+                .or(mode);
+        }
         next_offset += bytes as u64;
     }
     Ok(TranscriptPage {
@@ -417,7 +423,8 @@ fn read_records(
         activity: None,
         queued: Vec::new(),
         work: None,
-        session: None,
+        // Only the mode this page's records changed: the reader keeps the earlier one until a page reports another.
+        session: mode.map(|mode| json!({"mode": mode})),
     })
 }
 
