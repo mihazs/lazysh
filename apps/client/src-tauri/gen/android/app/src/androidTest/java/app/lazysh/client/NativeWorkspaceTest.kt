@@ -5816,6 +5816,9 @@ class NativeWorkspaceTest {
         val fixture = ownedSshFixture()
         val nativeRmux = fixture.optJSONObject("tmux")?.optString("binary") == "rmux"
         if (nativeRmux) android.system.Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
+        // The hosted job's token lifts the anonymous GitHub quota the install lookup shares with other jobs on the runner IP.
+        InstrumentationRegistry.getArguments().getString("lazyshCompanionReleaseToken")?.takeIf { requireCompanion && it.isNotEmpty() }
+            ?.let { android.system.Os.setenv("LAZYSH_COMPANION_RELEASE_TOKEN", it, true) }
         if (requireHerdr) require(fixture.getJSONObject("herdr").getString("name") == "owned-guard") { "Owned Herdr fixture required" }
         require(requireHerdrMosh == fixture.optBoolean("herdrMosh", false)) { "Owned Herdr transport fixture mismatch" }
         require(requireRecorded == fixture.has("recorded")) { "Recorded fixture mode mismatch" }

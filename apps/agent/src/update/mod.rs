@@ -198,6 +198,7 @@ async fn resolve_if_changed(
         env_proxy: true,
         timeout: Duration::from_secs(if download { 600 } else { 60 }),
         idle_timeout: Some(Duration::from_secs(30)),
+        token: None,
     })?;
     let (channel, prerelease) = match args.channel {
         Some(Channel::Prerelease) => ("prerelease", true),
