@@ -6,7 +6,7 @@ export type ModelEffort = {id: string; name?: string | null; description?: strin
 /** `group` is a heading to list the model under (OpenCode: its provider); `reportedAs` is the id the agent's own transcript uses for it when that is not `id`. */
 export type ModelEntry = {id: string; name: string; description?: string | null; section?: 'main' | 'more'; group?: string; reportedAs?: string; defaultEffort?: string | null; efforts: ModelEffort[]};
 export type ModelCapability = {version: number; canModel: boolean; canEffort: boolean; midTurn: 'refuse' | 'queue' | 'apply'; mechanism: string; readOnly?: string};
-/** `current` is what the host read from the agent for this session, when the agent can say. */
+/** `current` is what the host read from the agent for this session, when the agent can say; for an agent that reports nothing else (Cline) it is what its own settings name: configured, not proof of the running session. */
 export type ModelCatalog = {agent: string; models: ModelEntry[]; capability: ModelCapability; current?: {model: string; effort?: string}};
 export type ModelChange = {model?: string; effort?: string};
 export type ModelOutcome = {result: 'applied' | 'queued' | 'refused'; reason?: string; observed?: {model: string; effort?: string}};

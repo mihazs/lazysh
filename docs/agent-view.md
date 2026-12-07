@@ -215,6 +215,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported | not reported | n/a |
+  | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.

@@ -13,7 +13,7 @@ async function open(page: Page, answers: Record<string, unknown>, agent = 'claud
     const sent: unknown[] = [];
     (window as unknown as {sent: unknown[]}).sent = sent;
     const {mountAgentModelHarness} = await import('/e2e/fixtures/AgentModelHarness.tsx');
-    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode');
+    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline');
   }, [answers, agent] as const);
 }
 const sent = (page: Page) => page.evaluate(() => (window as unknown as {sent: [string, Record<string, unknown>][]}).sent);
@@ -74,4 +74,14 @@ test('OpenCode models are grouped by provider and a change is sent by session id
   expect(set).toMatchObject({agentSessionId: 'ses_1', model: 'openai/gpt-5', effort: 'high'});
   expect(set.paneId).toBeUndefined();
   await expect(page.getByRole('button', {name: 'Model GPT-5, effort high. Change'})).toBeFocused();
+});
+
+test('a state-only agent shows the model its settings name as configured, with its reason, on a phone and a desktop', async ({page}) => {
+  const cline = {schemaVersion: 1, agent: 'cline', current: {model: 'anthropic/claude-sonnet-4.5', effort: 'high'}, models: [], capability: {version: 1, canModel: false, canEffort: false, midTurn: 'refuse', mechanism: 'providerSettings', readOnly: 'agent_cannot_switch'}};
+  await open(page, {agent_models_list: cline}, 'cline');
+  const chip = page.getByRole('button', {name: "Model anthropic/claude-sonnet-4.5, effort high. Cline can't change model from here."});
+  await expect(chip).toHaveAttribute('title', "Set in Cline's settings; the running session may use another.");
+  await chip.click();
+  await expect(page.locator('.agent-status-bar').getByRole('status')).toContainText("Cline can't change model from here.");
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

@@ -320,11 +320,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
   // The model chip's picker: the host lists the agent's models for this pane and switches one. Only a live tmux pane can be driven,
-  // except for OpenCode, whose own service switches a session by its id with no multiplexer.
+  // except for OpenCode, whose own service switches a session by its id with no multiplexer. Cline has no conversation to read, so its pane is named by the hook report.
   const modelPane = tmux ? row?.paneId ?? undefined : undefined;
+  const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
   const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', session: {model: info?.model, effort: info?.effort}, invoke,
-    target: shown && fresh && !selected && kept && (modelPane || kept.agent === 'opencode' && row?.sessionId)
-      ? {sessionId, agent: modelAgent(kept.agent), paneId: modelPane, server: modelPane ? paneServer : undefined, agentSessionId: row?.sessionId} : undefined});
+    target: shown && fresh && !selected && modelKind && (modelPane || modelKind === 'opencode' && row?.sessionId)
+      ? {sessionId, agent: modelKind, paneId: modelPane, server: modelPane ? paneServer : undefined, agentSessionId: row?.sessionId} : undefined});
   // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.
   const reportedRow = !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
@@ -488,6 +489,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {!reader && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
       {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
+      {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>

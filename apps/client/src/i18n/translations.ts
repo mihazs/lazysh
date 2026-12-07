@@ -2840,6 +2840,7 @@ const translations = {
   agentModelReasonUnsupportedEffort: ["esse modelo não tem esse esforço", "ese modelo no tiene ese esfuerzo"],
   agentModelReasonPaneBusy: ["o agente está respondendo a uma mensagem", "el agente está respondiendo a un mensaje"],
   agentModelReasonTimeout: ["sem resposta a tempo", "sin respuesta a tiempo"],
+  agentModelConfiguredHint: ["Definido nas configurações do {{agent}}; a sessão em execução pode usar outro.", "Definido en los ajustes de {{agent}}; la sesión en curso puede usar otro."],
   agentModelReadOnlyAgent: ["{{agent}} não permite trocar o modelo por aqui.", "{{agent}} no permite cambiar el modelo desde aquí."],
   agentModelReadOnlyNoInput: ["Esta tela não consegue digitar no {{agent}}, então o modelo não pode ser trocado por aqui. Use um painel tmux.", "Esta vista no puede escribir en {{agent}}, así que no se puede cambiar el modelo desde aquí. Usa un panel de tmux."],
   agentModelReadOnlyVersion: ["Esta versão do {{agent}} ainda não foi verificada para trocar o modelo.", "Esta versión de {{agent}} aún no se ha verificado para cambiar el modelo."],

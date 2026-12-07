@@ -10,6 +10,8 @@ locking, private-cache and refresh behavior remain traceable to upstream.
   availability, and opaque quota target/refresh/projection primitives. Provider
   modules stay private. Dead-code/import allowances preserve unmodified
   upstream reexports without opening login or configuration mutation APIs.
+  `cline_settings_paths` re-exports Cline's store-path rule so the companion reads
+  the configured model from the same file without a second copy of that rule.
 - `src/tui/app.rs`: extract only target identity, account routing, refresh
   dispatch and freshness. Remove UI state, event/render code and notification
   execution. Existing per-provider credential/cache locking remains intact.

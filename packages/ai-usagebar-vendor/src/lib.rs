@@ -80,6 +80,9 @@ pub use report::{
 };
 pub use vendor::VendorId;
 
+/// Where Cline CLI 3.0.74 keeps its provider settings; the one place that path rule lives.
+pub use cline::creds::default_paths as cline_settings_paths;
+
 pub use vendor::{HTTP_CLIENT_TIMEOUT, register_secret_env_vars, same_origin_redirect_policy};
 
 pub use config::resolved_path as resolved_config_path;
