@@ -1,16 +1,14 @@
 // @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {act,cleanup,render,screen} from '@testing-library/react';
 import {invoke} from '@tauri-apps/api/core';
-import {applyAccessStatus} from './access';
+import {installFakeTimerAccess} from './test/fakeTimerAccess';
 import {useCurrentPaneAgent} from './useCurrentPaneAgent';
 import {tmuxChatSnapshot} from './test/tmuxChat';
 import type {HerdrTree} from './useHerdrNavigation';
 
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
-let revision=0;
-beforeEach(()=>{vi.useFakeTimers();applyAccessStatus({initialized:true,supported:true,reason:'',enabled:true,locked:false,generation:String(++revision),nonce:'b'.repeat(64)});});
-afterEach(()=>{cleanup();vi.clearAllMocks();vi.useRealTimers();});
+installFakeTimerAccess();
 
 const pane=(id:string,focused:boolean)=>({workspace_id:'w1',tab_id:'w1:t1',pane_id:id,terminal_id:`term-${id}`,cwd:'/work',focused,agent_status:'idle' as const});
 const agent=(id:string,name:string|null)=>({terminal_id:`term-${id}`,workspace_id:'w1',tab_id:'w1:t1',pane_id:id,agent_status:'idle' as const,agent:name,name:null});
