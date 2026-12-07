@@ -4538,6 +4538,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[path = "agent_board_multiplexer_fixture.rs"]
     mod agent_board_multiplexer_fixture;
+    #[cfg(target_os = "linux")]
+    #[path = "agent_pane_tap_fixture.rs"]
+    mod agent_pane_tap_fixture;
     #[cfg(unix)]
     #[path = "agent_terminal_fixture.rs"]
     mod agent_terminal_fixture;
@@ -8515,6 +8518,13 @@ mod tests {
         openssh_interoperability(OpenSshCheck::AgentMultiplexers).await;
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires owned OpenSSH, a current-source companion binary, tmux, Zellij and rmux (LAZYSH_TEST_RMUX)"]
+    async fn openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_and_zellij_panes() {
+        openssh_interoperability(OpenSshCheck::AgentPaneTap).await;
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "requires owned OpenSSH and a current-source companion binary"]
@@ -8574,6 +8584,8 @@ mod tests {
         AgentBoard,
         #[cfg(target_os = "linux")]
         AgentMultiplexers,
+        #[cfg(target_os = "linux")]
+        AgentPaneTap,
         AccountUsage,
     }
 
@@ -8678,7 +8690,9 @@ mod tests {
             String::new()
         };
         #[cfg(target_os = "linux")]
-        let environment = if matches!(
+        let environment = if matches!(check, OpenSshCheck::AgentPaneTap) {
+            agent_pane_tap_fixture::environment(dir.path())
+        } else if matches!(
             check,
             OpenSshCheck::AgentBoard | OpenSshCheck::AgentMultiplexers
         ) {
@@ -8783,6 +8797,11 @@ mod tests {
                 dir.path(),
             ))
             .await;
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if matches!(check, OpenSshCheck::AgentPaneTap) {
+            Box::pin(agent_pane_tap_fixture::verify(&app, &id, dir.path())).await;
             return;
         }
         if matches!(check, OpenSshCheck::TranscriptImages) {
