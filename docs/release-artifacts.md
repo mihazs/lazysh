@@ -310,9 +310,22 @@ connection, a truncated POM, or `Could not find|resolve group:artifact`. It name
 and the reason in the log. A compile, test, lint or dependency-verification failure is returned
 at once. The script adds no cache and no `--refresh-dependencies`, so each retry downloads and
 verifies exactly like the first run. `buildSrc/settings.gradle.kts` also lets the `kotlin-dsl`
-classpath fall back to Maven Central when the plugin portal reports it missing; Gradle moves to
-the next repository only on "not found", never on a 429 or 5xx, and the F-Droid scanner rejects
-any repository other than the standard ones, so no mirror is added.
+classpath fall back to Maven Central when the plugin portal reports it missing.
+
+Gradle moves to the next repository only on "not found", never on a 429 or 5xx, and Maven
+Central keeps answering 429 to shared runner addresses for longer than any retry wait (release
+builds failed all five attempts on `org.codehaus.groovy:groovy:3.0.22`, a lint tool
+dependency). So the release Android job (`maven-mirror: 'true'` on the `android-toolchains`
+action) and the F-Droid source build (the "Install the Maven Central mirror" step, inside the
+container) install `.github/gradle/maven-mirror.init.gradle` into `~/.gradle/init.d/`. It puts
+Google's Maven Central mirror, `https://maven-central.storage-download.googleapis.com/maven2/`
+(override with `LAZYSH_MAVEN_MIRROR_URL`), ahead of every repository: it serves what Central has
+and answers 404 for the rest, so Google Maven, the plugin portal and Maven Central itself remain
+the fallbacks. The mirror serves byte-identical files (the `groovy-3.0.22.pom` SHA-1 matches
+Central's), Gradle still checks each download against the published checksum, no version
+changes, and the init script lives outside the source tree, so the F-Droid scanner and the
+reproducible source build see the same repositories as before. Pull request and emulator
+builds do not install it.
 
 Linux/Windows/macOS architecture coverage and signing status must be listed
 per file. Android ARM64 is the existing production target; emulator x86_64 debug
