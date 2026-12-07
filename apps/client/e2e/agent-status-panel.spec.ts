@@ -28,11 +28,11 @@ test('the status panel lists background work compactly and stays inside the view
   expect(box!.x+box!.width).toBeLessThanOrEqual(viewport.width);
 });
 
-test('the reported model shares the background-work row and explains read-only access',async({page,isMobile})=>{
+test('the reported model shares the background-work row and says why it cannot be changed without a live pane',async({page,isMobile})=>{
   const model='reported-'+ 'x'.repeat(49);
   await openAgentWork(page,messages,{session:{model,effort:'high'}});
   const row=page.locator('.agent-status-bar');
-  const chip=row.getByRole('button',{name:`Model ${model}, effort high. Model changes are unavailable in this view.`});
+  const chip=row.getByRole('button',{name:`Model ${model}, effort high. This view can't type into Claude Code, so the model can't be changed from here. Use a tmux pane.`});
   for(const width of isMobile?[360,390]:[1280]) {
     const viewport=page.viewportSize()!;
     await page.setViewportSize({...viewport,width});
@@ -53,5 +53,5 @@ test('the reported model shares the background-work row and explains read-only a
     }
   }
   await chip.click();
-  await expect(row.getByRole('status')).toHaveText('Model changes are unavailable in this view.');
+  await expect(row.getByRole('status')).toHaveText("This view can't type into Claude Code, so the model can't be changed from here. Use a tmux pane.");
 });

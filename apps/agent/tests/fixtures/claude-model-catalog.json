@@ -1,0 +1,127 @@
+{
+ "version": 2,
+ "fetchedAt": 1796619936230,
+ "staleAt": 1796619958452,
+ "catalog": {
+  "surface": "cc",
+  "config": {
+   "id": "cc",
+   "models": [
+    {
+     "id": "claude-opus-5-5",
+     "name": "Opus 5.5",
+     "description": "For complex work and everyday tasks",
+     "section": "main",
+     "thinking": {
+      "type": "effort",
+      "effort_options": [
+       {
+        "id": "low",
+        "name": "Low"
+       },
+       {
+        "id": "medium",
+        "name": "Medium",
+        "badge": {
+         "message": "Recommended"
+        }
+       },
+       {
+        "id": "high",
+        "name": "High"
+       },
+       {
+        "id": "xhigh",
+        "name": "Extra"
+       },
+       {
+        "id": "max",
+        "name": "Max"
+       }
+      ]
+     },
+     "runtime": {
+      "default_effort": "medium"
+     },
+     "min_claude_code_version": "2.1.280"
+    },
+    {
+     "id": "claude-sonnet-5-5",
+     "name": "Sonnet 5.5",
+     "description": "Most efficient for simpler tasks",
+     "section": "main",
+     "thinking": {
+      "type": "effort",
+      "effort_options": [
+       {
+        "id": "low"
+       },
+       {
+        "id": "medium"
+       },
+       {
+        "id": "high"
+       }
+      ]
+     },
+     "runtime": {
+      "default_effort": "high"
+     }
+    },
+    {
+     "id": "claude-future-9",
+     "name": "Future 9",
+     "description": "Needs a newer Claude Code",
+     "section": "main",
+     "thinking": {
+      "type": "none"
+     },
+     "min_claude_code_version": "2.9.0"
+    },
+    {
+     "id": "claude-sonnet-4-6",
+     "name": "Sonnet 4.6",
+     "section": "overflow",
+     "thinking": {
+      "type": "effort",
+      "effort_options": [
+       {
+        "id": "low",
+        "name": "L"
+       },
+       {
+        "id": "medium",
+        "name": "M"
+       },
+       {
+        "id": "high",
+        "name": "H"
+       },
+       {
+        "id": "max",
+        "name": "X"
+       }
+      ]
+     },
+     "runtime": {
+      "default_effort": "high"
+     }
+    },
+    {
+     "id": "claude-haiku-4-5-20251001",
+     "name": "Haiku 4.5",
+     "section": "overflow",
+     "thinking": {
+      "type": "none"
+     }
+    },
+    {
+     "id": "claude-bad",
+     "name": "Bad\nname",
+     "section": "main"
+    }
+   ],
+   "provider_alias_targets": {}
+  }
+ }
+}

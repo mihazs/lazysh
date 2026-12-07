@@ -1,0 +1,283 @@
+//! `lazysh-agent models` and `set-model`: which models an agent offers on this host and, where a verified mechanism exists,
+//! switching one (#2236, #3925). Lists come from the agent's own files, never from a list in the app. Every agent kind has an
+//! adapter; one without a verified mechanism answers `capability.readOnly` with a fixed reason, so the app degrades instead of failing.
+use crate::{Error, Result};
+use clap::ValueEnum;
+use serde::Serialize;
+use std::path::PathBuf;
+
+mod claude;
+mod codex;
+
+const MAX_TEXT: usize = 400;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum ModelAgent {
+    Claude,
+    Codex,
+    Opencode,
+    Antigravity,
+    Gemini,
+    Grok,
+    Cline,
+    Copilot,
+    Kimi,
+    Droid,
+    Cursor,
+    Amp,
+    Pi,
+}
+impl ModelAgent {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Opencode => "opencode",
+            Self::Antigravity => "antigravity",
+            Self::Gemini => "gemini",
+            Self::Grok => "grok",
+            Self::Cline => "cline",
+            Self::Copilot => "copilot",
+            Self::Kimi => "kimi",
+            Self::Droid => "droid",
+            Self::Cursor => "cursor",
+            Self::Amp => "amp",
+            Self::Pi => "pi",
+        }
+    }
+}
+
+/// What a command is about: the pane to drive and the agent session whose files tell the running version.
+#[derive(Clone, Debug, Default)]
+pub struct Target {
+    /// A tmux pane id such as `%7`; without one nothing can be switched.
+    pub pane_id: Option<String>,
+    /// `tmux:<label>` for a pane on a named tmux server; absent for the default server.
+    pub server: Option<String>,
+    pub session_id: Option<String>,
+}
+impl Target {
+    pub fn new(
+        pane_id: Option<String>,
+        server: Option<String>,
+        session_id: Option<String>,
+    ) -> Result<Self> {
+        let pane_ok = pane_id.as_deref().is_none_or(|pane| {
+            pane.strip_prefix('%').is_some_and(|rest| {
+                !rest.is_empty() && rest.len() <= 12 && rest.bytes().all(|b| b.is_ascii_digit())
+            })
+        });
+        let server_ok = server.as_deref().is_none_or(crate::pane_server::valid);
+        let session_ok = session_id.as_deref().is_none_or(|id| {
+            id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        });
+        if !(pane_ok && server_ok && session_ok) {
+            return Err(Error::InvalidArgument);
+        }
+        Ok(Self {
+            pane_id,
+            server,
+            session_id,
+        })
+    }
+}
+
+/// One change: a model id and/or an effort id taken from `ModelList::models`. Never raw text or keys.
+#[derive(Clone, Debug)]
+pub struct Change {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Effort {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub description: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// `main`, or `more` for the models an agent keeps behind its own "More models" row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<&'static str>,
+    pub default_effort: Option<String>,
+    /// The levels this model supports, in the agent's order; effort is always per model.
+    pub efforts: Vec<Effort>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capability {
+    pub version: u8,
+    pub can_model: bool,
+    pub can_effort: bool,
+    /// `refuse` a change asked while a turn runs (`queue` and `apply` exist for agents that allow them).
+    pub mid_turn: &'static str,
+    pub mechanism: &'static str,
+    /// Why nothing can be switched: `agent_cannot_switch`, `no_input_path`, `unsupported_version` or `catalog_missing`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<&'static str>,
+}
+impl Capability {
+    pub(crate) fn read_only(mechanism: &'static str, reason: &'static str) -> Self {
+        Self {
+            version: 1,
+            can_model: false,
+            can_effort: false,
+            mid_turn: "refuse",
+            mechanism,
+            read_only: Some(reason),
+        }
+    }
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Actions {
+    pub list_models: bool,
+    pub set_model: bool,
+    pub set_effort: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelList {
+    pub schema_version: u8,
+    pub agent: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<String>,
+    pub models: Vec<Model>,
+    pub capability: Capability,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    pub actions: Actions,
+}
+impl ModelList {
+    pub(crate) fn new(
+        agent: ModelAgent,
+        source: Option<&'static str>,
+        models: Vec<Model>,
+        capability: Capability,
+    ) -> Self {
+        let actions = Actions {
+            list_models: !models.is_empty(),
+            set_model: capability.can_model,
+            set_effort: capability.can_effort,
+        };
+        Self {
+            schema_version: 1,
+            agent: agent.name(),
+            source,
+            fetched_at: None,
+            models,
+            capability,
+            reason: None,
+            actions,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Observed {
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    pub schema_version: u8,
+    /// `applied`, `queued` or `refused`.
+    pub result: &'static str,
+    /// One of `not_confirmed`, `dialog_closed`, `unknown_model`, `unsupported_effort`, `pane_busy`, `timeout` or a read-only reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observed: Option<Observed>,
+}
+impl Outcome {
+    pub(crate) fn applied(observed: Observed) -> Self {
+        Self {
+            schema_version: 1,
+            result: "applied",
+            reason: None,
+            observed: Some(observed),
+        }
+    }
+    pub(crate) fn refused(reason: &'static str, observed: Option<Observed>) -> Self {
+        Self {
+            schema_version: 1,
+            result: "refused",
+            reason: Some(reason),
+            observed,
+        }
+    }
+}
+
+/// One agent's way of listing and switching models. Adding an agent kind is one implementation and one arm of `adapter`.
+pub(crate) trait ModelAdapter {
+    fn list(&self, target: &Target) -> Result<ModelList>;
+    /// Switches the session. The default is for an adapter with no verified mechanism: it refuses with its read-only reason.
+    fn set(&self, target: &Target, _change: &Change) -> Result<Outcome> {
+        let reason = self
+            .list(target)?
+            .capability
+            .read_only
+            .unwrap_or("agent_cannot_switch");
+        Ok(Outcome::refused(reason, None))
+    }
+}
+
+/// A kind with no verified mechanism yet: no list, read-only with a reason the app can show.
+struct ReadOnly(ModelAgent);
+impl ModelAdapter for ReadOnly {
+    fn list(&self, _: &Target) -> Result<ModelList> {
+        Ok(ModelList::new(
+            self.0,
+            None,
+            Vec::new(),
+            Capability::read_only("none", "agent_cannot_switch"),
+        ))
+    }
+}
+
+fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
+    match agent {
+        ModelAgent::Claude => Box::new(claude::Claude),
+        ModelAgent::Codex => Box::new(codex::Codex),
+        other => Box::new(ReadOnly(other)),
+    }
+}
+
+pub fn list(agent: ModelAgent, target: &Target) -> Result<ModelList> {
+    adapter(agent).list(target)
+}
+pub fn set(agent: ModelAgent, target: &Target, change: &Change) -> Result<Outcome> {
+    if change.model.is_none() && change.effort.is_none()
+        || change.effort.is_some() && change.model.is_none()
+    {
+        return Err(Error::InvalidArgument);
+    }
+    adapter(agent).set(target, change)
+}
+
+/// Text taken from an agent's file: non-empty, bounded and free of control characters.
+pub(crate) fn text(value: &str) -> Result<&str> {
+    if value.is_empty() || value.len() > MAX_TEXT || value.chars().any(char::is_control) {
+        return Err(Error::InvalidArgument);
+    }
+    Ok(value)
+}
+pub(crate) fn config_dir(variable: &str, default: &str) -> Option<PathBuf> {
+    let root = std::env::var_os(variable)
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(default)))?;
+    root.is_absolute().then_some(root)
+}

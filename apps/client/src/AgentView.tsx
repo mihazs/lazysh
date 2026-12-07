@@ -20,6 +20,8 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
+import {modelAgent} from './agentModels';
+import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents} from './agentConversationSource';
@@ -304,6 +306,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const workState = background ? 'working' : selected?.status ? ({working: 'working', blocked: 'waiting', done: 'idle', idle: 'idle', unknown: undefined} as const)[selected.status]
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
+  // The model chip's picker: the host lists the agent's models for this pane and switches one. Only a live tmux pane can be driven.
+  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', session: {model: info?.model, effort: info?.effort}, invoke,
+    target: shown && fresh && tmux && !selected && kept && row?.paneId ? {sessionId, agent: modelAgent(kept.agent), paneId: row.paneId, server: paneServer, agentSessionId: row.sessionId} : undefined});
+  // The `/model` send is only for a companion too old to switch models itself.
+  const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
   // The pane a hook report names, or the pane Herdr reports as focused, is the evidence the composer binds on. A conversation the person
   // picked has none, so its destination stays an explicit confirmation (tmux) or is not offered (Herdr).
@@ -430,7 +437,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
       {reader && info?.info && <button type="button" aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</button>}
-      {tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && <button type="button" disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</button>}
+      {modelFallback && <button type="button" disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</button>}
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
@@ -485,7 +492,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={false} guard={paneGuard} fresh onShowTerminal={onShowTerminal} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && reader && fresh}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot}
-      modelAction={shown && fresh && tmux && !selected && kept.agent === 'claude' && composerControl?.ready ? askModel : undefined}
+      modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}

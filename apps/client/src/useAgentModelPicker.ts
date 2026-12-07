@@ -1,0 +1,96 @@
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {companionTooOld, listModels, setModel, type ModelCapability, type ModelChange, type ModelEntry, type ModelTarget} from './agentModels';
+
+type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+export type PickerNote = {kind: 'applying' | 'applied' | 'queued' | 'failed'; model?: string; reason?: string};
+export type Shown = {model?: string; effort?: string};
+export type AgentModelPicker = {
+  status: 'loading' | 'ready' | 'readonly' | 'error';
+  models: ModelEntry[];
+  capability?: ModelCapability;
+  /** Why the chip is read-only: a host reason, or `companion_too_old`, or `no_input_path` for a view with no live pane. */
+  readOnly?: string;
+  /** What the agent itself confirmed: the transcript's value, or the host's read-back after a change. Never only what was asked. */
+  current: Shown;
+  /** The change waiting for the host or for the end of the turn, shown muted until it is read back. */
+  requested?: Shown;
+  pending: boolean;
+  note?: PickerNote;
+  apply: (change: ModelChange) => void;
+  retry: () => void;
+  reload: () => void;
+};
+
+/** The picker's state for one live pane: the host's model list, the change in flight and the value the agent confirmed.
+ * `target` is absent when no live pane can be driven (a history view, Zellij, no multiplexer): the chip then says why. */
+export function useAgentModelPicker({target, session, turnRunning, invoke}: {target?: ModelTarget; session: Shown; turnRunning: boolean; invoke: Invoke}): AgentModelPicker {
+  const key = target ? JSON.stringify(target) : '';
+  const [state, setState] = useState<{key: string; status: AgentModelPicker['status']; models: ModelEntry[]; capability?: ModelCapability; readOnly?: string}>(target ? {key, status: 'loading', models: []} : {key, status: 'readonly', models: [], readOnly: 'no_input_path'});
+  const [confirmed, setConfirmed] = useState<{shown: Shown; baseline: Shown}>();
+  const [requested, setRequested] = useState<Shown>();
+  const [pending, setPending] = useState(false);
+  const [note, setNote] = useState<PickerNote>();
+  const [queued, setQueued] = useState<ModelChange>();
+  const [reloads, setReloads] = useState(0);
+  const latest = useRef({target, key, last: undefined as ModelChange | undefined});
+  latest.current.target = target; latest.current.key = key;
+  const flight = useRef(0);
+
+  useEffect(() => {
+    flight.current++;
+    setConfirmed(undefined); setRequested(undefined); setPending(false); setNote(undefined); setQueued(undefined);
+    if (!target) { setState({key, status: 'readonly', models: [], readOnly: 'no_input_path'}); return; }
+    let alive = true;
+    setState(previous => ({key, status: 'loading', models: previous.key === key ? previous.models : []}));
+    listModels(invoke, target).then(catalog => {
+      if (!alive) return;
+      if (!catalog) setState({key, status: 'error', models: []});
+      else if (catalog.capability.readOnly || !catalog.capability.canModel) setState({key, status: 'readonly', models: catalog.models, capability: catalog.capability, readOnly: catalog.capability.readOnly ?? 'agent_cannot_switch'});
+      else if (!catalog.models.length) setState({key, status: 'readonly', models: [], capability: catalog.capability, readOnly: 'catalog_missing'});
+      else setState({key, status: 'ready', models: catalog.models, capability: catalog.capability});
+    }).catch(error => { if (alive) setState(companionTooOld(error) ? {key, status: 'readonly', models: [], readOnly: 'companion_too_old'} : {key, status: 'error', models: []}); });
+    return () => { alive = false; };
+  }, [key, reloads, invoke]); // eslint-disable-line react-hooks/exhaustive-deps -- `target` is represented by `key`.
+
+  // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived.
+  const current = useMemo<Shown>(() => confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, [confirmed, session]);
+
+  const run = useCallback(async (change: ModelChange) => {
+    const at = latest.current;
+    if (!at.target) return;
+    const mine = ++flight.current;
+    at.last = change;
+    const name = change.model;
+    setPending(true); setRequested({model: change.model, effort: change.effort}); setNote({kind: 'applying', model: name});
+    const done = () => flight.current === mine && latest.current.key === at.key;
+    try {
+      const outcome = await setModel(invoke, at.target, change);
+      if (!done()) return;
+      setPending(false);
+      if (outcome?.result === 'applied' && outcome.observed) {
+        setConfirmed({shown: {model: outcome.observed.model, effort: outcome.observed.effort}, baseline: {model: session.model, effort: session.effort}});
+        setRequested(undefined); setNote({kind: 'applied', model: name});
+      } else if (outcome?.result === 'queued') setNote({kind: 'queued', model: name});
+      else { setRequested(undefined); setNote({kind: 'failed', model: name, reason: outcome?.reason ?? 'not_confirmed'}); }
+    } catch (error) {
+      if (!done()) return;
+      setPending(false); setRequested(undefined);
+      if (companionTooOld(error)) setState(previous => ({...previous, status: 'readonly', readOnly: 'companion_too_old'}));
+      else setNote({kind: 'failed', model: name, reason: 'not_confirmed'});
+    }
+  }, [invoke, session.model, session.effort]);
+
+  const apply = useCallback((change: ModelChange) => {
+    if (state.status !== 'ready' || pending) return;
+    // An agent that allows changes only between turns gets the change when the turn ends; nothing is typed into a running turn.
+    if (turnRunning && state.capability?.midTurn === 'refuse') { setQueued(change); setRequested({model: change.model, effort: change.effort}); setNote({kind: 'queued', model: change.model}); return; }
+    void run(change);
+  }, [state.status, state.capability?.midTurn, pending, turnRunning, run]);
+
+  useEffect(() => { if (queued && !turnRunning && state.status === 'ready') { setQueued(undefined); void run(queued); } }, [queued, turnRunning, state.status, run]);
+  // A confirmation fades from the note after a moment; a failure stays until the next try.
+  useEffect(() => { if (note?.kind !== 'applied') return; const timer = setTimeout(() => setNote(undefined), 2500); return () => clearTimeout(timer); }, [note]);
+
+  return {status: state.key === key ? state.status : 'loading', models: state.models, capability: state.capability, readOnly: state.readOnly, current, requested, pending, note, apply,
+    retry: () => { if (latest.current.last) void run(latest.current.last); }, reload: () => setReloads(count => count + 1)};
+}

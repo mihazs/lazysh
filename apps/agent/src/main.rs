@@ -43,6 +43,25 @@ impl WindowArgs {
     }
 }
 
+/// The pane and session a model command is about.
+#[derive(clap::Args)]
+struct ModelTarget {
+    /// A tmux pane id such as `%7`.
+    #[arg(long)]
+    pane_id: Option<String>,
+    /// `tmux:<label>` for a pane on a named tmux server.
+    #[arg(long)]
+    server: Option<String>,
+    /// The agent's own session id, which tells the running version.
+    #[arg(long)]
+    session_id: Option<String>,
+}
+impl ModelTarget {
+    fn resolve(self) -> Result<lazysh_agent::agent_models::Target, Error> {
+        lazysh_agent::agent_models::Target::new(self.pane_id, self.server, self.session_id)
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Print the exact retained third-party licenses and attribution notices.
@@ -111,10 +130,25 @@ enum Command {
         #[arg(long)]
         watch_channel: bool,
     },
-    /// List the models an agent can use on this host, from the agent's own files; changes nothing.
+    /// List the models an agent can use on this host, from the agent's own files, and whether this pane can switch one.
     Models {
         #[arg(long, value_enum)]
         agent: lazysh_agent::agent_models::ModelAgent,
+        #[command(flatten)]
+        target: ModelTarget,
+    },
+    /// Switch the model and/or effort of one session, for that session only. The ids come from `models`; the answer is
+    /// `applied`, `queued` or `refused` with a fixed reason, and `applied` is only said after reading the value back.
+    SetModel {
+        #[arg(long, value_enum)]
+        agent: lazysh_agent::agent_models::ModelAgent,
+        #[command(flatten)]
+        target: ModelTarget,
+        #[arg(long, required_unless_present = "effort")]
+        model: Option<String>,
+        /// Needs `--model`: effort is always per model.
+        #[arg(long, requires = "model")]
+        effort: Option<String>,
     },
     /// Focus an exact stock Herdr pane; focus is shared with other clients.
     HerdrFocusPane {
@@ -699,7 +733,23 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
             )?)
             .map_err(|_| Error::InvalidEvent)?,
         ),
-        Command::Models { agent } => Some(lazysh_agent::agent_models::list(agent)?),
+        Command::Models { agent, target } => Some(
+            serde_json::to_value(lazysh_agent::agent_models::list(agent, &target.resolve()?)?)
+                .map_err(|_| Error::InvalidEvent)?,
+        ),
+        Command::SetModel {
+            agent,
+            target,
+            model,
+            effort,
+        } => Some(
+            serde_json::to_value(lazysh_agent::agent_models::set(
+                agent,
+                &target.resolve()?,
+                &lazysh_agent::agent_models::Change { model, effort },
+            )?)
+            .map_err(|_| Error::InvalidEvent)?,
+        ),
         Command::AccountUsage { watch_channel } => Some(
             serde_json::to_value(lazysh_agent::account_usage::run(watch_channel)?)
                 .map_err(|_| Error::InvalidEvent)?,

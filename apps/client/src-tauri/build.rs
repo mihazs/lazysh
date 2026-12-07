@@ -168,6 +168,8 @@ fn main() {
         "sync_apply",
         "agent_approvals",
         "resolve_agent_approval",
+        "agent_models_list",
+        "agent_models_set",
         "opencode_service_list",
         "opencode_service_reply",
         "opencode_service_abort",

@@ -1,6 +1,6 @@
 # Agent view model and effort picker
 
-Status: specification, not built. Issue [#2237](https://github.com/mihazs/lazysh/issues/2237), epic
+Status: built for Claude Code on tmux ([#3925](https://github.com/mihazs/lazysh/issues/3925)); every other agent shows the read-only chip with its reason until its row below is observed. As built: the picker is the app's shared sheet dialog (a bottom sheet on a phone, a centred dialog on a desktop, with its focus trap and Escape), not a popover anchored to the chip; the "recently used" ordering is not built, and the list shows the first five models with **More models** for the rest. Issue [#2237](https://github.com/mihazs/lazysh/issues/2237), epic
 [#2236](https://github.com/mihazs/lazysh/issues/2236). Implemented by the host actions
 ([#2238](https://github.com/mihazs/lazysh/issues/2238)), the client chip and picker
 ([#2239](https://github.com/mihazs/lazysh/issues/2239)) and the other agents
@@ -143,7 +143,7 @@ and this table is updated then. Until a row is confirmed, the chip is read-only 
 
 | Agent | Model | Effort | Mechanism | When | Evidence today |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | Yes | Yes, *to observe* the levels to set; read from the transcript (`effort` of each reply, `/effort` output) | `/model` opens the agent's "Switch model?" list; its reasoning page sets effort; driven as a list dialog with guarded keys and read back from the status line and transcript | Idle only; a change asked mid-turn is queued | `/model` measured on 2.1.318 ([Agent view, Model](../agent-view.md#input-and-control-mapping)); the model and effort are read from the transcript on 2.1.326 ([Agent view, Session state](../agent-view.md#data-model)) |
+| Claude Code | Yes | Yes, per model (Haiku 4.5 has none, Sonnet 4.6 has no `xhigh`) | List from `cache/model-catalog/*-cc.json`; `/model` dialog driven with guarded keys: Down to the model (Enter on "More models" opens the overflow list in place), Left and Right for the effort, `s` for this session only, read back from `Set model to ... for this session only with <effort> effort` or `Kept model as ...`. Never `/model <id>` or `/effort <level>` and never Enter in the dialog: both write the saved default (observed 2.1.326) | Idle only; a change asked mid-turn is held by the client until the turn ends | Observed on 2.1.326: the dialog (`src/test/agentDialogs/claude-2.1.326-model.txt`), the `s` footer and the read-back lines |
 | Codex | Yes | Yes, *to observe* the levels | `/model` list (model, then reasoning effort) with guarded keys; the app-server daemon's settings where attached; read back from the rollout's `turn_context` (`model`, `reasoning_effort`) | Idle only, *to observe* whether the daemon allows mid-turn | The companion reads `model` and `reasoning_effort` from `turn_context` (`apps/agent/src/transcript/session_info.rs`) |
 | OpenCode | *To observe* | *To observe* | The OpenCode 2.x background service where usable; its `/models` list cannot be read from the screen (colour-only highlight) | *To observe* | [Agent view, shipped per agent](../agent-view.md#what-is-shipped-per-agent) |
 | Gemini CLI | *To observe* | *To observe* | *To observe* | — | Model read from its transcript |

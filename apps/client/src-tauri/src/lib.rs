@@ -1,4 +1,5 @@
 mod account_usage;
+mod agent_models;
 mod app_icons;
 mod app_lock;
 mod apple_speech;
@@ -320,6 +321,8 @@ pub fn run() {
                 sync::sync_apply,
                 approvals::agent_approvals,
                 approvals::resolve_agent_approval,
+                agent_models::agent_models_list,
+                agent_models::agent_models_set,
                 opencode_service::opencode_service_list,
                 opencode_service::opencode_service_reply,
                 opencode_service::opencode_service_abort,

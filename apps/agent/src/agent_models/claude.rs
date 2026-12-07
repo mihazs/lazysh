@@ -1,0 +1,628 @@
+//! Claude Code. The list comes from its own model catalog (`<config>/cache/model-catalog/*-cc.json`, version 2); a switch is
+//! made the way a person makes it: open the `/model` dialog, move the highlight with the arrow keys, adjust the effort with
+//! Left and Right, press `s` ("for this session only"), and read the answer back from the screen.
+//!
+//! Never typed: `/model <id>` and `/effort <level>`. Both were observed (2.1.326) to overwrite the saved default in
+//! `~/.claude/settings.json`, and Enter in the dialog does the same; only `s` is session-only.
+use super::{
+    config_dir, text, Capability, Change, Effort, Model, ModelAdapter, ModelAgent, ModelList,
+    Observed, Outcome, Target,
+};
+use crate::{Error, Result};
+use serde::Deserialize;
+use std::{
+    fs,
+    io::Read,
+    path::Path,
+    process::Command,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_FILES: usize = 64;
+const MAX_MODELS: usize = 64;
+const MAX_EFFORTS: usize = 16;
+const MAX_STEPS: usize = 40;
+const POLL: Duration = Duration::from_millis(60);
+const WAIT: Duration = Duration::from_secs(3);
+const MOVED: Duration = Duration::from_millis(600);
+const MECHANISM: &str = "tmuxModelDialog";
+
+#[derive(Deserialize)]
+struct Version {
+    version: u64,
+}
+#[derive(Deserialize)]
+struct CatalogFile {
+    #[serde(rename = "fetchedAt", default)]
+    fetched_at: u64,
+    catalog: Catalog,
+}
+#[derive(Deserialize)]
+struct Catalog {
+    config: Config,
+}
+#[derive(Deserialize)]
+struct Config {
+    models: Vec<Entry>,
+}
+#[derive(Deserialize)]
+struct Entry {
+    id: String,
+    name: String,
+    description: Option<String>,
+    section: Option<String>,
+    thinking: Option<Thinking>,
+    runtime: Option<Runtime>,
+    min_claude_code_version: Option<String>,
+}
+#[derive(Deserialize)]
+struct Thinking {
+    r#type: Option<String>,
+    #[serde(default)]
+    effort_options: Vec<EffortOption>,
+}
+#[derive(Deserialize)]
+struct EffortOption {
+    id: String,
+    name: Option<String>,
+}
+#[derive(Deserialize)]
+struct Runtime {
+    default_effort: Option<String>,
+}
+
+enum Found {
+    Catalog(Box<CatalogFile>),
+    UnsupportedVersion,
+    Missing,
+}
+
+fn read_bounded(path: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes)
+}
+
+/// The catalog with the newest `fetchedAt`. A file that is too large, damaged or of another version is not used.
+fn newest_catalog(root: &Path) -> Found {
+    let Ok(entries) = fs::read_dir(root.join("cache/model-catalog")) else {
+        return Found::Missing;
+    };
+    let (mut best, mut other_version): (Option<CatalogFile>, bool) = (None, false);
+    for entry in entries.flatten().take(MAX_FILES) {
+        let path = entry.path();
+        if !path.to_str().is_some_and(|name| name.ends_with("-cc.json")) {
+            continue;
+        }
+        let Some(bytes) = read_bounded(&path) else {
+            continue;
+        };
+        match serde_json::from_slice::<Version>(&bytes) {
+            Ok(Version { version: 2 }) => {
+                if let Ok(file) = serde_json::from_slice::<CatalogFile>(&bytes) {
+                    if best
+                        .as_ref()
+                        .is_none_or(|known| file.fetched_at > known.fetched_at)
+                    {
+                        best = Some(file);
+                    }
+                }
+            }
+            Ok(_) => other_version = true,
+            Err(_) => {}
+        }
+    }
+    match best {
+        Some(file) => Found::Catalog(Box::new(file)),
+        None if other_version => Found::UnsupportedVersion,
+        None => Found::Missing,
+    }
+}
+
+fn version_of(text: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = text.split('.').map(|part| part.parse::<u32>().ok());
+    Some((parts.next()??, parts.next()??, parts.next()??))
+}
+
+/// The version of the Claude Code process that owns this session, from its own `sessions/<pid>.json` record.
+fn running_version(root: &Path, session_id: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Record {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        version: String,
+    }
+    fs::read_dir(root.join("sessions"))
+        .ok()?
+        .flatten()
+        .take(512)
+        .find_map(|entry| {
+            let path = entry.path();
+            if path.extension()? != "json" {
+                return None;
+            }
+            let record: Record = serde_json::from_slice(&read_bounded(&path)?).ok()?;
+            (record.session_id == session_id).then_some(record.version)
+        })
+}
+
+fn model_of(entry: &Entry) -> Result<Model> {
+    let efforts = match &entry.thinking {
+        Some(thinking) if thinking.r#type.as_deref() == Some("effort") => thinking
+            .effort_options
+            .iter()
+            .take(MAX_EFFORTS)
+            .map(|option| {
+                Ok(Effort {
+                    id: text(&option.id)?.to_owned(),
+                    name: option
+                        .name
+                        .as_deref()
+                        .map(text)
+                        .transpose()?
+                        .map(str::to_owned),
+                    description: None,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?,
+        _ => Vec::new(),
+    };
+    Ok(Model {
+        id: text(&entry.id)?.to_owned(),
+        name: text(&entry.name)?.to_owned(),
+        description: entry
+            .description
+            .as_deref()
+            .map(text)
+            .transpose()?
+            .map(str::to_owned),
+        section: Some(if entry.section.as_deref() == Some("main") {
+            "main"
+        } else {
+            "more"
+        }),
+        default_effort: entry
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.default_effort.as_deref())
+            .map(text)
+            .transpose()?
+            .map(str::to_owned),
+        efforts,
+    })
+}
+
+pub(super) struct Claude;
+impl ModelAdapter for Claude {
+    fn list(&self, target: &Target) -> Result<ModelList> {
+        let Some(root) = config_dir("CLAUDE_CONFIG_DIR", ".claude") else {
+            return Err(Error::InvalidArgument);
+        };
+        let running = target
+            .session_id
+            .as_deref()
+            .and_then(|id| running_version(&root, id));
+        let known = running.as_deref().and_then(version_of);
+        let mut capability = Capability {
+            version: 1,
+            can_model: true,
+            can_effort: true,
+            mid_turn: "refuse",
+            mechanism: MECHANISM,
+            read_only: None,
+        };
+        let mut read_only = |reason| {
+            capability.read_only.get_or_insert(reason);
+        };
+        let unusable = |reason| {
+            let mut list = ModelList::new(
+                ModelAgent::Claude,
+                None,
+                Vec::new(),
+                Capability::read_only(MECHANISM, reason),
+            );
+            list.reason = Some(reason);
+            list
+        };
+        let file = match newest_catalog(&root) {
+            Found::Catalog(file) => file,
+            Found::UnsupportedVersion => return Ok(unusable("unsupported_version")),
+            Found::Missing => return Ok(unusable("catalog_missing")),
+        };
+        // The dialog and its keys were checked on Claude Code 2.1; another line stays read-only until it is observed.
+        if running.is_some() && !known.is_some_and(|(major, minor, _)| (major, minor) == (2, 1)) {
+            read_only("unsupported_version");
+        }
+        if target.pane_id.is_none()
+            || target
+                .server
+                .as_deref()
+                .is_some_and(|server| !server.starts_with("tmux:"))
+        {
+            read_only("no_input_path");
+        }
+        let models = file
+            .catalog
+            .config
+            .models
+            .iter()
+            .filter(|entry| {
+                match (
+                    entry
+                        .min_claude_code_version
+                        .as_deref()
+                        .and_then(version_of),
+                    known,
+                ) {
+                    (Some(minimum), Some(running)) => running >= minimum,
+                    _ => true,
+                }
+            })
+            .take(MAX_MODELS)
+            .filter_map(|entry| model_of(entry).ok())
+            .collect();
+        let capability = Capability {
+            can_model: capability.read_only.is_none(),
+            can_effort: capability.read_only.is_none(),
+            ..capability
+        };
+        let mut list = ModelList::new(
+            ModelAgent::Claude,
+            Some("claudeModelCatalog"),
+            models,
+            capability,
+        );
+        list.actions.list_models = !list.models.is_empty();
+        Ok(list)
+    }
+
+    fn set(&self, target: &Target, change: &Change) -> Result<Outcome> {
+        let list = self.list(target)?;
+        if let Some(reason) = list.capability.read_only {
+            return Ok(Outcome::refused(reason, None));
+        }
+        let Some(model) = list
+            .models
+            .iter()
+            .find(|model| Some(&model.id) == change.model.as_ref())
+        else {
+            return Ok(Outcome::refused("unknown_model", None));
+        };
+        if change
+            .effort
+            .as_ref()
+            .is_some_and(|effort| !model.efforts.iter().any(|known| &known.id == effort))
+        {
+            return Ok(Outcome::refused("unsupported_effort", None));
+        }
+        let (Some(pane), server) = (target.pane_id.as_deref(), target.server.as_deref()) else {
+            return Ok(Outcome::refused("no_input_path", None));
+        };
+        drive(
+            &mut TmuxPane {
+                label: server.and_then(|server| server.strip_prefix("tmux:")),
+                pane,
+            },
+            &list.models,
+            model,
+            change.effort.as_deref(),
+        )
+    }
+}
+
+/// The only keys sent to the pane: movement, the dialog's own `s`, Escape, and the fixed text that opens the dialog.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Key {
+    /// The literal `/model`, with no argument, which only opens the picker.
+    OpenModel,
+    Enter,
+    Escape,
+    ClearLine,
+    Down,
+    Left,
+    Right,
+    /// "s to use this session only".
+    SessionOnly,
+}
+pub(super) trait Pane {
+    fn screen(&mut self) -> Result<Vec<String>>;
+    fn key(&mut self, key: Key) -> Result<()>;
+}
+
+struct TmuxPane<'a> {
+    label: Option<&'a str>,
+    pane: &'a str,
+}
+impl TmuxPane<'_> {
+    fn tmux(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let mut command = Command::new("tmux");
+        if let Some(label) = self.label {
+            command.args(["-L", label]);
+        }
+        let output = command.args(args).output()?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Error::InvalidArgument)
+        }
+    }
+}
+impl Pane for TmuxPane<'_> {
+    fn screen(&mut self) -> Result<Vec<String>> {
+        let bytes = self.tmux(&["capture-pane", "-p", "-t", self.pane])?;
+        Ok(String::from_utf8_lossy(&bytes)
+            .lines()
+            .map(|line| line.trim_end().to_owned())
+            .collect())
+    }
+    fn key(&mut self, key: Key) -> Result<()> {
+        let pane = self.pane;
+        let args: &[&str] = match key {
+            Key::OpenModel => &["send-keys", "-t", pane, "-l", "/model"],
+            Key::SessionOnly => &["send-keys", "-t", pane, "-l", "s"],
+            Key::Enter => &["send-keys", "-t", pane, "Enter"],
+            Key::Escape => &["send-keys", "-t", pane, "Escape"],
+            Key::ClearLine => &["send-keys", "-t", pane, "C-u"],
+            Key::Down => &["send-keys", "-t", pane, "Down"],
+            Key::Left => &["send-keys", "-t", pane, "Left"],
+            Key::Right => &["send-keys", "-t", pane, "Right"],
+        };
+        self.tmux(args).map(drop)
+    }
+}
+
+fn is_rule(line: &str) -> bool {
+    let line = line.trim();
+    line.chars().count() >= 8 && line.chars().all(|c| c == '─')
+}
+/// The prompt box with nothing typed in it and no turn running: the only state in which `/model` can be opened without
+/// meeting a draft, an approval or a dialog.
+fn idle(screen: &[String]) -> bool {
+    if screen.iter().any(|line| line.contains("to interrupt")) || dialog_open(screen) {
+        return false;
+    }
+    let lines: Vec<&str> = screen
+        .iter()
+        .map(String::as_str)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    lines.iter().enumerate().rev().any(|(at, line)| {
+        let Some(typed) = line.trim_start().strip_prefix('❯') else {
+            return false;
+        };
+        let typed = typed.trim();
+        at > 0
+            && is_rule(lines[at - 1])
+            && lines.get(at + 1).is_some_and(|next| is_rule(next))
+            && (typed.is_empty() || typed.starts_with("Try \""))
+    })
+}
+
+fn dialog_open(screen: &[String]) -> bool {
+    screen.iter().any(|line| line.contains("Select model"))
+        && screen.iter().any(|line| line.contains("Esc to cancel"))
+}
+
+#[derive(Debug)]
+struct Row {
+    label: String,
+    highlighted: bool,
+    /// The "More models" row, with whether its list is collapsed.
+    more: Option<bool>,
+}
+struct Dialog {
+    rows: Vec<Row>,
+    /// The effort the highlighted model shows, lowercase; none for a model without efforts.
+    effort: Option<String>,
+}
+impl Dialog {
+    fn highlighted(&self) -> Option<&Row> {
+        self.rows.iter().find(|row| row.highlighted)
+    }
+}
+
+fn parse_dialog(screen: &[String]) -> Option<Dialog> {
+    let start = screen
+        .iter()
+        .rposition(|line| line.contains("Select model"))?;
+    let mut rows = Vec::new();
+    let mut effort = None;
+    for line in &screen[start..] {
+        let trimmed = line.trim_start();
+        let (highlighted, body) = trimmed
+            .strip_prefix('❯')
+            .map_or((false, trimmed), |rest| (true, rest.trim_start()));
+        if let Some(more) = body
+            .strip_prefix(['▸', '▾'])
+            .map(|rest| rest.trim())
+            .filter(|rest| rest.starts_with("More models"))
+        {
+            rows.push(Row {
+                label: more.to_owned(),
+                highlighted,
+                more: Some(body.starts_with('▸')),
+            });
+        } else if let Some((_, rest)) = body
+            .split_once(". ")
+            .filter(|(number, _)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        {
+            let label = rest
+                .trim_start()
+                .split("  ")
+                .next()
+                .unwrap_or("")
+                .trim_end_matches('✔')
+                .trim();
+            rows.push(Row {
+                label: label.to_owned(),
+                highlighted,
+                more: None,
+            });
+        } else if line.contains(" effort") && line.contains("to adjust") {
+            effort = body.split_whitespace().nth(1).map(str::to_lowercase);
+        }
+    }
+    (!rows.is_empty()).then_some(Dialog { rows, effort })
+}
+
+/// What Claude Code printed after the `/model` just typed: the model it names and, when it says so, the effort.
+fn answer(screen: &[String]) -> Option<(String, Option<String>)> {
+    let echo = screen.iter().rposition(|line| line.trim() == "❯ /model")?;
+    let line = screen[echo + 1..].iter().find_map(|line| {
+        line.trim_start()
+            .strip_prefix('⎿')
+            .map(str::trim)
+            .filter(|rest| rest.starts_with("Set model to ") || rest.starts_with("Kept model as "))
+    })?;
+    let (name, effort) = if let Some(rest) = line.strip_prefix("Set model to ") {
+        // A "Set model" line without "for this session only" may have written the default: never accepted.
+        let (name, tail) = rest.split_once(" for this session only")?;
+        (
+            name,
+            tail.strip_prefix(" with ")
+                .and_then(|tail| tail.strip_suffix(" effort")),
+        )
+    } else {
+        (line.strip_prefix("Kept model as ")?.trim(), None)
+    };
+    let effort = effort.map(str::to_lowercase).or_else(|| {
+        screen[echo..].iter().rev().find_map(|line| {
+            let (before, _) = line.trim().split_once("· /effort")?;
+            before.split_whitespace().last().map(str::to_lowercase)
+        })
+    });
+    Some((name.trim().to_owned(), effort))
+}
+
+fn wait<P: Pane>(
+    pane: &mut P,
+    timeout: Duration,
+    done: impl Fn(&[String]) -> bool,
+) -> Result<Option<Vec<String>>> {
+    let end = Instant::now() + timeout;
+    loop {
+        let screen = pane.screen()?;
+        if done(&screen) {
+            return Ok(Some(screen));
+        }
+        if Instant::now() >= end {
+            return Ok(None);
+        }
+        sleep(POLL);
+    }
+}
+
+fn give_up<P: Pane>(pane: &mut P, reason: &'static str) -> Result<Outcome> {
+    pane.key(Key::Escape)?;
+    Ok(Outcome::refused(reason, None))
+}
+
+/// One key, then the screen once it differs from `before` (or `before` again when nothing moved).
+fn press<P: Pane>(pane: &mut P, key: Key, before: Vec<String>) -> Result<Vec<String>> {
+    pane.key(key)?;
+    Ok(wait(pane, MOVED, |screen| screen != before.as_slice())?.unwrap_or(before))
+}
+
+pub(super) fn drive<P: Pane>(
+    pane: &mut P,
+    models: &[Model],
+    model: &Model,
+    effort: Option<&str>,
+) -> Result<Outcome> {
+    if !idle(&pane.screen()?) {
+        return Ok(Outcome::refused("pane_busy", None));
+    }
+    pane.key(Key::OpenModel)?;
+    pane.key(Key::Enter)?;
+    let Some(mut screen) = wait(pane, WAIT, dialog_open)? else {
+        pane.key(Key::ClearLine)?;
+        return Ok(Outcome::refused("dialog_closed", None));
+    };
+    let mut found = false;
+    for _ in 0..MAX_STEPS {
+        let Some(dialog) = parse_dialog(&screen) else {
+            return Ok(Outcome::refused("dialog_closed", None));
+        };
+        let Some(row) = dialog.highlighted() else {
+            return give_up(pane, "not_confirmed");
+        };
+        if row.label == model.name {
+            found = true;
+            break;
+        }
+        // The overflow list opens in place with Enter on its own row; any other row is passed with Down.
+        let key = if row.more == Some(true) && model.section == Some("more") {
+            Key::Enter
+        } else {
+            Key::Down
+        };
+        screen = press(pane, key, screen)?;
+        if !dialog_open(&screen) {
+            return Ok(Outcome::refused("dialog_closed", None));
+        }
+    }
+    if !found {
+        return give_up(pane, "unknown_model");
+    }
+    if let Some(want) = effort {
+        let order: Vec<String> = model
+            .efforts
+            .iter()
+            .map(|effort| effort.id.to_lowercase())
+            .collect();
+        let wanted = order.iter().position(|id| id.as_str() == want);
+        let mut reached = false;
+        for _ in 0..=order.len() {
+            let shown = parse_dialog(&screen).and_then(|dialog| dialog.effort);
+            if shown.as_deref() == Some(want) {
+                reached = true;
+                break;
+            }
+            let at = shown.and_then(|shown| order.iter().position(|id| *id == shown));
+            screen = press(
+                pane,
+                if at < wanted { Key::Right } else { Key::Left },
+                screen,
+            )?;
+        }
+        if !reached {
+            return give_up(pane, "not_confirmed");
+        }
+    }
+    pane.key(Key::SessionOnly)?;
+    let Some(screen) = wait(pane, WAIT, |screen| {
+        !dialog_open(screen) && answer(screen).is_some()
+    })?
+    else {
+        if dialog_open(&pane.screen()?) {
+            pane.key(Key::Escape)?;
+        }
+        return Ok(Outcome::refused("not_confirmed", None));
+    };
+    let (name, shown) = answer(&screen).expect("checked by the wait");
+    let observed = models
+        .iter()
+        .find(|known| known.name == name)
+        .map(|known| Observed {
+            model: known.id.clone(),
+            effort: shown,
+        });
+    Ok(match observed {
+        Some(observed)
+            if observed.model == model.id
+                && effort.is_none_or(|want| observed.effort.as_deref() == Some(want)) =>
+        {
+            Outcome::applied(observed)
+        }
+        other => Outcome::refused("not_confirmed", other),
+    })
+}
+
+#[cfg(test)]
+mod tests;
