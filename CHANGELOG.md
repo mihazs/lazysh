@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.2.3] - 2026-12-07
+
+### Documentation
+
+- **terminal:** record the per-case native browser matrix and mark the real-core Mosh cases merged ([#4026](https://github.com/mihazs/lazysh/pull/4026))
+
 ## [2.2.2] - 2026-12-07
 
 ### Documentation

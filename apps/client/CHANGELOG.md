@@ -1,5 +1,11 @@
 # @lazysh/client
 
+## 2.2.3
+
+### Patch Changes
+
+- docs(terminal): record the per-case native browser matrix and mark the real-core Mosh cases merged ([#4026](https://github.com/mihazs/lazysh/pull/4026))
+
 ## 2.2.2
 
 ### Patch Changes
