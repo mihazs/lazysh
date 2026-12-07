@@ -6,6 +6,8 @@ use std::{
 };
 #[path = "support/binary.rs"]
 mod binary;
+#[path = "support/model_panes.rs"]
+mod model_panes;
 #[allow(dead_code)]
 #[path = "support/quota_host.rs"]
 mod quota_host;
@@ -149,8 +151,13 @@ fn claude_home(catalog: Option<&str>) -> tempfile::TempDir {
     home
 }
 fn claude(home: &Path, args: &[&str]) -> Output {
+    claude_in(home, args, &[])
+}
+/// The companion with `environment` added, for a private multiplexer server.
+fn claude_in(home: &Path, args: &[&str], environment: &[(&str, String)]) -> Output {
     Command::new(binary::path())
         .args(args)
+        .envs(environment.iter().map(|(name, value)| (name, value)))
         .env("CLAUDE_CONFIG_DIR", home)
         .env("LAZYSH_STATE_DIR", home.join("state"))
         .output()
@@ -295,6 +302,134 @@ fn a_pane_without_an_input_path_lists_the_models_but_cannot_switch() {
         (refused["result"].as_str(), refused["reason"].as_str()),
         (Some("refused"), Some("no_input_path"))
     );
+}
+
+#[test]
+fn a_zellij_or_herdr_pane_can_switch_and_a_pane_the_companion_cannot_type_into_cannot() {
+    let home = claude_home(Some(CATALOG));
+    for pane in ["zellij:work:3", "zellij:my:odd name:12", "herdr:work:w1:p1"] {
+        let listed = list_claude(home.path(), &["--pane-id", pane]);
+        assert_eq!(listed["capability"]["readOnly"], json!(null), "{pane}");
+        assert_eq!(
+            listed["actions"],
+            json!({"listModels": true, "setModel": true, "setEffort": true}),
+            "{pane}"
+        );
+    }
+    // A Zellij or Herdr pane names its own session, so a tmux server beside it is no input path; so is rmux.
+    for extra in [
+        &["--pane-id", "zellij:work:3", "--server", "tmux:work"][..],
+        &["--pane-id", "herdr:work:w1:p1", "--server", "tmux:work"][..],
+    ] {
+        assert_eq!(
+            list_claude(home.path(), extra)["capability"]["readOnly"],
+            "no_input_path"
+        );
+    }
+    // A terminal lazysh starts itself (only the app can write to its bytes) and a malformed id are not panes at all.
+    for pane in [
+        "lazysh:0123456789abcdef0123456789abcdef",
+        "zellij:work",
+        "zellij:work:x",
+        "herdr:work:3",
+        "terminal_3",
+    ] {
+        let output = claude(
+            home.path(),
+            &["models", "--agent", "claude", "--pane-id", pane],
+        );
+        assert!(!output.status.success(), "{pane}");
+    }
+}
+
+/// The recorded keys of a model switch: the fixed text and Enter that open the dialog, Down, Left and Left, then `s`. Never an Enter inside it.
+const SWITCH_KEYS: &str = "2f 6d 6f 64 65 6c 0d 1b 5b 42 1b 5b 44 1b 5b 44 73";
+fn stand_in() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-model-dialog-stand-in.sh")
+}
+fn switch(rig: &model_panes::Rig, home: &Path, subcommand: &str) -> serde_json::Value {
+    let mut args = vec![subcommand, "--agent", "claude"];
+    let pane_args = rig.pane_args();
+    args.extend(pane_args.iter().map(String::as_str));
+    if subcommand == "set-model" {
+        args.extend(["--model", "claude-sonnet-5-5", "--effort", "low"]);
+    }
+    quota_host::json(&claude_in(home, &args, &rig.env()))
+}
+
+#[test]
+fn a_model_and_effort_are_switched_through_each_multiplexer_with_the_keys_a_person_presses() {
+    let home = claude_home(Some(CATALOG));
+    for kind in model_panes::KINDS {
+        let Some(rig) = model_panes::start(kind, &stand_in(), false) else {
+            continue;
+        };
+        let listed = switch(&rig, home.path(), "models");
+        assert_eq!(listed["capability"]["readOnly"], json!(null), "{kind:?}");
+        let outcome = switch(&rig, home.path(), "set-model");
+        assert_eq!(
+            (outcome["result"].as_str(), outcome["observed"].clone()),
+            (
+                Some("applied"),
+                json!({"model": "claude-sonnet-5-5", "effort": "low"})
+            ),
+            "{kind:?}: {outcome}"
+        );
+        assert_eq!(rig.received(), SWITCH_KEYS, "{kind:?}");
+        assert!(
+            rig.screen()
+                .contains("Set model to Sonnet 5.5 for this session only"),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_typed_draft_gets_no_key_through_any_multiplexer() {
+    let home = claude_home(Some(CATALOG));
+    for kind in model_panes::KINDS {
+        let Some(rig) = model_panes::start(kind, &stand_in(), true) else {
+            continue;
+        };
+        let outcome = switch(&rig, home.path(), "set-model");
+        assert_eq!(
+            (outcome["result"].as_str(), outcome["reason"].as_str()),
+            (Some("refused"), Some("pane_busy")),
+            "{kind:?}"
+        );
+        assert_eq!(
+            rig.received(),
+            "",
+            "{kind:?} typed into a pane with a draft"
+        );
+    }
+}
+
+#[test]
+fn a_zellij_or_herdr_pane_that_is_gone_is_refused_before_any_key() {
+    let home = claude_home(Some(CATALOG));
+    let Some(rig) = model_panes::start(model_panes::Kind::Zellij, &stand_in(), false) else {
+        return;
+    };
+    // The plugin pane Zellij opens first, and a number no pane has: both answer success to a write, so only the pane list tells.
+    for pane in ["zellij:t:4", "zellij:t:77"] {
+        let args = [
+            "set-model",
+            "--agent",
+            "claude",
+            "--pane-id",
+            pane,
+            "--model",
+            "claude-sonnet-5-5",
+        ];
+        let outcome = quota_host::json(&claude_in(home.path(), &args, &rig.env()));
+        assert_eq!(
+            (outcome["result"].as_str(), outcome["reason"].as_str()),
+            (Some("refused"), Some("no_input_path")),
+            "{pane}"
+        );
+    }
+    assert_eq!(rig.received(), "");
 }
 
 #[test]
@@ -527,6 +662,12 @@ fn gemini_cli_without_a_tmux_pane_is_read_only_and_never_takes_an_effort() {
     let listed = quota_host::json(&claude(home.path(), &["models", "--agent", "gemini"]));
     assert_eq!(listed["capability"]["readOnly"], "no_input_path");
     assert_eq!(listed["models"], json!([]));
+    // A Zellij pane is typed into by Claude Code only: Gemini's dialog walk is tmux-only, so it never reaches tmux with that id.
+    let listed = quota_host::json(&claude(
+        home.path(),
+        &["models", "--agent", "gemini", "--pane-id", "zellij:work:3"],
+    ));
+    assert_eq!(listed["capability"]["readOnly"], "no_input_path");
     for (args, reason) in [
         (&["--model", "gemini-2.5-pro"][..], "no_input_path"),
         (

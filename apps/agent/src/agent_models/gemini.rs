@@ -263,14 +263,15 @@ fn walk<P: Pane>(pane: &mut P, want: Option<&str>) -> Walk<Vec<Model>> {
 }
 
 fn input(target: &Target) -> Option<TmuxPane<'_>> {
+    let pane = target
+        .pane_id
+        .as_deref()
+        .filter(|pane| pane.starts_with('%'))?;
     let label = match target.server.as_deref() {
         None => None,
         Some(server) => Some(server.strip_prefix("tmux:")?),
     };
-    Some(TmuxPane {
-        label,
-        pane: target.pane_id.as_deref()?,
-    })
+    Some(TmuxPane { label, pane })
 }
 
 pub(super) struct Gemini;
