@@ -23,7 +23,7 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
-import {modelAgent, reportedModelAgent} from './agentModels';
+import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
@@ -323,7 +323,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // except for OpenCode, whose own service switches a session by its id with no multiplexer. Cline has no conversation to read, so its pane is named by the hook report.
   const modelPane = tmux ? row?.paneId ?? undefined : undefined;
   const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
-  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', session: {model: info?.model, effort: info?.effort}, invoke,
+  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !selected && modelKind && (modelPane || modelKind === 'opencode' && row?.sessionId)
       ? {sessionId, agent: modelKind, paneId: modelPane, server: modelPane ? paneServer : undefined, agentSessionId: row?.sessionId} : undefined});
   // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.

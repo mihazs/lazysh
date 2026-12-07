@@ -2853,6 +2853,7 @@ export const english = {
   agentModelReadOnlyNoInput: "This view can't type into {{agent}}, so the model can't be changed from here. Use a tmux pane.",
   agentModelReadOnlyVersion: "This version of {{agent}} has not been checked for model changes.",
   agentModelReadOnlyCatalog: "{{agent}} has not listed its models on this host yet.",
+  agentModelNoEffort: "{{agent}} has no reasoning-effort setting.",
   agentModelReadOnlyOld: "Update the companion on this host to change model.",
   agentModelSwitch: "Switch model (/model)",
   agentModelAsked: "Asked the agent for its models. Choose in the list that opened: above the message box, or in the terminal.",
