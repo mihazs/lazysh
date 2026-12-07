@@ -207,6 +207,7 @@
     "allow-companion-version",
     "allow-companion-hooks",
     "allow-companion-hook-discovery",
+    "allow-companion-setup",
     "allow-get-companion-schedule",
     "allow-update-companion-schedule",
     "allow-set-companion-timer",

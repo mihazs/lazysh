@@ -715,6 +715,47 @@ async fn real_local_hook_setup_on_windows_is_template_only() {
     assert_eq!(discovered["schemaVersion"], 1);
 }
 
+#[tokio::test]
+#[ignore = "requires the companion this build produced in LAZYSH_TEST_AGENT_BIN"]
+async fn real_local_companion_checks_applies_and_repairs_the_host_setup() {
+    resolved_bundle().await;
+    let temp = tempfile::tempdir().unwrap();
+    let (app, id) = session(temp.path()).await;
+    let setup = |request: Value| {
+        call(crate::companion::setup::companion_setup(
+            app.state(),
+            app.state(),
+            id.clone(),
+            serde_json::from_value(request).unwrap(),
+            lease(),
+        ))
+    };
+    let shim = |outcome: &crate::companion::setup::Outcome| {
+        serde_json::to_value(outcome).unwrap()["items"]["shim"]["state"].clone()
+    };
+    let checked = setup(json!({"action": "check"})).await.unwrap();
+    if checked == crate::companion::setup::Outcome::CompanionTooOld {
+        // The companion this build produced has no `setup` (the command and this client slice land independently).
+        return;
+    }
+    assert_eq!(shim(&checked), json!("absent"), "{checked:?}");
+    let applied = setup(json!({"action": "apply", "shim": true}))
+        .await
+        .unwrap();
+    let value = serde_json::to_value(&applied).unwrap();
+    assert_eq!(
+        (
+            &value["complete"],
+            &value["recorded"]["shim"],
+            shim(&applied)
+        ),
+        (&json!(true), &json!(true), json!("installed")),
+        "{value}"
+    );
+    let repaired = setup(json!({"action": "repair"})).await.unwrap();
+    assert_eq!(shim(&repaired), json!("installed"));
+}
+
 // ---- Host devices on this device, driven through a fake Android SDK.
 
 /// The fake SDK (`LAZYSH_TEST_FAKE_SDK_BIN`) laid out where `lazysh-agent devices` looks for the

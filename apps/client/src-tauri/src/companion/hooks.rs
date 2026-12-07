@@ -1,7 +1,7 @@
 //! Closed lifecycle setup commands over the existing protected SSH channel, or run on this device.
 use super::*;
 use crate::{host::Host, local::LocalState};
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
     Claude,
@@ -17,6 +17,25 @@ pub enum Agent {
     KimiCode,
     Grok,
     Antigravity,
+}
+impl Agent {
+    /// The name the companion's `--agent` and `--hooks` flags and its reports use.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Droid => "droid",
+            Agent::Gemini => "gemini",
+            Agent::Cursor => "cursor",
+            Agent::Opencode => "opencode",
+            Agent::Cline => "cline",
+            Agent::Copilot => "copilot",
+            Agent::Amp => "amp",
+            Agent::KimiCode => "kimi-code",
+            Agent::Grok => "grok",
+            Agent::Antigravity => "antigravity",
+        }
+    }
 }
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -82,20 +101,7 @@ impl Request {
             Action::Install => "install",
             Action::Remove => "remove",
         };
-        let agent = match self.agent {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            Agent::Droid => "droid",
-            Agent::Gemini => "gemini",
-            Agent::Cursor => "cursor",
-            Agent::Opencode => "opencode",
-            Agent::Cline => "cline",
-            Agent::Copilot => "copilot",
-            Agent::Amp => "amp",
-            Agent::KimiCode => "kimi-code",
-            Agent::Grok => "grok",
-            Agent::Antigravity => "antigravity",
-        };
+        let agent = self.agent.name();
         let suffix = match (&self.action, &self.expected_plan) {
             (Action::Status, None) => String::new(),
             (Action::Install | Action::Remove, Some(plan)) if lazysh_common::valid_sha256(plan) => {
