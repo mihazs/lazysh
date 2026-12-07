@@ -1,0 +1,2 @@
+- keep the Agent composer's button row inside the message field at its height limit
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.3.3
