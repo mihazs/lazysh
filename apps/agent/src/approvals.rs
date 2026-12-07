@@ -407,6 +407,7 @@ fn waiting_event(request: &Request, agent: ApprovalAgent) -> Result<Option<crate
         pane_id: board_pane.map(str::to_owned),
         pane_server: None,
         pane_server_instance: None,
+        pane_tty: None,
         title: None,
         waiting: Some(crate::Waiting::for_tool(Some(&request.tool_name))),
     }))

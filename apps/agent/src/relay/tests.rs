@@ -17,6 +17,7 @@ fn event(state: SessionState) -> Event {
         pane_id: Some("private-pane".into()),
         pane_server: None,
         pane_server_instance: None,
+        pane_tty: None,
         title: None,
         waiting: None,
     }

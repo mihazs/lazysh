@@ -159,6 +159,7 @@ pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<O
         pane_id: pane.map(str::to_owned),
         pane_server: None,
         pane_server_instance: None,
+        pane_tty: None,
         waiting: None,
         title: None,
     }))
@@ -316,6 +317,7 @@ fn report(
         pane_id: pane.map(str::to_owned),
         pane_server: None,
         pane_server_instance: None,
+        pane_tty: None,
         waiting,
         title: None,
     }
