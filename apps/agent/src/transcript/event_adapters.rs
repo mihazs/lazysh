@@ -107,6 +107,13 @@ pub(super) fn kimi_wire(record: &Value, offset: u64) -> Option<Value> {
     None
 }
 
+/// The permission mode (`manual`, `auto`, `yolo`) the main agent's durable `permission.set_mode` record sets.
+pub(super) fn kimi_wire_mode(record: &Value) -> Option<&str> {
+    (record["type"] == "permission.set_mode" && record["agentId"] == "main")
+        .then(|| super::session_info::label(&record["mode"]))
+        .flatten()
+}
+
 pub(super) fn kimi(record: &Value, offset: u64) -> Option<Value> {
     let role = record["role"].as_str()?;
     if !matches!(role, "user" | "assistant" | "tool") || record["partial"] == true {
