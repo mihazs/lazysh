@@ -226,6 +226,54 @@ impl TerminalRuntime {
         })
     }
 
+    /// How many logical lines start above the one holding `row`. A re-wrap moves a line's rows but
+    /// not its place among the lines, so a reader keeps this across a resize and asks
+    /// [`line_nth`](Self::line_nth) for the line afterwards. Counts the rows from the top, so
+    /// rows trimmed off the scrollback meanwhile shift it by as many lines.
+    pub fn line_ordinal(&self, row: usize) -> Result<usize, Error> {
+        let first = self.line_at(row)?.start.y;
+        let mut count = 0;
+        self.each_row_wrap(0..first, |_, continues| count += usize::from(!continues))?;
+        Ok(count)
+    }
+
+    /// The logical line that has `ordinal` lines above it (see [`line_ordinal`](Self::line_ordinal)),
+    /// `None` when the buffer has fewer.
+    pub fn line_nth(&self, ordinal: usize) -> Result<Option<CellRange>, Error> {
+        let (mut seen, mut found) = (0, None);
+        let total = self.vt().total_rows()?;
+        self.each_row_wrap(0..total, |y, continues| {
+            if found.is_none() && !continues {
+                if seen == ordinal {
+                    found = Some(y);
+                }
+                seen += 1;
+            }
+        })?;
+        found.map(|y| self.line_at(y)).transpose()
+    }
+
+    /// Calls `visit(row, wrap_continuation)` for each row of `rows`, reading them in small chunks so
+    /// the session lock is not held for a whole scrollback at once.
+    fn each_row_wrap(
+        &self,
+        rows: std::ops::Range<usize>,
+        mut visit: impl FnMut(usize, bool),
+    ) -> Result<(), Error> {
+        for start in rows.clone().step_by(256) {
+            let end = (start + 256).min(rows.end);
+            for (index, row) in self
+                .vt()
+                .screen_text_rows_range(start, end)?
+                .iter()
+                .enumerate()
+            {
+                visit(start + index, row.wrap_continuation);
+            }
+        }
+        Ok(())
+    }
+
     /// The first row after (or before) `from` whose text contains `query`, ignoring case, wrapping
     /// around the buffer; `from` is the previous hit's row, `None` starts from one end. The text of
     /// a row is read as selection reads it. At most [`MAX_QUERY_BYTES`] of query are searched; an

@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import fixture from '../e2e/fixtures/mosh-resize-frames.json';
 import type {TerminalAdapter, TerminalEvent, TerminalMountTarget} from './terminalAdapter';
 
@@ -166,20 +166,23 @@ export function runTerminalAdapterContract(name: string, harness: ContractHarnes
       expect(adapter.selectedText()).toBe('world');
     });
 
-    it('keeps a selection across a wrapped line through a change of width', async () => {
+    it('keeps a selection across a wrapped line through a change of width, the cells moving with the text', async () => {
       const {adapter, write, settled} = await open();
       await write('abcdefghijklmnopqrstuvwxy\r\n');
+      // Offsets 15 and 22 of the line, which is 20 columns wide.
       adapter.select({start: {x: 15, y: 0}, end: {x: 2, y: 1}});
       // Whether the soft wrap reads as a newline is the backend's (the window of rows has no wrap flags): let it answer first, then it must not change.
       await settled();
       const chosen = adapter.selectedText();
       expect(chosen.replace('\n', '')).toBe('pqrstuvw');
-      adapter.requestSize({columns: 10, rows: 5});
-      await settled();
-      expect(adapter.selectedText()).toBe(chosen);
-      adapter.requestSize({columns: 30, rows: 5});
-      await settled();
-      expect(adapter.selectedText()).toBe(chosen);
+      // A native core with no text questions cannot say where a wrapped line went: it keeps the cells and the text.
+      const follows = adapter.backend !== 'native' || !!adapter.searchBuffer;
+      for (const [columns, cells] of [[10, {start: {x: 5, y: 1}, end: {x: 2, y: 2}}], [30, {start: {x: 15, y: 0}, end: {x: 22, y: 0}}]] as const) {
+        adapter.requestSize({columns, rows: 5});
+        await settled();
+        if (follows) await vi.waitFor(() => expect(adapter.selectionRange()).toEqual(cells));
+        expect(adapter.selectedText()).toBe(chosen);
+      }
     });
 
     it('replaces the held text with a new selection and forgets it when cleared', async () => {

@@ -48,6 +48,10 @@ export type NativeCoreQuery =
   | {kind: 'search'; query: string; direction: 'forward' | 'backward'; from?: number}
   | {kind: 'wordAt'; cell: TerminalCell}
   | {kind: 'lineAt'; row: number}
+  /** How many logical lines start above the one holding `row`: a place a re-wrap leaves alone (#3667). */
+  | {kind: 'lineOrdinal'; row: number}
+  /** The logical line with `ordinal` lines above it; `null` when there are fewer. */
+  | {kind: 'lineNth'; ordinal: number}
   | {kind: 'bufferRange'}
   | {kind: 'copyScreen'}
   /** The link a tap on `cell` opens: an OSC 8 hyperlink, else a URL, else a host path. */
@@ -57,7 +61,8 @@ export type NativeCoreQuery =
 export type NativeCoreAnswer<Q extends NativeCoreQuery> =
   Q extends {kind: 'selectionText' | 'copyScreen'} ? string
   : Q extends {kind: 'search'} ? TerminalSearchHit | null
-  : Q extends {kind: 'bufferRange'} ? TerminalRange | null
+  : Q extends {kind: 'lineOrdinal'} ? number
+  : Q extends {kind: 'bufferRange' | 'lineNth'} ? TerminalRange | null
   : Q extends {kind: 'linkAt'} ? NativeCoreLink | null
   : TerminalRange;
 

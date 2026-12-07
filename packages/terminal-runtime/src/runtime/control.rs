@@ -163,6 +163,14 @@ pub enum ControlQuery {
     LineAt {
         row: usize,
     },
+    /// How many logical lines start above the one holding `row` (#3667): a place a re-wrap leaves alone.
+    LineOrdinal {
+        row: usize,
+    },
+    /// The logical line with `ordinal` lines above it, `null` when the buffer has fewer.
+    LineNth {
+        ordinal: usize,
+    },
     /// Select all: `null` for an empty buffer.
     BufferRange,
     CopyScreen,
@@ -176,6 +184,7 @@ pub enum ControlQuery {
 #[serde(untagged)]
 pub enum ControlAnswer {
     Text(String),
+    Count(usize),
     Range(Option<CellRange>),
     Hit(Option<SearchHit>),
     Link(Option<LinkHit>),
@@ -195,6 +204,8 @@ impl TerminalRuntime {
             } => ControlAnswer::Hit(self.search(&query, direction, from)?),
             ControlQuery::WordAt { cell } => ControlAnswer::Range(Some(self.word_at(cell)?)),
             ControlQuery::LineAt { row } => ControlAnswer::Range(Some(self.line_at(row)?)),
+            ControlQuery::LineOrdinal { row } => ControlAnswer::Count(self.line_ordinal(row)?),
+            ControlQuery::LineNth { ordinal } => ControlAnswer::Range(self.line_nth(ordinal)?),
             ControlQuery::BufferRange => ControlAnswer::Range(self.buffer_range()?),
             ControlQuery::CopyScreen => ControlAnswer::Text(self.copy_screen()?),
             ControlQuery::LinkAt { cell } => ControlAnswer::Link(self.link_at(cell)?),
