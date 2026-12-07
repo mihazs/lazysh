@@ -27,6 +27,8 @@ test('Preferences opens a grouped list whose rows preview values and lead into s
   expect(await rows('General')).toEqual(['Language and region','Shareable uploads']);
   // The gesture help page exists where the gestures do: on phones.
   expect(await rows('Help')).toEqual(testInfo.project.name==='phone'?['Gestures','About lazysh']:['About lazysh']);
+  // Every row leads with a decorative icon tile.
+  expect(await index.locator('.settings-category-list > button').evaluateAll(buttons=>buttons.filter(row=>!row.querySelector(':scope > .settings-icon[aria-hidden="true"] > svg')).map(row=>row.textContent))).toEqual([]);
   const appearance=index.getByRole('button',{name:'Appearance and fonts',exact:true});
   expect(await value(appearance)).toBe('lazysh · 14 px');
   expect(await value(index.getByRole('button',{name:'Terminal and accessibility',exact:true}))).toBe('bar · 5,000 lines');

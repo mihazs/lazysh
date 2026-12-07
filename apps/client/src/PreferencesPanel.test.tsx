@@ -13,6 +13,15 @@ afterEach(() => cleanup());
 budgetStyleLookups(500);
 
 describe("settings pages", () => {
+  it('shows an icon tile beside every row of the Preferences list and of Keyboard and gestures',()=>{
+    render(<PreferencesPanel/>);
+    const bare=()=>Array.from(document.querySelectorAll('.settings-category-list > button')).filter(row=>!row.querySelector(':scope > .settings-icon[aria-hidden="true"] > svg')).map(row=>row.textContent);
+    expect(document.querySelectorAll('.settings-index .settings-category-list > button').length).toBeGreaterThan(5);
+    expect(bare()).toEqual([]);
+    openSettingsPages('Keyboard and gestures');
+    expect(document.querySelectorAll('[data-settings-page]:not([hidden]) .settings-category-list > button').length).toBeGreaterThan(3);
+    expect(bare()).toEqual([]);
+  });
   it.each([['en','AI account usage','Follow the current agent','Always show a chosen account','Hide the usage item'],
     ['pt-BR','Uso da conta de IA','Seguir o agente atual','Sempre mostrar uma conta escolhida','Ocultar o item de uso'],
     ['es','Uso de la cuenta de IA','Seguir el agente actual','Mostrar siempre una cuenta elegida','Ocultar el elemento de uso']])('chooses the status bar usage item in %s: follows the agent by default, pins an account or hides',async(language,page,follow,fixed,hidden)=>{

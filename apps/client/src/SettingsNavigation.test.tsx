@@ -127,3 +127,15 @@ it('opens an explicitly requested settings page with normal Back navigation',()=
   fireEvent.click(screen.getByRole('button',{name:'Back'}));
   expect(screen.getByRole('button',{name:'Agents'})).toBeTruthy();
 });
+
+it('draws a decorative icon tile on every row, root and sub-page, even for a page that has no icon of its own',()=>{
+  const {container}=render(<div role="dialog" aria-modal="true"><SettingsNavigation pages={[
+    {id:'host-added-page',title:'Host added',content:<p>Controls</p>},
+    {id:'accountUsage',title:'Usage',content:<p>Usage controls</p>},
+    {id:'child-without-icon',title:'Child',parent:'host-added-page',content:<p>Child controls</p>},
+  ]}/></div>);
+  const bare=()=>Array.from(container.querySelectorAll('.settings-category-list > button')).filter(row=>row.querySelectorAll(':scope > .settings-icon[aria-hidden="true"] > svg').length!==1);
+  expect(container.querySelectorAll('.settings-index .settings-category-list > button').length).toBe(2);expect(bare()).toEqual([]);
+  fireEvent.click(screen.getByRole('button',{name:'Host added'}));
+  expect(container.querySelectorAll('[data-settings-page]:not([hidden]) .settings-category-list > button').length).toBe(1);expect(bare()).toEqual([]);
+});
