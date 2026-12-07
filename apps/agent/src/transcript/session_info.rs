@@ -283,6 +283,14 @@ impl Session {
         session
     }
 
+    /// The reasoning effort of a Codex record: the one it names itself (Codex 0.174), else the one inside its
+    /// collaboration mode (older versions).
+    fn set_effort(&mut self, collaboration: &Value, effort: &Value) {
+        let effort =
+            label(effort).or_else(|| label(&collaboration["settings"]["reasoning_effort"]));
+        self.set("effort", effort.map(|m| json!(m)));
+    }
+
     /// Feed every rollout record in order; later records replace earlier values.
     pub(super) fn codex(&mut self, record: &Value) {
         let payload = &record["payload"];
@@ -299,10 +307,7 @@ impl Session {
                 self.set("model", label(&payload["model"]).map(|m| json!(m)));
                 let mode = &payload["collaboration_mode"];
                 self.set("mode", label(&mode["mode"]).map(|m| json!(m)));
-                self.set(
-                    "effort",
-                    label(&mode["settings"]["reasoning_effort"]).map(|m| json!(m)),
-                );
+                self.set_effort(mode, &payload["effort"]);
                 self.set(
                     "approval",
                     label(&payload["approval_policy"]).map(|m| json!(m)),
@@ -310,6 +315,15 @@ impl Session {
                 let sandbox = label(&payload["sandbox_policy"]["type"])
                     .or_else(|| label(&payload["permission_profile"]["type"]));
                 self.set("sandbox", sandbox.map(|m| json!(m)));
+            }
+            // Codex 0.174 records every change of `/model` or the reasoning level here at once, a turn before `turn_context`.
+            Some("event_msg") if payload["type"] == "thread_settings_applied" => {
+                let settings = &payload["thread_settings"];
+                self.set("model", label(&settings["model"]).map(|m| json!(m)));
+                self.set_effort(
+                    &settings["collaboration_mode"],
+                    &settings["reasoning_effort"],
+                );
             }
             Some("event_msg") if payload["type"] == "thread_goal_updated" => {
                 let goal = &payload["goal"];
@@ -542,5 +556,27 @@ mod tests {
         session.codex(&json!({"type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}));
         assert!(session.0.get("usage").is_none() && session.0.get("rateLimits").is_none());
         assert_eq!(session.0["model"], "gpt-6.1-terra");
+    }
+
+    #[test]
+    fn codex_model_and_effort_follow_the_newest_of_a_turn_and_a_settings_change() {
+        let mut session = Session::default();
+        // Before 0.174 the effort sat inside the collaboration mode of the `turn_context`.
+        session.codex(&json!({"type":"turn_context","payload":{"model":"gpt-6.1-terra","collaboration_mode":{"mode":"default","settings":{"reasoning_effort":"high"}}}}));
+        assert_eq!(
+            (&session.0["model"], &session.0["effort"]),
+            (&json!("gpt-6.1-terra"), &json!("high"))
+        );
+        let applied = |model: Value, effort: Value| json!({"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":model,"reasoning_effort":effort}}});
+        session.codex(&applied(json!("gpt-6.2-sol"), json!("low")));
+        assert_eq!(
+            (&session.0["model"], &session.0["effort"]),
+            (&json!("gpt-6.2-sol"), &json!("low"))
+        );
+        // A model without reasoning levels, or a value that is no label, leaves nothing shown rather than the last one.
+        session.codex(&applied(json!("x\u{1b}[31m"), Value::Null));
+        assert!(session.0.get("model").is_none() && session.0.get("effort").is_none());
+        // The mode comes from the `turn_context` alone.
+        assert_eq!(session.0["mode"], "default");
     }
 }
