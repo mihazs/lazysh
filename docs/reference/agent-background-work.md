@@ -37,7 +37,7 @@ before, and a client that does not know it shows `working`.
 
 | Kind | Open | Ended | Bound | Unavailable |
 | --- | --- | --- | --- | --- |
-| Background shell (`Bash` with `run_in_background`) | The session registry file `<config>/sessions/<pid>.json` has `status: "shell"` | The status leaves `shell`; also a `<task-notification>` record naming the task | The process: the registry entry counts only while its process lives | Which shell, how many, its output (the transcript has launches and notices, not liveness) |
+| Background shell (`Bash` with `run_in_background`, or moved to the background by Claude Code at its timeout) | The session registry file `<config>/sessions/<pid>.json` has `status: "shell"` | The status leaves `shell`; also a `<task-notification>` record naming the task | The process: the registry entry counts only while its process lives | Which shell, how many, its output (the transcript has launches and notices, not liveness) |
 | Monitor | The same `status: "shell"` (a monitor is a background shell task) | The same | The same | The same |
 | Background sub-agent | The last `system/turn_duration` record of the conversation file has `pendingBackgroundAgentCount` above zero | The next turn's `turn_duration` has a lower count | 24 hours after that record, and the process | Titles and progress here; the Agent view reads them from `<task-notification>` and `task_status` records |
 | Dynamic workflow | `turn_duration.pendingWorkflowCount` above zero | The next turn's count | The same | The same |

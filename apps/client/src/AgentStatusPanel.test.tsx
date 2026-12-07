@@ -42,6 +42,29 @@ describe('deriveStatus', () => {
   });
 });
 
+describe('shells Claude Code moves to the background', () => {
+  afterEach(cleanup);
+  const moved = [
+    use('sh', 'Bash', {command: 'gh run watch 1', run_in_background: true}, 0), result('sh', 'Command running in background with ID: bsh.', 1),
+    use('long', 'Bash', {command: 'cargo test', timeout: 600000}, 2),
+    result('long', 'running 3 tests\nCommand did not complete within its 600s timeout and was moved to the background (ID: blong). Output is being written to: /tmp/blong.output', 3),
+    use('mon', 'Monitor', {description: 'Wait for tests', command: 'tail -f log'}, 4), result('mon', 'Monitor started (task bmon, expires in 30m)', 5),
+    use('ls', 'Bash', {command: 'ls'}, 6), result('ls', 'a b', 7),
+    use('grep', 'Bash', {command: 'grep -r moved .'}, 8), result('grep', 'notes.md:3: Command was moved to the background (ID: bx)', 9),
+  ];
+  it('counts a foreground command the harness moved to the background, and ends it at its notice', () => {
+    vi.useFakeTimers({now: Date.parse(at(30))});
+    const {rerender} = render(<AgentStatusPanel messages={moved} />);
+    const panel = screen.getByRole('region', {name: 'Background work'});
+    expect(within(panel).getByRole('button', {name: '2 shells'})).toBeTruthy();
+    expect(within(panel).getByRole('button', {name: '1 monitor'})).toBeTruthy();
+    expect(deriveStatus(moved).find(item => item.id === 'long')).toMatchObject({kind: 'shell', taskId: 'blong', startedAt: Date.parse(at(2))});
+    rerender(<AgentStatusPanel messages={[...moved, note('long', 'blong', 'completed', 20)]} />);
+    expect(within(panel).getByRole('button', {name: '1 shell'})).toBeTruthy();
+    vi.useRealTimers();
+  });
+});
+
 describe('AgentStatusPanel', () => {
   afterEach(() => {cleanup(); vi.useRealTimers();});
   it('shows counters, opens the output list and expands the tree with live elapsed time', () => {
