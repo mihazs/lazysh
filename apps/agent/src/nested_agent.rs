@@ -134,7 +134,7 @@ pub(crate) fn system(owner: Agent) -> bool {
 
 // The table builder compiles on every host under test, so Linux CI runs it; the snapshot reader only on Windows.
 #[cfg(any(windows, test))]
-mod windows;
+pub(crate) mod windows;
 
 #[cfg(unix)]
 mod unix {
