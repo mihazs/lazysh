@@ -46,6 +46,7 @@ mod session_model;
 mod session_title;
 pub use session_title::Title;
 pub mod settings;
+pub mod setup;
 pub mod skills;
 #[cfg(feature = "storage-observation")]
 mod storage_observation;
