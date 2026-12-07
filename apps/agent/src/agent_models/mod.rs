@@ -10,6 +10,7 @@ mod antigravity;
 mod claude;
 mod cline;
 mod codex;
+mod gemini;
 mod opencode;
 
 const MAX_TEXT: usize = 400;
@@ -276,6 +277,7 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
         ModelAgent::Codex => Box::new(codex::Codex),
         ModelAgent::Opencode => Box::new(opencode::Opencode),
         ModelAgent::Cline => Box::new(cline::Cline),
+        ModelAgent::Gemini => Box::new(gemini::Gemini),
         other => Box::new(ReadOnly(other)),
     }
 }

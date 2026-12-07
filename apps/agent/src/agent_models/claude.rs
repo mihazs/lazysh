@@ -25,8 +25,8 @@ const MAX_MODELS: usize = 64;
 const MAX_EFFORTS: usize = 16;
 const MAX_STEPS: usize = 40;
 const POLL: Duration = Duration::from_millis(60);
-const WAIT: Duration = Duration::from_secs(3);
-const MOVED: Duration = Duration::from_millis(600);
+pub(super) const WAIT: Duration = Duration::from_secs(3);
+pub(super) const MOVED: Duration = Duration::from_millis(600);
 const MECHANISM: &str = "tmuxModelDialog";
 
 #[derive(Deserialize)]
@@ -336,9 +336,9 @@ pub(super) trait Pane {
     fn key(&mut self, key: Key) -> Result<()>;
 }
 
-struct TmuxPane<'a> {
-    label: Option<&'a str>,
-    pane: &'a str,
+pub(super) struct TmuxPane<'a> {
+    pub(super) label: Option<&'a str>,
+    pub(super) pane: &'a str,
 }
 impl TmuxPane<'_> {
     fn tmux(&self, args: &[&str]) -> Result<Vec<u8>> {
@@ -501,7 +501,7 @@ fn answer(screen: &[String]) -> Option<(String, Option<String>)> {
     Some((name.trim().to_owned(), effort))
 }
 
-fn wait<P: Pane>(
+pub(super) fn wait<P: Pane>(
     pane: &mut P,
     timeout: Duration,
     done: impl Fn(&[String]) -> bool,
@@ -525,7 +525,7 @@ fn give_up<P: Pane>(pane: &mut P, reason: &'static str) -> Result<Outcome> {
 }
 
 /// One key, then the screen once it differs from `before` (or `before` again when nothing moved).
-fn press<P: Pane>(pane: &mut P, key: Key, before: Vec<String>) -> Result<Vec<String>> {
+pub(super) fn press<P: Pane>(pane: &mut P, key: Key, before: Vec<String>) -> Result<Vec<String>> {
     pane.key(key)?;
     Ok(wait(pane, MOVED, |screen| screen != before.as_slice())?.unwrap_or(before))
 }

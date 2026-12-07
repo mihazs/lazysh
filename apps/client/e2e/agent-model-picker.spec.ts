@@ -13,7 +13,7 @@ async function open(page: Page, answers: Record<string, unknown>, agent = 'claud
     const sent: unknown[] = [];
     (window as unknown as {sent: unknown[]}).sent = sent;
     const {mountAgentModelHarness} = await import('/e2e/fixtures/AgentModelHarness.tsx');
-    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline');
+    mountAgentModelHarness((async (command: string, args: unknown) => { sent.push([command, args]); return (answers as Record<string, unknown>)[command]; }) as never, agent as 'claude' | 'opencode' | 'cline' | 'gemini');
   }, [answers, agent] as const);
 }
 const sent = (page: Page) => page.evaluate(() => (window as unknown as {sent: [string, Record<string, unknown>][]}).sent);
@@ -84,4 +84,23 @@ test('a state-only agent shows the model its settings name as configured, with i
   await chip.click();
   await expect(page.locator('.agent-status-bar').getByRole('status')).toContainText("Cline can't change model from here.");
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('Gemini CLI: its models are read when the badge opens, with no effort and the reason', async ({page}) => {
+  const models = [{id: 'auto', name: 'Auto', description: 'Let Gemini CLI decide', section: 'main', efforts: []}, {id: 'gemini-2.5-pro', name: 'gemini-2.5-pro', section: 'main', efforts: []},
+    {id: 'gemini-3-flash-preview', name: 'gemini-3-flash-preview', section: 'main', efforts: []}];
+  await open(page, {agent_models_list: {schemaVersion: 1, agent: 'gemini', models, capability: {...catalog.capability, canEffort: false}},
+    agent_models_set: {schemaVersion: 1, result: 'applied', observed: {model: 'gemini-3-flash-preview'}}}, 'gemini');
+  const chip = page.getByRole('button', {name: 'Model gemini-2.5-pro. Change'});
+  await expect(chip).toBeVisible();
+  expect(await sent(page)).toEqual([]);
+  await chip.click();
+  const dialog = page.getByRole('dialog', {name: 'Model and effort'});
+  await expect(dialog.getByRole('option')).toHaveCount(3);
+  await expect(dialog.getByRole('radiogroup')).toHaveCount(0);
+  await expect(dialog.getByText('Gemini CLI has no reasoning-effort setting.')).toBeVisible();
+  await dialog.getByRole('option', {name: 'gemini-3-flash-preview'}).click();
+  await expect(dialog).toBeHidden();
+  const [, set] = (await sent(page)).find(([command]) => command === 'agent_models_set')!;
+  expect(set).toMatchObject({agent: 'gemini', model: 'gemini-3-flash-preview'});
 });

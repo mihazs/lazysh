@@ -27,6 +27,10 @@ export const modelAgent = (agent: BoundConversation['agent']) => agent === 'grok
 const reportedModelAgents: Record<string, string> = {Antigravity: 'antigravity'};
 export const reportedModelAgent = (agent: string) => Object.hasOwn(reportedModelAgents, agent) ? reportedModelAgents[agent] : undefined;
 
+/** Agents whose model list exists only on their own screen: the host opens their `/model` dialog to read it, so the list is asked
+ * for when the person opens the picker, never while they merely look at the session. */
+export const listsOnOpen = (agent: string) => agent === 'gemini';
+
 export function parseModelCatalog(value: unknown): ModelCatalog | undefined {
   const list = value as {schemaVersion?: number; agent?: unknown; models?: unknown; capability?: Record<string, unknown>; current?: {model?: unknown; effort?: unknown}} | null;
   const capability = list?.capability;
