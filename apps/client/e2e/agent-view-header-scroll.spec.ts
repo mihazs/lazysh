@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openAgentView} from './fixtures/agentViewHost';
 import {designMessages} from './fixtures/agentDesignConversation';
@@ -118,6 +119,25 @@ test('in a right-to-left page the regions start at the right, scroll toward the 
   await title.evaluate(node=>{node.scrollLeft=-(node.scrollWidth-node.clientWidth);});
   expect(await left(title)).toBeGreaterThan(0);
   expect(await title.evaluate(node=>node.scrollLeft)).toBeLessThan(0);
+});
+
+test('the scrolling regions pass axe and the arrow keys scroll them, toward the end in either direction of text',async({page})=>{
+  const {title,facts}=await open(page,{loop:false});
+  expect((await new AxeBuilder({page}).include('header').withRules(['scrollable-region-focusable']).analyze()).violations.map(violation=>violation.id)).toEqual([]);
+  for(const region of [title,facts]) {
+    await region.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(()=>left(region)).toBeGreaterThan(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(()=>left(region)).toBe(0);
+  }
+  // In a right-to-left page the end is on the left, so ArrowLeft goes forward.
+  await page.evaluate(()=>{document.documentElement.dir='rtl';});
+  await title.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(()=>left(title)).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(()=>left(title)).toBe(0);
 });
 
 test.describe('the loop, on a clock the test drives',()=>{
