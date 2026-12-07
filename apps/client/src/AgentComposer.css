@@ -1,6 +1,6 @@
 /* The message box, as in the chat apps: a rounded field that grows with what is typed, with Send as its own disc outside it, on the
- * trailing side. Attach, the terminal and the mode switch sit inside the field on a row below the text, so the text uses its full width; Stop and Send are round 44 px controls beside
- * it, so a thumb finds them without looking and nothing re-flows when the keyboard opens. The quick inserts, the receipt and the notes
+ * trailing side. Attach, the terminal and the mode switch sit inside the field on a row below the text, so the text uses its full width, and Stop (while the agent works) ends that row; Send is the one
+ * round 44 px control beside the field, so a thumb finds it without looking and nothing re-flows when the keyboard opens. The quick inserts, the receipt and the notes
  * take rows above the row. The ring is drawn by the field's own focus, never a border. */
 .agent-composer { flex: 0 0 auto; display: grid; gap: 6px; margin: 6px 12px 10px; padding: 0; border: 0; max-height: 60%; overflow: auto; min-width: 0; }
 .agent-composer-row { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
@@ -26,10 +26,10 @@
 /* Attach, the terminal and the mode switch follow the textarea in the DOM and wrap onto the row below it. Their 44 px hit area overhangs the 36 px row by 4 px above and below, so the pill grows by 36 px only. */
 .agent-composer-field > .icon-button { margin: -4px 0; background: transparent; color: var(--muted); }
 .agent-composer-field > .icon-button:hover:not(:disabled) { background: var(--av-row-hover); color: var(--theme-text); }
-.agent-composer-row > .agent-composer-stop { background: var(--av-row-hover); color: var(--muted); }
-/* Stop is a solid square in a quiet circle; it asks twice, and the second tap turns it red. */
+/* Stop is a solid square at the trailing end of the row below the text, far from Send; it asks twice, and the second tap turns it red. */
+.agent-composer-field > .agent-composer-stop { margin-inline-start: auto; }
 .agent-composer-stop > svg[class*="lucide-square"] { fill: currentColor; }
-.agent-composer-stop[data-armed] { background: var(--theme-danger-bg, var(--av-row-hover)); color: var(--danger); outline: 2px solid var(--danger); outline-offset: -2px; }
+.agent-composer-field > .agent-composer-stop[data-armed], .agent-composer-field > .agent-composer-stop[data-armed]:hover:not(:disabled) { background: var(--theme-danger-bg, var(--av-row-hover)); color: var(--danger); outline: 2px solid var(--danger); outline-offset: -2px; }
 /* Send is the one filled control: the accent when it can send, a quiet disc when it cannot. */
 .agent-composer-row > .agent-composer-send { border: 0; background: var(--accent); color: var(--theme-on-accent, var(--theme-bg)); }
 .agent-composer-row > .agent-composer-send:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--theme-text)); }

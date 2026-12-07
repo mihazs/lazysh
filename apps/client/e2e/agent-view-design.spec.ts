@@ -483,11 +483,16 @@ for(const size of [{width:390,height:844},{width:390,height:500},{width:320,heig
   const geometry=async()=>({pill:await boxOf(pill),send:await boxOf(send),field:await boxOf(field),icons:await Promise.all(await agent.locator('.agent-composer-field > .icon-button').all().then(all=>all.map(boxOf)))});
   await field.focus();
   const one=await geometry();
-  // Beside the pill, not inside it: Stop (the agent works) and Send are 44 px discs, 6 px apart, bottom-aligned with the pill.
+  // Send is the only disc beside the pill, 6 px away and bottom-aligned with it. Stop (the agent works) is inside the pill, at the
+  // trailing end of the row below the text, at least 8 px from Send's box.
   const stopBox=await boxOf(stop);
-  expect(stopBox.x-(one.pill.x+one.pill.width)).toBeCloseTo(6,0);
-  expect(one.send.x-(stopBox.x+stopBox.width)).toBeCloseTo(6,0);
+  expect(one.send.x-(one.pill.x+one.pill.width)).toBeCloseTo(6,0);
   expect([one.send.width,one.send.height]).toEqual([44,44]);
+  expect([stopBox.width,stopBox.height]).toEqual([44,44]);
+  expect(stopBox.x).toBeGreaterThanOrEqual(one.pill.x);expect(stopBox.x+stopBox.width).toBeLessThanOrEqual(one.pill.x+one.pill.width);
+  expect(one.pill.x+one.pill.width-(stopBox.x+stopBox.width)).toBeLessThanOrEqual(8);
+  expect(one.send.x-(stopBox.x+stopBox.width)).toBeGreaterThanOrEqual(8);
+  expect(stopBox.y+4).toBeGreaterThanOrEqual(one.field.y+one.field.height);
   expect(one.send.y+one.send.height).toBeCloseTo(one.pill.y+one.pill.height,0);
   // The text fills the pill's width, and the attach, terminal and mode buttons sit on a row below it with a 44 px hit area.
   expect(one.field.width).toBeGreaterThanOrEqual(one.pill.width-16);
@@ -505,6 +510,9 @@ for(const size of [{width:390,height:844},{width:390,height:500},{width:320,heig
   expect(many.send.x).toBeGreaterThanOrEqual(many.pill.x+many.pill.width);
   expect(many.send.y+many.send.height).toBeCloseTo(many.pill.y+many.pill.height,0);
   expect(many.send.y+many.send.height).toBeCloseTo(one.send.y+one.send.height,0);
+  // With a draft Stop is still there, at the same trailing bottom position, never beside Send.
+  const stopMany=await boxOf(stop);
+  expect(stopMany.x).toBeCloseTo(stopBox.x,0);expect(stopMany.y+stopMany.height).toBeCloseTo(stopBox.y+stopBox.height,0);
   await expect(field).toBeFocused();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
