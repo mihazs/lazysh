@@ -160,6 +160,9 @@ pub enum Action {
         operation: u32,
         input: Input,
     },
+    /// The opaque identity of the live server this control is bound to; Rust-only, never read from the renderer.
+    #[serde(skip)]
+    ServerInstance,
     #[cfg(test)]
     #[serde(skip)]
     Gate {
@@ -173,7 +176,7 @@ impl Action {
         match self {
             #[cfg(test)]
             Self::Gate { .. } => Ok(()),
-            Self::Snapshot => Ok(()),
+            Self::Snapshot | Self::ServerInstance => Ok(()),
             Self::Bind {
                 destination,
                 source,
@@ -510,6 +513,10 @@ pub enum Reply {
         next_operation: u32,
     },
     Released,
+    /// `None` when the platform or the live process cannot prove the identity.
+    ServerInstance {
+        instance: Option<String>,
+    },
     Delivered {
         next_operation: u32,
         /// Only for `cycle_mode`: the permission mode the status line showed afterwards.
@@ -597,7 +604,7 @@ impl Control {
             Action::Gate { .. } => false,
             Action::Input { .. } | Action::Bind { .. } => true,
             Action::Release { receipt } => self.chat.as_ref().is_some_and(|r| r.token == *receipt),
-            Action::Snapshot => false,
+            Action::Snapshot | Action::ServerInstance => false,
         };
         if retire {
             self.chat = None;
@@ -680,6 +687,22 @@ impl Control {
             window_name: window.name.clone(),
             pane_index,
             pane_command,
+        })
+    }
+    async fn chat_server_instance(&mut self, budget: &mut usize) -> Result<Reply> {
+        let rows = self
+            .command("display-message -p '#{pid}|#{socket_path}'", budget)
+            .await?;
+        let [row] = rows.as_slice() else {
+            return Err(protocol());
+        };
+        let (pid, socket) = row.split_once('|').ok_or_else(protocol)?;
+        let pid = pid.parse::<u32>().map_err(|_| protocol())?;
+        Ok(Reply::ServerInstance {
+            instance: lazysh_common::tmux_server_instance::identify(
+                pid,
+                std::path::Path::new(socket),
+            ),
         })
     }
     async fn chat_ready(&mut self, target: &Destination, budget: &mut usize) -> Result<()> {
@@ -798,6 +821,7 @@ impl Control {
                 Ok(Reply::Released)
             }
             Action::Snapshot => self.chat_snapshot(budget).await,
+            Action::ServerInstance => self.chat_server_instance(budget).await,
             Action::Bind {
                 destination,
                 source,
@@ -983,6 +1007,57 @@ impl Binding {
         }
     }
 }
+/// The live identity of the tmux server a local terminal is attached to.
+pub(crate) async fn server_instance(
+    session_id: &str,
+    lease: &AccessLease,
+    state: &AppState,
+    local: &crate::local::LocalState,
+) -> Result<Option<String>> {
+    match request(session_id, Action::ServerInstance, lease, state, local).await? {
+        Reply::ServerInstance { instance } => Ok(instance),
+        _ => Err(protocol()),
+    }
+}
+
+/// A pane id such as `%3` names a pane only inside one tmux server, and two servers can share a label. Reports of a local
+/// terminal attached to tmux therefore stay only when their recorded server instance is the live server's; one without it
+/// (an older companion, another platform, a dead process) is dropped rather than guessed.
+pub(crate) async fn retain_attached_server(
+    snapshot: &mut serde_json::Value,
+    session_id: &str,
+    lease: &AccessLease,
+    state: &AppState,
+    local: &crate::local::LocalState,
+) -> Result<()> {
+    #[cfg(desktop)]
+    if session_id.starts_with("local:")
+        && crate::local::tmux_server(local, session_id, lease)
+            .map_err(|_| unavailable())?
+            .is_some()
+    {
+        let live = server_instance(session_id, lease, state, local).await?;
+        retain_instance(snapshot, live.as_deref());
+    }
+    let _ = (snapshot, session_id, lease, state, local);
+    Ok(())
+}
+
+fn retain_instance(snapshot: &mut serde_json::Value, live: Option<&str>) {
+    let Some(rows) = snapshot
+        .get_mut("sessions")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    rows.retain(|row| {
+        let text = |key| row.get(key).and_then(serde_json::Value::as_str);
+        let tmux = row.get("paneServer").is_some()
+            || text("paneId").is_some_and(|pane| pane.starts_with('%'));
+        !tmux || live.is_some_and(|live| text("paneServerInstance") == Some(live))
+    });
+}
+
 pub(crate) async fn request(
     session_id: &str,
     action: Action,
@@ -1035,6 +1110,32 @@ pub(crate) const READER_FIXTURE_IDS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_reports_of_the_live_tmux_server_survive() {
+        let live = "a".repeat(64);
+        let rows = || {
+            serde_json::json!({"sessions":[
+                {"sessionId":"same","paneId":"%1","paneServer":"tmux:default","paneServerInstance":"a".repeat(64)},
+                {"sessionId":"other","paneId":"%1","paneServer":"tmux:default","paneServerInstance":"b".repeat(64)},
+                {"sessionId":"old","paneId":"%1","paneServer":"tmux:default"},
+                {"sessionId":"unlabelled","paneId":"%1"},
+                {"sessionId":"zellij","paneId":"zellij:work:3"},
+                {"sessionId":"none"}
+            ]})
+        };
+        let kept = |live: Option<&str>| {
+            let mut value = rows();
+            retain_instance(&mut value, live);
+            value["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["sessionId"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(Some(&live)), ["same", "zellij", "none"]);
+        assert_eq!(kept(None), ["zellij", "none"]);
+    }
     /// A list dialog as a card reads it: the rows from its text down to its footer.
     fn dialog() -> Vec<String> {
         [
