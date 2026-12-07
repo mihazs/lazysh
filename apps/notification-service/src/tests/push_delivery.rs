@@ -96,11 +96,14 @@ impl Fixture {
             .await
             .unwrap()
     }
-    fn start_worker(&mut self) -> watch::Sender<bool> {
+    pub(super) fn start_worker(&mut self) -> watch::Sender<bool> {
         let (stop, receiver) = watch::channel(false);
         let service = self.service.clone();
         self.worker = Some(tokio::spawn(async move { service.worker(receiver).await }));
         stop
+    }
+    pub(super) fn take_received(&mut self) -> tokio::sync::mpsc::Receiver<(String, Vec<u8>)> {
+        std::mem::replace(&mut self.received, tokio::sync::mpsc::channel(1).1)
     }
     pub(super) fn reopen(mut self) -> (tempfile::TempDir, Service) {
         let directory = std::mem::replace(&mut self._directory, tempfile::tempdir().unwrap());
