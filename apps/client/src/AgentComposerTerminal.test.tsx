@@ -87,7 +87,7 @@ it('refuses a control-character, over-long or dash command and a relative folder
   expect(calls('terminal_tab_run')).toEqual([]);
 });
 
-it('is offered only with a multiplexer, sits right after the paperclip, and swaps places with the attachment panel',()=>{
+it('is offered only with a multiplexer, sits right after the paperclip, and closes the attachment menu when it opens',()=>{
   const view=mount({quickTerminal:undefined});
   expect(screen.queryByRole('button',{name:t('agentTerminalOpen')})).toBeNull();
   view.unmount();
@@ -95,9 +95,9 @@ it('is offered only with a multiplexer, sits right after the paperclip, and swap
   const attach=screen.getByRole('button',{name:t('chatAddAttachment')});
   expect(attach.nextElementSibling).toBe(toggle());
   fireEvent.click(attach);
-  expect(screen.getByRole('group',{name:t('chatAddAttachment')})).toBeTruthy();
+  expect(screen.getByRole('menu',{name:t('chatAddAttachment')})).toBeTruthy();
   open();
-  expect(screen.queryByRole('group',{name:t('chatAddAttachment')})).toBeNull();
+  expect(screen.queryByRole('menu',{name:t('chatAddAttachment')})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));
   expect(screen.queryByRole('textbox',{name:t('agentTerminalCommand')})).toBeNull();
 });
