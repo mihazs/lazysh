@@ -42,6 +42,8 @@ Run `lazysh-agent claude-config` and merge the printed `hooks` entries into your
 
 On Linux, a tmux hook can also record `paneServerInstance`, an opaque digest of the live server process generation and socket identity. It contains no socket path or PID, and is omitted when the evidence is unavailable or on other platforms. An older companion writing the same session clears this value, so it is never inherited from an earlier report. It records what the hook observed; a consumer must compare it with the currently bound server before acting. It does not authenticate a hook or identify the agent process. Existing clients may ignore the field.
 
+On Linux, a hook in a terminal lazysh launched (`LAZYSH_TERMINAL`, pane `lazysh:<id>`) also records `paneTty`: the `device` (`pts/<n>` or `tty<n>`), the process group `pgrp` and the start time `start` in clock ticks of the nearest ancestor that has a controlling terminal. It is the first piece of confirmed input for a plain SSH, Mosh, ET or local session (#1422), which has no multiplexer pane: a writer may use it only after proving that this process group is the terminal's foreground group, and the Agent view composer stays on Stage in terminal until that proof and the PTY writer exist. It is dropped for a multiplexer pane, a payload cannot supply it, and a later report that cannot read the terminal clears the earlier one. It does not authenticate a hook, and the check and a later write are not atomic.
+
 ### Optional Claude reported-history shortcut
 
 Run `lazysh-agent claude-config --reported-history` to print an explicitly opted-in
