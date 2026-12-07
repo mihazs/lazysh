@@ -4,10 +4,12 @@
 //! Reading the topic back with a token that may only read it, only a fresh, closed-schema message
 //! of those kinds counts, and it carries
 //! nothing of the message: no alias, text or server date reaches a notification. The relay's
-//! encrypted bound-event envelope is not read: it is addressed to the enrolled device's own key.
+//! encrypted bound-event envelope is addressed to the enrolled device's own key: this reader only
+//! hands its bytes to [`crate::push`], which opens them.
 use crate::remote::{
     self, fresh, public_alias, valid_access_token, PollError, Poller, EXPIRY_SECONDS,
 };
+use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{DateTime, Utc};
 use reqwest::Url;
 use serde::Deserialize;
@@ -17,6 +19,9 @@ use zeroize::Zeroizing;
 /// The relay's Apprise title prefix and needs-attention body.
 const TITLE: &str = "lazysh · ";
 const NEEDS_ATTENTION: &str = "An agent needs your attention.";
+
+/// Base64 of the relay's 4 KiB encrypted wire limit.
+const MAX_PAYLOAD_BASE64: usize = 4096 / 3 * 4 + 4;
 
 /// A topic name as ntfy accepts it: one to 64 letters, digits, `_` or `-`.
 pub fn valid_topic(value: &str) -> bool {
@@ -38,6 +43,24 @@ struct Line {
     title: String,
     #[serde(default)]
     message: String,
+    /// ntfy marks a binary body (an encrypted Web Push payload) as `base64`.
+    #[serde(default)]
+    encoding: String,
+}
+
+/// The address a UnifiedPush subscription publishes to: the topic with ntfy's `up=1` marker, which
+/// makes ntfy keep the encrypted body as it came. A reverse-proxy path prefix is kept.
+pub fn up_endpoint(origin: &str, topic: &str) -> Result<String, String> {
+    if !valid_topic(topic) {
+        return Err("Invalid ntfy topic".into());
+    }
+    let url = crate::https(origin)?;
+    Ok(format!(
+        "{}://{}{}/{topic}?up=1",
+        url.scheme(),
+        url.authority(),
+        url.path().trim_end_matches('/')
+    ))
 }
 
 pub struct Reader {
@@ -63,7 +86,12 @@ impl Reader {
     ) -> Result<Self, String> {
         Self::at(client, crate::https(origin)?, topic, token)
     }
-    fn at(client: reqwest::Client, mut url: Url, topic: &str, token: &str) -> Result<Self, String> {
+    pub(crate) fn at(
+        client: reqwest::Client,
+        mut url: Url,
+        topic: &str,
+        token: &str,
+    ) -> Result<Self, String> {
         if !valid_topic(topic) {
             return Err("Invalid ntfy topic".into());
         }
@@ -84,6 +112,19 @@ impl Reader {
 
     /// Polls once; returns the ids of the attention events that arrived since the previous poll.
     pub async fn poll(&mut self) -> Result<Vec<String>, PollError> {
+        self.read(attention_id).await.map(|(ids, _)| ids)
+    }
+
+    /// Polls once for the binary (UnifiedPush) messages that arrived since the previous poll, with the
+    /// server's clock. What they hold is for the caller's key to open; this reader judges nothing else.
+    pub async fn poll_payloads(&mut self) -> Result<(Vec<Vec<u8>>, DateTime<Utc>), PollError> {
+        self.read(payload).await
+    }
+
+    async fn read<T>(
+        &mut self,
+        pick: impl Fn(&Line, &str, DateTime<Utc>) -> Option<T>,
+    ) -> Result<(Vec<T>, DateTime<Utc>), PollError> {
         let mut request = self.client.get(self.url.clone());
         if let Some(token) = &self.token {
             request = request.bearer_auth(token.as_str());
@@ -94,18 +135,28 @@ impl Reader {
             .filter(|line| !line.is_empty())
             .map(|line| serde_json::from_slice(line).map_err(|_| PollError::Invalid))
             .collect::<Result<Vec<Line>, _>>()?;
-        Ok(self.admit(lines, reference))
+        Ok((self.admit_with(lines, reference, pick), reference))
     }
 
+    #[cfg(test)]
     fn admit(&mut self, lines: Vec<Line>, reference: DateTime<Utc>) -> Vec<String> {
+        self.admit_with(lines, reference, attention_id)
+    }
+
+    fn admit_with<T>(
+        &mut self,
+        lines: Vec<Line>,
+        reference: DateTime<Utc>,
+        pick: impl Fn(&Line, &str, DateTime<Utc>) -> Option<T>,
+    ) -> Vec<T> {
         let current = lines.iter().map(|line| line.id.clone()).collect();
         let Some(seen) = self.seen.replace(current) else {
             return vec![];
         };
         lines
-            .into_iter()
-            .filter(|line| !seen.contains(&line.id) && attention(line, &self.topic, reference))
-            .map(|line| line.id)
+            .iter()
+            .filter(|line| !seen.contains(&line.id))
+            .filter_map(|line| pick(line, &self.topic, reference))
             .collect()
     }
 }
@@ -114,6 +165,22 @@ impl Poller for Reader {
     async fn poll_new(&mut self) -> Result<usize, PollError> {
         self.poll().await.map(|events| events.len())
     }
+}
+
+fn attention_id(line: &Line, topic: &str, reference: DateTime<Utc>) -> Option<String> {
+    attention(line, topic, reference).then(|| line.id.clone())
+}
+
+/// A fresh binary message of the topic, decoded; the relay's encrypted wire is at most 4 KiB.
+fn payload(line: &Line, topic: &str, reference: DateTime<Utc>) -> Option<Vec<u8>> {
+    (line.event == "message"
+        && line.topic == topic
+        && line.encoding == "base64"
+        && line.message.len() <= MAX_PAYLOAD_BASE64
+        && DateTime::from_timestamp(line.time, 0)
+            .is_some_and(|time| fresh((reference - time).num_seconds())))
+    .then(|| STANDARD.decode(&line.message).ok())
+    .flatten()
 }
 
 /// The relay's closed Apprise event: public alias, finite kind and a bounded age.
@@ -144,6 +211,7 @@ mod tests {
             topic: "alerts".into(),
             title: title.into(),
             message: message.into(),
+            encoding: String::new(),
         }
     }
     fn alert(id: &str, age: i64) -> Line {

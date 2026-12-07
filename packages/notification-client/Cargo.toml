@@ -6,6 +6,7 @@ license.workspace = true
 description = "Shared bounded webhook protocol and private HTTPS capability client"
 
 [dependencies]
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 lazysh-common = { path = "../common", features = ["secrets", "url"] }
 rand = "0.10"
@@ -15,6 +16,7 @@ serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", default-features = false, features = ["time"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+web-push-native = { version = "=0.5.0", default-features = false }
 zeroize = "1"
 
 [dev-dependencies]
