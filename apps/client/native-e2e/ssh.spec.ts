@@ -10,7 +10,7 @@ import {NativeGui} from './fixture';
 import {prepareRecordedConversation,recordedCompanionBytes} from '../../../tests/support/recordedConversation';
 import {SshFixture,listening,sshCommand,reportOwnedSshPromptFailure} from '../../../tests/support/sshFixture';
 import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
-import {openOwnedSsh,challengeOwnedSsh,disconnectOwnedSsh,finishOwnedHerdr,ownedSshGui,enterOwnedKey,openOwnedRememberedSsh,openOwnedRememberedMosh,openOwnedSshWith,typeText,waitForHerdrFocus,workspaceAction,startOwnedReceiver} from './sshUi';
+import {expectManagedHerdrClient,openOwnedSsh,challengeOwnedSsh,disconnectOwnedSsh,finishOwnedHerdr,ownedSshGui,enterOwnedKey,openOwnedRememberedSsh,openOwnedRememberedMosh,openOwnedSshWith,typeText,waitForHerdrFocus,workspaceAction,startOwnedReceiver} from './sshUi';
 
 const fixture=ownedSshGui();
 
@@ -19,18 +19,23 @@ async function ownedMoshFixture() {
   return fixture.ssh=await SshFixture.start(undefined,{privateTtyGroup:true,moshBinary:binary});
 }
 
-async function ownedMoshHerdr() {
+async function ownedMoshHerdr(managedBinary?:string) {
   fixture.captureSafe=false;
   const binary=process.env.LAZYSH_NATIVE_MOSH_SERVER;
   if(!binary)throw new Error('Explicit pinned Mosh binary required');
-  return fixture.ssh=await HerdrFixture.start(herdrTools(),binary);
+  const tools=herdrTools();
+  if(managedBinary)tools.herdrBinary=managedBinary;
+  return fixture.ssh=await HerdrFixture.start(tools,binary);
 }
 
 /** A fresh owned Herdr server and GUI with the saved Herdr default entered through Mosh. */
-async function openOwnedHerdrMosh() {
-  const herdr=await ownedMoshHerdr();
+async function openOwnedHerdrMosh(managedBinary?:string) {
+  const herdr=await ownedMoshHerdr(managedBinary);
+  const managed=managedBinary?await herdr.installManagedBinary(managedBinary):undefined;
   const gui=fixture.gui=await NativeGui.start();
-  return {herdr,gui,...await openOwnedSsh(gui,herdr.ssh,'mosh',undefined,{kind:'herdr',name:herdr.name})};
+  const connected=await openOwnedSsh(gui,herdr.ssh,'mosh',undefined,{kind:'herdr',name:herdr.name,...(managed?{backend:'managed'}:{})});
+  if(managed)await expectManagedHerdrClient(connected.browser,herdr,managed,'mosh');
+  return {herdr,gui,...connected};
 }
 
 it('trusts the exact ephemeral server and types a non-echoable challenge through the bundled SSH terminal',async()=>{
@@ -427,8 +432,9 @@ it.skipIf(!process.env.LAZYSH_TEST_HERDR_STOCK)('sends confirmed Chat input to a
   await disconnectOwnedSsh(gui,terminal,`Owned SSH GUI host / ${herdr.name}`);
 });
 
-it('enters the saved Herdr default through Mosh in the actual GUI and queues only confirmed input to its original receiver',async()=>{
-  const {herdr,gui,browser,terminal,owner}=await openOwnedHerdrMosh();
+const managedMoshBinary=process.env.LAZYSH_TEST_HERDR_MANAGED;
+it.each(managedMoshBinary?['system','managed'] as const:['system'] as const)('%s: enters the saved Herdr default through Mosh in the actual GUI and queues only confirmed input to its original receiver',async backend=>{
+  const {herdr,gui,browser,terminal,owner}=await openOwnedHerdrMosh(backend==='managed'?managedMoshBinary:undefined);
   expect(await (await browser.$('.workspace-footer')).getText()).toContain('Mosh');
   expect(await browser.$$('[role="tab"]')).toHaveLength(1);
   expect(await terminal.getText()).not.toMatch(/MOSH CONNECT |LAZYSH_ATTACH_|LAZYSH-GUARD-1:/);

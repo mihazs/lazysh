@@ -1,6 +1,6 @@
-import {mkdir,open,readdir,readFile,readlink,stat,symlink,writeFile,lstat,realpath} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,open,readdir,readFile,readlink,stat,symlink,writeFile,lstat,realpath} from 'node:fs/promises';
 import {createConnection} from 'node:net';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {OwnedProcess,identity,type OwnedPid} from './ownedProcess';
@@ -84,8 +84,12 @@ export function herdrHistoryFailureStage(error:unknown) {
  * The interactive display clients of one Herdr session among `processes`: the fixture's own binary run as `herdr --session NAME`
  * and nothing else. The server (`... server`), an API call (`... pane list`) and another session's client are not displays.
  */
-export function herdrDisplayClients(processes:readonly {exe:string;argv:readonly string[]}[],binary:string,session:string) {
-  return processes.filter(({exe,argv})=>exe===binary && argv.length===3 && argv[1]==='--session' && argv[2]===session).length;
+type HerdrDisplayMode='unguarded'|'ssh'|'mosh';
+export function herdrDisplayClients(processes:readonly {exe:string;argv:readonly string[]}[],binary:string,session:string,mode:HerdrDisplayMode='unguarded') {
+  const args=['--session',session];
+  if(mode!=='unguarded')args.push('--guarded-attach');
+  if(mode==='mosh')args.push('--startup-fd','3');
+  return processes.filter(({exe,argv})=>exe===binary && argv.length===args.length+1 && args.every((arg,index)=>argv[index+1]===arg)).length;
 }
 
 /** Fixed public static paint before the original Mosh receiver starts; no input/RPC. */
@@ -314,16 +318,28 @@ export class HerdrFixture {
     for(const {directory,receiver} of this.navigationReceivers)await this.expectBytes(Buffer.alloc(0),join(directory,'received-bytes'),receiver);
   }
   /** Interactive clients attached to this session now, read from /proc. The app's SSH channel runs one for its display. */
-  async displayClients() {
+  managedBinaryPath() {
+    return join(this.ssh.environment!.XDG_DATA_HOME??join(this.ssh.directory,'.local','share'),'lazysh','herdr','herdr');
+  }
+
+  async installManagedBinary(source:string) {
+    const managed=this.managedBinaryPath();
+    await mkdir(dirname(managed),{recursive:true,mode:0o700});
+    await copyFile(source,managed);
+    await chmod(managed,0o700);
+    return managed;
+  }
+
+  async displayClients(binary=join(this.ssh.directory,'bin/herdr'),mode:HerdrDisplayMode='unguarded') {
     const processes:{exe:string;argv:string[]}[]=[],gone=(error:unknown)=>['ENOENT','ESRCH','EACCES'].includes((error as NodeJS.ErrnoException).code??'');
     for(const entry of await readdir('/proc')) {
       if(!/^[0-9]+$/.test(entry))continue;
       try {
         const exe=await readlink(`/proc/${entry}/exe`);
-        if(exe===join(this.ssh.directory,'bin/herdr'))processes.push({exe,argv:(await readFile(`/proc/${entry}/cmdline`,'utf8')).split('\0').slice(0,-1)});
+        if(exe===binary)processes.push({exe,argv:(await readFile(`/proc/${entry}/cmdline`,'utf8')).split('\0').slice(0,-1)});
       } catch(error){if(!gone(error))throw error;}
     }
-    return herdrDisplayClients(processes,join(this.ssh.directory,'bin/herdr'),this.name);
+    return herdrDisplayClients(processes,binary,this.name,mode);
   }
   private async bytesNow(path:string) {return readFile(path).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return Buffer.alloc(0);throw error;});}
   /**
