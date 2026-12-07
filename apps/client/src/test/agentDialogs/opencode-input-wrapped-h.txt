@@ -1,0 +1,9 @@
+                                      /update to install v2.4.5
+             ┃
+             ┃  a long line of text that is sure to wrap around the width of the
+             ┃  narrower home box because it keeps going on and on
+             ┃
+             ┃  Build · Big Pickle OpenCode
+             ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+             /…/work  shift+tab agents  ctrl+p commands
+                                                                                             2.3.2

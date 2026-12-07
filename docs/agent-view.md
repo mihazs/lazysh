@@ -67,7 +67,7 @@ This is the governing rule. Every slice must keep it and prove it in tests.
 
 ## Input box mirroring
 
-Text typed in the agent's own input box (Claude Code, Codex) is taken into the Agent
+Text typed in the agent's own input box (Claude Code, Codex, OpenCode) is taken into the Agent
 view composer, so a message started in the terminal can be continued from the Agent
 view. This is the "input-box draft" the terminal screen is allowed to supply.
 
@@ -103,6 +103,16 @@ the screen, and the caret position inside the box is not either.
 | tmux | Yes | Not yet |
 | Herdr | Yes | Not yet (needs the guarded insert of #3185) |
 | Zellij | Yes | Not yet (needs the guarded insert of #3185) |
+
+**OpenCode.** Its box is the last run of `┃` rows above the `╹▀▀▀` row: a blank row, the
+text rows, a blank row and the agent and model row (`Build · Big Pickle OpenCode`). The
+rows of the slash list above it also end in `┃` and are not text, the placeholder
+(`Ask anything…`, start screen only) is read as empty, a `[Pasted ~3 lines]` token is not
+read, and a screen whose last row is not the agent and model row (a permission prompt) is
+not read. OpenCode is read from the terminal only: the Agent view does not write
+into its box because its clear key has not been checked. Captured from OpenCode 2.3.2 on
+the start screen and in a session; other versions, and a permission prompt drawn over the
+box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 
 **Layout.** The line ("Mirrored from the terminal" or "Not mirrored") is a note under
 the field row, the same slot as the other composer notes. The field, Send and the
