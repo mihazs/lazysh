@@ -1,0 +1,10 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Color  ☒ Size  ✔ Submit  →
+Review your answers
+ ● Pick a color.
+   → Red
+ ● Pick a size.
+   → Large
+Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
