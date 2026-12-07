@@ -79,10 +79,21 @@ describe('AgentToolCard', () => {
     unmount();
     render(<AgentToolCard use={edit('src/relative.ts')} result={{text: 'ok'}} live={false} />);
     expect(screen.queryByRole('button', {name: /in Files/})).toBeNull();
+    expect(screen.queryByRole('button', {name: /in Diff/})).toBeNull();
     cleanup();
     render(<AgentToolCard use={{name: 'apply_patch', text: '*** Begin Patch\n*** Delete File: /srv/gone.rs\n*** End Patch'}} result={{text: 'Done'}} live={false} />);
     expect(screen.queryByRole('button', {name: /in Files/})).toBeNull();
+    // A deleted file has nothing to open, but its removal is still a change to review.
+    expect(screen.getByRole('button', {name: 'Open /srv/gone.rs in Diff'})).toBeTruthy();
     window.removeEventListener('lazysh-open-host-file', opened);
+  });
+  it('offers to open the change of a file with an absolute path in the Diff view', () => {
+    const opened = vi.fn();
+    window.addEventListener('lazysh-open-host-diff', opened);
+    render(<AgentToolCard use={{name: 'Edit', text: JSON.stringify({file_path: '/srv/app/src/a.ts', old_string: 'a', new_string: 'b'})}} result={{text: 'ok'}} live={false} />);
+    fireEvent.click(screen.getByRole('button', {name: 'Open /srv/app/src/a.ts in Diff'}));
+    expect((opened.mock.calls[0][0] as CustomEvent).detail).toBe('/srv/app/src/a.ts');
+    window.removeEventListener('lazysh-open-host-diff', opened);
   });
   it('shows a Read with its range and an unknown tool with its raw input', () => {
     render(<><AgentToolCard use={{name: 'Read', text: JSON.stringify({file_path: '/r/a.ts', offset: 5, limit: 10})}} result={{text: 'x'}} live={false} />

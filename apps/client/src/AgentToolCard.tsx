@@ -41,7 +41,10 @@ export default function AgentToolCard({use, result, live, resultMessage}: {use: 
     {files.length > 0 ? <>
       {files.map((file, index) => <section key={index} className="agent-diff-file">
         {(files.length > 1 || file.op !== 'edit') && <h5 data-op={file.op}>{t(opText[file.op])} {file.from ? `${file.from} → ${file.path}` : file.path} <span className="agent-diff-counts">+{file.added} −{file.removed}</span></h5>}
-        {file.op !== 'delete' && file.path.startsWith('/') && <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-file', {detail: file.path}))}>{t('agentDiffOpenFile', {path: file.path})}</button>}
+        {file.path.startsWith('/') && <>
+          {file.op !== 'delete' && <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-file', {detail: file.path}))}>{t('agentDiffOpenFile', {path: file.path})}</button>}
+          <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-diff', {detail: file.path}))}>{t('agentDiffOpenDiff', {path: file.path})}</button>
+        </>}
         <pre className="agent-diff-lines" data-wrap={wrap}>{(all ? file.lines : file.lines.slice(0, DIFF_HEAD)).map((line, row) => <span key={row} data-kind={line.kind}>{line.kind}{line.text}{'\n'}</span>)}</pre>
       </section>)}
       <div className="agent-tool-actions">

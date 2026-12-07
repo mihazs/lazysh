@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openAgentWork} from './fixtures/agentWorkPage';
 import {openAgentView} from './fixtures/agentViewHost';
 
@@ -65,7 +65,7 @@ test('a unified diff from a patch tool is one card per file with its operation, 
   expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
-test('tapping a changed file on its card opens that file in the Files view',async({page})=>{
+async function openEditedFileCard(page:Page){
   const agent=await openAgentView(page,{messages:[
     {id:'p',role:'user',blocks:[{type:'text',text:'Change app.ts'}]},
     {id:'a1',role:'assistant',blocks:[{type:'tool_use',id:'t1',name:'Edit',text:JSON.stringify({file_path:'/work/src/app.ts',old_string:'a',new_string:'b'})}]},
@@ -74,11 +74,27 @@ test('tapping a changed file on its card opens that file in the Files view',asyn
   ],state:'done'});
   await agent.locator('.agent-turn-activity > summary').click();
   await agent.locator('.agent-tool > summary').click();
+  return agent;
+}
+async function expectWithinViewport(page:Page,region:Locator){
+  const box=(await region.boundingBox())!;
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+}
+
+test('tapping a changed file on its card opens that file in the Files view',async({page})=>{
+  const agent=await openEditedFileCard(page);
   await agent.getByRole('button',{name:'Open /work/src/app.ts in Files'}).click();
   const files=page.getByRole('region',{name:'Remote files',exact:true});
   await expect(files).toBeVisible();
   await expect(files.getByRole('textbox',{name:'Remote directory',exact:true})).toHaveValue('/work/src');
   await expect(files).toContainText('text of /work/src/app.ts');
-  const box=(await files.boundingBox())!;
-  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await expectWithinViewport(page,files);
+});
+
+test('tapping a changed file on its card opens its change in the Diff view',async({page})=>{
+  const agent=await openEditedFileCard(page);
+  await agent.getByRole('button',{name:'Open /work/src/app.ts in Diff'}).click();
+  const diff=page.getByRole('region',{name:'Repository review',exact:true});
+  await expect(diff.getByRole('table',{name:'Side by side diff'})).toContainText('b');
+  await expectWithinViewport(page,diff);
 });

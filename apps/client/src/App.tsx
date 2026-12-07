@@ -1377,7 +1377,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [wideSidebar,setWideSidebar]=useState(()=>typeof window.matchMedia==='function'?!window.matchMedia('(max-width: 600px)').matches:true);
   const [wideBoard,setWideBoard]=useState(()=>typeof window.matchMedia==='function' && window.matchMedia('(min-width: 1100px)').matches);
   const [navigation,setNavigation]=useState<Record<string,{mode:NavigationMode;agents:boolean}>>({});
-  const [filesTarget,setFilesTarget]=useState<{sessionId:string;path:string}>();
+  const [filesTarget,setFilesTarget]=useState<{sessionId:string;path:string;view:'files'|'diff'}>();
   const navigationOwner=useRef({sessionId:null as string|null,agents:false,activity:false});
   const historyNavigationIntent=useRef(0);
   const historyNavigationGeneration=historyNavigationIntent.current;
@@ -1767,11 +1767,11 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     return true;
   };
   const latestAgentViewToggle=useRef(toggleAgentView);latestAgentViewToggle.current=toggleAgentView;
-  // An Agent view file card asks for its file in the Files view; only a host whose Files tool is available can show it.
-  const latestOpenFile=useRef((_path:string)=>{});
-  latestOpenFile.current=path=>{
-    if(!active?.connected || (active.local && !localView(localCapability,'files',active.target)))return;
-    setFilesTarget({sessionId:active.id,path});visitView('files');
+  // An Agent view file card asks for its file in the Files view, or its change in the Diff view; only a host whose tool is available can show it.
+  const latestOpenFile=useRef((_path:string,_view:'files'|'diff')=>{});
+  latestOpenFile.current=(path,view)=>{
+    if(!active?.connected || (active.local && !localView(localCapability,view,active.target)))return;
+    setFilesTarget({sessionId:active.id,path,view});visitView(view);
   };
   useCapturedShortcut(agentViewShortcut,toggleAgentView);
   function showAgentSetup(source:LiveSession, install=false) {
@@ -2219,10 +2219,13 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
     };
     window.addEventListener("keydown", keyboard);
     window.addEventListener('lazysh-terminal-action', terminalAction);
-    const openFile = (event: Event) => {const path = (event as CustomEvent<unknown>).detail; if (typeof path === 'string') latestOpenFile.current(path);};
+    const openFile = (event: Event) => {const path = (event as CustomEvent<unknown>).detail; if (typeof path === 'string') latestOpenFile.current(path,'files');};
+    const openDiff = (event: Event) => {const path = (event as CustomEvent<unknown>).detail; if (typeof path === 'string') latestOpenFile.current(path,'diff');};
     window.addEventListener('lazysh-open-host-file', openFile);
+    window.addEventListener('lazysh-open-host-diff', openDiff);
     return () => {
       window.removeEventListener('lazysh-open-host-file', openFile);
+      window.removeEventListener('lazysh-open-host-diff', openDiff);
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener('lazysh-terminal-action', terminalAction);
     };
@@ -2914,10 +2917,10 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <HostBrowserPanel key={`host-browser-${active.id}`} sessionId={active.id} visible={view === "hostBrowser"} onOpenOnDevice={openHostBrowserOnDevice} {...hostBrowserOpen?.sessionId === active.id ? {open: hostBrowserOpen} : {}} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'files',active.target)) && view === "files" && (
-                  <FilesPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />
+                  <FilesPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id&&filesTarget.view==='files'?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'diff',active.target)) && view === "diff" && (
-                  <RepositoryPanel key={active.id} sessionId={active.id} />
+                  <RepositoryPanel key={active.id} sessionId={active.id} target={filesTarget?.sessionId===active.id&&filesTarget.view==='diff'?filesTarget.path:undefined} onTarget={()=>setFilesTarget(undefined)} />
                 )}
                 {companionActive && <div hidden={view!=='apple'}><AppleStatusPanel key={active.id} sessionId={active.id} usage={appleUsage[active.id] ?? null} onReview={()=>showNavigation('agents')} /></div>}
                 {hostMultiplexers && view === "sessions" && (
