@@ -21,6 +21,7 @@ fn event(state: SessionState) -> Event {
         title: None,
         model: None,
         waiting: None,
+        process: None,
     }
 }
 fn enabled() -> (tempfile::TempDir, Store) {

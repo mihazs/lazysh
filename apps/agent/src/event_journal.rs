@@ -202,6 +202,7 @@ mod tests {
             waiting,
             title: None,
             model: None,
+            process: None,
         }
     }
 

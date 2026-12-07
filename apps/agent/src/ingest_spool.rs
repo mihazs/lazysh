@@ -26,6 +26,9 @@ struct Pending {
     /// A title serializes as plain text, so the replay needs to know whether the agent named the session itself.
     #[serde(default)]
     vendor_title: bool,
+    /// The event does not serialize the observed agent process, so the spool keeps it for the replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    process: Option<crate::live_agents::ProcessIdentity>,
 }
 
 fn busy(error: &Error) -> bool {
@@ -64,6 +67,7 @@ fn defer(state: &Path, event: &Event, at: DateTime<Utc>) -> io::Result<()> {
         reported_at_micros: at.timestamp_micros(),
         event: event.clone(),
         vendor_title: event.title.as_ref().is_some_and(Title::is_vendor),
+        process: event.process,
     })
     .map_err(io::Error::other)?;
     let unique = format!("{:020}-{}", at.timestamp_micros(), std::process::id());
@@ -122,6 +126,7 @@ fn drain(
                             .event
                             .title
                             .map(|title| title.with_source(pending.vendor_title)),
+                        process: pending.process,
                         ..pending.event
                     },
                     at,
@@ -172,6 +177,7 @@ mod tests {
             waiting: None,
             title: None,
             model: None,
+            process: None,
         }
     }
     fn ingest_done(state: &Path) {
@@ -202,6 +208,14 @@ mod tests {
             .as_ref()
             .map(|title| title.as_str().to_owned())
     }
+    /// Keeps `saved`, then ingests another session's report, which replays it first; returns the store.
+    fn replayed_with_later_report(state: &Path, saved: &Event, now: DateTime<Utc>) -> Store {
+        defer(state, saved, now).unwrap();
+        let mut later = event(SessionState::Done);
+        later.session_id = "another-session".into();
+        ingest(state, Agent::Generic, &later, now).unwrap();
+        Store::open(state).unwrap()
+    }
     fn pending(state: &Path) -> usize {
         names(&directory(state).unwrap()).unwrap().len()
     }
@@ -214,12 +228,7 @@ mod tests {
         saved.pane_id = Some("%1".into());
         saved.pane_server = Some("tmux:default".into());
         saved.pane_server_instance = Some("a".repeat(64));
-        defer(state.path(), &saved, now).unwrap();
-        let mut later = event(SessionState::Done);
-        later.session_id = "another-session".into();
-        ingest(state.path(), Agent::Generic, &later, now).unwrap();
-        let snapshot = Store::open(state.path())
-            .unwrap()
+        let snapshot = replayed_with_later_report(state.path(), &saved, now)
             .snapshot(10, now)
             .unwrap();
         let restored = snapshot
@@ -230,6 +239,32 @@ mod tests {
         assert_eq!(
             restored.event.pane_server_instance,
             saved.pane_server_instance
+        );
+    }
+
+    #[test]
+    fn a_deferred_event_keeps_the_agent_process_its_hook_observed() {
+        let state = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let observed = crate::live_agents::ProcessIdentity {
+            pid: 4242,
+            start_time: 77,
+            uid: 1000,
+        };
+        let mut saved = event(SessionState::Working);
+        saved.process = Some(observed);
+        let store = replayed_with_later_report(state.path(), &saved, now);
+        assert_eq!(
+            store
+                .session_process(&saved.agent, &saved.session_id)
+                .unwrap(),
+            Some(observed)
+        );
+        assert_eq!(
+            store
+                .session_process(&saved.agent, "another-session")
+                .unwrap(),
+            None
         );
     }
 

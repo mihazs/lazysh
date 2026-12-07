@@ -163,6 +163,7 @@ pub(crate) fn antigravity_event(payload: &Value, pane: Option<&str>) -> Result<O
         waiting: None,
         title: None,
         model: crate::session_model::from_payload(payload),
+        process: None,
     }))
 }
 
@@ -322,6 +323,7 @@ fn report(
         waiting,
         title: None,
         model: None,
+        process: None,
     }
 }
 
