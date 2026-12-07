@@ -553,6 +553,10 @@ jobs:
             LAZYSH_TEST_HERDR_STOCK="$STOCK_TARGET/${profile%%:*}/herdr" LAZYSH_TEST_HERDR_STOCK_NAMESPACE="${profile#*:}" \
               cargo +1.96.1 test --locked --release --features "$HERDR_FEATURES" --test guarded_input managed_and_stock -- --ignored
           done
+          # #1933: the managed client over real OpenSSH to the stock Herdr built above, which stands in for a compatible remote.
+          cargo +1.96.1 test --locked --release --features "$HERDR_FEATURES" --test guarded_input managed_client_attaches -- --list --ignored | grep -c ': test$' | grep -Fx 1
+          LAZYSH_TEST_HERDR_STOCK="$STOCK_TARGET/release/herdr" \
+            cargo +1.96.1 test --locked --release --features "$HERDR_FEATURES" --test guarded_input managed_client_attaches -- --ignored
           # Neither a case nor Cargo may have touched the sealed bytes.
           verify_sealed
 
