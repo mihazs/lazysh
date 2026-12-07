@@ -26,11 +26,13 @@ function requestCategory(error:unknown) {
   if(name==='TimeoutError' || name==='AbortError')return 'timeout';
   return typeof code==='string' && /^[A-Z][A-Z0-9_]{2,40}$/.test(code)?`network error ${code}`:'network error';
 }
+// The hosted job passes its own token so these lookups do not share the anonymous quota of the runner's IP; it goes to the API host only.
+const token=(url:URL)=>url.hostname==='api.github.com' && process.env.LAZYSH_COMPANION_RELEASE_TOKEN?{Authorization:`Bearer ${process.env.LAZYSH_COMPANION_RELEASE_TOKEN}`}:{};
 export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send:typeof request=request):Promise<Buffer> {
   requirePublic(allowed(url) && redirects<=3);
   const value=await new Promise<Buffer|URL>((resolve,reject)=>{
     const fail=(category:string)=>reject(failure(category));
-    const req=send(url,{signal:AbortSignal.timeout(30_000),headers:{'User-Agent':'lazysh-published-native-acceptance',Accept:binary?'application/octet-stream':'application/vnd.github+json','Accept-Encoding':'identity'}},response=>{
+    const req=send(url,{signal:AbortSignal.timeout(30_000),headers:{'User-Agent':'lazysh-published-native-acceptance',Accept:binary?'application/octet-stream':'application/vnd.github+json','Accept-Encoding':'identity',...token(url)}},response=>{
       const status=response.statusCode??0;
       if([301,302,303,307,308].includes(status) && response.headers.location) {
         response.destroy();

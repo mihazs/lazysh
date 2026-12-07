@@ -326,6 +326,7 @@ fn tagged_lookup_refuses_a_different_published_version() {
             env_proxy: false,
             timeout: Duration::from_secs(5),
             idle_timeout: None,
+            token: None,
         },
         Endpoint {
             api: server.api.clone(),
@@ -369,5 +370,51 @@ fn only_entity_tags_made_of_safe_characters_are_kept_and_sent() {
         long.as_str(),
     ] {
         assert!(!valid_etag(bad), "{bad:?}");
+    }
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn a_configured_token_reaches_every_publisher_request_and_none_is_sent_without_one() {
+    use crate::{
+        fake::{Release, Server},
+        http::{Config, Endpoint, Publisher, Which},
+    };
+    use std::time::Duration;
+
+    let server = Server::start(vec![Release::new("1.0.0").binary("linux-agent-x64", b"bin")]);
+    let publisher = |token: Option<&str>| {
+        Publisher::with_endpoint(
+            Config {
+                user_agent: "owned-test".into(),
+                env_proxy: false,
+                timeout: Duration::from_secs(5),
+                idle_timeout: None,
+                token: token.map(str::to_owned),
+            },
+            Endpoint {
+                api: server.api.clone(),
+                ca_pem: server.ca_pem.as_bytes().to_vec(),
+            },
+        )
+        .unwrap()
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    for (token, expected) in [
+        (None, None),
+        (Some(""), None),
+        (Some("t0ken"), Some("Bearer t0ken")),
+    ] {
+        let before = server.requests().len();
+        let publisher = publisher(token);
+        let selection = runtime
+            .block_on(publisher.select("linux-agent-x64", Which::Stable))
+            .unwrap();
+        runtime.block_on(publisher.recheck(&selection)).unwrap();
+        let sent = &server.requests()[before..];
+        assert!(sent.len() >= 4);
+        assert!(sent
+            .iter()
+            .all(|request| request.authorization.as_deref() == expected));
     }
 }

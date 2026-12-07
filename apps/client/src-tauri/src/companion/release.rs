@@ -78,6 +78,8 @@ impl Publisher {
             env_proxy: false,
             timeout: Duration::from_secs(60),
             idle_timeout: None,
+            // Set by the hosted Android case so its install is not throttled as an anonymous caller.
+            token: std::env::var("LAZYSH_COMPANION_RELEASE_TOKEN").ok(),
         })
         .map_err(|_| rejected())?;
         Ok(Self {

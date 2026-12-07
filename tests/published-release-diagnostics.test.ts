@@ -51,3 +51,22 @@ test('a redirected HTTP failure identifies the asset hop without exposing the si
   ));
   await expect(response).rejects.toThrow(/^Direct public GitHub evidence request failed: HTTP status 618 \(release asset\)$/);
 });
+
+test('the hosted token authenticates API lookups only and never a release asset hop',async()=>{
+  const seen:Record<string,unknown>[]=[];
+  const spy=(...replies:Reply[]):typeof request=>{
+    const send=transport(...replies);
+    return ((url:URL,options:{headers:Record<string,unknown>},answer:never)=>{seen.push(options.headers);return (send as Function)(url,options,answer);}) as never;
+  };
+  const before=process.env.LAZYSH_COMPANION_RELEASE_TOKEN;
+  process.env.LAZYSH_COMPANION_RELEASE_TOKEN='t0ken';
+  try {
+    await bytes(new URL('https://api.github.com/repos/mihazs/lazysh/releases/assets/1'),32,true,0,spy(
+      {status:302,headers:{location:'https://release-assets.githubusercontent.com/file'}},{status:200,body:'ok'}));
+    delete process.env.LAZYSH_COMPANION_RELEASE_TOKEN;
+    await json('releases/latest',spy({status:200,body:'{}'}));
+  } finally {
+    if(before===undefined)delete process.env.LAZYSH_COMPANION_RELEASE_TOKEN;else process.env.LAZYSH_COMPANION_RELEASE_TOKEN=before;
+  }
+  expect(seen.map(headers=>headers.Authorization)).toEqual(['Bearer t0ken',undefined,undefined]);
+});

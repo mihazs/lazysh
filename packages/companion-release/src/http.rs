@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use bytes::Bytes;
-use reqwest::{redirect::Policy, Client, Proxy, Response, Url};
+use reqwest::{header::HeaderValue, redirect::Policy, Client, Proxy, Response, Url};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -22,6 +22,9 @@ pub struct Config {
     pub timeout: Duration,
     /// Limit between two reads of one body.
     pub idle_timeout: Option<Duration>,
+    /// A GitHub token that lifts the anonymous API rate limit shared by hosted runner IPs. It goes
+    /// only to the publisher API; reqwest drops it on a redirect to another origin.
+    pub token: Option<String>,
 }
 /// A local HTTPS API root (ending in `/repos/mihazs/lazysh/`) trusted through its own CA.
 #[cfg(feature = "test-endpoint")]
@@ -216,6 +219,7 @@ impl Download {
 pub struct Publisher {
     client: Client,
     api: Url,
+    token: Option<HeaderValue>,
 }
 impl Publisher {
     pub fn new(config: Config) -> Result<Self> {
@@ -246,6 +250,16 @@ impl Publisher {
         rules: Rules,
         certificate: Option<reqwest::Certificate>,
     ) -> Result<Self> {
+        let token = config
+            .token
+            .filter(|token| !token.is_empty())
+            .map(|token| {
+                let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+                    .map_err(|_| Error::unavailable())?;
+                value.set_sensitive(true);
+                Ok(value)
+            })
+            .transpose()?;
         let mut builder = Client::builder()
             .user_agent(config.user_agent)
             .https_only(true)
@@ -279,11 +293,12 @@ impl Publisher {
         Ok(Self {
             client: builder.build().map_err(|_| Error::unavailable())?,
             api,
+            token,
         })
     }
     fn request(&self, path: &str, binary: bool) -> Result<reqwest::RequestBuilder> {
         let url = self.api.join(path).map_err(|_| Error::unavailable())?;
-        Ok(self
+        let mut request = self
             .client
             .get(url)
             .header(
@@ -294,7 +309,11 @@ impl Publisher {
                     "application/vnd.github+json"
                 },
             )
-            .header("Accept-Encoding", "identity"))
+            .header("Accept-Encoding", "identity");
+        if let Some(token) = &self.token {
+            request = request.header("Authorization", token.clone());
+        }
+        Ok(request)
     }
     async fn body(
         &self,
