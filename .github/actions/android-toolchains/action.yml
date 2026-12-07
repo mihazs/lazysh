@@ -4,6 +4,9 @@ inputs:
   cache-only:
     description: Restore Gradle downloads without installing host toolchains
     default: 'false'
+  maven-mirror:
+    description: Resolve from the Maven Central mirror first, with Maven Central as the fallback (release builds only)
+    default: 'false'
 outputs:
   gradle-cache-hit:
     description: Whether the restored Gradle downloads exactly matched the current Gradle files
@@ -26,6 +29,9 @@ runs:
           ~/.gradle/wrapper/dists
         key: gradle-v1-${{ runner.os }}-${{ hashFiles('apps/client/src-tauri/gen/android/**/*.gradle*', 'apps/client/src-tauri/gen/android/**/gradle-wrapper.properties', 'apps/client/src-tauri/gen/android/gradle.properties', 'apps/client/src-tauri/gen/android/gradle/*.toml', 'packages/*/android*/**/*.gradle*') }}
         restore-keys: gradle-v1-${{ runner.os }}-
+    - if: inputs.maven-mirror == 'true'
+      shell: bash
+      run: install -D -m 644 "$GITHUB_WORKSPACE/.github/gradle/maven-mirror.init.gradle" "$HOME/.gradle/init.d/maven-mirror.init.gradle"
     - if: inputs.cache-only != 'true'
       uses: actions/setup-java@v4
       with:
