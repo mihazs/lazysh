@@ -5,9 +5,11 @@ import {liftCodexDialog} from './agentDialogLiftCodex';
  *
  * Fail closed: anything but one whole box between two rules (a dialog is open, no rule, a row that is not part of a box, wide
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
- * captured from Claude Code 2.1.326 and Codex 0.174.0 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret is not on the
- * screen, so it is taken to be at the end. */
-export type InputBox = Readonly<{kind: 'text'; text: string} | {kind: 'empty'} | {kind: 'unknown'}>;
+ * captured from Claude Code 2.1.326 and Codex 0.174.0 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret is not in the
+ * rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
+export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number} | {kind: 'empty'} | {kind: 'unknown'}>;
+/** The terminal cursor cell on the screen the rows were read from: Claude Code and Codex park it on the caret of their box. */
+export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
 const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp}>> = {
   'Claude Code': {mark: '❯ ', dialog: liftDialog, placeholder: /^Try "/},
@@ -19,7 +21,7 @@ const belowBox = 3;
 const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+/;
 const narrow = /^[ -ɏ]*$/;
 
-export function liftInputBox(agent: string, screen: readonly string[]): InputBox {
+export function liftInputBox(agent: string, screen: readonly string[], cursor?: Cursor): InputBox {
   const profile = profiles[agent];
   if (!profile || profile.dialog(screen).kind !== 'none') return unknown;
   // Claude Code draws a no-break space after its prompt mark.
@@ -32,11 +34,19 @@ export function liftInputBox(agent: string, screen: readonly string[]): InputBox
   if (rows.some(row => hidden.test(row))) return unknown;
   if (!rows.length || !rows[0].startsWith(profile.mark) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return unknown;
   const parts = rows.map(row => row.slice(2));
-  if (parts.length === 1) return !parts[0] || profile.placeholder.test(parts[0]) ? {kind: 'empty'} : {kind: 'text', text: parts[0]};
-  if (!parts.every(part => narrow.test(part))) return unknown;
+  if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {kind: 'empty'};
+  if (parts.length > 1 && !parts.every(part => narrow.test(part))) return unknown;
   // A row that the next word would not have fitted on was wrapped by the box, and the wrap took one space; any other break is a new line.
   const width = lines[bottom].length;
-  const text = parts.reduce((joined, part, index) => index === 0 ? part
-    : `${joined}${rows[index - 1].length + 1 + (part.split(' ')[0]?.length ?? 0) > width ? ' ' : '\n'}${part}`, '');
-  return {kind: 'text', text};
+  let text = '';
+  const starts = parts.map((part, index) => {
+    if (index > 0) text += rows[index - 1].length + 1 + (part.split(' ')[0]?.length ?? 0) > width ? ' ' : '\n';
+    const start = text.length;
+    text += part;
+    return start;
+  });
+  // The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read).
+  const row = cursor ? cursor.y - top - 1 : -1;
+  const caret = row >= 0 && row < parts.length && cursor!.x >= 2 && narrow.test(parts[row]) ? starts[row] + Math.min(cursor!.x - 2, parts[row].length) : undefined;
+  return caret === undefined ? {kind: 'text', text} : {kind: 'text', text, caret};
 }

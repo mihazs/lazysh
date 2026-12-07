@@ -874,14 +874,20 @@ it('does not send a composing draft when its confirmed pane changes',async()=>{
 
 // The agent's own input box, read from the pane screen, is mirrored into the draft (TUI to Agent).
 const claudeBox=(text:string)=>['','─'.repeat(100),`❯ ${text}`,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];
-function paneScreen(initial:readonly string[]) {
+function paneScreen(initial:readonly string[],cursor?:{x:number;y:number}) {
   let rows=initial;const listeners=new Set<()=>void>();
-  const source={readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
+  const source={cursor:cursor && (()=>cursor),readRows:(first:number,count:number)=>Array.from({length:count},(_,index)=>rows[first+index]??''),viewport:()=>({top:0,rows:rows.length,length:rows.length,following:true}),
     subscribe:(listener:(event:{type:'output'})=>void)=>{const notify=()=>listener({type:'output'});listeners.add(notify);return {dispose:()=>void listeners.delete(notify)};}};
   return {source:source as unknown as NonNullable<Parameters<typeof AgentComposer>[0]['screen']>,show:(next:readonly string[])=>{rows=next;listeners.forEach(notify=>notify());}};
 }
 const settled=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
 const mirrorOf=(path:string)=>({...conversation,path,report:{...conversation.report,sessionId:path}});
+
+it('puts the composer caret where the terminal cursor is in the agent input box',async()=>{
+  const pane=paneScreen(claudeBox('hello wor'),{x:8,y:2});mount({screen:pane.source,conversation:mirrorOf('/mirror/caret.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  expect(box().selectionStart).toBe(6);
+});
 
 it('takes the text typed in the agent input box into the draft, caret at the end, and keeps what is typed on after it',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));mount({screen:pane.source,conversation:mirrorOf('/mirror/a.jsonl')});

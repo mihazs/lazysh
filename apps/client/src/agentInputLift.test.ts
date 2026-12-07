@@ -18,6 +18,21 @@ describe('liftInputBox on recorded screens', () => {
     expect(claude('claude-input-lines')).toEqual({kind: 'text', text: 'line one\nline two'});
     expect(codex('codex-input-lines')).toEqual({kind: 'text', text: `hello wor ${wrapped}\nline two`});
   });
+  it('reads the caret from the terminal cursor, which Claude Code and Codex park on it (cursor cells measured with tmux)', () => {
+    const at = (agent: string, name: string, x: number, y: number) => liftInputBox(agent, dialogScreen(name), {x, y});
+    // `hello |wor`, then `line one` / `line t|wo` (and the same screen with the cursor moved to `line| three`), then a wrapped box with the caret at its start.
+    expect(at('Claude Code', 'claude-caret-mid', 8, 5)).toEqual({kind: 'text', text: 'hello wor', caret: 6});
+    expect(at('Claude Code', 'claude-caret-lines', 8, 5)).toEqual({kind: 'text', text: 'line one\nline two\nline three', caret: 15});
+    expect(at('Claude Code', 'claude-caret-lines', 6, 6)).toEqual({kind: 'text', text: 'line one\nline two\nline three', caret: 22});
+    expect(at('Codex', 'codex-caret-wrapped', 2, 5)).toEqual({kind: 'text', text: `hello wor and now a much longer line of typed text that will certainly wrap around the pane width of one hundred columns wide okay`, caret: 0});
+  });
+  it('gives no caret for a cursor outside the box or past its text, and none without a cursor', () => {
+    const lift = (cursor?: {x: number; y: number}) => liftInputBox('Claude Code', dialogScreen('claude-caret-mid'), cursor);
+    expect(lift()).toEqual({kind: 'text', text: 'hello wor'});
+    expect(lift({x: 8, y: 0})).toEqual({kind: 'text', text: 'hello wor'});
+    expect(lift({x: 1, y: 5})).toEqual({kind: 'text', text: 'hello wor'});
+    expect(lift({x: 40, y: 5})).toEqual({kind: 'text', text: 'hello wor', caret: 9});
+  });
   it('reads a placeholder, which is not typed text, as an empty box', () => {
     expect(claude('idle')).toEqual({kind: 'empty'});
     expect(codex('codex-input-empty')).toEqual({kind: 'empty'});
