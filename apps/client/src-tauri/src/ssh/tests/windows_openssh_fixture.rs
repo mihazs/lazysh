@@ -307,6 +307,20 @@ async fn verify(shell: Shell) {
         failed.stderr
     );
 
+    // The app's own version reaches a PATH-resolved companion through the server's shell: this test binary stands in for it
+    // and its probe case fails unless the environment it was started in names the version this build carries. The real
+    // companion has served every command above, so it can be replaced now.
+    fs::copy(
+        std::env::current_exe().unwrap(),
+        bin.join("lazysh-agent.exe"),
+    )
+    .unwrap();
+    let probe = format!("lazysh-agent --ignored --exact --nocapture {PROBE}");
+    let answered = crate::companion::exec(&session, probe, &lease)
+        .await
+        .unwrap_or_else(|error| panic!("{name}: version handshake: {error:?}\n{}", sshd.log()));
+    assert!(answered.contains(PROBE_ANSWER), "{name}: {answered}");
+
     // Everything the case started or changed is gone.
     drop(session);
     drop(sshd);
@@ -318,6 +332,19 @@ async fn verify(shell: Shell) {
     );
     drop((default_shell, environment));
     assert_eq!(touched(), before, "{name}: the registry was not restored");
+}
+
+const PROBE: &str = "ssh::tests::windows_openssh_fixture::owned_version_probe_child";
+const PROBE_ANSWER: &str = "lazysh-owned-version-verified";
+
+#[test]
+#[ignore = "run as the stand-in companion by the Windows OpenSSH cases"]
+fn owned_version_probe_child() {
+    assert_eq!(
+        std::env::var("LAZYSH_APP_VERSION").as_deref(),
+        Ok(env!("CARGO_PKG_VERSION"))
+    );
+    println!("{PROBE_ANSWER}");
 }
 
 #[tokio::test]
