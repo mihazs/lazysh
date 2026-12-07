@@ -226,6 +226,31 @@ pub(super) fn project_claude_bounded(
     expected_session_id: Option<&str>,
     window: &Window,
 ) -> Result<TranscriptPage> {
+    project_claude_after(
+        &[],
+        bytes,
+        limit,
+        inline_images,
+        line_limit,
+        record_limit,
+        expected_session_id,
+        window,
+    )
+}
+
+/// `project_claude_bounded` for a suffix of a long file. `earlier` holds the records before it that launch, end or stop
+/// background work, in file order, so work launched before the suffix is still the conversation's work.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn project_claude_after(
+    earlier: &[Value],
+    bytes: Vec<u8>,
+    limit: u8,
+    inline_images: bool,
+    line_limit: u64,
+    record_limit: usize,
+    expected_session_id: Option<&str>,
+    window: &Window,
+) -> Result<TranscriptPage> {
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
@@ -286,7 +311,11 @@ pub(super) fn project_claude_bounded(
     let (records, _) = prepare_records(records);
     let (chain, leaf) = active_chain(&records)?;
     let activity = leaf.and_then(|leaf| activity(&records, leaf));
-    let work = super::work::tasks(chain.iter().map(|index| &records[*index].1));
+    let work = super::work::tasks(
+        earlier
+            .iter()
+            .chain(chain.iter().map(|index| &records[*index].1)),
+    );
     let (queued, session) = context.finish(&records, &chain);
     let branch_id = chain
         .last()
