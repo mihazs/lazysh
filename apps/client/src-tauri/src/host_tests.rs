@@ -56,6 +56,12 @@ pub(crate) mod local {
             let home = Self(tempfile::tempdir().unwrap());
             // No first-run dialogs or update checks over the attached screen.
             fs::create_dir(home.path().join("zellij")).unwrap();
+            // Windows resolves LocalAppData and RoamingAppData as `%USERPROFILE%\AppData\...` and fails the
+            // lookup when the folder is absent, which panics Zellij's project-directory initialization (#1925).
+            if cfg!(windows) {
+                fs::create_dir_all(home.path().join("AppData/Local")).unwrap();
+                fs::create_dir_all(home.path().join("AppData/Roaming")).unwrap();
+            }
             fs::write(
                 home.path().join("zellij/config.kdl"),
                 "show_release_notes false\nshow_startup_tips false\n",
