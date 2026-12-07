@@ -23,10 +23,10 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FILES: usize = 64;
 const MAX_MODELS: usize = 64;
 const MAX_EFFORTS: usize = 16;
-const MAX_STEPS: usize = 40;
+pub(super) const MAX_STEPS: usize = 40;
 const POLL: Duration = Duration::from_millis(60);
-const WAIT: Duration = Duration::from_secs(3);
-const MOVED: Duration = Duration::from_millis(600);
+pub(super) const WAIT: Duration = Duration::from_secs(3);
+pub(super) const MOVED: Duration = Duration::from_millis(600);
 const MECHANISM: &str = "tmuxModelDialog";
 
 #[derive(Deserialize)]
@@ -125,7 +125,7 @@ fn newest_catalog(root: &Path) -> Found {
     }
 }
 
-fn version_of(text: &str) -> Option<(u32, u32, u32)> {
+pub(super) fn version_of(text: &str) -> Option<(u32, u32, u32)> {
     let mut parts = text.split('.').map(|part| part.parse::<u32>().ok());
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
@@ -239,12 +239,7 @@ impl ModelAdapter for Claude {
         if running.is_some() && !known.is_some_and(|(major, minor, _)| (major, minor) == (2, 1)) {
             read_only("unsupported_version");
         }
-        if target.pane_id.is_none()
-            || target
-                .server
-                .as_deref()
-                .is_some_and(|server| !server.starts_with("tmux:"))
-        {
+        if tmux_pane(target).is_none() {
             read_only("no_input_path");
         }
         let models = file
@@ -282,18 +277,13 @@ impl ModelAdapter for Claude {
         Ok(list)
     }
 
-    fn set(&self, target: &Target, change: &Change) -> Result<Outcome> {
-        let list = self.list(target)?;
-        if let Some(reason) = list.capability.read_only {
-            return Ok(Outcome::refused(reason, None));
-        }
-        let Some(model) = list
-            .models
-            .iter()
-            .find(|model| Some(&model.id) == change.model.as_ref())
-        else {
-            return Ok(Outcome::refused("unknown_model", None));
-        };
+    fn switch(
+        &self,
+        target: &Target,
+        list: &ModelList,
+        model: &Model,
+        change: &Change,
+    ) -> Result<Outcome> {
         if change
             .effort
             .as_ref()
@@ -301,18 +291,10 @@ impl ModelAdapter for Claude {
         {
             return Ok(Outcome::refused("unsupported_effort", None));
         }
-        let (Some(pane), server) = (target.pane_id.as_deref(), target.server.as_deref()) else {
+        let Some(mut pane) = tmux_pane(target) else {
             return Ok(Outcome::refused("no_input_path", None));
         };
-        drive(
-            &mut TmuxPane {
-                label: server.and_then(|server| server.strip_prefix("tmux:")),
-                pane,
-            },
-            &list.models,
-            model,
-            change.effort.as_deref(),
-        )
+        drive(&mut pane, &list.models, model, change.effort.as_deref())
     }
 }
 
@@ -335,9 +317,18 @@ pub(super) trait Pane {
     fn key(&mut self, key: Key) -> Result<()>;
 }
 
-struct TmuxPane<'a> {
+pub(super) struct TmuxPane<'a> {
     label: Option<&'a str>,
     pane: &'a str,
+}
+/// The pane to drive: a tmux pane on the default server or a named one. Anything else has no input path.
+pub(super) fn tmux_pane(target: &Target) -> Option<TmuxPane<'_>> {
+    let pane = target.pane_id.as_deref()?;
+    let label = match target.server.as_deref() {
+        None => None,
+        Some(server) => Some(server.strip_prefix("tmux:")?),
+    };
+    Some(TmuxPane { label, pane })
 }
 impl TmuxPane<'_> {
     fn tmux(&self, args: &[&str]) -> Result<Vec<u8>> {
@@ -377,7 +368,7 @@ impl Pane for TmuxPane<'_> {
     }
 }
 
-fn is_rule(line: &str) -> bool {
+pub(super) fn is_rule(line: &str) -> bool {
     let line = line.trim();
     line.chars().count() >= 8 && line.chars().all(|c| c == '─')
 }
@@ -500,7 +491,7 @@ fn answer(screen: &[String]) -> Option<(String, Option<String>)> {
     Some((name.trim().to_owned(), effort))
 }
 
-fn wait<P: Pane>(
+pub(super) fn wait<P: Pane>(
     pane: &mut P,
     timeout: Duration,
     done: impl Fn(&[String]) -> bool,
@@ -524,7 +515,7 @@ fn give_up<P: Pane>(pane: &mut P, reason: &'static str) -> Result<Outcome> {
 }
 
 /// One key, then the screen once it differs from `before` (or `before` again when nothing moved).
-fn press<P: Pane>(pane: &mut P, key: Key, before: Vec<String>) -> Result<Vec<String>> {
+pub(super) fn press<P: Pane>(pane: &mut P, key: Key, before: Vec<String>) -> Result<Vec<String>> {
     pane.key(key)?;
     Ok(wait(pane, MOVED, |screen| screen != before.as_slice())?.unwrap_or(before))
 }
