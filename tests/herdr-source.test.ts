@@ -287,6 +287,20 @@ test.each([
   expect(await retried([failure, '0:never reached'])).toMatchObject({ exit: 101, calls: ['--locked'] });
 });
 
+const pluginFailure = 'Failed to load plugin from ghcr.io/moonrepo/bun_toolchain:1.0.5 registry: Not authorized';
+
+test('a Moon toolchain plugin registry failure is retried and its warning quotes the registry error', async () => {
+  const result = await retried([`1:${pluginFailure}`, '0:built']);
+  expect(result).toMatchObject({ exit: 0, calls: ['--locked', '--locked'] });
+  expect(result.stdout).toContain('Not authorized');
+  expect(result.stdout).toMatch(/::warning::Moon toolchain plugin registry request \(.*Failed to load plugin from ghcr\.io\/moonrepo\/bun_toolchain:1\.0\.5 registry: Not authorized\) failed on attempt 1 of 3; retrying in 0 seconds/);
+});
+
+test('a Moon plugin registry failure is bounded, and a plugin that fails to load elsewhere is never retried', async () => {
+  expect(await retried([`1:${pluginFailure}`, `1:${pluginFailure}`, `1:${pluginFailure}`, '0:never reached'])).toMatchObject({ exit: 1, calls: ['--locked', '--locked', '--locked'] });
+  expect(await retried(['1:Failed to load plugin from ./bun_toolchain.wasm: file not found', '0:never reached'])).toMatchObject({ exit: 1, calls: ['--locked'] });
+});
+
 test('a clean build runs once without a warning', async () => {
   const result = await retried(['0:built']);
   expect(result).toMatchObject({ exit: 0, calls: ['--locked'] });
