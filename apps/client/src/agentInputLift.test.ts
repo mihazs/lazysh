@@ -18,12 +18,16 @@ describe('liftInputBox on recorded screens', () => {
     expect(claude('claude-input-lines')).toEqual({kind: 'text', text: 'line one\nline two'});
     expect(codex('codex-input-lines')).toEqual({kind: 'text', text: `hello wor ${wrapped}\nline two`});
   });
+  it('reads a box that shows the editor hint on its status row, and a recalled history entry', () => {
+    expect(claude('claude-input-lines-editor-hint')).toEqual({kind: 'text', text: 'line one\nline two\nline threeor'});
+    expect(claude('claude-input-history')).toEqual({kind: 'text', text: 'second old prompt that is long enough'});
+  });
   it('reads a placeholder, which is not typed text, as an empty box', () => {
     expect(claude('idle')).toEqual({kind: 'empty'});
     expect(codex('codex-input-empty')).toEqual({kind: 'empty'});
   });
   it('lifts nothing while a dialog is open or when the box is not on the screen', () => {
-    for (const name of ['trust', 'model', 'permission', 'rewind-list']) expect(claude(name)).toEqual({kind: 'unknown'});
+    for (const name of ['trust', 'model', 'permission', 'rewind-list', 'plan']) expect(claude(name)).toEqual({kind: 'unknown'});
     for (const name of ['codex-model', 'codex-approval', 'codex-question']) expect(codex(name)).toEqual({kind: 'unknown'});
     expect(codex('codex-idle')).toEqual({kind: 'unknown'});
     expect(liftInputBox('Claude Code', [])).toEqual({kind: 'unknown'});
