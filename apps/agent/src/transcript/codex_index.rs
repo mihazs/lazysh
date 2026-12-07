@@ -498,6 +498,38 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn sub_agent_cards_are_indexed_and_materialized_from_their_own_record() {
+        let item = |item: Value| {
+            event(
+                "item_completed",
+                json!({"thread_id":"thread","turn_id":"turn","item":item}),
+            )
+        };
+        let records = [
+            event("task_started", json!({"turn_id":"turn"})),
+            item(
+                json!({"type":"SubAgentActivity","id":"call","kind":"started","agent_thread_id":"child","agent_path":"/root/child"}),
+            ),
+            item(
+                json!({"type":"CollabAgentToolCall","id":"wait","tool":"wait","status":"completed","receiver_thread_ids":[],"agents_states":{}}),
+            ),
+        ];
+        let result = index_records(&records, true).finish();
+        assert_eq!(keys(&result.messages), ["1", "2"]);
+        let names: Vec<_> = result
+            .messages
+            .iter()
+            .map(|entry| {
+                let record = &records[entry.key.parse::<usize>().unwrap()];
+                let message = materialize(record, &entry.key, "turn", entry.kind, false).unwrap();
+                assert_eq!(message["id"], entry.id.as_str());
+                message["blocks"][0]["name"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        assert_eq!(names, ["spawn_agent", "wait_agent"]);
+    }
+
     fn keys(items: &[IndexedMessage]) -> Vec<&str> {
         items.iter().map(|item| item.key.as_str()).collect()
     }

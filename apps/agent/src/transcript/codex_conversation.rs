@@ -173,6 +173,76 @@ fn file_change_patch(changes: &Value) -> Option<String> {
     patch.push_str("*** End Patch");
     Some(patch)
 }
+/// A Codex multi-agent item as one tool card named like the call the agent made (`spawn_agent`, `send_message`,
+/// `wait_agent`, `interrupt_agent`), or `agent_completed` for the end of a sub-agent. Codex encrypts the task and message
+/// texts it writes, so a card names the sub-agent, its model and effort and what happened to it, never what was said.
+fn sub_agent_card(item: &Value, id: &str, timestamp: &Value) -> Option<Value> {
+    let (name, key, input, mut output) = if item["type"] == "SubAgentActivity" {
+        let kind = item["kind"].as_str()?;
+        let (name, done) = match kind {
+            "started" => ("spawn_agent", "Started"),
+            "interacted" => ("send_message", "Message sent"),
+            "completed" => ("agent_completed", "Completed"),
+            "interrupted" => ("interrupt_agent", "Interrupted"),
+            _ => return None,
+        };
+        let mut input = json!({"agent": item["agent_path"].as_str()?});
+        for field in ["model", "reasoning_effort"] {
+            if let Some(value) = item[field].as_str() {
+                input[field] = json!(value);
+            }
+        }
+        (name, format!("{id}-{kind}"), input, done.to_owned())
+    } else {
+        let tool = item["tool"].as_str()?;
+        let name = match tool.to_ascii_lowercase().replace('_', "").as_str() {
+            "spawnagent" => "spawn_agent",
+            "sendinput" | "sendmessage" => "send_message",
+            "resumeagent" => "resume_agent",
+            "wait" | "waitagent" => "wait_agent",
+            "closeagent" => "close_agent",
+            _ => tool,
+        };
+        let mut input = json!({});
+        if let Some(ids) = item["receiver_thread_ids"]
+            .as_array()
+            .filter(|ids| !ids.is_empty())
+        {
+            input["agents"] = json!(ids.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+        }
+        // One line per agent the call names: its thread and the state it reported.
+        let states = item["agents_states"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .take(32)
+            .map(|(thread, state)| {
+                let status = state["status"].as_str().unwrap_or("unknown");
+                match state["message"].as_str().and_then(|m| m.lines().next()) {
+                    Some(line) if !line.is_empty() => format!("{thread}: {status} - {line}"),
+                    _ => format!("{thread}: {status}"),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        (name, id.to_owned(), input, states)
+    };
+    output.truncate(
+        output
+            .char_indices()
+            .nth(2000)
+            .map_or(output.len(), |(n, _)| n),
+    );
+    message(
+        &key,
+        "assistant",
+        vec![
+            json!({"type":"tool_use","id":key,"name":name,"text":input.to_string()}),
+            json!({"type":"tool_result","id":key,"text":output,"isError":item["status"] == "failed"}),
+        ],
+        timestamp,
+    )
+}
 fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let kind = required(item, "type")?;
     let id = required(item, "id")?;
@@ -302,6 +372,9 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
                 blocks.push(json!({"type":"tool_result","id":id,"text":output,"isError":error.is_some() || item["success"] == false || item["result"]["isError"] == true}));
             }
             ("assistant", blocks)
+        }
+        "SubAgentActivity" | "CollabAgentToolCall" => {
+            return Ok(sub_agent_card(item, id, timestamp))
         }
         // Other recorded provider surfaces do not gain approval/stop authority.
         _ => return Ok(None),
