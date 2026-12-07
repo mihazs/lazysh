@@ -6,8 +6,10 @@ import {liftCodexDialog} from './agentDialogLiftCodex';
  * Fail closed: anything but one whole box between two rules (a dialog is open, no rule, a row that is not part of a box, wide
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
  * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
- * is not in the rows (the terminal cursor holds it), so it is taken to be at the end. */
-export type InputBox = Readonly<{kind: 'text'; text: string} | {kind: 'empty'} | {kind: 'unknown'}>;
+ * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
+export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number} | {kind: 'empty'} | {kind: 'unknown'}>;
+/** The terminal cursor cell on the screen the rows were read from: Claude Code and Codex park it on the caret of their box. */
+export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
 const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp}>> = {
   'Claude Code': {mark: '❯ ', dialog: liftDialog, placeholder: /^Try "/},
@@ -23,8 +25,16 @@ const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
 
 /** A row the next word would not have fitted on was wrapped by the box, and the wrap took one space; any other break is a new line. */
-const joinRows = (parts: readonly string[], lengths: readonly number[], width: number) => parts.reduce((joined, part, index) => index === 0 ? part
-  : `${joined}${lengths[index - 1] + 1 + (part.split(' ')[0]?.length ?? 0) > width ? ' ' : '\n'}${part}`, '');
+const joinRows = (parts: readonly string[], lengths: readonly number[], width: number) => {
+  let text = '';
+  const starts = parts.map((part, index) => {
+    if (index > 0) text += lengths[index - 1] + 1 + (part.split(' ')[0]?.length ?? 0) > width ? ' ' : '\n';
+    const start = text.length;
+    text += part;
+    return start;
+  });
+  return {text, starts};
+};
 /** OpenCode 2.3.2 draws its box as the last run of `┃` rows above a `╹▀▀▀` row: a blank row, the text rows (at least one), a blank row and the
  * agent and model row (`Build · Big Pickle OpenCode`). The slash list is rows above it that also end in `┃`. A row holds as many columns as the `╹▀▀▀`
  * row has less two (measured on the session box and the narrower start screen box). Its placeholder shows on the start screen only. */
@@ -43,10 +53,10 @@ function liftOpenCodeBox(screen: readonly string[]): InputBox {
   while (parts.at(-1) === '') parts.pop();
   if (!parts.length || parts.length === 1 && /^Ask anything…(?: ".*")?$/.test(parts[0])) return {kind: 'empty'};
   if (parts.length > 1 && !parts.every(part => narrow.test(part))) return unknown;
-  return {kind: 'text', text: joinRows(parts, rest.map(row => row.length), lines[bottom].length - margin - 2)};
+  return {kind: 'text', text: joinRows(parts, rest.map(row => row.length), lines[bottom].length - margin - 2).text};
 }
 
-export function liftInputBox(agent: string, screen: readonly string[]): InputBox {
+export function liftInputBox(agent: string, screen: readonly string[], cursor?: Cursor): InputBox {
   if (agent === 'OpenCode') return liftOpenCodeBox(screen);
   const profile = profiles[agent];
   if (!profile) return unknown;
@@ -62,8 +72,11 @@ export function liftInputBox(agent: string, screen: readonly string[]): InputBox
   if (rows.some(row => hidden.test(row))) return unknown;
   if (!rows.length || !rows[0].startsWith(profile.mark) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return unknown;
   const parts = rows.map(row => row.slice(2));
-  if (parts.length === 1) return !parts[0] || profile.placeholder.test(parts[0]) ? {kind: 'empty'} : {kind: 'text', text: parts[0]};
-  if (!parts.every(part => narrow.test(part))) return unknown;
-  const text = joinRows(parts, rows.map(row => row.length), lines[bottom].length);
-  return {kind: 'text', text};
+  if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {kind: 'empty'};
+  if (parts.length > 1 && !parts.every(part => narrow.test(part))) return unknown;
+  const {text, starts} = joinRows(parts, rows.map(row => row.length), lines[bottom].length);
+  // The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read).
+  const row = cursor ? cursor.y - top - 1 : -1;
+  const caret = row >= 0 && row < parts.length && cursor!.x >= 2 && narrow.test(parts[row]) ? starts[row] + Math.min(cursor!.x - 2, parts[row].length) : undefined;
+  return caret === undefined ? {kind: 'text', text} : {kind: 'text', text, caret};
 }

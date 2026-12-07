@@ -11,21 +11,21 @@ export type MirrorNote = 'synced' | 'skipped';
 /** One reading of the agent's input box against the composer draft and the text both last held: the view the person typed in last wins.
  * The box is taken into the composer only when the composer holds nothing typed since (it is empty or still the last text), and a box
  * that is unchanged since the last sync never overwrites the composer. `unknown` changes nothing. */
-export function mirrorStep(box: InputBox, draft: string, last: string): {set?: string; last: string; skipped?: true} | undefined {
+export function mirrorStep(box: InputBox, draft: string, last: string): {set?: string; caret?: number; last: string; skipped?: true} | undefined {
   if (box.kind === 'unknown') return undefined;
   const text = box.kind === 'text' ? box.text : '';
   if (text === draft) return {last: text};
   if (text === last) return {last};
-  if (draft === '' || draft === last) return {set: text, last: text};
+  if (draft === '' || draft === last) return {set: text, caret: box.kind === 'text' ? box.caret : undefined, last: text};
   return {last, skipped: true};
 }
 
 /** Takes the text of the agent's own input box into the composer while the Agent view is shown (TUI to Agent): read when the view appears,
  * which is the switch from the terminal, and again about 150 ms after output. `hold` (a dialog, a send in flight) and `paused` (an IME
- * composition) read nothing, and a pause that ends reads again. The caret lands at the end of the text taken. */
+ * composition) read nothing, and a pause that ends reads again. The caret lands where the terminal cursor was in the box, else at the end of the text taken. */
 export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, paused, adopt}: {
   screen?: ScreenSource; agent?: string; active: boolean; mirrorKey: string; draft: string; hold: boolean; paused: boolean;
-  /** Puts the text into the composer, caret at its end. */ adopt: (text: string) => void;
+  /** Puts the text into the composer, caret where the terminal's caret was (else at its end). */ adopt: (text: string, caret?: number) => void;
 }): MirrorNote | undefined {
   // `taken` is the text last put into the composer, and `skipped` that the box held other text than a draft typed here.
   const [state, setState] = useState<{key: string; taken?: string; skipped?: true}>({key: mirrorKey});
@@ -40,10 +40,10 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       const now = latest.current;
       if (gone || now.hold || now.paused) return;
       const {length, rows} = screen.viewport();
-      const step = mirrorStep(liftInputBox(agent, screen.readRows!(length - rows, rows)), now.draft, synced.get(now.mirrorKey) ?? '');
+      const step = mirrorStep(liftInputBox(agent, screen.readRows!(length - rows, rows), screen.cursor?.()), now.draft, synced.get(now.mirrorKey) ?? '');
       if (!step) return;
       synced.set(now.mirrorKey, step.last);
-      if (step.set !== undefined) now.adopt(step.set);
+      if (step.set !== undefined) now.adopt(step.set, step.caret);
       setState(previous => {
         const taken = step.set ? step.set : previous.key === now.mirrorKey ? previous.taken : undefined;
         return previous.key === now.mirrorKey && previous.taken === taken && previous.skipped === step.skipped ? previous : {key: now.mirrorKey, taken, skipped: step.skipped};
