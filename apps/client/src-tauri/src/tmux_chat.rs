@@ -22,6 +22,8 @@ pub struct Source {
 enum View {
     Records,
     Conversation,
+    /// A pane whose agent has no transcript yet (a first-run dialog): only `Pick` and `Dismiss`, only while the pane still runs the agent.
+    Dialog,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -57,8 +59,30 @@ fn present_selector<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Option<String>, D::Error> {
     String::deserialize(deserializer).map(Some)
 }
+impl Agent {
+    /// The program tmux names for a pane running this agent (`#{pane_current_command}`); only the agents with a recorded first-run corpus.
+    fn pane_program(&self) -> Option<&'static str> {
+        match self {
+            Self::Claude => Some("claude"),
+            Self::Codex => Some("codex"),
+            _ => None,
+        }
+    }
+}
 impl Source {
     pub(crate) fn validate(&self) -> Result<()> {
+        if self.view == View::Dialog {
+            // No transcript: nothing but the agent names what the pane runs.
+            return if self.path.is_empty()
+                && !self.inline_images
+                && self.transcript_session_id.is_none()
+                && self.agent.pane_program().is_some()
+            {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
+        }
         if self.path.is_empty() || self.path.len() > 4096 || self.path.chars().any(char::is_control)
         {
             return Err(invalid());
@@ -347,6 +371,10 @@ impl Input {
     pub(crate) fn validate_for(&self, source: &Source) -> Result<()> {
         self.validate()?;
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
+            return Err(invalid());
+        }
+        if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
+        {
             return Err(invalid());
         }
         Ok(())
@@ -787,6 +815,15 @@ impl Control {
         }
         Ok(mode)
     }
+    async fn pane_program(&mut self, pane: &str, budget: &mut usize) -> Result<String> {
+        let rows = self
+            .command(
+                &format!("display-message -p -t {pane} '#{{pane_current_command}}'"),
+                budget,
+            )
+            .await?;
+        rows.into_iter().next().ok_or_else(protocol)
+    }
     /// Read the pane again, right before a key, and tell whether it still shows `seen` once.
     async fn screen_shows(
         &mut self,
@@ -870,6 +907,17 @@ impl Control {
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
                 if let Input::Pick { seen, .. } | Input::Dismiss { seen } = &input {
+                    // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
+                    let program = bound.source.agent.pane_program();
+                    if bound.source.view == View::Dialog
+                        && self
+                            .pane_program(&bound.destination.pane_id, budget)
+                            .await?
+                            != program.unwrap_or_default()
+                    {
+                        self.chat = Some(bound);
+                        return Err(screen());
+                    }
                     if !self
                         .screen_shows(&bound.destination.pane_id, seen, budget)
                         .await?
@@ -1165,6 +1213,63 @@ mod tests {
             transcript_session_id: None,
         }
     }
+    fn dialog_source(agent: Agent) -> Source {
+        Source {
+            agent,
+            path: String::new(),
+            view: View::Dialog,
+            inline_images: false,
+            transcript_session_id: None,
+        }
+    }
+    /// A pane with no transcript is answered by `Pick` and `Dismiss` alone, for the two agents whose first-run dialogs were recorded.
+    #[test]
+    fn a_dialog_only_source_takes_only_a_pick_or_a_dismiss() {
+        for agent in [Agent::Claude, Agent::Codex] {
+            let source = dialog_source(agent);
+            assert!(source.validate().is_ok());
+            assert!(pick(1, true).validate_for(&source).is_ok());
+            assert!(pick(0, true).validate_for(&source).is_ok());
+            assert!(Input::Dismiss { seen: dialog() }
+                .validate_for(&source)
+                .is_ok());
+            for input in [
+                Input::Send { text: "y".into() },
+                Input::SendLong {
+                    text: "y".repeat(SEND_MAX + 1),
+                },
+                Input::Insert { text: "y".into() },
+                Input::Type { text: "y".into() },
+                Input::Select { option: 1, of: 2 },
+                Input::Submit { of: 2 },
+                Input::CycleMode {},
+                Input::RequestStop,
+            ] {
+                assert!(input.validate_for(&source).is_err());
+            }
+        }
+        let mut invalid_sources = vec![dialog_source(Agent::Gemini), dialog_source(Agent::Hermes)];
+        for change in [
+            |s: &mut Source| s.path = "/owned".into(),
+            |s: &mut Source| s.inline_images = true,
+            |s: &mut Source| s.transcript_session_id = Some("id".into()),
+        ] {
+            let mut source = dialog_source(Agent::Codex);
+            change(&mut source);
+            invalid_sources.push(source);
+        }
+        assert!(invalid_sources
+            .iter()
+            .all(|source| source.validate().is_err()));
+        // A transcript source still needs its path, and the same wire form deserializes to the dialog view.
+        let mut source = ordinary_source();
+        source.path.clear();
+        assert!(source.validate().is_err());
+        let wire =
+            serde_json::json!({"agent":"claude","path":"","view":"dialog","inlineImages":false});
+        assert!(serde_json::from_value::<Source>(wire).unwrap() == dialog_source(Agent::Claude));
+    }
+
     #[test]
     fn a_pick_needs_a_dialog_block_a_screen_can_be_checked_against() {
         let with = |seen: Vec<String>| Input::Pick {
