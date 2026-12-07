@@ -653,9 +653,8 @@ pub(crate) async fn local_rmux_available() -> bool {
         .flatten()
         .is_some_and(|text| rmux_tool(&text, "ok").support != Support::Unsupported)
 }
-/// Admission uses the binary contract and control mode; a stale daemon needs a restart.
-fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
-    let parsed = serde_json::from_str::<RmuxCapabilities>(capabilities)
+fn rmux_capabilities(capabilities: &str) -> Option<RmuxCapabilities> {
+    serde_json::from_str::<RmuxCapabilities>(capabilities)
         .ok()
         .filter(|rmux| {
             rmux.binary_contract_version == 1
@@ -665,7 +664,17 @@ fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
                     .any(|contract| contract == "control-mode")
                 && rmux.control_mode.entrypoint == "rmux -C"
                 && matches!(rmux.wire_version, 8 | 9)
-        });
+        })
+}
+
+// shortcut: qualify the SSH display format on each new RMUX version before admitting it.
+pub(crate) fn rmux_has_verified_control(capabilities: &str) -> bool {
+    rmux_capabilities(capabilities)
+        .is_some_and(|rmux| rmux.version == "0.11.0" && rmux.wire_version == 9)
+}
+
+/// The daemon is stale when it refuses the client's wire protocol. Restarting it loads the new protocol.
+fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
     let unsupported = |version: Option<String>, reason| Tool {
         kind: MultiplexerKind::Rmux,
         version,
@@ -674,7 +683,7 @@ fn rmux_tool(capabilities: &str, daemon: &str) -> Tool {
         missing: &[],
         reason: Some(reason),
     };
-    let Some(rmux) = parsed else {
+    let Some(rmux) = rmux_capabilities(capabilities) else {
         return unsupported(None, "capabilities");
     };
     let version = Some(rmux.version)
@@ -1481,7 +1490,25 @@ pub async fn multiplexer_tree(
                 #[cfg(desktop)]
                 Host::Local(_) => local_discovery(&host, &access, &server).await?,
             };
-            parse_tree(&output)
+            let mut tree = parse_tree(&output)?;
+            if server.binary() == crate::tmux_server::Binary::Rmux {
+                if let Host::Remote(session) = &host {
+                    let owns_control = session.bindings.tmux.lock().is_ok_and(|slot| {
+                        slot.as_ref()
+                            .is_some_and(crate::tmux_jump::Binding::is_live)
+                    });
+                    if owns_control {
+                        if let Some(tool) = tree.tools.iter_mut().find(|tool| {
+                            matches!(tool.kind, MultiplexerKind::Rmux)
+                                && tool.support == Support::Degraded
+                                && tool.version.as_deref() == Some("0.11.0")
+                        }) {
+                            tool.missing = &["confirmedInput", "history"];
+                        }
+                    }
+                }
+            }
+            Ok(tree)
         })
         .await
 }
@@ -1928,6 +1955,28 @@ mod tests {
         }
     }
     const RMUX_CAPABILITIES: &str = r#"{"version":"0.10.0","binary_contract_version":1,"wire_version":8,"public_contract":["cli","json-output","format-tokens","control-mode"],"capabilities":["rpc.detached"],"control_mode":{"entrypoint":"rmux -C"}}"#;
+    #[test]
+    fn only_the_qualified_rmux_release_binds_a_jump_control_client() {
+        let wire_nine = RMUX_CAPABILITIES
+            .replace("0.10.0", "0.11.0")
+            .replace("\"wire_version\":8", "\"wire_version\":9");
+        for (capabilities, verified) in [
+            (RMUX_CAPABILITIES, false),
+            (wire_nine.as_str(), true),
+            (&wire_nine.replace("0.11.0", "0.11.1"), false),
+            (
+                &wire_nine.replace("\"wire_version\":9", "\"wire_version\":8"),
+                false,
+            ),
+            (&wire_nine.replace("rmux -C", "rmux"), false),
+        ] {
+            assert_eq!(
+                rmux_has_verified_control(capabilities),
+                verified,
+                "{capabilities}"
+            );
+        }
+    }
     #[test]
     fn rmux_is_admitted_by_its_capability_record_and_never_by_a_version_line() {
         use Support::*;
