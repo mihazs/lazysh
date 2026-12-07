@@ -2261,3 +2261,39 @@ it('names the header after the reported title, then after the user\'s own name, 
   expect(within(header()).getByText('My own name')).toBeTruthy();
   expect(within(header()).queryByText('Migrate the billing tables')).toBeNull();
 });
+
+describe('coming back to a terminal whose pane was bound',()=>{
+  it('shows and reads the last known conversation before the binding is checked, and offers no input until it is',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    await mountTmux();
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+    cleanup();
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    const waiting:(()=>void)[]=[];
+    vi.mocked(invoke).mockImplementation((command,args,options)=>command==='agent_snapshot'||command==='tmux_chat'||command==='agent_reported_history_reference'?new Promise((resolve,reject)=>{waiting.push(()=>base(command,args,options).then(resolve,reject));}):base(command,args,options));
+    vi.mocked(invoke).mockClear();
+    await mountTmux();
+    // The binding has not been answered: the conversation is already read and shown as last known, with no composer and no "finding" note.
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(document.querySelector('.chat-panel[data-stale]')).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(screen.queryByText('Looking for the agent in this terminal…')).toBeNull();
+    expect(transcriptReads().length).toBeGreaterThan(0);
+    // The snapshot and the pane answer, then the history reference does.
+    for(let step=0;step<2;step++)await act(async()=>{waiting.splice(0).forEach(answer=>answer());await vi.advanceTimersByTimeAsync(0);});
+    await advance(0);
+    expect(document.querySelector('.chat-panel[data-stale]')).toBeNull();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+  });
+
+  it('shows nothing of the old conversation once the pane no longer holds an agent',async()=>{
+    host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    await mountTmux();
+    cleanup();
+    host('claude',[],'available',[turn('First prompt','First answer')]);
+    await mountTmux();
+    await advance(0);
+    expect(document.querySelector('.chat-panel')?.hasAttribute('hidden')).toBe(true);
+  });
+});
