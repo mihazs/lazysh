@@ -206,6 +206,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Codex | `model` of the newest `turn_context` | `collaboration_mode.settings.reasoning_effort` of the same record | From the next `turn_context` (not observed stale yet) |
   | Gemini CLI, OpenCode | newest message's model | not reported | Next message |
   | Grok Build | not reported | not reported | n/a |
+  | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.

@@ -22,6 +22,7 @@ import {publishAnswerGuard, publishTaskGuard, useComposerControl, useDialogOpen}
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {modelAgent} from './agentModels';
+import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
@@ -310,8 +311,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
   // The model chip's picker: the host lists the agent's models for this pane and switches one. Only a live tmux pane can be driven.
+  // Cline has no conversation to read, so its pane is named by the hook report.
+  const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
   const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', session: {model: info?.model, effort: info?.effort}, invoke,
-    target: shown && fresh && tmux && !selected && kept && row?.paneId ? {sessionId, agent: modelAgent(kept.agent), paneId: row.paneId, server: paneServer, agentSessionId: row.sessionId} : undefined});
+    target: shown && fresh && tmux && !selected && modelKind && row?.paneId ? {sessionId, agent: modelKind, paneId: row.paneId, server: paneServer, agentSessionId: row.sessionId} : undefined});
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
@@ -458,6 +461,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)} onShowTerminal={onShowTerminal}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && <p role="status">{t('agentViewFinding')}</p>}
     {!reader && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
+      {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>

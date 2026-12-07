@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 mod claude;
+mod cline;
 mod codex;
 
 const MAX_TEXT: usize = 400;
@@ -153,6 +154,9 @@ pub struct ModelList {
     pub source: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fetched_at: Option<String>,
+    /// What the agent is set to use, read from its own settings: for an agent that reports nothing else, not proof of the running session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<Observed>,
     pub models: Vec<Model>,
     pub capability: Capability,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -176,6 +180,7 @@ impl ModelList {
             agent: agent.name(),
             source,
             fetched_at: None,
+            current: None,
             models,
             capability,
             reason: None,
@@ -252,6 +257,7 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
     match agent {
         ModelAgent::Claude => Box::new(claude::Claude),
         ModelAgent::Codex => Box::new(codex::Codex),
+        ModelAgent::Cline => Box::new(cline::Cline),
         other => Box::new(ReadOnly(other)),
     }
 }

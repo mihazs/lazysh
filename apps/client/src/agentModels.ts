@@ -5,7 +5,8 @@ import type {BoundConversation} from './ChatPanel';
 export type ModelEffort = {id: string; name?: string | null; description?: string | null};
 export type ModelEntry = {id: string; name: string; description?: string | null; section?: 'main' | 'more'; defaultEffort?: string | null; efforts: ModelEffort[]};
 export type ModelCapability = {version: number; canModel: boolean; canEffort: boolean; midTurn: 'refuse' | 'queue' | 'apply'; mechanism: string; readOnly?: string};
-export type ModelCatalog = {agent: string; models: ModelEntry[]; capability: ModelCapability};
+/** `current` is what the agent's own settings name, for an agent that reports nothing else: configured, not proof of the running session. */
+export type ModelCatalog = {agent: string; models: ModelEntry[]; capability: ModelCapability; current?: {model: string; effort?: string}};
 export type ModelChange = {model?: string; effort?: string};
 export type ModelOutcome = {result: 'applied' | 'queued' | 'refused'; reason?: string; observed?: {model: string; effort?: string}};
 export type ModelTarget = {sessionId: string; agent: string; paneId?: string; server?: string; agentSessionId?: string};
@@ -32,9 +33,10 @@ export function parseModelCatalog(value: unknown): ModelCatalog | undefined {
     models.push({id: raw.id, name: raw.name, description: optional(raw.description), section: raw.section === 'more' ? 'more' : 'main', defaultEffort: optional(raw.defaultEffort),
       efforts: efforts.map(effort => ({id: effort.id, name: optional(effort.name), description: optional(effort.description)}))});
   }
+  const current = (list as {current?: {model?: unknown; effort?: unknown}}).current;
   const midTurn = capability.midTurn === 'queue' || capability.midTurn === 'apply' ? capability.midTurn : 'refuse';
   return {agent: list.agent, models, capability: {version: Number(capability.version) || 1, canModel: capability.canModel === true, canEffort: capability.canEffort === true, midTurn,
-    mechanism: optional(capability.mechanism) ?? '', readOnly: optional(capability.readOnly)}};
+    mechanism: optional(capability.mechanism) ?? '', readOnly: optional(capability.readOnly)}, current: text(current?.model, 128) ? {model: current.model, effort: optional(current.effort)} : undefined};
 }
 
 export function parseModelOutcome(value: unknown): ModelOutcome | undefined {
