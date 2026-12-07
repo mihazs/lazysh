@@ -213,6 +213,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Codex | `model` of the newest `turn_context` | `collaboration_mode.settings.reasoning_effort` of the same record | From the next `turn_context` (not observed stale yet) |
   | Gemini CLI | newest message's model | not reported | Next message |
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message |
+  | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported | not reported | n/a |
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply

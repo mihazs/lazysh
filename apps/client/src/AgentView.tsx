@@ -23,7 +23,8 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
-import {modelAgent} from './agentModels';
+import {modelAgent, reportedModelAgent} from './agentModels';
+import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
@@ -324,6 +325,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', session: {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && !selected && kept && (modelPane || kept.agent === 'opencode' && row?.sessionId)
       ? {sessionId, agent: modelAgent(kept.agent), paneId: modelPane, server: modelPane ? paneServer : undefined, agentSessionId: row?.sessionId} : undefined});
+  // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.
+  const reportedRow = !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
+  const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
+  const reportedPicker = useAgentModelPicker({turnRunning: false, session: {model: reportedRow?.model}, invoke,
+    target: shown && tmux && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: paneServer, agentSessionId: reportedRow.sessionId} : undefined});
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
@@ -481,6 +487,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)} onShowTerminal={onShowTerminal}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {!reader && !herdrSession && binding.kind !== 'finding' && !freshDialog && <div className="agent-view-fallback">
+      {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
