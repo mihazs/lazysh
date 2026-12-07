@@ -113,7 +113,22 @@ Issue [#2492](https://github.com/mihazs/lazysh/issues/2492). The evidence below 
 
 ## Browser end-to-end arm
 
-`LAZYSH_E2E_TERMINAL_BACKEND=native` runs six Playwright specs (`terminal-ime`, `terminal-swiftkey`, `terminal-selection`, `terminal-clipboard`, `herdr-switch-tap`, `mosh-resize`). The browser has no core, so the registry refuses native and the arm is skipped in CI ([#2123](https://github.com/mihazs/lazysh/issues/2123)); none of those specs is evidence for a native row. The native Playwright specs (`terminal-native-input`, `terminal-native-surface`, `terminal-engine-*`) use a stand-in core and do run. When the native matrix arm runs, a case can pass only after it reads the native adapter through `onAdapter`; a successful availability probe alone leaves that case unverified.
+`LAZYSH_E2E_TERMINAL_BACKEND=native bun run test:e2e:terminal` runs the six parity specs, the registry spec and `mosh-keyboard` on the browser native registry over a stand-in core ([#2123](https://github.com/mihazs/lazysh/issues/2123)). A case passes only after it reads the native adapter through `onAdapter`; a successful availability probe alone leaves it unverified. The stand-in core is not the real core, a WebView or a device, so a pass here is not evidence for an installed-app row. The clipboard spec and the app-driven Mosh cases (`@mosh-app`) also run over the real stdio core in the `herdr-native` job ([#3479](https://github.com/mihazs/lazysh/pull/3479)); that run skips nothing it applies to, and the stand-in run skips the clipboard spec without a core.
+
+Per-case result of both arms on `main` at `81192ec0` (Playwright JSON reporter, desktop and phone projects together, 0 failures in either arm: native 47 passed and 263 skipped, xterm 259 passed and 51 skipped). A skip is never acceptance.
+
+| Spec | Native passed | Native skipped, and why |
+| --- | --- | --- |
+| `terminal-browser-registry` | 13 | 1: long press needs a touch viewport |
+| `terminal-ime` | 10 | 146: xterm-only (input observer, Android WebView traces); the native cases drive the DOM input capture and read the adapter |
+| `terminal-swiftkey` | 1 | 31: 16 need the phone soft keyboard, 15 compare WebView edit history, which native does not use |
+| `terminal-selection` | 16 | 10: mouse selection, touch handles and touch selection on the wrong project (5, 2, 1) and the xterm Mosh canonical-size case (2) |
+| `terminal-clipboard` | 0 | 22: the stand-in run has no real core; the `herdr-native` job runs it over the real core (27 passed, 3 touch cases skipped on desktop) |
+| `herdr-switch-tap` | 4 | 4: touch cases on the desktop project |
+| `mosh-resize` | 2 | 34: 32 exercise the xterm Mosh implementation and its private buffer ABI, 2 need the real core (run in `herdr-native`) |
+| `mosh-keyboard` | 1 | 15: 14 exercise the xterm buffer and DOM clipping, 1 needs a touch device |
+
+Not covered by this arm: the installed Android keyboard (SwiftKey, other IMEs), which needs a device or emulator and is tracked in [#1793](https://github.com/mihazs/lazysh/issues/1793).
 
 ## Ordered plan for the open gaps
 
