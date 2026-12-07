@@ -2,9 +2,10 @@ import {describe, expect, it} from 'vitest';
 import {liftInputBox} from './agentInputLift';
 import {dialogScreen} from './test/agentDialogScreens';
 
-/** Screens captured from Claude Code 2.1.326 and Codex 0.174.0 in a real 100-column tmux pane. */
+/** Screens captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real 100-column tmux pane (`-s`: a session, `-h`: the start screen). */
 const claude = (name: string) => liftInputBox('Claude Code', dialogScreen(name));
 const codex = (name: string) => liftInputBox('Codex', dialogScreen(name));
+const opencode = (name: string) => liftInputBox('OpenCode', dialogScreen(`opencode-input-${name}`));
 const wrapped = 'and now a much longer line of typed text that will certainly wrap around the pane width of one hundred columns wide okay';
 
 describe('liftInputBox on recorded screens', () => {
@@ -32,8 +33,25 @@ describe('liftInputBox on recorded screens', () => {
     expect(codex('codex-idle')).toEqual({kind: 'unknown'});
     expect(liftInputBox('Claude Code', [])).toEqual({kind: 'unknown'});
   });
-  it('does not guess for an agent without a captured box, or for a wrapped box of wide characters', () => {
+  it('reads the OpenCode box on a session and on the start screen', () => {
+    for (const layout of ['s', 'h']) {
+      expect(opencode(`typed-${layout}`)).toEqual({kind: 'text', text: 'hello wor'});
+      expect(opencode(`lines-${layout}`)).toEqual({kind: 'text', text: layout === 's' ? 'hello wor\nline two' : 'alpha\nbeta'});
+      expect(opencode(`empty-${layout}`)).toEqual({kind: 'empty'});
+    }
+    expect(opencode('wrapped-s')).toEqual({kind: 'text', text: 'a long line of text that is sure to wrap around the width of the one hundred column pane because it keeps going on'});
+    expect(opencode('wrapped-h')).toEqual({kind: 'text', text: 'a long line of text that is sure to wrap around the width of the narrower home box because it keeps going on and on'});
+  });
+  it('does not read the OpenCode slash list as text, and reads nothing for a pasted-text token or a screen without a box', () => {
+    expect(opencode('slash-s')).toEqual({kind: 'text', text: '/mo'});
+    expect(opencode('paste')).toEqual({kind: 'unknown'});
     expect(liftInputBox('OpenCode', dialogScreen('claude-input-typed'))).toEqual({kind: 'unknown'});
+    expect(liftInputBox('OpenCode', [])).toEqual({kind: 'unknown'});
+    // A permission prompt draws buttons where the agent and model row is.
+    expect(liftInputBox('OpenCode', dialogScreen('opencode-input-typed-s').map(row => row.replace('Build · Big Pickle OpenCode', 'Allow once   Allow always   Reject')))).toEqual({kind: 'unknown'});
+  });
+  it('does not guess for an agent without a captured box, or for a wrapped box of wide characters', () => {
+    expect(liftInputBox('Gemini CLI', dialogScreen('opencode-input-typed-s'))).toEqual({kind: 'unknown'});
     const wide = dialogScreen('claude-input-wrapped').map(row => row.replace('typed', '日本語'));
     expect(liftInputBox('Claude Code', wide)).toEqual({kind: 'unknown'});
   });

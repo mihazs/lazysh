@@ -5,8 +5,8 @@ import {liftCodexDialog} from './agentDialogLiftCodex';
  *
  * Fail closed: anything but one whole box between two rules (a dialog is open, no rule, a row that is not part of a box, wide
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
- * captured from Claude Code 2.1.326 and Codex 0.174.0 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret is not on the
- * screen, so it is taken to be at the end. */
+ * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
+ * is not in the rows (the terminal cursor holds it), so it is taken to be at the end. */
 export type InputBox = Readonly<{kind: 'text'; text: string} | {kind: 'empty'} | {kind: 'unknown'}>;
 const unknown: InputBox = {kind: 'unknown'};
 const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp}>> = {
@@ -16,13 +16,38 @@ const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly
 /** Rows the agent may draw below the box: its mode line, a status line of the host, a warning. */
 const belowBox = 3;
 /** The row length (columns) of a printable-ASCII/Latin row is its string length; anything else could take two columns. */
-const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+/;
+const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+|\[Pasted ~\d+ lines\]/;
 /** The top rule while a history entry is recalled with Up (`─── History 2/2 ───…`), and the hint Claude Code draws for a long box. */
 const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
 const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
 
+/** A row the next word would not have fitted on was wrapped by the box, and the wrap took one space; any other break is a new line. */
+const joinRows = (parts: readonly string[], lengths: readonly number[], width: number) => parts.reduce((joined, part, index) => index === 0 ? part
+  : `${joined}${lengths[index - 1] + 1 + (part.split(' ')[0]?.length ?? 0) > width ? ' ' : '\n'}${part}`, '');
+/** OpenCode 2.3.2 draws its box as the last run of `┃` rows above a `╹▀▀▀` row: a blank row, the text rows (at least one), a blank row and the
+ * agent and model row (`Build · Big Pickle OpenCode`). The slash list is rows above it that also end in `┃`. A row holds as many columns as the `╹▀▀▀`
+ * row has less two (measured on the session box and the narrower start screen box). Its placeholder shows on the start screen only. */
+function liftOpenCodeBox(screen: readonly string[]): InputBox {
+  const lines = screen.map(line => line.trimEnd());
+  const bottom = lines.flatMap((line, index) => /^ *╹▀{10,}$/.test(line) ? [index] : []).at(-1) ?? -1;
+  if (bottom < 0 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
+  const margin = lines[bottom].indexOf('╹'), bar = `${' '.repeat(margin)}┃`;
+  let top = bottom;
+  while (top > 0 && lines[top - 1].startsWith(bar) && (lines[top - 1].length === bar.length || !lines[top - 1].endsWith('┃'))) top--;
+  const rows = lines.slice(top, bottom).map(row => row.slice(margin));
+  const [first, ...rest] = rows, mode = rest.pop();
+  if (rows.length < 4 || first !== '┃' || rest.pop() !== '┃' || !/^┃ {2}[^ ·][^·]* · \S/.test(mode ?? '') || rest.some(row => row !== '┃' && !row.startsWith('┃  '))) return unknown;
+  if (rest.some(row => hidden.test(row))) return unknown;
+  const parts = rest.map(row => row.slice(3));
+  while (parts.at(-1) === '') parts.pop();
+  if (!parts.length || parts.length === 1 && /^Ask anything…(?: ".*")?$/.test(parts[0])) return {kind: 'empty'};
+  if (parts.length > 1 && !parts.every(part => narrow.test(part))) return unknown;
+  return {kind: 'text', text: joinRows(parts, rest.map(row => row.length), lines[bottom].length - margin - 2)};
+}
+
 export function liftInputBox(agent: string, screen: readonly string[]): InputBox {
+  if (agent === 'OpenCode') return liftOpenCodeBox(screen);
   const profile = profiles[agent];
   if (!profile) return unknown;
   // Claude Code draws a no-break space after its prompt mark.
@@ -39,9 +64,6 @@ export function liftInputBox(agent: string, screen: readonly string[]): InputBox
   const parts = rows.map(row => row.slice(2));
   if (parts.length === 1) return !parts[0] || profile.placeholder.test(parts[0]) ? {kind: 'empty'} : {kind: 'text', text: parts[0]};
   if (!parts.every(part => narrow.test(part))) return unknown;
-  // A row that the next word would not have fitted on was wrapped by the box, and the wrap took one space; any other break is a new line.
-  const width = lines[bottom].length;
-  const text = parts.reduce((joined, part, index) => index === 0 ? part
-    : `${joined}${rows[index - 1].length + 1 + (part.split(' ')[0]?.length ?? 0) > width ? ' ' : '\n'}${part}`, '');
+  const text = joinRows(parts, rows.map(row => row.length), lines[bottom].length);
   return {kind: 'text', text};
 }
