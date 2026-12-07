@@ -13,7 +13,7 @@ use tauri::Manager;
 
 /// A host command in the private multiplexer home. Pane programs inherit it from the server that starts them, so no
 /// tmux, Zellij or Herdr variable of the machine running the test can name a pane for them.
-fn host(home: &Path, program: &str) -> Command {
+pub(super) fn host(home: &Path, program: &str) -> Command {
     let mut command = Command::new(program);
     command
         .current_dir(home)
@@ -26,6 +26,8 @@ fn host(home: &Path, program: &str) -> Command {
         "XDG_CACHE_HOME",
         "XDG_CONFIG_HOME",
         "ZDOTDIR",
+        "TMUX_TMPDIR",
+        "RMUX_TMPDIR",
     ] {
         command.env(name, home);
     }
@@ -50,7 +52,7 @@ fn host(home: &Path, program: &str) -> Command {
     command
 }
 
-fn stdout(mut command: Command) -> String {
+pub(super) fn stdout(mut command: Command) -> String {
     let output = command.output().unwrap();
     assert!(
         output.status.success(),
@@ -61,29 +63,34 @@ fn stdout(mut command: Command) -> String {
 }
 
 /// A private multiplexer server that can start `sh <script>` in a new pane of its own.
-trait Multiplexer {
+pub(super) trait Multiplexer {
     /// The identity the companion must bind for the pane: the one the multiplexer itself reports for it.
     fn launch(&self, name: &str, script: &Path) -> String;
 }
 
-struct Zellij {
-    home: PathBuf,
-    session: String,
+pub(super) struct Zellij {
+    pub(super) home: PathBuf,
+    pub(super) session: String,
 }
 impl Zellij {
-    fn start(home: &Path) -> Self {
+    /// A private Zellij config that keeps release notes and tips out of every pane.
+    pub(super) fn config(home: &Path) -> PathBuf {
         let config = home.join("zellij.kdl");
         fs::write(
             &config,
             "show_release_notes false\nshow_startup_tips false\n",
         )
         .unwrap();
+        config
+    }
+    fn start(home: &Path) -> Self {
         let session = "lazysh-approvals".to_owned();
         let mut command = host(home, "zellij");
-        command
-            .arg("--config")
-            .arg(&config)
-            .args(["attach", "--create-background", &session]);
+        command.arg("--config").arg(Self::config(home)).args([
+            "attach",
+            "--create-background",
+            &session,
+        ]);
         stdout(command);
         Self {
             home: home.into(),
@@ -246,14 +253,25 @@ impl PaneHook {
     }
 }
 
-/// The caller boxes this large future: built inline in `openssh_check` it would take stack from every check.
-pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
+/// The companion the client installs on the host, and the owner-only home every private multiplexer server of a check lives
+/// in.
+pub(super) async fn companion_and_home(
+    app: &App,
+    id: &str,
+    directory: &Path,
+) -> (PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let session = app.state::<AppState>().session(id).await.unwrap();
     let companion = install_companion(&session).await;
     let home = directory.join("mux");
     fs::create_dir(&home).unwrap();
     fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    (companion, home)
+}
+
+/// The caller boxes this large future: built inline in `openssh_check` it would take stack from every check.
+pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
+    let (companion, home) = companion_and_home(app, id, directory).await;
     let (zellij, herdr) = (Zellij::start(&home), Herdr::start(&home));
 
     // Two hooks in each multiplexer are waiting at once. Each is listed with the pane its multiplexer reports.

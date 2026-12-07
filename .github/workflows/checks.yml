@@ -2736,6 +2736,23 @@ jobs:
           herdr --version
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --list --ignored --exact | grep -c ': test$' | grep -Fx 1
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --ignored --exact
+      # A hook runs in a pane of a named-server tmux, an rmux and a Zellij; the tap the app makes for its board row focuses exactly that pane (#1146, #1690).
+      - name: Focus the exact pane of a hook in real tmux, rmux and Zellij panes from a tap over owned OpenSSH
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CASE_NAME: ssh::tests::openssh_a_tap_focuses_the_exact_pane_of_a_hook_in_real_tmux_rmux_and_zellij_panes
+        run: |
+          cargo build --locked -p lazysh-agent --bin lazysh-agent
+          # The client uploads the companion, which it caps at 64 MiB; the debug build is larger until stripped.
+          LAZYSH_TEST_AGENT_BIN="$RUNNER_TEMP/lazysh-agent-pane-tap"
+          cp "$GITHUB_WORKSPACE/target/debug/lazysh-agent" "$LAZYSH_TEST_AGENT_BIN"
+          strip "$LAZYSH_TEST_AGENT_BIN"
+          export LAZYSH_TEST_AGENT_BIN
+          test -x "$LAZYSH_TEST_RMUX"
+          test "$(zellij --version)" = 'zellij 0.45.1'
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --list --ignored --exact | grep -c ': test$' | grep -Fx 1
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --ignored --exact
       - name: Exercise Herdr creation and remote Git argv quoting under sh, bash, zsh and fish login shells
         if: ${{ !cancelled() }}
         env:
