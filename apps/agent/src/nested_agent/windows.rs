@@ -43,41 +43,48 @@ fn image(units: &[u16]) -> String {
     String::from_utf16_lossy(&units[..end])
 }
 
+/// `(process id, parent id, image name)` of every process of the machine at this moment; `None` when Windows
+/// refuses the snapshot.
+#[cfg(windows)]
+pub(crate) fn snapshot_entries() -> Option<Vec<(u32, u32, String)>> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+    // SAFETY: the snapshot handle is checked and closed once; `entry` is a zeroed, correctly sized
+    // `PROCESSENTRY32W` that the two Process32 calls fill before it is read.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut entries = Vec::new();
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            entries.push((
+                entry.th32ProcessID,
+                entry.th32ParentProcessID,
+                image(&entry.szExeFile),
+            ));
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+        Some(entries)
+    }
+}
+
 #[cfg(windows)]
 impl Processes {
     /// Every process of the machine at this moment; `None` when Windows refuses the snapshot.
     pub(super) fn snapshot() -> Option<Self> {
-        use windows_sys::Win32::{
-            Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-            System::Diagnostics::ToolHelp::{
-                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-                TH32CS_SNAPPROCESS,
-            },
-        };
-        // SAFETY: the snapshot handle is checked and closed once; `entry` is a zeroed, correctly sized
-        // `PROCESSENTRY32W` that the two Process32 calls fill before it is read.
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snapshot == INVALID_HANDLE_VALUE {
-                return None;
-            }
-            let mut entry = PROCESSENTRY32W {
-                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-                ..Default::default()
-            };
-            let mut entries = Vec::new();
-            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
-            while more {
-                entries.push((
-                    entry.th32ProcessID,
-                    entry.th32ParentProcessID,
-                    image(&entry.szExeFile),
-                ));
-                more = Process32NextW(snapshot, &mut entry) != 0;
-            }
-            CloseHandle(snapshot);
-            Some(Self::from_entries(entries))
-        }
+        snapshot_entries().map(Self::from_entries)
     }
 }
 

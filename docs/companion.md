@@ -42,6 +42,8 @@ Run `lazysh-agent claude-config` and merge the printed `hooks` entries into your
 
 On Linux, a tmux hook can also record `paneServerInstance`, an opaque digest of the live server process generation and socket identity. It contains no socket path or PID, and is omitted when the evidence is unavailable or on other platforms. An older companion writing the same session clears this value, so it is never inherited from an earlier report. It records what the hook observed; a consumer must compare it with the currently bound server before acting. It does not authenticate a hook or identify the agent process. Existing clients may ignore the field.
 
+The snapshot's `liveAgents` lists same-user processes recognized by exact executable name, with each process's id and start time (the pair tells a reused id from the process before it). Linux reads `/proc`, macOS reads libproc and Windows reads a Toolhelp snapshot opened per process. Only Linux also sees an agent run as `node` or `bun` script, because macOS and Windows discovery never reads arguments, environment or command lines. `status` is `available`, `truncated` (the scan or the 100-process list hit its bound), `unavailable` (the process table could not be read) or `unsupported` (any other OS).
+
 ### Optional Claude reported-history shortcut
 
 Run `lazysh-agent claude-config --reported-history` to print an explicitly opted-in
