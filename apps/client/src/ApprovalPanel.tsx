@@ -1,5 +1,5 @@
 import {t, useUi, formatDateTime, formatNumber} from './i18n/core';
-import { Clock, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Clock, RefreshCw, ShieldAlert, SquareTerminal } from 'lucide-react';
 import { formatCountdown, formatRelativeTime, pathBasename, useNow } from './relativeTime';
 import './ApprovalPanel.css';
 import {captureUiError, LocalUiError, uiErrorText, type UiErrorCause} from './i18n/localError';
@@ -65,8 +65,10 @@ export function parseApprovals(value: unknown): Approval[] {
     return {...item, options: parseOptions(item.options), canMessage: Array.isArray(item.options)} as Approval;
   });
 }
-/** `match` shows only the requests of one agent (the approvals store's `claude` or `codex`) session in one pane (any pane when it names none; with `unnamed`, also the requests that name no pane: a companion older than the exact-pane approvals); `validate` must hold again when a decision is sent. */
-export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=false, match, validate, delay=0 }: { sessionId: string; visible?:boolean; compactEmpty?:boolean; match?:{agent:'claude'|'codex';agentSessionId:string;paneId?:string;unnamed?:boolean}; validate?:()=>Promise<boolean>; delay?:number }) {
+/** Opens the terminal whose pane raised a request; resolves false, with nothing opened, unless the connected terminal is that pane on that server. */
+export type ApprovalTerminalOpener = (target: {paneId: string; paneServer?: string}) => Promise<boolean>;
+/** `onOpenTerminal` adds an explicit Open terminal action to each card; `match` shows only the requests of one agent (the approvals store's `claude` or `codex`) session in one pane (any pane when it names none; with `unnamed`, also the requests that name no pane: a companion older than the exact-pane approvals); `validate` must hold again when a decision is sent. */
+export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=false, match, validate, delay=0, onOpenTerminal }: { sessionId: string; visible?:boolean; compactEmpty?:boolean; match?:{agent:'claude'|'codex';agentSessionId:string;paneId?:string;unnamed?:boolean}; validate?:()=>Promise<boolean>; delay?:number; onOpenTerminal?:ApprovalTerminalOpener }) {
   useUi();
   const invoke = useProtectedInvoke();
   const [requests, setRequests] = useState<Approval[]>([]);
@@ -162,6 +164,23 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
       }
     }
   }
+  /** Revalidates the request against the host's current list first, so a replaced or answered request, or one whose pane moved, opens nothing. */
+  async function openTerminal(request: Approval) {
+    const current=beginRequest();if(current===null||!onOpenTerminal)return;
+    try {
+      const row=(await list()).find(item=>item.id===request.id && item.expectedHash===request.expectedHash);
+      if (!owns(current)) return;
+      const opened = !!row?.paneId && await onOpenTerminal({paneId: row.paneId, ...(row.paneServer===undefined ? {} : {paneServer: row.paneServer})});
+      if (!opened && owns(current)) setError(t('approvalsOpenTerminalUnavailable'));
+    } catch (e) {
+      if (owns(current)) setError(captureUiError(e));
+    } finally {
+      if (owns(current)) {
+        running.current = false;
+        setBusy(false);
+      }
+    }
+  }
   const now=useNow(1000,visible && requests.length>0);
   useEffect(()=>{if(!elsewhere)return;const timer=window.setTimeout(()=>setElsewhere(false),8000);return ()=>window.clearTimeout(timer);},[elsewhere]);
   if(compactEmpty && requests.length===0 && !error && !elsewhere)return null;
@@ -207,6 +226,7 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
             </time>
           </p>
           <ApprovalActions key={`${request.id}:${request.expectedHash}`} options={request.options} canMessage={request.canMessage} disabled={!visible || busy || expired} delay={delay} decide={answer=>void decide(request,answer)} />
+          {onOpenTerminal && <OpenTerminal request={request} disabled={!visible || busy} open={()=>void openTerminal(request)} />}
           <dl className="approval-facts">
             <div><dt>{t('approvalsProjectLabel')}</dt><dd>{request.project}</dd></div>
             <div><dt>{t('approvalsSessionLabel')}</dt><dd>{request.sessionId}</dd></div>
@@ -217,4 +237,13 @@ export default function ApprovalPanel({ sessionId, visible=true, compactEmpty=fa
       })}
     </section>
   );
+}
+
+/** The tmux ids (`%N`) are only a destination together with the server that numbered them. */
+function OpenTerminal({request, disabled, open}: {request: Approval; disabled: boolean; open: () => void}) {
+  const reason = !request.paneId ? 'approvalsOpenTerminalNoPane' : /^%/.test(request.paneId) && request.paneServer === undefined ? 'approvalsOpenTerminalNoServer' : null;
+  return <div className="approval-terminal">
+    <button type="button" className="subtle-button" disabled={disabled || !!reason} aria-describedby={reason ? `approval-${request.id}-terminal` : undefined} onClick={open}><SquareTerminal size={15} aria-hidden="true" />{t('approvalsOpenTerminal')}</button>
+    {reason && <p id={`approval-${request.id}-terminal`} className="approval-note">{t(reason)}</p>}
+  </div>;
 }

@@ -8,7 +8,7 @@ import { Archive, ArchiveRestore, ArrowLeft, Bot, RefreshCw, Settings2 } from 'l
 import {onAgentsRefresh,refreshAgents} from './agentsRefresh';
 import {pathBasename,useNow} from './relativeTime';
 import {companionSourceLabels,type CompanionSource} from './localHost';
-import ApprovalPanel from './ApprovalPanel';
+import ApprovalPanel, {type ApprovalTerminalOpener} from './ApprovalPanel';
 import HerdrAgentsPanel from './HerdrAgentsPanel';
 import type {ReportedSessionSource} from './HerdrSessionDetails';
 import KeepAwakeControl from './KeepAwakeControl';
@@ -58,7 +58,7 @@ export function parseReportedHistory<K extends Locator='path'>(value:unknown, ag
   return row as ReportedHistory<K>;
 }
 
-export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,onCompanionReady,installRequest }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onCompanionReady?:(sessionId:string)=>void;installRequest?:{sessionId:string;sequence:number};onUseReportedHistory?:(source:ReportedHistorySource)=>void }) {
+export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,onCompanionReady,installRequest,onOpenTerminal }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onCompanionReady?:(sessionId:string)=>void;installRequest?:{sessionId:string;sequence:number};onUseReportedHistory?:(source:ReportedHistorySource)=>void;onOpenTerminal?:ApprovalTerminalOpener }) {
   useUi();
   const panelOrSettingsVisible=panelVisible || settingsActive;
   const visibility=useRef(panelOrSettingsVisible);visibility.current=panelOrSettingsVisible;
@@ -239,7 +239,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
     };
     window.addEventListener('lazysh-workspace-back',back,true);return()=>window.removeEventListener('lazysh-workspace-back',back,true);
   },[selected,panelVisible,activityVisible,sessionId,mobile]);
-  const approvals=<ApprovalPanel sessionId={sessionId} visible={panelVisible} compactEmpty />;
+  const approvals=<ApprovalPanel sessionId={sessionId} visible={panelVisible} compactEmpty onOpenTerminal={onOpenTerminal} />;
   const settingsVisible=settingsActive;
   const [installReveal,setInstallReveal]=useState(0);
   useEffect(()=>{if(settingsActive && installRequest?.sessionId===sessionId)setInstallReveal(value=>value+1);},[settingsActive,installRequest,sessionId]);
