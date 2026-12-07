@@ -104,7 +104,7 @@ it.each([
   expect(mocks.api.attachTmux).not.toHaveBeenCalled();expect(mocks.api.attachMultiplexer).not.toHaveBeenCalled();
   expect(mocks.api.connectMosh).not.toHaveBeenCalled();expect(mocks.api.connectEt).not.toHaveBeenCalled();
   await user.click(row);await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
-  if(mux.kind==='herdr')expect(mocks.api.attachMultiplexer).toHaveBeenCalledWith('mux-control','herdr','herd',expect.any(Function));
+  if(mux.kind==='herdr')expect(mocks.api.attachMultiplexer).toHaveBeenCalledExactlyOnceWith('mux-control','herdr','herd',expect.any(Function),true);
   else expect(mocks.api.attachTmux).toHaveBeenCalledWith('mux-control','chosen',expect.any(Function),mux.tmuxServer==='default'?undefined:mux.tmuxServer);
   expect(mocks.api.write).not.toHaveBeenCalled();expect(mocks.api.saveHost).not.toHaveBeenCalled();
 });

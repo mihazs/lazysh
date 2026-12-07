@@ -23,6 +23,15 @@ it('attaches a multiplexer from a local session by starting a local terminal wit
   await api.muxSessions('local:shell');await api.tmuxJumpSnapshot('local:shell');
   expect(invoke.mock.calls.map(([command,args])=>[command,args.sessionId])).toEqual([['list_multiplexer_sessions','local:shell'],['tmux_jump_snapshot','local:shell']]);
 });
+it.each(['herdr','zellij'] as const)('passes existing-only intent to remote and local %s attachment',async kind=>{
+  invoke.mockResolvedValue({sessionId:'attached'});
+  await api.attachMultiplexer('ssh:owned',kind,'work',()=>{},true);
+  await api.attachMultiplexer('local:owned',kind,'work',()=>{},true);
+  expect(invoke.mock.calls.map(([command,args])=>[command,args.attach ?? {kind:args.kind,name:args.name,createIfMissing:args.createIfMissing}])).toEqual([
+    ['attach_multiplexer',{kind,name:'work',createIfMissing:false}],
+    ['local_connect',{kind,name:'work',createIfMissing:false}],
+  ]);
+});
 it('sends a pane id with a Jump To request only when a pane row was chosen',async()=>{
   const generation='g'.repeat(36);
   await api.tmuxJump('display',generation,'$1','@2');
