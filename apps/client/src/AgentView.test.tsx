@@ -1617,31 +1617,52 @@ async function mountOnTerminal(screenOf:ReturnType<typeof fakeTerminal>) {
   return screenOf;
 }
 describe('a freshly started agent with a dialog open',()=>{
-  /** A pane no agent has reported from yet: the host knows no session, and the pane runs `command`. */
-  async function fresh(rows:string[],command:string|undefined) {
+  /** A pane no agent has reported from yet: the host knows no session, and the pane runs `program.command` (a test may change it, as `exec` of another program would). */
+  async function fresh(rows:string[],command:string|undefined,onInput?:(input:{kind:string;enter?:boolean})=>void) {
+    const program={command};
     vi.mocked(invoke).mockImplementation(async(name,args)=>{
       if(name==='agent_snapshot')return {schemaVersion:1,sessions:[]};
-      if(name==='tmux_chat'){const reply=await tmuxChatReply(name,args) as object;return command===undefined?reply:{...reply,paneCommand:command};}
+      if(name==='tmux_chat'){
+        const input=(args as {action:{input?:{kind:string;enter?:boolean}}}).action.input;
+        if(input)onInput?.(input);
+        const reply=await tmuxChatReply(name,args) as object;return program.command===undefined || (args as {action:{kind:string}}).action.kind!=='snapshot'?reply:{...reply,paneCommand:program.command};
+      }
       throw new Error(`Unexpected ${name}`);
     });
     const screenOf=fakeTerminal(rows);
-    return mountOnTerminal(screenOf);
+    await mountOnTerminal(screenOf);
+    return {...screenOf,program};
   }
   const card=()=>screen.getByRole('region',{name:'Dialog in the terminal'});
-  const sent=()=>calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind!=='snapshot');
+  const actions=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;source?:object;input?:object}}).action);
+  const sent=()=>actions().filter(action=>action.kind==='input');
   it.each([
     ['Claude Code theme page','claude','claude-2.1.326-firstrun-theme','Choose the text style that looks best with your terminal','Dark mode'],
     ['Claude Code bypass approval','claude','claude-2.1.326-firstrun-bypass','WARNING: Claude Code running in Bypass Permissions mode','Yes, I accept'],
     ['Codex sign-in','codex','codex-0.174.0-signin','Choose how you want to use Codex.','Sign in with Device Code'],
-  ])('shows the %s as a card instead of the no-conversation text, read-only, and sends no key',async(_name,command,file,title,option)=>{
+  ])('shows the %s as a card of options instead of the no-conversation text, and sends no key until one is tapped',async(_name,command,file,title,option)=>{
     await fresh(onTmux(dialogScreen(file)),command);
     expect(within(card()).getByRole('heading',{name:title})).toBeTruthy();
-    expect(within(card()).getByText(option)).toBeTruthy();
-    // Nothing proves the pane yet, so the options are not buttons and the card says where to answer.
-    expect(within(card()).queryByRole('button',{name:option})).toBeNull();
-    expect(within(card()).getByRole('note').textContent).toBe('Answer this one in the terminal.');
+    expect(within(card()).getAllByRole('button',{name:new RegExp(option)}).length).toBeGreaterThan(0);
+    expect(within(card()).queryByRole('note')).toBeNull();
     expect(within(card()).getByRole('button',{name:'Show terminal'})).toBeTruthy();
     expect(screen.queryByText('No agent conversation for this terminal.')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+  it('answers the card through a dialog-only binding, with the rows it was read from, and offers nothing but a pick',async()=>{
+    const closed=onTmux(dialogScreen('idle'));
+    const screenOf=await fresh(onTmux(dialogScreen('claude-2.1.326-firstrun-theme')),'claude',input=>{if(input.enter)screenOf.set(closed);});
+    await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:/^Auto/}));await vi.advanceTimersByTimeAsync(2000);});
+    expect(actions().find(action=>action.kind==='bind')).toMatchObject({source:{agent:'claude',path:'',view:'dialog',inlineImages:false}});
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({source:{view:'dialog'},input:{kind:'pick',rows:0,enter:true}});
+    expect((sent()[0].input as {seen:string[]}).seen.join('\n')).toContain('Choose the text style that looks best');
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+  });
+  it('sends no key once the pane runs another program than the agent the card was read for',async()=>{
+    const screenOf=await fresh(onTmux(dialogScreen('claude-2.1.326-firstrun-theme')),'claude');
+    screenOf.program.command='zsh';
+    await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:/^Auto/}));await vi.advanceTimersByTimeAsync(2000);});
     expect(sent()).toEqual([]);
   });
   it('says the agent waits in the terminal for a first-run page it cannot read exactly, such as a login link',async()=>{

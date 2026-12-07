@@ -171,6 +171,12 @@ it('rejects unknown agents and extra selector fields, retaining strict UTF-8 dat
     for(const transcriptSessionId of ['  literal $t(id) 界  ','😀'.repeat(64),'a'.repeat(256)])expect(validTerminalSource({...source,agent,transcriptSessionId})).toBe(true);
   }
 });
+it('accepts a dialog-only source for Claude Code and Codex alone, with no transcript fields',()=>{
+  const dialog={agent:'claude',path:'',view:'dialog',inlineImages:false};
+  expect(validTerminalSource(dialog)).toBe(true);
+  expect(validTerminalSource({...dialog,agent:'codex'})).toBe(true);
+  for(const change of [{agent:'gemini'},{agent:'opencode',transcriptSessionId:'id'},{path:'/owned'},{inlineImages:true},{transcriptSessionId:'id'}])expect(validTerminalSource({...dialog,...change})).toBe(false);
+});
 
 const herdrLabels={backend:'herdr' as const,hostLabel:'Original host',terminalLabel:'Original Herdr display'};
 function herdrFixture(overrides:Partial<ComponentProps<typeof ChatTerminalInput>>={}) {
