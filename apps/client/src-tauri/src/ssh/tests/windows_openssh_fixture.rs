@@ -3,6 +3,7 @@
 //! `HKLM\SOFTWARE\OpenSSH`, and the user's `Path` and `LAZYSH_STATE_DIR` under `HKCU\Environment`, then puts them back.
 use super::*;
 use std::{path::Path, process::Command};
+use tauri::Manager;
 
 const SSH: &str = r"HKLM\SOFTWARE\OpenSSH";
 const USER: &str = r"HKCU\Environment";
@@ -226,7 +227,24 @@ async fn verify(shell: Shell) {
     .unwrap_or_else(|error| panic!("{name}: {error:?}\n{}", sshd.log()));
     let (input, _input) = mpsc::channel(1);
     let (cancel, _cancel) = watch::channel(false);
-    let session = Session::new(Arc::new(handle), input, cancel, lease.clone(), check_size);
+    let session = Arc::new(Session::new(
+        Arc::new(handle),
+        input,
+        cancel,
+        lease.clone(),
+        check_size,
+    ));
+    // The commands the Files and Previews panels call resolve this session by id.
+    let id = "windows-openssh-session".to_string();
+    let app = tauri::test::mock_app();
+    app.manage(app_state);
+    app.manage(crate::local::LocalState::default());
+    app.manage(crate::previews::PreviewState::default());
+    app.state::<AppState>()
+        .sessions
+        .lock()
+        .await
+        .insert(id.clone(), session.clone());
     let run = |command: &str| observe(&session, &lease, shell, command.into());
 
     // The SFTP server reads only this test's temporary directory and synthetic file.
@@ -247,6 +265,37 @@ async fn verify(shell: Shell) {
         .await
         .unwrap_or_else(|error| panic!("{name}: SFTP read: {error:?}\n{}", sshd.log()));
     assert_eq!(contents, "owned data", "{name}: SFTP read");
+
+    // An upload creates a new file and never replaces one: the second upload to the same path is refused.
+    let upload = |data: &[u8]| {
+        upload_file(
+            access_lease(),
+            app.state(),
+            app.state(),
+            id.clone(),
+            owned_sshd::slashes(&files.join("uploaded file.txt")),
+            data.to_vec(),
+        )
+    };
+    upload(b"first upload")
+        .await
+        .unwrap_or_else(|error| panic!("{name}: SFTP upload: {error:?}\n{}", sshd.log()))
+        .into_inner()
+        .unwrap();
+    assert_eq!(
+        fs::read(files.join("uploaded file.txt")).unwrap(),
+        b"first upload",
+        "{name}: the upload did not create the file"
+    );
+    assert!(
+        upload(b"replacement").await.is_err(),
+        "{name}: a second upload to the same path was accepted"
+    );
+    assert_eq!(
+        fs::read(files.join("uploaded file.txt")).unwrap(),
+        b"first upload",
+        "{name}: the refused upload changed the file"
+    );
 
     // The shell sshd really started: a runner that ignores DefaultShell prints the other shell's answer and fails here.
     let echoed = run("echo %OS% $PSVersionTable.PSVersion.Major").await;
@@ -307,7 +356,66 @@ async fn verify(shell: Shell) {
         failed.stderr
     );
 
+    // A preview of a host loopback port that this machine also holds falls back to a free local port, relays bytes both ways
+    // through the SSH connection and stops listening when it is stopped.
+    let web = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let web_port = web.local_addr().unwrap().port();
+    let web_server = tokio::spawn(async move {
+        let (mut socket, _) = web.accept().await.unwrap();
+        let mut request = [0; 4];
+        socket.read_exact(&mut request).await.unwrap();
+        assert_eq!(&request, b"ping");
+        socket.write_all(b"pong").await.unwrap();
+    });
+    let preview = serde_json::to_value(
+        crate::previews::start_preview(
+            access_lease(),
+            app.state(),
+            app.state(),
+            app.state(),
+            id.clone(),
+            web_port,
+            None,
+            None,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{name}: start preview: {error:?}\n{}", sshd.log()))
+        .into_inner()
+        .unwrap(),
+    )
+    .unwrap();
+    let local_port = preview["localPort"].as_u64().unwrap() as u16;
+    assert_ne!(
+        local_port, web_port,
+        "{name}: an occupied port must fall back to an unused one"
+    );
+    let mut browser = tokio::net::TcpStream::connect(("127.0.0.1", local_port))
+        .await
+        .unwrap();
+    browser.write_all(b"ping").await.unwrap();
+    let mut reply = [0; 4];
+    timeout(Duration::from_secs(10), browser.read_exact(&mut reply))
+        .await
+        .unwrap_or_else(|_| panic!("{name}: the preview relayed nothing\n{}", sshd.log()))
+        .unwrap();
+    assert_eq!(&reply, b"pong", "{name}: preview relay");
+    web_server.await.unwrap();
+    crate::previews::stop_preview(
+        app.state(),
+        id.clone(),
+        preview["id"].as_str().unwrap().into(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        tokio::net::TcpStream::connect(("127.0.0.1", local_port))
+            .await
+            .is_err(),
+        "{name}: the preview still listens after it was stopped"
+    );
+
     // Everything the case started or changed is gone.
+    disconnect(app.state(), id).await.unwrap();
     drop(session);
     drop(sshd);
     assert!(
