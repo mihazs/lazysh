@@ -719,6 +719,13 @@ async fn real_guarded_herdr_ssh_binding_keeps_original_connection_source_and_lea
     let mut expected = format!("{text}\r").into_bytes();
     captured(&bytes, &expected).await;
     captured(&other_bytes, b"").await;
+    let draft = "draft{safe}\nnext\t🙂";
+    let insert = json!({"kind":"input","receipt":binding["receipt"],"source":source_a,"operation":2,"input":{"kind":"insert","text":draft}});
+    guard(&app, &lease, &child, insert.clone()).await.unwrap();
+    expected.extend_from_slice(draft.as_bytes());
+    captured(&bytes, &expected).await;
+    assert!(guard(&app, &lease, &child, insert).await.is_err());
+    captured(&bytes, &expected).await;
     assert!(guard(&app, &lease, &other, json!({"kind":"input","receipt":binding["receipt"],"source":source_a,"operation":1,"input":{"kind":"request_stop"}})).await.is_err());
     guard(&app, &lease, &other, json!({"kind":"input","receipt":other_binding["receipt"],"source":source_a,"operation":1,"input":{"kind":"request_stop"}})).await.unwrap();
     captured(&other_bytes, &[0x1b]).await;
