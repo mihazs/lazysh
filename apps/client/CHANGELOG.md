@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.3.2
+
+### Patch Changes
+
+- fix(ci): resolve release Android dependencies from the Maven Central mirror first so a 429 cannot fail a release ([#3985](https://github.com/mihazs/lazysh/pull/3985))
+
+  <details><summary>Details</summary>
+
+  The release Android job and the F-Droid source build now list Google's byte-identical Maven Central mirror ahead of Maven Central, which stays the fallback. No dependency version, checksum check or app behavior changes.
+
+  </details>
+
 ## 2.3.1
 
 No changes in this release.

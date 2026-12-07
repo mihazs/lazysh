@@ -1,0 +1,2 @@
+- resolve release Android dependencies from the Maven Central mirror first so a 429 cannot fail a release
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.3.2
