@@ -1383,6 +1383,20 @@ At most 256 entries are printed, sorted by port; when more exist the snapshot ca
 
 With `--watch` the command prints the snapshot, then one `{"event":"listen","listener":{...}}` or `"close"` line each time a listener appears or disappears (polled every `--interval-ms`, default 1000), and `{"event":"heartbeat"}` after 5 seconds without another line. It ends when its standard input closes. A companion that predates the command answers with exit status 2; the app then falls back to the `ss` or `lsof` discovery that Previews uses.
 
+## Host setup commands in the app (`companion_setup`)
+
+Tracking: [#3939](https://github.com/mihazs/lazysh/issues/3939), part of the built-in host setup ([epic #3945](https://github.com/mihazs/lazysh/issues/3945)). This is the native layer the setup card ([#3940](https://github.com/mihazs/lazysh/issues/3940)) builds on; it has no interface of its own yet. One closed command, `companion_setup`, takes a session (an SSH host or a `local:` terminal) and one of three requests and runs the companion's `setup` command on that host's companion, or on this device's:
+
+| Request | Companion command line | Changes |
+| --- | --- | --- |
+| `{action: "check"}` | `lazysh-agent setup --check --json` | nothing |
+| `{action: "apply", shim?, hooks?}` | `lazysh-agent setup --apply --json [--shim] [--hooks AGENT...]` | the named items; name at least one |
+| `{action: "repair"}` | `lazysh-agent setup --repair --json` | only recorded items that went stale |
+
+Agents are the names of [hook setup](agent-hooks.md) (`claude`, `codex`, `kimi-code`, and so on); they are sorted and de-duplicated before they reach the command line, and anything outside that list is refused before a command runs. A local session runs the companion from the lasting managed path (the same rule as hook setup), because the shim wrappers and hooks point at the executable.
+
+The answer is `{status: "report", ...}` or `{status: "companionTooOld"}`. A report carries `schemaVersion` (1), `action`, the companion `version`, `complete`, `recorded` (`shim`, `hooks`) and `items` (`shim` or `null`, `hooks[]` with `agent`, `state` and `profileRoot`); the states are those of [the `setup` command](#set-up-the-host-with-one-command-setup). The companion's `detail`, which names paths in your home, is dropped. A run that did not finish ends with a non-zero exit after printing its report; the app still receives that report with `complete: false`. `companionTooOld` means the host's companion answered the unknown command with exit status 2 (or 126, 127) and printed nothing: nothing was changed and the companion needs updating first. Any other failure without a report is an error, and output that is not exactly a report (an unknown field, state, agent or action, another schema version, more than 128 KiB) is `invalid_output`. The renderer parses the answer a second time (`parseHostSetup` in `apps/client/src/hostSetup.ts`) and refuses the same things.
+
 ## Review a repository from the host terminal
 
 `lazysh-agent review status DIRECTORY` and `lazysh-agent review diff DIRECTORY FILE` print the changed files of a Git repository and the patch of one file, as plain text or with `--json` as one line, read-only and under the app's review bounds. Details, output formats, exit classes and the languages of the help are in [Repository review](repository-review.md#review-from-the-hosts-terminal). The command is not part of what the app calls, so it needs no companion update to use the Diff view and no settings switch.

@@ -13,6 +13,7 @@ pub(crate) mod local;
 mod powershell;
 mod release;
 pub(crate) mod resolve;
+pub mod setup;
 mod transfer;
 /// A connection's host probe result (see `resolve::detect`), shared by every companion command on it.
 #[derive(Default)]

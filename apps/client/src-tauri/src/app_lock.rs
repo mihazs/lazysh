@@ -892,7 +892,7 @@ mod tests {
                     return true;
                 }
                 let handler: fn(tauri::ipc::Invoke<tauri::test::MockRuntime>) -> bool =
-                    tauri::generate_handler![crate::ssh::list_hosts, crate::companion_settings::get_companion_settings, crate::companion_settings::update_companion_settings, crate::companion_settings::get_host_browser_settings, crate::companion_settings::update_host_browser_settings, crate::companion_settings::host_browser_clear_data, crate::companion::install_companion, crate::companion::install_companion_from_device, crate::companion::install_managed_herdr, crate::companion::remove_managed_herdr, crate::companion::check_companion_update, crate::companion::hooks::companion_hooks, crate::companion::hooks::companion_hook_discovery];
+                    tauri::generate_handler![crate::ssh::list_hosts, crate::companion_settings::get_companion_settings, crate::companion_settings::update_companion_settings, crate::companion_settings::get_host_browser_settings, crate::companion_settings::update_host_browser_settings, crate::companion_settings::host_browser_clear_data, crate::companion::install_companion, crate::companion::install_companion_from_device, crate::companion::install_managed_herdr, crate::companion::remove_managed_herdr, crate::companion::check_companion_update, crate::companion::hooks::companion_hooks, crate::companion::hooks::companion_hook_discovery, crate::companion::setup::companion_setup];
                 handler(invoke)
             })
             .build(tauri::generate_context!(test = true))
@@ -967,6 +967,11 @@ mod tests {
             discovery.cmd = "companion_hook_discovery".into();
             discovery.body =
                 tauri::ipc::InvokeBody::Json(serde_json::json!({"sessionId":"not-connected"}));
+            let mut setup = request(nonce);
+            setup.cmd = "companion_setup".into();
+            setup.body = tauri::ipc::InvokeBody::Json(
+                serde_json::json!({"sessionId":"not-connected","request":{"action":"check"}}),
+            );
             [
                 read,
                 update,
@@ -980,6 +985,7 @@ mod tests {
                 removal,
                 hooks,
                 discovery,
+                setup,
             ]
         };
         let rejected = |nonce: Option<&str>| {

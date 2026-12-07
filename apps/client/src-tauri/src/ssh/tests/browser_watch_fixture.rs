@@ -7,6 +7,7 @@ use super::*;
 use crate::browser_watch::{
     browser_shim_status, browser_watch_start, browser_watch_stop, BrowserWatches,
 };
+use crate::companion::setup::companion_setup;
 use serde_json::Value;
 use std::{path::Path, time::Instant};
 use tauri::Manager;
@@ -148,6 +149,12 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     .await
     .unwrap();
     assert_eq!(status().await["installed"], false);
+    verify_setup(app, id, directory).await;
+    assert_eq!(
+        status().await["installed"],
+        false,
+        "setup left nothing behind"
+    );
     // Stopping closes the channel, which ends the host process and removes its socket.
     browser_watch_stop(app.state(), id.into(), token)
         .await
@@ -175,4 +182,76 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         start(events).await.unwrap().into_inner().unwrap();
     })
     .await;
+}
+
+/// The client's `companion_setup` against the real companion over the real channel: what a check, an apply and a repair
+/// report, that the shim is really there afterwards, and that an older companion is told apart from a broken one.
+async fn verify_setup(app: &App, id: &str, directory: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let setup = |request: Value| async move {
+        let request = serde_json::from_value(request).unwrap();
+        let outcome = companion_setup(app.state(), app.state(), id.into(), request, access_lease())
+            .await
+            .unwrap()
+            .into_inner()
+            .unwrap();
+        serde_json::to_value(outcome).unwrap()
+    };
+    let shim = |report: &Value| report["items"]["shim"]["state"].clone();
+    let checked = setup(serde_json::json!({"action": "check"})).await;
+    assert_eq!(checked["status"], "report");
+    assert_eq!(
+        (shim(&checked), checked["recorded"]["shim"].clone()),
+        ("absent".into(), false.into()),
+        "a host that was never set up reports nothing recorded"
+    );
+    let applied = setup(serde_json::json!({"action": "apply", "shim": true})).await;
+    assert_eq!(
+        (
+            applied["complete"].clone(),
+            shim(&applied),
+            applied["recorded"]["shim"].clone()
+        ),
+        (true.into(), "installed".into(), true.into()),
+        "{applied}"
+    );
+    let session = app.state::<AppState>().session(id).await.unwrap();
+    let lease = access_lease();
+    let report = crate::companion::exec(
+        &session,
+        "lazysh-agent browser-shim status --json".into(),
+        &lease,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&report).unwrap()["installed"],
+        true
+    );
+    // Applying again is a no-op, and a repair finds nothing stale.
+    let again = setup(serde_json::json!({"action": "apply", "shim": true})).await;
+    assert_eq!(again["complete"], true);
+    let repaired = setup(serde_json::json!({"action": "repair"})).await;
+    assert_eq!(
+        (repaired["complete"].clone(), shim(&repaired)),
+        (true.into(), "installed".into())
+    );
+    let removed =
+        crate::companion::exec(&session, "lazysh-agent uninstall --json".into(), &lease).await;
+    assert!(removed.is_ok(), "{removed:?}");
+    assert_eq!(
+        setup(serde_json::json!({"action": "check"})).await["recorded"]["shim"],
+        false
+    );
+
+    // A companion that predates `setup` answers with a usage error: that is "too old", not a failure.
+    let executable = directory.join("bin/lazysh-agent");
+    let held = directory.join("bin/held-setup-companion");
+    fs::rename(&executable, &held).unwrap();
+    fs::write(&executable, "#!/bin/sh\nexit 2\n").unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    let old = setup(serde_json::json!({"action": "apply", "shim": true})).await;
+    fs::remove_file(&executable).unwrap();
+    fs::rename(&held, &executable).unwrap();
+    assert_eq!(old, serde_json::json!({"status": "companionTooOld"}));
 }

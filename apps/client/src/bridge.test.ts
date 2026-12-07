@@ -180,6 +180,18 @@ it('sends hook discovery and setup for a local session to the native companion w
   for(const operation of [()=>api.connectMosh(id,{},()=>{}),()=>api.connectEt(id,{},()=>{})])await expect(operation()).rejects.toThrow('requires an SSH connection');
   expect(invoke).not.toHaveBeenCalled();
 });
+it('runs host setup on the host or this device and hands back only a strictly parsed result',async()=>{
+  const report={status:'report',schemaVersion:1,action:'apply',version:'1.2.3',complete:true,recorded:{shim:true,hooks:[]},items:{shim:{state:'installed',reason:null},hooks:[]}};
+  invoke.mockResolvedValueOnce(report).mockResolvedValueOnce({status:'companionTooOld'}).mockResolvedValueOnce({status:'report'});
+  expect(await api.companionSetup('host-1',{action:'apply',shim:true})).toEqual(report);
+  expect(await api.companionSetup('local:7',{action:'check'})).toEqual({status:'companionTooOld'});
+  await expect(api.companionSetup('host-1',{action:'repair'})).rejects.toThrow('Invalid host setup response');
+  expect(invoke.mock.calls.map(([command,args])=>[command,args])).toEqual([
+    ['companion_setup',{sessionId:'host-1',request:{action:'apply',shim:true}}],
+    ['companion_setup',{sessionId:'local:7',request:{action:'check'}}],
+    ['companion_setup',{sessionId:'host-1',request:{action:'repair'}}],
+  ]);
+});
 it('starts a session on the native data path with the core\'s own channel and binds the session it started',async()=>{
   const events={};const bind=vi.fn();
   invoke.mockResolvedValueOnce({sessionId:'local:9'});
