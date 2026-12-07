@@ -367,14 +367,26 @@ fn find_if_written(
             let Some(name) = entry.name.to_str() else {
                 continue;
             };
-            let matches = if matches!(agent, TranscriptAgent::Claude) {
+            let claude = matches!(agent, TranscriptAgent::Claude);
+            let matches = if claude {
                 name == format!("{id}.jsonl")
             } else {
-                name.starts_with("rollout-") && name.ends_with(&format!("-{id}.jsonl"))
+                // A rewind in the Codex TUI continues the thread in a new `-<thread>_<segment>.jsonl` file.
+                name.starts_with("rollout-")
+                    && (name.ends_with(&format!("-{id}.jsonl"))
+                        || name.ends_with(".jsonl") && name.contains(&format!("-{id}_")))
             };
             if matches {
-                if !entry.is_file || found.replace(directory.path.join(name)).is_some() {
+                if !entry.is_file {
                     return Err(Error::InvalidEvent);
+                }
+                let path = directory.path.join(name);
+                // The newest rollout of a thread is the conversation the TUI shows: the older ones are what it left.
+                match found.take() {
+                    None => found = Some(path),
+                    // Paths sort by date folder and then by the start time in the name.
+                    Some(older) if !claude => found = Some(older.max(path)),
+                    Some(_) => return Err(Error::InvalidEvent),
                 }
             } else if entry.is_dir && depth < max_depth {
                 pending.push((relative.join(name), depth + 1));
@@ -687,6 +699,31 @@ mod tests {
                 serde_json::to_value(ordinary).unwrap(),
                 serde_json::to_value(selected).unwrap()
             );
+        }
+    }
+
+    #[test]
+    fn a_rewound_codex_thread_reads_its_newest_rollout() {
+        // Recorded from Codex 0.174.0: the first file, and the files its TUI started when the conversation was rewound.
+        let (_, _, _, temp, _) = codex_roots();
+        let sessions = temp.path().canonicalize().unwrap().join("codex/sessions");
+        let date = sessions.join("2026/12/07");
+        fs::create_dir_all(&date).unwrap();
+        let thread = "01a00000-0000-7000-8000-000000000001";
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/codex-rewind/sessions/2026/12/07");
+        let mut names: Vec<_> = fs::read_dir(folder.clone())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        let read =
+            || read_in(&sessions, TranscriptAgent::Codex, thread, 50, &Window::Tail).unwrap();
+        let last =
+            |page: &TranscriptPage| page.messages.last().unwrap()["blocks"][0]["text"].clone();
+        for (name, expected) in names.iter().zip(["CHARLIE", "CHARLIE2", "CHARLIE3"]) {
+            fs::copy(folder.join(name), date.join(name)).unwrap();
+            assert_eq!(last(&read()), expected);
         }
     }
 

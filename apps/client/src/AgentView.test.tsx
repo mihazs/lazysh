@@ -1026,6 +1026,26 @@ it('binds on the next poll once a conversation missing at first is reported',asy
   expect(calls('agent_reported_history_reference').length).toBeGreaterThan(before);
 });
 
+it('moves to the conversation a rewind in the TUI started, and drops the answers it left',async()=>{
+  // Codex ends the rollout it rewinds and resumes the same session id in a new one: the companion issues a new reference for it.
+  host('codex',[row('Codex','%3')],'available',[]);
+  const fallback=vi.mocked(invoke).getMockImplementation()!;
+  let rewound=false;
+  vi.mocked(invoke).mockImplementation((command,args,options)=>{
+    if(command==='agent_reported_history_reference')return Promise.resolve({schemaVersion:1,sessionId:'Codex-session',status:'available',reference:rewound?nextReference:reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'});
+    if(command==='agent_reported_conversation')return Promise.resolve(page('codex',(args as {reference:string}).reference===reference?[...turn('First prompt','First answer'),...turn('Second prompt','Abandoned answer')]:[...turn('First prompt','First answer'),...turn('Second prompt edited','Edited answer')]));
+    return fallback(command,args,options);
+  });
+  render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(screen.getByText('Abandoned answer')).toBeTruthy();
+  rewound=true;await advance(5000);await advance(0);
+  expect(screen.getByText('Edited answer')).toBeTruthy();
+  expect(screen.queryByText('Abandoned answer')).toBeNull();
+  expect(screen.getByText('First answer')).toBeTruthy();
+  expect(calls('agent_reported_conversation').at(-1)).toMatchObject({agent:'codex',reference:nextReference});
+});
+
 it('suspends a stale tmux binding and restores its draft when history returns',async()=>{
   const next=nextReference;
   host('codex',[row('Codex','%3')],'available',[turn('First prompt','First answer')]);
