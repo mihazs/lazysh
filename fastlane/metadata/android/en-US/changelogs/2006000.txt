@@ -1,0 +1,2 @@
+- answer a freshly started agent's first-run dialog from the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.6.0
