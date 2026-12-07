@@ -226,3 +226,43 @@ it('says nothing about a request that the agent answered here or that expired',a
   expect(vi.mocked(invoke).mock.calls.filter(([command])=>command==='resolve_agent_approval')).toHaveLength(1);
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+const bound={...request,paneServer:'tmux:work',paneServerInstance:'b'.repeat(64)};
+const listing=(rows:unknown[])=>vi.mocked(invoke).mockImplementation(async command=>command==='agent_approvals'?{schemaVersion:1,requests:rows}:{schemaVersion:1,accepted:true});
+const resolves=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='resolve_agent_approval');
+
+it('opens the terminal of a request on its named server only after the explicit action, deciding nothing',async()=>{
+  listing([bound]);const open=vi.fn(async()=>true);
+  render(<ApprovalPanel sessionId="ssh1" onOpenTerminal={open}/>);
+  const button=await screen.findByRole('button',{name:'Open terminal'});expect(open).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await vi.waitFor(()=>expect(open).toHaveBeenCalledWith({paneId:'%7',paneServer:'tmux:work'}));
+  expect(resolves()).toHaveLength(0);expect(screen.queryByRole('alert')).toBeNull();
+});
+it('disables the action with the reason when the request names no pane or no server',async()=>{
+  listing([{...request,paneId:null},request]);const open=vi.fn(async()=>true);
+  render(<ApprovalPanel sessionId="ssh1" onOpenTerminal={open}/>);
+  await screen.findByText('This request names no pane, so its terminal cannot be found.');
+  screen.getByText('This request does not name the terminal server of its pane, so the terminal cannot be verified.');
+  const buttons=screen.getAllByRole('button',{name:'Open terminal'});expect(buttons.map(button=>(button as HTMLButtonElement).disabled)).toEqual([true,true]);
+  fireEvent.click(buttons[0]);expect(open).not.toHaveBeenCalled();
+});
+it('says nothing was opened when the destination cannot be verified',async()=>{
+  listing([bound]);
+  render(<ApprovalPanel sessionId="ssh1" onOpenTerminal={async()=>false}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open terminal'}));
+  expect((await screen.findByRole('alert')).textContent).toBe('That terminal is not connected here, or the request changed. Nothing was opened.');
+  expect(resolves()).toHaveLength(0);
+});
+it('opens nothing for a request the host replaced or answered since the last poll',async()=>{
+  let rows:unknown[]=[bound];vi.mocked(invoke).mockImplementation(async command=>command==='agent_approvals'?{schemaVersion:1,requests:rows}:{schemaVersion:1,accepted:true});
+  const open=vi.fn(async()=>true);
+  render(<ApprovalPanel sessionId="ssh1" onOpenTerminal={open}/>);
+  const button=await screen.findByRole('button',{name:'Open terminal'});
+  rows=[{...bound,expectedHash:'c'.repeat(64)}];fireEvent.click(button);
+  await screen.findByRole('alert');expect(open).not.toHaveBeenCalled();
+});
+it('shows no terminal action without an opener',async()=>{
+  listing([bound]);render(<ApprovalPanel sessionId="ssh1"/>);
+  await screen.findByRole('button',{name:'Allow this request'});expect(screen.queryByRole('button',{name:'Open terminal'})).toBeNull();
+});
