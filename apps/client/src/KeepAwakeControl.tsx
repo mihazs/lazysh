@@ -143,7 +143,7 @@ export default function KeepAwakeControl({sessionId,visible:boardVisible=true,se
     try {localStorage.setItem(boardAwakeKey,String(checked));setPreferenceError('');}
     catch {setPreferenceError(new LocalUiError('keepAwakeSaveFailed'));}
   }
-  const control=<section hidden={settingsTarget === undefined && !boardVisible} style={settingsTarget === undefined && !boardVisible ? {display:'none'} : undefined} className="keep-awake-control" aria-label={t('keepAwakeRegion')}>
+  const control=<section hidden={settingsTarget === undefined && !boardVisible} style={settingsTarget === undefined && !boardVisible ? {display:'none'} : undefined} className={settingsTarget?"keep-awake-control settings-flow":"keep-awake-control"} aria-label={t('keepAwakeRegion')}>
     <label><input type="checkbox" checked={enabled} disabled={(settingsTarget === undefined && !boardVisible) || !native || !access.current() || (!enabled && !status?.available)}
       onChange={event=>toggle(event.target.checked)}/>{t('keepAwakeLabel')}</label>
     <p role="status">{!native?t('keepAwakeNative'):phase==='active'?t('keepAwakeActive'):
@@ -154,7 +154,7 @@ export default function KeepAwakeControl({sessionId,visible:boardVisible=true,se
     {(error || preferenceError) && <p role="alert">{[error,preferenceError].filter(Boolean).map(uiErrorText).join(' ')}</p>}
     {(phase==='held' || cleanupFailure.current) && <p>{t('keepAwakeCleanup')}</p>}
     {requireOptIn.current && <p>{t('keepAwakeOptIn')}</p>}
-    <small>{t('keepAwakeLimits')}</small>
+    <p>{t('keepAwakeLimits')}</p>
   </section>;
   return settingsTarget === undefined ? control : settingsTarget ? createPortal(control,settingsTarget) : null;
 }

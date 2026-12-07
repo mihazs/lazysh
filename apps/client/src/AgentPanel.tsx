@@ -243,14 +243,12 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   const settingsVisible=settingsActive;
   const [installReveal,setInstallReveal]=useState(0);
   useEffect(()=>{if(settingsActive && installRequest?.sessionId===sessionId)setInstallReveal(value=>value+1);},[settingsActive,installRequest,sessionId]);
-  const configuration=<section className="agent-configuration" aria-label={t('agentsSetupAction')}>
-    <h3>{t('agentsSetupAction')}</h3>
-    <p className="agent-note">{t('agentsReportedHint')}</p>
-    <button type="button" className="subtle-button" disabled={busy} aria-busy={busy} onClick={()=>refreshAgents()}><RefreshCw size={15} aria-hidden="true"/>{t('agentsRefresh')}</button>
+  const configuration=<section className="agent-configuration settings-flow" aria-label={t('agentsSetupAction')}>
     <CompanionConsentSetting host={archiveHost}/>
     {local?<p className="agent-note" data-companion-source={companionSource}>{companionSource?t('companionLocalSource',{source:t(companionSourceLabels[companionSource])}):t('companionLocalNote')}</p>:<CompanionInstallPanel reveal={installReveal} sessionId={sessionId} visible={settingsVisible} ready={ready && !error} onInstalled={()=>{window.dispatchEvent(new CustomEvent(companionUpdatedEvent));request.current++;snapshotFlight.current=null;void refresh();}}/>}
     <CompanionHooksPanel sessionId={sessionId} visible={settingsVisible} reveal={hookSetupRequest}/>
     {ready && <CompanionSettingsPanel onOpenInstall={local?undefined:()=>setInstallReveal(value=>value+1)} key={sessionId} sessionId={sessionId} hostKey={archiveHost} visible={settingsVisible && !error} />}
+    <button type="button" disabled={busy} aria-busy={busy} onClick={()=>refreshAgents()}><RefreshCw size={18} aria-hidden="true"/>{t('agentsRefresh')}</button>
   </section>;
   const panel=<section className="tool-panel agent-panel" data-activity-detail={!!selected || undefined} hidden={!panelVisible} aria-label={t('agentsTitle')}>
     {!renderNavigation&&approvals}

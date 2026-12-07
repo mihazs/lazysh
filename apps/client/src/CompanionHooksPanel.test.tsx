@@ -228,7 +228,7 @@ it('retains generic trust guidance for other configured providers',async()=>{
   selectProfile('gemini');
   fireEvent.click(screen.getByRole('button',{name:'Inspect setup'}));
   await screen.findByText('Hooks configured. Live reporting has not been verified.');
-  expect(screen.getByText('Review provider trust settings and start a new agent session to verify reporting. Codex trust is never accepted automatically.')).toBeTruthy();
+  expect(screen.getByText('Review the provider\'s trust settings and start a new session to verify reporting. Codex trust is never accepted for you.')).toBeTruthy();
   expect(hooks).toHaveBeenCalledTimes(1);
 });
 
