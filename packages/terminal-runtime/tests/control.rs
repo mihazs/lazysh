@@ -412,6 +412,27 @@ fn a_line_query_answers_the_whole_wrapped_line_and_a_malformed_query_is_refused(
 }
 
 #[test]
+fn a_line_keeps_its_ordinal_when_a_resize_re_wraps_it() {
+    let mut rt = runtime(10, 8);
+    feed(&mut rt, b"first\r\n0123456789ABCDEFGHIJklm\r\nlast");
+    let ordinal = ask(&rt, json!({"kind": "lineOrdinal", "row": 2}));
+    assert_eq!(ordinal, json!(1), "one line starts above it");
+    assert_eq!(ask(&rt, json!({"kind": "lineOrdinal", "row": 0})), json!(0));
+    assert_eq!(ask(&rt, json!({"kind": "lineOrdinal", "row": 4})), json!(2));
+    rt.control_resize(30, 8, 8).unwrap();
+    // Wider, the same line is one row: the ordinal finds it where the rows moved it.
+    assert_eq!(
+        ask(&rt, json!({"kind": "lineNth", "ordinal": ordinal})),
+        json!({"start": {"x": 0, "y": 1}, "end": {"x": 29, "y": 1}})
+    );
+    assert_eq!(ask(&rt, json!({"kind": "lineOrdinal", "row": 1})), ordinal);
+    assert_eq!(
+        ask(&rt, json!({"kind": "lineNth", "ordinal": 99})),
+        json!(null)
+    );
+}
+
+#[test]
 fn osc52_writes_reach_the_reader_as_the_consent_policy_offers_them() {
     for case in fixture_cases("osc52") {
         let (id, data) = (case["id"].as_str().unwrap(), case["data"].as_str().unwrap());

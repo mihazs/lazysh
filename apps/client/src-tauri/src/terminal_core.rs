@@ -21,7 +21,7 @@
 //! and the text of a bounded window of rows, never a cell, and the core's event stream (the screen changed, title,
 //! bell, directory, clipboard) goes out on the same `Channel` that opened it, at most one `changed` per read of the
 //! state however much output arrives. The text questions (#1320) are a command each: `terminal_core_selection_text`,
-//! `_search`, `_word_at`, `_line_at`, `_buffer_range` and `_copy_screen` answer with text, a range or a hit, and
+//! `_search`, `_word_at`, `_line_at`, `_line_ordinal`, `_line_nth`, `_buffer_range` and `_copy_screen` answer with text, a range or a hit, and
 //! `terminal_core_select` hands the selection to the session, where a renderer host draws it. The logic is the runtime crate's (`control_*`, [`Doorbell`]), which the stdio
 //! harness shares; this module gates it behind the renderer's access lease.
 //!
@@ -894,6 +894,28 @@ pub async fn terminal_core_line_at(
     row: usize,
 ) -> AccessResult<Json> {
     let line = serde_json::json!({"kind": "lineAt", "row": row});
+    query(lease, session_id, line).await
+}
+
+/// How many logical lines start above the one that holds `row`: a place a resize's re-wrap leaves alone.
+#[tauri::command]
+pub async fn terminal_core_line_ordinal(
+    lease: AccessLease,
+    session_id: String,
+    row: usize,
+) -> AccessResult<Json> {
+    let ordinal = serde_json::json!({"kind": "lineOrdinal", "row": row});
+    query(lease, session_id, ordinal).await
+}
+
+/// The logical line with `ordinal` lines above it, `null` when there are fewer.
+#[tauri::command]
+pub async fn terminal_core_line_nth(
+    lease: AccessLease,
+    session_id: String,
+    ordinal: usize,
+) -> AccessResult<Json> {
+    let line = serde_json::json!({"kind": "lineNth", "ordinal": ordinal});
     query(lease, session_id, line).await
 }
 
@@ -3030,6 +3052,8 @@ mod tests {
             "terminal_core_word_at",
             "terminal_core_link_at",
             "terminal_core_line_at",
+            "terminal_core_line_ordinal",
+            "terminal_core_line_nth",
             "terminal_core_buffer_range",
             "terminal_core_copy_screen",
             "terminal_core_select",
@@ -3231,6 +3255,8 @@ mod tests {
                 terminal_core_word_at(lease(), id.clone(), json!({"x": 5, "y": 6})).await,
                 terminal_core_link_at(lease(), id.clone(), json!({"x": 7, "y": 8})).await,
                 terminal_core_line_at(lease(), id.clone(), 9).await,
+                terminal_core_line_ordinal(lease(), id.clone(), 10).await,
+                terminal_core_line_nth(lease(), id.clone(), 2).await,
                 terminal_core_buffer_range(lease(), id.clone()).await,
                 terminal_core_copy_screen(lease(), id).await,
             ]
@@ -3252,6 +3278,8 @@ mod tests {
                 json!({"kind": "wordAt", "cell": {"x": 5, "y": 6}}),
                 json!({"kind": "linkAt", "cell": {"x": 7, "y": 8}}),
                 json!({"kind": "lineAt", "row": 9}),
+                json!({"kind": "lineOrdinal", "row": 10}),
+                json!({"kind": "lineNth", "ordinal": 2}),
                 json!({"kind": "bufferRange"}),
                 json!({"kind": "copyScreen"}),
                 range,
@@ -3274,7 +3302,7 @@ mod tests {
         assert!(terminal_core_select(renderer, id(), None).await.is_err());
         assert_eq!(
             core.asked.lock().unwrap().len(),
-            9,
+            11,
             "a refusal asks nothing"
         );
         close("text-gated");
