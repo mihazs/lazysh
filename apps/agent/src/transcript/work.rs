@@ -2,7 +2,8 @@
 //!
 //! Recorded evidence only: a task starts at its `tool_use` (an `Agent`/`Task` call, a `Bash` call with
 //! `run_in_background`, a `Monitor`), gets its task id from the launch result, and ends at a result, a
-//! `<task-notification>` naming its task or tool-use id, or a `TaskStop` call. A launch with no recorded end
+//! `<task-notification>` naming its task or tool-use id, or a `TaskStop` call. A foreground `Bash` call that Claude Code
+//! itself moved to the background (its result says so) is a shell from that result. A launch with no recorded end
 //! stays `running`; the reader decides from the start time when that is too old to believe.
 use super::TranscriptPage;
 use serde_json::{json, Map, Value};
@@ -143,7 +144,8 @@ fn start(block: &Value, at: Option<&str>) -> Option<Task> {
                 .unwrap_or_else(|| name.to_owned()),
             text(&input["subagent_type"]),
         ),
-        "Bash" if input["run_in_background"] == true => ("shell", describe("Bash"), None),
+        // A foreground call is background work only if its result says Claude Code moved it (see `tasks`).
+        "Bash" => ("shell", describe("Bash"), None),
         "Monitor" => ("monitor", describe("Monitor"), None),
         "Workflow" => ("workflow", workflow_title(input), None),
         _ => return None,
@@ -244,6 +246,7 @@ pub(super) fn tasks<T: std::borrow::Borrow<Value>>(
     let mut tasks: Vec<Task> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut stops: HashMap<String, String> = HashMap::new();
+    let mut foreground: HashMap<String, Task> = HashMap::new();
     for value in records {
         let record = value.borrow();
         let at = record["timestamp"].as_str();
@@ -264,13 +267,25 @@ pub(super) fn tasks<T: std::borrow::Borrow<Value>>(
                     ) {
                         stops.insert(id.to_owned(), target.to_owned());
                     } else if let Some(task) = start(block, at) {
-                        index.insert(task.id.clone(), tasks.len());
-                        tasks.push(task);
+                        if block["name"] == "Bash" && block["input"]["run_in_background"] != true {
+                            foreground.insert(task.id.clone(), task);
+                        } else {
+                            index.insert(task.id.clone(), tasks.len());
+                            tasks.push(task);
+                        }
                     }
                 }
                 Some("tool_result") => {
                     if let Some(id) = block["tool_use_id"].as_str() {
-                        result(&mut tasks, &index, &stops, id, block, at);
+                        if let Some(mut task) = foreground.remove(id) {
+                            task.task_id = moved_to_background(&result_text(block));
+                            if task.task_id.is_some() {
+                                index.insert(task.id.clone(), tasks.len());
+                                tasks.push(task);
+                            }
+                        } else {
+                            result(&mut tasks, &index, &stops, id, block, at);
+                        }
                     }
                 }
                 Some("text") => {
@@ -342,6 +357,14 @@ fn result(
         finish(task, "done", at);
         task.last = first_line(&body);
     }
+}
+
+/// The task id of a foreground command Claude Code moved to the background (its timeout, 180 s in a sub-agent, or a
+/// message that arrived): a line `Command … was moved to the background (ID: x) …` of the result.
+fn moved_to_background(body: &str) -> Option<String> {
+    body.lines()
+        .filter(|line| line.starts_with("Command "))
+        .find_map(|line| token_after(line, "was moved to the background (ID:"))
 }
 
 /// `expires in 1h 5m 3s` of a monitor's launch result, in milliseconds.

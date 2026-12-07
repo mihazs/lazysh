@@ -123,6 +123,81 @@ fn a_sub_agent_runs_until_its_result_and_a_background_one_until_its_notice() {
 }
 
 #[test]
+fn a_command_claude_code_moves_to_the_background_counts_as_a_running_shell() {
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Watch CI"));
+    log.call(
+        1,
+        "b1",
+        "Bash",
+        json!({"command":"gh run watch 1","run_in_background":true}),
+    );
+    log.result(
+        1,
+        "b1",
+        "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output",
+        false,
+    );
+    // No `run_in_background`: the harness moved it at its timeout, so the result names a background id.
+    log.call(
+        2,
+        "t1",
+        "Bash",
+        json!({"command":"cargo test","timeout":600_000}),
+    );
+    log.result(2, "t1", "running 3 tests\nCommand did not complete within its 600s timeout and was moved to the background (ID: bg2). Output is being written to: /tmp/bg2.output. You will be notified when it completes.", false);
+    log.call(2, "t2", "Bash", json!({"command":"sleep 5; echo done"}));
+    log.result(2, "t2", "Command was moved to the background (ID: bg3) after running for 180s. Output is being written to: /tmp/bg3.output.", false);
+    log.call(
+        2,
+        "m1",
+        "Monitor",
+        json!({"description":"PR checks","command":"gh pr checks 1"}),
+    );
+    log.result(
+        2,
+        "m1",
+        "Monitor started (task mon1, expires in 30m unless the source ends first).",
+        false,
+    );
+    log.call(3, "f1", "Bash", json!({"command":"ls"}));
+    log.result(3, "f1", "a", false);
+    // Output that merely quotes the wording is not a launch.
+    log.call(3, "f2", "Bash", json!({"command":"grep -r moved src"}));
+    log.result(
+        3,
+        "f2",
+        "notes.md:3: Command was moved to the background (ID: x1)",
+        false,
+    );
+    let work = log.work();
+    let running = |kind: &str| {
+        work.iter()
+            .filter(|task| task["kind"] == kind && task["state"] == "running")
+            .count()
+    };
+    assert_eq!((running("shell"), running("monitor")), (3, 1), "{work:?}");
+    assert_eq!(work.len(), 4, "a foreground command is not background work");
+    assert_eq!(row(&work, "t1")["taskId"], "bg2");
+    assert_eq!(row(&work, "t1")["command"], "cargo test");
+    assert_eq!(row(&work, "t1")["startedAt"], "2026-11-11T10:02:00Z");
+    assert_eq!(row(&work, "t2")["taskId"], "bg3");
+
+    log.notice(4, "<task-id>bg2</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>completed</status>\n<summary>Background command \"cargo test\" completed</summary>");
+    log.call(5, "s1", "TaskStop", json!({"task_id":"bg3"}));
+    log.result(
+        5,
+        "s1",
+        "{\"message\":\"Successfully stopped task: bg3\"}",
+        false,
+    );
+    let work = log.work();
+    assert_eq!(row(&work, "t1")["state"], "done");
+    assert_eq!(row(&work, "t2")["state"], "stopped");
+    assert_eq!(row(&work, "b1")["state"], "running");
+}
+
+#[test]
 fn background_commands_and_monitors_keep_their_events_and_a_stop_ends_them() {
     let mut log = Log(Vec::new());
     log.push("user", 0, json!("Watch CI"));
