@@ -894,12 +894,12 @@ it('restores a Herdr session when discovery confirms restore support', async () 
   expect(await screen.findByText('Live SSH terminal')).toBeTruthy();
 });
 
-it('restores an rmux session on its labelled server without offering Jump To', async () => {
+it.each([true,false])('restores an rmux session on its labelled server with bound Jump To %s', async bound => {
   vi.mocked(localStorage.getItem).mockReturnValue(JSON.stringify([{hostId:'home',attached:{kind:'rmux',name:'work',tmuxServer:'lab'}}]));
   mocks.api.connect.mockResolvedValue({sessionId:'temporary-shell'});
   mocks.api.attachMultiplexer.mockResolvedValue({sessionId:'restored-rmux'});
   const original=mocks.invoke.getMockImplementation()!;
-  mocks.invoke.mockImplementation((command,...args)=>command==='multiplexer_tree' ? Promise.resolve({tmuxAvailable:false,herdrAvailable:false,zellijAvailable:false,rmuxAvailable:true,tools:[{kind:'rmux',version:'0.10.0',support:'degraded',missing:['jump','confirmedInput']}],sessions:[]}) : original(command,...args));
+  mocks.invoke.mockImplementation((command,...args)=>command==='multiplexer_tree' ? Promise.resolve({tmuxAvailable:false,herdrAvailable:false,zellijAvailable:false,rmuxAvailable:true,tools:[{kind:'rmux',version:bound?'0.11.0':'0.10.0',support:'degraded',missing:bound?['confirmedInput','history']:['jump','confirmedInput']}],sessions:[]}) : original(command,...args));
   const user=userEvent.setup();render(<App/>);
   await screen.findByRole('button',{name:'Connect to Home'});
   await user.click(screen.getByRole('button',{name:'Restore previous workspace'}));
@@ -907,5 +907,18 @@ it('restores an rmux session on its labelled server without offering Jump To', a
   expect(mocks.api.attachTmux).not.toHaveBeenCalled();
   expect(await screen.findByText('Live SSH terminal')).toBeTruthy();
   await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('multiplexer_tree',{sessionId:'restored-rmux',tmuxServer:'lab'},expect.anything()));
-  expect(screen.queryByRole('button',{name:'Jump To'})).toBeNull();
+  if(!bound){
+    expect(screen.queryByRole('button',{name:'Jump To'})).toBeNull();
+    return;
+  }
+  const snapshot={generation:'rmux-control',current:{sessionId:'$1',windowId:'@1'},sessions:[
+    {id:'$1',name:'work',restoreName:'work',windows:[{id:'@1',index:0,name:'agent'}]},
+    {id:'$2',name:'destination',restoreName:'destination',windows:[{id:'@2',index:1,name:'build'}]},
+  ]};
+  mocks.api.tmuxJumpSnapshot.mockResolvedValue(snapshot);
+  mocks.api.tmuxJump.mockResolvedValue({...snapshot,current:{sessionId:'$2',windowId:'@2'}});
+  await chooseWorkspaceTool(user,'Jump To');
+  await user.click(await screen.findByRole('button',{name:'1: build'}));
+  await waitFor(()=>expect(mocks.api.tmuxJump).toHaveBeenCalledWith('restored-rmux','rmux-control','$2','@2'));
+  expect(localStorage.setItem).toHaveBeenLastCalledWith('lazysh.workspace.v1',JSON.stringify([{hostId:'home',attached:{kind:'rmux',name:'destination',tmuxServer:'lab'}}]));
 });

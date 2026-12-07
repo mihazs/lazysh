@@ -1120,6 +1120,7 @@ async fn product_actor_probe() {
             quote(&a)
         ),
         &lease,
+        crate::tmux_server::Binary::Tmux,
     )
     .await
     .unwrap();
@@ -1228,6 +1229,7 @@ async fn product_actor_probe() {
             quote(&a)
         ),
         &fresh,
+        crate::tmux_server::Binary::Tmux,
     )
     .await
     .unwrap();
@@ -1547,6 +1549,7 @@ async fn real_tmux_unsupported_client_loops_keep_terminal_without_binding() {
                 quote(&session)
             ),
             &lease,
+            crate::tmux_server::Binary::Tmux,
         )
         .await;
         assert!(
@@ -4707,6 +4710,7 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .iter()
         .find(|tool| tool["kind"] == "rmux")
         .unwrap();
+    let guarded = tool["version"] == "0.11.0";
     let missing = match tool["version"].as_str() {
         Some("0.10.0") => serde_json::json!(["jump", "confirmedInput"]),
         Some("0.11.0") => serde_json::json!(["jump", "confirmedInput", "history"]),
@@ -4794,10 +4798,7 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
             .unwrap()
         )
     );
-    assert!(
-        native.bindings.tmux.lock().unwrap().is_none(),
-        "no Jump To control client before it is verified"
-    );
+    assert_eq!(native.bindings.tmux.lock().unwrap().is_some(), guarded);
     // Typed before the rmux client takes over the terminal, the line is echoed by the SSH tty and never reaches the pane.
     owned_terminal_output(&app, &child.session_id, &mut output, b"\x1b[?1049h").await;
     Box::pin(write_stdin(
@@ -4841,6 +4842,20 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
     assert!(create(Some("other"), None).await.is_err());
     create(None, None).await.unwrap();
     let bound = rmux_tree(&app, &lease, &child.session_id, None).await;
+    let tool = bound["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["kind"] == "rmux")
+        .unwrap();
+    assert_eq!(
+        tool["missing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "jump"),
+        !guarded
+    );
     let windows = bound["sessions"]
         .as_array()
         .unwrap()
@@ -4851,14 +4866,54 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .unwrap()
         .len();
     assert_eq!(windows, 2);
-    assert!(Box::pin(crate::tmux_jump::tmux_jump_snapshot(
+    assert!(chat_fixture_call(
+        &app,
+        &lease,
+        &child.session_id,
+        serde_json::json!({"kind":"snapshot"}),
+    )
+    .await
+    .is_err());
+    let snapshot = Box::pin(crate::tmux_jump::tmux_jump_snapshot(
         lease.clone(),
         app.state(),
         app.state(),
-        child.session_id.clone()
+        child.session_id.clone(),
     ))
-    .await
-    .is_err());
+    .await;
+    assert_eq!(snapshot.is_ok(), guarded);
+    if guarded {
+        let snapshot = serde_json::to_value(snapshot.unwrap().into_inner().unwrap()).unwrap();
+        let current = &snapshot["current"];
+        let session = snapshot["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|session| session["id"] == current["sessionId"])
+            .unwrap();
+        let next = session["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|window| window["id"] != current["windowId"])
+            .unwrap();
+        Box::pin(crate::tmux_jump::tmux_jump(
+            lease.clone(),
+            app.state(),
+            app.state(),
+            child.session_id.clone(),
+            snapshot["generation"].as_str().unwrap().into(),
+            session["id"].as_str().unwrap().into(),
+            next["id"].as_str().unwrap().into(),
+            None,
+        ))
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap();
+        let moved = Box::pin(snapshot_value(&app, &lease, &child.session_id)).await;
+        assert_eq!(moved["current"]["windowId"], next["id"]);
+    }
     // Closing the tab leaves the durable session behind.
     Box::pin(disconnect_inner(&state, child.session_id.clone()))
         .await
