@@ -274,6 +274,13 @@ export async function retainInstrumentationReport(directory:string,archive:strin
   await rename(directory,join(retained,'results'));
 }
 
+/** Retain the previous report of a named Gradle results directory, so a repeated lane never discards an earlier failure; retention trouble never blocks the acceptance. */
+export async function retainLaneReport(android:string,name:string) {
+  const results=join(android,'app/build/outputs/androidTest-results');
+  try {await retainInstrumentationReport(join(results,name),join(results,'retained'));}
+  catch {console.error('Owned instrumentation report retention unavailable');}
+}
+
 type AndroidCleanupStage='reverse'|'control'|'relay'|'fixture-file'|'Herdr'|'tmux'|'Zellij'|'SSH'|'ET'|'app-package'|'test-package'|'software-keyboard';
 export async function androidSshCleanup(primary:boolean,steps:readonly (readonly [AndroidCleanupStage,()=>Promise<unknown>])[]) {
   let failed=false;
