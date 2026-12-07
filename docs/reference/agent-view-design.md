@@ -22,6 +22,7 @@ patterns are used (the apps' own screens, copy, icons, fonts and brand are not c
 | Work is quiet | Thinking, tool calls, sub-agents and plans are one-line rows that open on a tap, with a status mark. They never compete with the answer. |
 | Code is a block with tools | A fenced block names its language, copies in one tap and scrolls sideways instead of wrapping. |
 | One input, one primary action | The composer is one rounded field that grows. Its single round action is Send; Stop (while the agent works) sits inside the field. |
+| A long prompt gets the whole screen | At the field's height limit an icon button (**Expand editor** / **Collapse editor**, 44 px) lifts the same composer into a full-viewport layer. The field fills it and scrolls inside itself, the button row stays under it above the keyboard, and Escape or Back returns to the composer. It adds no new surface: the layer is the composer, restyled, in the theme's tokens and without animation. |
 | Jump back to the present | A floating button appears only while you read earlier text. |
 | Calm motion | Short fades and one spinner. Nothing moves when the user asked for reduced motion, and nothing shifts the text that is being read. |
 

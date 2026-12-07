@@ -2782,6 +2782,8 @@ export const english = {
   agentComposerTitle: "Message composer",
   agentComposerLabel: "Message to the agent",
   agentComposerSend: "Send to the agent",
+  agentComposerExpand: "Expand editor",
+  agentComposerCollapse: "Collapse editor",
   agentComposerWrongPane: "This conversation's agent does not run in this terminal pane, so nothing can be sent from here.",
   agentComposerTooLong: "Too long for confirmed input ({{limit}} bytes). Shorten it or use Stage in terminal.",
   agentQueuedTitle: "Queued messages",

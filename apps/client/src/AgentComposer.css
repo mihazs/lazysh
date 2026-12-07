@@ -95,3 +95,17 @@
 .agent-composer-terminal > .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; }
 .agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: agent-composer-spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .agent-composer-terminal > .primary-button > svg[class*="lucide-loader"] { animation: none; } }
+/* The full-screen editor: the same composer, lifted over the viewport. The field fills it, the text scrolls inside the field and the button row stays under it,
+ * above a keyboard that covers the page (--composer-keyboard, set from the visual viewport). It uses the page's theme tokens and no animation. */
+.agent-view .agent-composer[data-expanded] {
+  position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; gap: 6px; margin: 0; max-height: none; overflow: hidden;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(10px + max(env(safe-area-inset-bottom), 0px) + var(--composer-keyboard, 0px)) max(12px, env(safe-area-inset-left));
+  background: var(--theme-bg, var(--bg)); color: var(--theme-text, var(--text));
+}
+.agent-composer[data-expanded] > * { flex: 0 0 auto; }
+.agent-composer[data-expanded] > .agent-composer-row { flex: 1 1 0; min-height: 0; align-items: stretch; }
+.agent-composer[data-expanded] .agent-composer-field { align-self: stretch; align-content: flex-start; max-height: none; border-radius: 16px; }
+.agent-composer[data-expanded] .agent-composer-field > textarea { height: calc(100% - 36px); max-height: none; }
+.agent-composer[data-expanded] .agent-composer-row > .agent-composer-send { align-self: flex-end; }
+.agent-composer-field > .agent-composer-expand { display: none; }
+.agent-composer:is([data-capped], [data-expanded]) .agent-composer-field > .agent-composer-expand { display: inline-flex; }

@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
-import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
+import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Maximize2,Minimize2,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
 import {publishComposerControl,useDialogOpen} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
@@ -31,6 +31,7 @@ import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendRecei
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
 import {settleMirror,useInputMirror} from './useInputMirror';
+import {useComposerExpand} from './useComposerExpand';
 import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
@@ -94,6 +95,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   useEffect(()=>{publishComposerControl(sessionId,control);return()=>publishComposerControl(sessionId,undefined);},[sessionId,control]);
   const [dismissed,setDismissed]=useState<TerminalProblem>();
   const field=useRef<HTMLTextAreaElement>(null);
+  const box=useRef<HTMLElement>(null),tall=useRef(false);
+  const editor=useComposerExpand(box,field);
   const paletteId=useId();
   const walk=useRef<Recall>({index:null,text:''});
   const [historyOpen,setHistoryOpen]=useState(false);
@@ -183,7 +186,6 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   },[draft]);
   // The field grows with what is typed, soft wraps included, up to the height its stylesheet allows; no line is clipped. Once a draft
   // needs a second line the composer takes its tall layout and keeps it until the draft is empty again, so it cannot flip back and forth.
-  const box=useRef<HTMLElement>(null),tall=useRef(false);
   useLayoutEffect(()=>{
     const element=field.current;
     if(!element || !box.current)return;
@@ -192,11 +194,13 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     element.style.height='auto';
     if(!draft)tall.current=false;else if(!tall.current && element.scrollHeight>TALL)tall.current=true;
     box.current.toggleAttribute('data-multiline',tall.current);
-    // An empty field keeps its one-line height: a placeholder that wraps in a narrow field must not make it taller.
-    element.style.height='auto';element.style.height=draft?`${element.scrollHeight}px`:'';
+    // An empty field keeps its one-line height: a placeholder that wraps in a narrow field must not make it taller. The full-screen editor
+    // is sized by its stylesheet, and it is the grown field at its limit, with text left to scroll, that offers it.
+    element.style.height='auto';element.style.height=draft && !editor.expanded?`${element.scrollHeight}px`:'';
+    if(!editor.expanded)box.current.toggleAttribute('data-capped',!!draft && element.scrollHeight>element.clientHeight);
     // Typing at the end keeps the last line in view; an edit elsewhere keeps the scroll where the browser put it.
     element.scrollTop=draft && element.selectionStart===draft.length?element.scrollHeight:scrolled;
-  },[draft,labels,stage]);
+  },[draft,labels,stage,editor.expanded]);
   const insert=(text:string,at:number)=>{edit(draft.slice(0,at)+text+draft.slice(at));wantCaret.current=at+text.length;field.current?.focus({preventScroll:true});};
   const move=(direction:'older'|'newer')=>{
     const next=step(history,walk.current,draft,direction);
@@ -247,7 +251,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // A conversation that can neither take input nor be staged has nothing to compose; the options menu says why.
   if(!labels && !stage)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
-  return <section ref={box} className="agent-composer" data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
+  return <section ref={box} className="agent-composer" data-expanded={editor.expanded || undefined} role={editor.expanded?'dialog':undefined} aria-modal={editor.expanded || undefined} onKeyDown={editor.onKeyDown} data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
     onDragOver={event=>{if(dropping(event))event.preventDefault();}} onDrop={event=>{if(!dropping(event))return;event.preventDefault();void attach.upload([...event.dataTransfer.files]);}}>
     {access.current() && ['file','photo'].map(kind=><input key={kind} ref={kind==='file'?fileInput:photoInput} className="agent-composer-file" type="file" tabIndex={-1} aria-label={t(kind==='file'?'attachmentChooseLabel':'attachmentPhotoLabel')} {...(kind==='file'?{multiple:true}:{accept:'image/*',capture:'environment'})} disabled={attach.busy || clipboardBusy}
       onChange={event=>{const files=[...event.target.files ?? []];event.target.value='';if(files.length)void attach.upload(files);}}/>)}
@@ -303,6 +307,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       <button ref={clipButton} type="button" className="icon-button agent-composer-clip" disabled={!access.current()} aria-haspopup="menu" aria-expanded={attachmentOpen || attachmentOptions} aria-label={t(attachmentOptions?'chatCloseAttachment':'chatAddAttachment')} title={t(attachmentOptions?'chatCloseAttachment':'chatAddAttachment')} onClick={()=>{if(attachmentOptions)setAttachmentOptions(false);else setAttachmentOpen(open=>!open);setTerminalOpen(false);}}><Paperclip size={18} aria-hidden="true"/></button>
       {quickTerminal && <button ref={terminalButton} type="button" className="icon-button" disabled={!access.current()} aria-expanded={terminalOpen} aria-label={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} title={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} onClick={()=>{setTerminalOpen(open=>!open);setStarted(undefined);setAttachmentOpen(false);setAttachmentOptions(false);}}><Terminal size={18} aria-hidden="true"/></button>}
       {modeSwitch.button}
+      <button type="button" className="icon-button agent-composer-expand" aria-expanded={editor.expanded} aria-label={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} title={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} onClick={editor.expanded?editor.collapse:editor.expand}>{editor.expanded?<Minimize2 size={18} aria-hidden="true"/>:<Maximize2 size={18} aria-hidden="true"/>}</button>
       {stoppable && <button type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}
       </div>
       {(automatic || staging) && <button type="submit" className="primary-button agent-composer-send" disabled={!canSubmit || !access.current()} aria-label={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')} title={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
@@ -314,6 +319,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
         rememberPrompt(key,text);settleMirror(key,text);walk.current={index:null,text:''};
         setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
         if(revision.current===sentRevision)edit('');
+        editor.dismiss();
         onSubmitted?.();
       }}
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
