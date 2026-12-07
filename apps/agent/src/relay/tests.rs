@@ -1014,3 +1014,80 @@ fn upgrading_the_outbox_preserves_a_pending_agent_event_before_the_first_restart
     assert!(matches!(host.kind, JobKind::Host(HostKind::HostRestarted)));
     assert_eq!(store.relay_status().unwrap().pending, 1);
 }
+
+#[test]
+fn reported_multiplexer_failure_is_queued_once_under_the_clients_uuid() {
+    let (_directory, mut store) = enabled();
+    let now = Utc::now().timestamp();
+    let id = uuid::Uuid::new_v4().to_string();
+    store.relay_multiplexer_failure(&id, now).unwrap();
+    store.relay_multiplexer_failure(&id, now + 1).unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 1);
+    let kind: String = store
+        .connection
+        .query_row("SELECT kind FROM relay_outbox WHERE id=?1", [&id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(kind, "multiplexer_failed");
+    // Another event's identity is never taken over, and malformed identities never queue.
+    let agent = uuid::Uuid::new_v4().to_string();
+    store
+        .connection
+        .execute(
+            "INSERT INTO relay_outbox VALUES(?1,1,'{}','done',1,2,'recorded',0,0,0,NULL)",
+            [&agent],
+        )
+        .unwrap();
+    assert!(store.relay_multiplexer_failure(&agent, now).is_err());
+    for bad in [
+        "not-a-uuid",
+        &uuid::Uuid::nil().to_string(),
+        &id.to_uppercase(),
+    ] {
+        assert!(store.relay_multiplexer_failure(bad, now).is_err(), "{bad}");
+    }
+    assert_eq!(store.relay_status().unwrap().pending, 1);
+}
+
+#[test]
+fn reported_multiplexer_failure_is_ignored_while_relay_delivery_is_off() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    store
+        .relay_multiplexer_failure(&id, Utc::now().timestamp())
+        .unwrap();
+    assert_eq!(store.relay_status().unwrap().pending, 0);
+}
+
+#[test]
+fn an_outbox_created_before_multiplexer_failures_keeps_its_rows_and_admits_them() {
+    let directory = tempfile::tempdir().unwrap();
+    {
+        let connection =
+            rusqlite::Connection::open(directory.path().join("events.sqlite3")).unwrap();
+        connection.execute_batch("CREATE TABLE relay_outbox (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, config TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('working','needs_attention','done','host_restarted')), created INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL, next_attempt INTEGER NOT NULL, may_sent INTEGER NOT NULL, receipt TEXT); INSERT INTO relay_outbox VALUES('old',1,'{}','host_restarted',1,2,'queued',0,0,0,NULL);").unwrap();
+    }
+    let mut store = Store::open(directory.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    store::change(
+        &mut store.connection,
+        0,
+        Some(config(directory.path())),
+        true,
+    )
+    .unwrap();
+    store
+        .relay_multiplexer_failure(&id, Utc::now().timestamp())
+        .unwrap();
+    let kinds: Vec<String> = store
+        .connection
+        .prepare("SELECT kind FROM relay_outbox ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    assert_eq!(kinds, ["host_restarted", "multiplexer_failed"]);
+}

@@ -633,10 +633,16 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         Command::Installation { command } => Some(lazysh_agent::installation::run(command)?),
         Command::Skills { command } => Some(lazysh_agent::skills::run(command)?),
         Command::Hooks { command } => Some(lazysh_agent::hook_setup::run(command)?),
-        Command::Relay { command } => Some(lazysh_agent::relay::run(
-            command,
-            &lazysh_agent::state_directory()?,
-        )?),
+        Command::Relay { command } => {
+            wake_sender = matches!(
+                command,
+                lazysh_agent::relay::RelayCommand::ReportMultiplexerFailure { .. }
+            );
+            Some(lazysh_agent::relay::run(
+                command,
+                &lazysh_agent::state_directory()?,
+            )?)
+        }
         Command::Settings { command } => {
             let directory = lazysh_agent::state_directory()?;
             Some(match command {
