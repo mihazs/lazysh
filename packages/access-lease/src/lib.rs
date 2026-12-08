@@ -1,10 +1,13 @@
 //! Native foreground authority. Transport lifetimes outlive individual command leases.
+//! It depends on Tauri only through the `tauri` feature, which adds the command argument and
+//! response impls, so the host code built on a lease compiles and tests without Tauri.
 use serde::Serialize;
 use std::{
     fmt,
     future::Future,
     sync::{Arc, Mutex},
 };
+#[cfg(feature = "tauri")]
 use tauri::ipc::{InvokeResponseBody, IpcResponse};
 use tokio::sync::watch;
 
@@ -523,6 +526,7 @@ impl<T> Guarded<T> {
         Ok(self.value)
     }
 }
+#[cfg(feature = "tauri")]
 impl<T: IpcResponse> IpcResponse for Guarded<T> {
     fn body(self) -> tauri::Result<InvokeResponseBody> {
         self.lease
@@ -535,23 +539,24 @@ impl<T: IpcResponse> IpcResponse for Guarded<T> {
             })?
     }
 }
+#[cfg(feature = "tauri")]
 impl<'de, R: tauri::Runtime> tauri::ipc::CommandArg<'de, R> for AccessLease {
     fn from_command(
         command: tauri::ipc::CommandItem<'de, R>,
     ) -> Result<Self, tauri::ipc::InvokeError> {
         use tauri::Manager;
-        let vault = command
+        // The vault plugin manages the process-wide state at setup.
+        let state = command
             .message
             .webview_ref()
-            .try_state::<crate::Vault<R>>()
+            .try_state::<AccessState>()
             .ok_or_else(|| tauri::ipc::InvokeError::from(AccessError.to_string()))?;
         let nonce = command
             .message
             .headers()
             .get(HEADER)
             .and_then(|value| value.to_str().ok());
-        vault
-            .access()
+        state
             .lease(nonce)
             .map_err(|error| tauri::ipc::InvokeError::from(error.to_string()))
     }
@@ -575,7 +580,10 @@ mod tests {
             .contains("synthetic private stderr"));
         s.background().unwrap();
         assert!(l.check().is_err());
+        #[cfg(feature = "tauri")]
         assert!(response.body().is_err());
+        #[cfg(not(feature = "tauri"))]
+        assert!(response.into_inner().is_err());
         assert!(!serde_json::to_string(&error)
             .unwrap()
             .contains("synthetic private stderr"));

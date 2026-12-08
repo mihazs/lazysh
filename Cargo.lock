@@ -4023,6 +4023,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lazysh-access-lease"
+version = "2.17.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "lazysh-account-usage"
 version = "2.17.0"
 dependencies = [
@@ -4128,6 +4139,7 @@ dependencies = [
 name = "lazysh-host-base"
 version = "2.17.0"
 dependencies = [
+ "lazysh-access-lease",
  "serde",
  "serde_json",
 ]
@@ -8004,6 +8016,7 @@ dependencies = [
  "block2",
  "core-foundation 0.10.1",
  "keyring",
+ "lazysh-access-lease",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
