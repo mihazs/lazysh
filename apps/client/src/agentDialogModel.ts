@@ -1,0 +1,144 @@
+import {clip, lastWhere, liftDialog, type Lift, type LiftedDialog} from './agentDialogLift';
+import {liftCodexDialog} from './agentDialogLiftCodex';
+import {dialogCopy} from './agentDialogScreen';
+
+/** A typed description of the dialog an agent has open, read from the rows of its terminal screen. It renders nothing: a container (the dialog card today, a dock that
+ * replaces the composer next) draws it, and `keysFor` says which keys choose an option. A screen no reader takes exactly is `unknown` and carries the terminal's own text,
+ * so the container can show it with a way to the terminal and nothing is ever hidden. Recorded screens per agent and version are in `src/test/agentDialogs`. */
+export type DialogAgent = 'Claude Code' | 'Codex';
+/** `caution`: the choice changes what the agent may do or load (trust a folder, use an API key, keep a rule). `dangerous`: it removes a safeguard or runs unreviewed code
+ * (bypass permissions, full access, every future MCP server). A container asks one more tap that names the consequence for either, and never preselects it. */
+export type Danger = 'none' | 'caution' | 'dangerous';
+export type DialogOption = Readonly<{label: string; detail?: string; danger: Danger; /** A check box row (`multi`): whether the TUI shows it ticked. */ checked?: boolean}>;
+export type AgentDialog = Readonly<{
+  agent: DialogAgent;
+  /** `choice`: one list, Enter takes the highlighted row. `multi`: check boxes and a row that confirms them. `input`: a text box. `unknown`: shown as the terminal draws it. */
+  kind: 'choice' | 'multi' | 'input' | 'unknown';
+  /** Which dialog it is (`folder-trust`, `bypass-permissions`, `permissions`, ...); `list` for a list no rule names, `input` for a text box, `unknown` for `unknown`. */
+  id: string;
+  title: string;
+  body: readonly string[];
+  /** The rows to tap (a `multi` dialog's check boxes; its confirming row is `submit`). */
+  options: readonly DialogOption[];
+  /** The row the TUI highlights now: an index into `options`, `options.length` for `submit`, -1 when none is read. */
+  selected: number;
+  submit?: Readonly<{label: string; danger: Danger}>;
+  /** The text box of an `input` dialog. `secret`: a key, token or code, which is typed in the terminal and never here. */
+  input?: Readonly<{label: string; secret: boolean}>;
+  /** Esc leaves the dialog. */
+  cancel: boolean;
+  /** The highest danger of any row. */
+  danger: Danger;
+  /** What the dialog says about its keys, the footer last. */
+  hint: readonly string[];
+  /** The dialog's own rows as the terminal draws them: the read-only fallback. */
+  text: string;
+  /** The rows the host compares the pane with before a key (empty for `unknown`: nothing is sent for it). */
+  rows: readonly string[];
+  signature: string;
+}>;
+
+/** Naming and danger are data. `when` is tested (per line) against the dialog's title, body and option labels; the first rule of the agent that matches names it, and `danger`
+ * maps option label patterns to a level. */
+type Rule = Readonly<{agent: DialogAgent; id: string; when: RegExp; danger?: readonly (readonly [RegExp, Danger])[]; /** A dialog whose text says this raises its `caution` rows to `dangerous`. */ raises?: RegExp}>;
+export const rules: readonly Rule[] = [
+  {agent: 'Claude Code', id: 'bypass-permissions', when: /Bypass Permissions mode/, danger: [[/^Yes, I accept/, 'dangerous']]},
+  {agent: 'Claude Code', id: 'folder-trust', when: /^Accessing workspace|a project you created or one you trust/, danger: [[/^Yes, I trust/, 'caution']], raises: /\.claude\/settings\.json|runs commands|MCP servers/},
+  {agent: 'Claude Code', id: 'mcp-approval', when: /MCP servers? found in this project/, danger: [[/all future MCP servers/, 'dangerous'], [/^Use this MCP server|^Enable selected/, 'caution']]},
+  {agent: 'Claude Code', id: 'api-key', when: /custom API key in your environment/, danger: [[/^Yes\b/, 'caution']]},
+  {agent: 'Claude Code', id: 'theme', when: /^Choose the text style|^Theme$/},
+  {agent: 'Claude Code', id: 'model', when: /^Select model$/},
+  {agent: 'Claude Code', id: 'resume', when: /^Resume session$/},
+  {agent: 'Claude Code', id: 'rewind', when: /^Rewind$/},
+  {agent: 'Claude Code', id: 'export', when: /^Export conversation$/},
+  {agent: 'Claude Code', id: 'add-directory', when: /^Add directory to workspace$/},
+  {agent: 'Codex', id: 'folder-trust', when: /^Trust this folder\?|^Folder access$/, danger: [[/^Trust and continue/, 'caution']]},
+  {agent: 'Codex', id: 'sign-in', when: /^Choose how you want to use Codex|^Sign in another way$/},
+  {agent: 'Codex', id: 'permissions', when: /^Update Model Permissions$/, danger: [[/^Full Access/, 'dangerous'], [/^Approve for me/, 'caution']]},
+  {agent: 'Codex', id: 'model', when: /^Select Model and Effort$|^Select Reasoning Level/},
+  {agent: 'Codex', id: 'approval', when: /^Would you like to run the following command/},
+  {agent: 'Codex', id: 'review', when: /^Select a review preset$/},
+  {agent: 'Codex', id: 'skills', when: /^Skills$/},
+];
+const rank: Readonly<Record<Danger, number>> = {none: 0, caution: 1, dangerous: 2};
+const worst = (levels: readonly Danger[]): Danger => levels.reduce((top, level) => rank[level] > rank[top] ? level : top, 'none');
+function classify(agent: DialogAgent, title: string, body: readonly string[], labels: readonly string[]) {
+  const lines = [title, ...body, ...labels].map(line => line.trim());
+  const rule = rules.find(candidate => candidate.agent === agent && lines.some(line => candidate.when.test(line)));
+  const raised = !!rule?.raises && lines.some(line => rule.raises!.test(line));
+  const level = (found: Danger): Danger => raised && found === 'caution' ? 'dangerous' : found;
+  return {id: rule?.id, danger: (label: string, remember?: boolean): Danger => level(worst([remember ? 'caution' : 'none', ...(rule?.danger ?? []).filter(([pattern]) => pattern.test(label)).map(([, level]) => level)]))};
+}
+
+const lifters: Readonly<Record<DialogAgent, (screen: readonly string[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog};
+const trimmed = (screen: readonly string[]) => screen.map(line => line.trimEnd());
+/** The dialog's own rows, or (a footer the copy does not know) the last rows of the screen: the fallback text is never empty while the screen shows something. */
+const textOf = (agent: DialogAgent, screen: readonly string[]) => dialogCopy(agent, screen) || trimmed(screen).filter(Boolean).slice(-12).join('\n');
+const frameRow = /^(?:[─▔]{20,}|.*\S ▔)$/;
+
+function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly string[]): AgentDialog {
+  const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label));
+  const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
+  return {agent, kind: 'choice', id: id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
+    hint: lifted.hint, text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
+}
+
+/** Claude Code's check list (project MCP approval): `❯ [✔] name` rows, a row under them that confirms (`Enable selected`) and a footer that says Space ticks and Esc leaves. */
+const checkRow = /^ {0,3}(❯)? ?\[([✔ x])\] (\S.*)$/, checkFooter = /\bSpace to select\b.*\bEsc to /;
+function multiOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
+  const lines = trimmed(screen);
+  const footer = lastWhere(lines, line => checkFooter.test(line));
+  const top = lastWhere(lines, (line, index) => index < footer && frameRow.test(line.trim()));
+  if (agent !== 'Claude Code' || footer < 0 || top < 0) return undefined;
+  const rows = lines.slice(top + 1, footer);
+  const first = rows.findIndex(line => checkRow.test(line));
+  let last = first;
+  while (first >= 0 && checkRow.test(rows[last + 1] ?? '')) last++;
+  const submitRow = rows.slice(last + 1).find(line => line.trim());
+  const items = first < 0 ? [] : rows.slice(first, last + 1).map(line => checkRow.exec(line)!);
+  const marked = items.findIndex(item => item[1]), onSubmit = !!submitRow?.trimStart().startsWith('❯');
+  if (!items.length || items.length > 12 || !submitRow || (marked >= 0) === onSubmit) return undefined;
+  const [title = '', ...body] = rows.slice(0, first).map(line => line.trim()).filter(Boolean);
+  const submit = clip(submitRow.replace(/^\s*❯?\s*/, '').trim());
+  const {id, danger} = classify(agent, title, body, [...items.map(item => item[3]), submit]);
+  const options = items.map(item => ({label: clip(item[3]), danger: 'none' as Danger, checked: item[2] !== ' '}));
+  const hint = [lines[footer].trim()];
+  return {agent, kind: 'multi', id: id ?? 'list', title: clip(title), body: body.map(clip), options, selected: marked >= 0 ? marked : options.length, submit: {label: submit, danger: danger(submit)}, cancel: true,
+    danger: danger(submit), hint, text: textOf(agent, screen), rows: Object.freeze(lines.slice(top + 1, footer + 1)), signature: JSON.stringify([title, body, options.map(option => option.label), hint])};
+}
+
+/** A text box (`╭──╮`, `│ text │`, `╰──╯`) under its heading, with the rows that say how to leave under it. `secret`: it takes a key, a token or a code. */
+const boxText = /^\s*│(.*)│$/, secretWords = /\bAPI key\b|\btoken\b|\bsecret\b|\bpassword\b|\bpaste code\b/i;
+function inputOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
+  const lines = trimmed(screen);
+  const top = lastWhere(lines, line => /^\s*╭.*╮$/.test(line));
+  // A search box (`⌕ Search…`) filters a list; it is not a field to fill in.
+  const field = top >= 0 && /^\s*╰/.test(lines[top + 2] ?? '') ? boxText.exec(lines[top + 1]) : null;
+  const above = lines.slice(0, Math.max(top, 0)).map(line => line.trim());
+  const [title = '', ...body] = above.slice(lastWhere(above, line => frameRow.test(line)) + 1).filter(Boolean);
+  const hint = lines.slice(top + 3).map(line => line.trim()).filter(Boolean).slice(0, 3);
+  if (!field || /^\s*⌕/.test(field[1]) || !title || !hint.length) return undefined;
+  const label = clip(field[1].trim());
+  return {agent, kind: 'input', id: classify(agent, title, body, []).id ?? 'input', title: clip(title), body: body.map(clip), options: [], selected: -1, input: {label, secret: secretWords.test([title, ...body, label].join(' '))},
+    cancel: hint.some(row => /\besc\b/i.test(row)), danger: 'none', hint, text: textOf(agent, screen), rows: Object.freeze(lines.slice(top, top + 3)), signature: JSON.stringify([title, body, label])};
+}
+
+/** The dialog the agent has open on this screen, or `undefined` when none is. A dialog no reader takes exactly (tabs, a search box, a table, a footer not recorded) is `unknown`
+ * with the terminal's own rows, never dropped; nothing is sent for it. */
+export function readDialog(agent: DialogAgent, screen: readonly string[]): AgentDialog | undefined {
+  const lifted = lifters[agent](screen);
+  if (lifted.kind === 'none') return undefined;
+  if (lifted.kind === 'dialog') return choiceOf(agent, lifted.dialog, screen);
+  const text = textOf(agent, screen);
+  return multiOf(agent, screen) ?? inputOf(agent, screen) ?? {agent, kind: 'unknown', id: 'unknown', title: '', body: [], options: [], selected: -1, cancel: false, danger: 'none', hint: [], text, rows: [], signature: JSON.stringify(['unknown', text])};
+}
+
+const moves = (from: number, to: number) => Array<string>(Math.abs(to - from)).fill(to > from ? 'Down' : 'Up');
+/** The keys that choose option `index` of a `choice` dialog: the arrows that move the highlight to it, then Enter. None for another kind or an index outside the list. */
+export const keysFor = (dialog: AgentDialog, index: number): readonly string[] =>
+  dialog.kind === 'choice' && dialog.selected >= 0 && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index), 'Enter'] : [];
+/** The keys that tick or untick check box `index` of a `multi` dialog: move to it, then Space. */
+export const toggleKeys = (dialog: AgentDialog, index: number): readonly string[] =>
+  dialog.kind === 'multi' && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index), 'Space'] : [];
+/** The keys that confirm the ticked set of a `multi` dialog: move to its confirming row, then Enter. */
+export const submitKeys = (dialog: AgentDialog): readonly string[] => dialog.kind === 'multi' && dialog.submit ? [...moves(dialog.selected, dialog.options.length), 'Enter'] : [];

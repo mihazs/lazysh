@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Add directory to workspace
+
+  Claude Code will be able to read files in this directory and make edits when auto-accept edits
+  is on.
+
+  Directory path
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ Enter the path to the directory                                                              │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  Tab to complete · Enter to add · Esc to cancel

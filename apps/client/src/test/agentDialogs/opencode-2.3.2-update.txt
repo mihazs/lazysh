@@ -1,0 +1,22 @@
+                       Update available                                   esc
+
+                       An update is available. After installing, you'll be
+                       prompted to restart OpenCode.
+             ┃
+             ┃  Ask                                             Skip  Update
+             ┃
+             ┃  Build · Big Pickle OpenCode
+             ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+             /tmp/lazysh-c/work-oc                     shift+tab agents  ctrl+p commands
+
+
+
+
+
+
+
+
+
+
+
+                                                                                             2.3.2
