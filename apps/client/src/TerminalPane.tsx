@@ -39,6 +39,7 @@ import "./ToolbarRows.css";
 import "./TerminalGestures.css";
 import {webUrl as terminalWebUrl} from "./webPage";
 import { AuthSignInBanner } from "./AuthSignInBanner";
+import HostSetupCard from "./HostSetupCard";
 import { requestHostBrowserOpen } from "./hostBrowser/openRequest";
 import { signIn } from "./authSignIn";
 import {rgbOf, trackSurfaceAnchor} from "./terminalSurfaceAnchor";
@@ -1361,6 +1362,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     {(fonts.selection.primary || fonts.selection.cjk) && fonts.warnings.map(warning => <div className="session-notice" role="note" key={fontWarningKey(warning)}>{fontWarningText(warning)}</div>)}
     {notice ?? (!session.connected && <div className="session-notice" role="status">{t("terminalEnded",{details:session.message ? ` · ${session.message}` : ""})}</div>)}
     {!session.local && <AuthSignInBanner sessionId={session.id} hostBrowser={hostBrowserOffered} />}
+    {!session.local && session.connected && <HostSetupCard key={session.id} sessionId={session.id} host={session.hostId} label={session.name} visible={active} />}
     <div className="sr-only" role="status">{unappliedEdit ? t('terminalEditAnnouncement') : ""}</div>
     {unappliedEdit && <details ref={editReview} className="terminal-edit-review">
       <summary>{t('terminalEditNotSent')}</summary>
