@@ -174,9 +174,35 @@ spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the com
 receives the lifecycle event. That launcher is a fixture: the real Claude Code needs an
 account, so its own spawn, Git Bash and PowerShell are not exercised. Not exercised: the real OpenCode, Cline
 and Amp CLIs on Windows (Bun stands for the plugin host), a non-elevated user, ReFS, FAT, a
-network drive, 32-bit and ARM64 Windows, and a Windows host reached from the app, which cannot
-discover or offer Windows profiles yet (#1961). A directory handle has no durability barrier on
+network drive, 32-bit and ARM64 Windows, and the Hooks panel against a real Windows companion (#1961). A directory handle has no durability barrier on
 Windows, so the same no-atomic-compare-and-swap and no power-loss limits below apply.
+
+#### Discovery on a Windows host
+
+`lazysh-agent hooks discover` reports `supported: true` on Windows. It looks only at metadata, with the
+same bounds as on Linux and macOS (64 `PATH` entries, 32 KiB of `PATH`, 4096-byte paths, 64 KiB of output,
+and at most 16 `PATHEXT` extensions), and never runs an executable or reads a profile file:
+
+- An executable is found through `PATH` (split with its quoted entries) and `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when
+  unset), so `opencode` matches `opencode.cmd` and a file with no extension, such as an npm shell shim, does not.
+  Codex's standalone release directory is not searched on Windows.
+- Profiles sit under `%USERPROFILE%` (reported as `source: USERPROFILE`) or the provider's documented override
+  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CLINE_DIR`, `XDG_CONFIG_HOME`, `OPENCODE_CONFIG_DIR` and the others
+  listed above). A path must be a drive path or a UNC share with no `.` or `..` segment, no device namespace
+  (`\\?\`, `\\.\`) and no stream name; anything else is `invalid`. `%APPDATA%` and `%LOCALAPPDATA%` are not
+  searched because none of the managed providers keeps its profile there.
+- `agents[].setup` is `managed` only for a provider this host qualifies (Claude Code, OpenCode, Cline and Amp); the others
+  are `manual`, and Aider stays `healthOnly`. `managedSetupSupported` is true while at least one provider is
+  qualified, so a client reads the per-agent value to decide what to offer.
+
+The Hooks panel accepts those paths, a POSIX path, a drive path (`C:\Users\me\.config\opencode`) or a UNC
+share as a profile root, and sends them to the companion unchanged. A provider listed as `manual` has no
+Inspect or Install button, even when its profile is typed by hand. The same rule is applied in
+`lazysh_common::valid_windows_profile_path` by the companion's discovery and the app's command.
+
+Qualified on a hosted Windows runner by `discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only_for_qualified_providers`
+in `apps/agent/tests/hook_setup_windows.rs`, and by Vitest cases for the panel. The panel against a real
+Windows companion over SSH is not exercised yet (#1961).
 
 Configuration is separate from live reporting. Provider disable settings,
 selected-layer overrides and Codex trust review still apply. Lazysh never

@@ -576,3 +576,116 @@ fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launche
     assert_eq!(report["sessions"][0]["sessionId"], "owned-exec");
     assert_eq!(report["sessions"][0]["state"], "working");
 }
+
+#[test]
+fn discovery_finds_agents_through_pathext_and_user_profile_and_offers_setup_only_for_qualified_providers(
+) {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home é");
+    // A directory name may hold `;`, which a Windows PATH entry quotes.
+    let bin = root.path().join("bin; with space");
+    fs::create_dir_all(&bin).unwrap();
+    for name in [
+        "opencode.cmd",
+        "amp.EXE",
+        "claude.exe",
+        "codex.exe",
+        "aider.exe",
+        // Not in PATHEXT, so not something Windows would run by this name.
+        "cline",
+        "cline.ps1",
+    ] {
+        fs::write(bin.join(name), b"never executed").unwrap();
+    }
+    for name in [".config\\opencode", ".config\\amp", ".claude", ".cline"] {
+        fs::create_dir_all(home.join(name)).unwrap();
+    }
+    let discover = |version: &str| {
+        json_output::decode(
+            Command::new(binary::path())
+                .env_clear()
+                .env("USERPROFILE", &home)
+                .env("PATH", format!("\"{}\"", bin.display()))
+                .env("PATHEXT", ".EXE;.CMD;.PS1x;.TOOLONGEXT")
+                .args(["hooks", "discover", "--schema-version", version])
+                .output()
+                .unwrap(),
+        )
+    };
+    let result = discover("6");
+    assert_eq!(result["supported"], true);
+    assert_eq!(result["managedSetupSupported"], true);
+    assert_eq!(result["truncated"], false);
+    let row = |agent: &str| {
+        result["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["agent"] == agent)
+            .unwrap_or_else(|| panic!("{agent} is not listed: {result}"))
+    };
+    for (agent, setup, executable) in [
+        ("opencode", "managed", "opencode.cmd"),
+        ("amp", "managed", "amp.exe"),
+        ("claude", "managed", "claude.exe"),
+        ("codex", "manual", "codex.exe"),
+        ("aider", "healthOnly", "aider.exe"),
+    ] {
+        let row = row(agent);
+        assert_eq!(row["setup"], setup, "{agent}");
+        assert!(
+            row["executable"]["path"]
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .ends_with(&format!(
+                    "{}\\{executable}",
+                    bin.file_name().unwrap().to_str().unwrap()
+                )),
+            "{agent}: {row}"
+        );
+    }
+    assert!(row("cline")["executable"].is_null());
+    assert_eq!(row("cline")["setup"], "managed");
+    for (agent, profile) in [
+        ("opencode", home.join(".config").join("opencode")),
+        ("amp", home.join(".config").join("amp")),
+        ("claude", home.join(".claude")),
+        ("cline", home.join(".cline")),
+    ] {
+        assert_eq!(
+            row(agent)["profiles"][0],
+            serde_json::json!({"path":profile,"source":"USERPROFILE","state":"directory"}),
+            "{agent}"
+        );
+    }
+    // Schema 1 predates Amp setup, so Amp stays manual there; no schema offers a provider Windows does not qualify.
+    assert_eq!(
+        discover("1")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["agent"] == "amp")
+            .unwrap()["setup"],
+        "manual"
+    );
+    for agent in [
+        "codex",
+        "droid",
+        "gemini",
+        "cursor",
+        "copilot",
+        "kimi",
+        "grok",
+        "antigravity",
+    ] {
+        assert!(
+            result["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["agent"] != agent || row["setup"] != "managed"),
+            "{agent}"
+        );
+    }
+}
