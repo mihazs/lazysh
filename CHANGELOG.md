@@ -10,6 +10,51 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.9.0] - 2026-12-08
+
+### New
+
+- **agents:** an agent's dialog takes the place of the Agent view message box until it is answered ([#4134](https://github.com/mihazs/lazysh/pull/4134))
+- **agents:** switch the Gemini CLI model from the Agent view's model badge ([#3970](https://github.com/mihazs/lazysh/pull/3970))
+- **agents:** open the change of a changed-file card in the Diff view ([#4020](https://github.com/mihazs/lazysh/pull/4020))
+- **agents:** show each workflow agent's prompt, result, error and attempt, and the run's arguments and return value ([#4025](https://github.com/mihazs/lazysh/pull/4025))
+- **agents:** put the Agent view composer caret where the terminal caret is in the agent's input box ([#4126](https://github.com/mihazs/lazysh/pull/4126))
+- **wsl:** install the companion inside a WSL distribution from the app ([#4017](https://github.com/mihazs/lazysh/pull/4017))
+- **agents:** read every agent dialog into one typed model with danger levels, exact keys and a screen registry ([#4132](https://github.com/mihazs/lazysh/pull/4132))
+- **browser:** choose per host whether browser requests open on this device or in the Host browser ([#3977](https://github.com/mihazs/lazysh/pull/3977))
+- **approvals:** open the verified terminal from an approval request ([#4046](https://github.com/mihazs/lazysh/pull/4046))
+- **agents:** take the text of the OpenCode input box into the Agent view composer ([#4122](https://github.com/mihazs/lazysh/pull/4122))
+- **inbox:** show unread attention in the workspace header ([#4047](https://github.com/mihazs/lazysh/pull/4047))
+- **agents:** show Kimi Code's recorded permission mode in the Agent view header ([#4022](https://github.com/mihazs/lazysh/pull/4022))
+- **agents:** expand a long Agent composer draft into a full-screen editor ([#4090](https://github.com/mihazs/lazysh/pull/4090))
+- **terminal:** support guarded draft insertion in managed Herdr ([#4045](https://github.com/mihazs/lazysh/pull/4045))
+
+### Improved
+
+- **build:** move the host error, shell quoting and command types into a Tauri-free crate ([#4049](https://github.com/mihazs/lazysh/pull/4049))
+
+### Fixed
+
+- **browser:** say why an attach to your browser could not connect instead of calling it a refusal on the host ([#3978](https://github.com/mihazs/lazysh/pull/3978))
+- **multiplexer:** check listed Herdr and Zellij sessions before attachment ([#3976](https://github.com/mihazs/lazysh/pull/3976))
+- **companion:** authenticate release lookups in the hosted Android install check ([#3967](https://github.com/mihazs/lazysh/pull/3967))
+- **client:** keep the session title readable on a phone when the header inbox bell has nothing to report ([#4174](https://github.com/mihazs/lazysh/pull/4174))
+- **agents:** the Agent view follows the new conversation after /new or /clear ([#4098](https://github.com/mihazs/lazysh/pull/4098))
+- **agents:** mirror a multi-line Claude Code input box that shows the editor hint, and a prompt recalled with Up ([#4110](https://github.com/mihazs/lazysh/pull/4110))
+- **browser:** find a Chromium started with its own profile and a debug port when attaching ([#4010](https://github.com/mihazs/lazysh/pull/4010))
+- **agents:** show Codex sub-agent spawns, messages, waits and results as cards in the Agent view conversation ([#4158](https://github.com/mihazs/lazysh/pull/4158))
+
+### Documentation
+
+- **agents:** record the equivalent of dynamic workflows for every agent and test a failed workflow run ([#4024](https://github.com/mihazs/lazysh/pull/4024))
+- **chat:** record how Transcript returns to the originating terminal ([#4044](https://github.com/mihazs/lazysh/pull/4044))
+
+### Under the hood
+
+- **desktop:** make the installed Windows bundle companion check a blocking gate ([#4009](https://github.com/mihazs/lazysh/pull/4009))
+- **agent:** record the agent process a hook ran under, as groundwork for matching live processes to sessions ([#4037](https://github.com/mihazs/lazysh/pull/4037))
+- **notifications:** add the desktop side of the relay's second encrypted device ([#4023](https://github.com/mihazs/lazysh/pull/4023))
+
 ## [2.8.0] - 2026-12-07
 
 ### New

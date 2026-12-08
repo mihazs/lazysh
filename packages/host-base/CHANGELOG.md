@@ -1,0 +1,13 @@
+# @lazysh/host-base
+
+## 2.9.0
+
+### Patch Changes
+
+- refactor(build): move the host error, shell quoting and command types into a Tauri-free crate ([#4049](https://github.com/mihazs/lazysh/pull/4049))
+
+  <details><summary>Details</summary>
+
+  The first slice of #2743. `SshError`, `quote` and `Cmd` now live in `packages/host-base`, which depends on `serde` only; the app re-exports them and behaves as before.
+
+  </details>
