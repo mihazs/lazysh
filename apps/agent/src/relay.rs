@@ -175,6 +175,11 @@ impl Store {
         Ok(())
     }
 
+    /// Queues one client-verified multiplexer failure; a no-op while relay delivery is off.
+    pub fn relay_multiplexer_failure(&mut self, event_id: &str, now: i64) -> Result<()> {
+        store::report_multiplexer_failure(&mut self.connection, event_id, now)
+    }
+
     pub fn relay_event_owner(
         &self,
         event_id: &str,
