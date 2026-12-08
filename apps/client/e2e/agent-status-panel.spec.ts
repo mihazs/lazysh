@@ -32,7 +32,7 @@ test('the reported model shares the background-work row and says why it cannot b
   const model='reported-'+ 'x'.repeat(49);
   await openAgentWork(page,messages,{session:{model,effort:'high'}});
   const row=page.locator('.agent-status-bar');
-  const chip=row.getByRole('button',{name:`Model ${model}, effort high. This view can't type into Claude Code, so the model can't be changed from here. Use a tmux pane.`});
+  const chip=row.getByRole('button',{name:`Model ${model}, effort high. This view can't type into Claude Code, so the model can't be changed from here. Use a tmux, Zellij or Herdr pane.`});
   for(const width of isMobile?[360,390]:[1280]) {
     const viewport=page.viewportSize()!;
     await page.setViewportSize({...viewport,width});
@@ -53,7 +53,7 @@ test('the reported model shares the background-work row and says why it cannot b
     }
   }
   await chip.click();
-  await expect(row.getByRole('status')).toHaveText("This view can't type into Claude Code, so the model can't be changed from here. Use a tmux pane.");
+  await expect(row.getByRole('status')).toHaveText("This view can't type into Claude Code, so the model can't be changed from here. Use a tmux, Zellij or Herdr pane.");
 });
 
 for(const [width,height] of [[390,844],[390,500],[320,480]])
