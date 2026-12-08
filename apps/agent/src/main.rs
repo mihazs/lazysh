@@ -1194,11 +1194,15 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 }
             } else {
                 let (event, source) = if reported_history {
-                    lazysh_agent::reported_history::read_hook(
+                    let (event, source) = lazysh_agent::reported_history::read_hook(
                         io::stdin().lock(),
                         agent,
                         pane.as_deref(),
-                    )?
+                    )?;
+                    (
+                        event,
+                        source.map(|source| source.with_pane_server(lazysh_agent::pane_server())),
+                    )
                 } else {
                     (
                         lazysh_agent::read_event(io::stdin().lock(), agent, pane.as_deref())?,

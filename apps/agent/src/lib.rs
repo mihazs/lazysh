@@ -920,6 +920,24 @@ fn state_file_present(path: &Path, nonempty: bool) -> bool {
     )
 }
 
+/// A pane shows one session: `/new` and `/clear` start another one in it while the old one stays reported as finished, so a
+/// session that reports from a pane takes the pane from the finished sessions of that agent and server. Only a finished
+/// session is released, so two agents that both work in a pane stay ambiguous, as they were.
+pub(crate) fn release_pane(
+    transaction: &rusqlite::Transaction<'_>,
+    agent: &str,
+    pane: &str,
+    server: Option<&str>,
+    keep: &str,
+) -> Result<()> {
+    transaction.execute(
+        "UPDATE sessions SET pane_id=NULL WHERE agent=?1 AND pane_id=?2 AND session_id<>?3 AND state='done'
+        AND (SELECT server FROM session_pane_server p WHERE p.agent=sessions.agent AND p.session_id=sessions.session_id) IS ?4",
+        params![agent, pane, keep, server],
+    )?;
+    Ok(())
+}
+
 /// Write one lifecycle report and admit its relay transition, inside the caller's transaction.
 fn write_event(
     transaction: &rusqlite::Transaction<'_>,
@@ -1005,6 +1023,16 @@ fn write_event(
         ON CONFLICT(agent,session_id) DO UPDATE SET project=excluded.project,state=excluded.state,
         summary=excluded.summary,pane_id=excluded.pane_id,updated_at=excluded.updated_at,event_count=sessions.event_count+1",
         params![event.agent,event.session_id,event.project,event.state.as_str(),event.summary,event.pane_id,now]).map_err(|e| storage_failure(StoragePhase::SessionWrite, e.into()))?;
+    if let Some(pane) = &event.pane_id {
+        release_pane(
+            transaction,
+            &event.agent,
+            pane,
+            event.pane_server.as_deref(),
+            &event.session_id,
+        )
+        .map_err(|e| storage_failure(StoragePhase::SessionWrite, e))?;
+    }
     if let Some(instance) = &event.pane_server_instance {
         transaction
             .execute(
@@ -1594,6 +1622,39 @@ mod tests {
         .unwrap()
         .unwrap()
     }
+    #[test]
+    fn a_session_reporting_from_a_pane_takes_it_only_from_finished_sessions_of_its_own_server() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let now = Utc::now();
+        let report = |store: &mut Store, id: &str, server: &str, state: SessionState| {
+            let mut event = fixture_event(id);
+            event.pane_id = Some("%1".into());
+            event.pane_server = Some(server.into());
+            event.state = state;
+            store.ingest(&event, now).unwrap();
+        };
+        report(&mut store, "finished", "tmux:a", SessionState::Done);
+        report(&mut store, "elsewhere", "tmux:b", SessionState::Done);
+        report(&mut store, "busy", "tmux:a", SessionState::Working);
+        report(&mut store, "new", "tmux:a", SessionState::Working);
+        let panes: Vec<_> = store
+            .snapshot(10, now)
+            .unwrap()
+            .sessions
+            .into_iter()
+            .map(|row| (row.event.session_id, row.event.pane_id.is_some()))
+            .collect();
+        for (id, kept) in [
+            ("finished", false),
+            ("elsewhere", true),
+            ("busy", true),
+            ("new", true),
+        ] {
+            assert!(panes.contains(&(id.into(), kept)), "{id}: {panes:?}");
+        }
+    }
+
     #[test]
     fn server_instance_fails_closed_after_legacy_writes_and_session_replacement() {
         let directory = tempfile::tempdir().unwrap();

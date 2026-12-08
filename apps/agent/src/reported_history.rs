@@ -17,9 +17,18 @@ pub struct ReportedSource {
     session_id: String,
     path: Option<String>,
     pane_id: Option<String>,
+    /// The agent the hook belongs to and the multiplexer server of its pane, which a pane id alone does not name.
+    agent: &'static str,
+    pane_server: Option<String>,
 }
 
 impl ReportedSource {
+    /// The server of the environment's pane, set by the caller that reads it.
+    pub fn with_pane_server(mut self, server: Option<String>) -> Self {
+        self.pane_server = server.filter(|_| self.pane_id.is_some());
+        self
+    }
+
     /// The agent's own title of this session, read from the transcript the hook named; none for an agent
     /// whose title is not read, and none unless the caller already checked the host's transcript discovery setting.
     pub fn vendor_title(&self, agent: Agent) -> Option<Title> {
@@ -126,6 +135,13 @@ pub fn read_hook(
                         !pane.is_empty() && pane.len() <= 256 && !pane.chars().any(char::is_control)
                     })
                     .map(str::to_owned),
+                agent: match agent {
+                    Agent::Claude => "Claude Code",
+                    Agent::Codex => "Codex",
+                    Agent::Gemini => "Gemini CLI",
+                    _ => "Grok Build",
+                },
+                pane_server: None,
             })
     } else {
         None
@@ -149,6 +165,15 @@ pub(crate) fn insert(
     now: DateTime<Utc>,
 ) -> Result<()> {
     retain(transaction, now)?;
+    if let Some(pane) = &source.pane_id {
+        release_pane(
+            transaction,
+            source.agent,
+            pane,
+            source.pane_server.as_deref(),
+            &source.session_id,
+        )?;
+    }
     // A conflict stays ambiguous for its retained lifetime, even if another
     // event repeats the original path. Never choose a guessed latest source.
     transaction.execute("INSERT INTO claude_reported_history(session_id,path,pane_id,updated_at,ambiguous) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(session_id) DO UPDATE SET path=CASE WHEN ambiguous=0 AND path=excluded.path THEN path ELSE NULL END,pane_id=CASE WHEN ambiguous=0 AND path=excluded.path THEN excluded.pane_id ELSE NULL END,ambiguous=CASE WHEN ambiguous=1 OR path IS NOT excluded.path THEN 1 ELSE 0 END,updated_at=excluded.updated_at", params![source.session_id, source.path, source.pane_id, now.timestamp_millis(), source.path.is_none()])?;
@@ -217,6 +242,8 @@ impl Store {
                     session_id: id.into(),
                     path: Some(path.ok_or(Error::InvalidEvent)?),
                     pane_id: pane,
+                    agent: "",
+                    pane_server: None,
                 };
                 source.validate()?;
                 response["status"] = json!("available");
