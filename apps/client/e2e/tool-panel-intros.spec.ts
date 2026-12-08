@@ -2,6 +2,7 @@ import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openLocalizedApp} from './fixtures/localizedApp';
 import {routePreviewPage} from './fixtures/previewPage';
 import {dictationFixture} from './fixtures/directDictation';
+import {closePreferences} from './fixtures/workspaceControl';
 import {remoteMuxName} from '../src/test/multiplexerFixture';
 import type {mountMultiplexerHarness} from './fixtures/MultiplexerHarness';
 import type {mountDevices} from './fixtures/DeviceHarness';
@@ -51,7 +52,11 @@ test('the Dictation intro and engine details fold while each engine privacy line
   await dictationFixture(page,true);
   const panel=page.locator('.voice-panel');
   await expectFoldedIntro(page,panel,'voiceAbout','voiceIntro',['voiceWhisperHint','voiceDeliveryHint']);
-  await expectFoldedIntro(page,panel,'voiceWhisperAbout','voiceWhisperDetails',['voiceWhisperHint']);
+  // The Whisper model details moved with the model management to the Dictation models page in Preferences.
+  const manage=await page.evaluate(async()=>{const {t}=await import('/src/i18n/core.ts');return t('voiceManageModels');});
+  await page.getByRole('button',{name:manage,exact:true}).click();
+  await expectFoldedIntro(page,page.locator('[data-settings-page="voice-models"]'),'voiceWhisperAbout','voiceWhisperDetails',['voiceWhisperHint']);
+  await closePreferences(page);
   await page.getByRole('combobox',{name:'Speech engine',exact:true}).selectOption('parakeet');
   await expectFoldedIntro(page,panel,'voiceParakeetAbout','voiceParakeetDetails',['voiceParakeetHint','voiceDeliveryHint']);
 });
