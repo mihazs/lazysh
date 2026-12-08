@@ -3,6 +3,7 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/reac
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import VoicePanel from '../VoicePanel';
+import VoiceModelSettingsPanel from '../VoiceModelSettingsPanel';
 import {dictationInput,type DirectDictation} from '../voiceDelivery';
 import {accessSnapshot,acknowledgeAccessReady,applyAccessStatus} from '../access';
 import {installSpeechCapture} from '../test/speechCapture';
@@ -69,7 +70,7 @@ it.each(['valid','invalid'] as const)('preserves recording, model/language, requ
 });
 it('retains exact download channel/request IDs and progress parameters while messages retranslate',async()=>{
   const nativeLabel='Native {{raw}} $t(voiceTitle) <b>label</b>';
-  const fixture=downloadFixture([],{...catalogEntry,label:nativeLabel});render(<VoicePanel/>);
+  const fixture=downloadFixture([],{...catalogEntry,label:nativeLabel});render(<VoiceModelSettingsPanel disabled={false} onBusy={()=>{}}/>);
   fireEvent.click(await screen.findByRole('button',{name:t('voiceDownloadSelected')}));
   const request=vi.mocked(invoke).mock.calls.find(([command])=>command==='voice_download_model')![1] as DownloadCall;
   await languagesKeep(()=>expect(screen.getByText(t('voiceConnectingPublisher'))).toBeTruthy());
@@ -120,7 +121,7 @@ it('retains a raw microphone failure plus appended local Cloud cleanup warning a
   await languagesKeep(()=>expect(screen.getAllByRole('alert').some(alert=>alert.textContent==='voiceRecordingFailed <native denial> {{raw}} '+t('voiceCloudCleanup'))).toBe(true));
 });
 it('retranslates an already-visible local model validation without reading/importing a file',async()=>{
-  vi.mocked(invoke).mockResolvedValue([]);render(<VoicePanel/>);
+  vi.mocked(invoke).mockResolvedValue([]);render(<VoiceModelSettingsPanel disabled={false} onBusy={()=>{}}/>);
   fireEvent.change(screen.getByLabelText(t('voiceImportModel')),{target:{files:[new File(['tiny'],'../unsafe.bin')]}});
   await languagesKeep(()=>expect(screen.getAllByRole('alert').some(alert=>alert.textContent===t('voiceModelFile'))).toBe(true));
   expect(vi.mocked(invoke).mock.calls.some(([command])=>command.startsWith('voice_import_'))).toBe(false);
@@ -157,7 +158,7 @@ it('retains import progress and exact owned import ID/bytes without rereading th
     if(command==='voice_import_finish'&&(args as {cancel:boolean}).cancel===false)return new Promise<void>(resolve=>{release=resolve;});
     return [];
   });
-  render(<VoicePanel/>);const slice=vi.fn(()=>({arrayBuffer:async()=>new ArrayBuffer(1024)}));
+  render(<VoiceModelSettingsPanel disabled={false} onBusy={()=>{}}/>);const slice=vi.fn(()=>({arrayBuffer:async()=>new ArrayBuffer(1024)}));
   fireEvent.change(screen.getByLabelText(t('voiceImportModel')),{target:{files:[{name:'trusted.bin',size:1024,slice}]}});
   await screen.findByText(t('voiceImportProgress',{percent:100}));
   await languagesKeep(()=>{expect(screen.getByText(t('voiceImportProgress',{percent:100}))).toBeTruthy();expect(slice).toHaveBeenCalledOnce();});

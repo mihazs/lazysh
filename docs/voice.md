@@ -7,7 +7,7 @@ Cancel discards its result while synchronous native work may continue; controls
 remain busy until that worker finishes. Other platforms and the F-Droid build
 report Parakeet unavailable.
 
-Open Voice, explicitly download a catalog model or import a trusted Whisper tiny/base GGML `.bin` file, choose its language, and select Record speech. Microphone permission is requested only when recording starts. Stop and transcribe runs the model on this device. Edit the draft before copying it or staging it in the current terminal composer. Staging does not send a prompt.
+Open **Preferences → Dictation models** (also reachable from Voice with **Manage models in Preferences**; no terminal session is required), explicitly download a catalog model or import a trusted Whisper tiny/base GGML `.bin` file. Then open Voice, choose the model and language, and select Record speech. The Dictation models page is locked while a recording or transcription is active, and Voice cannot start recording while it is open, so managing models never interrupts dictation. Microphone permission is requested only when recording starts. Stop and transcribe runs the model on this device. Edit the draft before copying it or staging it in the current terminal composer. Staging does not send a prompt.
 
 Models come from the [official whisper.cpp model collection](https://huggingface.co/ggerganov/whisper.cpp/tree/main). English-only `.en` models require English; use multilingual tiny/base for other languages. The app imports at most three models, each at most 160 MiB, through 1 MiB chunks. Imports validate the GGML magic and supported tiny/base architecture dimensions, then publish without replacing an existing model. Remove selected model deletes its local copy. Only import model binaries from a trusted publisher: the native model parser is not a sandbox for hostile files.
 
@@ -35,7 +35,7 @@ No new engine, network request, model or provider behavior is introduced.
 
 ## Downloadable Whisper catalog
 
-Choose **Downloadable model**, review its size and language, then select **Download selected model**. Viewing the catalog reads local metadata and never starts a network request. Downloads contact Hugging Face only after that explicit click; they send no audio, prompts, credentials or account tokens. They do not transcribe or send a draft automatically. Local file import remains available independently.
+In **Preferences → Dictation models**, choose **Downloadable model**, review its size and language, then select **Download selected model**. Viewing the catalog reads local metadata and never starts a network request. Downloads contact Hugging Face only after that explicit click; they send no audio, prompts, credentials or account tokens. They do not transcribe or send a draft automatically. Local file import remains available independently.
 
 The catalog pins [publisher revision `5359861c739e955e79d9a303bcbc70fb988958b1`](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1). Upstream's [official download implementation](https://github.com/ggml-org/whisper.cpp/blob/master/models/download-ggml-model.sh) identifies this Hugging Face repository as its model source. Each file's pinned Git LFS pointer provides its exact size and SHA-256; these values were checked against the publisher's revision-specific tree API and raw pointers. The collection is published under MIT terms.
 

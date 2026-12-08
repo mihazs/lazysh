@@ -139,6 +139,7 @@ import {bothMinWidth,readAgentFull,readSessionViews,saveAgentFull,saveSessionVie
 import {useEdgeGestureMode} from "./edgeGestures";
 import {useViewSwipe} from "./useViewSwipe";
 import CloudVoicePreferences from "./CloudVoicePreferences";
+import VoiceModelSettingsPanel from "./VoiceModelSettingsPanel";
 
 const TerminalPane = lazy(() => import("./TerminalPane"));
 const ChatPanel = lazy(() => import("./ChatPanel"));
@@ -2926,7 +2927,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                   <AttachmentPanel key={active.id} sessionId={active.id} onPastePath={pasteAttachmentPath} {...composerAttachment===active.id ? {onAttach:addComposerAttachment,attachTarget:'composer' as const} : {}} onRestoreFileTransfer={active.mosh && hosts.some(host=>host.id===active.hostId) ? restored=>{const host=hosts.find(host=>host.id===active.hostId);if(host)setFileRecovery({sessionId:active.id,host,restored});}:undefined} />
                 )}
                 {active.connected && view === "voice" && (
-                  <VoicePanel key={active.id} sessionId={active.id} onDirectDictation={deliverDictation} onBusyChange={setVoiceBusy} settingsBusy={cloudSettingsBusy} onOpenCloudSettings={()=>{setPreferencesInitialPage('cloud-voice');setPreferences(true);}} />
+                  <VoicePanel key={active.id} sessionId={active.id} onDirectDictation={deliverDictation} onBusyChange={setVoiceBusy} settingsBusy={cloudSettingsBusy} onOpenCloudSettings={()=>{setPreferencesInitialPage('cloud-voice');setPreferences(true);}} onOpenModelSettings={()=>{setPreferencesInitialPage('voice-models');setPreferences(true);}} />
                 )}
                 {active.connected && (!active.local || localView(localCapability,'devices',active.target)) && view === "devices" && (
                   <DevicePanel key={active.id} sessionId={active.id} />
@@ -3101,6 +3102,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             {id:'agents',section:'agents',title:t('appAgents'),disabled:!companionActive||pendingMuxRequest,value:companionActive?active?.name:t('settingsNeedsSession'),keywords:[t('keepAwakeLabel'),t('companionInstallTitle'),t('hooksTitle'),t('companionSettingsTitle'),t('companionTranscript'),t('companionUsage'),t('companionDevices'),t('companionAutoUpdate'),t('companionStreaming'),t('companionPortScan')],content:<div ref={setAgentSettingsTarget}/>},
             {id:'voice',section:'agents',title:t('appDictate'),disabled:!voiceReady,value:voiceReady?active?.name:active?t('settingsVoiceUnavailable'):t('settingsNeedsSession'),onSelect:()=>{setPreferences(false);visitView('voice');}},
             {id:'cloud-voice',section:'agents',title:t('cloudSettingsTitle'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<CloudVoicePreferences disabled={voiceBusy} onBusy={setCloudSettingsBusy}/>},
+            {id:'voice-models',section:'agents',title:t('voiceModelSettingsTitle'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<VoiceModelSettingsPanel disabled={voiceBusy} onBusy={setCloudSettingsBusy}/>},
             {id:'security',section:'security',title:t('preferencesCategorySecurity'),content:<AccessPanel/>},
             {id:'sync',section:'security',title:t('appEncryptedSync'),disabled:!native,value:native?undefined:t('settingsNativeOnly'),whenOpen:true,content:<Suspense fallback={<p>{t("appOpeningSync")}</p>}><SyncPanel onHostsChanged={() => void loadHosts()} /></Suspense>},
             ...(native?[{id:'auth-signin',section:'general',title:t('authSettingsTitle'),content:<AuthSignInSettings hosts={hosts} session={active&&!active.local&&active.connected?{id:active.id,hostName:hosts.find(host=>host.id===active.hostId)?.name??active.destination}:undefined}/>}]:[]),

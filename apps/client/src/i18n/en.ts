@@ -2035,6 +2035,8 @@ export const english = {
   voiceWhisperHint: "Whisper runs on this device. Audio stays on this device. Downloads use Hugging Face; import only trusted GGML files.",
   voiceWhisperAbout: "About Whisper models",
   voiceWhisperDetails: "Choose a pinned whisper.cpp model or import a tiny/base GGML file. Downloads verify the publisher's SHA-256 before installing.",
+  voiceModelSettingsTitle: "Dictation models",
+  voiceManageModels: "Manage models in Preferences",
   voiceDownloadableModel: "Downloadable model",
   voiceInstalledSuffix: " · installed",
   voiceCatalogOption: "{{label}} ({{size}} MiB){{installed}}",
