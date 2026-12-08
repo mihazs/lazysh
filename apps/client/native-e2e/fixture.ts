@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {OwnedProcess,descendants,identity,type OwnedPid} from '../../../tests/support/ownedProcess';
 import {assertDirectDriverEnvironment,guiEnvironment,hostRootArguments,inputMethodEnvironment,listenerInode,namespaceArguments} from './policy';
 import {OwnedInputMethod} from './inputMethod';
-import {acceptedConnectionOwner,socketInventory} from './socketOwner';
+import {acceptedConnectionOwner,describePeerEvidence,peerEvidence,socketInventory} from './socketOwner';
 import {ClientTargetObserver} from './clientObserver';
 import {executable,until} from './tools';
 import {acceptedEndpointRoles,assertDistinctPorts,driverPorts,type OwnedPorts} from './ports';
@@ -243,11 +243,13 @@ export class NativeGui {
     return new OwnedProcess('/usr/bin/bwrap',namespaceArguments(program,args,this.directory,this.home,this.xSocket,[this.binary,this.driverFile,this.nativeDriverFile,...(this.resolverFile?[this.resolverFile]:[]),...(this.secretImage?[this.secretImage]:[])],this.root),this.directory,env,captureOutput);
   }
   private async connectionOrigin(socket:Socket) {
-    const stage=this.stage;
-    const owner=await acceptedConnectionOwner(socket,async()=>[this.testWorker,...(this.driver?await this.processes():[])]);
+    const stage=this.stage,ports={client:socket.remotePort,target:socket.localPort};
+    const members=async()=>[this.testWorker,...(this.driver?await this.processes():[])];
+    const owner=await acceptedConnectionOwner(socket,members);
     const image=owner?.executable;
     const origin=!owner?'unattributed':owner.identity.pid===this.testWorker.pid?'owned test runner':image===this.binary?'owned application':image===this.driverFile?'owned tauri-driver':image===this.nativeDriverFile?'owned WebKit driver':'owned browser child';
     console.info(`Owned native target connection during ${stage}; origin=${origin}`);
+    if(!owner)console.info(`Owned native target unattributed peer evidence: ${describePeerEvidence(await peerEvidence(ports,members))}`);
   }
   private async assertDisplay() {
     const owner=await this.display?.liveIdentity();

@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {connect,createServer,type Server,type Socket} from 'node:net';
 import {afterEach,expect,it,vi} from 'vitest';
 import {OwnedProcess,descendants,identity,type OwnedPid} from '../../../tests/support/ownedProcess';
-import {acceptedConnectionOwner,listeningConnectionOwner} from './socketOwner';
+import {acceptedConnectionOwner,describePeerEvidence,listeningConnectionOwner,peerEvidence} from './socketOwner';
 import {ClientTargetObserver} from './clientObserver';
 import {assertDirectDriverEnvironment,guiEnvironment,namespaceArguments} from './policy';
 import {executable} from './tools';
@@ -33,6 +33,14 @@ async function transientSelfConnection(port:number) {
   const local=connect({host:'127.0.0.1',port},()=>local.end());sockets.add(local);
   await new Promise<void>((yes,no)=>{local.once('close',()=>yes());local.once('error',no);});
 }
+function holdingClient(port:number) {
+  return new OwnedProcess(process.execPath,['-e',`
+    const socket=require('node:net').createConnection({host:'127.0.0.1',port:Number(process.argv[1])},()=>process.stdout.write(String(socket.localPort)+'\\n'));
+    process.stdin.once('data',()=>socket.end());
+    socket.once('error',()=>process.exit(1));
+    socket.once('close',()=>process.exit(0));
+  `,String(port)],undefined,{PATH:'/usr/bin:/bin',LANG:'C'});
+}
 afterEach(async()=>{
   const failures:unknown[]=[];
   requestAbort?.abort();
@@ -48,12 +56,7 @@ afterEach(async()=>{
 it('attributes a held real peer only to the nominated live child and leaves stale or retired candidates unattributed',async()=>{
   const port=await listenForPeers();
   // A foreground synthetic child, following tests/android-ssh.test.ts; not a test runner.
-  client=new OwnedProcess(process.execPath,['-e',`
-    const socket=require('node:net').createConnection({host:'127.0.0.1',port:Number(process.argv[1])},()=>process.stdout.write(String(socket.localPort)+'\\n'));
-    process.stdin.once('data',()=>socket.end());
-    socket.once('error',()=>process.exit(1));
-    socket.once('close',()=>process.exit(0));
-  `,String(port)],undefined,{PATH:'/usr/bin:/bin',LANG:'C'});
+  client=holdingClient(port);
   let accepted:Socket|undefined;
   await vi.waitFor(()=>{
     expect(client!.stdout.trim()).toMatch(/^[1-9][0-9]{0,4}$/);
@@ -68,6 +71,26 @@ it('attributes a held real peer only to the nominated live child and leaves stal
   client.child.stdin!.write('release');await client.finish('held attribution client release',1000);
   expect((await identity(original!.pid))?.start).not.toBe(original!.start);
   expect(await acceptedConnectionOwner(accepted!,candidates)).toBeUndefined();
+},5000);
+
+it('retains bounded evidence for a short-lived connector whose peer cannot be attributed',async()=>{
+  const port=await listenForPeers();
+  client=holdingClient(port);
+  let accepted:Socket|undefined;
+  await vi.waitFor(()=>{
+    accepted=[...sockets].find(socket=>socket.remotePort===Number(client!.stdout.trim()));
+    expect(accepted).toBeDefined();
+  },{timeout:1000,interval:10});
+  original=await client.liveIdentity();expect(original).toBeDefined();
+  const ports={client:accepted!.remotePort,target:accepted!.localPort};
+  const held=await peerEvidence(ports,async()=>[],2,5);
+  expect(held).toEqual({polls:2,states:['01'],inode:'present',inodeOwner:{pid:original!.pid,executable:await realpath(process.execPath)},members:0});
+  expect(await acceptedConnectionOwner(accepted!,async()=>[])).toBeUndefined();
+  client.child.stdin!.write('release');await client.finish('short-lived connector release',1000);
+  const gone=await peerEvidence(ports,async()=>[original!],3,5);
+  expect(gone.inodeOwner).toBeUndefined();expect(gone.polls).toBe(3);expect(gone.members).toBe(1);
+  expect(describePeerEvidence(gone)).toMatch(/^polls=3; states=(?:[0-9A-F]{2}(?:,[0-9A-F]{2})*|none); inode=(none|present); inodeOwner=none; ownedMembers=1$/);
+  expect(await acceptedConnectionOwner(accepted!,async()=>[original!])).toBeUndefined();
 },5000);
 
 it('retains a short-lived worker connection through native diagnostics, excludes other targets and unsubscribes cleanly',async context=>{
