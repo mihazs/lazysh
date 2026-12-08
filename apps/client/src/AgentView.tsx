@@ -475,7 +475,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     </div>}
     {launching && launchProps && <AgentLaunchFlow {...launchProps} close={()=>setLaunching(false)}/>}
     {starting && <AgentStarting starting={starting} onShowTerminal={onShowTerminal} onDismiss={()=>setStarting(undefined)}/>}
-    {reader && info?.goal && <details className="agent-goal">
+    {(reader || records) && info?.goal && <details className="agent-goal">
       <summary>{t('agentGoal')} · {Object.hasOwn(goalStatuses, info.goal.status) ? t(goalStatuses[info.goal.status as keyof typeof goalStatuses]) : info.goal.status.replaceAll('_', ' ')} · {info.goal.objective}</summary>
       <p>{info.goal.objective}</p>
       {info.goal.tokensUsed !== undefined && <p>{info.goal.tokenBudget !== undefined ? t('agentGoalTokensBudget', {used: formatNumber(info.goal.tokensUsed), budget: formatNumber(info.goal.tokenBudget)}) : t('agentContextUsed', {tokens: formatNumber(info.goal.tokensUsed)})}</p>}

@@ -186,6 +186,8 @@ OpenCode goal status is read from the selected session's namespaced SQLite KV en
 
 The workflow row records that no agent besides Claude Code writes a phased, scripted run that lazysh reads: this rests on the record shapes the adapters map, not on a capture of each agent's multi-agent feature, so a newer agent version may need a row. Claude Code's workflow recordings are redacted structural projections (stopped run, four launch forms, failed resume call, and a `failed` summary variant of the stopped run); no recording of a run that failed on its own exists yet.
 
+Kimi Code goal status is folded from the main agent's durable `goal.create`, `goal.update`, `goal.clear` and `forked` journal records, as in the pinned upstream [replay fold](https://github.com/MoonshotAI/kimi-code/blob/af185099019e8995adaf286ec0dfcc67fbba70c5/packages/agent-core-v2/src/agent/replayBuilder/fold.ts) and [event schema](https://github.com/MoonshotAI/kimi-code/blob/af185099019e8995adaf286ec0dfcc67fbba70c5/packages/agent-core-v2/src/features/goal/goalOps.ts). The records view shows it once the journal has been read to its end. Tests are synthetic and real-session acceptance remains open.
+
 What the cells that stay unmapped rest on ([#1847](https://github.com/mihazs/lazysh/issues/1847)). Grok Build and Gemini CLI
 are not installed on the development host and no account exists to run them, so no session of either was captured. The Grok
 Build cells are read from the official writer source at the commit the Grok fixtures already pin (`2bdd1d6a`), which

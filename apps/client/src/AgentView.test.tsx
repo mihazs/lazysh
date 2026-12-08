@@ -443,7 +443,8 @@ describe('Cline pane (state only)',()=>{
   });
 });
 
-describe.each([copilotRecords,kimiRecords,{...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}},droidRecords])('$agent pane (records-only)',records=>{
+const kimiCodeRecords={...kimiRecords,agent:'Kimi Code',adapter:'kimi-code',discovery:{...kimiRecords.discovery,agent:'kimi-code'},page:{...kimiRecords.page,agent:'kimi-code'}};
+describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent pane (records-only)',records=>{
   const reported=(id=records.session)=>({...row(records.agent,'%3','needs_attention'),sessionId:id});
   const mount=async(rows:unknown[],discovered:unknown=records.discovery,pages:unknown[]=[records.page])=>{discoveryHost(rows,discovered,pages);await mountTmux();};
   const texts=(page:{messages:{blocks:{type:string;text?:string}[]}[]})=>page.messages.flatMap(message=>message.blocks).filter(block=>block.type==='text').map(block=>block.text!);
@@ -520,6 +521,23 @@ describe.each([copilotRecords,kimiRecords,{...kimiRecords,agent:'Kimi Code',adap
     expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
     expect(screen.queryByText(texts(records.page as never)[0])).toBeNull();
   });
+});
+
+it('shows the recorded Kimi Code goal from the end of its records, follows changes, and removes it when the records clear it',async()=>{
+  const page=kimiCodeRecords.page as {nextOffset:number};
+  const next=(session:unknown,step:number)=>({...page,nextOffset:page.nextOffset+step,messages:[],session});
+  discoveryHost([{...row('Kimi Code','%3','needs_attention'),sessionId:kimiCodeRecords.session}],kimiCodeRecords.discovery,[
+    {...page,session:{goal:{objective:'Ship the fix',status:'active',tokensUsed:12,tokenBudget:100,timeUsedSeconds:120}}},
+    next({goal:{objective:'Release',status:'paused'}},10),
+    next(undefined,20)]);
+  await mountTmux();
+  expect(screen.getByText('Goal · Active · Ship the fix')).toBeTruthy();
+  fireEvent.click(screen.getByText('Goal · Active · Ship the fix'));
+  expect(screen.getByText('12 / 100 tokens')).toBeTruthy();
+  await advance(5000);
+  expect(screen.getByText('Goal · Paused · Release')).toBeTruthy();
+  await advance(5000);
+  expect(screen.queryByText(/Goal ·/)).toBeNull();
 });
 
 it('keeps a detected tmux agent visible when its history lookup fails',async()=>{

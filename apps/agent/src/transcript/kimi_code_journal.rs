@@ -2,7 +2,7 @@
 use crate::managed_directory::{open, Directory};
 use crate::{Error, Result};
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-use serde_json::Value;
+use serde_json::{json, Value};
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use std::io::{BufRead, BufReader, Read, Seek};
 use std::{fs::File, path::Path};
@@ -81,4 +81,111 @@ pub(super) fn open(path: &Path) -> Result<File> {
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub(super) fn open(_: &Path) -> Result<File> {
     Err(Error::InvalidArgument)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+/// shortcut: a journal larger than this is not scanned for its goal, so the goal reads as unknown; raise it or index the journal if real sessions outgrow it.
+const MAX_GOAL_SCAN: u64 = 64 * 1024 * 1024;
+
+/// The `session` object of a Kimi Code journal: the goal its durable `goal.create`, `goal.update`,
+/// `goal.clear` and `forked` records leave, folded the way Kimi's own replay does. Absent is unknown
+/// or no goal; an oversized, unreadable or concurrently rewritten journal reports nothing.
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub(super) fn session(path: &Path) -> Option<Value> {
+    let file = open(path).ok()?;
+    if file.metadata().ok()?.len() > MAX_GOAL_SCAN {
+        return None;
+    }
+    let mut reader = BufReader::new(file);
+    let mut goal: Option<Value> = None;
+    loop {
+        let line = super::read_record_line(&mut reader).ok()?;
+        if line.is_empty() {
+            break;
+        }
+        if line.last() != Some(&b'\n') {
+            break;
+        }
+        if !(contains(&line, b"goal.") || contains(&line, b"forked")) {
+            continue;
+        }
+        let Ok(record) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        if record["agentId"] != "main" {
+            continue;
+        }
+        let at = record["time"]
+            .as_i64()
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        match record["type"].as_str() {
+            Some("goal.create") => {
+                goal = record["objective"].as_str().map(|objective| {
+                    let mut state = json!({"objective": objective, "status": "active"});
+                    budget(&mut state, &record);
+                    stamp(&mut state, at);
+                    state
+                });
+            }
+            Some("goal.update") => {
+                if let Some(state) = goal.as_mut() {
+                    update(state, &record, at);
+                }
+            }
+            Some("goal.clear" | "forked") => goal = None,
+            _ => {}
+        }
+    }
+    let goal = goal.filter(|goal| {
+        goal["objective"]
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty() && text.len() <= 16_384)
+    })?;
+    Some(json!({"goal": goal}))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn contains(line: &[u8], needle: &[u8]) -> bool {
+    line.windows(needle.len()).any(|window| window == needle)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn budget(goal: &mut Value, record: &Value) {
+    if let Some(tokens) = record["budgetLimits"]["tokenBudget"].as_u64() {
+        goal["tokenBudget"] = json!(tokens);
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn update(goal: &mut Value, record: &Value, at: Option<String>) {
+    if let Some(objective) = record["objective"].as_str() {
+        goal["objective"] = json!(objective);
+    }
+    if let Some(status) = record["status"]
+        .as_str()
+        .filter(|status| ["active", "paused", "blocked", "complete"].contains(status))
+    {
+        goal["status"] = json!(status);
+    }
+    if let Some(tokens) = record["tokensUsed"].as_u64() {
+        goal["tokensUsed"] = json!(tokens);
+    }
+    if let Some(millis) = record["wallClockMs"].as_u64() {
+        goal["timeUsedSeconds"] = json!(millis / 1000);
+    }
+    budget(goal, record);
+    stamp(goal, at);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+fn stamp(goal: &mut Value, at: Option<String>) {
+    if let Some(at) = at {
+        goal["updatedAt"] = json!(at);
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub(super) fn session(_: &Path) -> Option<serde_json::Value> {
+    None
 }
