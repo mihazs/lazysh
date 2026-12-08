@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api as nativeApi} from './bridge';
 import {useMountedAccess,useProtectedApi} from './access';
 import {captureUiError,LocalUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
+import {Download} from 'lucide-react';
 import {formatNumber,t,useUi} from './i18n/core';
 
 const stages={detecting:'companionInstallDetecting',checkingRelease:'companionInstallRelease',downloading:'companionInstallDownloading',uploading:'companionInstallUploading',verifying:'companionInstallVerifying',selfTesting:'companionInstallSelfTesting',installing:'companionInstallInstalling',checkingInstalled:'companionInstallChecking',cleaningUp:'companionInstallFinishing'} as const;
@@ -131,7 +132,7 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
   }
   const busy=!!stage || checking;
   return <details ref={details} data-install-recheck={observation.recheck} data-install-phase={observation.phase} data-install-failure={observation.failure} data-install-route={observation.route} data-install-detail={observation.detail} data-install-outcome={observation.outcome} data-install-reason={observation.reason} data-install-cleanup-stage={result?.cleanupFailure?.stage??'none'} data-install-cleanup-reason={result?.cleanupFailure?.reason??'none'} className="companion-install" hidden={!visible} open={!ready || !!stage || !!result || !!error} aria-label={t(wsl?'companionInstallWslTitle':'companionInstallTitle')}>
-    <summary>{t(wsl?'companionInstallWslTitle':'companionInstallTitle')}</summary>
+    <summary><span className="settings-icon" data-tone="1" aria-hidden="true"><Download size={17}/></span>{t(wsl?'companionInstallWslTitle':'companionInstallTitle')}</summary>
     <p className="agent-note">{t(wsl?'companionInstallWslExplain':'companionInstallExplain')}</p>
     <div className="tool-bar"><button className="subtle-button" disabled={!visible || busy || !access.current()} onClick={()=>void install('host')}>{stage?t('companionInstallBusy'):t(wsl?'companionInstallWslButton':ready?'companionInstallUpdate':'companionInstallButton')}</button></div>
     {!wsl && <div className="companion-actions">

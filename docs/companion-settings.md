@@ -4,6 +4,8 @@ Disable or re-enable companion transcript discovery, recorded usage inspection o
 
 The Agents panel shows host settings after a valid companion snapshot is available. It loads the settings over the selected verified SSH session. Controls appear only after a supported settings response; older companions show an update/setup message. Saving changes the remote operating-system user's companion configuration, shared by that user's lazysh clients. It does not save these switches in browser storage or change an agent's own configuration.
 
+The page uses the same rows as the other Preferences pages: left-aligned switch rows with a one-line footnote, uppercase group titles, a segmented picker for the update policy and disclosure rows for installation and hook setup. See [Settings information architecture](reference/settings-ia.md).
+
 ## Change settings in the app
 
 1. Connect to the host, open **Agents**, and obtain a valid snapshot.

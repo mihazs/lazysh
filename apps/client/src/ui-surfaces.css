@@ -348,15 +348,8 @@ input[type="search"] {
 .agent-panel .panel-empty p { max-width: 32ch; margin: 0 auto 16px; color: var(--theme-muted); font-size: 13px; line-height: 1.5; }
 .agent-panel .panel-empty .subtle-button { border-radius: 999px; padding-inline: 18px; }
 
-/* Setup lives behind one entry; when it opens it reads as one grouped card. */
-.agent-configuration:not([hidden]) {
-  display: grid; gap: 12px; margin: 4px 0 8px; padding: 16px; border-radius: var(--ui-radius); background: var(--ui-row);
-  animation: surface-rise 200ms var(--ui-ease);
-}
-.agent-configuration > h3 { margin: 0; font-size: 17px; font-weight: 650; }
-.agent-configuration .agent-note, .agent-configuration p { margin: 0; color: var(--theme-muted); font-size: 13px; line-height: 1.5; }
-.agent-configuration details { border-top: 1px solid var(--ui-hairline); padding-top: 4px; }
-.agent-configuration summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+/* Agent setup renders inside the Agents settings page, so it takes that page's rows, groups and footnotes (.settings-flow). */
+.agent-configuration:not([hidden]) { display: block; margin: 0; animation: surface-rise 200ms var(--ui-ease); }
 .agent-panel .agent-setup { margin: 4px 0 8px; padding: 18px; border-radius: var(--ui-radius); background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 16%, var(--ui-row)), var(--ui-row) 60%); }
 .agent-panel .agent-setup h3 { margin: 8px 0 6px; font-size: 18px; }
 .agent-panel .agent-setup p { margin: 0 0 6px; color: var(--theme-muted); font-size: 13px; line-height: 1.5; }
@@ -456,56 +449,85 @@ input[type="search"] {
 
 /* Detail rows: consecutive fields merge into one rounded group; prose becomes a footnote. */
 .preferences-content [data-settings-page] > :is(label, button, section, details, fieldset, .theme-preview) { margin: 0; }
-.preferences-content [data-settings-page] > label,
-.preferences-content [data-settings-page] > button:not(.settings-back) {
-  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 52px; margin: 0;
+.settings-flow :is(label, button, details) { margin: 0; }
+.settings-flow > details { margin: 8px 0 16px; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label,
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > button:not(.settings-back) {
+  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 52px; margin: 0;
   padding: 8px 16px; border: 0; border-radius: 0; background: var(--ui-row) no-repeat; color: var(--theme-text);
   font-size: 15px; font-weight: 500; text-align: left;
 }
-.preferences-content [data-settings-page] > button:not(.settings-back) { justify-content: flex-start; color: var(--accent); }
-.preferences-content [data-settings-page] > button:not(.settings-back):hover:not(:disabled) { background: var(--ui-row-pressed); }
-.preferences-content [data-settings-page] > :is(label, button):not(:is(label, button) + *) { margin-top: 8px; border-top-left-radius: var(--ui-radius); border-top-right-radius: var(--ui-radius); }
-.preferences-content [data-settings-page] > :is(label, button):not(:has(+ :is(label, button))) { margin-bottom: 8px; border-bottom-left-radius: var(--ui-radius); border-bottom-right-radius: var(--ui-radius); }
-.preferences-content [data-settings-page] > :is(label, button) + :is(label, button) { background-image: linear-gradient(var(--ui-hairline), var(--ui-hairline)); background-size: calc(100% - 16px) 1px; background-position: 16px 0; }
-.preferences-content [data-settings-page] > :is(label, button) + :is(label, button)::before { content: none; }
-.preferences-content [data-settings-page] > label > :is(select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > button:not(.settings-back) { justify-content: flex-start; color: var(--accent); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > button:not(.settings-back):hover:not(:disabled) { background: var(--ui-row-pressed); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > :is(label, button):not(.settings-back):not(:is(label, button) + *) { margin-top: 8px; border-top-left-radius: var(--ui-radius); border-top-right-radius: var(--ui-radius); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > :is(label, button):not(.settings-back):not(:has(+ :is(label, button))) { margin-bottom: 8px; border-bottom-left-radius: var(--ui-radius); border-bottom-right-radius: var(--ui-radius); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > :is(label, button) + :is(label, button) { background-image: linear-gradient(var(--ui-hairline), var(--ui-hairline)); background-size: calc(100% - 16px) 1px; background-position: 16px 0; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > :is(label, button) + :is(label, button)::before { content: none; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > :is(select, input:not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
   flex: 0 1 50%; width: auto; min-width: 0; max-width: 60%; min-height: 36px; padding: 6px 10px;
   border-color: transparent; background-color: transparent; color: var(--theme-muted); text-align: right; text-align-last: right;
 }
-.preferences-content [data-settings-page] > label > :is(select, input):focus-visible { background-color: var(--theme-control); color: var(--theme-text); }
-.preferences-content [data-settings-page] > label > textarea { flex: 1 1 100%; }
-.preferences-content [data-settings-page] > label:has(> textarea) { flex-wrap: wrap; padding-block: 12px; }
-.preferences-content [data-settings-page] > p { margin: -2px 16px 18px; color: var(--theme-muted); font-size: 12.5px; line-height: 1.5; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > :is(select, input):focus-visible { background-color: var(--theme-control); color: var(--theme-text); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > textarea { flex: 1 1 100%; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label:has(> textarea) { flex-wrap: wrap; padding-block: 12px; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > p { margin: -2px 16px 18px; color: var(--theme-muted); font-size: 12.5px; line-height: 1.5; }
 .preferences-content [data-settings-page] > :is(section, details, fieldset, ul, div:not(.settings-category-list)) { margin: 8px 0 16px; }
-.preferences-content [data-settings-page] > details { padding: 4px 16px; border-radius: var(--ui-radius); background: var(--ui-row); }
-.preferences-content [data-settings-page] fieldset, .agent-configuration fieldset { border: 0; border-radius: var(--ui-radius); background: var(--ui-row); padding: 12px 16px; }
-.agent-configuration fieldset { background: var(--ui-row-pressed); }
-.preferences-content [data-settings-page] fieldset > legend, .agent-configuration fieldset > legend { float: left; width: 100%; margin: 0 0 8px; padding: 0; color: var(--theme-muted); font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > details { padding: 4px 16px; border-radius: var(--ui-radius); background: var(--ui-row); }
+.preferences-content [data-settings-page] fieldset:not(.settings-flow *) { border: 0; border-radius: var(--ui-radius); background: var(--ui-row); padding: 12px 16px; }
+.preferences-content [data-settings-page] fieldset:not(.settings-flow *) > legend { float: left; width: 100%; margin: 0 0 8px; padding: 0; color: var(--theme-muted); font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
 /* The full-width floated legend would otherwise squeeze the first flex label beside it to nothing. */
-.agent-configuration fieldset > legend + * { clear: both; }
-.preferences-content [data-settings-page] fieldset > legend + * { clear: both; }
-.preferences-content [data-settings-page] > details > summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 500; }
-.preferences-content [data-settings-page] > ul { padding: 4px 16px; border-radius: var(--ui-radius); background: var(--ui-row); list-style: none; }
-.preferences-content [data-settings-page] > ul:empty { display: none; }
-.preferences-content [data-settings-page] > ul > li { display: flex; align-items: center; gap: 6px; min-height: 48px; }
-.preferences-content [data-settings-page] > ul > li + li { border-top: 1px solid var(--ui-hairline); }
-.preferences-content [data-settings-page] > ul > li > span { flex: 1; min-width: 0; }
-.preferences-content [data-settings-page] > ul > li > button { min-height: 36px; padding: 4px 10px; border-radius: 999px; }
+.preferences-content [data-settings-page] fieldset:not(.settings-flow *) > legend + * { clear: both; }
+
+/* A settings flow is a part of a page that is not a direct child of it (the Agents page is assembled from panels): its labels,
+ * buttons, footnotes and details take the page's row rules through the selectors above, and its forms and fieldsets are
+ * transparent wrappers whose legend is the group title. */
+.settings-flow { display: block; min-width: 0; margin: 0; padding: 0; border: 0; background: none; }
+.settings-flow .form-stack { display: block; padding: 0; gap: 0; }
+.settings-flow :is(form, fieldset, section) { display: block; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.settings-flow fieldset > legend, .settings-flow > h3.settings-group-title {
+  float: none; width: auto; margin: 18px 16px 6px; padding: 0; color: var(--theme-muted); font-size: 12px; font-weight: 650; letter-spacing: .08em; line-height: 1.4; text-transform: uppercase;
+}
+.settings-flow > details > summary { gap: 14px; min-height: 52px; list-style: none; }
+.settings-flow > details > summary::-webkit-details-marker { display: none; }
+.settings-flow > details > summary::after { content: ""; flex: 0 0 auto; width: 8px; height: 8px; margin: 0 4px 0 auto; border-right: 2px solid var(--theme-muted); border-bottom: 2px solid var(--theme-muted); transform: rotate(45deg); transition: transform 180ms var(--ui-ease); }
+.settings-flow > details[open] > summary::after { transform: rotate(-135deg); }
+.settings-flow > details[open] > summary { border-bottom: 1px solid var(--ui-hairline); }
+.settings-flow > details > :not(summary) { margin-block: 10px; }
+.settings-flow > details :is(p, code, .agent-note) { color: var(--theme-muted); font-size: 13px; line-height: 1.5; }
+.settings-flow > details :is(.tool-bar, .companion-actions, .companion-fallback) { display: grid; gap: 8px; padding: 0; }
+.settings-flow .tool-bar { padding: 0; border: 0; background: none; }
+.settings-flow > details button, .settings-flow > details :is(.tool-bar, .companion-actions, .companion-fallback) > button.subtle-button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--ui-radius-sm); background: var(--ui-row-pressed); color: var(--accent); font-size: 15px; font-weight: 500; text-align: left; white-space: normal; }
+.settings-flow > details label { display: grid; gap: 6px; color: var(--theme-text); font-size: 14px; font-weight: 500; }
+.settings-flow > details label > :is(select, input) { width: 100%; min-height: 44px; }
+.settings-flow.settings-flow > p + p { margin-top: -14px; }
+.settings-flow button:disabled { opacity: .55; }
+.settings-flow [role="alert"], .settings-flow .inline-error { color: var(--danger, #e5484d); }
+.settings-flow .companion-update-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 16px 8px; color: var(--theme-muted); font-size: 13px; }
+.settings-flow .host-browser-confirm { display: grid; gap: 8px; margin: 8px 0; padding: 12px 16px; border-radius: var(--ui-radius); background: var(--ui-row); }
+.settings-flow .host-browser-confirm > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-flow .host-browser-confirm p { margin: 0; color: var(--theme-muted); font-size: 13px; line-height: 1.5; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > details > summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 500; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > ul { padding: 4px 16px; border-radius: var(--ui-radius); background: var(--ui-row); list-style: none; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > ul:empty { display: none; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > ul > li { display: flex; align-items: center; gap: 6px; min-height: 48px; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > ul > li + li { border-top: 1px solid var(--ui-hairline); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > ul > li > span { flex: 1; min-width: 0; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > ul > li > button { min-height: 36px; padding: 4px 10px; border-radius: 999px; }
 
 /* Platform switches replace raw checkboxes on settings rows; the native input stays focusable. */
-.preferences-content [data-settings-page] > label:has(> input[type="checkbox"]) { display: flex; grid-template-columns: none; }
-.preferences-content [data-settings-page] > label > input[type="checkbox"] {
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label:has(> input[type="checkbox"]) { display: flex; grid-template-columns: none; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"] {
   order: 2; flex: 0 0 auto; appearance: none; -webkit-appearance: none; position: relative;
   width: 50px; height: 30px; margin: 0; border: 1px solid transparent; border-radius: 999px;
   background: var(--theme-hover); cursor: pointer; transition: background-color 180ms var(--ui-ease);
 }
-.preferences-content [data-settings-page] > label > input[type="checkbox"]::after {
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"]::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%;
   background: #fff; box-shadow: 0 2px 4px rgb(0 0 0 / 35%); transition: transform 180ms var(--ui-ease);
 }
-.preferences-content [data-settings-page] > label > input[type="checkbox"]:checked { background: var(--accent); }
-.preferences-content [data-settings-page] > label > input[type="checkbox"]:checked::after { transform: translateX(20px); }
-.preferences-content [data-settings-page] > label > input[type="checkbox"]:disabled { opacity: .45; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"]:checked { background: var(--accent); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"]:checked::after { transform: translateX(20px); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"]:disabled { opacity: .45; }
 
 /* ---------- Motion ---------- */
 /* Surfaces materialise through colour only, so layout, hit targets and text contrast never move mid-transition. */
@@ -519,8 +541,8 @@ input[type="search"] {
   .dialog-backdrop, .dialog, .agent-configuration:not([hidden]) { animation: none; }
   .sidebar, .sidebar .workspace-navigation-modes button, .agent-section-jumps button, .agent-section-jumps button::before, .status-group-toggle svg,
   .herdr-navigation[data-mode=agents] .herdr-agent-row, .agent-panel .agent-card,
-  .preferences-content [data-settings-page] > label > input[type="checkbox"],
-  .preferences-content [data-settings-page] > label > input[type="checkbox"]::after { transition: none; }
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"],
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"]::after { transition: none; }
 }
 
 /* ---------- Phone layout ---------- */
@@ -567,8 +589,8 @@ input[type="search"] {
   .agent-panel :is(.agent-filters, .agent-scope) .filter-chip { border-block-width: 1px; border-color: ButtonText; }
   .agent-panel :is(.agent-filters, .agent-scope) .filter-chip[aria-pressed="true"], .agent-section-jumps button[aria-pressed=true],
   .sidebar .workspace-navigation-modes button[aria-current="page"] { outline: 2px solid Highlight; }
-  .preferences-content [data-settings-page] > label > input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; width: 20px; height: 20px; }
-  .preferences-content [data-settings-page] > label > input[type="checkbox"]::after { content: none; }
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; width: 20px; height: 20px; }
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) > label > input[type="checkbox"]::after { content: none; }
   .status-ring circle { stroke: CanvasText; }
 }
 
@@ -578,7 +600,7 @@ input[type="search"] {
  * every surface turns opaque without backdrop-filter, with reduced transparency, increased
  * contrast or forced colours. Cards stay solid for reading and keep only the soft top highlight. */
 .host-list, .settings-navigation .settings-category-list,
-.preferences-content [data-settings-page] > :is(details, fieldset, ul) { box-shadow: var(--ui-glass-highlight); }
+.preferences-content [data-settings-page] > :is(details, fieldset, ul), .settings-flow > :is(details, ul) { box-shadow: var(--ui-glass-highlight); }
 .terminal-selection-tools { border: 1px solid var(--ui-control-border); background: var(--theme-panel); box-shadow: var(--ui-glass-highlight), var(--ui-glass-shadow); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, black 90%, transparent)) {
   :root :is(.terminal-keys, .terminal-selection-tools) { background: var(--ui-glass-surface); -webkit-backdrop-filter: var(--ui-glass-blur); backdrop-filter: var(--ui-glass-blur); }
@@ -597,22 +619,22 @@ input[type="search"] {
   :root .dialog:has(.settings-navigation), :root .dialog:has(.settings-navigation) .settings-detail-header { background: var(--theme-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
-.preferences-content [data-settings-page] .cursor-picker > div { display: flex; gap: 4px; }
-.preferences-content [data-settings-page] .cursor-picker label { flex: 1; min-width: 0; cursor: pointer; }
-.preferences-content [data-settings-page] .cursor-picker input { position: absolute; opacity: 0; }
-.preferences-content [data-settings-page] .cursor-picker span { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 4px; border-radius: 999px; text-align: center; overflow-wrap: anywhere; background: var(--theme-control); border: 1px solid transparent; }
-.preferences-content [data-settings-page] .cursor-picker input:checked + span { background: var(--theme-hover); border-color: var(--accent); }
-.preferences-content [data-settings-page] .cursor-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.preferences-content [data-settings-page] .cursor-picker label:has(input:disabled) { cursor: not-allowed; }
-.preferences-content [data-settings-page] .cursor-picker input:disabled + span { opacity: .55; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker > div { display: flex; gap: 4px; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker label { flex: 1; min-width: 0; cursor: pointer; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input { position: absolute; opacity: 0; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker span { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 4px; border-radius: 999px; text-align: center; overflow-wrap: anywhere; background: var(--theme-control); border: 1px solid transparent; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input:checked + span { background: var(--theme-hover); border-color: var(--accent); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker label:has(input:disabled) { cursor: not-allowed; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input:disabled + span { opacity: .55; }
 @media (forced-colors: active) {
-  .preferences-content [data-settings-page] .cursor-picker input:disabled + span { color: GrayText; border-color: GrayText; }
-  .preferences-content [data-settings-page] .cursor-picker input:checked + span { border: 3px solid Highlight; }
-  .preferences-content [data-settings-page] .cursor-picker input:focus-visible + span { outline-color: Highlight; }
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input:disabled + span { color: GrayText; border-color: GrayText; }
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input:checked + span { border: 3px solid Highlight; }
+  :is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .cursor-picker input:focus-visible + span { outline-color: Highlight; }
 }
-.preferences-content [data-settings-page] .language-picker label { display: flex; align-items: center; gap: 12px; min-height: 45px; cursor: pointer; }
-.preferences-content [data-settings-page] .language-picker label + label { border-top: 1px solid var(--theme-border); }
-.preferences-content [data-settings-page] .language-picker input { accent-color: var(--accent); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .language-picker label { display: flex; align-items: center; gap: 12px; min-height: 45px; cursor: pointer; }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .language-picker label + label { border-top: 1px solid var(--theme-border); }
+:is(.preferences-content [data-settings-page], .settings-flow, .settings-flow :is(form, fieldset)) .language-picker input { accent-color: var(--accent); }
 
 /* ---------- Phone side menu ----------
  * The side menu is the navigation page itself. Without a top bar its session strip carries the
