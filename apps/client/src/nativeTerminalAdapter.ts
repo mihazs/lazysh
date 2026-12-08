@@ -5,6 +5,7 @@ import {attachLinkTaps, type LinkHandlers} from './nativeLinkTap';
 import {NativeInputCapture} from './nativeInputCapture';
 import {SurfaceInput} from './nativeSurfaceInput';
 import {attachPointerSelection} from './nativePointerSelection';
+import {faintInInk} from './faintInk';
 import {cellsOf, sliceColumns} from './nativeRowText';
 import {anchorSelection, reflowedSelection, type EndAnchor} from './nativeSelectionReflow';
 import type {
@@ -424,6 +425,12 @@ export class NativeTerminalAdapter implements TerminalAdapter {
   private rowText(row: number) {
     const {first, rows} = this.mirror.window;
     return rows[row - first] ?? '';
+  }
+
+  /** Whether the row has text in the columns and all of it is faint: what the core sent, which only the rows the viewport shows have (#4121). */
+  readFaintRows(first: number, count: number, columns?: {start: number; end: number}) {
+    const {first: top, ink} = this.mirror.window;
+    return Array.from({length: Math.max(0, count)}, (_, i) => faintInInk(ink?.[first + i - top], columns));
   }
 
   readRows(first: number, count: number, columns?: {start: number; end: number}) {

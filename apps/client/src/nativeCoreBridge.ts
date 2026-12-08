@@ -1,7 +1,7 @@
 /**
  * What the NativeTerminalAdapter asks of a native terminal core (docs/architecture/terminal-adapter.md, "Native backend").
  * This is a control plane: every value is a size, a position, a mode flag or the TEXT of rows. No command returns a
- * cell grid, styles or pixels; the renderer reads those inside the runtime.
+ * cell grid, styles or pixels; the renderer reads those inside the runtime. The one style that leaves the core is where text is faint (`NativeRowWindow.ink`).
  */
 import type {Disposable, TerminalCell, TerminalEvent, TerminalInputOrigin, TerminalModes, TerminalRange, TerminalScrollAction, TerminalSearchHit, TerminalTheme, TerminalViewport} from './terminalAdapter';
 import type {CoreKeyInput} from './terminalPlatformKeys';
@@ -23,8 +23,12 @@ export type NativeCoreState = {
   scrollbackLines: number;
 };
 
-/** The text of a run of absolute rows, trimmed on the right, that the core chose around the viewport. Bounded by the core. */
-export type NativeRowWindow = {first: number; rows: string[]};
+/**
+ * The text of a run of absolute rows, trimmed on the right, that the core chose around the viewport. Bounded by the core.
+ * `ink` says where the text of a row is faint (SGR 2, as an agent draws a suggested prompt), one character per column and trimmed on the right:
+ * `f` faint text, `t` other text, a space a blank cell. Only the rows the viewport shows have it; the others read `''`.
+ */
+export type NativeRowWindow = {first: number; rows: string[]; ink: string[]};
 
 /** What every state-changing command answers: the new state and the rows the adapter's synchronous readers serve from. */
 export type NativeCoreSnapshot = {state: NativeCoreState; window: NativeRowWindow};

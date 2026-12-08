@@ -9,6 +9,7 @@
 //! typed line and its Enter written with `pane send-text`, after the same check. `herdr_agent_screen` reads the pane's visible screen with `agent read` so the Agent view can show the dialog that
 //! is open and read back the highlight between keys; it grants nothing.
 use crate::{
+    agent_screen::HostScreen,
     app_lock::AccessLease,
     ssh::{self, quote, Result, Session, SshError},
     tmux_jump::chat::Input,
@@ -65,23 +66,6 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         "herdr --session {} {rest}",
         quote(&target.herdr_session)
     ))
-}
-
-/// Rows and columns of the screen read: a terminal is far smaller, so more is not a screen.
-const SCREEN_ROWS: usize = 200;
-const SCREEN_COLUMNS: usize = 400;
-/// The visible screen as rows of text with control characters blanked, bounded.
-pub(crate) fn screen_rows(output: &str) -> Vec<String> {
-    output
-        .lines()
-        .take(SCREEN_ROWS)
-        .map(|line| {
-            line.chars()
-                .take(SCREEN_COLUMNS)
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .collect()
-        })
-        .collect()
 }
 
 /// The error code of Herdr's one-line JSON failure, when the host printed one.
@@ -168,7 +152,7 @@ pub(crate) async fn screen(
     session: &Session,
     lease: &AccessLease,
     target: &StockTarget,
-) -> Result<Vec<String>> {
+) -> Result<HostScreen> {
     if !target.valid() {
         return Err(refused(
             "herdr_chat_invalid",
@@ -176,7 +160,7 @@ pub(crate) async fn screen(
         ));
     }
     let command = format!(
-        "herdr --session {} agent read {} --source visible --format text",
+        "herdr --session {} agent read {} --source visible --format ansi",
         quote(&target.herdr_session),
         quote(&target.pane)
     );
@@ -189,7 +173,7 @@ pub(crate) async fn screen(
     let output = ssh::exec_for_access(session, command, lease)
         .await
         .map_err(before_send)?;
-    Ok(screen_rows(&output))
+    Ok(HostScreen::parse(&output))
 }
 
 /// Runs one agent input against the host of `session_id` under the caller's access lease. The stock Herdr and Zellij
@@ -234,7 +218,7 @@ agent_input_command!(
     deliver
 );
 
-/// Declares the read-only command that reads the visible screen of the followed agent's pane as rows of text, from `$read` with the
+/// Declares the read-only command that reads the visible screen of the followed agent's pane as rows of text and where it is faint, from `$read` with the
 /// command's own target.
 macro_rules! agent_screen_command {
     ($(#[$doc:meta])* $name:ident, $target:ty, $read:path) => {
@@ -245,7 +229,7 @@ macro_rules! agent_screen_command {
             session_id: String,
             target: $target,
             access: AccessLease,
-        ) -> ssh::AccessResult<Vec<String>> {
+        ) -> ssh::AccessResult<HostScreen> {
             access
                 .run(async {
                     let session = state.session(&session_id).await?;
@@ -258,7 +242,7 @@ macro_rules! agent_screen_command {
 pub(crate) use agent_screen_command;
 
 agent_screen_command!(
-    /// Reads the visible screen of the followed agent's pane, as rows of text.
+    /// Reads the visible screen of the followed agent's pane, as rows of text and where it is faint.
     herdr_agent_screen,
     StockTarget,
     screen
@@ -306,18 +290,6 @@ mod tests {
             None
         );
         assert_eq!(command(&target(), &Input::CycleMode {}), None);
-    }
-    #[test]
-    fn a_screen_read_is_bounded_text_without_control_characters() {
-        assert_eq!(
-            screen_rows("  Pick one\n\u{1b}[31mred\u{7}\n› 1. Yes\n"),
-            ["  Pick one", " [31mred ", "› 1. Yes"]
-        );
-        let long = format!("{}\n", "x".repeat(SCREEN_COLUMNS + 50)).repeat(SCREEN_ROWS + 20);
-        let rows = screen_rows(&long);
-        assert_eq!(rows.len(), SCREEN_ROWS);
-        assert!(rows.iter().all(|row| row.chars().count() == SCREEN_COLUMNS));
-        assert!(screen_rows("").is_empty());
     }
     #[test]
     fn a_typed_answer_is_one_literal_line_and_its_enter_never_a_prompt() {

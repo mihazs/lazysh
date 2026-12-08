@@ -211,7 +211,7 @@ export interface TerminalAdapter {
   clearSelection(): void;
   /** Present with the `screenInspection` capability: trimmed text of absolute rows, optionally of a column span. Never cells. */
   readRows?(first: number, count: number, columns?: {start: number; end: number}): string[];
-  /** Present on a backend that reads cell styles (xterm.js): per absolute row, whether it has text in the column span and every cell of that text is faint (SGR 2), as an agent's placeholder suggestion is drawn. No other style leaves the backend. */
+  /** Present on a backend that reads which cells are faint (xterm.js and the native core; not Herdr, Zellij or the other multiplexer screens, which hand over text only): per absolute row, whether it has text in the column span and every cell of that text is faint (SGR 2), as an agent's placeholder suggestion is drawn. No other style leaves the backend. */
   readFaintRows?(first: number, count: number, columns?: {start: number; end: number}): boolean[];
   /** A screen-reader mirror of the rows is mounted (terminalScreenReader.ts): `capabilities.accessibility` is true until the result is disposed. Only a backend a screen reader cannot reach by itself has this. */
   screenReaderMirrored?(): Disposable;
