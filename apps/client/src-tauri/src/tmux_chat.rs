@@ -399,6 +399,17 @@ impl Input {
         }
         Ok(())
     }
+    /// How many times Ctrl+U clears the box: once for the text of each line and once for each break, and once more for the line the caret is on.
+    pub(crate) fn clear_presses(&self) -> Option<usize> {
+        match self {
+            Self::Clear { lines, .. } => Some(2 * usize::from(*lines) + 1),
+            _ => None,
+        }
+    }
+    /// Whether Ctrl+E moves the caret to the end of its line before the Ctrl+U presses.
+    pub(crate) fn clear_end(&self) -> bool {
+        matches!(self, Self::Clear { end: true, .. })
+    }
     fn paste_text(&self) -> Option<&str> {
         match self {
             Self::Send { text } if text.contains(['\n', '\t']) => Some(text),

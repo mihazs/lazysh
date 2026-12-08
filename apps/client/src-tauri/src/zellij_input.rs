@@ -15,7 +15,10 @@ use crate::herdr_stock_input::{
     agent_input_command, agent_screen_command, run_agent_input, screen_rows,
 };
 use crate::ssh::{self, quote, Result, Session, SshError};
-use crate::{app_lock::AccessLease, tmux_jump::chat::Input};
+use crate::{
+    app_lock::AccessLease,
+    tmux_jump::chat::{Input, SEND_MAX},
+};
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -128,6 +131,19 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
                 "send-keys {pane} {}",
                 input.dialog_keys().join(" ").to_lowercase()
             ))]),
+        // The composer text goes into the agent's own box without Enter: one bracketed paste, and Ctrl+U (byte 21) to empty it first.
+        Input::Insert { text } if text.len() <= SEND_MAX => Some(vec![
+            target.action(&format!("paste {pane} -- {}", quote(text)))
+        ]),
+        Input::Clear { .. } => Some(vec![target.action(&format!(
+            "write {pane} {}",
+            [
+                vec!["5"; usize::from(input.clear_end())],
+                vec!["21"; input.clear_presses()?]
+            ]
+            .concat()
+            .join(" ")
+        ))]),
         _ => None,
     }
 }
@@ -263,8 +279,47 @@ mod tests {
                 "zellij --session='it'\\''s' action write --pane-id terminal_7 13"
             ]
         );
+        // The composer text goes into the box as one paste without Enter, and Ctrl+U (byte 21) empties it first: once per line, once per break, once more.
+        assert_eq!(
+            steps(
+                &target(),
+                &Input::Insert {
+                    text: "two\nlines".into()
+                }
+            )
+            .unwrap(),
+            ["zellij --session='it'\\''s' action paste --pane-id terminal_7 -- 'two\nlines'"]
+        );
+        assert_eq!(
+            steps(
+                &target(),
+                &Input::Clear {
+                    lines: 2,
+                    end: false
+                }
+            )
+            .unwrap(),
+            ["zellij --session='it'\\''s' action write --pane-id terminal_7 21 21 21 21 21"]
+        );
+        assert_eq!(
+            steps(
+                &target(),
+                &Input::Clear {
+                    lines: 1,
+                    end: true
+                }
+            )
+            .unwrap(),
+            ["zellij --session='it'\\''s' action write --pane-id terminal_7 5 21 21 21"]
+        );
         // Long pastes and the mode key have no Zellij profile and never reach the host.
-        for input in [Input::SendLong { text: "x".into() }, Input::CycleMode {}] {
+        for input in [
+            Input::SendLong { text: "x".into() },
+            Input::Insert {
+                text: "x".repeat(SEND_MAX + 1),
+            },
+            Input::CycleMode {},
+        ] {
             assert_eq!(steps(&target(), &input), None);
         }
     }
@@ -553,6 +608,70 @@ mod tests {
         assert!(text("  Question 1/1 (1 unanswered)"), "{rows:?}");
         assert!(text("  › 1. Red  Choose red."), "{rows:?}");
         assert!(text("  esc to interrupt"), "{rows:?}");
+        // The composer text goes into the agent's own box: Ctrl+U (byte 21) three times for a one-line box, then one bracketed paste with no Enter. The
+        // fixture reads raw bytes and turns bracketed paste on, as the agent's TUI does.
+        std::fs::create_dir(temp.path().join("raw")).unwrap();
+        let raw_out = temp.path().join("raw-received");
+        let raw = temp.path().join("raw/claude");
+        std::fs::write(
+            &raw,
+            format!(
+                "#!/bin/sh\nstty raw -echo\nprintf '\\033[?2004h'\ncat > {}\n",
+                quote(raw_out.to_str().unwrap())
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&raw, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let boxed: u32 = String::from_utf8(
+            run(&format!(
+                "zellij --session={} run --name box -- {}",
+                quote(&name),
+                quote(raw.to_str().unwrap())
+            ))
+            .stdout,
+        )
+        .unwrap()
+        .trim()
+        .strip_prefix("terminal_")
+        .unwrap()
+        .parse()
+        .unwrap();
+        let mut verdict = Err(invalid());
+        for _ in 0..250 {
+            verdict = ready(&listing(), &target(boxed));
+            if verdict.is_ok() && std::fs::metadata(&raw_out).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        verdict.unwrap();
+        for input in [
+            Input::Clear {
+                lines: 1,
+                end: false,
+            },
+            Input::Insert {
+                text: "-x it's $(no)\ntwo".into(),
+            },
+        ] {
+            for step in steps(&target(boxed), &input).unwrap() {
+                let output = run(&step);
+                assert!(
+                    output.status.success(),
+                    "{step}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
+        let wanted = b"\x15\x15\x15\x1b[200~-x it's $(no)\ntwo\x1b[201~";
+        for _ in 0..250 {
+            if std::fs::read(&raw_out).unwrap_or_default() == wanted {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read(&raw_out).unwrap(), wanted);
         // A pane running something else (a shell would take the prompt as a command) and a missing pane are refused.
         let other = String::from_utf8(
             run(&format!(
