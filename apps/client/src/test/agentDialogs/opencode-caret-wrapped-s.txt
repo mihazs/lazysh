@@ -1,0 +1,8 @@
+  ┃
+  ┃  this sentence keeps going until the narrow box has to wrap it onto a second row of text and
+  ┃  then a third this sentence keeps going until the narrow box has to wrap it onto a second
+  ┃  row of text and then a third
+  ┃
+  ┃  Build · Big Pickle OpenCode
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/work                              14.1K (7%)  ctrl+p commands

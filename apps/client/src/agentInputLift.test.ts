@@ -38,6 +38,25 @@ describe('liftInputBox on recorded screens', () => {
     expect(lift({x: 1, y: 5})).toEqual({kind: 'text', text: 'hello wor'});
     expect(lift({x: 40, y: 5})).toEqual({kind: 'text', text: 'hello wor', caret: 9});
   });
+  it('reads the OpenCode caret from the terminal cursor on the start screen and on a session (cursor cells measured with tmux, caret checked by typing a character at it)', () => {
+    const at = (name: string, x: number, y: number) => liftInputBox('OpenCode', dialogScreen(`opencode-caret-${name}`), {x, y});
+    const wrap = 'this sentence keeps going until the narrow box has to wrap it onto a second row of text and then a third';
+    // `fix the |bug`, `one` / `two |three` and `red` / `gree|n blue`, and the cursor in a character of the second row of a wrapped box (`secon|d`, and the same in the second copy of the text).
+    expect(at('typed-h', 24, 1)).toEqual({kind: 'text', text: 'fix the bug', caret: 8});
+    expect(at('typed-s', 13, 1)).toEqual({kind: 'text', text: 'fix the bug', caret: 8});
+    expect(at('lines-h', 20, 2)).toEqual({kind: 'text', text: 'one\ntwo three', caret: 8});
+    expect(at('lines-s', 9, 2)).toEqual({kind: 'text', text: 'red\ngreen blue', caret: 8});
+    expect(at('wrapped-h', 21, 2)).toEqual({kind: 'text', text: wrap, caret: wrap.indexOf('second') + 5});
+    expect(at('wrapped-s', 92, 2)).toEqual({kind: 'text', text: `${wrap} ${wrap}`, caret: wrap.length + 1 + wrap.indexOf('second') + 5});
+  });
+  it('gives the OpenCode box no caret for a cursor outside its text, and none without a cursor', () => {
+    const lift = (cursor?: {x: number; y: number}) => liftInputBox('OpenCode', dialogScreen('opencode-caret-typed-h'), cursor);
+    const text = {kind: 'text', text: 'fix the bug'};
+    expect(lift()).toEqual(text);
+    expect(lift({x: 24, y: 0})).toEqual(text);
+    expect(lift({x: 15, y: 1})).toEqual(text);
+    expect(lift({x: 60, y: 1})).toEqual({...text, caret: 11});
+  });
   it('reads a placeholder, which is not typed text, as an empty box', () => {
     expect(claude('idle')).toEqual({kind: 'empty'});
     expect(codex('codex-input-empty')).toEqual({kind: 'empty'});

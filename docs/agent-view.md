@@ -84,8 +84,9 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
   in the Agent view since is never overwritten, and a line under the field says so.
 - A box that has not changed since the last read never overwrites the composer. The box
   emptying (a send from the terminal) clears a composer that still holds the old text.
-- The caret lands where the terminal cursor is in the box (Claude Code and Codex park
-  the cursor on their caret; measured on 2.1.326 and 0.174.0) when the screen is the live
+- The caret lands where the terminal cursor is in the box (Claude Code, Codex and OpenCode
+  park the cursor on their caret; measured on 2.1.326, 0.174.0 and 2.3.2, on OpenCode's
+  start screen box and its session box) when the screen is the live
   terminal buffer, which is tmux; on Herdr and Zellij, whose screen is read from the host
   without a cursor, and when the cursor is not on a row of the box, it lands at the end of
   the text taken. The text is ordinary editable text, and a draft with attachment tokens
