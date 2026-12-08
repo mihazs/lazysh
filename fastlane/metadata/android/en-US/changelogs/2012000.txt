@@ -1,0 +1,2 @@
+- change a Codex session's model and reasoning effort from the Agent view's model badge
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.12.0
