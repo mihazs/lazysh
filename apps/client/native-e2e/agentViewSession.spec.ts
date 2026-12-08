@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {sendFromView,startSeeded} from './agentViewScenarios';
+import {sendFromView,startSeeded,stopFromView,waitWorking} from './agentViewScenarios';
 import {ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
@@ -7,7 +7,7 @@ const status='section[aria-label="Background work"]';
 /** Shift+Tab as the stand-in's key log records it: only the Escape, because it reads the rest of the sequence itself and logs it as the `MODE` row. */
 const shiftTab=['27'];
 
-it('switches the permission mode and follows a background job and a sub-agent from the Agent view',async()=>{
+it('switches the permission mode, follows a background job and a sub-agent and stops a held turn from the Agent view',async()=>{
   const {agent,view}=await startSeeded(fixture),{browser}=agent;
 
   agent.gui.stage='owned mode switch from the Agent view';
@@ -46,8 +46,17 @@ it('switches the permission mode and follows a background job and a sub-agent fr
   await agent.end();
   await agent.waitFor('SUBAGENT_ENDED');
 
-  // Every input came from a control of the Agent view, and the pane received each exactly once.
-  await agent.expectSubmitted(['first question','background hold','subagent hold']);
-  expect((await agent.keys()).filter(key=>key==='27')).toHaveLength(1);
-  expect((await agent.log()).filter(row=>row.startsWith('INTERRUPT'))).toEqual([]);
+  // Back to the conversation, then a held turn that only the two-step Stop ends.
+  await (await child.$('header button')).click();
+  await child.waitForExist({reverse:true,timeout:30_000});
+  await sendFromView(agent,view,'hold the build');
+  await agent.waitFor('HOLD');
+  await waitWorking(agent,view);
+  const keysBeforeStop=await stopFromView(agent,view);
+  expect((await agent.keys()).slice(keysBeforeStop)).toEqual(['27']);
+
+  // Every input came from a control of the Agent view, and the pane received each exactly once: the mode switch and the stop are the two Escapes.
+  await agent.expectSubmitted(['first question','background hold','subagent hold','hold the build']);
+  expect((await agent.keys()).filter(key=>key==='27')).toHaveLength(2);
+  expect((await agent.log()).filter(row=>row.startsWith('INTERRUPT'))).toEqual(['INTERRUPT']);
 },300_000);
