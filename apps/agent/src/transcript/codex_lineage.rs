@@ -445,6 +445,12 @@ fn uuid(value: &Value) -> Result<String> {
     }
     Ok(text.to_owned())
 }
+/// Whether `name` is the rollout of thread `id`. A thread's first file ends `-<thread>.jsonl`; the file Codex starts when
+/// the TUI rewinds a conversation ends `_<segment>.jsonl`, and a later cutoff names that segment as its base.
+pub(super) fn is_rollout_of(name: &str, id: &str) -> bool {
+    name.starts_with("rollout-")
+        && (name.ends_with(&format!("-{id}.jsonl")) || name.ends_with(&format!("_{id}.jsonl")))
+}
 fn referenced(selected: &Path, id: &str, access: &SourceAccess) -> Result<PathBuf> {
     let home = home(selected)?;
     let mut pending = Vec::new();
@@ -476,7 +482,7 @@ fn referenced(selected: &Path, id: &str, access: &SourceAccess) -> Result<PathBu
                 pending.push((logical_path, depth + 1));
             } else if entry.is_file
                 && name.starts_with("rollout-")
-                && name.ends_with(&format!("-{id}.jsonl"))
+                && is_rollout_of(&name, id)
                 && found.replace(logical_path).is_some()
             {
                 return Err(Error::InvalidEvent);
@@ -619,10 +625,9 @@ fn load(
         if *end == 0 || previous.and_then(|n| n.checked_add(1)) != Some(*end) {
             return Err(Error::InvalidEvent);
         }
-        let suffix = format!("-{id}.jsonl");
         if !path
             .file_name()
-            .is_some_and(|name| name.to_string_lossy().ends_with(&suffix))
+            .is_some_and(|name| is_rollout_of(&name.to_string_lossy(), id))
         {
             return Err(Error::InvalidEvent);
         }

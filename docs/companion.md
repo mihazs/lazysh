@@ -189,6 +189,13 @@ bound Claude Code, Codex, Gemini CLI or Grok Build conversation, so the app neve
 transcript path for it (OpenCode and the records-only adapters are read from their own discovery). The manual **Choose transcript** picker and the Agents
 **Use reported history** shortcut keep their explicit paths.
 
+A session that reports another path is ambiguous for as long as the report is kept, with one exception: a Codex rewind.
+When the Codex TUI rewinds a conversation it starts a new rollout file for the same thread, and its hooks report the new
+`transcript_path` under the same `session_id`. A path named `rollout-<time>-<session id>_<segment>.jsonl`, not older than the
+one reported before and naming the same session id, replaces the report, keeps the pane and gets a new reference. The decision
+reads the two names only, never the disk, and every other change stays ambiguous. See
+[Rewind and edit a previous prompt](agent-view.md#rewind-and-edit-a-previous-prompt).
+
 `lazysh-agent transcript --agent claude|codex|gemini|grok-acp --reference UUID --view conversation` and
 `lazysh-agent transcript-watch --agent claude|codex --reference UUID` (Gemini CLI and Grok Build have no stream) read the conversation a
 reference names. The companion resolves it on the host under the reported-history setting
