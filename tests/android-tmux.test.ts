@@ -540,6 +540,29 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
   }
 },60_000);
 
+// The Android Jump To case attaches a control-mode client beside the display; its window change must not count as a second display.
+for(const kind of ['tmux','rmux'] as const) {
+  test.skipIf(process.platform!=='linux' || !process.env[muxVariable[kind]])(`owned ${kind} reads one display client and the displayed window after a control-mode client jumps`,async()=>{
+    const owned=await TmuxFixture.start(undefined,undefined,kind);
+    const [alpha,beta]=owned.metadata().windows;
+    let display:OwnedProcess|undefined,control:OwnedProcess|undefined;
+    try {
+      display=await attachDisplay(owned,owned.name,alpha.marker);
+      control=await owned.ssh.client(true,`${kind} -u -L default -C attach-session -t '=${owned.name}'`);
+      await wait(()=>control!.stdout.includes('%session-changed'));
+      control.child.stdin!.write(`select-window -t '=${owned.name}:1'\n`);
+      await wait(()=>display!.stdout.includes(beta.marker));
+      await wait(async()=>{await owned.observe();return owned.diagnostic().views.join()==='alpha,beta';});
+      expect(owned.diagnostic().history.at(-1)).toBe(1);
+      expect(await owned.paneHolds(1,beta.marker)).toBe(true);
+    } finally {
+      await control?.stop();
+      await display?.stop();
+      await owned.stop();
+    }
+  },60_000);
+}
+
 for(const kind of ['tmux','rmux'] as const) {
   test.skipIf(process.platform!=='linux' || !process.env[muxVariable[kind]])(`owned ${kind} teardown detaches a running control-mode client through the server before retiring SSH`,async()=>{
     const owned=await TmuxFixture.start(undefined,undefined,kind);
