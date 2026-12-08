@@ -62,6 +62,8 @@ export abstract class ReportingAgent {
   }
   /** Lets a `hold` turn finish. */
   release() {return writeFile(this.path('agent.log.release'),'');}
+  /** Lets a `background hold` command or a `subagent hold` sub-agent finish. */
+  end() {return writeFile(this.path('agent.log.end'),'');}
   abstract pane():Promise<PaneObservation>;
   /** Types into the visible terminal as a user does and presses Enter. */
   async type(text:string) {await this.terminal.click();await typeText(this.browser,`${text}\n`);}

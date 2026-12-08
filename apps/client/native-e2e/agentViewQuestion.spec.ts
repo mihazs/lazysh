@@ -1,21 +1,12 @@
 import {expect,it} from 'vitest';
-import {TmuxReportingAgent} from './reportingAgent';
-import {showAgent} from './agentViewScenarios';
+import {sendFromView,startSeeded} from './agentViewScenarios';
 import {ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
 
 it('answers a question and approves a hook from the Agent view',async()=>{
-  const agent=await TmuxReportingAgent.start(fixture),{browser}=agent;
-  // Seed the reported conversation before switching; all later input is from Agent view controls.
-  await agent.type('first question');
-  await agent.waitFor('SUBMIT first question');
-  const view=await showAgent(agent,'Answered: first question');
-  const draft=await view.$('textarea[aria-label="Draft for this terminal"]');
-  await draft.setValue('ask layout');
-  await browser.waitUntil(async()=>await draft.getValue()==='ask layout',{timeout:5_000});
-  const send=await view.$('button[aria-label="Send to the agent"]');
-  await send.waitForEnabled({timeout:20_000});await send.click();
+  const {agent,view}=await startSeeded(fixture),{browser}=agent;
+  await sendFromView(agent,view,'ask layout');
   await agent.waitFor('ASKING');
   const question=await view.$('section[aria-label="Question"]');
   await question.waitForDisplayed({timeout:30_000});
@@ -26,9 +17,7 @@ it('answers a question and approves a hook from the Agent view',async()=>{
   expect((await agent.log()).filter(row=>row.startsWith('ANSWER '))).toEqual(['ANSWER 2']);
   await agent.expectSubmitted(['first question','ask layout']);
 
-  await draft.setValue('permission request');
-  await browser.waitUntil(async()=>await draft.getValue()==='permission request',{timeout:5_000});
-  await send.waitForEnabled({timeout:20_000});await send.click();
+  await sendFromView(agent,view,'permission request');
   await agent.waitFor('PERMISSION_ASKED');
   const keysBeforeApproval=await agent.keys();
   const approval=await view.$('section[aria-label="Pending approvals"]');
