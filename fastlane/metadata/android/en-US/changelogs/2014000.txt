@@ -1,0 +1,2 @@
+- show Claude Code's suggested next prompt as the Agent view composer placeholder
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.14.0
