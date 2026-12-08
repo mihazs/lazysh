@@ -18,7 +18,7 @@ async function disconnectCreatedSession(id: string) {
 }
 const creationMethods = new Set(['connect', 'local_connect', 'connect_mosh', 'connect_et', 'attach_tmux',
   'attach_multiplexer', 'attachDefaultMultiplexer', 'connectLocal', 'connectMosh', 'connectEt', 'attachTmux', 'attachMultiplexer',
-  'agent_terminal', 'agentTerminal']);
+  'agent_terminal', 'agentTerminal', 'local_agent_terminal']);
 /** A successfully serialized creation result can arrive after its renderer lease was revoked. */
 export async function disposeStaleSessionResult(method: PropertyKey, value: unknown) {
   if (typeof method !== 'string' || !creationMethods.has(method) || !value || typeof value !== 'object') return;

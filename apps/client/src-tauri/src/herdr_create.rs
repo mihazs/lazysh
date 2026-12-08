@@ -227,23 +227,35 @@ impl<'a> Host<'a> {
     /// A launch needs the session a terminal is attached to, so it never creates
     /// one. Given the SSH session, tmux uses the server that terminal is bound to.
     pub(crate) fn of(entry: &'a Entry, session: Option<&Session>) -> Result<Self> {
+        Self::resolved(entry, |entry| match session {
+            Some(session) => TmuxServer::for_session(
+                &session.bindings,
+                entry.tmux_server.as_deref(),
+                entry.kind.binary(),
+            ),
+            None => entry.server(),
+        })
+    }
+    /// The same for a local terminal: tmux uses the server `attached` names, else the entry's own.
+    #[cfg(desktop)]
+    fn of_local(entry: &'a Entry, attached: Option<TmuxServer>) -> Result<Self> {
+        Self::resolved(entry, |entry| {
+            TmuxServer::attached_or(attached, entry.tmux_server.as_deref(), entry.kind.binary())
+        })
+    }
+    fn resolved(
+        entry: &'a Entry,
+        server: impl FnOnce(&Entry) -> Result<TmuxServer>,
+    ) -> Result<Self> {
         entry.validate()?;
         if entry.create_if_missing {
             return Err(invalid("Start agents in an existing multiplexer session"));
         }
         Ok(match entry.kind {
             MultiplexerKind::Herdr => Self::Herdr(&entry.name),
-            MultiplexerKind::Tmux | MultiplexerKind::Rmux => Self::Tmux(
-                &entry.name,
-                match session {
-                    Some(session) => TmuxServer::for_session(
-                        &session.bindings,
-                        entry.tmux_server.as_deref(),
-                        entry.kind.binary(),
-                    )?,
-                    None => entry.server()?,
-                },
-            ),
+            MultiplexerKind::Tmux | MultiplexerKind::Rmux => {
+                Self::Tmux(&entry.name, server(entry)?)
+            }
             MultiplexerKind::Zellij => Self::Zellij(&entry.name),
         })
     }
@@ -541,17 +553,19 @@ fn terminal_argv(directory: &str, id: Option<&str>, launch: Vec<String>) -> Vec<
 /// reads as one [`login_word`] per argv element. It is built here from the validated request, never
 /// taken from the renderer.
 pub(crate) fn terminal_command(request: &CreateRequest) -> Result<String> {
-    let steps = plan_steps(&Host::Terminal, request, NEW_PANE)?;
-    let terminal = steps
-        .iter()
-        .find(|step| step.stage == "terminal")
-        .ok_or_else(|| invalid("Choose an agent to start"))?;
-    Ok(terminal
-        .argv
+    Ok(terminal_words(request)?
         .iter()
         .map(|word| login_word(word))
         .collect::<Vec<_>>()
         .join(" "))
+}
+/// The argv of the no-multiplexer launch's last step, for a local terminal that starts it directly.
+pub(crate) fn terminal_words(request: &CreateRequest) -> Result<Vec<String>> {
+    plan_steps(&Host::Terminal, request, NEW_PANE)?
+        .into_iter()
+        .find(|step| step.stage == "terminal")
+        .map(|step| step.argv)
+        .ok_or_else(|| invalid("Choose an agent to start"))
 }
 
 /// One completed step: combined output and exit status.
@@ -1058,6 +1072,17 @@ async fn run_plan(
     )
     .await
 }
+/// Runs `request` as a plan on the host of a session, SSH or local, as the `host` that `plan` picks for it.
+async fn run_on_session<'p>(
+    (state, local, access): (&AppState, &LocalState, &AccessLease),
+    session_id: &str,
+    request: &CreateRequest,
+    plan: impl FnOnce(&crate::host::Host) -> Result<Host<'p>>,
+) -> Result<Outcome> {
+    let device = crate::host::Host::resolve(state, local, session_id, access).await?;
+    let host = plan(&device)?;
+    run_plan(&device, access, &host, request).await
+}
 #[tauri::command]
 pub async fn herdr_workspace_create(
     state: State<'_, AppState>,
@@ -1068,30 +1093,37 @@ pub async fn herdr_workspace_create(
     access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
     access
-        .run(async {
-            let device = crate::host::Host::resolve(&state, &local, &session_id, &access).await?;
-            run_plan(&device, &access, &Host::Herdr(&name), &request).await
-        })
+        .run(run_on_session(
+            (&state, &local, &access),
+            &session_id,
+            &request,
+            |_| Ok(Host::Herdr(&name)),
+        ))
         .await
 }
 /// Runs the launch plan of a session's multiplexer, or none: the steps before the new terminal session.
 async fn launch(
-    state: State<'_, AppState>,
+    (state, local, access): (State<'_, AppState>, State<'_, LocalState>, AccessLease),
     session_id: String,
     multiplexer: Option<Entry>,
     request: CreateRequest,
-    access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
     access
-        .run(async {
-            let session = state.session(&session_id).await?;
-            let host = match &multiplexer {
-                Some(entry) => Host::of(entry, Some(&session))?,
-                None => Host::Terminal,
-            };
-            let device = crate::host::Host::Remote(session);
-            run_plan(&device, &access, &host, &request).await
-        })
+        .run(run_on_session(
+            (&state, &local, &access),
+            &session_id,
+            &request,
+            |device| match (&multiplexer, device) {
+                (None, _) => Ok(Host::Terminal),
+                (Some(entry), crate::host::Host::Remote(session)) => Host::of(entry, Some(session)),
+                #[cfg(desktop)]
+                (Some(entry), crate::host::Host::Local(_)) => Host::of_local(
+                    entry,
+                    crate::local::tmux_server(&local, &session_id, &access)
+                        .map_err(|error| SshError::new("disconnected", error))?,
+                ),
+            },
+        ))
         .await
 }
 /// Prepares the worktree (if asked) and starts the agent in the multiplexer
@@ -1099,23 +1131,31 @@ async fn launch(
 #[tauri::command]
 pub async fn multiplexer_launch(
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     session_id: String,
     multiplexer: Entry,
     request: CreateRequest,
     access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
-    launch(state, session_id, Some(multiplexer), request, access).await
+    launch(
+        (state, local, access),
+        session_id,
+        Some(multiplexer),
+        request,
+    )
+    .await
 }
 /// Checks the agent and prepares the folder or worktree of a launch in a new terminal session; nothing
 /// runs in a terminal yet.
 #[tauri::command]
 pub async fn terminal_launch_prepare(
+    access: AccessLease,
     state: State<'_, AppState>,
+    local: State<'_, LocalState>,
     session_id: String,
     request: CreateRequest,
-    access: AccessLease,
 ) -> crate::ssh::AccessResult<Outcome> {
-    launch(state, session_id, None, request, access).await
+    launch((state, local, access), session_id, None, request).await
 }
 #[tauri::command]
 pub async fn herdr_agent_kinds(

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // The harness registers the module mocks, so it has to be the first import.
 import {chooseWorkspaceTool, enableTransports, host, mocks, openConnection} from './test/appHarness';
+import {launchCodexInFolder} from './test/agentLaunchFlow';
 import {LocalUiError} from './i18n/localError';
 import {t, uiI18n} from './i18n/core';
 import {describe, expect, it, vi} from "vitest";
-import {act, cleanup, render, screen, waitFor} from "@testing-library/react";
+import {act, cleanup, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {Host} from "./bridge";
 import App, {validateHost} from "./App";
@@ -734,6 +735,33 @@ it.each([true,false])('offers a local terminal the Agent view only when its targ
   await waitFor(()=>expect(screen.queryByRole('region',{name:'Agent view'})).toBeNull());
   // Switching views never reconnects or closes the terminal.
   expect(mocks.api.connectLocal).toHaveBeenCalledTimes(1);expect(mocks.api.disconnect).not.toHaveBeenCalled();
+});
+
+it('opens New agent of a local terminal as a new local terminal tab that shows its Agent view',async()=>{
+  mocks.invoke.mockImplementation(async(command:string)=>{
+    switch(command) {
+      case 'local_capability':return {available:true,reason:'Local desktop shell',targets:[{id:'default',tools:{companion:true}}]};
+      case 'agent_snapshot':return {schemaVersion:1,sessions:[]};
+      case 'herdr_agent_kinds':return [{kind:'codex',label:'Codex',executable:'codex',prompt:true,installed:true}];
+      case 'terminal_launch_plan':return {steps:[{stage:'terminal',argv:['sh'],command:"'sh' '-c'"}]};
+      case 'terminal_launch_prepare':return {};
+      default:return false;
+    }
+  });
+  mocks.api.connectLocal.mockResolvedValue({sessionId:'local:desktop'});
+  mocks.api.agentTerminal.mockResolvedValue({sessionId:'local:agent-child'});
+  const user=userEvent.setup();render(<App/>);
+  await user.click(await screen.findByRole('button',{name:'Open local terminal'}));
+  await screen.findByText('Live SSH terminal');
+  await user.click(await screen.findByTestId('session-view-agent'));
+  const parent=await screen.findByRole('region',{name:'Agent view'},{timeout:5000});
+  const request=await launchCodexInFolder(user,parent,'/work/app',()=>expect(mocks.api.agentTerminal).not.toHaveBeenCalled());
+  await waitFor(()=>expect(mocks.api.agentTerminal).toHaveBeenCalledExactlyOnceWith('local:desktop',request,expect.any(Function)));
+  // The folder is prepared on this device, then the agent runs alone in a tab of its own that opens on its Agent view.
+  expect(mocks.invoke.mock.calls.filter(([command])=>command==='terminal_launch_prepare').map(([,args])=>args)).toEqual([{sessionId:'local:desktop',request}]);
+  await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
+  expect(screen.getAllByRole('tab')[1].getAttribute('aria-selected')).toBe('true');
+  expect(mocks.api.connectLocal).toHaveBeenCalledTimes(1);expect(mocks.api.connect).not.toHaveBeenCalled();
 });
 
 it('opens an explicit local terminal without SSH authentication and hides remote tools',async()=>{

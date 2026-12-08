@@ -6,6 +6,7 @@ import {expect, it, vi} from "vitest";
 import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {Host} from "./bridge";
+import {launchCodexInFolder} from './test/agentLaunchFlow';
 import {herdrNavigationTree} from './test/herdrNavigation';
 import App, {validateHost} from "./App";
 
@@ -204,14 +205,7 @@ it('opens New agent of a session with no multiplexer as a new terminal session t
   const views=()=>within(screen.getByRole('group',{name:'Session view'}));
   await user.click(views().getByRole('button',{name:'Agent'}));
   const parent=await screen.findByRole('region',{name:'Agent view'});
-  await user.click((await within(parent).findAllByRole('button',{name:'New agent'}))[0]);
-  const dialog=await screen.findByRole('dialog',{name:'New agent'});
-  await user.selectOptions(await within(dialog).findByRole('combobox',{name:'Agent'}),'codex');
-  await user.type(within(dialog).getByRole('textbox',{name:'Host folder'}),'/work/app');
-  await user.click(within(dialog).getByRole('button',{name:'Review commands'}));
-  expect(mocks.api.agentTerminal).not.toHaveBeenCalled();
-  await user.click(await within(dialog).findByRole('button',{name:'Create and start agent'}));
-  const request={target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)};
+  const request=await launchCodexInFolder(user,parent,'/work/app',()=>expect(mocks.api.agentTerminal).not.toHaveBeenCalled());
   await waitFor(()=>expect(mocks.api.agentTerminal).toHaveBeenCalledExactlyOnceWith('plain-parent',request,expect.any(Function)));
   expect(mocks.invoke.mock.calls.filter(([command])=>command==='terminal_launch_prepare').map(([,args])=>args)).toEqual([{sessionId:'plain-parent',request}]);
   // The new terminal is a tab of its own, on the same host, and it is the one shown, in its Agent view.
