@@ -63,6 +63,22 @@ it('shows a model with no efforts without an Effort section and one without xhig
   expect(within(within(dialog).getByRole('radiogroup')).getAllByRole('radio').map(radio => radio.textContent)).toEqual(['low', 'medium', 'high', 'max']);
 });
 
+it('lists a Codex model with its own levels, Extra high and Ultra included, and sends the chosen pair', async () => {
+  const codex = [
+    {id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', description: 'Fast, go-to model', defaultEffort: 'low', efforts: efforts([...ALL, 'ultra'])},
+    {id: 'gpt-6-luna', name: 'GPT-6-Luna', description: 'Fast and affordable', defaultEffort: 'medium', efforts: efforts(ALL)},
+  ];
+  answers = {list: () => ({...catalog(), agent: 'codex', models: codex}), set: () => ({schemaVersion: 1, result: 'applied', observed: {model: 'gpt-6.2-sol', effort: 'ultra'}})};
+  render(<Harness agent="codex" session={{model: 'gpt-6-luna', effort: 'medium'}} />);
+  const dialog = await open();
+  const levels = () => within(within(dialog).getByRole('radiogroup')).getAllByRole('radio').map(radio => radio.textContent);
+  expect(levels()).toEqual(['low', 'medium', 'high', 'extra high', 'max']);
+  fireEvent.click(within(dialog).getByRole('option', {name: /GPT-6.2-Sol/}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(sets()).toEqual([expect.objectContaining({agent: 'codex', paneId: '%7', model: 'gpt-6.2-sol'})]);
+  expect(screen.getByRole('button', {name: /^Model GPT-6.2-Sol, effort ultra/})).toBeTruthy();
+});
+
 it('sends exactly the chosen ids, shows what the host read back and closes', async () => {
   render(<Harness />);
   const dialog = await open();
