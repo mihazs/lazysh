@@ -172,6 +172,7 @@ fn main() {
         "resolve_agent_approval",
         "agent_models_list",
         "agent_models_set",
+        "agent_codex_thread_open",
         "opencode_service_list",
         "opencode_service_reply",
         "opencode_service_abort",

@@ -1,7 +1,7 @@
 //! Where a model switch types its keys. One `Pane` per multiplexer the companion can already write to and read from on this
 //! host: tmux (`send-keys`, `capture-pane`), Zellij (`action send-keys`, `write-chars`, `dump-screen`) and Herdr (`pane send-keys`,
 //! `send-text`, `read`). Every adapter takes its pane from `open`, so a new agent or multiplexer is one change here, not one per
-//! adapter. The key set is the closed `Key` enum: a driver can only say those eight things, never a string from the caller.
+//! adapter. The key set is the closed `Key` enum: a driver can only say those ten things, never a string from the caller.
 //!
 //! A pane is named by the id the agent's own hook report carries: `%7` (with an optional `tmux:<label>` server), `zellij:<session>:<n>`
 //! or `herdr:<session>:<pane id>`. Anything else (rmux, which has no verified binary here, and a terminal lazysh starts itself,
@@ -186,10 +186,12 @@ impl Pane for HerdrPane<'_> {
 fn input(key: Key, enter: &'static str, escape: &'static str, clear: &'static str) -> Input {
     match key {
         Key::OpenModel => Input::Text("/model"),
+        Key::OpenSubagents => Input::Text("/subagents"),
         Key::SessionOnly => Input::Text("s"),
         Key::Enter => Input::Named(enter),
         Key::Escape => Input::Named(escape),
         Key::ClearLine => Input::Named(clear),
+        Key::Up => Input::Named("up"),
         Key::Down => Input::Named("down"),
         Key::Left => Input::Named("left"),
         Key::Right => Input::Named("right"),

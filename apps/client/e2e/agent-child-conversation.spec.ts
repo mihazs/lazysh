@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {openAgentWork} from './fixtures/agentWorkPage';
+import {openAgentWork,openWorkList} from './fixtures/agentWorkPage';
 
 const filler=Array.from({length:30},(_,index)=>[
   {id:`p${index}`,role:'user',blocks:[{type:'text',text:`Question ${index}`}]},
@@ -22,8 +22,7 @@ test('a sub-agent opens its own conversation and Back keeps the parent where it 
   const before=await list.evaluate(element=>element.scrollTop);
   expect(before).toBeGreaterThan(100);
 
-  const panel=page.getByRole('region',{name:'Background work'});
-  await panel.getByRole('button',{name:'1 running'}).click();
+  const panel=await openWorkList(page);
   await expect(panel.getByRole('button',{name:'Open conversation'})).toHaveCount(1);
   await panel.getByRole('button',{name:'Open conversation'}).click();
   await expect(page.getByText('I read the files. No blockers.')).toBeVisible();

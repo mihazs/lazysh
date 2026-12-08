@@ -305,9 +305,12 @@ impl ModelAdapter for Claude {
 pub(super) enum Key {
     /// The literal `/model`, with no argument, which only opens the picker.
     OpenModel,
+    /// The literal `/subagents`, which only opens Codex's list of the session's sub-agents.
+    OpenSubagents,
     Enter,
     Escape,
     ClearLine,
+    Up,
     Down,
     Left,
     Right,
@@ -362,10 +365,12 @@ impl Pane for TmuxPane<'_> {
         let pane = self.pane;
         let args: &[&str] = match key {
             Key::OpenModel => &["send-keys", "-t", pane, "-l", "/model"],
+            Key::OpenSubagents => &["send-keys", "-t", pane, "-l", "/subagents"],
             Key::SessionOnly => &["send-keys", "-t", pane, "-l", "s"],
             Key::Enter => &["send-keys", "-t", pane, "Enter"],
             Key::Escape => &["send-keys", "-t", pane, "Escape"],
             Key::ClearLine => &["send-keys", "-t", pane, "C-u"],
+            Key::Up => &["send-keys", "-t", pane, "Up"],
             Key::Down => &["send-keys", "-t", pane, "Down"],
             Key::Left => &["send-keys", "-t", pane, "Left"],
             Key::Right => &["send-keys", "-t", pane, "Right"],

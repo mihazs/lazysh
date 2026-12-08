@@ -23,7 +23,7 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
-import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
+import {listsOnOpen, modelAgent, openCodexThread, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
@@ -354,6 +354,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
   const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
     target: shown && fresh && modelKind && modelPane ? {sessionId, agent: modelKind, ...modelPane} : undefined});
+  // A Codex sub-agent row can show its thread in the agent's own terminal, through the pane the model switch drives: the host types the closed key set of
+  // `/subagents` into it and reads the switch back from the list.
+  const modelPaneKey = modelPane ? JSON.stringify(modelPane) : '';
+  const enterThread = useMemo(() => shown && fresh && kept?.agent === 'codex' && modelPane?.paneId
+    ? (thread: string) => openCodexThread(invoke, {sessionId, ...modelPane}, thread) : undefined,
+  [shown, fresh, kept?.agent, modelPaneKey, invoke, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps -- `modelPane` is represented by its key.
   // The `/model` send is only for a companion too old to switch models itself.
   const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
@@ -533,7 +539,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {freshBound && freshName && paneId && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} paneId={paneId} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (reader || remembered) && fresh}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot}
-      modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
+      enterThread={enterThread} modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState} onSession={setInfo}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}

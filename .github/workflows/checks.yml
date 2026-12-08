@@ -244,6 +244,16 @@ jobs:
         if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
         timeout-minutes: 3
         run: cargo test --locked --package lazysh-agent --test pane_server a_hook_inside_a_real_named_tmux_server_reports_that_server_and_pane -- --ignored --exact
+      - name: Open a Codex sub-agent through a real tmux pane (Zellij and Herdr cases run where installed)
+        if: ${{ !cancelled() && (steps.agent-checks.outcome == 'success' || steps.agent-checks.outcome == 'failure') }}
+        timeout-minutes: 3
+        run: |
+          # The complete inventory, so a renamed or missing case cannot silently pass.
+          test "$(cargo test --locked --package lazysh-agent --test codex_threads -- --list | grep ': test$' | LC_ALL=C sort)" = "$(printf '%s\n' \
+            'a_pane_that_is_gone_or_not_named_has_no_input_path: test' \
+            'a_sub_agent_is_opened_through_each_multiplexer_with_the_keys_a_person_presses: test' \
+            'a_thread_the_list_does_not_name_leaves_the_pane_where_it_was: test')"
+          cargo test --locked --package lazysh-agent --test codex_threads
 
   # This optional product workspace is deliberately outside root Cargo/Turbo builds.
   # Build outside the checkout: Zig 0.16.0 writes source-local zig-pkg dependencies.
