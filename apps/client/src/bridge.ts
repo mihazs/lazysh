@@ -186,8 +186,11 @@ export const api = {
     return createRemoteSession('attach_multiplexer', { sessionId, kind, name, ...(tmuxServer === undefined ? {} : {tmuxServer}), cols: 100, rows: 30, ...(reattach ? {createIfMissing:false} : {}) },onEvent);
   },
   /** A new terminal on the same connection that runs a launched agent in its folder; native builds the command from the validated request. */
-  agentTerminal: (sessionId: string, request: unknown, onEvent: (event: SshEvent) => void) =>
-    createRemoteSession('agent_terminal', { sessionId, request, cols: 100, rows: 30 }, onEvent),
+  agentTerminal: (sessionId: string, request: unknown, onEvent: (event: SshEvent) => void) => {
+    const args = { sessionId, request, cols: 100, rows: 30 };
+    // A local session starts the agent in a new terminal of this device, not on an SSH connection.
+    return sessionId.startsWith('local:') ? createSession('local_agent_terminal', args, onEvent) : createRemoteSession('agent_terminal', args, onEvent);
+  },
   listHosts: () => invoke<Host[]>("list_hosts"),
   saveHost: (host: Host) => invoke<Host>("save_host", { host }),
   deleteHost: (hostId: string) => invoke<void>("delete_host", { hostId }),

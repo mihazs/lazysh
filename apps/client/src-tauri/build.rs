@@ -69,6 +69,7 @@ fn main() {
         "desktop_launch_prepare_host",
         "desktop_launch_cancel",
         "local_connect",
+        "local_agent_terminal",
         "local_write",
         "local_resize",
         "local_ack",

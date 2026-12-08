@@ -559,6 +559,8 @@ tmux and Zellij ones (line breaks allowed). The real-OpenSSH fixture
 `terminal_launch_prepare` and `agent_terminal` against an owned OpenSSH server, in a folder and with
 a prompt full of shell syntax, and checks the folder, the arguments and that nothing was executed.
 
+A local session takes the same two first commands (`terminal_launch_prepare` and `multiplexer_launch` resolve the session through the host context, so a `local:` id runs the steps on this device, and a local tmux launch uses the attached server). Its last step is `local_agent_terminal(sessionId, request, cols, rows)`: it builds the same `sh -c` wrapper from the validated request and starts it as the command of a new local PTY with the login `PATH`, never through the user's shell. Windows and WSL sessions are refused until they have their own launch. The cases `local::launch_tests::` start a stub agent in a plain local PTY (folder and worktree), and, with `real_` in their name, in an isolated tmux window and Zellij pane (`bun run test:multiplexers`).
+
 ### Zellij Jump To
 
 On Zellij 0.45.1 (the version gate's `tree` capability; 0.44.x and others show no Jump To) a terminal attached to a Zellij session offers **Jump To** with that session's tabs, numbered from 1 like the tab strip. The list reads `zellij --session S action list-tabs --json` and `list-clients` (`zellij_jump_tabs`); a tab without a stable id is not listed. Host names are shown as text.

@@ -193,6 +193,43 @@ pub async fn local_connect(
         })
         .await
 }
+/// A new local terminal that runs a launched agent in its folder, for a local session without a
+/// multiplexer. The command is built from the validated launch request, never taken from the renderer.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn local_agent_terminal(
+    lease: AccessLease,
+
+    events: Channel<SshEvent>,
+    state: State<'_, LocalState>,
+    session_id: String,
+    request: crate::herdr_create::CreateRequest,
+    cols: u32,
+    rows: u32,
+) -> AccessResult<Connected> {
+    lease
+        .run(async {
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            {
+                desktop::agent_terminal(
+                    &state,
+                    lease.clone(),
+                    &session_id,
+                    &request,
+                    cols,
+                    rows,
+                    events,
+                )
+                .await
+            }
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+            {
+                let _ = (state, session_id, request, cols, rows, events);
+                Err("Local terminals require the desktop app".into())
+            }
+        })
+        .await
+}
 #[tauri::command]
 pub async fn local_write(
     lease: AccessLease,
@@ -1013,6 +1050,48 @@ mod desktop {
             command.cwd(start);
         }
         Ok(command)
+    }
+    /// The command of a launched agent's terminal: the plan's `terminal` step as a typed argv, in the
+    /// login PATH, which finds the agent as the user's own terminal does.
+    pub(super) fn agent_command(
+        request: &crate::herdr_create::CreateRequest,
+        path: Option<std::ffi::OsString>,
+    ) -> Result<CommandBuilder, String> {
+        let words = crate::herdr_create::terminal_words(request)
+            .map_err(|error| error.message().to_owned())?;
+        let mut command = CommandBuilder::new(&words[0]);
+        command.args(&words[1..]);
+        command.env("TERM", "xterm-256color");
+        for name in crate::host::INHERITED {
+            command.env_remove(name);
+        }
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        Ok(command)
+    }
+    /// Starts the agent in a new terminal of this device. A Windows or WSL session runs another shell
+    /// than the POSIX one the plan is written for, so it is refused until it has its own launch.
+    pub async fn agent_terminal(
+        state: &LocalState,
+        creation: AccessLease,
+        session_id: &str,
+        request: &crate::herdr_create::CreateRequest,
+        cols: u32,
+        rows: u32,
+        events: Channel<SshEvent>,
+    ) -> Result<Connected, String> {
+        let (_, wsl) = host_session(state, session_id, &creation)?;
+        if cfg!(windows) || wsl.is_some() {
+            return Err("Starting an agent in a new local terminal needs a POSIX shell on this device; it is not available for Windows or WSL yet".into());
+        }
+        #[cfg_attr(not(test), allow(unused_mut))]
+        let mut command = agent_command(request, crate::host::login_path().await.cloned())?;
+        #[cfg(test)]
+        for (name, value) in state.test_env() {
+            command.env(name, value);
+        }
+        start_with_access(state, creation, command, cols, rows, events).await
     }
     pub(super) fn shell_command(
         directory: Option<std::path::PathBuf>,
@@ -3547,3 +3626,6 @@ mod tests {
 ))]
 #[path = "local_attach_tests.rs"]
 mod attach_tests;
+#[cfg(all(test, unix))]
+#[path = "local_launch_tests.rs"]
+mod launch_tests;
