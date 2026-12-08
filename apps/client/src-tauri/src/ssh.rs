@@ -795,6 +795,10 @@ pub(crate) struct Session {
     validate_size: fn(u32, u32) -> Result<()>,
 }
 impl Session {
+    /// Whether the session's interactive shell runs on this connection: a Mosh or ET shell runs on another one.
+    pub(crate) fn shell_on_this_connection(&self) -> bool {
+        self.file_control.is_none()
+    }
     /// The SSH connection that host-side tunnels open channels on: the retained control
     /// connection of a Mosh session (which may have been restored), else the session's own.
     pub(crate) fn control_handle(&self) -> Result<Arc<SshHandle>> {
