@@ -565,6 +565,17 @@ mod tests {
                 },
                 "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15 1b 5b 32 30 30 7e 2d 78 20 69 74 27 73 20 24 28 6e 6f 29 0a 74 77 6f 1b 5b 32 30 31 7e",
             ),
+            (
+                Input::Pick {
+                    rows: 0,
+                    enter: false,
+                    space: true,
+                    seen: ["Pick one", "1. Yes", "Enter to confirm"]
+                        .map(String::from)
+                        .to_vec(),
+                },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15 1b 5b 32 30 30 7e 2d 78 20 69 74 27 73 20 24 28 6e 6f 29 0a 74 77 6f 1b 5b 32 30 31 7e 20",
+            ),
         ] {
             let sent = run(&command(&target, &input).unwrap());
             assert!(

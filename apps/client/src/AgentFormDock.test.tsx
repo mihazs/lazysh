@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {act, cleanup, configure, fireEvent, screen, waitFor} from '@testing-library/react';
+import {publishComposerControl} from './agentDialogAnswer';
+import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
+import {t} from './i18n/core';
+import {dialogScreen} from './test/agentDialogScreens';
+import {mountPicker} from './test/mountPicker';
+
+configure({asyncUtilTimeout: 5000});
+const idle = dialogScreen('idle');
+/** The project MCP approval as Claude Code 2.1.326 redraws it for the ticks and the highlight (0 and 1 are the servers, 2 the confirming row). */
+const mcp = (ticked: boolean[], at: number) => dialogScreen('claude-2.1.326-firstrun-mcp').map(row => {
+  const server = /^(?: {2}❯| {3}) \[[✔ ]\] (demo2?)$/.exec(row);
+  if (server) {const index = server[1] === 'demo' ? 0 : 1; return `${at === index ? '  ❯' : '   '} [${ticked[index] ? '✔' : ' '}] ${server[1]}`;}
+  return /Enable selected$/.test(row) ? `${at === 2 ? '  ❯' : '    '}    Enable selected` : row;
+});
+const answers: DialogAnswer[] = [];
+let mounted: ReturnType<typeof mountPicker>;
+/** Binds an input that, like the TUI, moves the highlight, ticks with Space, and closes the dialog on Enter or the typed line. */
+function bind(react: (body: DialogAnswer) => void) {
+  answers.length = 0;
+  const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
+    answer: vi.fn(async body => {answers.push(body); react(body); return true;})};
+  act(() => publishComposerControl('s', control));
+}
+const mount = (...args: Parameters<typeof mountPicker>) => (mounted = mountPicker(...args));
+const box = (name: string) => screen.findByRole('checkbox', {name}) as Promise<HTMLInputElement>;
+const ready = (element: HTMLElement) => waitFor(() => expect((element as HTMLInputElement | HTMLButtonElement).disabled).toBe(false));
+afterEach(() => {act(() => publishComposerControl('s', undefined)); cleanup();});
+
+it('ticks the row it taps with the arrows and Space, reads it back, and presses no Enter', async () => {
+  const state = {ticked: [true, true], at: 0};
+  bind(body => {
+    if (body.kind !== 'pick' || !body.space) return;
+    state.at += body.rows; state.ticked[state.at] = !state.ticked[state.at];
+    mounted.screenOf.set(mcp(state.ticked, state.at));
+  });
+  mount(mcp([true, true], 0));
+  const second = await box('demo2');
+  expect([second.checked, (await box('demo')).checked]).toEqual([true, true]);
+  await ready(second);
+  fireEvent.click(second);
+  await waitFor(() => expect(second.checked).toBe(false));
+  expect(answers).toEqual([{kind: 'pick', rows: 1, enter: false, space: true, seen: expect.arrayContaining([expect.stringContaining('2 new MCP servers found')])}]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('confirms the ticked servers: the highlight goes to the confirming row and is read back, and only then is Enter pressed', async () => {
+  let at = 0;
+  bind(body => {
+    if (body.kind !== 'pick') return;
+    if (body.enter) mounted.screenOf.set(idle); else {at += body.rows; mounted.screenOf.set(mcp([true, false], at));}
+  });
+  mount(mcp([true, false], 0));
+  expect((await box('demo')).checked).toBe(true);
+  const confirm = await screen.findByRole('button', {name: 'Enable selected'});
+  await ready(confirm);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(answers.map(body => body.kind === 'pick' ? [body.rows, body.enter, body.space] : body)).toEqual([[2, false, undefined], [0, true, undefined]]);
+});
+
+it('presses nothing when the screen no longer shows the list that was tapped', async () => {
+  bind(() => undefined);
+  const {guard} = mount(mcp([true, true], 0));
+  const first = await box('demo');
+  await ready(first);
+  mounted.screenOf.set(mcp([true, false], 1), false);
+  fireEvent.click(first);
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentPickerStale'));
+  expect(answers).toEqual([]);
+  expect(guard).not.toHaveBeenCalled();
+});
+
+it('says so when a tick did not change the row, and sends nothing more', async () => {
+  bind(() => undefined);
+  mount(mcp([true, true], 0));
+  const first = await box('demo');
+  await ready(first);
+  fireEvent.click(first);
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentFormNotTicked'));
+  expect(answers).toHaveLength(1);
+});
+
+it('leaves a list read-only, with the way to the terminal, when the composer is not bound to this pane', async () => {
+  bind(() => undefined);
+  const {onShowTerminal} = mount(mcp([true, true], 0), {answerable: false});
+  await screen.findByRole('region');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Enable selected'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
+  expect(onShowTerminal).toHaveBeenCalledOnce();
+});
+
+it('types a line into a plain text box only when it is sent, and shows the box as closed once the agent takes it', async () => {
+  bind(body => {if (body.kind === 'type') mounted.screenOf.set(idle);});
+  mount(dialogScreen('claude-2.1.326-add-dir'));
+  const field = await screen.findByRole('textbox') as HTMLInputElement;
+  await ready(field);
+  fireEvent.change(field, {target: {value: '/srv/project'}});
+  expect(answers).toEqual([]);
+  fireEvent.click(screen.getByRole('button', {name: t('agentFormSend')}));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(answers).toEqual([{kind: 'type', text: '/srv/project'}]);
+});
+
+it('offers no field for a box that takes an API key, says to use the terminal, and sends nothing', async () => {
+  bind(() => undefined);
+  const {onShowTerminal} = mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Codex'});
+  await screen.findByRole('region');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByRole('note').textContent).toBe(t('agentFormSecret'));
+  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
+  expect(onShowTerminal).toHaveBeenCalledOnce();
+  expect(answers).toEqual([]);
+});
+
+beforeEach(() => bind(() => undefined));
