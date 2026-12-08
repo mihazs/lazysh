@@ -5,7 +5,7 @@ import {captureUiError,LocalUiError,uiErrorText,type UiErrorCause} from './i18n/
 import {useEffect,useRef,useState} from 'react';
 import {Webhook} from 'lucide-react';
 type Agent='claude'|'codex'|'droid'|'gemini'|'cursor'|'opencode'|'cline'|'copilot'|'amp'|'kimi-code'|'grok'|'antigravity';
-const providers={claude:'Claude Code',codex:'Codex',droid:'Droid',gemini:'Gemini CLI',cursor:'Cursor CLI',opencode:'OpenCode',cline:'Cline',kimi:'Kimi',copilot:'GitHub Copilot',amp:'Amp',grok:'Grok Build',antigravity:'Antigravity',aider:'Aider'} as const;
+export const providers={claude:'Claude Code',codex:'Codex',droid:'Droid',gemini:'Gemini CLI',cursor:'Cursor CLI',opencode:'OpenCode',cline:'Cline',kimi:'Kimi',copilot:'GitHub Copilot',amp:'Amp',grok:'Grok Build',antigravity:'Antigravity',aider:'Aider'} as const;
 type DetectedAgent=keyof typeof providers;
 type Profile={path:string|null;source:string;state:'directory'|'missing'|'unavailable'|'invalid'};
 type Discovery={schemaVersion:1|2|3|4|5|6;supported:boolean;managedSetupSupported:boolean;agents:{agent:DetectedAgent;setup:'managed'|'manual'|'healthOnly';executable:{path:string;source:'path'|'codexStandalone'}|null;profiles:Profile[]}[];truncated:boolean};
