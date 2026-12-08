@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.15.0] - 2026-12-08
+
+### New
+
+- **agents:** write the Agent view composer text into the agent's input box on tmux ([#4035](https://github.com/mihazs/lazysh/pull/4035))
+
 ## [2.14.1] - 2026-12-08
 
 ### Fixed
