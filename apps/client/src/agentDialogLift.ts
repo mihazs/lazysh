@@ -28,6 +28,7 @@ export const none: Lift = {kind: 'none'}, unliftable: Lift = {kind: 'unliftable'
 
 /** The Claude Code 2.1.x profile is data: Esc leaves the dialog, and one of these footers says Enter takes the highlighted row. */
 export const escape = /\bEsc to (?:cancel|close|go back|dismiss|clear|reject all)\b|\bctrl\+g to edit in\b/i;
+const editorHint = /\bctrl\+g to edit in\b/g;
 const enterTakesRow = [/\bEnter to (?:select|confirm|continue|set as default)\b/, /\bType to search\b/, /\bctrl\+g to edit in\b/];
 // These belong to a question dialog, which has its own card.
 const questionRows = /Type something|Chat about this/;
@@ -50,13 +51,15 @@ export function liftDialog(screen: readonly string[]): Lift {
   const lines = screen.map(line => line.trimEnd());
   // The row that tells how to leave is the last of the screen except for a status row a multiplexer draws below it (and a wrapped footer).
   // A footer wrapped at the pane width (`... Esc to` / `cancel`) is one footer: it ends on the row that completes it.
-  const wraps = (index: number) => !escape.test(lines[index]) && escape.test(`${lines[index]} ${lines[index + 1]?.trim() ?? ''}`);
-  const found = lastWhere(lines, (line, index) => escape.test(line) || wraps(index));
+  // The editor hint alone (`ctrl+g to edit in Micro`) is the status row of a composer holding several lines; it ends a dialog only under a numbered list (the plan dialog).
+  const at = lastWhere(lines, line => numberedMark.test(line));
+  const leaves = (text: string) => escape.test(at >= 0 ? text : text.replace(editorHint, ''));
+  const wraps = (index: number) => !leaves(lines[index]) && leaves(`${lines[index]} ${lines[index + 1]?.trim() ?? ''}`);
+  const found = lastWhere(lines, (line, index) => leaves(line) || wraps(index));
   const last = found >= 0 && wraps(found) ? found + 1 : found;
   const esc = found >= 0 && lines.slice(last + 1).filter(Boolean).length <= 2 ? last : undefined;
   // A screen that ends in a numbered list with a highlighted row and has no footer is still a dialog (the page after a choice, such as
   // /rewind's confirmation): the terminal has it. A numbered prompt echoed in the history is followed by other output.
-  const at = lastWhere(lines, line => numberedMark.test(line));
   const below = at < 0 ? [] : lines.slice(at + 1).filter(Boolean);
   if (esc === undefined) {
     const first = liftFirstRun(lines);
