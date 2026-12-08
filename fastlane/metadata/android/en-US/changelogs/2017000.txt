@@ -1,0 +1,2 @@
+- list unread agent notifications in Activity
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.17.0
