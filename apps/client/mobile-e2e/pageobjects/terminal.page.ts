@@ -27,6 +27,15 @@ class TerminalPage extends Page {
   }
 
   /**
+   * Taps the printed link whose first terminal row contains `text`, as a finger does. The row is matched on text the typed
+   * command does not contain, so the echo of the command is never the one tapped.
+   */
+  async tapLinkRow(text: string) {
+    const {x, y, height} = await screenBox(() => $(`//*[contains(@class,"xterm-rows")]/div[contains(., "${text}")]`));
+    await tapAt({x: x + 40, y: y + height / 2});
+  }
+
+  /**
    * Types as a person does with the soft keyboard open: the characters reach the page as Android key events, not as DevTools
    * input, and the toolbar's Enter key ends the line. Tapping the terminal first gives it the focus.
    */

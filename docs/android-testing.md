@@ -729,6 +729,23 @@ Real-phone check, which only the owner can make: install the build with this fix
 keyboard is SwiftKey, type words with spaces and a dot, erase words with Backspace, type again, and confirm that every key
 reaches the shell and that the first Backspace after a dot erases exactly one character.
 
+## Sign-in through the tunnel with a fake provider (#1515)
+
+`apps/client/mobile-e2e/specs/journeys/auth-signin-through-the-tunnel.e2e.ts` runs the whole sign-in of [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md) in the packaged debug app against an owned SSH host. It is in the `journeys` tier, so it runs on `main` and nightly, not on every pull request. What each layer proves is in [Sign-in tunnel validation](reference/auth-tunnel-validation.md).
+
+| Case | In the app and on the guest | On the host |
+| --- | --- | --- |
+| Deny | the banner asks for `localhost:PORT`; no guest socket listens on PORT before or after Deny; the banner goes | the fake CLI prints its authorize URL, gets no callback, gives up with "Timed out waiting for the browser" and writes no result |
+| Allow once | nothing listens before the tap; after it the tunnel listens on PORT; tapping the printed link opens the guest browser, which follows the provider's redirect to the guest loopback; back in lazysh the banner says the sign-in finished and the tunnel is closed, and PORT no longer listens | the CLI finishes; the token request carried exactly `http://127.0.0.1:PORT/oauth/callback`, the unchanged redirect URI on the banner's port |
+
+**The fixtures.** `tests/support/auth-signin/fake_idp.py` (authorize and token with PKCE and an exact `redirect_uri` check) and `fake_cli.py` (an `aws sso login` shape: a callback server on all interfaces, a random port, the printed authorize URL) are the same files the Rust whole-sign-in test embeds. The provider listens on host loopback and reaches the guest through `adb reverse --no-rebind`; the CLI runs in the owned `sshd` shell as the person's typed command. `support/authSignin.ts` starts them and reads the guest's listening sockets from `/proc/net/tcp` and `tcp6`; its Bun test (`support/authSignin.test.ts`) completes a sign-in between the two scripts with a plain HTTP client as the browser.
+
+**Limits.** Written without a guest: it is checked by `tsc`, eslint and the Bun tests above, and no run on Waydroid or an emulator is recorded. It does not cover Mosh (UDP cannot cross `adb reverse`, [#1493](https://github.com/mihazs/lazysh/issues/1493)), a host that denies forwarding (the engine's OpenSSH tests), real `aws sso login` and `gcloud auth login`, or a physical phone; the manual steps are in [Sign-in tunnel validation](reference/auth-tunnel-validation.md#manual-gates-for-real-tools). The link tap assumes the xterm.js renderer's DOM rows. Run it like any Appium spec:
+
+```sh
+LAZYSH_E2E_APK=<x86_64 debug apk built by bun run build:android:emulator> LAZYSH_E2E_TIERS=journeys bun run --cwd apps/client mobile-e2e -- --spec mobile-e2e/specs/journeys/auth-signin-through-the-tunnel.e2e.ts
+```
+
 ## Encrypted sync against an owned WebDAV server (#1540)
 
 `apps/client/mobile-e2e/specs/regression/sync/1540-encrypted-sync-webdav.e2e.ts` drives the real Encrypted sync panel in the
