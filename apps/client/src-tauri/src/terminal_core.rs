@@ -687,6 +687,30 @@ fn history_lines(lines: Option<u32>) -> Result<(), String> {
     }
 }
 
+/// Debug builds on Android only: while set, `terminal_core_open` refuses, so an instrumentation case can drive the app's
+/// fallback to xterm.js (#2379). Tauri makes `__TAURI_INTERNALS__.invoke` read-only, so the page cannot be made to fail
+/// from outside; this flag is set over JNI by `NativeCreateFailure`, and no other build has it
+/// (`.github/scripts/software-gpu-switch.sh` checks the built libraries).
+#[cfg(all(debug_assertions, target_os = "android"))]
+static INSTRUMENTED_FORCE_CREATE_FAILURE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+// The same JNI shape as `NativeSoftwareGpu_swap`: sets the flag and answers the previous value.
+#[cfg(all(debug_assertions, target_os = "android"))]
+#[no_mangle]
+pub extern "system" fn Java_app_lazysh_client_NativeCreateFailure_swap(
+    _: jni::JNIEnv,
+    _: jni::objects::JClass,
+    enabled: jni::sys::jboolean,
+) -> jni::sys::jboolean {
+    INSTRUMENTED_FORCE_CREATE_FAILURE
+        .swap(
+            enabled != jni::sys::JNI_FALSE,
+            std::sync::atomic::Ordering::AcqRel,
+        )
+        .into()
+}
+
 /// Like the terminal commands, the two that create or read a screen belong to the current renderer:
 /// a replaced renderer's lease is refused. `scrollback_lines` is the History lines setting; the core
 /// requests a budget for that many rows of ordinary output (see `scrollback_bytes_for_lines`);
@@ -703,6 +727,10 @@ pub async fn terminal_core_open(
 ) -> AccessResult<()> {
     lease
         .run(async {
+            #[cfg(all(debug_assertions, target_os = "android"))]
+            if INSTRUMENTED_FORCE_CREATE_FAILURE.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("forced native create failure".to_owned());
+            }
             crate::ssh::check_size(cols, rows).map_err(|error| error.message().to_owned())?;
             history_lines(scrollback_lines)?;
             offer(
