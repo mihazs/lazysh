@@ -33,7 +33,7 @@ async function installFixture(page:Page,targetTools:Record<string,boolean>,seed?
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
       window.localMuxCalls.push({command,args});
       if(command==='multiplexer_sessions' && args.kind==='herdr')return [{name:'dev'}];
-      if(command==='herdr_tree')return {...herdrFixture,agents:[]};
+      if(command==='herdr_tree')return {...herdrFixture,agents:[{terminal_id:'t9',pane_id:'w7:p9',workspace_id:'w7',tab_id:'w7:t8',agent_status:'working',agent:'codex',name:'local-codex'}]};
       if(command==='herdr_action')return;
       if(command==='multiplexer_tree'){
         if(targetTools.rmux)return {tmuxAvailable:false,rmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'rmux',version:'0.10.0',support:'degraded',missing:['jump','confirmedInput']}],
@@ -75,6 +75,9 @@ for(const companion of [false,true])test(`a local Herdr display can browse its o
   const navigation=page.getByRole('navigation',{name:'Workspace navigation'});
   if(companion && test.info().project.name==='desktop') {
     await navigation.getByRole('button',{name:'Agents navigation'}).click();
+    await expect(page.getByRole('navigation',{name:'Agent sections'}).getByRole('button',{name:'Live Herdr agents'})).toBeVisible();
+    await expect(page.getByRole('group',{name:'Live Herdr agents'}).getByText('local-codex')).toBeVisible();
+    await page.getByRole('navigation',{name:'Agent sections'}).getByRole('button',{name:'Reported agent activity'}).click();
     await expect(page.getByText('No agent events yet.',{exact:true})).toBeVisible();
   }
   if(test.info().project.name==='phone')await page.keyboard.press('Control+Shift+W');
