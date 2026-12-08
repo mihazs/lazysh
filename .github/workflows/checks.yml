@@ -1272,6 +1272,13 @@ jobs:
           case_name=ssh::tmux_jump_fixture::real_tmux_chat_original_display_namespace_bytes_and_retirement
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
+      - name: Switch the pane of an owned tmux display and reuse a pane id on a new server
+        shell: bash
+        run: |
+          test "$(tmux -V)" = 'tmux 3.4'
+          case_name=ssh::tmux_jump_fixture::pane_identity::real_tmux_pane_switch_changes_the_destination_and_a_reused_pane_id_is_a_new_generation
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
       - name: Run a scripted agent session from the guarded Agent view inputs on supported tmux
         shell: bash
         run: |

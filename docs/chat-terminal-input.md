@@ -165,7 +165,12 @@ cargo test --locked -p lazysh --lib \
 cargo test --locked -p lazysh --lib \
   ssh::tmux_jump_fixture::pick_screen::real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from \
   -- --ignored --exact
+cargo test --locked -p lazysh --lib \
+  ssh::tmux_jump_fixture::pane_identity::real_tmux_pane_switch_changes_the_destination_and_a_reused_pane_id_is_a_new_generation \
+  -- --ignored --exact
 ```
+
+The pane identity case selects another pane of the displayed window and reads the destination again: the pane changes while the display connection's generation, session and window stay, which is what `useTerminalPaneIdentity` clears and re-reads on a focus change. After a tmux server restart that reuses `%0`, a new display connection reads the same pane id under a different generation and the old session's destination is rejected, so a reused pane id cannot restore an earlier binding.
 
 The existing owned fixture uses temporary loopback SSH credentials and isolated
 tmux namespaces. It exercises overlapping pane IDs, another displayed client,
