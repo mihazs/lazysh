@@ -87,6 +87,24 @@ describe('AgentToolCard', () => {
     expect(screen.getByRole('button', {name: 'Open /srv/gone.rs in Diff'})).toBeTruthy();
     window.removeEventListener('lazysh-open-host-file', opened);
   });
+  it('resolves a relative path against the working folder before offering Files and Diff', () => {
+    const files = vi.fn(), diffs = vi.fn();
+    window.addEventListener('lazysh-open-host-file', files);
+    window.addEventListener('lazysh-open-host-diff', diffs);
+    const edit = (file_path: string) => ({name: 'Edit', text: JSON.stringify({file_path, old_string: 'a', new_string: 'b'})});
+    const {unmount} = render(<AgentToolCard use={edit('./src/../lib/a.ts')} result={{text: 'ok'}} live={false} folder="/srv/app/" />);
+    fireEvent.click(screen.getByRole('button', {name: 'Open /srv/app/lib/a.ts in Files'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Open /srv/app/lib/a.ts in Diff'}));
+    expect((files.mock.calls[0][0] as CustomEvent).detail).toBe('/srv/app/lib/a.ts');
+    expect((diffs.mock.calls[0][0] as CustomEvent).detail).toBe('/srv/app/lib/a.ts');
+    unmount();
+    // A path that climbs out of the root, or a folder that is not absolute, stays unopened.
+    render(<><AgentToolCard use={edit('../../../x.ts')} result={{text: 'ok'}} live={false} folder="/srv/app" />
+      <AgentToolCard use={edit('src/b.ts')} result={{text: 'ok'}} live={false} folder="C:\\work" /></>);
+    expect(screen.queryByRole('button', {name: /in (Files|Diff)/})).toBeNull();
+    window.removeEventListener('lazysh-open-host-file', files);
+    window.removeEventListener('lazysh-open-host-diff', diffs);
+  });
   it('offers to open the change of a file with an absolute path in the Diff view', () => {
     const opened = vi.fn();
     window.addEventListener('lazysh-open-host-diff', opened);

@@ -19,7 +19,7 @@ export function answerTranscripts(reply: () => unknown) {
 }
 
 /** The Agent view's panel for `bound`, after its first transcript read. */
-export async function openBound(bound: BoundConversation) {
-  render(<ChatPanel sessionId="host" shown bound={bound} timeline />);
+export async function openBound(bound: BoundConversation, folder?: string) {
+  render(<ChatPanel sessionId="host" shown bound={bound} timeline folder={folder} />);
   await act(async () => {await vi.advanceTimersByTimeAsync(0);});
 }
