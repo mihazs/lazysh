@@ -9,7 +9,7 @@ import type {ScreenSource} from './AgentPickerDock';
  * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
  * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
 export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number; history?: true} | {kind: 'empty'} | {kind: 'unknown'}>;
-/** The terminal cursor cell on the screen the rows were read from: Claude Code and Codex park it on the caret of their box. */
+/** The terminal cursor cell on the screen the rows were read from: Claude Code, Codex and OpenCode park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
 const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true}>> = {
@@ -25,6 +25,11 @@ const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
 const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
 
+/** The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read). `row` is the cursor row less the box's first text row, `column` its column less the text's first. */
+const caretAt = (parts: readonly string[], starts: readonly number[], row: number, column: number) =>
+  row >= 0 && row < parts.length && column >= 0 && narrow.test(parts[row]) ? starts[row] + Math.min(column, parts[row].length) : undefined;
+const withCaret = (text: string, caret?: number): InputBox => caret === undefined ? {kind: 'text', text} : {kind: 'text', text, caret};
+
 /** A row the next word would not have fitted on was wrapped by the box, and the wrap took one space; any other break is a new line. */
 const joinRows = (parts: readonly string[], lengths: readonly number[], width: number) => {
   let text = '';
@@ -39,7 +44,7 @@ const joinRows = (parts: readonly string[], lengths: readonly number[], width: n
 /** OpenCode 2.3.2 draws its box as the last run of `┃` rows above a `╹▀▀▀` row: a blank row, the text rows (at least one), a blank row and the
  * agent and model row (`Build · Big Pickle OpenCode`). The slash list is rows above it that also end in `┃`. A row holds as many columns as the `╹▀▀▀`
  * row has less two (measured on the session box and the narrower start screen box). Its placeholder shows on the start screen only. */
-function liftOpenCodeBox(screen: readonly string[]): InputBox {
+function liftOpenCodeBox(screen: readonly string[], cursor?: Cursor): InputBox {
   const lines = screen.map(line => line.trimEnd());
   const bottom = lines.flatMap((line, index) => /^ *╹▀{10,}$/.test(line) ? [index] : []).at(-1) ?? -1;
   if (bottom < 0 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
@@ -54,7 +59,8 @@ function liftOpenCodeBox(screen: readonly string[]): InputBox {
   while (parts.at(-1) === '') parts.pop();
   if (!parts.length || parts.length === 1 && /^Ask anything…(?: ".*")?$/.test(parts[0])) return {kind: 'empty'};
   if (parts.length > 1 && !parts.every(part => narrow.test(part))) return unknown;
-  return {kind: 'text', text: joinRows(parts, rest.map(row => row.length), lines[bottom].length - margin - 2).text};
+  const {text, starts} = joinRows(parts, rest.map(row => row.length), lines[bottom].length - margin - 2);
+  return withCaret(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - margin - 3));
 }
 
 /** What the box holds, and the next prompt the agent suggests when the box is empty and it draws one in faint text (a suggestion is not typed text: the box is `empty`). */
@@ -63,7 +69,7 @@ export const liftInputBox = (agent: string, screen: readonly string[], cursor?: 
 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
 export function readInputBox(agent: string, screen: readonly string[], faint?: readonly boolean[], cursor?: Cursor): BoxReading {
-  if (agent === 'OpenCode') return {box: liftOpenCodeBox(screen)};
+  if (agent === 'OpenCode') return {box: liftOpenCodeBox(screen, cursor)};
   const profile = profiles[agent];
   if (!profile) return {box: unknown};
   // Claude Code draws a no-break space after its prompt mark.
@@ -84,9 +90,7 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {box: {kind: 'empty'}};
   if (parts.length > 1 && !parts.every(part => narrow.test(part))) return {box: unknown};
   const {text, starts} = joinRows(parts, rows.map(row => row.length), lines[bottom].length);
-  // The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read).
-  const row = cursor ? cursor.y - top - 1 : -1;
-  return reading(text, row >= 0 && row < parts.length && cursor!.x >= 2 && narrow.test(parts[row]) ? starts[row] + Math.min(cursor!.x - 2, parts[row].length) : undefined);
+  return reading(text, cursor && caretAt(parts, starts, cursor.y - top - 1, cursor.x - 2));
 }
 
 /** The agent's input box on the live screen of `screen`, read with the faint cells where the backend has them: the one way to read the box, so a suggestion is never taken for typed text. */
