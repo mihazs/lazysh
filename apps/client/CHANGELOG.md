@@ -1,5 +1,28 @@
 # @lazysh/client
 
+## 2.13.0
+
+### Minor Changes
+
+- feat(agents): show the recorded Kimi Code goal and its status in the Agent view ([#4028](https://github.com/mihazs/lazysh/pull/4028))
+
+  <details><summary>Details</summary>
+
+  The read-only Kimi Code records view now shows the agent's current goal, its status (active, paused, blocked or complete) and its token and time use, and follows pause, resume, completion and clearing as the journal grows.
+
+  </details>
+
+### Patch Changes
+
+- feat(agents): show Gemini CLI messages of an unknown type as a "Not shown natively" line in the Agent view ([#4029](https://github.com/mihazs/lazysh/pull/4029))
+
+  <details><summary>Details</summary>
+
+  A Gemini CLI session message the Agent view does not map is no longer dropped: it shows as a muted line labelled with its type that opens to the text the CLI marks for display. Its raw content stays private.
+
+  </details>
+- test(android): force a native create failure and check the xterm.js fallback on the emulator ([#4030](https://github.com/mihazs/lazysh/pull/4030))
+
 ## 2.12.0
 
 ### Minor Changes

@@ -1,0 +1,3 @@
+- show the recorded Kimi Code goal and its status in the Agent view
+- show Gemini CLI messages of an unknown type as a "Not shown natively" line in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.13.0
