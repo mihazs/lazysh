@@ -11,6 +11,17 @@ const statusText = {running: 'agentToolRunning', ok: 'agentToolOk', error: 'agen
 const opText = {create: 'agentDiffCreate', edit: 'agentDiffEdit', delete: 'agentDiffDelete', rename: 'agentDiffRename'} as const satisfies Record<FileOp, string>;
 const TAIL = 20, DIFF_HEAD = 40;
 
+/** A changed file's absolute path on the host: itself, or a relative path joined to the agent's absolute working folder (`.` and `..` resolved).
+ * Undefined when it stays relative or climbs out of the root, so no button offers a path that can mean another file. */
+export function hostPath(path: string, folder?: string): string | undefined {
+  if (!path.startsWith('/') && !folder?.startsWith('/')) return undefined;
+  const parts: string[] = [];
+  for (const part of (path.startsWith('/') ? path : `${folder}/${path}`).split('/')) {
+    if (part === '..') { if (!parts.pop()) return undefined; } else if (part && part !== '.') parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
+
 export function CopyButton({text, label}: {text: string; label: 'agentToolCopy' | 'agentDiffCopy' | 'agentPastedCopy'}) {
   const [copied, setCopied] = useState(false);
   return <button type="button" className="subtle-button agent-tool-copy" onClick={async () => {
@@ -19,8 +30,9 @@ export function CopyButton({text, label}: {text: string; label: 'agentToolCopy' 
 }
 
 /** One card for a recorded tool call and its result: a one-line summary, the outcome, and the output tail with Show all and Copy.
- * An edit shows the lines it changed instead. `live` says the agent is still working, so a call without a result is running. */
-export default function AgentToolCard({use, result, live, resultMessage}: {use: ToolUse; result?: ToolResult; live: boolean; resultMessage?: string}) {
+ * An edit shows the lines it changed instead. `live` says the agent is still working, so a call without a result is running.
+ * `folder` is the agent's working folder, which a relative file path is resolved against to open it in Files or Diff. */
+export default function AgentToolCard({use, result, live, resultMessage, folder}: {use: ToolUse; result?: ToolResult; live: boolean; resultMessage?: string; folder?: string}) {
   const call = describeTool(use, result);
   const files = fileChanges(call);
   const [all, setAll] = useState(false), [wrap, setWrap] = useState(true);
@@ -39,14 +51,14 @@ export default function AgentToolCard({use, result, live, resultMessage}: {use: 
       {shown && <span className="agent-tool-status"><Mark size={14} aria-hidden="true" /><span className="agent-tool-status-text">{t(statusText[call.status])}{call.exitCode !== undefined && ` · ${t('agentToolExit', {code: call.exitCode})}`}</span></span>}
     </summary>
     {files.length > 0 ? <>
-      {files.map((file, index) => <section key={index} className="agent-diff-file">
+      {files.map((file, index) => {const target = hostPath(file.path, folder); return <section key={index} className="agent-diff-file">
         {(files.length > 1 || file.op !== 'edit') && <h5 data-op={file.op}>{t(opText[file.op])} {file.from ? `${file.from} → ${file.path}` : file.path} <span className="agent-diff-counts">+{file.added} −{file.removed}</span></h5>}
-        {file.path.startsWith('/') && <>
-          {file.op !== 'delete' && <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-file', {detail: file.path}))}>{t('agentDiffOpenFile', {path: file.path})}</button>}
-          <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-diff', {detail: file.path}))}>{t('agentDiffOpenDiff', {path: file.path})}</button>
+        {target && <>
+          {file.op !== 'delete' && <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-file', {detail: target}))}>{t('agentDiffOpenFile', {path: target})}</button>}
+          <button type="button" className="subtle-button agent-diff-open" onClick={() => window.dispatchEvent(new CustomEvent('lazysh-open-host-diff', {detail: target}))}>{t('agentDiffOpenDiff', {path: target})}</button>
         </>}
         <pre className="agent-diff-lines" data-wrap={wrap}>{(all ? file.lines : file.lines.slice(0, DIFF_HEAD)).map((line, row) => <span key={row} data-kind={line.kind}>{line.kind}{line.text}{'\n'}</span>)}</pre>
-      </section>)}
+      </section>;})}
       <div className="agent-tool-actions">
         {long && <button type="button" className="subtle-button" onClick={() => setAll(value => !value)}>{all ? t('agentToolFewer') : t('agentToolShowAll')}</button>}
         <button type="button" className="subtle-button" aria-pressed={wrap} onClick={() => setWrap(value => !value)}>{t('agentDiffWrap')}</button>

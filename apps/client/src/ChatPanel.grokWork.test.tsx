@@ -45,6 +45,13 @@ describe('a Grok Build conversation with work records in the Agent view',()=>{
     expect(card.querySelector('.agent-diff-lines')!.textContent).toBe('-let total = a + b;\n+let total = a + b + c;\n');
   });
 
+  it('opens a relative recorded edit from the folder the Agent view works in',async()=>{
+    reply=page({messages:[{id:'grok-tool-1',role:'assistant',blocks:[{type:'tool_use',id:'edit',name:'edit',text:JSON.stringify({...edit,file_path:'src/lib.rs'}),status:'completed'}]}]});
+    await openBound(bound,'/repo');await openFolds();
+    expect(screen.getByRole('button',{name:'Open /repo/src/lib.rs in Files'})).toBeTruthy();
+    expect(screen.getByRole('button',{name:'Open /repo/src/lib.rs in Diff'})).toBeTruthy();
+  });
+
   it('renders a tool the mapping does not know as an ordinary tool block, with no error',async()=>{
     await openBound(bound);await openFolds();
     expect(screen.queryByRole('alert')).toBeNull();
