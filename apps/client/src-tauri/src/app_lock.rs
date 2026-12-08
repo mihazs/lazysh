@@ -240,6 +240,9 @@ fn revoke_for(app: &AppHandle, replacement: bool, native: Option<u64>) {
             .state::<crate::host_browser::HostBrowsers>()
             .cancel_for_lock()
             .await;
+        if let Some(sessions) = handle.try_state::<crate::acp_sessions::AcpSessions>() {
+            sessions.cancel_for_lock().await;
+        }
         handle
             .state::<crate::transcript_watch::TranscriptWatches>()
             .cancel_for_lock()
@@ -892,13 +895,14 @@ mod tests {
                     return true;
                 }
                 let handler: fn(tauri::ipc::Invoke<tauri::test::MockRuntime>) -> bool =
-                    tauri::generate_handler![crate::ssh::list_hosts, crate::companion_settings::get_companion_settings, crate::companion_settings::update_companion_settings, crate::companion_settings::get_host_browser_settings, crate::companion_settings::update_host_browser_settings, crate::companion_settings::host_browser_clear_data, crate::companion::install_companion, crate::companion::install_companion_from_device, crate::companion::install_managed_herdr, crate::companion::remove_managed_herdr, crate::companion::check_companion_update, crate::companion::rollback_companion, crate::companion::hooks::companion_hooks, crate::companion::hooks::companion_hook_discovery, crate::companion::setup::companion_setup];
+                    tauri::generate_handler![crate::ssh::list_hosts, crate::companion_settings::get_companion_settings, crate::companion_settings::update_companion_settings, crate::companion_settings::get_host_browser_settings, crate::companion_settings::update_host_browser_settings, crate::companion_settings::host_browser_clear_data, crate::companion::install_companion, crate::companion::install_companion_from_device, crate::companion::install_managed_herdr, crate::companion::remove_managed_herdr, crate::companion::check_companion_update, crate::companion::rollback_companion, crate::companion::hooks::companion_hooks, crate::companion::hooks::companion_hook_discovery, crate::companion::setup::companion_setup, crate::acp_sessions::acp_open, crate::acp_sessions::acp_resume];
                 handler(invoke)
             })
             .build(tauri::generate_context!(test = true))
             .unwrap();
         app.manage(crate::ssh::AppState::new(directory.path().into()).unwrap());
         app.manage(crate::local::LocalState::default());
+        app.manage(crate::acp_sessions::AcpSessions::default());
         let authority = app.vault().access();
         authority
             .initialize(true, true, "synthetic native IPC".into())
@@ -972,12 +976,18 @@ mod tests {
             discovery.cmd = "companion_hook_discovery".into();
             discovery.body =
                 tauri::ipc::InvokeBody::Json(serde_json::json!({"sessionId":"not-connected"}));
+            let mut acp = request(nonce);
+            acp.cmd = "acp_open".into();
+            acp.body = tauri::ipc::InvokeBody::Json(
+                serde_json::json!({"hostSession":"not-connected","cwd":"/owned"}),
+            );
             let mut setup = request(nonce);
             setup.cmd = "companion_setup".into();
             setup.body = tauri::ipc::InvokeBody::Json(
                 serde_json::json!({"sessionId":"not-connected","request":{"action":"check"}}),
             );
             [
+                acp,
                 read,
                 update,
                 browser,
@@ -994,7 +1004,20 @@ mod tests {
                 setup,
             ]
         };
+        let resume_request = |nonce: Option<&str>| {
+            let mut value = request(nonce);
+            value.cmd = "acp_resume".into();
+            value.body = tauri::ipc::InvokeBody::Json(
+                serde_json::json!({"hostSession":"not-connected","id":"not-owned"}),
+            );
+            value
+        };
         let rejected = |nonce: Option<&str>| {
+            assert!(
+                tauri::test::get_ipc_response(&window, resume_request(nonce))
+                    .unwrap_err()
+                    .is_string()
+            );
             for request in protected_requests(nonce) {
                 let error = tauri::test::get_ipc_response(&window, request).unwrap_err();
                 assert!(
@@ -1004,6 +1027,9 @@ mod tests {
             }
         };
         let admitted = |nonce: &str| {
+            let resume =
+                tauri::test::get_ipc_response(&window, resume_request(Some(nonce))).unwrap_err();
+            assert_eq!(resume["kind"], "invalid_input");
             for request in protected_requests(Some(nonce)) {
                 let installer = request.cmd.starts_with("install_");
                 let error = tauri::test::get_ipc_response(&window, request).unwrap_err();

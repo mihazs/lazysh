@@ -1,7 +1,14 @@
+#[cfg(all(feature = "acp-form-test-fixtures", not(debug_assertions)))]
+compile_error!("ACP form fixture negotiation is unavailable in release builds");
+
 use chrono::{DateTime, SecondsFormat, Utc};
 pub mod account_usage;
 pub mod agent_models;
 pub mod antigravity_acp;
+mod antigravity_acp_forms;
+#[doc(hidden)]
+pub mod antigravity_acp_session;
+pub mod antigravity_acp_stream;
 pub mod approvals;
 pub mod auto_update;
 pub mod background;

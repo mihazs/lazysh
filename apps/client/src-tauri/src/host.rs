@@ -13,6 +13,8 @@ use serde::Serialize;
 #[cfg(desktop)]
 use std::path::{Path, PathBuf};
 use std::{pin::Pin, sync::Arc, time::Duration};
+#[cfg(desktop)]
+use tokio::io::AsyncWriteExt;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 
 pub(crate) enum Host {
@@ -137,6 +139,14 @@ impl CommandStream {
             }),
             #[cfg(desktop)]
             Self::Local(stream) => stream.next().await,
+        }
+    }
+    /// Send a chunk. The owner must retire the stream if this future is interrupted.
+    pub(crate) async fn write(&mut self, data: &[u8]) -> Result<()> {
+        match self {
+            Self::Remote(channel) => channel.data(data).await.map_err(SshError::from),
+            #[cfg(desktop)]
+            Self::Local(stream) => stream.stdin.write_all(data).await.map_err(SshError::from),
         }
     }
     /// Ends the command: stdin EOF first, so a companion stops its own children, then removal.

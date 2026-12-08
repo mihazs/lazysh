@@ -1638,8 +1638,16 @@ JSONL record waits for its newline; append-only growth does not silently splice 
 new source into the captured page. These are offline reader checks, not proof of
 an actual Codex/provider lifecycle or native Android/desktop acceptance.
 
+### Antigravity conversations over SSH
+
+Install Antigravity CLI on the SSH host and [sign in there](https://antigravity.google/docs/ide/extensions/acp#before-you-begin). Use the opt-in [Antigravity lifecycle hooks](agent-hooks.md#antigravity-cli) so lazysh can identify the reported session and its project. In that session's Agent view, select **Start Antigravity conversation**. This opens a separate conversation in the reported project on the same host. Antigravity keeps its credentials on that host.
+
+After the conversation opens, enter a message and select **Send**. Use **Cancel turn** to stop a running turn. When Antigravity requests permission, review the request and choose an available **Allow once** or **Reject once** option. Structured question forms are unavailable in release builds. If startup fails, check that `agy` is on the companion's host PATH and that Antigravity is signed in, then select **Try again**.
+
 ### Antigravity ACP capability probe
 
 Run `lazysh-agent antigravity-acp-probe` on the host to check whether its `agy acp` command accepts ACP protocol version 1. The command returns a JSON summary of the advertised session load, resume, list and close capabilities and image and embedded-context prompt capabilities. It sends only an initialization request, accepts at most 64 KiB of output within five seconds, then terminates the provider process. It suppresses provider output on failure.
+
+For an open Antigravity conversation, **Reconnect conversation** keeps the in-memory transcript. **Reload conversation history** requests provider replay for the same bound session if the provider advertises load support. The app replaces the transcript only after a complete replay within the companion's frame and size limits. Replay displays text from user and agent messages. Reload requires a live lazysh handle for that conversation. After leaving an idle conversation, **Restore previous Antigravity conversation** can reopen it from the same connected host and project for up to five minutes. The app closes the old process and retains a single-use receipt in memory. Locking or restarting lazysh clears the receipt.
 
 The probe starts the `agy` executable on the host's PATH, so Antigravity can read its own configuration and credentials. It creates no session and does not test whether authentication, prompting or permission handling works. Those capabilities remain tracked in [#3207](https://github.com/mihazs/lazysh/issues/3207).

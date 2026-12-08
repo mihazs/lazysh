@@ -2484,3 +2484,311 @@ describe('a terminal that New agent started without a multiplexer',()=>{
     expect(screen.queryByText('The build uses Vite.')).toBeNull();
   });
 });
+
+function antigravityHost(open:()=>unknown,project:()=>string=()=>'/work',frames?:Array<(frame:unknown)=>void>,retainFor:number|null=300) {
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{...row('Antigravity','%3'),project:project()}]};
+    if(command==='tmux_chat')return tmuxChatReply(command,args);
+    if(command==='acp_open')return open();
+    if(command==='acp_next')return new Promise(resolve=>{frames?.push(resolve);});
+    if(command==='acp_close')return args && 'remember' in args && args.remember?retainFor:null;
+    if(command==='acp_prompt'||command==='acp_cancel'||command==='acp_resume'||command==='acp_decide'||command==='acp_answer_form')return undefined;
+    throw new Error(`Unexpected ${command}`);
+  });
+}
+async function startAntigravity() {
+  fireEvent.click(screen.getByRole('button',{name:'Start Antigravity conversation'}));
+  await advance(0);
+}
+
+it('starts a separate Antigravity conversation for the selected host and closes it when hidden',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];
+  let reopened=false;
+  antigravityHost(()=>reopened
+    ? {id:'restored-handle',sessionId:'provider-session',entries:[{role:'agent',text:'restored from the closed session'}]}
+    : {id:'owned-handle',sessionId:'provider-session'},undefined,frames);
+  const view=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(calls('acp_open')).toEqual([]);
+  expect(screen.getByText('Start a separate conversation in /work.')).toBeTruthy();
+  expect(screen.getByText('Structured question forms are not supported; Antigravity may ask in chat instead.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Start Antigravity conversation'}));
+  await advance(0);
+  expect(calls('acp_open')).toEqual([{hostSession:'ssh',cwd:'/work',permissions:true}]);
+  fireEvent.change(screen.getByRole('textbox',{name:'Message'}),{target:{value:'hello'}});
+  fireEvent.click(screen.getByRole('button',{name:'Send'}));
+  await advance(0);
+  expect(calls('acp_prompt')).toEqual([{hostSession:'ssh',id:'owned-handle',text:'hello'}]);
+  await act(async()=>frames.shift()!({type:'update',sessionId:'provider-session',event:{params:{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'answer'}}}}}));
+  expect(screen.getByText('answer')).toBeTruthy();
+  await act(async()=>frames.shift()!({type:'update',sessionId:'provider-session',event:{params:{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:' again'}}}}}));
+  expect(screen.getByText('answer again')).toBeTruthy();
+  await act(async()=>frames.shift()!({type:'update',sessionId:'provider-session',event:{params:{update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:' Choose in chat?'}}}}}));
+  expect(screen.getByText('answer again Choose in chat?')).toBeTruthy();
+  await act(async()=>frames.shift()!({type:'update',sessionId:'provider-session',event:{params:{update:{sessionUpdate:'tool_call',title:'Read file'}}}}));
+  expect(screen.getByText('Tool: Read file')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Cancel turn'}));
+  await advance(0);
+  expect(calls('acp_cancel')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+  await act(async()=>frames.shift()!({type:'finished',sessionId:'provider-session',result:{stopReason:'cancelled'}}));
+  expect(screen.getByText('Turn cancelled.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Reconnect conversation'}));await advance(0);
+  expect(calls('acp_resume')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+  await act(async()=>frames.shift()!({type:'resumed',sessionId:'provider-session'}));
+  expect(screen.getByText('Conversation reconnected. Earlier messages remain here.')).toBeTruthy();
+  expect(screen.getByText('answer again Choose in chat?')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Reload conversation history'}));await advance(0);
+  expect(calls('acp_resume').at(-1)).toEqual({hostSession:'ssh',id:'owned-handle',history:true});
+  expect(screen.getByText('answer again Choose in chat?')).toBeTruthy();
+  await act(async()=>frames.shift()!({type:'replayed',sessionId:'provider-session',entries:[{role:'user',text:'previous question'},{role:'agent',text:'previous answer'}]}));
+  expect(screen.getByText('Conversation history reloaded.')).toBeTruthy();
+  expect(screen.queryByText('answer again Choose in chat?')).toBeNull();
+  const replayed=screen.getByText('previous question').parentElement!;
+  expect(replayed.textContent).toContain('previous answer');
+  view.rerender(<AgentView sessionId="ssh" shown={false} tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle',remember:true}]);
+  reopened=true;
+  view.rerender(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button',{name:'Restore previous Antigravity conversation'}));
+  await advance(0);
+  expect(calls('acp_open').at(-1)).toEqual({hostSession:'ssh',cwd:'/work',permissions:true,previous:'owned-handle'});
+  expect(screen.getByText('restored from the closed session')).toBeTruthy();
+
+});
+
+it.each([null,1])('hides Antigravity restore when the native receipt is absent or expires (%s)',async(retainFor)=>{
+  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,undefined,retainFor);
+  const page=(shown:boolean)=><AgentView sessionId="ssh" shown={shown} tmux onShowTerminal={()=>{}}/>;
+  const view=render(page(true));
+  await advance(0);await startAntigravity();
+  view.rerender(page(false));await advance(0);
+  view.rerender(page(true));await advance(0);
+  const restore=()=>screen.queryByRole('button',{name:'Restore previous Antigravity conversation'});
+  if(retainFor) {
+    expect(restore()).toBeTruthy();
+    await advance(1_001);
+  }
+  expect(restore()).toBeNull();
+});
+
+async function beginPermissionTest(frames:Array<(frame:unknown)=>void>) {
+  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,frames);
+  const view=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);await startAntigravity();
+  fireEvent.change(screen.getByRole('textbox',{name:'Message'}),{target:{value:'read'}});
+  fireEvent.click(screen.getByRole('button',{name:'Send'}));await advance(0);
+  return view;
+}
+
+it('shows the bounded request and sends only the chosen permission for the live turn',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];
+  await beginPermissionTest(frames);
+  const request={token:'one',title:'Read file',toolCallId:'tool-1',input:{path:'/work/file'},options:[{id:'allow',name:'Allow once',kind:'allow_once'},{id:'deny',name:'Reject once',kind:'reject_once'}],expiresInSeconds:60};
+  await act(async()=>frames.shift()!({type:'permission',sessionId:'provider-session',request}));
+  const group=screen.getByRole('group',{name:'Permission request'});
+  expect(within(group).getByText('Read file')).toBeTruthy();expect(within(group).getByText(/\/work\/file/)).toBeTruthy();expect(within(group).getByText('Tool call: tool-1')).toBeTruthy();
+  fireEvent.click(within(group).getByRole('button',{name:'Reject once: Reject once'}));await advance(0);
+  expect(calls('acp_decide')).toEqual([{hostSession:'ssh',id:'owned-handle',token:'one',option:'deny'}]);
+  expect(screen.queryByRole('group',{name:'Permission request'})).toBeNull();
+  await act(async()=>frames.shift()!({type:'permissionClosed',sessionId:'provider-session',request:{token:'one',reason:'selected'}}));
+  await act(async()=>frames.shift()!({type:'finished',sessionId:'provider-session',result:{stopReason:'end_turn'}}));
+});
+
+it('dismisses a permission by cancelling the turn',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  await act(async()=>frames.shift()!({type:'permission',sessionId:'provider-session',request:{token:'one',title:'Read',toolCallId:'t',input:{path:'/work'},options:[{id:'allow',name:'Allow once',kind:'allow_once'}],expiresInSeconds:60}}));
+  fireEvent.click(screen.getByRole('button',{name:'Dismiss and cancel turn'}));await advance(0);
+  expect(calls('acp_decide')).toEqual([]);expect(calls('acp_cancel')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+  expect(screen.queryByRole('group',{name:'Permission request'})).toBeNull();
+});
+
+it('cancels an expired permission and never chooses an option',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  await act(async()=>frames.shift()!({type:'permission',sessionId:'provider-session',request:{token:'expiring',title:'Read',toolCallId:'t',input:{path:'/work'},options:[{id:'allow',name:'Allow once',kind:'allow_once'}],expiresInSeconds:1}}));
+  await advance(1001);
+  expect(screen.queryByRole('group',{name:'Permission request'})).toBeNull();
+  expect(calls('acp_decide')).toEqual([]);expect(calls('acp_cancel')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+});
+
+it('retires permission controls when the selected view closes',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];const view=await beginPermissionTest(frames);
+  await act(async()=>frames.shift()!({type:'permission',sessionId:'provider-session',request:{token:'one',title:'Read',toolCallId:'t',input:{path:'/work'},options:[{id:'allow',name:'Allow once',kind:'allow_once'}],expiresInSeconds:60}}));
+  const choice=screen.getByRole('button',{name:'Allow once: Allow once'});
+  view.rerender(<AgentView sessionId="ssh" shown={false} tmux onShowTerminal={()=>{}}/>);await advance(0);
+  fireEvent.click(choice);expect(calls('acp_decide')).toEqual([]);expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+});
+
+it('reviews structured answers before sending one bound form response',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  const request={token:'form-one',message:'Choose the plan',toolCallId:'tool-1',expiresInSeconds:60,schema:{properties:{name:{type:'string',title:'Name',minLength:2,pattern:'^[A-Za-z]+$'},mode:{type:'string',title:'Mode',oneOf:[{const:'s',title:'Safe',description:'Conservative changes'},{const:'f',title:'Fast'}]},count:{type:'integer',title:'Count',minimum:1,maximum:3},enabled:{type:'boolean',title:'Enabled'},tags:{type:'array',title:'Tags',items:{anyOf:[{const:'a',title:'Alpha'},{const:'b',title:'Beta'}]},minItems:1}},required:['name','mode','count','enabled','tags']}};
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request}));
+  expect(screen.getByText('Choose the plan')).toBeTruthy();expect(screen.getByText('Pattern: ^[A-Za-z]+$')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Review answers'}));expect(screen.getByRole('alert')).toBeTruthy();
+  fireEvent.change(screen.getByRole('textbox',{name:'Name *'}),{target:{value:'Ada'}});
+  expect(screen.getByRole('option',{name:'Safe — Conservative changes'})).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox',{name:'Mode *'}),{target:{value:'1'}});
+  fireEvent.change(screen.getByRole('spinbutton',{name:'Count *'}),{target:{value:'2'}});
+  fireEvent.change(screen.getByRole('combobox',{name:'Enabled *'}),{target:{value:'1'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'Alpha'}));
+  fireEvent.click(screen.getByRole('button',{name:'Review answers'}));
+  expect(calls('acp_answer_form')).toEqual([]);expect(screen.getByText(/"name": "Ada"/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Edit answers'}));
+  fireEvent.change(screen.getByRole('textbox',{name:'Name *'}),{target:{value:'Adele'}});
+  fireEvent.click(screen.getByRole('button',{name:'Review answers'}));const send=screen.getByRole('button',{name:'Send answers'});fireEvent.click(send);fireEvent.click(send);await advance(0);
+  expect(calls('acp_answer_form')).toEqual([{hostSession:'ssh',id:'owned-handle',token:'form-one',action:'accept',content:{name:'Adele',mode:'s',count:2,enabled:true,tags:['a']}}]);
+  expect(screen.queryByRole('group',{name:'Antigravity requests information'})).toBeNull();
+});
+
+it.each(['decline','cancel'] as const)('explicitly %ss a structured question',async(action)=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request:{token:'form-two',message:'Choose',toolCallId:null,expiresInSeconds:60,schema:{properties:{}}}}));
+  fireEvent.click(screen.getByRole('button',{name:action==='decline'?'Decline question':'Cancel question'}));await advance(0);
+  expect(calls('acp_answer_form')).toEqual([{hostSession:'ssh',id:'owned-handle',token:'form-two',action}]);
+});
+
+it('keeps the form draft on a native validation rejection and allows retry',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request:{token:'retry',message:'Choose',toolCallId:null,expiresInSeconds:60,schema:{properties:{name:{type:'string',title:'Name'}},required:['name']}}}));
+  fireEvent.change(screen.getByRole('textbox',{name:'Name *'}),{target:{value:'Ada'}});fireEvent.click(screen.getByRole('button',{name:'Review answers'}));
+  vi.mocked(invoke).mockImplementationOnce(async()=>{throw {kind:'invalid_form_answer'};});
+  fireEvent.click(screen.getByRole('button',{name:'Send answers'}));await advance(0);
+  expect(screen.getByRole('alert').textContent).toContain('not accepted');expect(screen.getByText(/"name": "Ada"/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Edit answers'}));expect((screen.getByRole('textbox',{name:'Name *'}) as HTMLInputElement).value).toBe('Ada');
+  fireEvent.click(screen.getByRole('button',{name:'Review answers'}));fireEvent.click(screen.getByRole('button',{name:'Send answers'}));await advance(0);
+  expect(calls('acp_answer_form')).toHaveLength(2);expect(calls('acp_close')).toEqual([]);
+});
+
+it('keeps inherited field names and empty option values distinct from placeholders',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  const schema={properties:{constructor:{type:'string',title:'Constructor'},choice:{type:'string',title:'Choice',enum:['','x']}},required:['constructor','choice']};
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request:{token:'special',message:'Choose',toolCallId:null,expiresInSeconds:60,schema}}));
+  expect((screen.getByRole('textbox',{name:'Constructor *'}) as HTMLInputElement).value).toBe('');
+  fireEvent.change(screen.getByRole('textbox',{name:'Constructor *'}),{target:{value:'safe'}});
+  fireEvent.change(screen.getByRole('combobox',{name:'Choice *'}),{target:{value:'1'}});
+  fireEvent.click(screen.getByRole('button',{name:'Review answers'}));expect(screen.getByText(/"choice": ""/)).toBeTruthy();
+});
+
+it('retires a structured question after expiry or view closure',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];const view=await beginPermissionTest(frames);
+  const request={token:'form-old',message:'Choose',toolCallId:null,expiresInSeconds:1,schema:{properties:{}}};
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request}));
+  const decline=screen.getByRole('button',{name:'Decline question'});await advance(1001);fireEvent.click(decline);
+  expect(calls('acp_answer_form')).toEqual([]);
+  await act(async()=>frames.shift()!({type:'formClosed',sessionId:'provider-session',request:{token:'form-old',reason:'expired'}}));
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request:{...request,token:'form-new',expiresInSeconds:60}}));
+  await act(async()=>frames.shift()!({type:'formClosed',sessionId:'provider-session',request:{token:'form-old',reason:'expired'}}));
+  expect(screen.getByRole('group',{name:'Antigravity requests information'})).toBeTruthy();
+  const stale=screen.getByRole('button',{name:'Decline question'});view.rerender(<AgentView sessionId="ssh" shown={false} tmux onShowTerminal={()=>{}}/>);await advance(0);fireEvent.click(stale);
+  expect(calls('acp_answer_form')).toEqual([]);expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+});
+
+it('rejects a stale structured answer after access is revoked',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];await beginPermissionTest(frames);
+  await act(async()=>frames.shift()!({type:'form',sessionId:'provider-session',request:{token:'revoked',message:'Choose',toolCallId:null,expiresInSeconds:60,schema:{properties:{}}}}));
+  const decline=screen.getByRole('button',{name:'Decline question'});await act(async()=>access(true));fireEvent.click(decline);
+  expect(calls('acp_answer_form')).toEqual([]);
+});
+
+it('keeps simultaneous Antigravity forms tied to their host and handle',async()=>{
+  const frames=new Map<string,(frame:unknown)=>void>();
+  const hosts=['first','second'];
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    if(command==='agent_snapshot')return {schemaVersion:1,sessions:[row('Antigravity','%3')]};
+    if(command==='tmux_chat')return tmuxChatReply(command,args);
+    const {hostSession}=args as {hostSession:string};
+    if(command==='acp_open')return {id:`handle-${hostSession}`,sessionId:'same-provider-session'};
+    if(command==='acp_next')return new Promise(resolve=>{frames.set(hostSession,resolve);});
+    if(command==='acp_prompt'||command==='acp_answer_form'||command==='acp_close')return undefined;
+    throw new Error(`Unexpected ${command}`);
+  });
+  render(<>{hosts.map(id=><section key={id} aria-label={id}><AgentView sessionId={id} shown tmux onShowTerminal={()=>{}}/></section>)}</>);
+  await advance(0);
+  const host=(id:string)=>within(screen.getByRole('region',{name:id}));
+  for(const id of hosts) {
+    fireEvent.click(host(id).getByRole('button',{name:'Start Antigravity conversation'}));
+    await advance(0);
+    fireEvent.change(host(id).getByRole('textbox',{name:'Message'}),{target:{value:`Prompt for ${id}`}});
+    fireEvent.click(host(id).getByRole('button',{name:'Send'}));
+    await advance(0);
+    await act(async()=>frames.get(id)!({type:'form',sessionId:'same-provider-session',request:{
+      token:'same-token',message:`Question for ${id}`,schema:{type:'object',properties:{}},expiresInSeconds:30,
+    }}));
+  }
+  fireEvent.click(host('first').getByRole('button',{name:'Decline question'}));await advance(0);
+  expect(host('second').getByText('Question for second')).toBeTruthy();
+  fireEvent.click(host('second').getByRole('button',{name:'Cancel question'}));await advance(0);
+  expect(calls('acp_answer_form')).toEqual([
+    {hostSession:'first',id:'handle-first',token:'same-token',action:'decline'},
+    {hostSession:'second',id:'handle-second',token:'same-token',action:'cancel'},
+  ]);
+});
+
+it('closes a late Antigravity start after the selected host is hidden',async()=>{
+  let finish!:(value:unknown)=>void;
+  antigravityHost(()=>new Promise(resolve=>{finish=resolve;}));
+  const view=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button',{name:'Start Antigravity conversation'}));
+  view.rerender(<AgentView sessionId="ssh" shown={false} tmux onShowTerminal={()=>{}}/>);
+  await act(async()=>finish({id:'late-handle',sessionId:'provider-session'}));
+  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'late-handle'}]);
+  expect(calls('acp_next')).toEqual([]);
+});
+
+it('retries a failed Antigravity start on the same selected host',async()=>{
+  let attempt=0;
+  antigravityHost(()=>{if(++attempt===1)throw new Error('unavailable');return {id:'retry-handle',sessionId:'provider-session'};});
+  await mountTmux();
+  await startAntigravity();
+  expect(screen.getByRole('alert').textContent).toContain('unavailable');
+  expect(screen.getByText('Check that the Antigravity CLI is installed and signed in on the selected host.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Try again'}));await advance(0);
+  expect(screen.getByRole('textbox',{name:'Message'})).toBeTruthy();
+  expect(calls('acp_open')).toEqual([{hostSession:'ssh',cwd:'/work',permissions:true},{hostSession:'ssh',cwd:'/work',permissions:true}]);
+});
+
+it('retires Antigravity controls on host and access changes',async()=>{
+  antigravityHost(()=>({id:'bound-handle',sessionId:'provider-session'}));
+  const view=render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);await advance(0);
+  await startAntigravity();
+  view.rerender(<AgentView sessionId="new-host" shown tmux onShowTerminal={()=>{}}/>);await advance(0);
+  expect(calls('acp_close')).toContainEqual({hostSession:'ssh',id:'bound-handle',remember:true});
+  expect(screen.queryByRole('button',{name:'Restore previous Antigravity conversation'})).toBeNull();
+  await startAntigravity();
+  await act(async()=>access(true));
+  expect(screen.queryByRole('textbox',{name:'Message'})).toBeNull();
+});
+
+it('closes Antigravity when the selected project changes',async()=>{
+  let project='/work';
+  antigravityHost(()=>({id:'project-handle',sessionId:'provider-session'}),()=>project);
+  await mountTmux();
+  await startAntigravity();
+  project='/other';await advance(5000);
+  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'project-handle',remember:true}]);
+  expect(screen.queryByRole('button',{name:'Restore previous Antigravity conversation'})).toBeNull();
+  expect(screen.getByText('Start a separate conversation in /other.')).toBeTruthy();
+});
+
+it('keeps the current Antigravity conversation usable when reconnect is unsupported',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];
+  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,frames);
+  await mountTmux();await startAntigravity();
+  fireEvent.click(screen.getByRole('button',{name:'Reconnect conversation'}));await advance(0);
+  await act(async()=>frames.shift()!({type:'resumeUnavailable',sessionId:'provider-session'}));
+  expect(screen.getByText('Reconnect unavailable. The current conversation is still open.')).toBeTruthy();
+  fireEvent.change(screen.getByRole('textbox',{name:'Message'}),{target:{value:'still here'}});
+  fireEvent.click(screen.getByRole('button',{name:'Send'}));await advance(0);
+  expect(calls('acp_prompt')).toEqual([{hostSession:'ssh',id:'owned-handle',text:'still here'}]);
+});
+
+it('rejects an unsolicited Antigravity resume receipt',async()=>{
+  const frames:Array<(frame:unknown)=>void>=[];
+  antigravityHost(()=>({id:'owned-handle',sessionId:'provider-session'}),undefined,frames);
+  await mountTmux();await startAntigravity();
+  await act(async()=>frames.shift()!({type:'resumed',sessionId:'provider-session'}));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(calls('acp_close')).toEqual([{hostSession:'ssh',id:'owned-handle'}]);
+});
