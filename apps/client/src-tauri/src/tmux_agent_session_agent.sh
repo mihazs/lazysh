@@ -4,7 +4,7 @@
 # prompt, answered question, interrupt and mode change to a second file. No provider, network or account is used.
 # With a fifth argument it also acts as a reporting agent: it shows each prompt in its pane, logs every key it reads to
 # `$log.keys`, and a `hold ...` prompt keeps its turn running until `$log.release` exists or the next prompt is submitted, as a real agent
-# finishes or abandons its work when told something new. A `background ...` or `subagent ...` prompt that contains `hold` keeps that work running until `$log.end` exists. The value `report` also runs the
+# finishes or abandons its work when told something new. A `hold ...` prompt that contains `queue` also queues what is submitted during its turn the way Claude Code does (a `queue-operation` record and a line in the pane) and takes the oldest queued prompt as the next turn once the held one ends. A `background ...` or `subagent ...` prompt that contains `hold` keeps that work running until `$log.end` exists. The value `report` also runs the
 # companion's `ingest --reported-history` hook the way Claude Code's hooks do (a tmux pane names itself through TMUX_PANE);
 # any other value (`keys`) leaves the report to the multiplexer that hosts the pane, as Herdr's own session report does.
 # The value `opencode` makes it OpenCode 2.2 instead: `$transcript` is then the SQLite database that agent keeps every session in
@@ -12,7 +12,7 @@
 # `session.status` report through `ingest --agent opencode`.
 transcript=$1 log=$2 companion=$3 state=$4 report=$5
 modes=('manual mode on' 'accept edits on' 'plan mode on')
-mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0
+mode=0 buf='' pending='' asking=0 pasting=0 count=0 parent=null due=0 sub_due=0 flow_due=0 held=0 queueing=0 queued=()
 session=${transcript%.jsonl}
 opencode_session=ses_5f0c1d2e00aa
 now_ms() { printf '%s' "$((${EPOCHREALTIME/./} / 1000))"; }
@@ -106,6 +106,46 @@ hint() {
   fi
 }
 
+# A Claude Code `queue-operation` record: `enqueue` when a prompt is typed while a turn runs, `dequeue` when the agent takes it.
+queue_op() {
+  printf '{"type":"queue-operation","operation":"%s","timestamp":"%s","sessionId":"5f0c1d2e-0000-4000-8000-0000000000aa","content":"%s"}\n' \
+    "$1" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$(escape "$2")" >> "$transcript"
+}
+queue_prompt() {
+  note "QUEUED $(escape "$buf")"
+  queue_op enqueue "$buf"
+  queued+=("$buf")
+  printf '\r\n  queued: %s\r\n' "${buf//$'\n'/$'\r\n'}"
+}
+# The held turn ended: the agent takes the oldest queued prompt as its next turn.
+take_queued() {
+  ((${#queued[@]})) || return 0
+  buf=${queued[0]}; queued=("${queued[@]:1}")
+  queue_op dequeue "$buf"
+  submit
+  buf=
+}
+submit() {
+  if ((held)); then held=0; note HOLD_ENDED; text 'Finished the held work.'; hint '? for shortcuts'; hook Stop ''; fi
+  note "SUBMIT $(escape "$buf")"
+  user "$buf"
+  shown "$buf"
+  hook UserPromptSubmit ",\"prompt\":\"$(escape "$buf")\""
+  case $buf in
+    hold*) note HOLD; held=1; queueing=0; [[ $buf == *queue* ]] && queueing=1; hint 'esc to interrupt' ;;
+    ask*) asking=1; note ASKING; ask; hook Notification ",\"notification_type\":\"elicitation_dialog\"" ;;
+    permission*) note PERMISSION_ASKED
+      case $(permission) in
+        *'"behavior":"allow"'*) note 'PERMISSION allow'; text 'Ran the command.' ;;
+        *) note 'PERMISSION deny'; text 'Not allowed.' ;;
+      esac ;;
+    subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)) ;;
+    workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
+    background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)) ;;
+    *) text "Answered: ${buf:0:40}"; hook Stop '' ;;
+  esac
+}
+
 if [[ $report == opencode ]]; then
   mkdir -p "${transcript%/*}"
   sqlite3 "$transcript" "PRAGMA journal_mode=WAL; CREATE TABLE session_v2(id TEXT PRIMARY KEY,title TEXT,revert TEXT,directory TEXT,time_updated INTEGER); CREATE TABLE session_message(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,seq INTEGER,data TEXT,time_created INTEGER); CREATE TABLE session_inbox(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,delivery TEXT); INSERT INTO session_v2 VALUES('$opencode_session','Fixture work',NULL,'/work/fixture',$(now_ms));" > /dev/null
@@ -126,7 +166,7 @@ while true; do
     if ((due && now >= due)); then due=0; note BACKGROUND_ENDED; ended; fi
     if ((sub_due && now >= sub_due)); then sub_due=0; note SUBAGENT_ENDED; subagent_ended; fi
     if ((flow_due && now >= flow_due)); then flow_due=0; note WORKFLOW_ENDED; workflow_ended; fi
-    if ((held)) && [[ -e $log.release ]]; then held=0; note HOLD_ENDED; text 'Finished the held work.'; hint '? for shortcuts'; hook Stop ''; fi
+    if ((held)) && [[ -e $log.release ]]; then held=0; note HOLD_ENDED; text 'Finished the held work.'; hint '? for shortcuts'; hook Stop ''; take_queued; fi
     continue
   fi
   ((status == 0)) || break
@@ -152,24 +192,7 @@ while true; do
   if ((pasting)); then buf+=${key//$'\r'/$'\n'}; continue; fi
   # Enter reaches a bash read as CR or LF depending on the tty settings in force, so either byte submits.
   if [[ $key == $'\r' || $key == $'\n' ]]; then
-    if ((held)); then held=0; note HOLD_ENDED; text 'Finished the held work.'; hint '? for shortcuts'; hook Stop ''; fi
-    note "SUBMIT $(escape "$buf")"
-    user "$buf"
-    shown "$buf"
-    hook UserPromptSubmit ",\"prompt\":\"$(escape "$buf")\""
-    case $buf in
-      hold*) note HOLD; held=1; hint 'esc to interrupt' ;;
-      ask*) asking=1; note ASKING; ask; hook Notification ",\"notification_type\":\"elicitation_dialog\"" ;;
-      permission*) note PERMISSION_ASKED
-        case $(permission) in
-          *'"behavior":"allow"'*) note 'PERMISSION allow'; text 'Ran the command.' ;;
-          *) note 'PERMISSION deny'; text 'Not allowed.' ;;
-        esac ;;
-      subagent*) note SUBAGENT; subagent; sub_due=$((${EPOCHREALTIME/./} / 1000 + 1500)); [[ $buf == *hold* ]] && sub_due=$((1 << 62)) ;;
-      workflow*) note WORKFLOW; workflow; flow_due=$((${EPOCHREALTIME/./} / 1000 + 1500)) ;;
-      background*) note BACKGROUND; background; due=$((${EPOCHREALTIME/./} / 1000 + 1000)); [[ $buf == *hold* ]] && due=$((1 << 62)) ;;
-      *) text "Answered: ${buf:0:40}"; hook Stop '' ;;
-    esac
+    if ((held && queueing)); then queue_prompt; else submit; fi
     buf=
     continue
   fi
