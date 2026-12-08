@@ -1,6 +1,7 @@
 import {$, browser} from '@wdio/globals';
 import Page from '../page';
-import {boundedHostKeyStage} from '../../support/hostKeyStage';
+import {adbFor, APP_PACKAGE} from '../../support/device';
+import {boundedHostKeyStage, deviceEvidence} from '../../support/hostKeyStage';
 
 /** The Connect to <host> dialog and the first-use host key review that follows it. */
 class ConnectDialogComponent extends Page {
@@ -38,7 +39,8 @@ class ConnectDialogComponent extends Page {
           form: shown(form), error: shown(form?.querySelector('[role="alert"]') ?? null),
           disabled: !!form?.querySelector('button[type="submit"]:disabled'), terminal: shown(document.querySelector('.terminal-canvas'))};
       }));
-      console.error(`Owned host-key review stage: ${stage}`);
+      const {adb, app, webviews} = await deviceEvidence(adbFor(process.env.ANDROID_SERIAL ?? ''), APP_PACKAGE).catch(() => ({adb: 'unknown', app: 'unknown', webviews: 'unknown'}));
+      console.error(`Owned host-key review stage: ${stage}; device: ${adb}; app: ${app}; WebView sockets: ${webviews}`);
       throw error;
     }
     return this.fingerprint.getText();
