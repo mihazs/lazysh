@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {ReportingAgent} from './reportingAgent';
+import {ReportingAgent,TmuxReportingAgent} from './reportingAgent';
+import type {ownedSshGui} from './sshUi';
 
 // A real agent turn is a section of the conversation; the report of its pane is what binds the view to it.
 const turns='section.agent-view:not([hidden]) section.agent-turn';
@@ -16,6 +17,23 @@ export async function showAgent(agent:ReportingAgent,expected:string) {
   }
   return view;
 }
+/** A reporting agent in a real tmux pane whose first prompt, typed in the terminal, seeds the conversation the Agent view then follows; all later input is from Agent view controls. */
+export async function startSeeded(fixture:ReturnType<typeof ownedSshGui>) {
+  const agent=await TmuxReportingAgent.start(fixture);
+  await agent.type('first question');
+  await agent.waitFor('SUBMIT first question');
+  return {agent,view:await showAgent(agent,'Answered: first question')};
+}
+
+/** Sends `text` from the Agent view composer; the keys the pane receives are the typed prompt and one Enter. */
+export async function sendFromView(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>,text:string) {
+  const draft=await view.$('textarea[aria-label="Draft for this terminal"]');
+  await draft.setValue(text);
+  await agent.browser.waitUntil(async()=>await draft.getValue()===text,{timeout:5_000,timeoutMsg:`WebDriver left ${JSON.stringify(await draft.getValue())} in the composer`});
+  const send=await view.$('button[aria-label="Send to the agent"]');
+  await send.waitForEnabled({timeout:20_000});await send.click();
+}
+
 const showTerminal=async(agent:ReportingAgent)=>{
   await (await agent.browser.$(`${ReportingAgent.switcher} button[aria-label="Terminal"]`)).click();
   await agent.terminal.waitForDisplayed({timeout:20_000});
