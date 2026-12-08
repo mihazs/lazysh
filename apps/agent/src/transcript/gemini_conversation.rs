@@ -191,6 +191,17 @@ fn display(message: &Value) -> Vec<Value> {
         message["id"].as_str().unwrap_or_default(),
         message["type"].as_str(),
     );
+    // A type the CLI added after this adapter: a labelled line with its display text, never the raw content.
+    if let Some(kind) =
+        kind.filter(|kind| !matches!(*kind, "user" | "gemini" | "info" | "warning" | "error"))
+    {
+        return vec![super::events::unmapped_message(
+            id,
+            kind,
+            &text_of(&message["displayContent"]),
+            &message["timestamp"],
+        )];
+    }
     let mut shown = Vec::new();
     let mut push = |role: &str, id: String, blocks: Vec<Value>| {
         if blocks.is_empty() {

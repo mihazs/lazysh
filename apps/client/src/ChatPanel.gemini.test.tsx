@@ -51,6 +51,14 @@ describe('a Gemini CLI conversation in the Agent view',()=>{
     expect(document.body.textContent).toContain('A recorded warning');
   });
 
+  it('shows a message type the adapter does not map as a Not shown natively line that opens to its display text',async()=>{
+    reply=page({messages:[{id:'x',role:'event',blocks:[],event:{kind:'unmapped',text:'plugin_status',detail:'build: 3 jobs running'}}]});
+    await open();
+    expect(document.body.textContent).toContain('Not shown natively');
+    expect(document.body.textContent).toContain('plugin_status');
+    expect(document.querySelector('.agent-event pre')?.textContent).toBe('build: 3 jobs running');
+  });
+
   it('reads the session file through the companion with the Gemini adapter and its conversation view',async()=>{
     await open();
     const [, args] = vi.mocked(invoke).mock.calls.find(([command])=>command==='agent_transcript')!;
