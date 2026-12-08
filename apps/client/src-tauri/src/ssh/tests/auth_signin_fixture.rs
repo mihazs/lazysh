@@ -19,80 +19,9 @@ use tauri::Manager;
 type App = tauri::App<tauri::test::MockRuntime>;
 type Seen = Arc<std::sync::Mutex<Vec<Value>>>;
 
-const IDP: &str = r#"
-import base64, hashlib, http.server, json, secrets, sys, urllib.parse
-codes = {}
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def reply(self, status, body, kind='application/json'):
-        data = body.encode()
-        self.send_response(status); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
-    def do_GET(self):
-        url = urllib.parse.urlparse(self.path); query = urllib.parse.parse_qs(url.query)
-        if url.path == '/authorize':
-            code = secrets.token_hex(8)
-            codes[code] = {'redirect_uri': query['redirect_uri'][0], 'challenge': query['code_challenge'][0]}
-            target = query['redirect_uri'][0] + '?' + urllib.parse.urlencode({'code': code, 'state': query['state'][0]})
-            self.send_response(302); self.send_header('Location', target); self.send_header('Content-Length', '0'); self.end_headers()
-        elif url.path == '/device':
-            self.reply(200, 'enter the code', 'text/plain')
-        else:
-            self.reply(404, '{}')
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        entry = codes.pop(body.get('code'), None)
-        verifier = hashlib.sha256(body.get('code_verifier', '').encode()).digest()
-        challenge = base64.urlsafe_b64encode(verifier).rstrip(b'=').decode()
-        # RFC 6749 4.1.3: the redirect URI must be exactly the one the authorization request used.
-        if entry and entry['redirect_uri'] == body.get('redirect_uri') and entry['challenge'] == challenge:
-            self.reply(200, json.dumps({'access_token': 'TOKEN-' + secrets.token_hex(6)}))
-        else:
-            self.reply(400, json.dumps({'error': 'invalid_grant'}))
-server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-print(server.server_address[1], flush=True)
-server.serve_forever()
-"#;
-
-const CLI: &str = r#"
-import base64, hashlib, http.server, json, secrets, sys, threading, urllib.parse, urllib.request
-mode, idp, result = sys.argv[1], sys.argv[2], sys.argv[3]
-if mode == 'device':
-    print('Open ' + idp + '/device and enter the code ABCD-1234', flush=True)
-    urllib.request.urlopen(idp + '/device').read()
-    open(result, 'w').write('{"device": true}')
-    print('Login complete', flush=True)
-    sys.exit(0)
-verifier = secrets.token_urlsafe(32)
-challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
-state = 'STATE-' + secrets.token_hex(6)
-got = {}
-done = threading.Event()
-class Callback(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def do_GET(self):
-        url = urllib.parse.urlparse(self.path); query = urllib.parse.parse_qs(url.query)
-        if url.path == '/oauth/callback' and query.get('state') == [state] and 'code' in query:
-            got['code'] = query['code'][0]
-            body = b'<p>You can close this window.</p>'
-            self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
-            done.set()
-        else:
-            self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
-# Like the AWS CLI: all interfaces, a random port, one callback path.
-server = http.server.ThreadingHTTPServer(('', 0), Callback)
-port = server.server_address[1]
-redirect = 'http://127.0.0.1:%d/oauth/callback' % port
-authorize = idp + '/authorize?' + urllib.parse.urlencode({'client_id': 'fake-cli', 'response_type': 'code', 'redirect_uri': redirect, 'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256'})
-threading.Thread(target=server.serve_forever, daemon=True).start()
-print('Browser will not be automatically opened.\nPlease visit the following URL:\n\n' + authorize + '\n\nWaiting for authorization...', flush=True)
-if not done.wait(float(sys.argv[4]) if len(sys.argv) > 4 else 20):
-    print('Timed out waiting for the browser', flush=True)
-    sys.exit(3)
-request = urllib.request.Request(idp + '/token', data=json.dumps({'code': got['code'], 'redirect_uri': redirect, 'code_verifier': verifier}).encode(), method='POST')
-token = json.load(urllib.request.urlopen(request))['access_token']
-open(result, 'w').write(json.dumps({'access_token': token, 'redirect_uri': redirect}))
-print('Login complete', flush=True)
-"#;
+/// The fake identity provider and fake CLI are shared with the Appium whole-app journey (`apps/client/mobile-e2e`).
+const IDP: &str = include_str!("../../../../../../tests/support/auth-signin/fake_idp.py");
+const CLI: &str = include_str!("../../../../../../tests/support/auth-signin/fake_cli.py");
 
 /// What is true of every fake sign-in: where its files are, and the host's loopback.
 struct Rig {
