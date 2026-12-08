@@ -1,0 +1,2 @@
+- change the model and effort of a Claude Code session in Zellij and Herdr, not only tmux
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.16.0
