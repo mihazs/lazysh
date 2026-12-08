@@ -504,6 +504,81 @@ test('walks a two-question dialog one page at a time and keeps the page already 
     .toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2},{kind:'select',option:1,of:2}]);
   const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+/** Claude Code's tabbed question dialog on the terminal, drawn at a phone's width, that plays the TUI's reaction to the guarded keys: a digit answers
+ * and moves on, Left goes back, Right forward, Escape cancels. Every guarded key must carry the page block the screen shows right then, once. */
+async function showQuestionDialog(page:Page,titles:string[],options:string[][]) {
+  await page.evaluate(({titles,options})=>{
+    const rule='─'.repeat(32);
+    const given:string[]=[];
+    let at=0,cancelled=false;
+    const rows=():string[]=>{
+      const tabs=`←  ${titles.map((title,index)=>`${index<given.length?'☒':'☐'} ${title.slice(0,5)}`).join('  ')}  ✔ Submit  →`;
+      if(at===titles.length)return [rule,tabs,'Review your answers',...titles.flatMap((title,index)=>[` ● ${title}`,`   → ${given[index]}`]),'Ready to submit your answers?','❯ 1. Submit answers','  2. Cancel'];
+      return [rule,tabs,title(at),...options[at].map((label,index)=>`${index===0?'❯ ':'  '}${index+1}. ${label}`),'','Enter to select · Esc to cancel'];
+    };
+    const title=(index:number)=>titles[index];
+    const draw=(lines:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${lines.join('\r\n')}`)]});
+    const shown=()=>rows().map(row=>row.trimEnd());
+    window.agentView.onKeys=input=>{
+      if(cancelled)return;
+      const seen=input.seen as string[]|undefined;
+      if(seen){const screen=shown();const hits=screen.filter((_,start)=>seen.every((row,offset)=>screen[start+offset]===row)).length;if(hits!==1)throw new Error(`guarded key ${input.kind} without its page on screen`);}
+      if(input.kind==='select'&&at<titles.length){given[at]=options[at][(input.option as number)-1];at++;}
+      else if(input.kind==='back'&&at>0)at--;
+      else if(input.kind==='next'&&at<titles.length&&at<given.length)at++;
+      else if(input.kind==='dismiss'){cancelled=true;draw(['> ','Question cancelled']);return;}
+      draw(rows());
+    };
+    (window as unknown as {dialogGo:(page:number,answers:string[])=>void}).dialogGo=(to,answers)=>{at=to;given.splice(0,given.length,...answers);draw(rows());};
+    draw(rows());
+  },{titles,options});
+}
+const shapeQuestion={question:'Pick a shape',multiple:false,options:[{label:'Round'},{label:'Square'}]};
+test('steps back and forward through a three-question dialog and cancels it with a guarded Escape',async({page})=>{
+  const questions=[colorQuestion,sizeQuestion,shapeQuestion];
+  const card=await askCard(page,askMessages(questions));
+  await showQuestionDialog(page,questions.map(question=>question.question),[['Red','Blue'],['Small','Large'],['Round','Square']]);
+  await expect(card).toContainText('1 of 4',{timeout:8000});
+  await expect(card.getByRole('button',{name:'Back',exact:true})).toHaveCount(0);
+  const red=card.getByRole('button',{name:'Red',exact:true});
+  await expect(red).toBeEnabled();await red.click();
+  await expect(card).toContainText('2 of 4');
+  const large=card.getByRole('button',{name:'Large',exact:true});
+  await expect(large).toBeEnabled();await large.click();
+  await expect(card).toContainText('3 of 4');
+  const back=card.getByRole('button',{name:'Back',exact:true});
+  await expect(back).toBeEnabled();
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  await back.click();
+  await expect(card).toContainText('2 of 4');
+  await back.click();
+  await expect(card).toContainText('1 of 4');
+  await expect(card.getByRole('button',{name:'Back',exact:true})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Next',exact:true})).toBeVisible();
+  await card.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(card).toContainText('2 of 4');
+  const kinds=async()=>(await page.evaluate(()=>window.agentView.inputs)).filter(action=>action.kind==='input').map(action=>(action as {input:{kind:string}}).input.kind);
+  expect(await kinds()).toEqual(['select','select','back','back','next']);
+  const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await card.getByRole('button',{name:'Cancel the question',exact:true}).click();
+  await expect(card.getByText(/Cancel sent to the terminal/)).toBeVisible();
+  expect((await kinds()).at(-1)).toBe('dismiss');
+});
+test('the review page of the terminal lists every answer given, and Back leaves it for the last question',async({page})=>{
+  const questions=[colorQuestion,sizeQuestion];
+  const card=await askCard(page,askMessages(questions));
+  await showQuestionDialog(page,questions.map(question=>question.question),[['Red','Blue'],['Small','Large']]);
+  await expect(card).toContainText('1 of 3',{timeout:8000});
+  // The person answers both questions in the terminal: the card follows to the review page and lists what the screen shows.
+  await page.evaluate(()=>(window as unknown as {dialogGo:(page:number,answers:string[])=>void}).dialogGo(2,['Blue','Large']));
+  await expect(card).toContainText('3 of 3');
+  await expect(card.getByText('Pick a color → Blue',{exact:true})).toBeVisible();
+  await expect(card.getByText('Pick a size → Large',{exact:true})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Submit answers',exact:true})).toBeVisible();
+  await card.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(card).toContainText('2 of 3');
+  await expect(card.getByRole('button',{name:'Large',exact:true})).toBeVisible();
+});
 test('shows the answer the agent recorded, a typed one included, instead of only that one is recorded',async({page})=>{
   const card=await askCard(page,askMessages([colorQuestion],'User has answered your questions: "Pick a color"="Teal".'));
   await expect(card.getByText('Teal',{exact:true})).toBeVisible({timeout:8000});

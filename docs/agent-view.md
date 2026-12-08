@@ -875,7 +875,18 @@ timeline, and the card is where it is answered:
   review page shows **Submit answers**. Before each answer the screen is read again: a terminal that is no longer on the
   card's page gets nothing, and the card moves to the page it shows. After a page's keys the card waits for the next page to
   appear; when the terminal stays on the same page it stops with a message and sends nothing more. A pane whose screen the
-  view cannot read (or shows no dialog it knows) falls back to counting the pages itself. A **Back** button is not drawn yet ([#4127](https://github.com/mihazs/lazysh/issues/4127)).
+  view cannot read (or shows no dialog it knows) falls back to counting the pages itself.
+- **Back, Next and Cancel.** Once the screen shows Claude Code's tabbed dialog, the card draws **Back** (from the second page and
+  from the review page), **Next** (over a page already answered) and **Cancel the question**. They send the TUI's own keys: the
+  left arrow, the right arrow and Escape, as the guarded `back`, `next` and `dismiss` inputs. Each carries the rows of the page
+  block the screen showed (from the tab row down to the footer) and is delivered only while the pane still shows that block exactly
+  once: tmux reads the pane again right before the key, Herdr and Zellij have the card read the screen right before it. A terminal
+  on another page gets nothing, and the card moves to the page it shows and says so. After an arrow the card waits for the page to
+  change, and stops with a message when it did not. The review page lists the answers it reads from the screen (`question → answer`),
+  so an answer given or changed in the terminal shows too. Codex has no tabs and no review page, so it shows none of the three; a
+  question with a single page has no tab row to check, so it shows no Cancel either (Stop stays). Gemini CLI and Grok Build have no
+  recorded question dialog yet. The host refuses `back` and `next` for a pane with no transcript (a first-run dialog), as it does
+  `select` and `submit`.
 - **The answer the agent recorded.** When the call has its result, the card shows each question with its answer, marks an
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
   agent says you declined). The answers are read from the result text (Claude Code `"Q"="A"`, Codex `{"answers":{id:{answers}}}`),
@@ -1044,7 +1055,7 @@ conversation binds and the view used to say only "No agent conversation for this
   a multi-select, and Codex's browser link and API key pages take text: all stay **The agent is waiting for you in the terminal**. A dialog of Codex that reviews hooks and Claude Code's update
   prompt were not captured and show the banner when their footer is not one of those above.
 - **Answering a fresh pane (tmux).** The Agent view binds `tmux_chat` to the pane with a dialog-only source (`{agent, path: '', view: 'dialog', inlineImages: false}`, agent `claude` or `codex`),
-  which has no transcript. The host takes only `pick` and `dismiss` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
+  which has no transcript. The host takes only `pick` and `dismiss` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `back`, `next`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
   program the pane runs (`#{pane_current_command}`, `claude` or `codex` for that agent) and captures the pane, and sends nothing (`tmux_chat_screen`, the binding stays) unless the pane still runs that agent and shows the tapped
   dialog exactly once. The view re-reads the pane's program and id before each key as well. A page the agent closes in the terminal first, or a pane that now runs a shell, gets no key. The next first-run dialog replaces
   the card, and the view follows the agent's conversation once it reports. The options carry the same 400 ms arming delay as every other card.

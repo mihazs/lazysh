@@ -271,6 +271,14 @@ pub enum Input {
     Dismiss {
         seen: Vec<String>,
     },
+    /// One Left arrow, which Claude Code's question dialog reads as the previous page, only if the pane still shows the page `seen` once.
+    Back {
+        seen: Vec<String>,
+    },
+    /// One Right arrow, the next page of that dialog, under the same screen guard as `Back`.
+    Next {
+        seen: Vec<String>,
+    },
 }
 #[cfg(test)]
 impl Input {
@@ -279,10 +287,30 @@ impl Input {
         Self::Pick {
             rows,
             enter,
-            seen: ["Pick one", "1. Yes", "Enter to confirm"]
-                .map(String::from)
-                .to_vec(),
+            seen: Self::seen_for_test(),
         }
+    }
+    /// `Back` and `Next` over the same block, with the key names Herdr and Zellij take for them.
+    pub(crate) fn step_cases_for_test() -> [(Self, &'static str); 2] {
+        [
+            (
+                Self::Back {
+                    seen: Self::seen_for_test(),
+                },
+                "left",
+            ),
+            (
+                Self::Next {
+                    seen: Self::seen_for_test(),
+                },
+                "right",
+            ),
+        ]
+    }
+    pub(crate) fn seen_for_test() -> Vec<String> {
+        ["Pick one", "1. Yes", "Enter to confirm"]
+            .map(String::from)
+            .to_vec()
     }
 }
 /// What `Send` takes in one tmux command.
@@ -372,7 +400,11 @@ impl Input {
             {
                 return Err(invalid())
             }
-            Self::Dismiss { seen } if !seen_valid(seen) => return Err(invalid()),
+            Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
+                if !seen_valid(seen) =>
+            {
+                return Err(invalid())
+            }
             _ => {}
         }
         Ok(())
@@ -432,7 +464,7 @@ impl Input {
                 "send-keys -t {pane} {}",
                 ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
             ),
-            Self::Submit { .. } | Self::Pick { .. } => {
+            Self::Submit { .. } | Self::Pick { .. } | Self::Back { .. } | Self::Next { .. } => {
                 format!("send-keys -t {pane} {}", self.dialog_keys().join(" "))
             }
         };
@@ -454,6 +486,8 @@ impl Input {
             )
             .chain(enter.then(|| "Enter".to_owned()))
             .collect(),
+            Self::Back { .. } => vec!["Left".to_owned()],
+            Self::Next { .. } => vec!["Right".to_owned()],
             _ => Vec::new(),
         }
     }
@@ -925,7 +959,11 @@ impl Control {
                 self.chat_ready(&bound.destination, budget).await?;
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
-                if let Input::Pick { seen, .. } | Input::Dismiss { seen } = &input {
+                if let Input::Pick { seen, .. }
+                | Input::Dismiss { seen }
+                | Input::Back { seen }
+                | Input::Next { seen } = &input
+                {
                     // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
                     let program = bound.source.agent.pane_program();
                     if bound.source.view == View::Dialog
@@ -1317,7 +1355,15 @@ mod tests {
             ),
         ] {
             assert!(with(seen.clone()).validate().is_err(), "{name}");
-            assert!(Input::Dismiss { seen }.validate().is_err(), "{name}");
+            assert!(
+                Input::Dismiss { seen: seen.clone() }.validate().is_err(),
+                "{name}"
+            );
+            assert!(
+                Input::Back { seen: seen.clone() }.validate().is_err(),
+                "{name}"
+            );
+            assert!(Input::Next { seen }.validate().is_err(), "{name}");
         }
         assert!(with(vec!["x".repeat(SEEN_ROW_BYTES); SEEN_ROWS])
             .validate()
@@ -1589,6 +1635,19 @@ mod tests {
             serde_json::from_str::<Input>(&format!(r#"{{"kind":"dismiss",{seen}}}"#)).unwrap();
         assert_eq!(dismiss.keys("%12").unwrap(), "send-keys -t %12 Escape");
         assert!(serde_json::from_str::<Input>(r#"{"kind":"dismiss"}"#).is_err());
+        // A page change is one arrow, and only for the page block the card was read from.
+        for (kind, key) in [("back", "Left"), ("next", "Right")] {
+            let step =
+                serde_json::from_str::<Input>(&format!(r#"{{"kind":"{kind}",{seen}}}"#)).unwrap();
+            assert_eq!(step.keys("%12").unwrap(), format!("send-keys -t %12 {key}"));
+            assert!(step.validate_for(&ordinary_source()).is_ok());
+            assert!(step.validate_for(&dialog_source(Agent::Claude)).is_err());
+            assert!(serde_json::from_str::<Input>(&format!(r#"{{"kind":"{kind}"}}"#)).is_err());
+            assert!(serde_json::from_str::<Input>(&format!(
+                r#"{{"kind":"{kind}",{seen},"keys":"x"}}"#
+            ))
+            .is_err());
+        }
         assert!(serde_json::from_str::<Input>(&format!(
             r#"{{"kind":"pick","rows":1,"enter":true,{seen}}}"#
         ))

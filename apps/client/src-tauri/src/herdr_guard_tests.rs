@@ -518,6 +518,8 @@ fn dialog_answers_never_reach_the_herdr_guard() {
         json!({"kind":"cycle_mode"}),
         json!({"kind":"pick","rows":1,"enter":true,"seen":["Select model","1. One","2. Two","Enter to select"]}),
         json!({"kind":"dismiss","seen":["Select model","1. One","2. Two","Enter to select"]}),
+        json!({"kind":"back","seen":["Select model","1. One","2. Two","Enter to select"]}),
+        json!({"kind":"next","seen":["Select model","1. One","2. Two","Enter to select"]}),
     ] {
         let action: Action = serde_json::from_value(input(answer)).unwrap();
         assert!(matches!(action.validate(), Err(Fault::Invalid)));

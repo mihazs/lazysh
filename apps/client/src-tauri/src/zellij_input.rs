@@ -123,11 +123,14 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
             Some(vec![target.action(&format!("write {pane} 27"))])
         }
         // Named keys, not bytes: Zellij writes an arrow as the pane's program asked for it (`ESC [ B`, or `ESC O B` in application mode).
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => Some(vec![target
-            .action(&format!(
-                "send-keys {pane} {}",
-                input.dialog_keys().join(" ").to_lowercase()
-            ))]),
+        Input::Select { .. }
+        | Input::Submit { .. }
+        | Input::Pick { .. }
+        | Input::Back { .. }
+        | Input::Next { .. } => Some(vec![target.action(&format!(
+            "send-keys {pane} {}",
+            input.dialog_keys().join(" ").to_lowercase()
+        ))]),
         _ => None,
     }
 }
@@ -242,7 +245,10 @@ mod tests {
             (Input::Submit { of: 2 }, "down down down enter"),
             (Input::pick_for_test(-2, false), "up up"),
             (Input::pick_for_test(0, true), "enter"),
-        ] {
+        ]
+        .into_iter()
+        .chain(Input::step_cases_for_test())
+        {
             assert_eq!(
                 steps(&target(), &input).unwrap(),
                 [format!(

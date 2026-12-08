@@ -50,7 +50,11 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&format!("{text}\r"))
         ),
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => format!(
+        Input::Select { .. }
+        | Input::Submit { .. }
+        | Input::Pick { .. }
+        | Input::Back { .. }
+        | Input::Next { .. } => format!(
             "agent send-keys {} {}",
             quote(&target.pane),
             input.dialog_keys().join(" ").to_lowercase()
@@ -295,7 +299,10 @@ mod tests {
             (Input::pick_for_test(2, false), "down down"),
             (Input::pick_for_test(-1, true), "up enter"),
             (Input::pick_for_test(0, true), "enter"),
-        ] {
+        ]
+        .into_iter()
+        .chain(Input::step_cases_for_test())
+        {
             assert_eq!(
                 command(&target(), &input).unwrap(),
                 format!("herdr --session 'it'\\''s' agent send-keys 'w2E:pF' {keys}")
@@ -505,6 +512,18 @@ mod tests {
                     text: "-x it's".into(),
                 },
                 "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d",
+            ),
+            (
+                Input::Back {
+                    seen: Input::seen_for_test(),
+                },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 1b 5b 44",
+            ),
+            (
+                Input::Next {
+                    seen: Input::seen_for_test(),
+                },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 1b 5b 44 1b 5b 43",
             ),
         ] {
             let sent = run(&command(&target, &input).unwrap());

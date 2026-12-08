@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {questionPage, readScreen} from './agentQuestionPage';
+import {pageBlock, questionPage, readScreen, reviewAnswers} from './agentQuestionPage';
 import {dialogScreen, fakeTerminal} from './test/agentDialogScreens';
 
 const colorSize = [{question: 'Pick a color.'}, {question: 'Pick a size.'}];
@@ -27,5 +27,21 @@ describe('readScreen', () => {
   it('returns the rows of the live screen', async () => {
     const {terminal} = fakeTerminal(['a', 'b']);
     expect((await readScreen(terminal)).slice(0, 2)).toEqual(['a', 'b']);
+  });
+});
+
+describe('pageBlock and reviewAnswers', () => {
+  it('takes the rows from the tab row to the last row of the page, and none from a screen without the tabbed dialog', () => {
+    expect(pageBlock(dialogScreen('claude-2.1.326-question-2-page1'))).toEqual(dialogScreen('claude-2.1.326-question-2-page1').slice(1, 6).map(row => row.trimEnd()));
+    expect(pageBlock(dialogScreen('ask-single'))).toBeUndefined();
+  });
+  it('ends the block at the footer, so a status row below does not change it', () => {
+    const rows = [...dialogScreen('claude-2.1.326-question-multi-page1'), '', ' ? for shortcuts'];
+    expect(pageBlock(rows)?.at(-1)).toBe('Enter to select · Tab/Arrow keys to navigate · Esc to cancel');
+  });
+  it('lists each question with the answer the review page shows, a wrapped question included', () => {
+    expect(reviewAnswers(dialogScreen('claude-2.1.326-question-2-review'))).toEqual(['Pick a color. → Red', 'Pick a size. → Large']);
+    expect(reviewAnswers(['Review your answers', ' ● Pick a color', '   that wraps.', '   → Red', ' ● Pick a size.', '   → Small, Large', 'Ready to submit your answers?'])).toEqual(['Pick a color that wraps. → Red', 'Pick a size. → Small, Large']);
+    expect(reviewAnswers(dialogScreen('claude-2.1.326-question-2-page1'))).toEqual([]);
   });
 });
