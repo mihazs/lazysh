@@ -213,3 +213,15 @@ describe('liftDialog on the first-run pages of a freshly started Claude Code (2.
     expect(liftDialog(['Welcome to Claude Code v2.1.326', '', '❯ ']).kind).toBe('none');
   });
 });
+
+describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => {
+  it('flags a window of /release-notes as having more versions, and reads /hooks without a window', () => {
+    expect(lift('claude-2.1.326-release-notes')).toMatchObject({kind: 'dialog', dialog: {more: true, highlighted: 0}});
+    expect(dialog('claude-2.1.326-hooks').more).toBeUndefined();
+  });
+  it('leaves /memory, a screen with no highlighted row and a pane with another row to the terminal', () => {
+    expect(lift('claude-2.1.326-memory').kind).toBe('unliftable');
+    expect(liftDialog(screen('claude-2.1.326-release-notes').map(row => row.replace('❯ Show all', '  Show all'))).kind).toBe('unliftable');
+    expect(liftDialog(screen('claude-2.1.326-hooks').map(row => row.replace('All events', 'Something else'))).kind).toBe('unliftable');
+  });
+});

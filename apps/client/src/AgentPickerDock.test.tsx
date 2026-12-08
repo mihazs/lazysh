@@ -487,6 +487,24 @@ it.each([
   expect(keys()).toEqual([]);
 });
 
+it('opens a version of /release-notes with the arrows and Enter, and says that more versions are in the terminal', async () => {
+  // The recorded screen with the highlight on row `to`, as the TUI redraws it after an arrow key.
+  const base = fixture('claude-2.1.326-release-notes').map(row => row.replace(/^ {2}❯ /, '    ')), first = base.findIndex(row => row.startsWith('    Show all'));
+  const notes = (to: number) => base.map((row, index) => index === first + to ? row.replace(/^ {4}/, '  ❯ ') : row);
+  let at = 0;
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    if (body.kind === 'pick' && !body.enter) {at += body.rows; screenOf.set(notes(at));} else screenOf.set(closed);
+    return true;
+  }));
+  mount(notes(at));
+  const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
+  expect(within(card).getByRole('heading', {name: 'Release notes'})).toBeTruthy();
+  expect(card.textContent).toContain(t('agentPickerMore'));
+  await chooseAndClose('Version 2.1.335');
+  expect(keys()).toEqual([{kind: 'pick', rows: 3, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+});
 it('answers a first-run page of a fresh agent with one Enter on the highlighted row and offers no Cancel, because Esc has nowhere to go back to', async () => {
   bind(false);
   mount(onTmux(fixture('claude-2.1.326-firstrun-theme')), {fresh: true});
