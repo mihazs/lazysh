@@ -779,8 +779,8 @@ test('answers a question Codex asks with the keys a person presses and offers no
   expect(sent).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
 
-/** A tmux pane that no agent has reported from, which runs `claude` and draws the page Claude Code 2.1.326 shows on a first start. */
-test('shows the first-run page of a freshly started agent as a card that fits the screen, also with the keyboard open, and leaves the terminal alone',async({page})=>{
+/** A tmux session whose pane runs `claude` and has reported no agent: what a freshly started Claude Code looks like. */
+async function openFreshClaude(page:Page) {
   await open(page);
   await page.evaluate(()=>{
     const base=window.nativeFixtureInvoke!;
@@ -790,6 +790,11 @@ test('shows the first-run page of a freshly started agent as a card that fits th
       return command==='tmux_chat' && (args.action as {kind:string}).kind==='snapshot' ? {...(result as object),paneCommand:'claude'} : result;
     };
   });
+}
+
+/** A tmux pane that no agent has reported from, which runs `claude` and draws the page Claude Code 2.1.326 shows on a first start. */
+test('shows the first-run page of a freshly started agent as a card that fits the screen, also with the keyboard open, and leaves the terminal alone',async({page})=>{
+  await openFreshClaude(page);
   // The page without its welcome art and the code preview under the list, which a phone's short screen would scroll off.
   const rows=readFileSync(new URL('../src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt',import.meta.url),'utf8').split('\n').filter(row=>!/^[. *█▓░▄]+$|^ ?╌|^ {1,2}\d |Syntax theme|^$/.test(row)||row==='');
   await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
@@ -821,6 +826,27 @@ test('shows the first-run page of a freshly started agent as a card that fits th
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   // The card is not part of the terminal: its top edge is where it was.
   expect(await edge()).toBe(top);
+});
+
+/** The Bypass Permissions approval of a fresh Claude Code: the risky row asks a second tap that names what it does, and the first tap sends no key. */
+test('asks a second tap that names the consequence before it accepts Bypass Permissions, and sends no key on the first',async({page})=>{
+  await openFreshClaude(page);
+  const rows=readFileSync(new URL('../src/test/agentDialogs/claude-2.1.326-firstrun-bypass.txt',import.meta.url),'utf8').split('\n')
+    // A phone's terminal is narrower than the recording: the rule and the long warning rows are shortened so no row wraps.
+    .map(row=>/^─+$/.test(row)?'─'.repeat(30):/WARNING/.test(row)?'  WARNING: Bypass Permissions mode':row).filter(row=>row.length<=40);
+  await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  const accept=card.getByRole('button',{name:/^Yes, I accept/});
+  await expect(accept).toBeEnabled({timeout:8000});
+  await accept.click();
+  const confirm=agentView(page).getByRole('region',{name:'Confirm a choice with consequences',exact:true});
+  await expect(confirm).toContainText('without asking you first');
+  const box=await confirm.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+  await confirm.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(confirm).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
 /** A tmux session whose Claude conversation lists one running background shell. */
