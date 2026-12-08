@@ -11,6 +11,7 @@ mod claude;
 mod cline;
 mod codex;
 mod gemini;
+mod multiplexers;
 mod opencode;
 
 const MAX_TEXT: usize = 400;
@@ -54,9 +55,10 @@ impl ModelAgent {
 /// What a command is about: the pane to drive and the agent session whose files tell the running version.
 #[derive(Clone, Debug, Default)]
 pub struct Target {
-    /// A tmux pane id such as `%7`; without one nothing can be switched.
+    /// The pane as the agent's hook report names it: a tmux pane id such as `%7`, `zellij:<session>:<n>` or
+    /// `herdr:<session>:<pane id>`; without one nothing can be switched.
     pub pane_id: Option<String>,
-    /// `tmux:<label>` for a pane on a named tmux server; absent for the default server.
+    /// `tmux:<label>` for a pane on a named tmux server; absent for the default server and for Zellij and Herdr panes.
     pub server: Option<String>,
     pub session_id: Option<String>,
 }
@@ -67,9 +69,12 @@ impl Target {
         session_id: Option<String>,
     ) -> Result<Self> {
         let pane_ok = pane_id.as_deref().is_none_or(|pane| {
-            pane.strip_prefix('%').is_some_and(|rest| {
-                !rest.is_empty() && rest.len() <= 12 && rest.bytes().all(|b| b.is_ascii_digit())
-            })
+            pane.strip_prefix('%').map_or_else(
+                || lazysh_common::valid_pane_identity(pane),
+                |rest| {
+                    !rest.is_empty() && rest.len() <= 12 && rest.bytes().all(|b| b.is_ascii_digit())
+                },
+            )
         });
         let server_ok = server.as_deref().is_none_or(crate::pane_server::valid);
         let session_ok = session_id.as_deref().is_none_or(|id| {
@@ -131,7 +136,7 @@ pub struct Capability {
     /// `refuse` a change asked while a turn runs (`queue` and `apply` exist for agents that allow them).
     pub mid_turn: &'static str,
     pub mechanism: &'static str,
-    /// Why nothing can be switched: `agent_cannot_switch`, `no_input_path`, `unsupported_version` or `catalog_missing`.
+    /// Why nothing can be switched: `agent_cannot_switch`, `no_input_path` (no pane, or one this host cannot type into), `unsupported_version` or `catalog_missing`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only: Option<&'static str>,
 }
