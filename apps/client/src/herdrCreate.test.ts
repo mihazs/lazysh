@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {agentName,branchFromLabel,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,workspaceDirectory,worktreeSource} from './herdrCreate';
+import {agentName,branchFromLabel,newTerminalId,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,workspaceDirectory,worktreeSource} from './herdrCreate';
 import type {HerdrTree} from './useHerdrNavigation';
 
 describe('Herdr creation validation',()=>{
@@ -43,6 +43,8 @@ describe('Herdr worktree suggestions',()=>{
   it('names agents within Herdr limits',()=>{
     expect(agentName('mastracode',new Uint8Array([0,15,160,255]))).toBe('mastracode-000fa0ff');
     expect(agentName('codex')).toMatch(/^codex-[0-9a-f]{8}$/);
+    expect(newTerminalId(new Uint8Array([0,1,171,255,...Array(12).fill(16)]))).toBe('0001abff'+'10'.repeat(12));
+    expect(newTerminalId()).toMatch(/^[0-9a-f]{32}$/);
   });
   it('reads workspace and known directories only from reported absolute cwd values',()=>{
     const tree:HerdrTree={workspaces:[{workspace_id:'w1',label:'a',focused:true,agent_status:'idle'}],

@@ -690,8 +690,8 @@ A session that is not attached to tmux, Zellij or Herdr has no window to open, s
 opens a new terminal session instead. The dialog is the same, and the review lists the same checks
 (the agent with `command -v`, then `mkdir -p`, `test -d` or `git worktree add`) followed by one last
 step, **Open a terminal session in the folder running the agent**: the exact command the host's
-login shell will read, `sh -c 'cd "$1" && shift && exec "$@"' sh <folder> <agent> [<prompt>]`, with
-the folder, the agent and the prompt each one quoted word, so none is parsed as shell syntax. A
+login shell will read, `sh -c 'cd "$1" && shift && exec "$@"' sh <folder> env LAZYSH_TERMINAL=<id> <agent> [<prompt>]`, with
+the folder, the identifier, the agent and the prompt each one quoted word, so none is parsed as shell syntax. A
 prompt may hold line breaks. Nothing runs, and no session opens, until **Create and start agent** is
 confirmed; the checks run first and a failure stops before the terminal opens, naming what was kept.
 
@@ -704,9 +704,12 @@ with their server's environment.
 This was verified over plain SSH against an owned OpenSSH server; a session reached through Mosh or
 Eternal Terminal, Android and Apple builds have not been tried.
 
-Until the host companion's hook report can be tied to that terminal ([#1867](https://github.com/mihazs/lazysh/issues/1867):
-a plain terminal has no pane identity), the new session's Agent view lists the agent's report and you
-pick it; it does not follow the agent by itself.
+The launch chooses one random identifier, exports it to the agent as `LAZYSH_TERMINAL` (it is in the reviewed
+command) and tells the new session's Agent view the same value. The companion's hook reports it as the pane
+identity `lazysh:<id>` ([Terminals lazysh starts](#terminals-lazysh-starts)), and the Agent view opens the
+conversation of the one report that names it as soon as the agent's first hook arrives. A report with another
+identity is ignored, and so is every report when two share it. On a host whose companion predates the identity,
+nothing binds and the new session's Agent view lists the agent's report for you to pick, as before.
 
 Not covered yet: rmux
 ([#1679](https://github.com/mihazs/lazysh/issues/1679)), local sessions
@@ -1263,8 +1266,10 @@ other shape is ignored and the report carries no identity; the hook never fails 
 `TMUX_PANE` wins, then Zellij's session and pane, so a multiplexer started inside such a terminal still names its own
 panes. The id is a random launch identifier, not a secret and not input authority.
 
-Status: the companion side ships first (#1867). Nothing exports `LAZYSH_TERMINAL` yet and the Agent view does not bind
-by it, so no behaviour changes on its own; the launcher that exports it and the binding follow with the New agent flow
-for sessions with no multiplexer (#1684). A companion that predates this reports no identity for these terminals, and
-a client that predates it reads `lazysh:<id>` like any other identity it does not know (neither tmux nor Zellij) and
-binds nothing by it, so the manual picker stays.
+**New agent** in a session with no multiplexer exports it ([#1684](https://github.com/mihazs/lazysh/issues/1684)) and the
+Agent view of the new terminal binds the one report whose pane identity is `lazysh:<id>` for the identifier it
+launched (the same ambiguity rule as tmux: two reports on one identity bind nothing, and a different identifier is never
+this terminal's). A companion that predates the identity reports none for these terminals, and a client that predates
+the binding reads `lazysh:<id>` like any other identity it does not know (neither tmux nor Zellij) and binds nothing by
+it, so the manual picker stays. The Agent view of that terminal never matches by folder or agent name: two agents can
+run in one folder.

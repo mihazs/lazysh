@@ -18,6 +18,9 @@ export function zellijPane(id:string|null|undefined):{session:string;pane:number
   return match ? {session:match[1],pane:Number(match[2])} : undefined;
 }
 
+/** The identity a hook reports in a terminal lazysh launched for an agent (`LAZYSH_TERMINAL`): `lazysh:<32 lowercase hex>`. It names no multiplexer pane, so nothing but the report itself ties an agent to it. */
+export const launchedTerminalPane=(id:string|null|undefined)=>/^lazysh:[0-9a-f]{32}$/.test(id ?? '');
+
 /** The identity a hook in the Herdr pane `pane` of server `server` records: `herdr:<session>:<pane id>`. */
 export const herdrPaneIdentity=(server:string,pane:string)=>`herdr:${server}:${pane}`;
 
