@@ -494,5 +494,9 @@ fn drive<P: Pane>(pane: &mut P, model: &Model, effort: &str) -> Result<Outcome> 
     })
 }
 
+mod threads;
+pub(super) use threads::open_thread;
+pub use threads::ThreadOutcome;
+
 #[cfg(test)]
 mod tests;

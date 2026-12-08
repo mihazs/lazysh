@@ -145,7 +145,13 @@ fn wait(what: &str, ready: impl Fn() -> bool) {
 }
 
 /// Starts a private server of `kind` with one pane running the stand-in; `draft` shows a typed draft in its prompt box.
+#[allow(dead_code)] // The Codex cases start their own stand-in with `start_when`.
 pub fn start(kind: Kind, stand_in: &Path, draft: bool) -> Option<Rig> {
+    start_when(kind, stand_in, draft, "Claude Code")
+}
+
+/// `start` for a stand-in of another agent: the pane is ready once its screen shows `ready`.
+pub fn start_when(kind: Kind, stand_in: &Path, draft: bool, ready: &str) -> Option<Rig> {
     let program = ["tmux", "zellij", "herdr"][kind as usize];
     if Command::new(program).arg("--version").output().is_err() {
         eprintln!("{program} is not installed; skipped");
@@ -260,6 +266,6 @@ pub fn start(kind: Kind, stand_in: &Path, draft: bool) -> Option<Rig> {
         }
     }
     // The companion reads the screen once, so the stand-in must have drawn its prompt box first.
-    wait("the stand-in", || rig.screen().contains("Claude Code"));
+    wait("the stand-in", || rig.screen().contains(ready));
     Some(rig)
 }

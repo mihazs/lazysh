@@ -335,6 +335,7 @@ pub fn run() {
                 approvals::resolve_agent_approval,
                 agent_models::agent_models_list,
                 agent_models::agent_models_set,
+                agent_models::agent_codex_thread_open,
                 opencode_service::opencode_service_list,
                 opencode_service::opencode_service_reply,
                 opencode_service::opencode_service_abort,

@@ -9,6 +9,15 @@ pub fn valid_herdr_session(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+/// A Codex thread id as the TUI's `/subagents` list prints it: a lowercase hyphenated UUID.
+pub fn valid_thread_id(value: &str) -> bool {
+    value.len() == 36
+        && value.char_indices().all(|(at, c)| match at {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_digit() || ('a'..='f').contains(&c),
+        })
+}
+
 /// The pane a companion hook reports, exactly as it is bound into an approval: tmux `%7`, Zellij
 /// `zellij:<session>:<pane>` or Herdr `herdr:<session>:<pane id>` (the Herdr pane id carries a colon itself).
 pub fn valid_pane_identity(value: &str) -> bool {
@@ -37,6 +46,21 @@ pub fn valid_pane_identity(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_hyphenated_lowercase_uuid_is_a_thread() {
+        assert!(valid_thread_id("00000000-0000-4000-8000-000000000002"));
+        for refused in [
+            "",
+            "/root/alpha_check",
+            "00000000-0000-4000-8000-00000000000G",
+            "00000000-0000-4000-8000-00000000000A",
+            "0000000000004000800000000000000002",
+            "00000000-0000-4000-8000-0000000000022",
+        ] {
+            assert!(!valid_thread_id(refused), "{refused}");
+        }
+    }
 
     #[test]
     fn names_only_the_panes_a_hook_can_report() {

@@ -154,6 +154,14 @@ enum Command {
         #[arg(long, requires = "model")]
         effort: Option<String>,
     },
+    /// Show one sub-agent of a Codex session in its terminal, the way the TUI's `/subagents` list does. `thread` is the id that list
+    /// prints; the answer is `opened`, said only after the list read again marks it as the one shown, or `refused` with a fixed reason.
+    OpenCodexThread {
+        #[command(flatten)]
+        target: ModelTarget,
+        #[arg(long)]
+        thread: String,
+    },
     /// Focus an exact stock Herdr pane; focus is shared with other clients.
     HerdrFocusPane {
         #[arg(long)]
@@ -772,6 +780,13 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 agent,
                 &target.resolve()?,
                 &lazysh_agent::agent_models::Change { model, effort },
+            )?)
+            .map_err(|_| Error::InvalidEvent)?,
+        ),
+        Command::OpenCodexThread { target, thread } => Some(
+            serde_json::to_value(lazysh_agent::agent_models::open_codex_thread(
+                &target.resolve()?,
+                &thread,
             )?)
             .map_err(|_| Error::InvalidEvent)?,
         ),
