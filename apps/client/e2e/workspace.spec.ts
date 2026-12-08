@@ -137,6 +137,11 @@ async function installWorkspaceNavigation(page:Page,geometry=false,sessionNames?
       }if(state.visualStates){tree.agents=tree.agents.map((agent,index)=>({...agent,agent_status:index%3===0?'blocked':index%3===1?'working':'done'}));tree.panes=tree.panes.map((pane,index)=>({...pane,agent_status:tree.agents[index].agent_status}));}if(state.holdTree)return new Promise(resolve=>{Object.assign(window,{finishHerdrRead:()=>{state.holdTree=false;resolve(tree);}});});return tree;}
       if(command==='agent_snapshot' && state.missing)throw new Error('Owned fixture companion unavailable');
       if(command==='check_companion_update')return {schemaVersion:1,via:'update',installed:'1.0.0',previous:'0.9.0',latest:'1.1.0',state:'available'};
+      if(command==='rollback_companion'){
+        if(args.sessionId!=='owned-navigation-ssh'||Object.keys(args).sort().join(',')!=='expectedPrevious,progress,sessionId'||args.expectedPrevious!=='0.9.0')throw new Error('Unexpected rollback arguments');
+        (args.progress as {onmessage:(value:unknown)=>void}).onmessage({stage:'checkingInstalled'});
+        return {schemaVersion:1,status:'rolledBack',version:'0.9.0',path:'/owned/lazysh/companion/lazysh-agent',cleanup:'complete'};
+      }
       if(command==='install_companion'||command==='install_companion_from_device'){
         if(args.sessionId!=='owned-navigation-ssh'||Object.keys(args).sort().join(',')!=='progress,sessionId')throw new Error('Unexpected installer arguments');
         // A host with no route to GitHub fails the default route; only the labelled device route still installs.
@@ -635,14 +640,31 @@ test('a host that cannot reach GitHub offers the labelled device install and the
   expect([await calls('install_companion'),await calls('install_companion_from_device')]).toEqual([1,1]);
 });
 
-test('Check for updates reports the host companion without installing or downloading',async({page},testInfo)=>{
+async function checkInstalledCompanion(page:Page,testInfo:TestInfo) {
   const {board,calls}=await openCompanionBoard(page,testInfo,{installed:true});
   const panel=board.locator('details[aria-label="Host companion installation"]');
   if(!await panel.evaluate(node=>(node as HTMLDetailsElement).open))await panel.locator('summary').click();
   await panel.getByRole('button',{name:'Check for updates',exact:true}).click();
+  return {panel,calls};
+}
+
+test('Check for updates reports the host companion without installing or downloading',async({page},testInfo)=>{
+  const {panel,calls}=await checkInstalledCompanion(page,testInfo);
   await expect(panel.getByText('Host companion 1.0.0 can be updated to 1.1.0.',{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   expect([await calls('check_companion_update'),await calls('install_companion'),await calls('install_companion_from_device')]).toEqual([1,0,0]);
+});
+
+test('Roll back restores the kept previous companion from the host with no download on the device',async({page},testInfo)=>{
+  const {panel,calls}=await checkInstalledCompanion(page,testInfo);
+  const rollback=panel.getByRole('button',{name:'Roll back to 0.9.0',exact:true});
+  await rollback.scrollIntoViewIfNeeded();await expect(rollback).toBeInViewport();
+  expect((await rollback.boundingBox())!.height).toBeGreaterThanOrEqual(testInfo.project.name==='phone'?32:20);
+  await rollback.click();
+  await expect(panel.getByText('Host companion rolled back to 0.9.0.',{exact:true})).toBeVisible();
+  await expect(rollback).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  expect([await calls('rollback_companion'),await calls('install_companion'),await calls('install_companion_from_device')]).toEqual([1,0,0]);
 });
 
 test('mobile terminal keeps one compact header and reaches every session control through More',async({page},testInfo)=>{

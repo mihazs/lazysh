@@ -307,6 +307,7 @@ fn main() {
         "install_companion",
         "install_companion_from_device",
         "check_companion_update",
+        "rollback_companion",
         "install_managed_herdr",
         "remove_managed_herdr",
         "companion_version",

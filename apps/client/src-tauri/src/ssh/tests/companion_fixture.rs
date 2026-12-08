@@ -145,7 +145,8 @@ esac
 shift
 printf '%s\n' "$*" >> "$dir/argv.log"
 event() { printf '{"schemaVersion":1,"event":"%s",%s}\n' "$1" "$2"; }
-previous=null; [ ! -s "$dir/previous" ] || previous="{\"version\":\"$(cat "$dir/previous")\"}"
+sha() { cat "$dir/previous.sha" 2>/dev/null || printf %064d 0; }
+previous=null; [ ! -s "$dir/previous" ] || previous="{\"version\":\"$(cat "$dir/previous")\",\"sha256\":\"$(sha)\"}"
 result() { # exit outcome error current
   printf '{"schemaVersion":1,"event":"result","action":"%s","outcome":"%s","exitCode":%s,"error":%s,"current":{"version":"%s","managed":true},"previous":%s}\n' "$action" "$2" "$1" "$3" "$(cat "$dir/version")" "$previous"
   exit "$1"
@@ -158,6 +159,14 @@ case "$1" in
       contradictory) result 1 status null;;
     esac
     action=status; result 0 status null;;
+  --rollback)
+    action=rollback
+    [ -s "$dir/previous" ] || result 28 failed '{"kind":"noPreviousVersion"}'
+    # `race` stands for another update that replaced the kept copy after the caller read its digest.
+    [ ! -e "$dir/race" ] && [ "$5" = "$(sha)" ] || result 31 failed '{"kind":"previousChanged"}'
+    event stage '"stage":"verifying"'; event stage '"stage":"selfTesting"'; event stage '"stage":"replacing"'
+    kept=$(cat "$dir/previous"); cat "$dir/version" > "$dir/previous"; echo "$kept" > "$dir/version"
+    result 0 rolledBack null;;
 esac
 action=update
 event stage '"stage":"resolving"'
@@ -923,6 +932,63 @@ async fn update_command_route(session: &Arc<Session>, directory: &Path) {
         "1.28.0"
     );
 
+    // Roll back restores the kept copy the status named, bound to that copy's digest, and downloads nothing.
+    let kept = "1.28.0";
+    let rolled =
+        serde_json::to_value(owned.rollback(session.clone(), &lease, kept).await.unwrap()).unwrap();
+    assert_eq!(
+        (rolled["status"].as_str(), rolled["version"].as_str()),
+        (Some("rolledBack"), Some(kept))
+    );
+    assert_eq!(
+        argv().lines().last().unwrap(),
+        format!(
+            "--rollback --yes --json --expect-previous-sha256 {}",
+            "0".repeat(64)
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(cli.join("version")).unwrap().trim(),
+        kept
+    );
+    assert_eq!(
+        fs::read_to_string(cli.join("previous")).unwrap().trim(),
+        version
+    );
+    assert_eq!(
+        (owned.downloads(), curl_calls(directory)),
+        (0, calls),
+        "a rollback downloads nothing"
+    );
+    // The kept copy is now the release just left, so the version the panel showed is stale: refused before anything runs.
+    let stale = owned
+        .rollback(session.clone(), &lease, kept)
+        .await
+        .unwrap_err();
+    assert_eq!(stale.kind(), "companion_previous_changed");
+    assert_eq!(argv().lines().last().unwrap(), "--status --json");
+    // Another update replaced the kept copy between the status and the rollback: the host refuses with 31 and keeps what it has.
+    state("race", "");
+    let raced = owned
+        .rollback(session.clone(), &lease, version)
+        .await
+        .unwrap_err();
+    assert_eq!(raced.kind(), "companion_previous_changed");
+    assert_eq!(
+        fs::read_to_string(cli.join("version")).unwrap().trim(),
+        kept
+    );
+    fs::remove_file(cli.join("race")).unwrap();
+    // Nothing kept, nothing to restore, and no command is sent.
+    state("previous", "");
+    let none = owned
+        .rollback(session.clone(), &lease, version)
+        .await
+        .unwrap_err();
+    assert_eq!(none.kind(), "companion_no_previous");
+    assert_eq!(argv().lines().last().unwrap(), "--status --json");
+    state("previous", version);
+
     // A broken modern status must not silently fall back to bootstrap.
     state("version", "1.28.0");
     for fault in ["fail", "malformed", "contradictory"] {
@@ -987,6 +1053,15 @@ async fn update_command_route(session: &Arc<Session>, directory: &Path) {
     )
     .unwrap();
     assert_eq!(checked(&owned, session).await.0, "bootstrap");
+    let unsupported = owned
+        .rollback(session.clone(), &lease, version)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        unsupported.kind(),
+        "companion_no_previous",
+        "a companion without `update` cannot roll back"
+    );
 }
 
 /// The shipped `lazysh-agent update`, when the current-source build has it: the app's probe and check
