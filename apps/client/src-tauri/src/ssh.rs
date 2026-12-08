@@ -4382,23 +4382,12 @@ async fn attach_family_inner(
     let (mut channel, mut initial) =
         open_terminal_for(&parent.handle, &creation, cols, rows, Some(command)).await?;
     let identity = crate::tmux_jump::handshake(&mut channel, &mut initial, &marker).await;
-    let rmux_control = if identity.is_some() && binary == crate::tmux_server::Binary::Rmux {
-        exec_bounded(
-            &parent,
-            "rmux capabilities --json".into(),
-            &creation,
-            Duration::from_secs(2),
-            65536,
-            None,
-        )
-        .await
-        .is_ok_and(|capabilities| crate::multiplexer::rmux_has_verified_control(&capabilities))
-    } else {
-        false
-    };
     let control = match identity {
-        Some(identity) if binary == crate::tmux_server::Binary::Tmux || rmux_control => {
+        Some(identity) if binary == crate::tmux_server::Binary::Tmux => {
             crate::tmux_jump::prepare(&parent.handle, identity, &name, &server, &creation).await
+        }
+        Some(identity) => {
+            crate::tmux_jump::prepare_rmux(&parent, identity, &name, &server, &creation).await
         }
         _ => None,
     };

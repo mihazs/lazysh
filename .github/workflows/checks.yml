@@ -1403,6 +1403,16 @@ jobs:
           # A renamed case must not turn this step into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --list --ignored --exact | grep -c ': test$' | grep -Fx 1
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --ignored --exact
+      - name: Install the pinned official rmux 0.11.0 release outside the checkout
+        env:
+          LAZYSH_RMUX_FIXTURE_RELEASE: 0.11.0
+        run: *pinned-rmux-install
+      - name: Bind the Jump To control client through a real Mosh server on rmux 0.11.0
+        shell: bash
+        env:
+          CASE_NAME: ssh::tmux_jump_fixture::real_mosh_ordinary_entries_require_child_receipts_and_keep_the_selected_display
+          LAZYSH_TEST_HERDR_STOCK: ${{ runner.temp }}/lazysh-stock-herdr/herdr
+        run: *exact-ignored-case
 
   # The app bridge (terminal_core.rs, local.rs, ssh.rs) links the shared terminal core only with the optional
   # `native-terminal` feature, which no other job enables, so a change to the core crate's API could break the
