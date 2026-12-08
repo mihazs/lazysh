@@ -5,8 +5,8 @@
  * the packaged app on a device raises the real keyboard window and has the WebView resize around it. The physical bounds come
  * from the WebView's own boxes (unrounded CSS pixels scaled by the device density) and from the keyboard window's rectangle.
  *
- * Not covered here, tracked on #1493: the Mosh screen keeping its newest output (UDP, which `adb reverse` cannot carry) and
- * navigating between Herdr terminals with the keyboard closed (needs the Herdr attach flow).
+ * Not covered here, tracked on #1493: the Mosh screen keeping its newest output (UDP, which `adb reverse` cannot carry).
+ * Navigating between Herdr terminals with the keyboard closed is `1269-herdr-navigation-keeps-the-keyboard-closed.e2e.ts`.
  */
 import {$, browser, expect} from '@wdio/globals';
 import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';

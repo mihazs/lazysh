@@ -26,6 +26,15 @@ class TerminalPage extends Page {
     await tapAt({x: x + width / 2, y: y + height / 2});
   }
 
+  /** Taps the middle of the terminal grid, whatever the pane is titled, which focuses its input and raises the soft keyboard. */
+  async tapDisplay() {
+    const {x, y, width, height} = await screenBox(() => this.display);
+    await tapAt({x: x + width / 2, y: y + height / 2});
+  }
+
+  /** Whether an editable control holds the page focus, which is what keeps the soft keyboard open. */
+  inputFocused() { return this.in(() => browser.execute(() => document.activeElement?.matches('input,textarea,select,[contenteditable]') === true)); }
+
   /**
    * Types as a person does with the soft keyboard open: the characters reach the page as Android key events, not as DevTools
    * input, and the toolbar's Enter key ends the line. Tapping the terminal first gives it the focus.
