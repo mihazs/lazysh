@@ -66,11 +66,12 @@ export default function TmuxJumpPanel({ sessionId, zellij, paneServer, onClose, 
       if (access.current() && revision.current === request) { pending.current = false; setBusy(false);busyListener.current?.(false); }
     }
   }
-  return <section className="multiplexer-panel" aria-label={`${zellij===undefined?'tmux':'Zellij'} ${t('appJumpTo')}`}>
+  const family=zellij!==undefined?'Zellij':paneServer?.startsWith('rmux:')?'RMUX':'tmux';
+  return <section className="multiplexer-panel" aria-label={`${family} ${t('appJumpTo')}`}>
     <div className="tool-bar"><label>{t('jumpLayout')}<select value={layout} onChange={event => { if (access.current()) setLayout(event.target.value as MuxLayout); }}>
       <option value="list">{t('preferencesList')}</option><option value="accordion">{t('jumpAccordion')}</option><option value="grid">{t('jumpGrid')}</option>
     </select></label><button className="subtle-button" disabled={busy} onClick={refresh}>{t('agentsRefresh')}</button></div>
-    {busy && <p role="status">{t(zellij===undefined?'appReadingTmuxDestinations':'appReadingZellijDestinations')}</p>}
+    {busy && <p role="status">{t(family==='Zellij'?'appReadingZellijDestinations':family==='RMUX'?'appReadingRmuxDestinations':'appReadingTmuxDestinations')}</p>}
     {error && <p role="alert">{t('jumpUnavailable')} {error}</p>}
     <div className={`mux-list mux-layout-${layout}`}>{snapshot?.sessions.map(session => <details key={`${layout}:${session.id}`} open={layout !== 'accordion' || session.id === snapshot.current.sessionId}>
       <summary>{session.name}</summary>
