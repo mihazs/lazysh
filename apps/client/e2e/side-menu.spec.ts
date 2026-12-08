@@ -193,8 +193,8 @@ test.describe('phone, connected session',()=>{
     const former=[...new Set([...bar,...tools])].filter(name=>!['Workspace tools','Close Workspace tools'].includes(name));
     testInfo.annotations.push({type:'inventory',description:former.join(' | ')});
     console.log(`former top bar controls (${former.length}): ${former.join(' | ')}`);
-    // Where the controls the page does not list under their old name went: the tabs, the search row and the Add a host row.
-    const moved:Record<string,string>={'Open hosts':'Connections','Agents':'Agents navigation','New connection':'Jump to a host','Search saved hosts':'Jump to a host','Jump to':'Workspaces','Sessions':'Open session manager'};
+    // Where the controls the page does not list under their old name went: the tabs, the search row, the Add a host row and the header's inbox button (the page lists it as Open notification inbox).
+    const moved:Record<string,string>={'Open hosts':'Connections','Agents':'Agents navigation','New connection':'Jump to a host','Search saved hosts':'Jump to a host','Jump to':'Workspaces','Sessions':'Open session manager','Notification inbox':'Open notification inbox'};
     expect(former.filter(name=>!here.some(label=>label===name||label.startsWith(moved[name]??'\u0000')))).toEqual([]);
     expect(former).toEqual(expect.arrayContaining(['Switch terminal session','Terminal','Agent','Compose','Workspaces','Files','Sessions','Usage','Attach','Apple status','Transcript','Diff','Preview','Dictate','Devices','Preferences','Open notification inbox','Open encrypted sync','Open shareable uploads','End Attachment fixture connection']));
   });
