@@ -15,6 +15,8 @@ type Probe<T> = std::result::Result<T, String>;
 mod agent_session;
 #[path = "tmux_multiline_fixture.rs"]
 mod multiline;
+#[path = "tmux_pane_identity_fixture.rs"]
+mod pane_identity;
 #[path = "tmux_pick_fixture.rs"]
 mod pick_screen;
 #[path = "tmux_retirement_fixture.rs"]
