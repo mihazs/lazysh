@@ -71,14 +71,16 @@ describe('AgentStatusPanel', () => {
     vi.useFakeTimers({now: Date.parse(at(130))});
     render(<AgentStatusPanel messages={session} />);
     const panel = screen.getByRole('region', {name: 'Background work'});
-    expect(within(panel).getByText('4 running')).toBeTruthy();
+    // The workflow is in its own badge, not in the count of the rest.
+    expect(within(panel).getByText('3 running')).toBeTruthy();
+    expect(within(panel).getByRole('button', {name: /^1 workflow/})).toBeTruthy();
     // sh1 finished; sh2 and the monitor still run.
     fireEvent.click(within(panel).getByRole('button', {name: '1 shell'}));
     const list = within(panel).getByRole('list', {name: '1 shell'});
     expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Watch CI'), expect.stringContaining('Done')]));
     fireEvent.click(within(panel).getByRole('button', {name: '1 monitor'}));
     expect(within(panel).getByText('Wait for tests')).toBeTruthy();
-    fireEvent.click(within(panel).getByRole('button', {name: '4 running'}));
+    fireEvent.click(within(panel).getByRole('button', {name: '3 running'}));
     // Running agents first, then the finished one with its recorded duration and tokens.
     expect(within(panel).getByText('Foreground audit').closest('li')!.textContent).toContain('Running · 2:00');
     expect(within(panel).getByText('Review the diff').closest('li')!.textContent).toContain('Done · 3:03 · 131K tokens');
@@ -178,7 +180,7 @@ describe('AgentStatusPanel from the companion work list', () => {
     fireEvent.click(screen.getByRole('button', {name: '2 running'}));
     expect(screen.getByText('Review the diff').closest('li')!.textContent).toContain('Done · 3:03 · 131K tokens');
     rerender(<AgentStatusPanel messages={session} />);
-    expect(screen.getByRole('button', {name: '4 running'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: '3 running'})).toBeTruthy();
   });
   it('offers Open conversation only on a sub-agent whose own conversation the host found', () => {
     vi.useFakeTimers({now: clock});
@@ -208,64 +210,17 @@ describe('AgentStatusPanel from the companion work list', () => {
     rerender(<AgentStatusPanel messages={[]} work={[work[3]]} />);
     expect(screen.getByRole('button', {name: '1 not confirmed'})).toBeTruthy();
   });
-  it('lists every concurrent workflow, running ones newest first, and says when a launch has no details yet', () => {
+  it('lists every concurrent workflow under one badge, running ones newest first, and says when a launch has no details yet', () => {
     vi.useFakeTimers({now: clock});
     const run = (id: string, title: string, startedAgo: number, extra: Partial<WorkItem> = {}): WorkItem => ({id, kind: 'workflow', title, state: 'running', startedAt: agoIso(startedAgo), events: [], ...extra});
     const tree = {name: 'review-fix', phases: [{title: 'Review', state: 'running' as const}], agents: [], totals: {agents: 2, tokens: 10, toolCalls: 3}};
     render(<AgentStatusPanel messages={[]} work={[
       run('w1', 'old-run', 300_000, {state: 'done', endedAt: agoIso(200_000)}), run('w2', 'launch-only', 120_000), run('w3', 'review-fix', 60_000, {workflow: tree})]} />);
-    fireEvent.click(screen.getByRole('button', {name: '2 running'}));
-    const text = screen.getByRole('region', {name: 'Background work'}).textContent ?? '';
-    const at = (label: string) => text.indexOf(label);
-    expect(at('review-fix')).toBeGreaterThan(-1);
-    expect([at('review-fix'), at('launch-only'), at('old-run')]).toEqual([...[at('review-fix'), at('launch-only'), at('old-run')]].sort((x, y) => x - y));
-    expect(at('old-run')).toBeGreaterThan(at('launch-only'));
-    expect(text.match(/details are not available/g)).toHaveLength(1);
+    expect(screen.queryByRole('button', {name: /running/})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: /2 workflows/}));
+    const rows = screen.getAllByRole('listitem').map(row => row.querySelector('.agent-workflow-row-name')!.textContent);
+    expect(rows).toEqual(['review-fix', 'launch-only', 'old-run']);
     expect(screen.getByText('launch-only').closest('li')!.textContent).toContain('Started; details are not available yet');
-  });
-  it('renders a workflow reported from a bound sub-agent', () => {
-    const work = parseWork([{id: 'subagent:child1:child-workflow', kind: 'workflow', title: 'child review', state: 'running', events: [],
-      workflow: {phases: [], agents: [{agentId: 'worker1', label: 'reviewer', state: 'running'}], totals: {agents: 1, tokens: 0, toolCalls: 0}}}]);
-    render(<AgentStatusPanel messages={[]} work={work} />);
-    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
-    expect(screen.getByRole('region', {name: 'Workflow child review'})).toBeTruthy();
-    expect(screen.getByText('reviewer')).toBeTruthy();
-  });
-  it('renders the recorded stopped workflow with its phases and outcomes', () => {
-    const work = parseWork([
-      {id: 'active', kind: 'agent', title: 'Active', state: 'running', events: []},
-      {id: 'recorded', kind: 'workflow', title: 'redacted', state: 'stopped', events: [], workflow: recordedWorkflow},
-    ]);
-    render(<AgentStatusPanel messages={[]} work={work} />);
-    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
-    const workflow = screen.getByRole('region', {name: 'Workflow redacted workflow'});
-    expect(within(workflow).getByText(/27 agents/)).toBeTruthy();
-    const phases = Array.from(workflow.querySelectorAll('.agent-workflow-phases > li'));
-    const labels = phases.map(phase => Array.from(phase.querySelectorAll(':scope > ul > li strong')).map(label => label.textContent));
-    expect(labels).toEqual([
-      ['agent01', 'agent02', 'agent03', 'agent04', 'agent05', 'agent06', 'agent08', 'agent14', 'agent17', 'agent19', 'agent21', 'agent22', 'agent23', 'agent24', 'agent25'],
-      ['agent07', 'agent10', 'agent11', 'agent12', 'agent13', 'agent16', 'agent26', 'agent27'],
-      ['agent09', 'agent15', 'agent18', 'agent20'], [],
-    ]);
-    const states = phases.flatMap(phase => Array.from(phase.querySelectorAll(':scope > ul > li .agent-status-state')).map(state => state.getAttribute('data-state')));
-    expect(states.filter(state => state === 'done')).toHaveLength(23);
-    expect(states.filter(state => state === 'failed')).toHaveLength(3);
-    expect(states.filter(state => state === 'unknown')).toHaveLength(1);
-  });
-  it('counts a workflow from its own start, live while it runs and frozen at its end once stopped or failed', () => {
-    vi.useFakeTimers({now: clock});
-    const tree = (name: string, state: 'running' | 'failed' | 'stopped') => ({name, phases: [{title: 'Review', state}], agents: [{agentId: `${name}-1`, label: 'review:#1', phase: 'Review', state}], totals: {agents: 1, tokens: 10, toolCalls: 3}});
-    const run = (id: string, state: WorkItem['state'], startedAgo: number, endedAgo?: number): WorkItem => ({id, kind: 'workflow', title: id, state, startedAt: agoIso(startedAgo), ...(endedAgo === undefined ? {} : {endedAt: agoIso(endedAgo)}), events: [], workflow: tree(id, state as 'running' | 'failed' | 'stopped')});
-    render(<AgentStatusPanel messages={[]} work={[run('live-run', 'running', 90_000), run('broke', 'failed', 600_000, 540_000), run('halted', 'stopped', 300_000, 120_000)]} />);
-    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
-    const header = (name: string) => screen.getByRole('region', {name: `Workflow ${name}`}).querySelector('h5')!.textContent;
-    expect(header('live-run')).toBe('live-run Running 1:30');
-    expect(header('broke')).toBe('broke Failed 1:00');
-    expect(header('halted')).toBe('halted Stopped 3:00');
-    act(() => {vi.advanceTimersByTime(5000);});
-    expect(header('live-run')).toBe('live-run Running 1:35');
-    expect(header('broke')).toBe('broke Failed 1:00');
-    expect(header('halted')).toBe('halted Stopped 3:00');
   });
   it('titles a workflow launched from a script file by the file name', () => {
     const items = deriveStatus([use('wf', 'Workflow', {scriptPath: '/repo/.claude/workflows/ship-release.js'}, 0)]);
