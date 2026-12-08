@@ -33,12 +33,14 @@ const everyScenario: Scenario[] = [
   {name: 'herdr open, LAN (30 ms RTT)', link: 'lan', throttle: 'x1', page: 'typical', stream: true, mode: 'herdr'},
   {name: 'herdr open, mobile (80 ms RTT)', link: 'mobile', throttle: 'x1', page: 'typical', stream: true, mode: 'herdr'},
   {name: 'herdr open, mobile, 4x CPU', link: 'mobile', throttle: 'x4', page: 'typical', stream: true, mode: 'herdr'},
+  {name: 'herdr revisit, local link', link: 'local', throttle: 'x1', page: 'typical', stream: true, mode: 'herdr', revisit: true},
   {name: 'tmux revisit, LAN', link: 'lan', throttle: 'x1', page: 'typical', stream: true, revisit: true},
   {name: 'herdr revisit, mobile', link: 'mobile', throttle: 'x1', page: 'typical', stream: true, mode: 'herdr', revisit: true},
   {name: 'herdr revisit, mobile, 4x CPU', link: 'mobile', throttle: 'x4', page: 'typical', stream: true, mode: 'herdr', revisit: true},
 ];
 
-const scenarios = full ? everyScenario : everyScenario.slice(0, 1);
+// The smoke run opens a tmux conversation once and comes back to a Herdr one: both carry the structural exec budgets below.
+const scenarios = full ? everyScenario : everyScenario.filter(scenario => ['tmux open, local link', 'herdr revisit, local link'].includes(scenario.name));
 const results: unknown[] = [];
 test.afterAll(() => {
   const out = process.env.LAZYSH_BENCH_OUT;
@@ -46,6 +48,24 @@ test.afterAll(() => {
   mkdirSync(path.dirname(out), {recursive: true});
   writeFileSync(out, JSON.stringify({schema: 1, host: {cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length, ramGiB: Math.round(os.totalmem() / 2 ** 30), os: `${os.type()} ${os.release()}`}, results}, null, 2));
 });
+
+/** Budgets on the native commands of an open, which hold on any machine: no wall clock, only what is asked of the host and in which order (#1459). */
+function structuralBudget(scenario: Scenario, calls: {command: string; start: number; end: number}[]) {
+  const ordered = [...calls].sort((a, b) => a.start - b.start);
+  const firstRead = ordered.findIndex(call => call.command === (scenario.mode === 'herdr' ? 'agent_herdr_conversation' : 'agent_reported_conversation'));
+  expect(firstRead, 'The conversation is read').toBeGreaterThanOrEqual(0);
+  if (scenario.revisit && scenario.mode === 'herdr') {
+    // The remembered link starts the read at once: it does not wait for the server list or the tree.
+    const tree = ordered.find(call => call.command === 'herdr_tree')!;
+    expect(ordered[firstRead].start, 'The read of a remembered Herdr link starts before the tree answers').toBeLessThan(tree.end);
+  }
+  if (!scenario.revisit && scenario.mode !== 'herdr') {
+    // Reports, pane and history are each read once before the conversation is: the bind is not repeated.
+    const before = ordered.slice(0, firstRead).map(call => call.command);
+    expect(before.length, `Native commands before the first read: ${before.join(', ')}`).toBeLessThanOrEqual(6);
+    expect(before.filter(command => command === 'agent_snapshot')).toHaveLength(1);
+  }
+}
 
 async function run(page: Page, scenario: Scenario) {
   await page.goto('/bench/agent-view-bench.html');
@@ -70,6 +90,7 @@ async function run(page: Page, scenario: Scenario) {
   const scrolled = await page.evaluate(() => window.agentBench.scroll());
   const streamed = scenario.stream ? await page.evaluate(() => window.agentBench.stream()) : undefined;
   await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
+  structuralBudget(scenario, opened.calls);
   const tasks = opened.longTasks.map(task => task.duration);
   return {
     firstContentMs: opened.firstContentMs, bubbles: opened.bubbles, domNodes: opened.domNodes, domAtFirst: opened.domAtFirst,
