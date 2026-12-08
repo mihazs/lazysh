@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {codexModelWindow, dialogScreen, fakeTerminal, modelScreen, onTmux} from './test/agentDialogScreens';
+import {mountPicker} from './test/mountPicker';
 import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import AgentPickerDock from './AgentPickerDock';
 import {publishComposerControl, publishQuestionCard} from './agentDialogAnswer';
@@ -39,10 +40,9 @@ function bind(react = true) {
   return answer;
 }
 function mount(rows: string[], props: Partial<Parameters<typeof AgentPickerDock>[0]> = {}) {
-  screenOf = fakeTerminal(rows);
-  const onShowTerminal = vi.fn(), guard = vi.fn(async () => true);
-  render(<AgentPickerDock sessionId="s" shown terminal={screenOf.terminal} answerable guard={guard} onShowTerminal={onShowTerminal} {...props}/>);
-  return {onShowTerminal, guard};
+  const {screenOf: made, ...rest} = mountPicker(rows, props);
+  screenOf = made;
+  return rest;
 }
 /** Taps an option as soon as it can be answered, then waits for the card to go with its dialog. */
 async function chooseAndClose(name: string) {

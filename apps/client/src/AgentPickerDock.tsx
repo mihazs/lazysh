@@ -6,6 +6,8 @@ import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDia
 import {t} from './i18n/core';
 import type {TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
+import AgentFormDock, {phaseNote, readForm, type Phase} from './AgentFormDock';
+import type {DialogAgent} from './agentDialogModel';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
 export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 'viewport' | 'subscribe'> & Partial<Pick<TerminalAdapter, 'cursor'>> & {
@@ -57,9 +59,6 @@ function questionScreen(agent: string, rows: readonly string[]): string {
   })();
   return first < 0 ? '' : rows.slice(first, last + 1).join('\n').trim();
 }
-
-type Phase = 'idle' | 'sending' | 'stale' | 'notMoved' | 'still' | 'failed';
-const phaseNote = (phase: Exclude<Phase, 'idle' | 'sending'>) => ({stale: t('agentPickerStale'), notMoved: t('agentPickerNotMoved'), still: t('agentPickerStill'), failed: t('agentPickerFailed')})[phase];
 
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
@@ -153,6 +152,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       </div>
     </section>,
   }}/>;
+  // A check list or a text box of the typed model is a form of its own; a box that takes a secret says so and sends nothing.
+  const form = shown && !ownCard && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
+  if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh} onShowTerminal={onShowTerminal}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): the terminal has it.
   const unreadable = !hasDialogProfile(agent) && (waiting === 'approval' || waiting === 'plan');

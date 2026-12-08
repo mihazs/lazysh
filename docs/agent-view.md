@@ -519,7 +519,7 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 | Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree** and **Show terminal**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
 | Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Answer in the terminal."), the agent's last reported hook state in the header, and **Show terminal**. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
 | Agent detected, no reader in this view (Grok Build, every other records-only adapter, hook-only agents) | The agent's name and last reported hook state, labelled as state only ("This view shows only the last reported state of Pi. Its conversation stays in the terminal."), with **Show terminal**, no composer and no transcript read. An agent the view can read whose history is not reported says to turn on reported history in the companion instead. Records of an adapter not named above stay in the Chat tool view. |
-| A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) and **Show terminal**, scrolling inside the card, so none sits under a keyboard. A page that takes text (a login link, an API key field), a multi-select (project MCP approval) or a list it cannot read exactly shows **The agent is waiting for you in the terminal**. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
+| A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) and **Show terminal**, scrolling inside the card, so none sits under a keyboard. A page that takes a secret (a login link, an API key field) or a list it cannot read exactly shows **The agent is waiting for you in the terminal**. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
 | A TUI dialog is open that no source can lift | A banner "The agent is waiting for you in the terminal" with **Show terminal**. The view does not switch by itself. |
 | Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, rmux until #1675, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | Read-only Agent view; the composer offers **Stage in terminal**. |
 | Zellij 0.45.1 or newer, the agent's pane named by its own hook report | One report of the attached session binds by itself; with several, the list asks which, and the pick takes input to its own pane. See [Zellij input](#zellij-input). |
@@ -1000,7 +1000,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   real agents with their accounts, so it runs on a development host and not in CI; its own test drives a fake agent in a real tmux pane (skipped
   where tmux is not installed).
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
-  the card says **The agent is waiting for you in the terminal**. Dialogs that read text (login codes, the "Tell Claude what to change" field) stay in the terminal. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
+  the card says **The agent is waiting for you in the terminal**. Dialogs that read a secret (login codes, API keys) stay in the terminal, and so does the "Tell Claude what to change" field. A check list and a plain text box are in **Check lists and text boxes** below. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
 
 ### Rewind and edit a previous prompt
 
@@ -1021,6 +1021,23 @@ Starting a rewind from the app ("Rewind" in the options, "Edit and resend from h
 | Antigravity, Cline, GitHub Copilot CLI, omp, Pi, Amp, Cursor CLI, Factory Droid | See [#4147](https://github.com/mihazs/lazysh/issues/4147) | Unknown, a new session file (omp, Cline CLI) or a tree inside the file (Pi) | Read-only records or state only; no conversation to go stale | Public docs and source only |
 
 A rewind that was started and not confirmed changes nothing on disk, so the view keeps the conversation until the agent writes.
+
+### Check lists and text boxes
+
+The typed dialog model (`agentDialogModel.ts`, #4111) reads two more shapes, which the dialog dock (`AgentFormDock.tsx`) answers in place of the message box.
+
+- **A check list** (Claude Code's project MCP approval: `❯ [✔] demo`, a confirming row `Enable selected`, `Space to select · Esc to reject all`) shows one checkbox per
+  row and the confirming row as a primary button, plus **Cancel the dialog** (Esc) and **Show terminal**. Ticking a row sends one `pick` with `space`: the arrows that reach
+  the row, then Space, never Enter. **Enable selected** first moves the highlight to the confirming row and reads it back, and only then sends Enter. Every key carries the
+  dialog block as just read; the host compares the pane with it right before pressing (tmux, Zellij and Herdr). A tap on a list whose ticks changed under the finger sends nothing
+  and says the dialog changed; a tick the screen did not show afterwards says so and sends nothing more.
+- **A plain text box** (`/add-dir`: a heading, a framed box, `Enter to add · Esc to cancel`) shows a field and **Send**. The line is typed only when **Send** is tapped, as one
+  guarded line and its Enter (the same input path as a typed answer), and the card goes when the dialog closes; one still open says so. It needs a bound conversation: a first-run
+  pane has only `pick` and `dismiss`, so such a page stays in the terminal there.
+- **A secret never has a field.** A box whose heading, text or label names an API key, a token, a secret, a password or a pasted code shows no field and says to type it in the
+  terminal; nothing is sent, read or logged by this view.
+- Not covered: a list of more than 12 rows or a footer that was not recorded stays **waiting in the terminal**. Zellij and Herdr take the Space key as `space` (checked on Herdr
+  against a real server, not on a real Zellij pane); an Appium run of these cards on a device was not done.
 
 ### First-run dialogs
 
