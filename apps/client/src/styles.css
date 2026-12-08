@@ -1938,5 +1938,7 @@ button svg {
 
 .header-right > .inbox-header { display: inline-flex; position: relative; min-width: 44px; min-height: 44px; }
 .inbox-header-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); outline: 2px solid var(--theme-panel); }
+/* Between 361px and 600px the bell would squeeze the session title to nothing, so it shows only while something needs the user, or in a browser preview where it explains why the inbox is unavailable; Workspace tools always lists the inbox. */
+@media (min-width: 361px) and (max-width: 600px) { .header-right > .inbox-header:not([data-prominent]) { display: none; } }
 @media (forced-colors: active) { .inbox-header-dot { background: Highlight; outline-color: Canvas; } }
 @media (max-width: 360px) { .header-right .session-view-switch > button[aria-pressed="true"] { display: none; } }

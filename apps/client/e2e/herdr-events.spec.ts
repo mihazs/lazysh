@@ -7,8 +7,8 @@ declare global {interface Window {herdrEvents:ReturnType<typeof mountHerdrEvents
 async function mount(page:Page,watch:'live'|'old'|'off',locale='en',view=true) {
   await page.clock.install();
   await openLocalizedApp(page,locale);
-  // The plugin trusts the browser's own permission unless it is `default`; ask the bridge instead, as the native app does.
-  await page.evaluate(()=>{Object.defineProperty(window.Notification,'permission',{configurable:true,get:()=>'default'});localStorage.setItem('lazysh.inbox.v1',JSON.stringify({version:1,monitoring:true,notifications:true,rows:[],latest:{}}));});
+  // The header's inbox button has read the store already, so tell it the seed changed. The plugin trusts the browser's own permission unless it is `default`; ask the bridge instead, as the native app does.
+  await page.evaluate(()=>{Object.defineProperty(window.Notification,'permission',{configurable:true,get:()=>'default'});localStorage.setItem('lazysh.inbox.v1',JSON.stringify({version:1,monitoring:true,notifications:true,rows:[],latest:{}}));window.dispatchEvent(new StorageEvent('storage',{key:'lazysh.inbox.v1'}));});
   await page.evaluate(async options=>{const {mountHerdrEvents}=await import('/e2e/fixtures/HerdrEventsHarness.tsx');window.herdrEvents=mountHerdrEvents({...options,status:'working'});},{watch,view});
   await expect(view?page.getByRole('button',{name:'Development',exact:false}).first():page.getByRole('region',{name:'Agent inbox',exact:true})).toBeVisible();
 }
