@@ -9,8 +9,9 @@ export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';i
   | {agent:'hermes'|'opencode';transcriptSessionId:string}
 ) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
+ * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux only): Ctrl+U for each of `lines` lines, and one guarded bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once. */
-export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'request_stop'}>;
+export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'request_stop'}|{kind:'clear_input';lines:number}|{kind:'insert';text:string}>;
 /** Where Shift+Tab landed, as the agent's status line showed it; `unconfirmed` when the screen was not recognised. */
 export const permissionModes=['default','acceptEdits','plan','auto','bypassPermissions','unconfirmed'] as const;
 export type PermissionMode=typeof permissionModes[number];
@@ -293,6 +294,9 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   async function input(kind:'send'|'request_stop'|DialogAnswer):Promise<boolean> {
     const permission=owned.current,body=typeof kind==='string'?kind==='send'?{kind,text:draft}:{kind}:kind;
     if(flight.current || !permission || !access.current() || composing.current)return false;
+    // The input box is written through tmux's guarded keys and paste buffer; Herdr and Zellij have no guarded insert yet.
+    if((body.kind==='clear_input' || body.kind==='insert') && (labels.backend!=='tmux' || permission.stock))return false;
+    if(body.kind==='insert' && !validTerminalDraft(body.text,draftLimit('tmux',true))){setError({key:'chatTerminalInvalidDraft'});return false;}
     if((body.kind==='send' || body.kind==='type') && !validTerminalDraft(body.text,body.kind==='type'?1000:draftLimit(labels.backend,long))){setError({key:'chatTerminalInvalidDraft'});return false;}
     const original=context,text=body.kind==='send'?body.text:'',revision=draftRevision;
     flight.current=true;setBusy(true);setError(undefined);setStatus('');

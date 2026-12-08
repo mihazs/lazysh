@@ -105,9 +105,28 @@ the screen, so a caret past the last character is placed on it.
 
 | Backend | TUI to Agent view | Agent view to TUI |
 | --- | --- | --- |
-| tmux | Yes | Not yet |
-| Herdr | Yes | Managed guarded host only (the guarded insert of #3185); stock Herdr not yet |
+| tmux | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex) |
+| Herdr | Yes | Not yet (the managed guarded host inserts but cannot empty the box first); stock Herdr not yet |
 | Zellij | Yes | Not yet (needs the guarded insert of #3185) |
+
+**Agent view to TUI (tmux).** Text typed in the composer is written into the agent's input
+box without Enter once it has settled for about 600 ms while the Agent view is shown (the
+terminal pane beside it in the Both layout, or the terminal after a switch). The write is
+three guarded steps through the same receipt as Send, so a pane that moved gets nothing:
+
+1. The box is read again. A box that cannot be lifted, or that holds text typed in the
+   terminal since the last sync, is left as it is and the note says "Not mirrored".
+2. A box with text is emptied with `clear_input` (Ctrl+U once for each line's text and once
+   for each break, checked on Claude Code 2.1.326 and Codex 0.174.0), and the screen must
+   show it empty before anything is pasted. A caret that was not at the end leaves text
+   behind: nothing is pasted then, and that draft is not tried again until it changes.
+3. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
+   line and nothing is submitted.
+
+Nothing is written for a draft with attachments, while an IME composition or a dialog is
+open, while a prompt is queued, or when the host is Herdr (its guard cannot empty the
+box) or Zellij (no guarded insert yet, #3185). The write starts after the settle delay, so leaving the Agent view
+within 600 ms of the last keystroke leaves the box as it was.
 
 **OpenCode.** Its box is the last run of `┃` rows above the `╹▀▀▀` row: a blank row, the
 text rows, a blank row and the agent and model row (`Build · Big Pickle OpenCode`). The

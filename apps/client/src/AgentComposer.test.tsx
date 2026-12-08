@@ -927,6 +927,61 @@ it('mirrors nothing while a dialog is open, a composition is open, or in another
   await settled();expect(box().value).toBe('');
 });
 
+// Text typed in the composer is written into the agent's input box once it has settled (Agent to TUI), without Enter.
+const afterSettle=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,900));});
+const emptiesOnClear=(pane:ReturnType<typeof paneScreen>)=>vi.mocked(invoke).mockImplementation((command,args)=>{
+  const input=(args as {action:{kind:string;input?:{kind:string}}}).action.input;
+  if(input?.kind==='clear_input')pane.show(claudeBox('Try "fix lint errors"'));
+  return tmuxChatReply(command,args);
+});
+
+it('empties the input box and pastes the composer text into it, once, when the text settles',async()=>{
+  const pane=paneScreen(claudeBox('hello wor'));emptiesOnClear(pane);
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/e.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hello world');
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','insert']));
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hello world'}]);
+  expect(inputs().map(action=>action.operation)).toEqual([1,2]);
+  await afterSettle();expect(inputs()).toHaveLength(2);expect(box().value).toBe('hello world');
+});
+
+it('writes into an empty box without clearing it, and clears a box for an emptied composer',async()=>{
+  const pane=paneScreen(claudeBox('Try "write tests"'));emptiesOnClear(pane);
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/f.jsonl')});
+  await settled();type('draft');
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'}]));
+  pane.show(claudeBox('draft'));type('');
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'},{kind:'clear_input',lines:1}]));
+});
+
+it('leaves the box alone when it holds text typed there since the last sync, or cannot be read',async()=>{
+  const pane=paneScreen(claudeBox('Try "write tests"'));emptiesOnClear(pane);
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/g.jsonl')});
+  await settled();type('mine');pane.show(claudeBox('theirs'));
+  await afterSettle();expect(inputs()).toEqual([]);expect(screen.getByText(t('agentMirrorSkipped'))).toBeTruthy();
+  cleanup();
+  const dialog=paneScreen(dialogScreen('trust'));emptiesOnClear(dialog);
+  mount({screen:dialog.source,conversation:mirrorOf('/mirror/h.jsonl')});
+  type('mine');await afterSettle();expect(inputs()).toEqual([]);
+});
+
+it('does not insert when the box does not empty after the clear, and does not try the same text again',async()=>{
+  const pane=paneScreen(claudeBox('left of the caret'));
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/i.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('left of the caret'));
+  type('left of the caret!');
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input']));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,2200));});
+  expect(inputs()).toHaveLength(1);expect(screen.getByText(t('agentMirrorSkipped'))).toBeTruthy();expect(box().value).toBe('left of the caret!');
+});
+
+it('writes nothing while an IME composition is open',async()=>{
+  const pane=paneScreen(claudeBox(''));
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/j.jsonl')});
+  await settled();fireEvent.compositionStart(box());type('にほん');await afterSettle();expect(inputs()).toEqual([]);
+});
+
 // Drafts are stored per host, agent and the agent's own session, so they outlive a reload, a reconnect and a switch of conversation.
 const stored=()=>JSON.parse(localStorage.getItem('lazysh.agentDrafts.v1') ?? '{}') as Record<string,{text:string;attachments:{path:string}[]}>;
 const other={...conversation,path:'/home/owner/.claude/projects/work/b.jsonl',report:{...conversation.report,sessionId:'s2'}};

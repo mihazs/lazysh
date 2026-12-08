@@ -145,7 +145,12 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
   const docked=useDocked(sessionId),wasDocked=useRef(false);
   useEffect(()=>{if(wasDocked.current && !docked && takeRefocus(sessionId))field.current?.focus({preventScroll:true});wasDocked.current=docked;},[docked,sessionId]);
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
+  // Agent to TUI is written through tmux's guarded keys and paste only, for the text the agent would receive as typed (no attachment expanded, none queued).
+  const answer=control?.answer;
+  const boxWriter=useMemo(()=>answer && control?.ready && labels?.backend==='tmux' && guarded && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit('tmux',true)))
+    ? {clear:(lines:number)=>answer({kind:'clear_input',lines}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
+    [answer,control?.ready,labels?.backend,guarded,text,draft,queuedPrompts?.length]);
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   const live=shown && !!labels && !!source && access.current();
   const ready=!!control?.ready;
