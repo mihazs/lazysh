@@ -150,6 +150,9 @@ export type RuntimeTransport = {
   onEvent?: (event: SshEvent) => void;
 };
 
+/** Cells of one row that share a background colour and weight (`TerminalAdapter.readStyledRows`). */
+export type StyledRun = Readonly<{text: string; background: string; bold: boolean}>;
+
 export interface TerminalAdapter {
   readonly backend: TerminalBackendId;
   readonly capabilities: TerminalCapabilities;
@@ -213,6 +216,8 @@ export interface TerminalAdapter {
   readRows?(first: number, count: number, columns?: {start: number; end: number}): string[];
   /** Present on a backend that reads cell styles (xterm.js): per absolute row, whether it has text in the column span and every cell of that text is faint (SGR 2), as an agent's placeholder suggestion is drawn. No other style leaves the backend. */
   readFaintRows?(first: number, count: number, columns?: {start: number; end: number}): boolean[];
+  /** Present on a backend that reads cell styles (xterm.js): per absolute row, its text as runs of cells that share one background colour and weight, to tell the row an agent highlights by colour alone (OpenCode's modals). `background` is `''` for the default colour, else a key that names one colour and nothing else (equal keys are the same colour); no other style leaves the backend. */
+  readStyledRows?(first: number, count: number): StyledRun[][];
   /** A screen-reader mirror of the rows is mounted (terminalScreenReader.ts): `capabilities.accessibility` is true until the result is disposed. Only a backend a screen reader cannot reach by itself has this. */
   screenReaderMirrored?(): Disposable;
   /** Wraps around the buffer; `from` is the previous hit's row. */

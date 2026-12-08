@@ -56,6 +56,8 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&target.pane),
             quote(&format!("{text}\r"))
         ),
+        // Side by side options need Left and Right, which no Herdr dialog was recorded to take: they stay in the terminal.
+        Input::Pick { across: true, .. } => return None,
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
         Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
             format!(
@@ -362,6 +364,15 @@ mod tests {
             assert_eq!(command(&target(), &input), None);
         }
         assert_eq!(command(&target(), &Input::CycleMode {}), None);
+        // Options side by side (OpenCode's buttons) need Left and Right, which no Herdr dialog was recorded to take.
+        let across = Input::Pick {
+            rows: 1,
+            enter: true,
+            space: false,
+            across: true,
+            seen: vec![],
+        };
+        assert_eq!(command(&target(), &across), None);
     }
     /// Codex's rewind is Escape, Left and Enter, named the way Herdr names them, and only for a pane that runs Codex.
     #[test]
@@ -599,6 +610,7 @@ mod tests {
                     rows: 0,
                     enter: false,
                     space: true,
+                    across: false,
                     seen: ["Pick one", "1. Yes", "Enter to confirm"]
                         .map(String::from)
                         .to_vec(),

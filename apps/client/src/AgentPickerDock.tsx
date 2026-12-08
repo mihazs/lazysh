@@ -1,34 +1,38 @@
 import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
+import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDialogAnswer';
 import {t} from './i18n/core';
-import type {TerminalAdapter} from './terminalAdapter';
+import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
 import AgentFormDock, {phaseNote, readForm, type Phase} from './AgentFormDock';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
-export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 'viewport' | 'subscribe'> & Partial<Pick<TerminalAdapter, 'cursor' | 'size'>> & {
+export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 'readStyledRows' | 'viewport' | 'subscribe'> & Partial<Pick<TerminalAdapter, 'cursor' | 'size'>> & {
   /** A screen read from the host instead of a live terminal buffer: read it again before deciding from it. */
   readAgain?: () => Promise<void>;
 };
-/** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. */
-const lifters: Readonly<Record<string, (screen: readonly string[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog};
+/** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. OpenCode marks its
+ * highlight by colour alone, so it is read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
+const lifters: Readonly<Record<string, (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]) => Lift>> = {'Claude Code': liftDialog, Codex: liftCodexDialog, OpenCode: liftOpenCodeDialog};
+/** The agents whose every dialog a profile reads: the others show the banner for an approval or plan their profile does not know. */
+const complete = ['Claude Code', 'Codex'];
 export const hasDialogProfile = (agent: string | undefined) => agent !== undefined && agent in lifters;
 const readLift = (terminal: ScreenSource, agent: string): Lift => {
   // A backend that cannot inspect rows shows no dialog here; the terminal still has it.
   if (!terminal.readRows) return none;
   const {length, rows} = terminal.viewport();
   // The live screen is the last `rows` rows of the buffer.
-  const screen = terminal.readRows(length - rows, rows);
-  const lift = lifters[agent]?.(screen) ?? none;
-  return lift.kind === 'dialog' ? withDanger(agent as DialogAgent, screen, lift.dialog) : lift;
+  const styled = terminal.readStyledRows?.(length - rows, rows), screen = terminal.readRows(length - rows, rows);
+  const lift = lifters[agent]?.(screen, styled) ?? none;
+  return lift.kind === 'dialog' ? withDanger(agent as DialogAgent, screen, styled, lift.dialog) : lift;
 };
 /** Marks the options the typed model rates `caution` or `dangerous`: the card never answers one with a single tap. */
-const withDanger = (agent: DialogAgent, screen: readonly string[], dialog: LiftedDialog): Lift => {
-  const model = readDialog(agent, screen);
+const withDanger = (agent: DialogAgent, screen: readonly string[], styled: readonly (readonly StyledRun[])[] | undefined, dialog: LiftedDialog): Lift => {
+  const model = readDialog(agent, screen, styled);
   if (model?.kind !== 'choice' || model.options.length !== dialog.options.length) return {kind: 'dialog', dialog};
   return {kind: 'dialog', dialog: {...dialog, id: model.id, options: dialog.options.map((option, index) => model.options[index].danger === 'none' ? option : {...option, danger: model.options[index].danger as 'caution' | 'dangerous'})}};
 };
@@ -140,7 +144,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     confirmed = tapped;
     const rows = target === undefined ? 0 : target - before.highlighted;
     if (rows !== 0) {
-      if (!await bound.answer({kind: 'pick', rows, enter: false, seen: tapped.rows})) {refused(); return;}
+      if (!await bound.answer({kind: 'pick', rows, enter: false, ...tapped.across ? {across: true} : {}, seen: tapped.rows})) {refused(); return;}
       if (!await settles(highlightsChosen)) {finish('notMoved'); return;}
     }
     if (!await bound.answer(target === undefined ? {kind: 'dismiss', seen: confirmed.rows} : {kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) {refused(); return;}
@@ -149,25 +153,26 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }
   const [confirm, setConfirm] = useState<number>();
   useEffect(() => setConfirm(undefined), [signature]);
-  // An option that keeps a permission rule, or that the model rates caution or dangerous, is never one tap: it first shows what it keeps or causes.
-  const choose = (index: number) => {const picked = dialog?.options[index]; if ((picked?.remember || picked?.danger) && confirm !== index) setConfirm(index); else {setConfirm(undefined); void answer(index);}};
+  // An option that keeps a permission rule, installs a new version, or that the model rates caution or dangerous, is never one tap: it first shows what it keeps or causes.
+  const choose = (index: number) => {const picked = dialog?.options[index]; if ((picked?.remember || picked?.installs || picked?.danger) && confirm !== index) setConfirm(index); else {setConfirm(undefined); void answer(index);}};
   const picked = confirm === undefined ? undefined : dialog?.options[confirm];
-  const consequence = picked?.remember ? undefined : consequenceKey(dialog?.id, picked?.danger, picked?.label);
+  const consequence = picked?.remember ? undefined : picked?.installs ? 'agentPickerInstall' : consequenceKey(dialog?.id, picked?.danger, picked?.label);
   const actions = [
     ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     {id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal},
   ];
   if (dialog) return <DialogDock sessionId={sessionId} dialog={{
     id: 'list', title: dialog.title, label: t('agentPickerTitle'), body: dialog.body, fresh,
-    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted, ...live ? {disabled: busy, onSelect: () => choose(index)} : {}})),
-    hints: [...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !live ? t('agentPickerTerminalOnly') : undefined,
+    // The TUI may start on the option that installs; the card never presents it as chosen.
+    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...live ? {disabled: busy, onSelect: () => choose(index)} : {}})),
+    hints: [...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !live ? t('agentPickerTerminalOnly') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
-    children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
+    children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
       <p><code>{dialog.options[confirm].label}</code></p>
       <div className="button-row">
         <button type="button" onClick={() => setConfirm(undefined)}>{t('agentPickerRememberCancel')}</button>
-        <button type="button" disabled={busy} onClick={() => choose(confirm)}>{t(consequence ? 'agentPickerDangerApply' : 'agentPickerRememberApply')}</button>
+        <button type="button" disabled={busy} onClick={() => choose(confirm)}>{t(picked?.installs ? 'agentPickerInstallApply' : consequence ? 'agentPickerDangerApply' : 'agentPickerRememberApply')}</button>
       </div>
     </section>,
   }}/>;
@@ -176,7 +181,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh} onShowTerminal={onShowTerminal}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): the terminal has it.
-  const unreadable = !hasDialogProfile(agent) && (waiting === 'approval' || waiting === 'plan');
+  const unreadable = !complete.includes(agent) && (waiting === 'approval' || waiting === 'plan');
   // A question is shown as it is drawn; any other dialog the profile cannot read exactly shows its own rows, read-only.
   const question = questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
   if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <DialogDock sessionId={sessionId} dialog={{

@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import {afterEach, expect, it, vi} from 'vitest';
+import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import AgentPickerDock, {type ScreenSource} from './AgentPickerDock';
+import {publishComposerControl} from './agentDialogAnswer';
+import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
+import {t} from './i18n/core';
+import {styledScreen} from './test/openCodeScreens';
+
+configure({asyncUtilTimeout: 5000});
+const answers: DialogAnswer[] = [];
+const keys = () => answers.map(body => body.kind === 'pick' ? {kind: body.kind, rows: body.rows, enter: body.enter, ...body.across ? {across: true} : {}} : body);
+const option = (name: string) => screen.getByRole('button', {name: new RegExp(`^${name}`)}) as HTMLButtonElement;
+/** A pane of OpenCode 2.3.2: the recorded screen named `first` (tmux `capture-pane -e`) through the xterm.js backend, and what the screen becomes after each key. */
+async function mount(first: string, after: Record<string, string>, props: Partial<Parameters<typeof AgentPickerDock>[0]> = {}, styles = true) {
+  const pane = async (name: string) => {const source = await styledScreen(name); return styles ? source : {readRows: source.readRows!.bind(source), viewport: source.viewport.bind(source), subscribe: source.subscribe.bind(source)};};
+  const screens = new Map(await Promise.all([first, ...Object.values(after)].map(async name => [name, await pane(name)] as const)));
+  let current = screens.get(first)!;
+  const listeners = new Set<() => void>();
+  const terminal: ScreenSource = {readRows: (from, count) => current.readRows!(from, count), readStyledRows: current.readStyledRows && ((from, count) => current.readStyledRows!(from, count)),
+    viewport: () => current.viewport(), subscribe: listener => {const notify = () => listener({type: 'output'}); listeners.add(notify); return {dispose: () => {listeners.delete(notify);}};}};
+  const show = (name: string) => {current = screens.get(name)!; listeners.forEach(listener => listener());};
+  const answer = vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    show(body.kind === 'pick' && !body.enter ? after.moved : after.closed);
+    return true;
+  });
+  const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined)};
+  act(() => publishComposerControl('s', control));
+  const onShowTerminal = vi.fn();
+  render(<AgentPickerDock sessionId="s" shown terminal={terminal} agent="OpenCode" answerable guard={async () => true} onShowTerminal={onShowTerminal} {...props}/>);
+  return {onShowTerminal};
+}
+const mountUpdate = () => mount('opencode-2.3.2-update.ansi', {moved: 'opencode-2.3.2-update-skip.ansi', closed: 'opencode-2.3.2-idle.ansi'});
+const models = {moved: 'opencode-2.3.2-models-moved.ansi', closed: 'opencode-2.3.2-idle.ansi'};
+afterEach(() => {answers.length = 0; act(() => publishComposerControl('s', undefined)); cleanup();});
+
+it('shows Update available with Skip and Update, never marks Update as chosen, and says that Update installs a new version', async () => {
+  await mountUpdate();
+  const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
+  expect(within(card).getByRole('heading', {name: 'Update available'})).toBeTruthy();
+  expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(expect.arrayContaining(['Skip', 'Update']));
+  // OpenCode draws Update highlighted: the card does not carry that over.
+  expect(option('Update').getAttribute('aria-current')).toBeNull();
+  expect(option('Skip').getAttribute('aria-current')).toBeNull();
+  expect(card.textContent).toContain(t('agentPickerInstallNote'));
+});
+
+it('answers Skip with Left, reads the highlight back from the colours, then presses Enter', async () => {
+  await mountUpdate();
+  await waitFor(() => expect(option('Skip').disabled).toBe(false));
+  fireEvent.click(option('Skip'));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: -1, enter: false, across: true}, {kind: 'pick', rows: 0, enter: true}]);
+});
+
+it('sends nothing for Update until the person confirms that it installs a new version, then presses Enter alone', async () => {
+  await mountUpdate();
+  await waitFor(() => expect(option('Update').disabled).toBe(false));
+  fireEvent.click(option('Update'));
+  const confirm = screen.getByRole('region', {name: t('agentPickerInstallTitle')});
+  expect(confirm.textContent).toContain(t('agentPickerInstall'));
+  fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerRememberCancel')}));
+  expect(keys()).toEqual([]);
+  fireEvent.click(option('Update'));
+  fireEvent.click(screen.getByRole('button', {name: t('agentPickerInstallApply')}));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]);
+});
+
+it('picks a model of the list with Down, reads the highlighted row back, then presses Enter', async () => {
+  await mount('opencode-2.3.2-models.ansi', models);
+  await waitFor(() => expect(option('Tinsel Alpha Free').disabled).toBe(false));
+  expect(option('Big Pickle').getAttribute('aria-current')).toBe('true');
+  fireEvent.click(option('Tinsel Alpha Free'));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: 3, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+  expect(answers[0].kind === 'pick' && answers[0].seen[0]).toContain('Select model');
+});
+
+it('says the modal waits in the terminal, and sends nothing, when the backend reads no styles', async () => {
+  const {onShowTerminal} = await mount('opencode-2.3.2-models.ansi', models, {}, false);
+  await screen.findByText(t('agentWaitingInTerminal'));
+  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([t('agentViewShowTerminal')]);
+  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
+  expect(onShowTerminal).toHaveBeenCalledTimes(1);
+  expect(answers).toEqual([]);
+});

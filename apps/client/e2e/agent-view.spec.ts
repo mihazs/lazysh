@@ -1654,11 +1654,15 @@ test('Herdr with the launcher: Resume shows the commands, then starts the resume
   expect(await page.evaluate(()=>(window as unknown as {drafts:unknown[]}).drafts)).toEqual([]);
 });
 
-test('OpenCode: the pane\'s session is read from its database, and the prompt goes through the guarded input with that session',async({page})=>{
+/** A pane running OpenCode, whose session is in its database, with the Agent view shown. */
+async function showOpenCode(page:Page) {
   await page.addInitScript(fixture=>{(window as unknown as {opencodeFixture:unknown}).opencodeFixture=fixture;},{session:opencodeSession,database:opencodeDatabase,discovery:opencodeDiscovery,page:opencodePage});
   await open(page);
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
-  const agent=agentView(page);
+  return agentView(page);
+}
+test('OpenCode: the pane\'s session is read from its database, and the prompt goes through the guarded input with that session',async({page})=>{
+  const agent=await showOpenCode(page);
   await expect(agent.getByText('reply with the single word ok',{exact:true})).toBeVisible();
   await expect(agent.getByText('ok',{exact:true})).toBeVisible();
   await expect(agent.locator('header')).toContainText('OpenCode');
@@ -1687,6 +1691,64 @@ test('OpenCode live: the stream is opened for the pane\'s database session and a
   await page.evaluate(([entry])=>window.agentView.emit({type:'delta',gen:1,seq:2,upserts:[{id:entry.id,rev:2,message:{...entry,blocks:[{type:'text',text:'ok, and more'}]}}],drops:[]}),[reply] as const);
   await expect(agent.getByText('ok, and more',{exact:true})).toBeVisible();
   expect((await fixture(page)).polls).toBe(polls);
+});
+/** OpenCode 2.3.2 draws a modal on a panel colour and marks its highlighted row, or button, by a background colour alone (`src/test/agentDialogs/opencode-2.3.2-*.ansi.txt`); drawn here at a phone's width with the same colours and structure. */
+async function showOpenCodeModal(page:Page,modal:'models'|'update',highlighted:number) {
+  await page.evaluate(([modal,highlighted])=>{
+    const panel='\x1b[48;2;20;20;20m',accent='\x1b[48;2;250;178;131m\x1b[1m',reset='\x1b[0m',width=36;
+    const plain=(text='')=>`${panel}${`  ${text}`.padEnd(width)}${reset}`;
+    const title=(text:string)=>`${panel}  \x1b[1m${text}${reset}${panel}${' '.repeat(width-6-text.length)}esc  ${reset}`;
+    const row=(text:string,on:boolean)=>on?`${panel} ${accent}${` ${text}`.padEnd(width-2)}${panel} ${reset}`:plain(text);
+    const draw=(rows:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]});
+    const models=['Big Pickle','DeepSeek V4.1 Flash','Muse Ember 1.1','Tinsel Alpha'];
+    const screen=(at:number)=>modal==='models'
+      ?[plain(),title('Select model'),plain(),plain('Search'),plain(),...models.map((name,index)=>row(name,index===at)),plain()]
+      :[plain(),title('Update available'),plain('An update is available.'),plain('After installing, you will be'),plain('prompted to restart OpenCode.'),plain(),
+        `${panel}${' '.repeat(width-16)}${at===0?`${accent} Skip ${panel} `:'  Skip '}${at===1?`${accent} Update ${panel} `:' Update '}${reset}`,plain()];
+    let at=highlighted;
+    // The TUI reacts to the keys the guarded input delivers: the highlight moves, Enter closes the modal.
+    window.agentView.onKeys=input=>{if(input.kind!=='pick')return;if(input.enter)draw(['  Build · Big Pickle OpenCode']);else{at+=input.rows as number;draw(screen(at));}};
+    draw(screen(at));
+  },[modal,highlighted] as const);
+}
+test('OpenCode: a modal whose highlight is a colour is answered with the arrows, the highlight read back from the cell colours, then Enter',async({page})=>{
+  const agent=await showOpenCode(page);
+  await expect(agent.getByText('ok',{exact:true})).toBeVisible();
+  await showOpenCodeModal(page,'models',0);
+  const dialog=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(dialog.getByRole('heading',{name:'Select model'})).toBeVisible({timeout:8000});
+  await expect(dialog.getByRole('button',{name:/^Big Pickle/})).toHaveAttribute('aria-current','true');
+  const tinsel=dialog.getByRole('button',{name:/^Tinsel Alpha/});
+  await expect(tinsel).toBeEnabled();
+  expect((await tinsel.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  await dockFits(page,dialog);
+  const before=(await fixture(page)).inputs.filter(action=>action.kind==='input').length;
+  await tinsel.click();
+  await expect(dialog).toHaveCount(0,{timeout:8000});
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input))
+    .toEqual([{kind:'pick',rows:3,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+});
+test('OpenCode: Update available offers Skip and Update, never shows Update as chosen, says it installs a new version, and moves the buttons with Left and Right',async({page})=>{
+  const agent=await showOpenCode(page);
+  await expect(agent.getByText('ok',{exact:true})).toBeVisible();
+  await showOpenCodeModal(page,'update',1);
+  const dialog=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(dialog.getByRole('heading',{name:'Update available'})).toBeVisible({timeout:8000});
+  await expect(dialog).toContainText('installs a new version');
+  await expect(dialog.getByRole('button',{name:'Skip',exact:true})).toBeEnabled();
+  await expect(dialog.getByRole('button',{name:'Update',exact:true})).not.toHaveAttribute('aria-current','true');
+  await dockFits(page,dialog);
+  const before=(await fixture(page)).inputs.filter(action=>action.kind==='input').length;
+  // Update installs: nothing is sent until the person confirms.
+  await dialog.getByRole('button',{name:'Update',exact:true}).click();
+  const confirm=dialog.getByRole('region',{name:'Confirm an update',exact:true});
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button',{name:'Back',exact:true}).click();
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input').length).toBe(before);
+  await dialog.getByRole('button',{name:'Skip',exact:true}).click();
+  await expect(dialog).toHaveCount(0,{timeout:8000});
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input))
+    .toEqual([{kind:'pick',rows:-1,enter:false,across:true,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
 /** A view that only names or reads: Show terminal, no composer, nothing typed into the terminal, and Show terminal goes back to it. */
 async function expectShowTerminalOnly(page:Page,agent:Locator) {

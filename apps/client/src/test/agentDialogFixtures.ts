@@ -6,7 +6,9 @@ import type {Danger, DialogAgent} from '../agentDialogModel';
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
 /** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
-export type UnreadAgent = 'OpenCode' | 'Gemini CLI';
+export type UnreadAgent = 'Gemini CLI';
+/** The styled screens of OpenCode (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
+export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => entry.agent === 'OpenCode' && entry.file.endsWith('.ansi');
 export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
   | {kind: 'choice' | 'multi'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
@@ -98,14 +100,29 @@ export const fixtures: readonly Fixture[] = [
   unknown('login', 'Claude Code', 'unrecorded'),
   none('model-closed', 'Claude Code', 'unrecorded', 'the idle prompt after /model closed'),
   choice('model', 'Claude Code', 'unrecorded', 'model', 'none', 5, 4),
-  none('opencode-2.3.2-models', 'OpenCode', '2.3.2', 'OpenCode: no reader yet, the modal marks its highlight by colour only (#4115)'),
-  none('opencode-2.3.2-update', 'OpenCode', '2.3.2', 'OpenCode: no reader yet, the modal marks its highlight by colour only (#4115)'),
   none('opencode-caret-lines-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-lines-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-typed-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-typed-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-wrapped-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
   none('opencode-caret-wrapped-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box with the cursor on its caret, no dialog, read by the input box mirror (#4105)'),
+  // OpenCode marks the highlighted row by colour only: its `.ansi` screens (tmux `capture-pane -e`) are read with their styles, the plain ones without, which is `unknown`.
+  unknown('opencode-2.3.2-models', 'OpenCode', '2.3.2'),
+  unknown('opencode-2.3.2-update', 'OpenCode', '2.3.2'),
+  choice('opencode-2.3.2-agents.ansi', 'OpenCode', '2.3.2', 'agent', 'none', 2, 0),
+  choice('opencode-2.3.2-connect-moved.ansi', 'OpenCode', '2.3.2', 'connect', 'none', 11, 2),
+  choice('opencode-2.3.2-connect.ansi', 'OpenCode', '2.3.2', 'connect', 'none', 11, 0),
+  none('opencode-2.3.2-idle.ansi', 'OpenCode', '2.3.2', 'the start screen, no modal'),
+  choice('opencode-2.3.2-help.ansi', 'OpenCode', '2.3.2', 'help', 'none', 1, 0),
+  unknown('opencode-2.3.2-mcps.ansi', 'OpenCode', '2.3.2'),
+  choice('opencode-2.3.2-models-moved.ansi', 'OpenCode', '2.3.2', 'model', 'none', 13, 3),
+  choice('opencode-2.3.2-models.ansi', 'OpenCode', '2.3.2', 'model', 'none', 13, 0),
+  choice('opencode-2.3.2-sessions-moved.ansi', 'OpenCode', '2.3.2', 'sessions', 'none', 2, 1),
+  choice('opencode-2.3.2-sessions.ansi', 'OpenCode', '2.3.2', 'sessions', 'none', 2, 0),
+  choice('opencode-2.3.2-themes-moved.ansi', 'OpenCode', '2.3.2', 'theme', 'none', 14, 7),
+  choice('opencode-2.3.2-themes.ansi', 'OpenCode', '2.3.2', 'theme', 'none', 14, 7),
+  choice('opencode-2.3.2-update-skip.ansi', 'OpenCode', '2.3.2', 'update', 'caution', 2, 0),
+  choice('opencode-2.3.2-update.ansi', 'OpenCode', '2.3.2', 'update', 'caution', 2, 1),
   none('opencode-input-empty-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   none('opencode-input-empty-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   none('opencode-input-lines-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
