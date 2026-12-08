@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.11.1
+
+### Patch Changes
+
+- feat(agents): list Codex sub-agents with nickname and role and open their own conversation from the Agent view ([#4181](https://github.com/mihazs/lazysh/pull/4181))
+
+  <details><summary>Details</summary>
+
+  A Codex sub-agent row now shows its nickname and role, an interrupted sub-agent reads as Stopped, and **Open conversation** reads the sub-agent's own rollout, read-only, with a way back. The rollout is found beside the parent's in the same Codex home and only when it names the parent as the thread that spawned it.
+
+  </details>
+
 ## 2.11.0
 
 ### Minor Changes
