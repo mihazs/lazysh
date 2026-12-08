@@ -125,6 +125,42 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       expect((await agent.pane()).count).toBe(1);
     },180_000);
 
+    // OpenCode keeps no `queue-operation` records: only Claude Code's transcript format carries the queue.
+    it.skipIf(pasted)('shows a prompt sent while the turn runs as one queued card and in the pane, and clears the card when the agent takes it',async()=>{
+      const agent=await start(),{browser,terminal}=agent;
+      await agent.typePrompt('hold the build and queue');
+      await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
+      const view=await showAgent(agent,'hold the build and queue');
+      await waitWorking(agent,view);
+
+      agent.gui.stage='owned prompt queued from the Agent view';
+      await sendFromView(agent,view,'then run the tests');
+      const card=await view.$('section[aria-label="Queued messages"]');
+      try {await card.waitForDisplayed({timeout:30_000});}
+      catch(error) {throw new Error(`The sent prompt did not show as a queued card; agent log ${JSON.stringify(await agent.log())}, view ${JSON.stringify(await view.getText())}`,{cause:error});}
+      expect(await card.$$('article')).toHaveLength(1);
+      expect(await card.getText()).toContain('then run the tests');
+      // The agent queued it: nothing was submitted as a turn, and the turn still runs.
+      expect((await agent.log()).filter(row=>row==='QUEUED then run the tests')).toHaveLength(1);
+      await agent.expectSubmitted(['hold the build and queue']);
+      expect(await (await view.$(turns)).getAttribute('data-running')).toBe('true');
+
+      await showTerminal(agent);
+      await browser.waitUntil(async()=>(await terminal.getText()).includes('queued: then run the tests'),{timeout:20_000,timeoutMsg:'The pane does not show the same queued input'});
+      expect((await terminal.getText()).split('queued: then run the tests')).toHaveLength(2);
+      await showAgent(agent,'then run the tests');
+
+      agent.gui.stage='owned queued card clears when the agent takes the prompt';
+      await agent.release();
+      await browser.waitUntil(async()=>(await view.getText()).includes('Answered: then run the tests'),{timeout:30_000,timeoutMsg:`The queued prompt did not become a turn; agent log ${JSON.stringify(await agent.log())}`});
+      await (await view.$('section[aria-label="Queued messages"]')).waitForExist({reverse:true,timeout:20_000,timeoutMsg:'The queued card is still shown after the agent took the prompt'});
+      expect(await browser.$$(turns)).toHaveLength(2);
+      await agent.expectSubmitted(['hold the build and queue','then run the tests']);
+      await showTerminal(agent);
+      await browser.waitUntil(async()=>(await terminal.getText()).includes('> then run the tests'),{timeout:20_000,timeoutMsg:'The pane does not show the taken prompt'});
+      expect((await terminal.getText()).split('> then run the tests')).toHaveLength(2);
+    },180_000);
+
     it('stops the running turn with one confirmed Stop from the Agent view, shows the stopped agent in the pane, and does not resend it when the views switch',async()=>{
       const agent=await start(),{browser}=agent;
       await agent.typePrompt('hold the build');

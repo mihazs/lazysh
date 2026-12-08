@@ -14,8 +14,9 @@ test('the stand-in agent script path resolves when the module is loaded by Node'
   expect(existsSync(script)).toBe(true);
 });
 
-// Exercise actual terminal bytes; neither the user's multiplexer nor a provider is involved.
-test.skipIf(process.platform!=='linux')('the stand-in handles Escape, stops a held turn, and preserves terminal sequences',async()=>{
+const script=resolve(import.meta.dir,'../apps/client/src-tauri/src/tmux_agent_session_agent.sh');
+/** Runs the stand-in in a pty with the Python `steps` (it can `wait`, write to `master` and read `log` and `root`) and returns what they printed. */
+async function drive(steps:string) {
   const driver=`import json,os,pty,subprocess,sys,tempfile,time
 with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
     log=os.path.join(root,'agent.log')
@@ -36,7 +37,20 @@ with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
             if child.poll() is not None: raise RuntimeError('owned stand-in exited')
             time.sleep(.01)
         raise RuntimeError('owned stand-in did not produce expected event: '+repr(rows()))
-    try:
+${steps}    finally:
+        child.terminate()
+        try: child.wait(timeout=3)
+        except subprocess.TimeoutExpired: child.kill();child.wait()
+        os.close(master)`;
+  const run=Bun.spawn(['python3','-I','-c',driver,script],{stdout:'pipe',stderr:'pipe'});
+  const [out,err,code]=await Promise.all([new Response(run.stdout).text(),new Response(run.stderr).text(),run.exited]);
+  expect({code,err}).toEqual({code:0,err:''});
+  return JSON.parse(out);
+}
+
+// Exercise actual terminal bytes; neither the user's multiplexer nor a provider is involved.
+test.skipIf(process.platform!=='linux')('the stand-in handles Escape, stops a held turn, and preserves terminal sequences',async()=>{
+  expect(await drive(`    try:
         wait(lambda x:'READY' in x)
         os.write(master,b'\\x1badd a test\\r')
         wait(lambda x:any(s.startswith('SUBMIT ') for s in x))
@@ -54,13 +68,23 @@ with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
         os.write(master,b'next prompt\\r')
         result=wait(lambda x:'SUBMIT next prompt' in x)
         print(json.dumps([s for s in result if s in ('INTERRUPT','HOLD','HOLD_ENDED') or s.startswith(('SUBMIT ','MODE '))]))
-    finally:
-        child.terminate()
-        try: child.wait(timeout=3)
-        except subprocess.TimeoutExpired: child.kill();child.wait()
-        os.close(master)`;
-  const run=Bun.spawn(['python3','-I','-c',driver,resolve(import.meta.dir,'../apps/client/src-tauri/src/tmux_agent_session_agent.sh')],{stdout:'pipe',stderr:'pipe'});
-  const [out,err,code]=await Promise.all([new Response(run.stdout).text(),new Response(run.stderr).text(),run.exited]);
-  expect({code,err}).toEqual({code:0,err:''});
-  expect(JSON.parse(out)).toEqual(['INTERRUPT','SUBMIT add a test','SUBMIT paste text','MODE accept edits on','INTERRUPT','SUBMIT hold task','HOLD','INTERRUPT','SUBMIT next prompt']);
+`)).toEqual(['INTERRUPT','SUBMIT add a test','SUBMIT paste text','MODE accept edits on','INTERRUPT','SUBMIT hold task','HOLD','INTERRUPT','SUBMIT next prompt']);
+},15_000);
+
+test.skipIf(process.platform!=='linux')('the stand-in queues a prompt typed during a held turn and takes it once the turn ends',async()=>{
+  const seen=await drive(`    try:
+        wait(lambda x:'READY' in x)
+        os.write(master,b'hold the build and queue\\r')
+        wait(lambda x:'HOLD' in x)
+        os.write(master,b'then run the tests\\r')
+        wait(lambda x:'QUEUED then run the tests' in x)
+        def ops():
+            with open(os.path.join(root,'session.jsonl')) as f: return [json.loads(l) for l in f if '"queue-operation"' in l]
+        queued=[(o['operation'],o['content']) for o in ops()]
+        submitted=[s for s in rows() if s.startswith('SUBMIT ')]
+        open(log+'.release','w').close()
+        wait(lambda x:'SUBMIT then run the tests' in x)
+        print(json.dumps({'queued':queued,'submittedWhileHeld':submitted,'after':[(o['operation'],o['content']) for o in ops()],'ended':rows().index('HOLD_ENDED')<rows().index('SUBMIT then run the tests')}))
+`);
+  expect(seen).toEqual({queued:[['enqueue','then run the tests']],submittedWhileHeld:['SUBMIT hold the build and queue'],after:[['enqueue','then run the tests'],['dequeue','then run the tests']],ended:true});
 },15_000);
