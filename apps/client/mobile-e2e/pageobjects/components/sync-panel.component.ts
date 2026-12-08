@@ -27,8 +27,9 @@ class SyncPanelComponent extends Page {
   get previewSettings() { return $('aria/Preview remote settings'); }
   get previewCredentials() { return $('aria/Preview remote credentials'); }
   get apply() { return $('aria/Apply reviewed changes'); }
-  get status() { return $('[role="status"]'); }
-  get alert() { return $('[role="alert"]'); }
+  // Scoped to the dialog: with a terminal behind it, its empty sr-only status region comes first in the document.
+  get status() { return $('section[aria-label="Encrypted sync"] [role="status"]'); }
+  get alert() { return $('section[aria-label="Encrypted sync"] [role="alert"]'); }
   get review() { return $('section[aria-label="Review sync changes"]'); }
   get reviewedHosts() { return $$('section[aria-label="Review sync changes"] article'); }
 
