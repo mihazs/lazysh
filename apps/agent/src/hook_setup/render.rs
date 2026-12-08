@@ -100,7 +100,56 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
     })
 }
 
+/// The template version a host persists for `agent`. Claude Code on Windows runs the executable itself (version
+/// 2, `args` present, no shell) because its default launcher there is Git Bash, or PowerShell without it, and
+/// no one quoting is true for both; every other host and provider keeps the POSIX command line of version 1.
+pub(super) fn template_version(agent: Agent) -> u8 {
+    if cfg!(windows) && agent == Agent::Claude {
+        2
+    } else {
+        1
+    }
+}
+
+/// One persisted entry in `version` of the template; a version this agent never had is not a template.
+pub(super) fn template_entry(
+    agent: Agent,
+    binary: &Path,
+    event: &str,
+    version: u8,
+) -> Result<Entry, &'static str> {
+    match (version, agent) {
+        (1, _) => v1_entry(agent, binary, event),
+        (2, Agent::Claude) => {
+            let mut entry = v1_entry(agent, binary, event)?;
+            let handler = entry
+                .group
+                .pointer_mut("/hooks/0")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("HooksInvalidTemplate")?;
+            handler.insert(
+                "command".into(),
+                binary.to_str().ok_or("HooksInvalidBinary")?.into(),
+            );
+            handler.insert(
+                "args".into(),
+                serde_json::json!(["ingest", "--agent", "claude"]),
+            );
+            Ok(entry)
+        }
+        _ => Err("HooksInvalidTemplate"),
+    }
+}
+
 pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'static str> {
+    entries_in(agent, binary, template_version(agent))
+}
+
+pub(super) fn entries_in(
+    agent: Agent,
+    binary: &Path,
+    version: u8,
+) -> Result<Vec<Entry>, &'static str> {
     if agent == Agent::Antigravity {
         return Ok(vec![v1_entry(agent, binary, "lazysh")?]);
     }
@@ -117,7 +166,7 @@ pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'stati
         Agent::KimiCode => {
             return crate::kimi_code::EVENTS
                 .iter()
-                .map(|event| v1_entry(agent, binary, event))
+                .map(|event| template_entry(agent, binary, event, version))
                 .collect()
         }
     };
@@ -137,7 +186,7 @@ pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'stati
                 .as_array()
                 .filter(|groups| groups.len() == 1)
                 .ok_or("HooksInvalidTemplate")?;
-            let entry = v1_entry(agent, binary, event)?;
+            let entry = template_entry(agent, binary, event, version)?;
             let mut current = groups[0].clone();
             let pointer = if agent == Agent::Cursor {
                 "/command"
@@ -149,6 +198,9 @@ pub(super) fn entries(agent: Agent, binary: &Path) -> Result<Vec<Entry>, &'stati
                 .pointer(pointer)
                 .ok_or("HooksInvalidTemplate")?
                 .clone();
+            if let Some(args) = entry.group.pointer("/hooks/0/args") {
+                current["hooks"][0]["args"] = args.clone();
+            }
             if current != entry.group {
                 return Err("HooksInvalidTemplate");
             }

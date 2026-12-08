@@ -675,12 +675,13 @@ async fn real_local_hook_setup_on_windows_is_template_only() {
     resolved_bundle().await;
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
-    // The request names an existing provider profile; the case is about what Windows does with it.
-    fs::create_dir(home.join(".claude")).unwrap();
+    // The request names an existing provider profile; the case is about what Windows does with it. Codex stays
+    // template-only there (Claude Code runs the companion in exec form, see `hook_setup_windows`).
+    fs::create_dir(home.join(".codex")).unwrap();
     let (app, id) = session(home).await;
     let request = |action: &str| {
-        serde_json::from_value(json!({"agent": "claude", "action": action,
-            "profileRoot": home.join(".claude"),
+        serde_json::from_value(json!({"agent": "codex", "action": action,
+            "profileRoot": home.join(".codex"),
             // A status inspects; only a mutation names the plan it was shown.
             "expectedPlan": (action != "status").then(|| "0".repeat(64))}))
         .unwrap()
