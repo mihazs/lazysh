@@ -2,7 +2,11 @@
 //! user has opted in, it polls the user's own Gotify or ntfy server with a read token and shows
 //! the generic desktop notification. Off by default; nothing but the closed relay event is read.
 use crate::app_lock::{AccessLease, Guarded, GuardedError};
-use lazysh_notification_client::remote::{watch, PollError, Poller, Provider, Receiver};
+use lazysh_notification_client::{
+    ntfy,
+    push::{self, Binding, DeviceKeys, EnrollError},
+    remote::{watch, PollError, Poller, Provider, Receiver},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
@@ -18,22 +22,38 @@ type Protected<T> = std::result::Result<Guarded<T>, GuardedError<String>>;
 const ACCOUNT: &str = "remote-attention-v1";
 const META: &str = "remote-attention.json";
 const INTERVAL: Duration = Duration::from_secs(15);
+/// How long enrollment waits for the relay's encrypted challenge to come through the user's ntfy topic.
+const CHALLENGE_WAIT: Duration = Duration::from_secs(30);
 
 /// The secret half; the origin, the server kind and the on/off switch are not secret and live
 /// in [`Meta`]. An ntfy topic name is the secret of a topic that needs no token, so it is kept
-/// here; the token is empty for such a topic.
+/// here; the token is empty for such a topic. Encrypted Web Push also keeps this device's key pair and the
+/// relay credential that revokes its slot.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Secret {
     token: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     topic: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    keys: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    credential: String,
 }
 impl Drop for Secret {
     fn drop(&mut self) {
         self.token.zeroize();
         self.topic.zeroize();
+        self.keys.zeroize();
+        self.credential.zeroize();
     }
+}
+/// Where the desktop's second relay device lives: the relay and the slot's confirmed identity. Neither is secret.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Enrollment {
+    relay: String,
+    binding: Binding,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +63,9 @@ struct Meta {
     /// Absent in settings saved before ntfy, which means Gotify.
     #[serde(default, skip_serializing_if = "Provider::is_gotify")]
     kind: Provider,
+    /// Present when the desktop reads the relay's encrypted Web Push events from the ntfy topic at `origin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    webpush: Option<Enrollment>,
 }
 
 #[derive(Default)]
@@ -135,7 +158,7 @@ impl RemoteState {
         }));
         true
     }
-    fn begin(&self, app: &AppHandle, ticket: u64, reader: Receiver) -> bool {
+    fn begin(&self, app: &AppHandle, ticket: u64, reader: impl Poller + 'static) -> bool {
         let app = app.clone();
         self.start(ticket, reader, INTERVAL, move || notify(&app))
     }
@@ -166,6 +189,8 @@ pub struct RemoteStatus {
     configured: bool,
     enabled: bool,
     running: bool,
+    /// The relay's encrypted Web Push events are read from the ntfy topic, not plain Gotify or ntfy messages.
+    webpush: bool,
     origin: Option<String>,
     /// A finite code the interface maps to its own text; never server or OS text.
     error: Option<&'static str>,
@@ -209,6 +234,7 @@ fn status(app: &AppHandle, state: &RemoteState) -> RemoteStatus {
         configured: meta.is_some(),
         enabled: meta.as_ref().is_some_and(|meta| meta.enabled),
         running,
+        webpush: meta.as_ref().is_some_and(|meta| meta.webpush.is_some()),
         origin: meta.map(|meta| meta.origin),
         error,
     }
@@ -253,24 +279,69 @@ fn require_desktop() -> Result<(), String> {
         Err("unsupported".into())
     }
 }
-/// Reads the saved token and starts the poller; the first poll only records a baseline.
-fn resume(app: &AppHandle, state: &RemoteState, ticket: u64, meta: &Meta) -> Result<(), String> {
+fn read_secret(app: &AppHandle) -> Result<Secret, String> {
     let stored = Zeroizing::new(
         app.vault()
             .get(ACCOUNT)
             .map_err(|_| "storage")?
             .ok_or("credentials")?,
     );
-    let secret: Secret = serde_json::from_str(&stored).map_err(|_| "credentials")?;
-    let reader = Receiver::open(
-        meta.kind,
-        client(&meta.origin)?,
-        &meta.origin,
-        &secret.topic,
-        &secret.token,
-    )?;
-    state.begin(app, ticket, reader);
+    serde_json::from_str(&stored).map_err(|_| "credentials".into())
+}
+/// Replaces the saved secret and settings once `ticket` is still the newest request: `None` when a newer
+/// request or a pause came first, and its result stands.
+async fn save(
+    app: &AppHandle,
+    ticket: u64,
+    secret: &Secret,
+    meta: Meta,
+) -> Result<Option<Result<(), String>>, &'static str> {
+    let stored = Zeroizing::new(serde_json::to_string(secret).map_err(|_| "storage")?);
+    let saved = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        saved.state::<RemoteState>().commit(ticket, || {
+            saved.vault().set(ACCOUNT, &stored)?;
+            write_meta(&meta_path(&saved)?, &meta)
+        })
+    })
+    .await
+    .map_err(|_| "storage")
+}
+/// Reads the saved token and starts the poller; the first poll only records a baseline.
+fn resume(app: &AppHandle, state: &RemoteState, ticket: u64, meta: &Meta) -> Result<(), String> {
+    let secret = read_secret(app)?;
+    let client = client(&meta.origin)?;
+    match &meta.webpush {
+        None => state.begin(
+            app,
+            ticket,
+            Receiver::open(
+                meta.kind,
+                client,
+                &meta.origin,
+                &secret.topic,
+                &secret.token,
+            )?,
+        ),
+        Some(enrolled) => state.begin(
+            app,
+            ticket,
+            push_reader(client, &meta.origin, &secret, enrolled.binding)?,
+        ),
+    };
     Ok(())
+}
+/// The reader for an enrolled device: the saved key pair opens the events the ntfy topic carries.
+fn push_reader(
+    client: reqwest::Client,
+    origin: &str,
+    secret: &Secret,
+    binding: Binding,
+) -> Result<push::Reader, String> {
+    let keys = DeviceKeys::import(&secret.keys).ok_or("credentials")?;
+    let topic = ntfy::Reader::new(client, origin, &secret.topic, &secret.token)
+        .map_err(|_| "credentials")?;
+    Ok(push::Reader::new(topic, push::Receiver::new(keys, binding)))
 }
 
 /// Restarts an enabled receiver at launch. Nothing is read from the credential store unless the
@@ -334,6 +405,8 @@ pub async fn remote_notifications_configure(
         } else {
             String::new()
         },
+        keys: String::new(),
+        credential: String::new(),
     };
     access
         .run(async {
@@ -351,23 +424,96 @@ pub async fn remote_notifications_configure(
             )
             .map_err(|_| "origin")?;
             reader.poll_new().await.map_err(failure)?;
-            let stored = Zeroizing::new(serde_json::to_string(&secret).map_err(|_| "storage")?);
-            let saved = app.clone();
             let meta = Meta {
                 origin,
                 enabled: true,
                 kind,
+                webpush: None,
             };
-            let committed = tauri::async_runtime::spawn_blocking(move || {
-                saved.state::<RemoteState>().commit(ticket, || {
-                    saved.vault().set(ACCOUNT, &stored)?;
-                    write_meta(&meta_path(&saved)?, &meta)
-                })
-            })
+            if let Some(saved) = save(&app, ticket, &secret, meta).await? {
+                saved.map_err(|_: String| "storage")?;
+                state.begin(&app, ticket, reader);
+            }
+            Ok(status(&app, &state))
+        })
+        .await
+}
+
+/// Enrolls this computer as the relay's second device and starts reading its encrypted events from the user's
+/// own ntfy topic. `capability` is the relay's single-use add-device capability; it is spent here and never kept.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn remote_notifications_enroll(
+    access: AccessLease,
+    app: AppHandle,
+    state: State<'_, RemoteState>,
+    origin: String,
+    topic: String,
+    token: String,
+    relay: String,
+    capability: String,
+) -> Protected<RemoteStatus> {
+    let capability = Zeroizing::new(capability);
+    let mut secret = Secret {
+        token,
+        topic: topic.trim().into(),
+        keys: String::new(),
+        credential: String::new(),
+    };
+    access
+        .run(async {
+            require_desktop()?;
+            let ticket = state.request();
+            Provider::Ntfy.check(&secret.topic, &secret.token)?;
+            if !lazysh_notification_client::valid_token(capability.trim()) {
+                return Err("capability".into());
+            }
+            let [origin, relay] = [origin, relay].map(|address| {
+                lazysh_notification_client::https(address.trim())
+                    .map(|url| url.as_str().trim_end_matches('/').to_owned())
+            });
+            let (origin, relay) = (origin.map_err(|_| "origin")?, relay.map_err(|_| "relay")?);
+            let endpoint = ntfy::up_endpoint(&origin, &secret.topic).map_err(|_| "origin")?;
+            let (ntfy_client, relay_client) = (client(&origin)?, client(&relay)?);
+            let open = || {
+                ntfy::Reader::new(ntfy_client.clone(), &origin, &secret.topic, &secret.token)
+                    .map_err(|_| "origin")
+            };
+            // Unlike the enrollment's own read, this tells a rejected token or topic from an unreachable server.
+            open()?.poll_new().await.map_err(failure)?;
+            let keys = DeviceKeys::generate();
+            secret.keys = keys.export().to_string();
+            let (enrolled, _) = push::enroll(
+                &relay_client,
+                &relay,
+                capability.trim(),
+                &endpoint,
+                keys,
+                open()?,
+                CHALLENGE_WAIT,
+            )
             .await
-            .map_err(|_| "storage")?;
-            // `None`: a newer request or a pause came first, and its result stands.
-            if let Some(saved) = committed {
+            .map_err(|error| match error {
+                EnrollError::Unauthorized => "capability",
+                other => other.code(),
+            })?;
+            secret.credential = enrolled.credential.to_string();
+            let reader = push_reader(ntfy_client.clone(), &origin, &secret, enrolled.binding)?;
+            let meta = Meta {
+                origin,
+                enabled: true,
+                kind: Provider::Ntfy,
+                webpush: Some(Enrollment {
+                    relay: relay.clone(),
+                    binding: enrolled.binding,
+                }),
+            };
+            let committed = save(&app, ticket, &secret, meta).await;
+            // A newer request, a pause or a failed save leaves a slot nothing here could ever revoke: give it back.
+            if !matches!(committed, Ok(Some(Ok(())))) {
+                let _ = push::revoke(&relay_client, &relay, &secret.credential).await;
+            }
+            if let Some(saved) = committed? {
                 saved.map_err(|_: String| "storage")?;
                 state.begin(&app, ticket, reader);
             }
@@ -435,8 +581,30 @@ pub async fn remote_notifications_resume(
         .await
 }
 
+/// The relay and device credential of an enrolled desktop, read before its saved entry is removed.
+fn enrolled_credential(app: &AppHandle) -> Result<Option<(String, Zeroizing<String>)>, String> {
+    let Some(Meta {
+        webpush: Some(enrolled),
+        ..
+    }) = read_meta(&meta_path(app)?)?
+    else {
+        return Ok(None);
+    };
+    let secret = read_secret(app)?;
+    Ok(Some((
+        enrolled.relay,
+        Zeroizing::new(secret.credential.clone()),
+    )))
+}
+/// A relay that no longer knows the credential has nothing left to revoke.
+fn revoked(outcome: Result<(), EnrollError>) -> bool {
+    matches!(outcome, Ok(()) | Err(EnrollError::Unauthorized))
+}
+
 /// Stops receiving and removes the token and address from this device. The token stays valid
-/// at the server until its Gotify client or ntfy token is deleted there.
+/// at the server until its Gotify client or ntfy token is deleted there. An enrolled desktop also
+/// gives its relay slot back; when the relay cannot be reached the removal still happens and the
+/// status reports `revoke_failed`.
 #[tauri::command]
 pub async fn remote_notifications_forget(
     access: AccessLease,
@@ -447,6 +615,18 @@ pub async fn remote_notifications_forget(
         .run(async {
             require_desktop()?;
             let ticket = state.stop();
+            let reading = app.clone();
+            let enrolled = tauri::async_runtime::spawn_blocking(move || {
+                enrolled_credential(&reading).ok().flatten()
+            })
+            .await
+            .map_err(|_| "storage")?;
+            let released = match enrolled {
+                Some((relay, credential)) => {
+                    revoked(push::revoke(&client(&relay)?, &relay, &credential).await)
+                }
+                None => true,
+            };
             let removed = app.clone();
             let forgotten = tauri::async_runtime::spawn_blocking(move || {
                 removed.state::<RemoteState>().commit(ticket, || {
@@ -461,7 +641,12 @@ pub async fn remote_notifications_forget(
             })
             .await
             .map_err(|_| "storage")?;
-            forgotten.transpose()?;
+            if forgotten.transpose()?.is_some() && !released {
+                let mut shared = lock(&state.0);
+                if shared.generation == ticket {
+                    shared.error = Some("revoke_failed");
+                }
+            }
             Ok(status(&app, &state))
         })
         .await
@@ -586,6 +771,18 @@ mod tests {
             lazysh_notification_client::client_with_root(Some(front.root.clone())).unwrap();
         tls_proxy(front.listener, front.acceptor, destination);
         (client, front.origin)
+    }
+    /// An ntfy topic `alerts` serving the lines the test sets, counting every reading.
+    fn topic_router(lines: &Arc<Mutex<String>>, requests: &Arc<AtomicUsize>) -> Router {
+        let (source, count) = (lines.clone(), requests.clone());
+        Router::new().route(
+            "/alerts/json",
+            get(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                let body = source.lock().unwrap().clone();
+                async move { (axum::http::StatusCode::OK, body).into_response() }
+            }),
+        )
     }
     /// A display callback that counts how often a notification would have been shown.
     fn counting() -> (
@@ -800,6 +997,7 @@ mod tests {
             origin: "https://push.example.com".into(),
             enabled,
             kind,
+            webpush: None,
         };
         write_meta(&path, &meta(true, Provider::Gotify)).unwrap();
         // The Gotify form is unchanged, so settings saved before ntfy still read as Gotify.
@@ -833,6 +1031,8 @@ mod tests {
         let gotify = serde_json::to_string(&Secret {
             token: "client-token".into(),
             topic: String::new(),
+            keys: String::new(),
+            credential: String::new(),
         })
         .unwrap();
         assert_eq!(gotify, r#"{"token":"client-token"}"#);
@@ -844,6 +1044,8 @@ mod tests {
         let ntfy = serde_json::to_string(&Secret {
             token: String::new(),
             topic: "alerts".into(),
+            keys: String::new(),
+            credential: String::new(),
         })
         .unwrap();
         let saved: Secret = serde_json::from_str(&ntfy).unwrap();
@@ -866,16 +1068,8 @@ mod tests {
     #[tokio::test]
     async fn an_ntfy_topic_alerts_once_per_new_attention_event_through_the_same_receiver() {
         let now = chrono::Utc::now().timestamp();
-        let lines = Arc::new(Mutex::new(String::new()));
-        let source = lines.clone();
-        let app = Router::new().route(
-            "/alerts/json",
-            get(move || {
-                let body = source.lock().unwrap().clone();
-                async move { (axum::http::StatusCode::OK, body).into_response() }
-            }),
-        );
-        let (client, origin) = behind_tls(app).await;
+        let lines = Arc::default();
+        let (client, origin) = behind_tls(topic_router(&lines, &Arc::default())).await;
         let reader = Receiver::open(Provider::Ntfy, client, &origin, "alerts", "").unwrap();
         let event = |id: &str, message: &str| {
             serde_json::json!({"id":id,"time":now,"event":"message","topic":"alerts","title":"lazysh · build","message":message}).to_string() + "\n"
@@ -892,5 +1086,174 @@ mod tests {
             + &event("new", "An agent needs your attention.");
         shown_once(&shown).await;
         state.stop();
+    }
+
+    #[test]
+    fn an_enrollment_is_saved_beside_the_origin_and_never_with_a_secret() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(META);
+        let binding = Binding {
+            device_id: uuid::Uuid::nil(),
+            generation: 3,
+        };
+        write_meta(
+            &path,
+            &Meta {
+                origin: "https://ntfy.example.com".into(),
+                enabled: true,
+                kind: Provider::Ntfy,
+                webpush: Some(Enrollment {
+                    relay: "https://relay.example.com".into(),
+                    binding,
+                }),
+            },
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text,
+            r#"{"origin":"https://ntfy.example.com","enabled":true,"kind":"ntfy","webpush":{"relay":"https://relay.example.com","binding":{"deviceId":"00000000-0000-0000-0000-000000000000","generation":3}}}"#
+        );
+        assert_eq!(
+            read_meta(&path).unwrap().unwrap().webpush.unwrap().binding,
+            binding
+        );
+        std::fs::write(
+            &path,
+            text.replace(r#""generation":3"#, r#""generation":3,"keys":"x""#),
+        )
+        .unwrap();
+        assert_eq!(read_meta(&path).err().as_deref(), Some("storage"));
+    }
+
+    #[test]
+    fn the_credential_record_keeps_the_device_keys_and_relay_credential_only_when_enrolled() {
+        let keys = DeviceKeys::generate();
+        let enrolled = serde_json::to_string(&Secret {
+            token: String::new(),
+            topic: "alerts".into(),
+            keys: keys.export().to_string(),
+            credential: "device-bearer".into(),
+        })
+        .unwrap();
+        let saved: Secret = serde_json::from_str(&enrolled).unwrap();
+        assert_eq!(saved.credential, "device-bearer");
+        assert_eq!(
+            DeviceKeys::import(&saved.keys).unwrap().public_key(),
+            keys.public_key()
+        );
+        let binding = Binding {
+            device_id: uuid::Uuid::new_v4(),
+            generation: 1,
+        };
+        let client = lazysh_notification_client::http_client().unwrap();
+        assert!(push_reader(client.clone(), "https://ntfy.example.com", &saved, binding).is_ok());
+        let damaged = Secret {
+            token: String::new(),
+            topic: "alerts".into(),
+            keys: "not keys".into(),
+            credential: String::new(),
+        };
+        assert_eq!(
+            push_reader(client, "https://ntfy.example.com", &damaged, binding)
+                .err()
+                .as_deref(),
+            Some("credentials")
+        );
+    }
+
+    #[test]
+    fn only_a_relay_that_has_the_slot_gone_counts_as_released() {
+        assert!(revoked(Ok(())));
+        assert!(revoked(Err(EnrollError::Unauthorized)));
+        assert!(!revoked(Err(EnrollError::Unreachable)));
+        assert!(!revoked(Err(EnrollError::Invalid)));
+    }
+
+    /// Seals `clear` to the device the way the relay does: RFC 8291 with the device's public key and auth secret.
+    fn seal(exported: &str, clear: &serde_json::Value) -> Vec<u8> {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+        let bytes = URL_SAFE_NO_PAD.decode(exported).unwrap();
+        let secret = web_push_native::p256::SecretKey::from_slice(&bytes[..32]).unwrap();
+        let auth: [u8; 16] = bytes[32..].try_into().unwrap();
+        web_push_native::encrypt(
+            serde_json::to_vec(clear).unwrap(),
+            &secret.public_key(),
+            &web_push_native::Auth::from(auth),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_enrolled_desktop_alerts_once_per_new_encrypted_event_for_its_own_slot_and_nothing_after_a_pause(
+    ) {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let now = chrono::Utc::now().timestamp();
+        let keys = DeviceKeys::generate().export().to_string();
+        let binding = Binding {
+            device_id: uuid::Uuid::new_v4(),
+            generation: 2,
+        };
+        let secret = Secret {
+            token: String::new(),
+            topic: "alerts".into(),
+            keys: keys.clone(),
+            credential: String::new(),
+        };
+        let event = |binding: Binding, kind: &str| {
+            seal(
+                &keys,
+                &serde_json::json!({"schemaVersion":2,"deviceId":binding.device_id,"generation":binding.generation,
+                    "receiptId":uuid::Uuid::new_v4(),"eventId":uuid::Uuid::new_v4(),"kind":kind,"alias":"build",
+                    "issuedAt":now,"expiresAt":now + 300}),
+            )
+        };
+        let line = |id: &str, wire: &[u8]| {
+            serde_json::json!({"id":id,"time":now,"event":"message","topic":"alerts","message":STANDARD.encode(wire),"encoding":"base64"}).to_string() + "\n"
+        };
+        let (lines, requests) = (Arc::default(), Arc::default());
+        let (client, origin) = behind_tls(topic_router(&lines, &requests)).await;
+        let reader = push_reader(client, &origin, &secret, binding).unwrap();
+        let (shown, show) = counting();
+        let state = RemoteState::default();
+        state.start(state.request(), reader, Duration::from_millis(20), show);
+        // What is on the topic when the receiver starts is only a baseline.
+        let old = line("old", &event(binding, "needs_attention"));
+        *lines.lock().unwrap() = old.clone();
+        let polled = requests.load(Ordering::SeqCst);
+        until(|| requests.load(Ordering::SeqCst) >= polled + 3).await;
+        assert_eq!(shown.load(Ordering::SeqCst), 0);
+        let other = Binding {
+            device_id: uuid::Uuid::new_v4(),
+            ..binding
+        };
+        let stale = Binding {
+            generation: 1,
+            ..binding
+        };
+        let attention = line("new", &event(binding, "needs_attention"));
+        *lines.lock().unwrap() = [
+            old,
+            line("working", &event(binding, "working")),
+            line("other", &event(other, "needs_attention")),
+            line("stale", &event(stale, "needs_attention")),
+            line("garbage", b"not an encrypted payload"),
+            attention.clone(),
+            // The same receipt again under a new ntfy id is a retry, not a new event.
+            attention.replace("\"new\"", "\"again\""),
+        ]
+        .concat();
+        shown_once(&shown).await;
+        state.stop();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let stopped = requests.load(Ordering::SeqCst);
+        *lines.lock().unwrap() += &line("later", &event(binding, "needs_attention"));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(
+            requests.load(Ordering::SeqCst),
+            stopped,
+            "a paused receiver contacts nothing"
+        );
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
     }
 }

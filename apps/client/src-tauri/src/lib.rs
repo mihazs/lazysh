@@ -333,6 +333,7 @@ pub fn run() {
                 notifications::notification_test,
                 remote_notifications::remote_notifications_status,
                 remote_notifications::remote_notifications_configure,
+                remote_notifications::remote_notifications_enroll,
                 remote_notifications::remote_notifications_pause,
                 remote_notifications::remote_notifications_resume,
                 remote_notifications::remote_notifications_forget,
