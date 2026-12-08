@@ -1283,7 +1283,7 @@ function InboxHeaderButton({open}:{open:()=>void}) {
   const description=useId();
   const inbox=useInbox();
   const attention=native && inbox.rows.some(row=>row.state==='needs_attention' && isUnread(row));
-  return <button className="icon-button inbox-header" aria-label={t('appNotificationInbox')} aria-describedby={attention||!native?description:undefined}
+  return <button className="icon-button inbox-header" data-prominent={attention||!native||undefined} aria-label={t('appNotificationInbox')} aria-describedby={attention||!native?description:undefined}
     title={!native?t('settingsNativeOnly'):undefined} disabled={!native} onClick={open}>
     <Bell size={16}/>{attention && <span className="inbox-header-dot" aria-hidden="true"/>}
     {(attention || !native) && <span className="sr-only" id={description}>{t(attention?'inboxNeedsYou':'settingsNativeOnly')}</span>}
