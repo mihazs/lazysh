@@ -152,7 +152,12 @@ The controlled tests cover a held owned child, the exact live test worker,
 short-lived diagnostic events, native WebKit driver attribution and driver-port
 reuse. Node's experimental diagnostic channel may report inconclusive runtime
 coverage; that must never be counted as proof of no traffic. Missing or retired
-socket peers remain unattributed.
+socket peers remain unattributed. For an unattributed first connection the
+fixture also logs bounded, non-secret evidence ([#3410](https://github.com/mihazs/lazysh/issues/3410)):
+the peer's `/proc/net/tcp` states re-polled over about 80 ms by the ports
+captured at accept time, whether its inode is still held by a live process (pid
+and executable), and the number of owned candidates. A peer that closed before
+attribution shows no inode owner.
 
 [Issue #287](https://github.com/mihazs/lazysh/issues/287) retains the execution
 ledger, historical failures, source revisions and binary digests. Record the

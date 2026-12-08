@@ -46,3 +46,34 @@ export async function listeningConnectionOwner(port:number,ownedMembers:()=>Prom
   const [table,members]=await Promise.all([socketInventory(),ownedMembers()]);
   return ownerOfSocket(listenerInode(table,port),members);
 }
+
+export interface PeerEvidence {polls:number;states:string[];inode:'none'|'present';inodeOwner?:{pid:number;executable:string};members:number}
+
+/** Bounded, non-secret receipt for an accepted peer that attribution could not name: re-polls (by ports captured at accept, since the socket may close first) its client-side socket row, then looks for a live process holding the inode. */
+export async function peerEvidence(ports:{client?:number;target?:number},ownedMembers:()=>Promise<OwnedPid[]>,polls=5,intervalMs=20):Promise<PeerEvidence> {
+  const clientPort=ports.client,targetPort=ports.target;
+  const address=(port:number)=>`0100007F:${port.toString(16).padStart(4,'0').toUpperCase()}`;
+  const states=new Set<string>();let inode='0',done=0;
+  for(;done<polls&&clientPort!==undefined&&targetPort!==undefined;done++) {
+    if(done)await new Promise(yes=>setTimeout(yes,intervalMs));
+    for(const line of (await socketInventory()).split('\n').slice(1)) {
+      const fields=line.trim().split(/\s+/);
+      if(fields[1]!==address(clientPort)||fields[2]!==address(targetPort))continue;
+      states.add(fields[3]);if(fields[9]&&fields[9]!=='0')inode=fields[9];
+    }
+  }
+  let inodeOwner:PeerEvidence['inodeOwner'];
+  if(/^\d+$/.test(inode)&&inode!=='0')for(const entry of (await readdir('/proc')).filter(name=>/^[1-9]\d*$/.test(name)).slice(0,4096)) {
+    const found=await readdir(`/proc/${entry}/fd`).then(async fds=>{
+      for(const fd of fds.slice(0,256))if(await readlink(`/proc/${entry}/fd/${fd}`).catch(()=>undefined)===`socket:[${inode}]`)return true;
+      return false;
+    },()=>false);
+    if(found){inodeOwner={pid:Number(entry),executable:await readlink(`/proc/${entry}/exe`).catch(()=>'unreadable')};break;}
+  }
+  return {polls:done,states:[...states].sort(),inode:inode==='0'?'none':'present',inodeOwner,members:(await ownedMembers()).length};
+}
+
+export function describePeerEvidence(evidence:PeerEvidence) {
+  const owner=evidence.inodeOwner?`pid ${evidence.inodeOwner.pid} ${evidence.inodeOwner.executable}`:'none';
+  return `polls=${evidence.polls}; states=${evidence.states.join(',')||'none'}; inode=${evidence.inode}; inodeOwner=${owner}; ownedMembers=${evidence.members}`;
+}
