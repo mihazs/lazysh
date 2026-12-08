@@ -1,7 +1,7 @@
 import {join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
-import {OwnedProcess,androidSshCleanup,ownedDeviceCleanup,ownedEmulator,prepareOwnedDevice,type OwnedDeviceState} from './androidSsh';
+import {OwnedProcess,androidSshCleanup,ownedDeviceCleanup,ownedEmulator,prepareOwnedDevice,retainLaneReport,type OwnedDeviceState} from './androidSsh';
 import {TmuxFixture} from './androidTmux';
 import {HerdrFixture,herdrTools} from './androidHerdr';
 import {ZellijFixture} from './androidZellij';
@@ -84,6 +84,7 @@ export async function androidForceStopRestoreAcceptance(kind:RestoreKind='tmux',
     control=channel.server;
     const fixture=await prepareOwnedDevice(emulator,state,[ssh.port,channel.port],ssh,{nonce:ssh.nonce,username:ssh.username,controlPort:channel.port,
       privateKey:ssh.privateKey,restoreToken:token,primary:{port:ssh.port,fingerprint:ssh.fingerprint,prompt:ssh.prompt},...owned.fixture});
+    await retainLaneReport(android,'force-stop-restore-ui');
     await mkdir(results,{recursive:true});
     installed=true;
     await new OwnedProcess(join(android,'gradlew'),['-p',android,':app:installUniversalDebug',':app:installUniversalDebugAndroidTest','--no-daemon',
