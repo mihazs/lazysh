@@ -229,6 +229,7 @@ pub fn run() {
                 desktop_launch::desktop_launch_prepare_host,
                 desktop_launch::desktop_launch_cancel,
                 local::local_connect,
+                local::local_agent_terminal,
                 local::local_write,
                 local::local_resize,
                 local::local_ack,

@@ -160,6 +160,14 @@ it('opens a launched agent terminal through the native command with the request 
   expect(invoke.mock.calls.at(-1)?.[1]).not.toHaveProperty('command');
 });
 
+it('opens a local session\'s launched agent in a new local terminal through the native command, with the request and no command text',async()=>{
+  invoke.mockResolvedValueOnce({sessionId:'local:agent-child'});
+  const request={target:{type:'directory',label:'x',directory:'/srv/x'},agent:{kind:'codex',name:'codex-a1'}};
+  await api.agentTerminal('local:parent',request,()=>{});
+  expect(invoke).toHaveBeenLastCalledWith('local_agent_terminal',expect.objectContaining({sessionId:'local:parent',request,cols:100,rows:30}),expect.anything());
+  expect(invoke.mock.calls.at(-1)?.[1]).not.toHaveProperty('command');
+});
+
 it.each(['files','hostTools'] as const)('restores %s through a guarded ordinary request without replacing terminal output ownership',async purpose=>{
   const original=vi.fn();registerSessionOutput('original-mosh',original);
   invoke.mockResolvedValueOnce({schemaVersion:1,status:'restored'});

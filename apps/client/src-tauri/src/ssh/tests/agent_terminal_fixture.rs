@@ -79,10 +79,11 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         })
     };
     let prepared = crate::herdr_create::terminal_launch_prepare(
+        access_lease(),
+        app.state(),
         app.state(),
         id.into(),
         serde_json::from_value(request()).unwrap(),
-        access_lease(),
     )
     .await
     .unwrap()

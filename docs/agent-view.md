@@ -602,6 +602,8 @@ states, on phone and desktop. It opens a dialog that follows the session's multi
 | Herdr (host companion with the launcher) | a new workspace (the default) or a new tab of an existing workspace, plus `herdr agent start` in its first pane, as in [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents), then the Agent view focuses that workspace |
 | No multiplexer | a new terminal session on the same host and SSH connection that runs the agent in the folder (`cd <folder> && exec <agent> [<prompt>]`, every word a literal argument), opened as its own session tab and shown in its Agent view |
 
+A local terminal (desktop) uses the same dialog and the same plans. The agent check, `mkdir -p`, `test -d` and `git worktree add` run on this device as host commands of the session (`terminal_launch_prepare`, `multiplexer_launch`); with tmux the window goes to the server the terminal is attached to (never another server with the same label), and with no multiplexer `local_agent_terminal` opens a new local PTY that runs the same fixed `sh -c 'cd "$1" && shift && exec "$@"'` wrapper, so the agent is the new tab's only process and is found on the login `PATH`. A Windows or WSL local terminal is refused with a message until its own launch exists, since the plan is written for a POSIX shell ([#1133](https://github.com/mihazs/lazysh/issues/1133)).
+
 The dialog asks for, in this order:
 
 0. **Herdr placement** (Herdr sessions only; tmux and Zellij do not show it). **New workspace** (the
