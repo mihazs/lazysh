@@ -517,6 +517,62 @@ mod tests {
         file.write_all(text.as_bytes()).unwrap();
     }
 
+    /// Recorded from Claude Code 2.1.326: three prompts (the second changed a file), `/rewind` to the second one with
+    /// "Restore code and conversation", and the prompt sent again. The old turns stay in the file as a dead branch.
+    #[test]
+    fn a_rewind_replaces_the_turns_it_left_with_the_branch_that_follows() {
+        let recorded = include_str!("../../tests/fixtures/claude-rewind.jsonl");
+        let lines: Vec<&str> = recorded.lines().collect();
+        let resent = lines
+            .iter()
+            .rposition(|line| {
+                line.contains(r#""parentUuid":"00000008-"#) && line.contains(r#""type":"user""#)
+            })
+            .unwrap();
+        let before: String = lines[..resent]
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let (_directory, path) = fixture(&before);
+        let mut watch = watcher(&path, 50);
+        let first = watch.poll().unwrap();
+        assert!(first[0]["entries"]
+            .to_string()
+            .contains("Reply with just the word LAST"));
+        // Rewinding writes nothing until the prompt is sent again.
+        assert!(watch.poll().unwrap().is_empty());
+        append(
+            &path,
+            &lines[resent..]
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect::<String>(),
+        );
+        let frames = watch.poll().unwrap();
+        assert_eq!(frames.len(), 1);
+        // The dropped turns cannot be removed by a delta: the window is sent again, in a new generation.
+        assert_eq!(
+            (frames[0]["type"].as_str(), frames[0]["gen"].as_u64()),
+            (Some("snapshot"), Some(2))
+        );
+        let shown = frames[0]["entries"].to_string();
+        assert!(
+            !shown.contains("Reply with just the word LAST")
+                && !shown.contains(r#"\"text\":\"DONE2\""#)
+        );
+        // Both parallel tool calls of the new branch are paired with their own result.
+        for result in [
+            "toolu_01TS9zfZMHRcUZi4o4fqLz26",
+            "toolu_014GFWPz6wLWj89ruxmJRXkQ",
+        ] {
+            assert_eq!(shown.matches(result).count(), 2, "{result}");
+        }
+        assert_eq!(
+            frames[0]["branchId"],
+            "0000001d-0000-4000-8000-000000000000"
+        );
+    }
+
     #[test]
     fn append_sends_only_the_new_entry_and_an_unchanged_file_sends_nothing() {
         let (_directory, path) = fixture(&chain(2));
