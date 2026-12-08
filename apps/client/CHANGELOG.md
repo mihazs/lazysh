@@ -1,5 +1,32 @@
 # @lazysh/client
 
+## 2.11.3
+
+### Patch Changes
+
+- feat(agents): show the model badge on Grok Build sessions with the reason it cannot be changed ([#3962](https://github.com/mihazs/lazysh/pull/3962))
+
+  <details><summary>Details</summary>
+
+  A Grok Build session records no model, so its badge was missing from the Agent view. It now reads "Unknown model" and says "Grok Build can't change model from here." when tapped. Switching stays off until it has been observed on a real Grok Build.
+
+  </details>
+- test(android): report device, app and WebView state when the host-key review times out ([#3968](https://github.com/mihazs/lazysh/pull/3968))
+- fix(ci): install with Bun 1.4.5 so a cut-short package download is retried instead of failing the build ([#3965](https://github.com/mihazs/lazysh/pull/3965))
+
+  <details><summary>Details</summary>
+
+  Bun 1.3.14 stopped a frozen install with an integrity error when a registry response ended early. Bun 1.4.5 asks again and still rejects any changed byte. Contributors should use Bun 1.4.5 as pinned in `package.json`.
+
+  </details>
+- fix(settings): rebuild the Agents preferences page on the standard settings rows ([#3969](https://github.com/mihazs/lazysh/pull/3969))
+
+  <details><summary>Details</summary>
+
+  The Agents page of Preferences now looks like the other settings pages: switch rows instead of bare checkboxes, left-aligned labels and inputs, uppercase group titles, a segmented picker for companion updates, and icon rows for host companion installation and agent hook setup. The Setup card and its paragraph are gone, and the hints under each setting are one short line (English, Portuguese and Spanish).
+
+  </details>
+
 ## 2.11.2
 
 ### Patch Changes

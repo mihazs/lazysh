@@ -10,6 +10,21 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.11.3] - 2026-12-08
+
+### New
+
+- **agents:** show the model badge on Grok Build sessions with the reason it cannot be changed ([#3962](https://github.com/mihazs/lazysh/pull/3962))
+
+### Fixed
+
+- **ci:** install with Bun 1.4.5 so a cut-short package download is retried instead of failing the build ([#3965](https://github.com/mihazs/lazysh/pull/3965))
+- **settings:** rebuild the Agents preferences page on the standard settings rows ([#3969](https://github.com/mihazs/lazysh/pull/3969))
+
+### Under the hood
+
+- **android:** report device, app and WebView state when the host-key review times out ([#3968](https://github.com/mihazs/lazysh/pull/3968))
+
 ## [2.11.2] - 2026-12-08
 
 ### Fixed

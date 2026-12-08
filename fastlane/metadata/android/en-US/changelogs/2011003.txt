@@ -1,0 +1,4 @@
+- show the model badge on Grok Build sessions with the reason it cannot be changed
+- install with Bun 1.4.5 so a cut-short package download is retried instead of failing the build
+- rebuild the Agents preferences page on the standard settings rows
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.11.3
