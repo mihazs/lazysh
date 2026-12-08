@@ -91,7 +91,8 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
   a moment is not taken back.
 
 **Fail closed.** The box is read only as the one whole box between two rules with the
-agent's prompt mark, and the draft is left alone when a dialog is open, the box shows
+agent's prompt mark (Claude Code's top rule may carry `History 2/2` while an earlier prompt is
+recalled with Up, and its status row under the box may carry `ctrl+g to edit in <editor>`), and the draft is left alone when a dialog is open, the box shows
 its placeholder (read as empty), a paste or an image appears as a token such as
 `[Pasted text #1 +20 lines]`, a wrapped box has wide characters, or the screen is
 unknown. A wrapped row is joined with one space when the next word would not have fitted

@@ -17,15 +17,20 @@ const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly
 const belowBox = 3;
 /** The row length (columns) of a printable-ASCII/Latin row is its string length; anything else could take two columns. */
 const hidden = /\[(?:Pasted text|Pasted image|Image) #\d+/;
+/** The top rule while a history entry is recalled with Up (`─── History 2/2 ───…`), and the hint Claude Code draws for a long box. */
+const historyRule = /^─{3} History \d+\/\d+ ─{20,}$/;
+const editorHint = /\s*ctrl\+g to edit in\b.*$/;
 const narrow = /^[ -ɏ]*$/;
 
 export function liftInputBox(agent: string, screen: readonly string[]): InputBox {
   const profile = profiles[agent];
-  if (!profile || profile.dialog(screen).kind !== 'none') return unknown;
+  if (!profile) return unknown;
   // Claude Code draws a no-break space after its prompt mark.
   const lines = screen.map(line => line.replace(/\u00a0/g, ' ').trimEnd());
-  const rules = lines.flatMap((line, index) => rule.test(line.trim()) ? [index] : []);
+  const rules = lines.flatMap((line, index) => rule.test(line.trim()) || historyRule.test(line.trim()) ? [index] : []);
   const [top, bottom] = rules.slice(-2);
+  // The editor hint on the status row under a multi-line box is not a dialog footer (a dialog has no rule under its rows).
+  if (profile.dialog(screen.map((line, index) => index > bottom ? line.replace(editorHint, '') : line)).kind !== 'none') return unknown;
   if (rules.length < 2 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return unknown;
   const rows = lines.slice(top + 1, bottom);
   // A paste or an image the box shows as a token (`[Pasted text #1 +20 lines]`) hides its text: it is not the text a person typed.
