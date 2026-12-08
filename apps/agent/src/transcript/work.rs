@@ -738,7 +738,7 @@ fn attach_from(
 
 /// Codex sub-agents from the `SubAgentActivity` items of a rollout: `started` launches one and `completed` ends it, both
 /// named by the sub-agent's thread. The sub-agent's `FINAL_ANSWER` message to its parent, named by its path, ends it too,
-/// which is how most end. Other kinds (`interacted`) and agents never seen starting change nothing, so an agent whose end
+/// which is how most end. `interrupted` stops a running one. Other kinds (`interacted`) and agents never seen starting change nothing, so an agent whose end
 /// was not recorded stays `running`, as for Claude Code.
 #[derive(Default)]
 pub(super) struct CodexAgents {
@@ -788,6 +788,14 @@ impl CodexAgents {
             Some("completed") => {
                 if let Some(&position) = self.index.get(thread) {
                     finish(&mut self.tasks[position], "done", at);
+                }
+            }
+            // The parent stopped the sub-agent's turn; only a running one is stopped, a finished one stays as it ended.
+            Some("interrupted") => {
+                if let Some(task) = self.index.get(thread).map(|&n| &mut self.tasks[n]) {
+                    if task.state == "running" {
+                        finish(task, "stopped", at);
+                    }
                 }
             }
             _ => {}

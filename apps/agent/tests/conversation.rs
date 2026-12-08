@@ -993,6 +993,11 @@ fn codex_sub_agent_spawn_message_wait_result_and_interrupt_are_cards_in_their_tu
                 "Completed"
             ),
             card(
+                "spawn_agent",
+                r#"{"agent":"/root/closure_review","model":"gpt-test","reasoning_effort":"medium"}"#,
+                "Started"
+            ),
+            card(
                 "interrupt_agent",
                 r#"{"agent":"/root/closure_review","model":"gpt-test","reasoning_effort":"medium"}"#,
                 "Interrupted"
@@ -1015,6 +1020,97 @@ fn codex_sub_agent_spawn_message_wait_result_and_interrupt_are_cards_in_their_tu
         .messages
         .iter()
         .all(|m| seen.insert(m["id"].as_str().unwrap().to_owned())));
+}
+
+const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+
+/// A Codex home with the recorded parent rollout and, when `child` says so, the sub-agent's own rollout in the same day.
+fn codex_home_with_sub_agents(
+    child: impl Fn(&mut Value),
+) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let directory = tempfile::tempdir().unwrap();
+    let day = directory.path().join("sessions/2026/01/02");
+    fs::create_dir_all(&day).unwrap();
+    let parent = day.join(format!("rollout-2026-01-02T03-00-00-{PARENT}.jsonl"));
+    fs::copy(format!("{FIXTURES}/codex-sub-agents.jsonl"), &parent).unwrap();
+    let mut records: Vec<Value> =
+        fs::read_to_string(format!("{FIXTURES}/codex-sub-agent-child.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+    child(&mut records[0]);
+    let path = day.join(format!("rollout-2026-01-02T03-00-03-{CHILD}.jsonl"));
+    write(&path, &records);
+    (directory, parent, path)
+}
+fn sub_agent_rows(path: &std::path::Path) -> Vec<Value> {
+    let page = conversation(path, TranscriptAgent::Codex, 100).unwrap();
+    serde_json::to_value(page).unwrap()["work"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn codex_sub_agent_rows_name_the_agent_and_open_its_own_rollout_of_the_same_codex_home() {
+    let (_home, parent, child) = codex_home_with_sub_agents(|_| {});
+    let rows = sub_agent_rows(&parent);
+    let states: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row["title"].as_str().unwrap(),
+                row["state"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    // The interrupt stops the running sub-agent; the one with a recorded end stays done.
+    assert_eq!(
+        states,
+        [("auth_review", "done"), ("closure_review", "stopped")]
+    );
+    assert_eq!(rows[0]["subtitle"], "Bacon (reviewer)");
+    assert_eq!(rows[0]["childPath"], child.to_string_lossy().as_ref());
+    // A sub-agent whose rollout is not there has a row and nothing to open.
+    assert!(rows[1].get("childPath").is_none() && rows[1].get("subtitle").is_none());
+    // The path the row carries is read like any other: only the sub-agent's own messages, not the forked history.
+    let own = conversation(&child, TranscriptAgent::Codex, 100).unwrap();
+    assert_eq!(codex_text(&own), "No auth issue found in the diff.");
+}
+
+#[test]
+fn a_rollout_that_does_not_name_the_parent_as_its_spawner_is_not_a_sub_agent_of_it() {
+    for tamper in [
+        (|meta: &mut Value| {
+            meta["payload"]["source"]["subagent"]["thread_spawn"]["parent_thread_id"] =
+                json!("99999999-9999-4999-8999-999999999999")
+        }) as fn(&mut Value),
+        |meta| meta["payload"]["source"] = json!("cli"),
+        |meta| meta["payload"]["id"] = json!("99999999-9999-4999-8999-999999999999"),
+    ] {
+        let (_home, parent, _child) = codex_home_with_sub_agents(tamper);
+        let rows = sub_agent_rows(&parent);
+        assert!(rows[0].get("childPath").is_none() && rows[0].get("subtitle").is_none());
+    }
+    // Two rollouts for one thread are ambiguous: neither is opened.
+    let (home, parent, child) = codex_home_with_sub_agents(|_| {});
+    let other = home.path().join("sessions/2026/01/03");
+    fs::create_dir_all(&other).unwrap();
+    fs::copy(&child, other.join(child.file_name().unwrap())).unwrap();
+    assert!(sub_agent_rows(&parent)[0].get("childPath").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_sub_agent_rollout_is_not_opened() {
+    let (home, parent, child) = codex_home_with_sub_agents(|_| {});
+    let elsewhere = home.path().join("copy.jsonl");
+    fs::rename(&child, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &child).unwrap();
+    assert!(sub_agent_rows(&parent)[0].get("childPath").is_none());
 }
 
 fn paginated(mut records: Vec<Value>, start: u64) -> Vec<Value> {

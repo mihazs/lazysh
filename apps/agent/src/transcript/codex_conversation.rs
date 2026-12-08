@@ -479,7 +479,9 @@ pub(super) fn conversation(
     images: bool,
     window: &Window,
 ) -> Result<TranscriptPage> {
-    project(codex_lineage::read(path)?, limit, images, window)
+    let mut page = project(codex_lineage::read(path)?, limit, images, window)?;
+    super::codex_children::attach(&mut page, path);
+    Ok(page)
 }
 
 pub(super) fn conversation_large(
@@ -488,12 +490,14 @@ pub(super) fn conversation_large(
     images: bool,
     window: &Window,
 ) -> Result<TranscriptPage> {
-    project(
+    let mut page = project(
         codex_lineage::read_large(path, images)?,
         limit,
         images,
         window,
-    )
+    )?;
+    super::codex_children::attach(&mut page, path);
+    Ok(page)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -508,12 +512,14 @@ pub(super) fn anchored(
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidArgument);
     }
-    project(
+    let mut page = project(
         codex_lineage::read_anchored(root, path, expected, allow_large)?,
         limit,
         false,
         window,
-    )
+    )?;
+    super::codex_children::attach(&mut page, path);
+    Ok(page)
 }
 
 fn project(
