@@ -1,0 +1,2 @@
+- follow a Codex conversation after a rewind in its TUI
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.14.1
