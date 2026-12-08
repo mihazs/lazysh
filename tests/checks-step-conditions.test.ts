@@ -55,3 +55,19 @@ test('native-android-terminal-core uploads the x86_64 APKs for the Waydroid lane
   expect(upload.with['if-no-files-found']).toBe('error');
   expect(upload.with['retention-days']).toBe(7);
 });
+
+/** The release an rmux install step resolves to, and the releases its pin table accepts. */
+function rmuxInstall(job: any) {
+  const step = job.steps.find((candidate: any) => String(candidate.run).includes('LAZYSH_TEST_RMUX='));
+  const release = step.env?.LAZYSH_RMUX_FIXTURE_RELEASE ?? job.env?.LAZYSH_RMUX_FIXTURE_RELEASE ?? String(step.run).match(/LAZYSH_RMUX_FIXTURE_RELEASE:-([0-9.]+)/)![1];
+  return { release, pinned: [...String(step.run).matchAll(/^\s+([0-9]+\.[0-9]+\.[0-9]+)\)$/gm)].map(match => match[1]) };
+}
+
+test('the Android rmux job installs rmux 0.11.0 for Jump To while the tmux job keeps 0.10.0, and each release is pinned', async () => {
+  const { jobs } = await document('.github/workflows/checks.yml');
+  const rmux = rmuxInstall(jobs['native-android-terminal-rmux']);
+  const tmux = rmuxInstall(jobs['native-android-tmux']);
+  expect([rmux.release, tmux.release]).toEqual(['0.11.0', '0.10.0']);
+  expect(rmux.pinned).toContain(rmux.release);
+  expect(tmux.pinned).toContain(tmux.release);
+});
