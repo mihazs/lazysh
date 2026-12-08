@@ -36,66 +36,6 @@ it('stages an edited draft only on explicit request and never sends terminal inp
   window.removeEventListener('lazysh-prompt-draft',listener);
 });
 
-import {catalogEntry,type DownloadCall,downloadFixture} from './test/voiceDownloadFixture';
-it('downloads only on explicit click, shows bounded progress and selects the installed model',async()=>{
-  const fixture=downloadFixture();render(<VoicePanel sessionId="ssh1"/>);
-  const button=await screen.findByRole('button',{name:'Download selected model'});
-  expect(invoke).not.toHaveBeenCalledWith('voice_download_model',expect.anything(), { headers: { "X-Lazysh-Access": expect.any(String) } });
-  fireEvent.click(button);
-  const request=vi.mocked(invoke).mock.calls.find(([name])=>name==='voice_download_model')![1] as DownloadCall;
-  expect(request.id).toBe('tiny.en');expect(request.requestId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(request).not.toHaveProperty('url');expect(request).not.toHaveProperty('sha256');
-  expect((screen.getByLabelText('Import model') as HTMLInputElement).disabled).toBe(true);
-  expect((screen.getByRole('button',{name:'Record speech'}) as HTMLButtonElement).disabled).toBe(true);
-  await act(async()=>{request.events.onmessage({requestId:request.requestId,received:100,total:catalogEntry.bytes,stage:'downloading'});});
-  expect(screen.getByRole('progressbar',{name:'Model download'}).getAttribute('value')).toBe('100');
-  await act(async()=>{request.events.onmessage({requestId:request.requestId,received:catalogEntry.bytes,total:catalogEntry.bytes,stage:'verifying'});});
-  expect(screen.getByRole('status').textContent).toContain('SHA-256');
-  fixture.installed.push({id:catalogEntry.file,bytes:catalogEntry.bytes});
-  await act(async()=>{fixture.complete();});
-  await waitFor(()=>expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe(catalogEntry.file));
-  expect((button as HTMLButtonElement).disabled).toBe(true);
-  expect(invoke).not.toHaveBeenCalledWith('voice_transcribe',expect.anything(), { headers: { "X-Lazysh-Access": expect.any(String) } });
-});
-it('waits for cancellation cleanup and ignores stale download progress without installing',async()=>{
-  const fixture=downloadFixture();render(<VoicePanel/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Download selected model'}));
-  const request=vi.mocked(invoke).mock.calls.find(([name])=>name==='voice_download_model')![1] as DownloadCall;
-  fireEvent.click(screen.getByRole('button',{name:'Cancel download'}));
-  expect(invoke).toHaveBeenCalledWith('voice_download_cancel',{requestId:request.requestId}, { headers: { "X-Lazysh-Access": expect.any(String) } });
-  expect((screen.getByRole('button',{name:'Cancelling download…'}) as HTMLButtonElement).disabled).toBe(true);
-  await act(async()=>{request.events.onmessage({requestId:request.requestId,received:catalogEntry.bytes,total:catalogEntry.bytes,stage:'installed'});});
-  expect(screen.getByRole('status').textContent).toContain('Cancelling');
-  await act(async()=>{fixture.fail('Model download cancelled');});
-  await waitFor(()=>expect((screen.getByRole('button',{name:'Download selected model'}) as HTMLButtonElement).disabled).toBe(false));
-  expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe('');
-  expect(screen.queryAllByRole('alert').filter(alert=>!alert.closest('[aria-label="Dictation history"]'))).toEqual([]);
-});
-it('reports verification failure and cancels an in-flight download on unmount',async()=>{
-  const fixture=downloadFixture();const view=render(<VoicePanel/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Download selected model'}));
-  await act(async()=>{fixture.fail('Model SHA-256 verification failed; no model was installed');});
-  expect(await screen.findByText('Model SHA-256 verification failed; no model was installed')).toHaveProperty('textContent','Model SHA-256 verification failed; no model was installed');
-  expect((screen.getByRole('button',{name:'Download selected model'}) as HTMLButtonElement).disabled).toBe(false);
-  fireEvent.click(screen.getByRole('button',{name:'Download selected model'}));
-  const calls=vi.mocked(invoke).mock.calls.filter(([name])=>name==='voice_download_model');
-  const request=calls.at(-1)![1] as DownloadCall;
-  view.unmount();
-  expect(invoke).toHaveBeenCalledWith('voice_download_cancel',{requestId:request.requestId}, { headers: { "X-Lazysh-Access": expect.any(String) } });
-  await act(async()=>{fixture.fail('Model download cancelled');});
-});
-it('disables downloads for an existing file and at the three-model quota',async()=>{
-  const fixture=downloadFixture([{id:catalogEntry.file,bytes:catalogEntry.bytes}]);
-  const view=render(<VoicePanel/>);
-  expect((await screen.findByRole('button',{name:'Download selected model'}) as HTMLButtonElement).disabled).toBe(true);
-  view.unmount();
-  fixture.installed.splice(0,1,{id:'one.bin',bytes:1024},{id:'two.bin',bytes:1024},{id:'three.bin',bytes:1024});
-  render(<VoicePanel/>);
-  expect((await screen.findByRole('button',{name:'Download selected model'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText(/maximum three/)).toBeTruthy();
-  expect(invoke).not.toHaveBeenCalledWith('voice_download_model',expect.anything(), { headers: { "X-Lazysh-Access": expect.any(String) } });
-});
-
 it('releases a microphone granted after the dictation view has closed', async () => {
   vi.mocked(invoke).mockResolvedValue([{id:'tiny.bin',bytes:1024}]);
   let grant!: (stream: MediaStream) => void;
@@ -354,7 +294,7 @@ it('recovers finishing native work on remount and blocks all engine controls unt
   vi.useFakeTimers();
   const view=render(<VoicePanel/>);await act(async()=>{});
   expect(screen.getByLabelText('Speech engine')).toHaveProperty('value','whisper');
-  expect(screen.getByLabelText('Import model')).toHaveProperty('disabled',true);
+  expect(screen.getByLabelText('Model')).toHaveProperty('disabled',true);
   view.unmount();
   expect(invoke).toHaveBeenCalledWith('voice_parakeet_cancel',{requestId},expect.anything());
   render(<VoicePanel/>);await act(async()=>{});
@@ -362,7 +302,7 @@ it('recovers finishing native work on remount and blocks all engine controls unt
   Object.assign(fixture.status,{busy:false,stage:'idle',requestId:null});
   await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
   expect(screen.getByLabelText('Speech engine')).toHaveProperty('disabled',false);
-  expect(screen.getByLabelText('Import model')).toHaveProperty('disabled',false);
+  expect(screen.getByLabelText('Model')).toHaveProperty('disabled',false);
 });
 it('transcribes the installed cold Parakeet model to an editable draft with no forced language or automatic delivery',async()=>{
   const fixture=parakeetFixture({installed:true});parakeetMicrophone();const deliver=vi.fn();
@@ -418,12 +358,12 @@ it('waits for shared local capacity without cancelling an operation whose UUID i
   const fixture=parakeetFixture({busy:true});vi.useFakeTimers();
   render(<VoicePanel/>);await act(async()=>{});
   expect(screen.getByLabelText('Speech engine')).toHaveProperty('disabled',true);
-  expect(screen.getByLabelText('Import model')).toHaveProperty('disabled',true);
+  expect(screen.getByLabelText('Model')).toHaveProperty('disabled',true);
   expect(screen.queryByRole('button',{name:'Cancel'})).toBeNull();
   expect(screen.getByRole('status').textContent).toContain('local speech engine is busy');
   fixture.status.busy=false;
   await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
-  expect(screen.getByLabelText('Import model')).toHaveProperty('disabled',false);
+  expect(screen.getByLabelText('Model')).toHaveProperty('disabled',false);
   expect(vi.mocked(invoke).mock.calls.some(([name])=>name==='voice_parakeet_cancel')).toBe(false);
 });
 function changeVoiceAccess(locked: boolean) {

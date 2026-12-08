@@ -2025,6 +2025,8 @@ const translations = {
   voiceWhisperHint: ["Whisper é executado neste dispositivo. O áudio permanece neste dispositivo. Os downloads usam Hugging Face; importe somente arquivos GGML confiáveis.", "Whisper se ejecuta en este dispositivo. El audio permanece en este dispositivo. Las descargas usan Hugging Face; importa solo archivos GGML de confianza."],
   voiceWhisperAbout: ["Sobre os modelos Whisper", "Acerca de los modelos Whisper"],
   voiceWhisperDetails: ["Escolha um modelo whisper.cpp fixado ou importe um arquivo GGML tiny/base. Os downloads verificam o SHA-256 do publicador antes da instalação.", "Elige un modelo whisper.cpp fijado o importa un archivo GGML tiny/base. Las descargas verifican el SHA-256 del publicador antes de instalar."],
+  voiceModelSettingsTitle: ["Modelos de ditado", "Modelos de dictado"],
+  voiceManageModels: ["Gerenciar modelos nas Preferências", "Gestionar modelos en Preferencias"],
   voiceDownloadableModel: ["Modelo para download", "Modelo para descargar"],
   voiceInstalledSuffix: [" · instalado", " · instalado"],
   voiceCatalogOption: ["{{label}} ({{size}} MiB){{installed}}", "{{label}} ({{size}} MiB){{installed}}"],
