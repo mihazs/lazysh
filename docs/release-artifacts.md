@@ -27,9 +27,9 @@ next release. It does not consume/discard them or checkout caller-selected sourc
 A false/malformed selection, mismatched acknowledgement, other version, branch or
 push event cannot enable initial publication. Prepare, tag and publish repeat the
 same admission. Initial notes include the prepared client version section, root
-Unreleased changes. Every release also includes the exact current native
-acceptance status section from `docs/install-and-update.md`; missing or ambiguous
-status blocks notes generation. Full parity is not claimed.
+Unreleased changes. The notes do not repeat the native acceptance status: the
+attached `INSTALL-AND-UPDATE.md` (the `docs/install-and-update.md` guide) carries it,
+and the notes end with a line pointing to it. Full parity is not claimed.
 
 The `main-verdict` workflow runs alongside this one on every push to `main`: a combined type or
 build break surfaces there within minutes instead of in `source-build`, but the verdict does not
