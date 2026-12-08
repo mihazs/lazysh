@@ -35,6 +35,11 @@ pub enum RelayCommand {
         #[arg(long)]
         expected_revision: u64,
     },
+    /// Queue one multiplexer failure a connected client verified; a no-op while relay delivery is off.
+    ReportMultiplexerFailure {
+        #[arg(long)]
+        event_id: String,
+    },
     /// Resolve one unexpired event for the currently bound source.
     Resolve {
         #[arg(long)]
@@ -69,6 +74,11 @@ fn encode(value: impl Serialize) -> Result<serde_json::Value> {
 pub fn run(command: RelayCommand, directory: &Path) -> Result<serde_json::Value> {
     match command {
         RelayCommand::Startup { command } => super::startup::run(command, directory),
+        RelayCommand::ReportMultiplexerFailure { event_id } => {
+            Store::open(directory)?
+                .relay_multiplexer_failure(&event_id, chrono::Utc::now().timestamp())?;
+            Ok(serde_json::json!({"recorded":true}))
+        }
         RelayCommand::Resolve {
             event_id,
             account_id,

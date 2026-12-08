@@ -1357,12 +1357,7 @@ async fn reconnect_after_a_host_boot_change_delivers_one_private_restart_over_tl
     fixture.run(&["snapshot"], None).await;
     fixture.run(&["snapshot"], None).await;
     assert_eq!(fixture.status().await["pending"], 1);
-    let (shutdown, worker) = fixture.delivery_worker().await;
-    assert_eq!(
-        fixture.run(&["relay", "flush"], None).await["relayRecorded"],
-        1
-    );
-    wait_delivery(&fixture.delivery, 1).await;
+    let (shutdown, worker) = flush_one(&fixture).await;
     fixture.run(&["snapshot"], None).await;
     assert_eq!(fixture.status().await["pending"], 0);
     assert_eq!(fixture.remote_count(), 1);
@@ -1374,6 +1369,22 @@ async fn reconnect_after_a_host_boot_change_delivers_one_private_restart_over_tl
     assert!(!bodies[0].to_string().contains(&previous));
     drop(bodies);
     shutdown_delivery(shutdown, worker).await;
+}
+
+/// Delivers the single queued event to the owned destination and waits for its POST.
+async fn flush_one(
+    fixture: &Fixture,
+) -> (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<()>,
+) {
+    let delivery = fixture.delivery_worker().await;
+    assert_eq!(
+        fixture.run(&["relay", "flush"], None).await["relayRecorded"],
+        1
+    );
+    wait_delivery(&fixture.delivery, 1).await;
+    delivery
 }
 
 #[cfg(target_os = "linux")]
@@ -1413,4 +1424,29 @@ async fn unsupported_host_events_do_not_block_existing_agent_delivery() {
     assert_eq!(report["relayRecorded"], 1);
     assert_eq!(fixture.remote_count(), 1);
     assert_eq!(fixture.status().await["pending"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_reported_multiplexer_failure_is_delivered_once_over_tls_without_agent_or_pane() {
+    let fixture = Fixture::new().await;
+    fixture.remote_enable().await;
+    fixture.configure("0").await;
+    let id = uuid::Uuid::new_v4().to_string();
+    for _ in 0..2 {
+        fixture
+            .run(
+                &["relay", "report-multiplexer-failure", "--event-id", &id],
+                None,
+            )
+            .await;
+    }
+    assert_eq!(fixture.status().await["pending"], 1);
+    let (shutdown, worker) = flush_one(&fixture).await;
+    let bodies = fixture.delivery.bodies.lock().await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["kind"], "multiplexer_failed");
+    assert_eq!(bodies[0]["eventId"], id);
+    assert_eq!(bodies[0].as_object().unwrap().len(), 5);
+    drop(bodies);
+    shutdown_delivery(shutdown, worker).await;
 }
