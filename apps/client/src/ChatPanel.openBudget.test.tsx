@@ -11,6 +11,10 @@ import * as injected from './chatInjected';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 vi.mock('./chatInjected',async original=>{const real=await original<typeof import('./chatInjected')>();return {...real,projectMessages:vi.fn(real.projectMessages)};});
 
+// Syntax colours load the highlighter with a real dynamic import and land in one extra commit whenever it resolves, which depends on machine load, not on fake timers.
+// They stay pending here so the budget counts only what opening the conversation renders; ChatCode.test.tsx covers the colours.
+vi.mock('./syntax',async original=>({...await original<typeof import('./syntax')>(),highlight:vi.fn(()=>new Promise<never>(()=>{}))}));
+
 // Deterministic guardrails for the cost of opening the Agent view's conversation (docs/reference/agent-view-performance.md, #1459):
 // counts of renders, projection passes and host reads on the page the real companion recorded for the seeded fixture. No wall-clock budget.
 const settle=()=>act(async()=>{await vi.advanceTimersByTimeAsync(0);});
