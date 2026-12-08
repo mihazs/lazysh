@@ -1,0 +1,2 @@
+- list Codex sub-agents with nickname and role and open their own conversation from the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.11.1
