@@ -23,9 +23,9 @@ const ready = (name: string) => waitFor(() => expect((screen.getByRole('button',
 
 it('follows the page the terminal shows, also one moved there by the person', async () => {
   const {terminal} = card(() => undefined);
-  expect(screen.getByText('Question 1 of 2')).toBeTruthy();
+  expect(screen.getByText('1 of 3')).toBeTruthy();
   terminal.set(pages.second);
-  await waitFor(() => expect(screen.getByText('Question 2 of 2')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('2 of 3')).toBeTruthy());
   expect(screen.queryByRole('button', {name: 'Red'})).toBeNull();
   expect(screen.getByRole('button', {name: 'Large'})).toBeTruthy();
 });
@@ -35,7 +35,7 @@ it('sends nothing to a page the terminal has left, and moves to the page it show
   await ready('Red');
   terminal.set(pages.second, false);
   fireEvent.click(screen.getByRole('button', {name: 'Red'}));
-  await waitFor(() => expect(screen.getByText('Question 2 of 2')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('2 of 3')).toBeTruthy());
   expect(sent).toEqual([]);
 });
 
@@ -43,7 +43,7 @@ it('answers page by page, pressing the review page\'s digit only once the termin
   const {sent} = card(keys => keys.length === 1 ? pages.second : keys.length === 2 ? pages.review : undefined);
   await ready('Red');
   fireEvent.click(screen.getByRole('button', {name: 'Red'}));
-  await waitFor(() => expect(screen.getByText('Question 2 of 2')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('2 of 3')).toBeTruthy());
   await ready('Large');
   fireEvent.click(screen.getByRole('button', {name: 'Large'}));
   await waitFor(() => expect(sent).toHaveLength(3));

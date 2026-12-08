@@ -817,14 +817,14 @@ timeline, and the card is where it is answered:
   description. The options are not listed a second time as text. A multi-select question draws the same rows as checkboxes
   with one **Send answer** button. Claude Code also gets a **Or type your own answer** field and **Send typed answer**,
   which picks its free-text row and types the line; it never takes focus by itself, so the terminal input keeps it.
-- **One page at a time.** A call with several questions shows `Question 2 of 3` and only the current question's choices.
+- **One page at a time.** A call with several questions shows `2 of 3` (Claude Code counts its review page as the last one) and only the current question's choices.
   A page already sent stays above as one line. Claude Code's review page is confirmed after the last page, and Codex takes
   each digit as select and submit. The card reads which page the terminal shows (Claude Code: the question under its tab row,
   or `Review your answers`; Codex: `Question n/m`), so a page moved in the terminal moves the card, and a terminal on the
   review page shows **Submit answers**. Before each answer the screen is read again: a terminal that is no longer on the
   card's page gets nothing, and the card moves to the page it shows. After a page's keys the card waits for the next page to
   appear; when the terminal stays on the same page it stops with a message and sends nothing more. A pane whose screen the
-  view cannot read (or shows no dialog it knows) falls back to counting the pages itself. A **Back** button is not drawn yet.
+  view cannot read (or shows no dialog it knows) falls back to counting the pages itself. A **Back** button is not drawn yet ([#4127](https://github.com/mihazs/lazysh/issues/4127)).
 - **The answer the agent recorded.** When the call has its result, the card shows each question with its answer, marks an
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
   agent says you declined). The answers are read from the result text (Claude Code `"Q"="A"`, Codex `{"answers":{id:{answers}}}`),
@@ -834,6 +834,39 @@ timeline, and the card is where it is answered:
 
 The Chat panel's question card is unchanged: options as text, and the note and **Open terminal** button to answer in the
 terminal.
+
+### The dialog dock
+
+A dialog the agent has open **takes the place of the message box**, as it does in every CLI agent. While a dialog is pending, with
+every page of a multi-page question, its review page, a list dialog, a permission request and the "waiting in the terminal" banner
+included, the Agent view shows no text field, attach, mode or Send button: the dialog is drawn in the dock under the conversation, in
+the spot where the box was. The conversation keeps a short record of what was asked (`Answer it below, where the message box was.`).
+
+- **Layout.** A title and, for a multi-page dialog, the page as `2 of 3` in the top corner; the explanation (scrolls inside the dock);
+  the options as full-width rows (48 px) with their number drawn at the start (keys 1 to 9 choose a row on a keyboard; the number is
+  not part of the row's text); checkboxes for a multi-select with one **Send answer**; for Claude Code an **Other…** field and **Send
+  typed answer**; notes, the sent/failed status; then the actions and **Request stop**. Everything is at least 44 px, scrolls inside
+  the dock when the screen is short (a phone with its keyboard open) and never makes the page scroll sideways.
+- **Stop stays.** A turn can keep running behind a dialog, so **Request stop** (two taps, as on the message box) stays in the dock.
+- **Hidden, not removed.** The message box keeps its draft and its bound terminal input, which the dialog answers through. When the
+  last dialog is gone (answered here, answered or cancelled with Esc in the terminal, or closed by the agent) the box returns with its
+  unsent draft, and with the focus if the person was typing in it. When a dialog opens while the box has the focus, the focus moves to
+  the dialog (so a soft keyboard closes and a hardware keyboard keeps working).
+- **Several things waiting.** A permission request and a question wait together in the same dock, stacked, and scroll together.
+- **No dock, no change.** A conversation shown without an Agent view (the Chat panel) draws the same dialogs where they are.
+
+**Extension point.** The dock is data-driven. `AgentDialogDock.tsx` exports `DialogDock`, which takes a typed `DockDialog`
+(`id`, `title`, `progress`, `body`, `options` with `onSelect`, `multiple`, `other`, `hints`/`note`/`status`/`alert`, `actions`,
+`children`, `fresh`), and `DockPortal`, which puts a card that has its own markup (the permission cards) in the same place and hides the
+box while it is `pending`. A new kind of dialog, such as the update-available, allow-hooks or bypass-permissions pages of a TUI,
+builds a `DockDialog` from what it reads and renders `<DialogDock sessionId={sessionId} dialog={...}/>`; it keeps its own answering
+and does not touch the view or the message box. Dialogs that share an `id` replace each other; the box returns when none is mounted.
+
+| Dialog | Claude Code | Codex | OpenCode | Gemini CLI | Grok Build |
+| --- | --- | --- | --- | --- | --- |
+| Question (`AskUserQuestion`, `request_user_input`), all pages and the review page | In the dock; free text; checked on recorded screens | In the dock; digits select and submit, no free text | Read-only card in the dock with its recorded answers | No dialog recorded: the terminal | No dialog recorded: the terminal |
+| Permission request (Allow once, Always, Deny) | In the dock (hook decision) | In the dock (hook decision) | In the dock (OpenCode service) | The terminal | The terminal |
+| List dialogs (`/model`, trust, plan approval, resume) | In the dock | In the dock | The terminal | The terminal | The terminal |
 
 ### Herdr panes
 
@@ -849,7 +882,7 @@ A conversation picked by hand from the list has no input authority and no dialog
 ### List dialogs
 
 A TUI list dialog the agent opens (Claude Code's `/model`, `/resume`, `/rewind` lists, the folder trust prompt, the plan decision) is
-shown above the composer as a **dialog card**: its title, the text that explains it, each option and the footer that says what Enter does,
+shown in the dialog dock, where the message box was, as a **dialog card**: its title, the text that explains it, each option and the footer that says what Enter does,
 with the highlighted option marked. It is read from the rows of the session's own terminal screen (`agentDialogLift.ts`), not from the
 transcript, so it works for dialogs no hook or transcript record describes.
 

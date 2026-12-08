@@ -1,3 +1,4 @@
+import {DockPortal} from './AgentDialogDock';
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {Check, MessageSquareText, ShieldAlert, Square, X} from 'lucide-react';
 import {t, useUi} from './i18n/core';
@@ -176,7 +177,7 @@ export default function AgentOpenCodeDock({sessionId, shown, row, access, invoke
   const reply = (request: Request, extra: Record<string, unknown>) => void send('opencode_service_reply', {id: request.id, expectedHash: request.expectedHash, expiresAt: request.expiresAt, ...extra});
   if (!match || !listing || (!requests.length && !listing.running && !reason && !error)) return null;
   const blocked = busy || ready !== identity;
-  return <section className="approval-panel" aria-label={t('openCodeTitle')}>
+  return <DockPortal sessionId={sessionId} id="opencode" pending={requests.length > 0}><section className="approval-panel" aria-label={t('openCodeTitle')}>
     {listing.running && <div className="approval-actions">
       <button type="button" className="approval-deny" data-armed={armed || undefined} disabled={busy} onClick={() => armed ? void send('opencode_service_abort', {}) : setArmed(true)}><Square size={16} aria-hidden="true" />{t(armed ? 'agentComposerStopConfirm' : 'chatTerminalStop')}</button>
     </div>}
@@ -194,5 +195,5 @@ export default function AgentOpenCodeDock({sessionId, shown, row, access, invoke
         : request.kind === 'permission' ? <PermissionActions key={content(request)} request={request} disabled={blocked} decide={choice => reply(request, {decision: choice.decision, ...(choice.message === undefined ? {} : {message: choice.message})})} />
         : <FormAnswer key={content(request)} request={request} disabled={blocked} decide={answer => reply(request, {answer: JSON.stringify(answer)})} />}
     </article>)}
-  </section>;
+  </section></DockPortal>;
 }

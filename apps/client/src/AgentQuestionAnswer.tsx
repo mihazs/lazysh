@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import type {ScreenSource} from './AgentPickerDock';
 import {questionPage, readScreen, rowsNow, type QuestionPage} from './agentQuestionPage';
 import type {DialogAnswer, DialogAnswerer} from './ChatTerminalInput';
+import DialogDock from './AgentDialogDock';
 import {t} from './i18n/core';
 
 type Question = Readonly<{question: string; header?: string; multiple: boolean; options: readonly Readonly<{label: string; description?: string}>[]}>;
@@ -39,17 +40,20 @@ export function QuestionReceipt({questions, result}: {questions: readonly Questi
 }
 
 /** A question the card cannot answer: its options once, and the way to the terminal. */
-export function QuestionReadOnly({questions, onOpenTerminal}: {questions: readonly Question[]; onOpenTerminal?: () => void}) {
-  return <>
-    {questions.map((question, index) => <fieldset key={index}>
+export function QuestionReadOnly({questions, onOpenTerminal, dock}: {questions: readonly Question[]; onOpenTerminal?: () => void; dock?: string}) {
+  const [only] = questions.length === 1 ? questions : [];
+  return <DialogDock sessionId={dock} dialog={{
+    id: 'question', title: only ? title(only) : t('chatQuestionTitle'), label: t('chatQuestionTitle'),
+    options: only?.options.map(option => ({label: option.label, detail: option.description})),
+    children: only ? only.options.length === 0 && <p>{t('chatQuestionFreeform')}</p> : questions.map((question, index) => <fieldset key={index}>
       <legend>{title(question)}</legend>
       {question.options.length > 0 ? <ul className="chat-question-options">{question.options.map((option, optionIndex) => <li key={optionIndex}>
         <strong>{option.label}</strong>{option.description && <small>{option.description}</small>}
       </li>)}</ul> : <p>{t('chatQuestionFreeform')}</p>}
-    </fieldset>)}
-    <p role="note">{t('agentQuestionReadOnly')}</p>
-    {onOpenTerminal && <button type="button" className="chat-question-terminal" onClick={onOpenTerminal}>{t('agentViewShowTerminal')}</button>}
-  </>;
+    </fieldset>),
+    note: t('agentQuestionReadOnly'),
+    actions: onOpenTerminal ? [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onOpenTerminal}] : [],
+  }}/>;
 }
 
 /** Answers the open question dialog one page (question) at a time with the keys the terminal takes for it: an option's digit,
@@ -57,11 +61,12 @@ export function QuestionReadOnly({questions, onOpenTerminal}: {questions: readon
  * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it.
  * With the pane's `screen` the card follows the page the terminal shows (also one the person moved in the terminal), sends nothing to a page it is not on,
  * and stops with a message when a key leaves the terminal on the same page. Without one it counts the pages itself. */
-export default function QuestionAnswers({questions, answerer, keys = 'claude', screen}: {questions: readonly Question[]; answerer: DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource}) {
+export default function QuestionAnswers({questions, answerer, keys = 'claude', screen, dock}: {questions: readonly Question[]; answerer: DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string}) {
   const [index, setIndex] = useState(0);
   const [sent, setSent] = useState<Readonly<Record<number, string>>>({});
   const [review, setReview] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [reviewing, setReviewing] = useState<'idle' | 'sending' | 'failed'>('idle');
   const flying = useRef(false);
   const hasReview = keys === 'claude' && (questions.length > 1 || questions[0].multiple);
   const pageNow = () => screen ? questionPage(keys, rowsNow(screen), questions) : undefined;
@@ -96,43 +101,31 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
     return page === target || page === undefined;
   };
   const last = index === questions.length - 1;
-  if (review) return <div className="chat-question-pages">
-    {questions.map((question, page) => sent[page] && <p key={page} className="chat-question-sent">{sent[page]}</p>)}
-    <div className="chat-question-answer">
-      <p className="chat-question-step">{t('agentQuestionReview')}</p>
-      <ReviewSubmit disabled={submitted} onSubmit={async () => {
-        if (!await onPage('review')) return false;
-        flying.current = true;
-        try {if (!await answerer({kind: 'select', option: 1, of: 2})) return false; setSubmitted(true); return true;} finally {flying.current = false;}
-      }}/>
-    </div>
-  </div>;
-  return <div className="chat-question-pages">
-    {questions.map((question, page) => page < index && sent[page] && <p key={page} className="chat-question-sent">{sent[page]}</p>)}
-    <QuestionAnswer key={index} question={questions[index]} answerer={answerer} review={hasReview && last} typed={keys === 'claude'}
-      before={() => onPage(index)} fly={on => {flying.current = on;}}
-      after={async () => last ? true : await reached(index + 1, index)}
-      reviewReady={() => reached('review', index)}
-      onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
-      step={questions.length > 1 ? t('agentQuestionStep', {n: index + 1, m: questions.length}) : undefined}/>
-  </div>;
+  const pages = questions.length + (hasReview ? 1 : 0);
+  const sentLines = questions.flatMap((question, page) => sent[page] && (review || page < index) ? [sent[page]] : []);
+  if (review) return <DialogDock sessionId={dock} dialog={{
+    id: 'question', title: t('agentQuestionReview'), label: t('chatQuestionTitle'), progress: pages > 1 ? {page: pages, pages} : undefined, body: sentLines,
+    status: submitted ? t('agentAnswerSent') : undefined, alert: reviewing === 'failed' ? t('agentAnswerFailed') : undefined,
+    actions: [{id: 'submit', label: t('agentQuestionSubmitAnswers'), tone: 'primary', disabled: submitted || reviewing === 'sending', onClick: async () => {
+      setReviewing('sending');
+      if (!await onPage('review')) {setReviewing('failed'); return;}
+      flying.current = true;
+      try {if (await answerer({kind: 'select', option: 1, of: 2})) {setSubmitted(true); setReviewing('idle');} else setReviewing('failed');} finally {flying.current = false;}
+    }}],
+  }}/>;
+  return <QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} review={hasReview && last} typed={keys === 'claude'}
+    before={() => onPage(index)} fly={on => {flying.current = on;}}
+    after={async () => last ? true : await reached(index + 1, index)}
+    reviewReady={() => reached('review', index)}
+    onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
+    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines}/>;
 }
 
-function ReviewSubmit({disabled, onSubmit}: {disabled: boolean; onSubmit: () => Promise<boolean>}) {
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>(disabled ? 'sent' : 'idle');
-  return <>
-    <button type="button" className="chat-question-submit" disabled={state === 'sending' || state === 'sent'}
-      onClick={() => {setState('sending'); void onSubmit().then(ok => setState(ok ? 'sent' : 'failed'));}}>{t('agentQuestionSubmitAnswers')}</button>
-    {state === 'sent' && <p role="status">{t('agentAnswerSent')}</p>}
-    {state === 'failed' && <p role="alert">{t('agentAnswerFailed')}</p>}
-  </>;
-}
-
-function QuestionAnswer({question, answerer, review, typed, before, fly, after, reviewReady, onSent, step}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean;
-  before: () => Promise<boolean>; fly: (on: boolean) => void; after: () => Promise<boolean>; reviewReady: () => Promise<boolean>; onSent: (line: string) => void; step?: string}) {
+function QuestionAnswer({question, answerer, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean;
+  before: () => Promise<boolean>; fly: (on: boolean) => void; after: () => Promise<boolean>; reviewReady: () => Promise<boolean>; onSent: (line: string) => void;
+  progress?: {page: number; pages: number}; sent: readonly string[]; dock?: string}) {
   const [ready, setReady] = useState(false);
   const [checked, setChecked] = useState<readonly number[]>([]);
-  const [text, setText] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'stalled'>('idle');
   const of = question.options.length;
   // A tap that landed as the card appeared must not answer.
@@ -156,26 +149,14 @@ function QuestionAnswer({question, answerer, review, typed, before, fly, after, 
   }
   const busy = !ready || state === 'sending' || state === 'sent' || state === 'stalled';
   const tail = review ? ['review' as const] : [];
-  return <div className="chat-question-answer">
-    {step && <p className="chat-question-step">{step}</p>}
-    <fieldset>
-      <legend>{title(question)}</legend>
-      <div className="chat-question-choices">{question.options.map((option, index) => {
-        const label = <><strong>{option.label}</strong>{option.description && <small>{option.description}</small>}</>;
-        return question.multiple
-          ? <label key={index} className="chat-question-choice"><input type="checkbox" aria-label={option.label} disabled={busy} checked={checked.includes(index)} onChange={event => setChecked(event.target.checked ? [...checked, index] : checked.filter(item => item !== index))}/>{label}</label>
-          : <button type="button" key={index} className="chat-question-choice" aria-label={option.label} disabled={busy} onClick={() => void send([{kind: 'select', option: index + 1, of}, ...tail], option.label)}>{label}</button>;
-      })}</div>
-      {question.multiple && <button type="button" className="chat-question-submit" disabled={busy || !checked.length}
-        onClick={() => void send([...[...checked].sort().map((index): DialogAnswer => ({kind: 'select', option: index + 1, of})), {kind: 'submit', of}, ...tail], [...checked].sort().map(index => question.options[index].label).join(', '))}>{t('agentAnswerSubmit')}</button>}
-    </fieldset>
-    {typed && <form className="chat-question-other" onSubmit={event => {event.preventDefault(); if (!busy && text.trim()) void send([{kind: 'select', option: of + 1, of: of + 1}, {kind: 'type', text: text.trim()}, ...tail], text.trim());}}>
-      <input type="text" aria-label={t('agentAnswerOther')} maxLength={1000} disabled={busy} value={text} onChange={event => setText(event.target.value)}
-        onFocus={event => event.currentTarget.scrollIntoView?.({block: 'nearest'})}/>
-      <button type="submit" disabled={busy || !text.trim()}>{t('agentAnswerSendOther')}</button>
-    </form>}
-    {state === 'sent' && <p role="status">{t('agentAnswerSent')}</p>}
-    {state === 'failed' && <p role="alert">{t('agentAnswerFailed')}</p>}
-    {state === 'stalled' && <p role="alert">{t('agentQuestionStalled')}</p>}
-  </div>;
+  const submitChecked = () => void send([...[...checked].sort().map((index): DialogAnswer => ({kind: 'select', option: index + 1, of})), {kind: 'submit', of}, ...tail], [...checked].sort().map(index => question.options[index].label).join(', '));
+  return <DialogDock sessionId={dock} dialog={{
+    id: 'question', title: title(question), label: t('chatQuestionTitle'), progress, body: sent, multiple: question.multiple,
+    options: question.options.map((option, index) => ({label: option.label, detail: option.description, disabled: busy, checked: checked.includes(index),
+      onSelect: question.multiple ? () => setChecked(now => now.includes(index) ? now.filter(item => item !== index) : [...now, index]) : () => void send([{kind: 'select', option: index + 1, of}, ...tail], option.label)})),
+    other: typed ? {label: t('agentAnswerOther'), submit: t('agentAnswerSendOther'), disabled: busy, onSubmit: text => void send([{kind: 'select', option: of + 1, of: of + 1}, {kind: 'type', text}, ...tail], text)} : undefined,
+    actions: question.multiple ? [{id: 'submit', label: t('agentAnswerSubmit'), tone: 'primary', disabled: busy || !checked.length, onClick: submitChecked}] : [],
+    status: state === 'sent' ? t('agentAnswerSent') : undefined,
+    alert: state === 'failed' ? t('agentAnswerFailed') : state === 'stalled' ? t('agentQuestionStalled') : undefined,
+  }}/>;
 }

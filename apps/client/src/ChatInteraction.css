@@ -23,21 +23,10 @@
   .chat-activity[data-activity="working"] .chat-activity-dot { animation: chat-activity-pulse 1.4s ease-in-out infinite; }
 }
 @keyframes chat-activity-pulse { 50% { opacity: 0.35; } }
-/* Answer controls: one full-width row per option, big enough to tap. */
-.chat-question-answer, .chat-question-pages { display: grid; gap: 8px; min-width: 0; }
-.chat-question-answer fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
-.chat-question-choices { display: grid; gap: 8px; }
-.chat-question-choice { display: grid; gap: 2px; justify-items: start; width: 100%; min-height: 44px; padding: 8px 12px; text-align: start; overflow-wrap: anywhere; }
-label.chat-question-choice { grid-template-columns: auto 1fr; align-items: center; column-gap: 10px; }
-label.chat-question-choice > small { grid-column: 2; }
-.chat-question-choice > small, .chat-question-options small { color: var(--muted); font-size: 0.85rem; }
-.chat-question-submit, .chat-question-terminal, .chat-question-other > button { min-height: 44px; }
-.chat-question-terminal { justify-self: start; }
-.chat-question-step, .chat-question-sent { margin: 0; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+/* The question itself is answered in the dialog dock (AgentDialogDock.css); the card keeps what was asked and what was recorded. */
+.chat-question-docked { margin: 0; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.chat-question-options small { color: var(--muted); font-size: 0.85rem; }
 .chat-question-receipt { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .chat-question-receipt small { color: var(--muted); }
-.chat-question-other { display: flex; flex-wrap: wrap; gap: 8px; }
-/* 16px keeps iOS from zooming the page when the input takes focus. */
-.chat-question-other > input { flex: 1 1 10rem; min-width: 0; min-height: 44px; font-size: 16px; }
 .chat-error-card { border-inline-start: 3px solid var(--theme-danger, var(--accent)); }
 .chat-error-card > p:last-child { margin-block-end: 0; color: var(--muted); }
