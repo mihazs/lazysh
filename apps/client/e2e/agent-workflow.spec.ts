@@ -1,5 +1,9 @@
 import {expect,test,type Page} from '@playwright/test';
 import {openAgentWork} from './fixtures/agentWorkPage';
+import {readFileSync} from 'node:fs';
+import {failedRun,largeRun} from '../src/test/workflowRuns';
+
+const stoppedRun=JSON.parse(readFileSync(new URL('../../agent/tests/fixtures/claude-stopped-projection.json',import.meta.url),'utf8'));
 
 const messages=[
   {id:'p',role:'user',blocks:[{type:'text',text:'Run the review workflow'}]},
@@ -81,4 +85,42 @@ test('a workflow counts from its own start, not the session start, and a stopped
   await badge(page).click();
   await expect(panel.getByRole('listitem').filter({hasText:'review-fix'})).toContainText(/Running · .* · 1:(3\d|4\d)/);
   await expect(panel.getByRole('listitem').filter({hasText:'halted-run'})).toContainText('Stopped · Review 1 of 2 · 1/3 agents · 3:00');
+});
+
+// The badge lists ended runs next to a live one, so a running workflow rides along.
+const explore=async(page:Page,workflow:{name?:string},state:string)=>{
+  const live={...work('running')[0],id:'w0',title:'live-run',workflow:{...work('running')[0].workflow,name:'live-run'}};
+  await openAgentWork(page,messages,{work:[live,{id:'w1',kind:'workflow',title:'recorded',state,events:[],startedAt:new Date(Date.now()-120000).toISOString(),endedAt:new Date(Date.now()-30000).toISOString(),workflow}]});
+  await badge(page).click();
+  await page.getByRole('region',{name:'Background work'}).getByRole('button',{name:new RegExp(workflow.name!)}).click();
+  await expect(page.getByRole('button',{name:'Back to the conversation'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+};
+
+test('a recorded failed run shows its script, arguments, error, retries and the failed agent',async({page})=>{
+  await explore(page,failedRun,'failed');
+  await expect(page.getByText('review-fix-wf_1.js')).toBeVisible();
+  await expect(page.getByText('{"mr":"!360"}')).toBeVisible();
+  await page.getByRole('button',{name:/^Fix/}).click();
+  await expect(page.getByText('ENOTFOUND api.example.com')).toBeVisible();
+  await expect(page.getByText('Attempt 2')).toBeVisible();
+});
+
+test('a recorded stopped run lists its phases and its failed agents',async({page})=>{
+  await explore(page,stoppedRun,'stopped');
+  await expect(page.locator('.agent-workflow-totals')).toContainText('Stopped · 1:30 · 27 agents');
+  await expect(page.getByRole('button',{name:/^phase01/})).toBeVisible();
+  await page.getByRole('button',{name:'Failed'}).click();
+  await expect(page.locator('.agent-status-state[data-state="failed"]').first()).toBeVisible();
+});
+
+test('a run of 120 agents stays lazy and still shows its failed agent',async({page})=>{
+  await explore(page,largeRun(),'done');
+  await page.getByRole('button',{name:/^Scan/}).click();
+  await expect(page.getByText(/^scan:#/)).toHaveCount(20);
+  await page.getByRole('button',{name:'Show 20 more agents'}).click();
+  await expect(page.getByText(/^scan:#/)).toHaveCount(40);
+  await page.getByRole('button',{name:'Failed'}).click();
+  await expect(page.getByText('report:#77')).toBeVisible();
+  await expect(page.getByText('timeout')).toBeVisible();
 });
