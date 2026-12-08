@@ -112,16 +112,34 @@ the screen, so a caret past the last character is placed on it.
 **Agent view to TUI (tmux).** Text typed in the composer is written into the agent's input
 box without Enter once it has settled for about 600 ms while the Agent view is shown (the
 terminal pane beside it in the Both layout, or the terminal after a switch). The write is
-three guarded steps through the same receipt as Send, so a pane that moved gets nothing:
+guarded steps through the same receipt as Send, so a pane that moved gets nothing:
 
-1. The box is read again. A box that cannot be lifted, or that holds text typed in the
-   terminal since the last sync, is left as it is and the note says "Not mirrored".
-2. A box with text is emptied with `clear_input` (Ctrl+U once for each line's text and once
-   for each break, checked on Claude Code 2.1.326 and Codex 0.174.0), and the screen must
-   show it empty before anything is pasted. A caret that was not at the end leaves text
-   behind: nothing is pasted then, and that draft is not tried again until it changes.
-3. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
-   line and nothing is submitted.
+1. The box is read again. A box that cannot be lifted, that shows a recalled history entry
+   (`History 2/2`), or that holds text typed in the terminal since the last sync, is left as
+   it is (the last case says "Not mirrored: the terminal's message box holds other text than
+   this draft", and text typed in the terminal while a write runs is never deleted).
+2. **Append fast path.** When the composer text is the box text plus more, and the box caret
+   is at the end (or unknown), only the added text goes in as one guarded bracketed paste
+   (`insert`), then the box is read back. A box that does not show the whole text after about
+   1.2 s is cleared and pasted whole as below, unless it shows something that is not a part
+   of the text (typed in the terminal): then nothing more is written.
+3. Any other change (text deleted or edited) empties the box with `clear_input` (Ctrl+U once
+   for each line's text and once for each break, checked on Claude Code 2.1.326 and Codex
+   0.174.0), and the screen must show it empty before anything is pasted. When the box
+   caret is known and is not at the end, `clear_input` carries `end` and starts with Ctrl+E,
+   which moves the caret to the end of its line, so the text after the caret is not left.
+   In a multi-line box a caret in a middle line leaves the lines after it: what is left is
+   cleared once more, and a box that still does not empty is not pasted into ("Not mirrored:
+   the terminal's message box could not be emptied").
+4. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
+   line and nothing is submitted, with the caret at its end.
+
+A line under the field says "Syncing…" while a write runs. A failed write says "Not mirrored:
+<reason>" (other text in the box, the terminal did not take the text, the box could not be
+emptied) with a **Retry** button that writes again at once; the line stays until the box and
+the draft agree again, and a draft that failed is not tried again until it changes or Retry. The keys of steps 2 and 3 were not run against a real Claude Code or
+Codex in this change: the guarded keys are covered by `cargo test` and the flow by Vitest and
+Playwright with a recorded pane.
 
 Nothing is written for a draft with attachments, while an IME composition or a dialog is
 open, while a prompt is queued, or when the host is Herdr (its guard cannot empty the
@@ -138,7 +156,7 @@ into its box because its clear key has not been checked. Captured from OpenCode 
 the start screen and in a session; other versions, and a permission prompt drawn over the
 box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 
-**Layout.** The line ("Mirrored from the terminal" or "Not mirrored") is a note under
+**Layout.** The line ("Mirrored from the terminal", "Syncing…" or "Not mirrored") is a note under
 the field row, the same slot as the other composer notes. The field, Send and the
 keyboard-open layout do not move, and nothing takes focus.
 
