@@ -23,6 +23,8 @@ import {archiveReport,isArchived,readArchive,reconcileArchive,restoreReport,save
 import {parseReports,projectGroups,reportKey,reportLabel,reportedStateNames,states,type AgentSession,type AgentState} from './agentReports';
 import AgentRename from './AgentRename';
 import {useNames,withNames} from './agentSessionNames';
+import NotificationPanel from './NotificationPanel';
+import type {InboxSession} from './notificationStore';
 import AllHostsBoard,{distinctHosts,type BoardHost} from './AllHostsBoard';
 import {ReportRowContent,ReportSummary,SearchField,StateFilter} from './AgentReportParts';
 import './AgentPanel.css';
@@ -58,7 +60,7 @@ export function parseReportedHistory<K extends Locator='path'>(value:unknown, ag
   return row as ReportedHistory<K>;
 }
 
-export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,onCompanionReady,installRequest,onOpenTerminal }: { sessionId: string;hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onCompanionReady?:(sessionId:string)=>void;installRequest?:{sessionId:string;sequence:number};onUseReportedHistory?:(source:ReportedHistorySource)=>void;onOpenTerminal?:ApprovalTerminalOpener }) {
+export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSource,herdrSession,onUseReportedHistory,visible:panelVisible=true,showHerdr=true,activityVisible=true,renderNavigation,activityRef,activityId,settingsTarget,settingsActive=false,onOpenSetup,onCompanionReady,installRequest,onOpenTerminal,inboxSessions }: { sessionId: string;/** The sessions whose notification events Activity lists; omit to leave the inbox out. */inboxSessions?:InboxSession[];hostKey?:string;hostLabel?:string;/** Every connected host, to offer the board that merges them. */hosts?:readonly BoardHost[];local?:boolean;companionSource?:CompanionSource;herdrSession?:string;visible?:boolean;showHerdr?:boolean;activityVisible?:boolean;renderNavigation?:(reports:ReportedSessionSource)=>ReactNode;activityRef?:Ref<HTMLDivElement>;activityId?:string;settingsTarget?:HTMLElement|null;settingsActive?:boolean;onOpenSetup?:()=>void;onCompanionReady?:(sessionId:string)=>void;installRequest?:{sessionId:string;sequence:number};onUseReportedHistory?:(source:ReportedHistorySource)=>void;onOpenTerminal?:ApprovalTerminalOpener }) {
   useUi();
   const panelOrSettingsVisible=panelVisible || settingsActive;
   const visibility=useRef(panelOrSettingsVisible);visibility.current=panelOrSettingsVisible;
@@ -255,6 +257,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   const panel=<section className="tool-panel agent-panel" data-activity-detail={!!selected || undefined} hidden={!panelVisible} aria-label={t('agentsTitle')}>
     {!renderNavigation&&approvals}
     {peers.length>1 && <div className="agent-scope" role="group" aria-label={t('agentsScope')}>{(['host','all'] as const).map(value=><button type="button" className="filter-chip" key={value} aria-pressed={merged===(value==='all')} onClick={()=>setScope(value)}>{t(value==='host'?'agentsScopeHost':'agentsScopeAll')}</button>)}</div>}
+    {inboxSessions && <NotificationPanel embedded sessions={inboxSessions}/>}
     {merged ? <AllHostsBoard hosts={peers} visible={panelVisible && activityVisible} onOpen={()=>setScope('host')}/> : <>
     <div className="tool-bar"><h3>{t('agentsTitle')}</h3><SearchField query={query} onChange={setQuery}/></div>
     {ready && !error && companionUpdate && <CompanionUpdateRow update={companionUpdate}/>}

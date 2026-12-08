@@ -51,7 +51,7 @@ export function mountAgentBoard(host?:{key:string;label:string}, withSchedule=fa
   const root=createRoot(container);
   function Fixture() {
     const [target,setTarget]=useState<HTMLDivElement|null>(null),[opened,setOpened]=useState(false);
-    return <><button onClick={()=>setOpened(true)}>{t('agentsSetupAction')}</button><AgentPanel sessionId={agentBoardSession} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
+    return <><button onClick={()=>setOpened(true)}>{t('agentsSetupAction')}</button><AgentPanel sessionId={agentBoardSession} inboxSessions={[{id:agentBoardSession,hostId:agentBoardSession,name:'Board host',connected:true}]} hostKey={host?.key} hostLabel={host?.label} settingsTarget={target} settingsActive={opened} onOpenSetup={()=>setOpened(true)}/><div ref={setTarget} hidden={!opened}/></>;
   }
   root.render(<Fixture/>);
   return {calls,setSchedule(next:Partial<typeof schedule>){schedule={...schedule,...next};},failNextTimer(){timerFailure=true;},setUpdateNotice(next?:typeof notice){notice=next;if(next && !hostSettings.autoUpdate)hostSettings={...hostSettings,autoUpdate:{revision:1,policy:'notify'}};},setCompanionSettings(next:typeof hostSettings){hostSettings=next;},failNextCompanionSave(){conflict=true;},setReports(rows:typeof reports){reports=rows;},setUpdate(next?:typeof update){update=next;},setCompanionVersion(next?:string){companion=next;},complete(){decided=true;finish({schemaVersion:1,accepted:true});},dispose(){root.unmount();container.remove();}};
