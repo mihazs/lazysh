@@ -28,7 +28,31 @@ function requestCategory(error:unknown) {
 }
 // The hosted job passes its own token so these lookups do not share the anonymous quota of the runner's IP; it goes to the API host only.
 const token=(url:URL)=>url.hostname==='api.github.com' && process.env.LAZYSH_COMPANION_RELEASE_TOKEN?{Authorization:`Bearer ${process.env.LAZYSH_COMPANION_RELEASE_TOKEN}`}:{};
-export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send:typeof request=request):Promise<Buffer> {
+// A classified API quota or retry answer waits at most this long once and this long in total; anything longer fails closed.
+const maxWait=60_000,deadline=120_000,maxRetries=3;
+export type Clock={now():number;sleep(ms:number):Promise<void>};
+const realClock:Clock={now:()=>Date.now(),sleep:ms=>new Promise(done=>setTimeout(done,ms))};
+class Retryable extends Error {constructor(message:string,readonly delay:number){super(message);}}
+// Retry-After (seconds) wins over the quota reset (epoch seconds); a bare 429 waits a short fixed time.
+function retryDelay(status:number,headers:Record<string,string|string[]|undefined>,now:number):number|undefined {
+  const seconds=(value:unknown)=>typeof value==='string' && /^\d{1,10}$/.test(value)?Number(value):undefined;
+  const retry=seconds(headers['retry-after']),reset=seconds(headers['x-ratelimit-reset']);
+  if(retry!==undefined)return retry*1000;
+  if(status===403 && headers['x-ratelimit-remaining']==='0' && reset!==undefined)return Math.max(0,reset*1000-now);
+  return status===429?5000:undefined;
+}
+export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send:typeof request=request,clock:Clock=realClock):Promise<Buffer> {
+  const start=clock.now();
+  for(let retries=0;;retries++) {
+    try{return await attempt(url,maximum,binary,redirects,send,clock);}
+    catch(error) {
+      const delay=error instanceof Retryable?error.delay:undefined;
+      if(delay===undefined || retries>=maxRetries || delay>maxWait || clock.now()-start+delay>deadline)throw error;
+      await clock.sleep(delay);
+    }
+  }
+}
+async function attempt(url:URL,maximum:number,binary:boolean,redirects:number,send:typeof request,clock:Clock):Promise<Buffer> {
   requirePublic(allowed(url) && redirects<=3);
   const value=await new Promise<Buffer|URL>((resolve,reject)=>{
     const fail=(category:string)=>reject(failure(category));
@@ -46,7 +70,9 @@ export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send
           ? response.headers['x-ratelimit-remaining']==='0' ? '; primary rate limit exhausted'
             : response.headers['retry-after']!==undefined ? '; retry requested' : ''
           : '';
-        fail(`HTTP status ${status} (${stage}${hint})`);
+        const delay=stage==='GitHub API' && (status===403 || status===429)?retryDelay(status,response.headers,clock.now()):undefined;
+        const message=`HTTP status ${status} (${stage}${hint})`;
+        if(delay===undefined)fail(message);else reject(new Retryable(failure(message).message,delay));
         return;
       }
       if(response.headers['content-encoding'] && response.headers['content-encoding']!=='identity'){response.destroy();fail('unsupported content encoding');return;}
@@ -57,10 +83,10 @@ export async function bytes(url:URL,maximum:number,binary=false,redirects=0,send
     });
     req.on('error',error=>fail(requestCategory(error)));req.end();
   });
-  return value instanceof URL?bytes(value,maximum,binary,redirects+1,send):value;
+  return value instanceof URL?attempt(value,maximum,binary,redirects+1,send,clock):value;
 }
-export async function json(path:string,send?:typeof request) {
-  const body=await bytes(new URL(path,api),262_144,false,0,send);
+export async function json(path:string,send?:typeof request,clock?:Clock) {
+  const body=await bytes(new URL(path,api),262_144,false,0,send,clock);
   try{return JSON.parse(body.toString('utf8'));}
   catch{throw new Error('Direct public GitHub metadata is invalid: response is not JSON');}
 }
