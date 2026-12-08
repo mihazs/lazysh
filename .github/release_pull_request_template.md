@@ -54,5 +54,5 @@ without the applicable exact-head checks and normal review. Version preparation
 does not provision signing or store credentials. Publication after merge remains
 gated on the exact source build, scans, signatures, native installer acceptance
 and complete artifact verification; failed gates cannot publish. Review the
-current native acceptance status and known limitations in the generated release
-notes. See [the release policy](https://github.com/mihazs/lazysh/blob/main/docs/release-tag-gate.md).
+current native acceptance status and known limitations in the installation guide
+attached to the release (the notes link to it). See [the release policy](https://github.com/mihazs/lazysh/blob/main/docs/release-tag-gate.md).

@@ -160,10 +160,11 @@ test('the real 1.80.0 to 1.80.2 changelog sections become grouped, hash-free, de
   const sections = ['1.80.2', '1.80.1', '1.80.0'].map(version => `## ${version}\n${changelogSection(real, version)}`);
   const notes = await notesFor(`# @lazysh/client\n\n${sections.join('')}`, ['1.79.7'], '1.80.2');
   const order = ['Includes the unpublished versions 1.80.0 and 1.80.1.', '\n## New\n', '\n## Improved\n', '\n## Under the hood\n',
-    '\n## Current native acceptance status\n', 'Phone acceptance is pending.', 'See the attached installation guide'].map(text => notes.indexOf(text));
+    'See the attached installation guide'].map(text => notes.indexOf(text));
   expect(order.every(index => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((a, b) => a - b));
   for (const empty of ['## Fixed', '## Documentation', 'Also included', '### Patch Changes', '### Minor Changes']) expect(notes).not.toContain(empty);
+  expect(notes).not.toMatch(/native acceptance|Phone acceptance is pending/i);
   expect(notes).not.toMatch(/^- [0-9a-f]{7}: /m);
   expect(notes).not.toMatch(/@lazysh\/[\w-]+@\d/);
   expect(notes.match(/^- /gm)).toHaveLength(9);
@@ -178,7 +179,7 @@ test('generated lines regroup by type with scope, pull request link and collapse
   ].map(([summary, bump]) => line(summary, bump, commit)));
   const notes = await notesFor(`# @lazysh/client\n\n## 2.0.0\n\n### Minor Changes\n\n${bullets.join('\n')}\n`, [], '2.0.0');
   expect([...notes.matchAll(/^## (.+)$/gm)].map(match => match[1]))
-    .toEqual(['New', 'Improved', 'Fixed', 'Documentation', 'Under the hood', 'Current native acceptance status']);
+    .toEqual(['New', 'Improved', 'Fixed', 'Documentation', 'Under the hood']);
   const pr = '([#9](https://github.com/mihazs/lazysh/pull/9))';
   expect(notes).toContain(`## New\n\n- **agents:** Switch a session to its live view ${pr}\n\n  <details><summary>Details</summary>\n\n  Off by default.`);
   expect(notes).toContain(`## Improved\n\n- **files:** Open large folders faster ${pr}\n- Keep the toolbar visible`);
