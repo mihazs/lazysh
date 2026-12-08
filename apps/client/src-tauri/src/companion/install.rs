@@ -12,6 +12,8 @@ pub(crate) enum Route {
     Host,
     Device,
     Herdr,
+    /// Restores the kept previous companion through the host's own `update --rollback`; the phone downloads nothing.
+    Rollback,
 }
 /// What an upload route stages on the host: the companion or the managed Herdr, each with its own closed target.
 #[derive(Clone, Copy)]
@@ -79,7 +81,7 @@ struct Operation {
 impl Route {
     fn seconds(self) -> u64 {
         match self {
-            Route::Host => host::OPERATION_SECONDS,
+            Route::Host | Route::Rollback => host::OPERATION_SECONDS,
             Route::Device | Route::Herdr => 240,
         }
     }
@@ -129,6 +131,8 @@ struct Work {
     checking_installed: bool,
     phase: Option<Stage>,
     detail: Option<&'static str>,
+    /// The kept previous version the user asked to restore (rollback only).
+    expected_previous: Option<String>,
 }
 impl Operation {
     fn work_stage(&self, phase: &mut Option<Stage>, stage: Stage) {
@@ -191,6 +195,7 @@ impl Operation {
             Route::Host => self.perform_host(work, publisher).await,
             Route::Device => self.perform_device(work, publisher).await,
             Route::Herdr => self.perform_herdr(work, publisher).await,
+            Route::Rollback => self.perform_rollback(work).await,
         }
     }
     /// Downloads the verified release file on this device and stages it on the host over SFTP, then reads it back.
@@ -395,8 +400,35 @@ pub(super) async fn run_with(
     publisher: &release::Publisher,
     route: Route,
 ) -> std::result::Result<Installed, InstallFailure> {
+    run_work(session, lease, progress, publisher, route, Work::default()).await
+}
+/// Restores the kept previous companion `expected` (the version the user saw): the host re-reads its status, binds the
+/// rollback to that copy's digest and refuses with exit 31 when another update changed it. No release is fetched.
+pub(super) async fn rollback(
+    session: Arc<Session>,
+    lease: &AccessLease,
+    progress: Channel<Progress>,
+    expected: String,
+) -> std::result::Result<Installed, InstallFailure> {
+    if release::version(&expected).is_none() {
+        return Err(invalid().into());
+    }
+    let work = Work {
+        expected_previous: Some(expected),
+        ..Work::default()
+    };
+    let publisher = release::Publisher::new()?;
+    run_work(session, lease, progress, &publisher, Route::Rollback, work).await
+}
+async fn run_work(
+    session: Arc<Session>,
+    lease: &AccessLease,
+    progress: Channel<Progress>,
+    publisher: &release::Publisher,
+    route: Route,
+    mut work: Work,
+) -> std::result::Result<Installed, InstallFailure> {
     let op = Operation::start(route, session, lease, progress, route.seconds())?;
-    let mut work = Work::default();
     let outcome = op
         .active(op.perform(&mut work, publisher))
         .await
