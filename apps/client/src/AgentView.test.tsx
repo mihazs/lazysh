@@ -220,6 +220,19 @@ describe('Model picker on the chip',()=>{
   });
 });
 
+describe('Grok Build model badge',()=>{
+  it('shows the badge with an unknown model and says why it cannot be changed, without asking the host to switch or typing into the pane',async()=>{
+    host('grok-acp',[row('Grok Build','%3','done')],'available',[[{id:'p',role:'user',blocks:[{type:'text',text:'First prompt'}]},{id:'a',role:'assistant',blocks:[{type:'text',text:'First answer'}]}]]);
+    modelHost=()=>({schemaVersion:1,agent:'grok',models:[],capability:{version:1,canModel:false,canEffort:false,midTurn:'refuse',mechanism:'none',readOnly:'agent_cannot_switch'},actions:{listModels:false,setModel:false,setEffort:false}});
+    render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);
+    expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'grok',paneId:'%3',server:'tmux:work',agentSessionId:'Grok Build-session'}]);
+    fireEvent.click(screen.getByRole('button',{name:"Model Unknown model. Grok Build can't change model from here."}));
+    expect(screen.getByText("Grok Build can't change model from here.")).toBeTruthy();
+    expect(calls('agent_models_set')).toEqual([]);
+    expect(calls('tmux_chat').some(args=>(args as {action:{kind:string}}).action.kind==='input')).toBe(false);
+  });
+});
+
 describe('Switch model in the options, for a companion that cannot switch models itself',()=>{
   const inputs=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;input?:unknown}}).action).filter(action=>action.kind==='input').map(action=>action.input);
   const mount=()=>render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);

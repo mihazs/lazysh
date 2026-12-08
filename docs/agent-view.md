@@ -229,7 +229,7 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
   | Gemini CLI | newest message's model | not reported | Next message |
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
-  | Grok Build | not reported | not reported | n/a |
+  | Grok Build | not reported (the badge reads "Unknown model") | not reported | n/a |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
@@ -758,6 +758,12 @@ Grok Build is bound to its pane by evidence it reports itself: its hooks pass th
 process or from the newest file of a folder. The record format and the hook input are verified against the pinned source
 snapshot and synthetic fixtures only: the development host has no Grok Build binary and no account, so the runtime case
 against a real agent is still open ([#1842](https://github.com/mihazs/lazysh/issues/1842)).
+
+The model badge of a Grok Build session is always shown, because the badge is the way to see why the model cannot be
+changed: it reads "Unknown model" and, tapped, says "Grok Build can't change model from here." Nothing is typed into the pane
+and no model is guessed. Listing and switching stay read-only until a run on a real Grok Build records the `/model` picker,
+`/effort`, `grok models` and where a model change is logged ([#3930](https://github.com/mihazs/lazysh/issues/3930),
+per-agent row in [the picker spec](ux/agent-model-effort-picker.md#per-agent-capability-table)).
 
 ### Long titles and chips in the header
 
