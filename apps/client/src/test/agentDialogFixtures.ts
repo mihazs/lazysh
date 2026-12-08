@@ -5,7 +5,9 @@ import type {Danger, DialogAgent} from '../agentDialogModel';
  * changes what a reader returns, so the test that walks this list fails before a user sees a card that disappeared; a screen added without an entry fails it too (`unregistered`).
  * `version` is `unrecorded` for a screen captured before versions were part of the file name. `unknown` is a dialog no reader takes exactly (shown as the terminal draws it);
  * `none` is a screen with no dialog to show, or one a different card owns. Record new screens with `bun src/test/agentDialogDrift.ts --record DIR` or by hand, redacted. */
-export type Fixture = Readonly<{file: string; agent: DialogAgent | 'OpenCode'; version: string} & (
+/** Agents whose screens are recorded but that the dialog model has no reader for yet: their entries are `none`. */
+export type UnreadAgent = 'OpenCode' | 'Gemini CLI';
+export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
   | {kind: 'choice' | 'multi'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
   | {kind: 'unknown'}
@@ -37,6 +39,10 @@ export const fixtures: readonly Fixture[] = [
   unknown('claude-2.1.326-release-notes', 'Claude Code', '2.1.326'),
   choice('claude-2.1.326-resume-list', 'Claude Code', '2.1.326', 'resume', 'none', 3, 0),
   choice('claude-2.1.326-rewind', 'Claude Code', '2.1.326', 'rewind', 'none', 2, 1),
+  none('claude-caret-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
+  none('claude-caret-mid', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
+  none('claude-input-history', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
+  none('claude-input-lines-editor-hint', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-typed', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-wrapped', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
@@ -50,6 +56,7 @@ export const fixtures: readonly Fixture[] = [
   unknown('codex-0.174.0-theme', 'Codex', '0.174.0'),
   choice('codex-0.174.0-trust', 'Codex', '0.174.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-approval', 'Codex', 'unrecorded', 'approval', 'caution', 3, 0),
+  none('codex-caret-wrapped', 'Codex', 'unrecorded', 'the composer input box, no dialog'),
   choice('codex-effort', 'Codex', 'unrecorded', 'model', 'none', 5, 1),
   none('codex-idle', 'Codex', 'unrecorded', 'the idle prompt'),
   none('codex-input-empty', 'Codex', 'unrecorded', 'the composer input box, no dialog'),
@@ -67,6 +74,11 @@ export const fixtures: readonly Fixture[] = [
   unknown('codex-resume', 'Codex', 'unrecorded'),
   choice('codex-review', 'Codex', 'unrecorded', 'review', 'none', 4, 0),
   unknown('config', 'Claude Code', 'unrecorded'),
+  none('gemini-0.72.0-busy', 'Gemini CLI', '0.72.0', 'the busy screen, no dialog'),
+  none('gemini-0.72.0-draft', 'Gemini CLI', '0.72.0', 'the composer input box, no dialog'),
+  none('gemini-0.72.0-idle', 'Gemini CLI', '0.72.0', 'the idle prompt'),
+  none('gemini-0.72.0-model-manual', 'Gemini CLI', '0.72.0', 'Gemini CLI: no reader yet, its model picker is not read by the dialog model (#4119)'),
+  none('gemini-0.72.0-model', 'Gemini CLI', '0.72.0', 'Gemini CLI: no reader yet, its model picker is not read by the dialog model (#4119)'),
   unknown('hooks', 'Claude Code', 'unrecorded'),
   none('idle', 'Claude Code', 'unrecorded', 'the idle prompt'),
   unknown('login', 'Claude Code', 'unrecorded'),
@@ -74,6 +86,16 @@ export const fixtures: readonly Fixture[] = [
   choice('model', 'Claude Code', 'unrecorded', 'model', 'none', 5, 4),
   none('opencode-2.3.2-models', 'OpenCode', '2.3.2', 'OpenCode: no reader yet, the modal marks its highlight by colour only (#4115)'),
   none('opencode-2.3.2-update', 'OpenCode', '2.3.2', 'OpenCode: no reader yet, the modal marks its highlight by colour only (#4115)'),
+  none('opencode-input-empty-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-empty-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-lines-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-lines-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-paste', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-slash-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-typed-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-typed-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-wrapped-h', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
+  none('opencode-input-wrapped-s', 'OpenCode', 'unrecorded', 'OpenCode: the composer input box, no dialog, read by the input box mirror (#4122)'),
   unknown('permission', 'Claude Code', 'unrecorded'),
   unknown('permissions-tabs', 'Claude Code', 'unrecorded'),
   choice('plan', 'Claude Code', 'unrecorded', 'list', 'none', 3, 0),
