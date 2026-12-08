@@ -117,6 +117,7 @@
     "allow-voice-cloud-cancel",
     "allow-herdr-tree",
     "allow-agent-herdr-conversation",
+    "allow-acp-open", "allow-acp-prompt", "allow-acp-resume", "allow-acp-cancel", "allow-acp-next", "allow-acp-decide", "allow-acp-answer-form", "allow-acp-close",
     "allow-agent-watch-start",
     "allow-agent-watch-stop",
     "allow-browser-watch-start", "allow-browser-watch-stop", "allow-browser-shim-status",

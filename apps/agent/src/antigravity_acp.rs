@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::{process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    process::Command,
+    process::{Child, Command},
     time::timeout,
 };
 
@@ -24,14 +24,7 @@ pub fn probe() -> Result<Value> {
 }
 
 async fn probe_program(mut command: Command, budget: Duration) -> Result<Value> {
-    let mut child = command
-        .arg("acp")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| failure())?;
+    let mut child = spawn(&mut command)?;
     let result = timeout(budget, async {
         let mut input = child.stdin.take().ok_or_else(failure)?;
         input.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{},\"clientInfo\":{\"name\":\"lazysh\",\"version\":\"1\"}}}\n").await.map_err(|_| failure())?;
@@ -49,7 +42,7 @@ async fn probe_program(mut command: Command, budget: Duration) -> Result<Value> 
             if message.get("id") != Some(&json!(1)) {
                 continue;
             }
-            return capabilities(&message);
+            return validate_capabilities(&message);
         }
     })
     .await
@@ -61,7 +54,18 @@ async fn probe_program(mut command: Command, budget: Duration) -> Result<Value> 
     result
 }
 
-fn capabilities(message: &Value) -> Result<Value> {
+pub(crate) fn spawn(command: &mut Command) -> Result<Child> {
+    command
+        .arg("acp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| failure())
+}
+
+pub(crate) fn validate_capabilities(message: &Value) -> Result<Value> {
     let result = message
         .get("result")
         .and_then(Value::as_object)
@@ -113,8 +117,8 @@ mod tests {
     #[test]
     fn omitted_capabilities_use_defaults_and_malformed_values_are_rejected() {
         let response = |result: Value| json!({"jsonrpc":"2.0","id":1,"result":result});
-        let absent = capabilities(&response(json!({"protocolVersion":1}))).unwrap();
-        let empty = capabilities(&response(
+        let absent = validate_capabilities(&response(json!({"protocolVersion":1}))).unwrap();
+        let empty = validate_capabilities(&response(
             json!({"protocolVersion":1,"agentCapabilities":{}}),
         ))
         .unwrap();
@@ -128,12 +132,12 @@ mod tests {
             json!({"image":false,"embeddedContext":false})
         );
         for bad in [Value::Null, json!("invalid"), json!([]), json!(false)] {
-            assert!(capabilities(&response(
+            assert!(validate_capabilities(&response(
                 json!({"protocolVersion":1,"agentCapabilities":bad})
             ))
             .is_err());
         }
-        assert!(capabilities(&response(json!({"protocolVersion":2}))).is_err());
+        assert!(validate_capabilities(&response(json!({"protocolVersion":2}))).is_err());
     }
 
     #[tokio::test]

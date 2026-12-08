@@ -18,6 +18,7 @@ import {focusedPane,type LinkedAgent} from './herdrPaneLink';
 import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
 import AgentFreshInput from './AgentFreshInput';
+import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
@@ -497,6 +498,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {reportedAgent && reportedRow && <div className="agent-view-model"><AgentModelChip session={{model: reportedRow.model}} picker={reportedPicker} agent={reportedRow.agent}/></div>}
       {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
+      {shown && access.current() && binding.kind==='partial' && binding.row.agent==='Antigravity' && validAbsolutePath(binding.row.project) && <AgentAntigravity key={JSON.stringify([sessionId,binding.row.sessionId,binding.row.paneId,binding.row.project])} hostSession={sessionId} cwd={binding.row.project} owner={JSON.stringify([binding.row.sessionId,binding.row.paneId])} access={access} invoke={invoke}/>}
       <div className="button-row">
         <button type="button" onClick={onShowTerminal}>{t('agentViewShowTerminal')}</button>
         {binding.kind === 'none' && <><StartButtons sessionId={sessionId}/>{launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}</>}

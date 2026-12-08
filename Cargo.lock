@@ -4081,8 +4081,10 @@ name = "lazysh-common"
 version = "2.16.0"
 dependencies = [
  "axum",
+ "chrono",
  "hyper-util",
  "libc",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
