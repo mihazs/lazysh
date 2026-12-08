@@ -124,6 +124,10 @@ enum Command {
     },
     /// Install, inspect or remove the host browser shim (off until you install it).
     BrowserShim(lazysh_agent::browser::ShimArgs),
+    /// Set up this host: the browser shim and agent hooks, recorded so repair and removal touch only that.
+    Setup(lazysh_agent::setup::SetupArgs),
+    /// Remove everything `setup` recorded, restoring shell startup files byte for byte.
+    Uninstall(lazysh_agent::setup::UninstallArgs),
     /// Read live account quotas using the built-in collectors or compatible ai-usagebar.
     AccountUsage {
         /// Stop when this private command channel closes its input.
@@ -608,6 +612,13 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
                 return Err(Error::Browser("BrowserShimIncomplete"));
             }
             None
+        }
+        Command::Setup(arguments) => {
+            let report = lazysh_agent::setup::setup(&arguments)?;
+            return print_setup(&report, arguments.json);
+        }
+        Command::Uninstall(arguments) => {
+            return print_setup(&lazysh_agent::setup::uninstall()?, arguments.json);
         }
         Command::HerdrFocusPane { session, pane } => {
             Some(lazysh_agent::herdr::focus_pane(&session, &pane)?)
@@ -1266,6 +1277,7 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         }
         Command::Snapshot { limit } => {
             let directory = lazysh_agent::state_directory()?;
+            lazysh_agent::setup::repair_after_update(&directory);
             let mut store = Store::open(&directory)?;
             // Claude Code sends no hook when a permission dialog is rejected (#1795).
             let admission = store.admission(
@@ -1305,6 +1317,20 @@ fn execute(cli: Cli) -> lazysh_agent::Result<()> {
         serde_json::to_writer(&mut stdout, &output)
             .map_err(|_| Error::Io(io::Error::other("Output unavailable")))?;
         writeln!(stdout)?;
+    }
+    Ok(())
+}
+/// Print a `setup` report, then fail when part of it did not go through (the report is already out).
+fn print_setup(report: &serde_json::Value, json: bool) -> lazysh_agent::Result<()> {
+    let mut stdout = io::stdout().lock();
+    if json {
+        serde_json::to_writer(&mut stdout, report).map_err(|_| Error::InvalidEvent)?;
+        writeln!(stdout)?;
+    } else {
+        write!(stdout, "{}", lazysh_agent::setup::render(report))?;
+    }
+    if report["complete"] == false {
+        return Err(Error::Installation("SetupIncomplete"));
     }
     Ok(())
 }
