@@ -52,6 +52,9 @@ pub use hex_digest::valid_sha256;
 mod guarded_target;
 pub use guarded_target::valid_guarded_target;
 
+mod windows_profile_path;
+pub use windows_profile_path::valid_windows_profile_path;
+
 mod pane_identity;
 pub use pane_identity::{valid_herdr_session, valid_pane_identity};
 

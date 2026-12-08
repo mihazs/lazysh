@@ -110,9 +110,9 @@ it('validates bounded discovery and refuses unknown providers, capabilities and 
   expect(parseHookDiscovery(detected).agents[0].profiles[0].path).toBe('/owned/custom profile');
   for(const patch of [{schemaVersion:2},{privateConfig:'must not be accepted'},{supported:'yes'},{managedSetupSupported:'yes'},{truncated:1},{supported:false},{agents:Array(12).fill(detected.agents[0])},{agents:[detected.agents[0],detected.agents[0]]}])expect(()=>parseHookDiscovery({...detected,...patch})).toThrow();
   expect(parseHookDiscovery({...detected,agents:[{...detected.agents[0],agent:'cline'}]}).agents[0].setup).toBe('managed');
-  expect(()=>parseHookDiscovery({...detected,agents:[{agent:'cline',setup:'manual',executable:null,profiles:[]}]})).toThrow();
+  expect(()=>parseHookDiscovery({...detected,agents:[{agent:'cline',setup:'healthOnly',executable:null,profiles:[]}]})).toThrow();
   const original=detected.agents[0];
-  for(const patch of [{agent:'unknown'},{setup:'manual'},{executable:{path:'/owned/codex',source:'other'}},{profiles:[{path:null,source:'default',state:'directory'}]},{profiles:[{path:'/owned/../foreign',source:'default',state:'directory'}]},{executable:{path:'relative/codex',source:'path'}},{privateContents:'refused'},{profiles:[{path:'/owned/profile',source:'default',state:'configured'}]},{profiles:[{path:'x'.repeat(4097),source:'default',state:'missing'}]},{profiles:[{path:'/owned/profile',source:'default\nprivate',state:'directory'}]},{profiles:Array(9).fill(original.profiles[0])}])expect(()=>parseHookDiscovery({...detected,agents:[{...original,...patch}]})).toThrow();
+  for(const patch of [{agent:'unknown'},{setup:'healthOnly'},{executable:{path:'/owned/codex',source:'other'}},{profiles:[{path:null,source:'default',state:'directory'}]},{profiles:[{path:'/owned/../foreign',source:'default',state:'directory'}]},{executable:{path:'relative/codex',source:'path'}},{privateContents:'refused'},{profiles:[{path:'/owned/profile',source:'default',state:'configured'}]},{profiles:[{path:'x'.repeat(4097),source:'default',state:'missing'}]},{profiles:[{path:'/owned/profile',source:'default\nprivate',state:'directory'}]},{profiles:Array(9).fill(original.profiles[0])}])expect(()=>parseHookDiscovery({...detected,agents:[{...original,...patch}]})).toThrow();
 });
 it('accepts current and legacy Kimi metadata in frozen v1 while retaining seven managed providers',()=>{
   const profiles=[{path:'/owned/.kimi-code',source:'HOME',state:'directory'},{path:'/owned/.kimi',source:'HOME',state:'missing'}];
@@ -241,7 +241,7 @@ it('keeps frozen v1 manual Copilot separate from explicit v2 managed capability'
   expect(parseHookDiscovery(v2,2).agents[0].setup).toBe('managed');
   expect(()=>parseHookDiscovery(v2)).toThrow();
   expect(()=>parseHookDiscovery({...detected,agents:[copilot]},2)).toThrow();
-  expect(()=>parseHookDiscovery({...v2,agents:[copilot]},2)).toThrow();
+  expect(()=>parseHookDiscovery({...v2,agents:[{...copilot,setup:'healthOnly'}]},2)).toThrow();
 });
 it('requires known v2 Copilot capability for inspection but retains legacy manual providers on failure',async()=>{
   discover.mockResolvedValue(detected);
@@ -284,7 +284,7 @@ it('admits Amp from explicit v3 while preserving v1 and v2 mappings',()=>{
     expect(()=>parseHookDiscovery({...detected,schemaVersion:version,agents:[{...amp,setup:'managed'}]},version)).toThrow();
   }
   expect(parseHookDiscovery({...detectedV3,agents:[{...amp,setup:'managed'}]},3).agents[0].setup).toBe('managed');
-  expect(()=>parseHookDiscovery({...detectedV3,agents:[amp]},3)).toThrow();
+  expect(()=>parseHookDiscovery({...detectedV3,agents:[{...amp,setup:'healthOnly'}]},3)).toThrow();
   expect(()=>parseHookDiscovery({...detected,schemaVersion:7},7 as never)).toThrow();
 });
 it('falls back through each older schema on native remote-command rejection to v2 without enabling Amp or Kimi Code',async()=>{
@@ -398,7 +398,7 @@ it('admits managed Kimi only in schema 4 and keeps every earlier schema manual',
     expect(()=>parseHookDiscovery({...detected,schemaVersion:version,agents:[kimiRow]},version)).toThrow();
   }
   expect(parseHookDiscovery({...detectedV4,agents:[kimiRow]},4).agents[0].setup).toBe('managed');
-  expect(()=>parseHookDiscovery({...detectedV4,agents:[{...kimiRow,setup:'manual'}]},4)).toThrow();
+  expect(()=>parseHookDiscovery({...detectedV4,agents:[{...kimiRow,setup:'healthOnly'}]},4)).toThrow();
   // Schema 4 keeps the providers earlier schemas made managed.
   for(const agent of ['copilot','amp'])expect(parseHookDiscovery({...detectedV4,agents:[{...detected.agents[0],agent}]},4).agents[0].setup).toBe('managed');
 });
@@ -461,7 +461,7 @@ it('reports a status the companion refuses because of another folder record with
 it('admits Grok Build only in explicit v5 and rejects it as manual or in older schemas',()=>{
   const grok={...detected.agents[0],agent:'grok',setup:'managed'};
   expect(parseHookDiscovery({...detectedV5,agents:[grok]},5).agents[0].setup).toBe('managed');
-  expect(()=>parseHookDiscovery({...detectedV5,agents:[{...grok,setup:'manual'}]},5)).toThrow();
+  expect(()=>parseHookDiscovery({...detectedV5,agents:[{...grok,setup:'healthOnly'}]},5)).toThrow();
   for(const version of [1,2,3,4] as const)for(const setup of ['managed','manual'])expect(()=>parseHookDiscovery({...detected,schemaVersion:version,agents:[{...grok,setup}]},version)).toThrow();
   const setups:Record<string,string>={aider:'healthOnly'};
   const every=['claude','codex','droid','gemini','cursor','opencode','cline','kimi','copilot','amp','grok','aider'].map(agent=>({...detected.agents[0],agent,setup:setups[agent]??'managed'}));
@@ -504,4 +504,36 @@ it('discovers Antigravity on v6 and uses its inspected profile for installation'
   fireEvent.click(await screen.findByRole('button',{name:'Install or update hooks'}));
   await screen.findByText('Hooks configured. Live reporting has not been verified.');
   expect(hooks.mock.calls[1]).toEqual(['owned-antigravity',{agent:'antigravity',action:'install',profileRoot:'/owned/.gemini/config',expectedPlan:inspected.installPlan}]);
+});
+const windowsProfile='C:\\Users\\me é\\.config\\opencode';
+const windowsHost={schemaVersion:6,supported:true,managedSetupSupported:true,truncated:false,agents:[
+  {agent:'opencode',setup:'managed',executable:{path:'C:\\Tools\\opencode.CMD',source:'path'},profiles:[{path:windowsProfile,source:'USERPROFILE',state:'directory'}]},
+  {agent:'claude',setup:'manual',executable:{path:'C:\\Tools\\claude.EXE',source:'path'},profiles:[{path:'C:\\Users\\me é\\.claude',source:'USERPROFILE',state:'directory'}]},
+]};
+it('accepts Windows drive and share profile roots and refuses device, stream and dot-segment paths',()=>{
+  const profile=(path:string)=>parseHookDiscovery({...detected,agents:[{...detected.agents[0],profiles:[{path,source:'CODEX_HOME',state:'directory'}]}]});
+  for(const path of ['C:\\Users\\me\\.codex','c:/Users/me/.codex','\\\\server\\share\\me\\.codex','D:\\a b\\é'])expect(profile(path).agents[0].profiles[0].path).toBe(path);
+  for(const path of ['C:','C:\\','C:relative\\x','relative\\x','\\\\?\\C:\\x','\\\\.\\pipe\\x','\\\\server\\share','C:\\a\\..\\b','C:\\a\\.\\b','C:/a/../b','C:\\a:stream','C:\\a\\b:$DATA','C:\\a\nb','C:\\'+'x'.repeat(4100)])expect(()=>profile(path),path).toThrow();
+});
+it('inspects, installs and removes a Windows profile root unchanged and offers only the providers the host qualified',async()=>{
+  discoverV6.mockResolvedValue(windowsHost);
+  hooks.mockResolvedValueOnce(inspected).mockResolvedValueOnce({schemaVersion:1,outcome:{status:'configured'},reporting:'notChecked',trust:'notChecked'}).mockResolvedValueOnce({...inspected,state:'configured'}).mockResolvedValueOnce({schemaVersion:1,outcome:{status:'removed'},reporting:'notChecked',trust:'notChecked'}).mockResolvedValueOnce(inspected);
+  const view=render(<CompanionHooksPanel sessionId="windows-host" visible/>);
+  openDiscovery(view.container);
+  const claude=await screen.findByRole('button',{name:/Claude Code.*Manual setup/});
+  expect(claude).toHaveProperty('disabled',true);
+  expect(screen.getByText(windowsProfile)).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button',{name:/OpenCode.*Installed executable/}));
+  expect(screen.getByLabelText('Host profile directory')).toHaveProperty('value',windowsProfile);
+  fireEvent.click(screen.getByRole('button',{name:'Inspect setup'}));fireEvent.click(await screen.findByRole('button',{name:'Install or update hooks'}));
+  await screen.findByText('Hooks configured. Live reporting has not been verified.');
+  fireEvent.click(await screen.findByRole('button',{name:'Remove lazysh hooks'}));
+  await act(async()=>{await Promise.resolve();});
+  expect(hooks.mock.calls.map(([,request])=>[request.action,request.agent,request.profileRoot])).toEqual([['status','opencode',windowsProfile],['install','opencode',windowsProfile],['status','opencode',windowsProfile],['remove','opencode',windowsProfile],['status','opencode',windowsProfile]]);
+  // A typed Windows path for a provider the host did not qualify is never sent.
+  fireEvent.change(screen.getByLabelText('Hook provider'),{target:{value:'claude'}});
+  fireEvent.change(screen.getByLabelText('Host profile directory'),{target:{value:'C:\\Users\\me é\\.claude'}});
+  expect(screen.getByRole('button',{name:'Inspect setup'})).toHaveProperty('disabled',true);
+  expect(screen.getByText(t('hooksProviderUnqualified'))).toBeTruthy();
+  expect(hooks).toHaveBeenCalledTimes(5);
 });
