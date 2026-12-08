@@ -480,9 +480,10 @@ Conversation (`active_branch`) responses for Claude Code and Codex can also incl
 
 | Field | Claude Code | Codex |
 | --- | --- | --- |
-| `model` | `message.model` of the newest main-chain assistant record | `turn_context.model` |
+| `model` | `message.model` of the newest main-chain assistant record, or the model a later `/model` printed | `model` of the newest `turn_context` or `thread_settings_applied.thread_settings` (a `/model` change, recorded at once) |
 | `mode` | latest `permission-mode` record (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`) | `turn_context.collaboration_mode.mode` (`default`, `plan`) |
-| `effort`, `approval`, `sandbox` | not recorded | `reasoning_effort`, `approval_policy`, `sandbox_policy.type` of the latest `turn_context` |
+| `effort` | `effort` of the newest assistant record, or the level a later `/effort` or `/model` printed | `effort` of the latest `turn_context` (`collaboration_mode.settings.reasoning_effort` before 0.174) or `thread_settings.reasoning_effort` of a later `thread_settings_applied` |
+| `approval`, `sandbox` | not recorded | `approval_policy`, `sandbox_policy.type` of the latest `turn_context` |
 | `folder` | last component of `cwd` of the newest main-chain record that has one | last component of `turn_context.cwd`, else of `session_meta.cwd` |
 | `branch` | `gitBranch` of the newest main-chain record that has one | `session_meta.git.branch` |
 | `worktree` | `worktreeSession.worktreeName` of the latest `worktree-state` record (absent outside a Claude Code worktree) | not recorded |
