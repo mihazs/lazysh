@@ -114,6 +114,7 @@ fn set_command(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn agent_models_list(
     state: State<'_, AppState>,
     local: State<'_, LocalState>,
