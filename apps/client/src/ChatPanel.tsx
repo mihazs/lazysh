@@ -127,7 +127,7 @@ export function parseTranscript(value: unknown): Page {
       typeof message.id !== "string" ||
       message.id.length > 4096 ||
       !(["user", "assistant", "tool"].includes(message.role) || (page.agent === "antigravity-jsonl" && message.role === "record")
-        || (message.role === "event" && ["claude", "codex", "opencode"].includes(page.agent) && page.view === "active_branch")) ||
+        || (message.role === "event" && ["claude", "codex", "opencode", "gemini"].includes(page.agent) && page.view === "active_branch")) ||
       !Array.isArray(message.blocks) ||
       message.blocks.length > 1000
     )
@@ -144,6 +144,7 @@ export function parseTranscript(value: unknown): Page {
     // The companion writes an event message for the harness records it chose to show; it carries nothing else.
     const event = message.event;
     if (message.role === "event" ? (message.blocks.length > 0 || !event || typeof event !== "object" || !(recordedEventKinds as readonly string[]).includes(event.kind)
+        || (page.agent === "gemini" && event.kind !== "unmapped")
         || typeof event.text !== "string" || event.text.length > 4096 || (event.detail !== undefined && (typeof event.detail !== "string" || event.detail.length > 4096)))
       : event !== undefined) throw new LocalUiError('chatInvalidMessage');
     for (const block of message.blocks) {
