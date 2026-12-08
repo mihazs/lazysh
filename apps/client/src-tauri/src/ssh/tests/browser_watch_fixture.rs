@@ -17,6 +17,13 @@ type App = tauri::App<tauri::test::MockRuntime>;
 /// A private runtime directory: the watcher and the launcher both find their socket in it, so a
 /// watcher of the person running the test is never replaced.
 pub(super) fn environment(directory: &Path) -> String {
+    with_runtime_directory(
+        directory,
+        &transcript_image_fixture::companion_path(directory),
+    )
+}
+/// `environment`, the host's one `SetEnv` line, with `XDG_RUNTIME_DIR` set to a private directory added to it.
+pub(super) fn with_runtime_directory(directory: &Path, environment: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
     let run = directory.join("run");
     fs::create_dir(&run).unwrap();
@@ -24,7 +31,7 @@ pub(super) fn environment(directory: &Path) -> String {
     // One SetEnv line: sshd may read only the first.
     format!(
         "{} XDG_RUNTIME_DIR={}\n",
-        transcript_image_fixture::companion_path(directory).trim_end(),
+        environment.trim_end(),
         run.display()
     )
 }

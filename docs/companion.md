@@ -1427,9 +1427,22 @@ Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.
 | Hooks and skills in the card | Detected agents, plan hash, `missingProfile`, `conflict` and `manual` rows | [#3941](https://github.com/mihazs/lazysh/issues/3941) |
 | Repair after an update, Remove lazysh from this host | What repair touches, byte-for-byte removal | [#3942](https://github.com/mihazs/lazysh/issues/3942) |
 | Managed Herdr offer | Off by default, only where a verified release exists | [#3943](https://github.com/mihazs/lazysh/issues/3943) |
-| Limits | Non-interactive shells, `ssh host command`, a cleaned `PATH`, open shells, Windows | [#3938](https://github.com/mihazs/lazysh/issues/3938), final check in [#3944](https://github.com/mihazs/lazysh/issues/3944) |
+| Limits | Non-interactive shells, `ssh host command`, a cleaned `PATH`, open shells, Windows | [#3938](https://github.com/mihazs/lazysh/issues/3938), checked end to end by [#3944](https://github.com/mihazs/lazysh/issues/3944) ([acceptance](#acceptance-of-the-built-in-host-setup-over-owned-ssh)) |
 
 Until then, the shim section below describes the manual commands, which stay as the scripting interface.
+
+## Acceptance of the built-in host setup over owned SSH
+
+Tracking: [#3944](https://github.com/mihazs/lazysh/issues/3944). The case `ssh::tests::openssh_host_setup_installs_the_shim_and_hooks_once_and_uninstall_restores_the_host` (`apps/client/src-tauri/src/ssh/tests/host_setup_fixture.rs`) runs the whole flow against a private OpenSSH server with its own `HOME`, a fixture Claude profile and startup files with awkward bytes (no trailing newline, blank lines). It runs in the `checks` workflow with the current-source release companion (`LAZYSH_TEST_AGENT_BIN`) and is ignored by a plain `cargo test`. It proves, through the app's own commands and real SSH exec channels:
+
+- **Install and consent.** The app installs the companion on a host that has none, `companion_setup` checks (nothing is written), then applies the shim and the Claude hooks in one run and records both.
+- **Wrappers resolve.** A new interactive login shell resolves `xdg-open` to a wrapper that leads to the managed companion. A plain `ssh host command` does not, which is the documented limit.
+- **A link reaches the app.** `xdg-open https://...` run in that shell arrives as an `open` event of `browser-watch`.
+- **A hook event arrives.** The command `setup` wrote into the profile reports a session that appears on the board, bound to the managed companion's path.
+- **Re-running changes nothing.** A second consent and a repair leave every startup file and the profile byte for byte as they were.
+- **Removal gives the host back.** `uninstall` returns every shell startup file byte for byte and deletes the ones `setup` created. The profile keeps its own settings and none of ours, but the hook installer leaves its event keys behind as empty lists, so the file is equal, not identical.
+
+Limits: Linux only (the same owned sshd and hook fixture as the agent board), no real device and no Windows host; the app-side card and the remove button are not driven here, because the case calls the same closed commands they use.
 
 ## Open host browser requests on your device (browser shim)
 

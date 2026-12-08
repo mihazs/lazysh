@@ -4522,6 +4522,9 @@ mod tests {
     #[path = "companion_fixture.rs"]
     mod companion_fixture;
     #[cfg(target_os = "linux")]
+    #[path = "host_setup_fixture.rs"]
+    mod host_setup_fixture;
+    #[cfg(target_os = "linux")]
     #[path = "connection_loss_fixture.rs"]
     mod connection_loss_fixture;
     #[cfg(target_os = "linux")]
@@ -8434,6 +8437,13 @@ mod tests {
         openssh_interoperability(OpenSshCheck::BrowserWatch).await;
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires owned OpenSSH and a current-source release LAZYSH_TEST_AGENT_BIN with setup"]
+    async fn openssh_host_setup_installs_the_shim_and_hooks_once_and_uninstall_restores_the_host() {
+        openssh_interoperability(OpenSshCheck::HostSetup).await;
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "requires owned OpenSSH and current-source LAZYSH_TEST_AGENT_BIN; run explicitly"]
@@ -8587,6 +8597,8 @@ mod tests {
         #[cfg(target_os = "linux")]
         AgentBoard,
         #[cfg(target_os = "linux")]
+        HostSetup,
+        #[cfg(target_os = "linux")]
         AgentMultiplexers,
         #[cfg(target_os = "linux")]
         AgentPaneTap,
@@ -8701,6 +8713,8 @@ mod tests {
             OpenSshCheck::AgentBoard | OpenSshCheck::AgentMultiplexers
         ) {
             agent_board_fixture::environment(dir.path())
+        } else if matches!(check, OpenSshCheck::HostSetup) {
+            host_setup_fixture::environment(dir.path())
         } else if matches!(check, OpenSshCheck::ManagedHerdr(_)) {
             companion_fixture::environment(dir.path())
         } else {
@@ -8771,6 +8785,12 @@ mod tests {
         #[cfg(target_os = "linux")]
         if matches!(check, OpenSshCheck::AgentBoard) {
             agent_board_fixture::verify(&app, &id, dir.path()).await;
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if matches!(check, OpenSshCheck::HostSetup) {
+            app.manage(crate::browser_watch::BrowserWatches::default());
+            Box::pin(host_setup_fixture::verify(&app, &id, dir.path())).await;
             return;
         }
         if matches!(check, OpenSshCheck::SignIn) {
