@@ -1,0 +1,6 @@
+- an agent's dialog takes the place of the Agent view message box until it is answered
+- switch the Gemini CLI model from the Agent view's model badge
+- open the change of a changed-file card in the Diff view
+- show each workflow agent's prompt, result, error and attempt, and the run's arguments and return value
+- put the Agent view composer caret where the terminal caret is in the agent's input box
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.9.0

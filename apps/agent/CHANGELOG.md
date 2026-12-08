@@ -1,5 +1,62 @@
 # @lazysh/agent
 
+## 2.9.0
+
+### Minor Changes
+
+- feat(agents): switch the Gemini CLI model from the Agent view's model badge ([#3970](https://github.com/mihazs/lazysh/pull/3970))
+
+  <details><summary>Details</summary>
+
+  Tapping the badge on a Gemini CLI session lists Auto and the models Gemini offers, read from its own `/model` dialog when the picker opens, and applies the one you tap for that session only; the saved default in `~/.gemini/settings.json` is not touched. Gemini CLI has no reasoning-effort setting, so the picker shows no Effort section and says why. Gemini must be idle (not answering and with no draft) and on tmux; otherwise the picker offers Retry or the badge stays read-only with its reason.
+
+  </details>
+- feat(agents): show each workflow agent's prompt, result, error and attempt, and the run's arguments and return value ([#4025](https://github.com/mihazs/lazysh/pull/4025))
+
+  <details><summary>Details</summary>
+
+  The Explore view of a Claude Code workflow now lists, under each agent, its model, attempt, prompt, result or error, and at the top the script name, arguments, return value and run error. Long text is cut and opens with Show more. An older companion simply omits these fields.
+
+  </details>
+- feat(agents): show Kimi Code's recorded permission mode in the Agent view header ([#4022](https://github.com/mihazs/lazysh/pull/4022))
+
+  <details><summary>Details</summary>
+
+  The read-only Kimi Code view now shows the permission mode (`manual`, `auto` or `yolo`) its journal last recorded, and follows a change as the journal grows. Nothing is shown before the first recorded mode, and older companions show no chip.
+
+  </details>
+
+### Patch Changes
+
+- fix(browser): say why an attach to your browser could not connect instead of calling it a refusal on the host ([#3978](https://github.com/mihazs/lazysh/pull/3978))
+
+  <details><summary>Details</summary>
+
+  A browser that quit after it was listed, a closed port and an answer that is not the browser now end the attach with their own messages, in English, Portuguese and Spanish. "Refused on the host" is shown only when the browser itself said no.
+
+  </details>
+- chore(agent): record the agent process a hook ran under, as groundwork for matching live processes to sessions ([#4037](https://github.com/mihazs/lazysh/pull/4037))
+
+  <details><summary>Details</summary>
+
+  On Linux the companion now stores, per session, the PID, start time and owner of the agent process that sent the latest report. Nothing in the app changes yet, and the record is not sent to clients or the relay.
+
+  </details>
+- fix(browser): find a Chromium started with its own profile and a debug port when attaching ([#4010](https://github.com/mihazs/lazysh/pull/4010))
+
+  <details><summary>Details</summary>
+
+  Attach to your browser listed nothing for a Chromium started with `--user-data-dir` and `--remote-debugging-port`, because Chromium rewrites its command line into one string. It is found now.
+
+  </details>
+- fix(agents): show Codex sub-agent spawns, messages, waits and results as cards in the Agent view conversation ([#4158](https://github.com/mihazs/lazysh/pull/4158))
+
+  <details><summary>Details</summary>
+
+  A Codex conversation now has a card for each sub-agent it spawns, messages, waits for, finishes or interrupts (`spawn_agent`, `send_message`, `wait_agent`, `agent_completed`, `interrupt_agent`), naming the sub-agent, its model and effort. Codex encrypts the task and message texts on disk, so the cards never show what was said.
+
+  </details>
+
 ## 2.8.0
 
 ### Minor Changes

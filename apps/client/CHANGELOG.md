@@ -1,5 +1,157 @@
 # @lazysh/client
 
+## 2.9.0
+
+### Minor Changes
+
+- feat(agents): an agent's dialog takes the place of the Agent view message box until it is answered ([#4134](https://github.com/mihazs/lazysh/pull/4134))
+
+  <details><summary>Details</summary>
+
+  While an agent has a question, a permission request or a list dialog open, the Agent view shows it where the message box was, as the CLI agents do, and hides the text field, attach, mode and Send until the dialog is answered, cancelled or closed. A question shows its page as "2 of 3", its options as large numbered rows (keys 1 to 9 choose), checkboxes for a multi-select and an Other… answer for Claude Code. Request stop stays in the dialog, and the message box returns with its draft and focus.
+
+  </details>
+- feat(agents): switch the Gemini CLI model from the Agent view's model badge ([#3970](https://github.com/mihazs/lazysh/pull/3970))
+
+  <details><summary>Details</summary>
+
+  Tapping the badge on a Gemini CLI session lists Auto and the models Gemini offers, read from its own `/model` dialog when the picker opens, and applies the one you tap for that session only; the saved default in `~/.gemini/settings.json` is not touched. Gemini CLI has no reasoning-effort setting, so the picker shows no Effort section and says why. Gemini must be idle (not answering and with no draft) and on tmux; otherwise the picker offers Retry or the badge stays read-only with its reason.
+
+  </details>
+- feat(agents): open the change of a changed-file card in the Diff view ([#4020](https://github.com/mihazs/lazysh/pull/4020))
+
+  <details><summary>Details</summary>
+
+  A file update card in the Agent view with an absolute path now has an "Open <path> in Diff" button. It switches to the Diff view, opens the file's repository and shows the file's unstaged change, its staged change when only that exists, or its text when it is untracked.
+
+  </details>
+- feat(agents): show each workflow agent's prompt, result, error and attempt, and the run's arguments and return value ([#4025](https://github.com/mihazs/lazysh/pull/4025))
+
+  <details><summary>Details</summary>
+
+  The Explore view of a Claude Code workflow now lists, under each agent, its model, attempt, prompt, result or error, and at the top the script name, arguments, return value and run error. Long text is cut and opens with Show more. An older companion simply omits these fields.
+
+  </details>
+- feat(agents): put the Agent view composer caret where the terminal caret is in the agent's input box ([#4126](https://github.com/mihazs/lazysh/pull/4126))
+
+  <details><summary>Details</summary>
+
+  When the text of the Claude Code or Codex box is taken into the composer on tmux, the composer caret lands where the terminal's cursor was in the box (the middle of a line, or of a multi-line or wrapped box) instead of at the end. Herdr and Zellij, whose screen has no cursor, keep the caret at the end.
+
+  </details>
+- feat(wsl): install the companion inside a WSL distribution from the app ([#4017](https://github.com/mihazs/lazysh/pull/4017))
+
+  <details><summary>Details</summary>
+
+  A WSL session without lazysh-agent shows **Install in WSL**: the distribution downloads the pinned release, checks its size and SHA-256, self-tests it and places it in its own user data folder, then the Agents board, approvals and hooks work there. Real Windows WSL runtime verification remains pending.
+
+  </details>
+- feat(agents): read every agent dialog into one typed model with danger levels, exact keys and a screen registry ([#4132](https://github.com/mihazs/lazysh/pull/4132))
+
+  <details><summary>Details</summary>
+
+  The Agent view now reads a dialog an agent has open into one typed description: a list, a check list, a text box (with API keys, tokens and codes marked secret) or an unknown screen shown as the terminal draws it. Each option carries a danger level (Bypass Permissions, Codex Full Access, every future MCP server and a folder that loads hooks are dangerous) and the keys that choose it. Recorded Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 screens are registered per version so a vendor redraw is caught before a card disappears. No visible change yet: the cards and the dock that use the model follow.
+
+  </details>
+- feat(browser): choose per host whether browser requests open on this device or in the Host browser ([#3977](https://github.com/mihazs/lazysh/pull/3977))
+
+  <details><summary>Details</summary>
+
+  Settings, Sign-in on hosts, has a new "Where host browser requests open" choice, as a default and per host: This device (the default) or Host browser. With Host browser and the host's browser requests set to Always, a page that a program on the host asks to open (`xdg-open`, `$BROWSER`) and that needs no sign-in callback opens in the Host browser tool by itself, and the banner says so. Ask still waits for a tap, a page that returns to a port on the host keeps opening on this device, and when the Host browser is not on the page opens on this device instead of being lost.
+
+  </details>
+- feat(approvals): open the verified terminal from an approval request ([#4046](https://github.com/mihazs/lazysh/pull/4046))
+
+  <details><summary>Details</summary>
+
+  Each request on the Agents board has an Open terminal button. It revalidates the request, then opens the terminal only when its pane and server match a connected session, and otherwise says why it is disabled or that nothing was opened. It never decides the request.
+
+  </details>
+- feat(agents): take the text of the OpenCode input box into the Agent view composer ([#4122](https://github.com/mihazs/lazysh/pull/4122))
+
+  <details><summary>Details</summary>
+
+  Text typed in the OpenCode terminal box, on its start screen or in a session, becomes the Agent view composer draft with the same rules as Claude Code and Codex: the view typed in last wins, and a box that cannot be read exactly (a pasted-text token, a screen that is not the box) is left alone. The composer text is not written back into OpenCode's box yet.
+
+  </details>
+- feat(inbox): show unread attention in the workspace header ([#4047](https://github.com/mihazs/lazysh/pull/4047))
+
+  <details><summary>Details</summary>
+
+  The inbox is available from the header, with an indicator for unread events that need attention. On very narrow screens the Terminal / Agent control shows the action that switches to the other view.
+
+  </details>
+- feat(agents): show Kimi Code's recorded permission mode in the Agent view header ([#4022](https://github.com/mihazs/lazysh/pull/4022))
+
+  <details><summary>Details</summary>
+
+  The read-only Kimi Code view now shows the permission mode (`manual`, `auto` or `yolo`) its journal last recorded, and follows a change as the journal grows. Nothing is shown before the first recorded mode, and older companions show no chip.
+
+  </details>
+- feat(agents): expand a long Agent composer draft into a full-screen editor ([#4090](https://github.com/mihazs/lazysh/pull/4090))
+
+  <details><summary>Details</summary>
+
+  When a draft is taller than the message field, an Expand editor button opens the same field over the whole screen, with Send, Stop, attach and the mode switch under it, above the keyboard. Collapse editor, Escape or the Android Back returns to the composer with your text, caret and focus; sending closes it.
+
+  </details>
+
+### Patch Changes
+
+- docs(agents): record the equivalent of dynamic workflows for every agent and test a failed workflow run ([#4024](https://github.com/mihazs/lazysh/pull/4024))
+- fix(browser): say why an attach to your browser could not connect instead of calling it a refusal on the host ([#3978](https://github.com/mihazs/lazysh/pull/3978))
+
+  <details><summary>Details</summary>
+
+  A browser that quit after it was listed, a closed port and an answer that is not the browser now end the attach with their own messages, in English, Portuguese and Spanish. "Refused on the host" is shown only when the browser itself said no.
+
+  </details>
+- feat(terminal): support guarded draft insertion in managed Herdr ([#4045](https://github.com/mihazs/lazysh/pull/4045))
+- fix(multiplexer): check listed Herdr and Zellij sessions before attachment ([#3976](https://github.com/mihazs/lazysh/pull/3976))
+
+  <details><summary>Details</summary>
+
+  Selecting a listed session now checks that it still exists instead of deliberately creating it when already missing. Named Open/create keeps its previous behavior. Herdr can still disappear between this check and its use-or-create command.
+
+  </details>
+- fix(companion): authenticate release lookups in the hosted Android install check ([#3967](https://github.com/mihazs/lazysh/pull/3967))
+- ci(desktop): make the installed Windows bundle companion check a blocking gate ([#4009](https://github.com/mihazs/lazysh/pull/4009))
+- docs(chat): record how Transcript returns to the originating terminal ([#4044](https://github.com/mihazs/lazysh/pull/4044))
+
+  <details><summary>Details</summary>
+
+  The parity matrix now lists the session, xterm history and tmux pane evidence for Back from Transcript, and states what is not covered: physical devices, other multiplexers, Mosh and Eternal Terminal.
+
+  </details>
+- fix(client): keep the session title readable on a phone when the header inbox bell has nothing to report ([#4174](https://github.com/mihazs/lazysh/pull/4174))
+
+  <details><summary>Details</summary>
+
+  Between 361px and 600px wide, the header's inbox bell shows only while an agent needs you, or in a browser preview where it explains why the inbox is unavailable. Workspace tools and the side menu still open the inbox.
+
+  </details>
+- refactor(build): move the host error, shell quoting and command types into a Tauri-free crate ([#4049](https://github.com/mihazs/lazysh/pull/4049))
+
+  <details><summary>Details</summary>
+
+  The first slice of #2743. `SshError`, `quote` and `Cmd` now live in `packages/host-base`, which depends on `serde` only; the app re-exports them and behaves as before.
+
+  </details>
+- fix(agents): the Agent view follows the new conversation after /new or /clear ([#4098](https://github.com/mihazs/lazysh/pull/4098))
+
+  <details><summary>Details</summary>
+
+  After `/new` or `/clear` the Agent view no longer keeps showing the previous conversation: a session that starts in a pane takes the pane from the finished sessions of the same agent, so the view shows the new conversation from its first prompt (Claude Code, Codex, Gemini CLI, Grok Build and OpenCode). The earlier session stays in the session list. Needs the updated companion.
+
+  </details>
+- fix(agents): mirror a multi-line Claude Code input box that shows the editor hint, and a prompt recalled with Up ([#4110](https://github.com/mihazs/lazysh/pull/4110))
+
+  <details><summary>Details</summary>
+
+  Text in the Claude Code box was not taken into the Agent view composer when the box held several lines and the row under it said `ctrl+g to edit in <editor>`, or when an earlier prompt was recalled with Up (the box rule then reads `History 2/2`). Both are read now; a real dialog is still never read as text.
+
+  </details>
+
 ## 2.8.0
 
 ### Minor Changes
