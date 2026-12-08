@@ -3,6 +3,7 @@
 //! the agent is that PTY's foreground process group. This records which PTY the agent's process chain is attached to, with
 //! the process group and start time that identify it; the host proves the foreground group and re-checks both before a write.
 
+use lazysh_common::tty_device as device;
 use serde::{Deserialize, Serialize};
 
 /// The terminal the agent owns, as the hook's ancestor chain shows it.
@@ -53,17 +54,6 @@ fn parse_stat(text: &str) -> Option<Stat> {
         tty: fields.get(4)?.parse().ok()?,
         start: fields.get(19)?.parse().ok()?,
     })
-}
-
-/// Linux's `tty_nr`: major in bits 8..20, minor split around it. Only pseudo-terminals and virtual consoles are named.
-fn device(tty: u64) -> Option<String> {
-    let major = (tty >> 8) & 0xfff;
-    let minor = (tty & 0xff) | ((tty >> 12) & 0xfff00);
-    match major {
-        136..=143 => Some(format!("pts/{}", minor + (major - 136) * 256)),
-        4 if (1..=63).contains(&minor) => Some(format!("tty{minor}")),
-        _ => None,
-    }
 }
 
 /// The terminal of the nearest ancestor of `start` that has one, walking `stat_of(pid)`; a loop or a chain too deep ends it.

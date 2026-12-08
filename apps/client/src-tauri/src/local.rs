@@ -315,6 +315,15 @@ pub(crate) fn tmux_binding(
         Err("Local terminals are unavailable".into())
     }
 }
+/// The terminal of an adopted local session, named as `pts/<n>`: the PTY slave its shell and agent run on. Unix only.
+#[cfg(desktop)]
+pub(crate) fn session_tty(
+    state: &LocalState,
+    id: &str,
+    lease: &AccessLease,
+) -> Result<Option<String>, String> {
+    desktop::session_tty(state, id, lease)
+}
 /// The tmux server an adopted local terminal is attached to, when it is attached to one.
 #[cfg(desktop)]
 pub(crate) fn tmux_server(
@@ -1487,6 +1496,30 @@ mod desktop {
                 .map_err(|_| "Local terminal lock failed")?
                 .clone();
             Ok((bound, session.cancel.subscribe()))
+        })
+    }
+    pub(super) fn session_tty(
+        state: &LocalState,
+        id: &str,
+        lease: &AccessLease,
+    ) -> Result<Option<String>, String> {
+        live_session(state, id, lease, |session| {
+            #[cfg(unix)]
+            {
+                let process = session
+                    .process
+                    .lock()
+                    .map_err(|_| "Local process lock failed")?;
+                let tty = process
+                    .as_ref()
+                    .and_then(|process| process.master.as_ref()?.tty_name());
+                Ok(tty.and_then(|tty| Some(tty.to_str()?.strip_prefix("/dev/")?.to_owned())))
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = session;
+                Ok(None)
+            }
         })
     }
     pub(super) fn tmux_binding(
