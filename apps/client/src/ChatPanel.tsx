@@ -144,6 +144,7 @@ export function parseTranscript(value: unknown): Page {
     // The companion writes an event message for the harness records it chose to show; it carries nothing else.
     const event = message.event;
     if (message.role === "event" ? (message.blocks.length > 0 || !event || typeof event !== "object" || !(recordedEventKinds as readonly string[]).includes(event.kind)
+        || (page.agent === "gemini" && event.kind !== "unmapped")
         || typeof event.text !== "string" || event.text.length > 4096 || (event.detail !== undefined && (typeof event.detail !== "string" || event.detail.length > 4096)))
       : event !== undefined) throw new LocalUiError('chatInvalidMessage');
     for (const block of message.blocks) {
