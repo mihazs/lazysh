@@ -1658,6 +1658,17 @@ jobs:
       - name: Exercise the client OSC 52 handler
         if: runner.os == 'Windows'
         run: bun run --cwd apps/client test:osc52
+      # The History view is client code too (it renders what the host command returned); Windows has no real multiplexer here, so it runs the render cases over a mocked host (#1147).
+      - name: Exercise the client multiplexer History rendering
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          # A renamed case must not turn this step into a zero-test pass.
+          listed=$(bun run --cwd apps/client vitest list src/MultiplexerHistory.test.tsx | tr -d '\r')
+          for case_name in 'reads the attached tmux server session from the host, then filters and copies what it shows' 'reads the attached rmux session through the same host command and says when it was cut' 'says when %s history was cut to its bound' 'reports an empty pane and a host failure without showing stale text'; do
+            grep -Fxq -- "src/MultiplexerHistory.test.tsx > $case_name" <<<"$listed"
+          done
+          bun run --cwd apps/client test:history
       - name: Exercise the companion's real desktop lock reader and process table on this OS
         shell: bash
         run: |
