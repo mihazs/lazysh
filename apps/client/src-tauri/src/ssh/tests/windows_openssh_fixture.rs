@@ -149,6 +149,95 @@ async fn observe(
     }
 }
 
+/// A new SSH connection to the owned server. Every connection asks the host who it is afresh, so what the host holds
+/// when this opens (a managed companion, say) is what its commands see.
+async fn connect(
+    state: &AppState,
+    host: &Host,
+    key: &russh::keys::PrivateKey,
+    lease: &AccessLease,
+    sshd: &owned_sshd::OwnedSshd,
+    name: &str,
+) -> (Arc<Session>, (mpsc::Receiver<Input>, watch::Receiver<bool>)) {
+    let handle = authenticate(
+        state,
+        host,
+        None,
+        Some(key.to_openssh(Default::default()).unwrap().to_string()),
+        None,
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{name}: {error:?}\n{}", sshd.log()));
+    let (input, input_end) = mpsc::channel(1);
+    let (cancel, cancel_end) = watch::channel(false);
+    let session = Session::new(Arc::new(handle), input, cancel, lease.clone(), check_size);
+    (Arc::new(session), (input_end, cancel_end))
+}
+
+/// The managed companion the app prefers over the `PATH`, in the real `%LOCALAPPDATA%` of the user the server runs
+/// sessions as. Whatever this created, and only that, is removed again, also while a failing case unwinds.
+struct Managed {
+    executable: PathBuf,
+    created: Vec<PathBuf>,
+}
+impl Managed {
+    fn place(program: &Path) -> Self {
+        let data = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+        let (lazysh, companion) = (data.join("lazysh"), data.join("lazysh").join("companion"));
+        let executable = companion.join("lazysh-agent.exe");
+        assert!(
+            !executable.exists(),
+            "{} is a companion this case did not install: it never replaces one",
+            executable.display()
+        );
+        let created: Vec<_> = [lazysh, companion.clone()]
+            .into_iter()
+            .filter(|directory| !directory.exists())
+            .collect();
+        fs::create_dir_all(&companion).unwrap();
+        let managed = Self {
+            executable,
+            created,
+        };
+        // What a created directory inherits from the profile could grant others more than the app admits.
+        if let Some(outermost) = managed.created.first() {
+            lazysh_common::windows_acl::fixtures::restrict(outermost);
+        }
+        fs::copy(program, &managed.executable).unwrap();
+        assert_eq!(
+            lazysh_common::windows_acl::admit_namespace(
+                &data,
+                &["lazysh", "companion"],
+                "lazysh-agent.exe",
+                lazysh_common::windows_acl::admit_path,
+                lazysh_common::windows_acl::local_kind,
+            ),
+            Ok(true),
+            "the app would not admit the managed companion this case placed in {}",
+            data.display()
+        );
+        managed
+    }
+}
+impl Drop for Managed {
+    fn drop(&mut self) {
+        let removed = fs::remove_file(&self.executable).and_then(|()| {
+            self.created
+                .iter()
+                .rev()
+                .try_for_each(|directory| fs::remove_dir(directory))
+        });
+        if let Err(error) = removed {
+            let message = format!("the managed companion was not removed: {error}");
+            if std::thread::panicking() {
+                eprintln!("{message}");
+            } else {
+                panic!("{message}");
+            }
+        }
+    }
+}
+
 async fn verify(shell: Shell) {
     let name = shell.name();
     let _machine = MACHINE.lock().await;
@@ -216,24 +305,7 @@ async fn verify(shell: Shell) {
     .unwrap();
     app_state.config().unwrap().hosts.push(host.clone());
     let lease = access_lease();
-    let handle = authenticate(
-        &app_state,
-        &host,
-        None,
-        Some(user_key.to_openssh(Default::default()).unwrap().to_string()),
-        None,
-    )
-    .await
-    .unwrap_or_else(|error| panic!("{name}: {error:?}\n{}", sshd.log()));
-    let (input, _input) = mpsc::channel(1);
-    let (cancel, _cancel) = watch::channel(false);
-    let session = Arc::new(Session::new(
-        Arc::new(handle),
-        input,
-        cancel,
-        lease.clone(),
-        check_size,
-    ));
+    let (session, _channels) = connect(&app_state, &host, &user_key, &lease, &sshd, name).await;
     // The commands the Files and Previews panels call resolve this session by id.
     let id = "windows-openssh-session".to_string();
     let app = tauri::test::mock_app();
@@ -427,6 +499,41 @@ async fn verify(shell: Shell) {
         .await
         .unwrap_or_else(|error| panic!("{name}: version handshake: {error:?}\n{}", sshd.log()));
     assert!(answered.contains(PROBE_ANSWER), "{name}: {answered}");
+
+    // A companion older than the handshake knows nothing of the variable and still runs: `whoami.exe` stands in for it, and
+    // answers for the account the server runs sessions as.
+    fs::copy(
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\whoami.exe"),
+        bin.join("lazysh-agent.exe"),
+    )
+    .unwrap();
+    let older = crate::companion::exec(&session, "lazysh-agent /fo csv /nh".into(), &lease)
+        .await
+        .unwrap_or_else(|error| panic!("{name}: older companion: {error:?}\n{}", sshd.log()));
+    let account = std::env::var("USERNAME").unwrap().to_lowercase();
+    assert!(
+        older.to_lowercase().contains(&account),
+        "{name}: the companion that ignores the version did not answer: {older}"
+    );
+
+    // The managed companion runs before the one on the `PATH` (the stand-in above, which fails on this command line) and
+    // receives the version too. The host's managed namespace is read once per connection, so a new one sees the placement.
+    let managed = Managed::place(&std::env::current_exe().unwrap());
+    let (second, _second_channels) = connect(
+        &app.state::<AppState>(),
+        &host,
+        &user_key,
+        &lease,
+        &sshd,
+        name,
+    )
+    .await;
+    let probe = format!("lazysh-agent --ignored --exact --nocapture {PROBE}");
+    let answered = crate::companion::exec(&second, probe, &lease)
+        .await
+        .unwrap_or_else(|error| panic!("{name}: managed companion: {error:?}\n{}", sshd.log()));
+    assert!(answered.contains(PROBE_ANSWER), "{name}: {answered}");
+    drop((second, managed));
 
     // Everything the case started or changed is gone.
     disconnect(app.state(), id).await.unwrap();
