@@ -150,7 +150,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // Agent to TUI is written through tmux's guarded keys and paste only, for the text the agent would receive as typed (no attachment expanded, none queued).
   const answer=control?.answer;
   const boxWriter=useMemo(()=>answer && control?.ready && labels?.backend==='tmux' && guarded && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit('tmux',true)))
-    ? {clear:(lines:number)=>answer({kind:'clear_input',lines}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
+    ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [answer,control?.ready,labels?.backend,guarded,text,draft,queuedPrompts?.length]);
   const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
@@ -358,7 +358,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
     {clipboardError && <p role="alert" className="agent-composer-note">{uiErrorText(clipboardError)}</p>}
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
-    {mirror && <p role="status" className="agent-composer-note">{t(mirror==='synced'?'agentMirrorSynced':'agentMirrorSkipped')}</p>}
+    {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck'} as const)[mirror.note])}
+      {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
     {holdSend && ready && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {tooLong && <p role="status" className="agent-composer-note">{t('agentComposerTooLong',{limit:formatNumber(bytes)})}</p>}
     {staged && <p role="status" className="agent-composer-note">{t('chatDraftStaged')}</p>}

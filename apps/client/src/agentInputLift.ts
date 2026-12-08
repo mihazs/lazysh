@@ -8,7 +8,7 @@ import type {ScreenSource} from './AgentPickerDock';
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
  * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
  * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
-export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number} | {kind: 'empty'} | {kind: 'unknown'}>;
+export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number; history?: true} | {kind: 'empty'} | {kind: 'unknown'}>;
 /** The terminal cursor cell on the screen the rows were read from: Claude Code and Codex park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
@@ -79,7 +79,7 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   if (!rows.length || !rows[0].startsWith(profile.mark) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return {box: unknown};
   const parts = rows.map(row => row.slice(2));
   // Claude Code draws its suggested next prompt in the box in faint text, as the text of a draft would look but for that.
-  const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[top + 1 + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: caret === undefined ? {kind: 'text', text} : {kind: 'text', text, caret}};
+  const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[top + 1 + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: {kind: 'text', text, ...caret !== undefined && {caret}, ...historyRule.test(lines[top].trim()) && {history: true as const}}};
   if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {box: {kind: 'empty'}};
   if (parts.length > 1 && !parts.every(part => narrow.test(part))) return {box: unknown};
   const {text, starts} = joinRows(parts, rows.map(row => row.length), lines[bottom].length);
