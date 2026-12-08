@@ -115,6 +115,8 @@ export const fixtures: readonly Fixture[] = [
   none('opencode-2.3.2-idle.ansi', 'OpenCode', '2.3.2', 'the start screen, no modal'),
   choice('opencode-2.3.2-help.ansi', 'OpenCode', '2.3.2', 'help', 'none', 1, 0),
   unknown('opencode-2.3.2-mcps.ansi', 'OpenCode', '2.3.2'),
+  choice('opencode-2.3.2-mcps-servers-moved.ansi', 'OpenCode', '2.3.2', 'mcp', 'none', 2, 1),
+  choice('opencode-2.3.2-mcps-servers.ansi', 'OpenCode', '2.3.2', 'mcp', 'none', 2, 0),
   choice('opencode-2.3.2-models-moved.ansi', 'OpenCode', '2.3.2', 'model', 'none', 13, 3),
   choice('opencode-2.3.2-models.ansi', 'OpenCode', '2.3.2', 'model', 'none', 13, 0),
   choice('opencode-2.3.2-sessions-moved.ansi', 'OpenCode', '2.3.2', 'sessions', 'none', 2, 1),

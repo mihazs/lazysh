@@ -1193,7 +1193,7 @@ one background colour and weight (`TerminalAdapter.readStyledRows`, next to `rea
 - **Update available.** The card offers **Skip** and **Update**, never draws the TUI's highlight (OpenCode starts on Update) as a choice, says that Update installs a new version of the agent and asks for a
   restart, and sends nothing for Update until the person confirms (**Install the update**). The model marks Update `caution`.
 - **Recorded.** `opencode-2.3.2-*.ansi.txt` (tmux `capture-pane -e`, 100 columns) are replayed into xterm.js by the tests, with the highlight on the first row and moved, and the plain `.txt` screens are the
-  unstyled read. Not recorded: a Select model list with several providers, MCP servers that are configured, and the other versions of OpenCode (1.x has none of these modals).
+  unstyled read. Not recorded: a Select model list with several providers and the other versions of OpenCode (1.x has none of these modals). The MCP servers list is recorded with two configured servers (a row each, `Disabled ○` as its detail) and empty.
 
 ### Dialog model and registry
 
@@ -1234,8 +1234,8 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.174.0 | Update available (`Update now (runs ...)`, `Skip`, `Skip until next version`; `enter continue · esc skip`), 100 and 40 columns | choice `update` | caution on Update now | yes |
 | Codex 0.174.0 | `/status`, `/resume` | unknown or none | none | terminal text |
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
-| OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, Help | choice, styled read | none | yes, tmux; terminal without styles |
-| OpenCode 2.3.2 | MCP servers (`No items available`) | unknown | none | terminal text |
+| OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
+| OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |
 | Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
 
 Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (only the npm wording was recorded), any
