@@ -506,3 +506,17 @@ fn the_recorded_model_dialog_reads_as_rows_a_highlight_and_an_effort() {
     assert_eq!(dialog.rows.last().unwrap().more, Some(true));
     assert_eq!(dialog.effort.as_deref(), Some("high"));
 }
+
+/// A Zellij or Herdr id is not a tmux target: handed to `tmux send-keys -t` it could type into an unrelated tmux pane.
+#[test]
+fn only_a_tmux_pane_id_is_a_tmux_target() {
+    let target = |pane: &str, server: Option<&str>| Target {
+        pane_id: Some(pane.to_owned()),
+        server: server.map(str::to_owned),
+        session_id: None,
+    };
+    assert!(tmux_pane(&target("%7", None)).is_some());
+    assert!(tmux_pane(&target("%7", Some("tmux:work"))).is_some());
+    assert!(tmux_pane(&target("zellij:work:3", None)).is_none());
+    assert!(tmux_pane(&target("herdr:work:w1:p1", None)).is_none());
+}
