@@ -40,9 +40,30 @@ const showTerminal=async(agent:ReportingAgent)=>{
 };
 
 /** Waits until the Agent view header says the held turn is working. */
-async function waitWorking(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>) {
+export async function waitWorking(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>) {
   const header=await view.$('header');
   await agent.browser.waitUntil(async()=>String(await header.getProperty('textContent')).includes('Working'),{timeout:20_000,timeoutMsg:`The Agent view does not show the held turn as working: ${await header.getText()}`});
+}
+
+/** Stops the held turn with the Agent view's two-step Stop and waits until the view shows it interrupted: the first press only arms the button and sends nothing, the second delivers one bare Escape. Returns how many keys the pane had received before. */
+export async function stopFromView(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>) {
+  const {browser}=agent;
+  const keysBefore=(await agent.keys()).length,interrupts=async()=>(await agent.log()).filter(row=>row==='INTERRUPT').length;
+  const before=await interrupts();
+  agent.gui.stage='owned Stop from the Agent view';
+  const stop=await view.$('button[aria-label="Request stop"]');
+  await browser.waitUntil(()=>stop.isEnabled(),{timeout:20_000,timeoutMsg:'The Agent view composer did not bind to the pane'});
+  // The first press only arms the button: nothing reaches the pane before the confirmation.
+  await stop.click();
+  const confirm=await view.$('button[aria-label="Tap again to stop the agent"]');
+  await confirm.waitForDisplayed({timeout:5_000});
+  expect((await agent.keys()).length).toBe(keysBefore);
+  expect(await interrupts()).toBe(before);
+  await confirm.click();
+  await browser.waitUntil(async()=>(await interrupts())===before+1,{timeout:30_000,timeoutMsg:`The pane never received the interrupt; key codes ${(await agent.keys()).slice(keysBefore).join(' ')}`});
+  await browser.waitUntil(async()=>(await view.getText()).includes('Interrupted by the user.'),{timeout:30_000,timeoutMsg:'The interrupted turn did not reach the Agent view'});
+  await browser.waitUntil(async()=>(await (await view.$$(turns)).at(-1)!.getAttribute('data-running'))===null,{timeout:20_000,timeoutMsg:'The Agent view still shows the stopped turn as running'});
+  return keysBefore;
 }
 
 async function openWithFirstPrompt(agent:ReportingAgent) {
@@ -131,21 +152,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
       const view=await showAgent(agent,'hold the build');
       await waitWorking(agent,view);
-      const keysBefore=(await agent.keys()).length;
-
-      agent.gui.stage='owned Stop from the Agent view';
-      const stop=await view.$('button[aria-label="Request stop"]');
-      await browser.waitUntil(()=>stop.isEnabled(),{timeout:20_000,timeoutMsg:'The Agent view composer did not bind to the pane'});
-      // The first press only arms the button: nothing reaches the pane before the confirmation.
-      await stop.click();
-      const confirm=await view.$('button[aria-label="Tap again to stop the agent"]');
-      await confirm.waitForDisplayed({timeout:5_000});
-      expect((await agent.keys()).length).toBe(keysBefore);
-      expect((await agent.log()).filter(row=>row==='INTERRUPT')).toHaveLength(0);
-      await confirm.click();
-      await browser.waitUntil(async()=>(await agent.log()).includes('INTERRUPT'),{timeout:30_000,timeoutMsg:`The pane never received the interrupt; key codes ${(await agent.keys()).slice(keysBefore).join(' ')}`});
-      await browser.waitUntil(async()=>(await view.getText()).includes('Interrupted by the user.'),{timeout:30_000,timeoutMsg:'The interrupted turn did not reach the Agent view'});
-      await browser.waitUntil(async()=>(await (await view.$(turns)).getAttribute('data-running'))===null,{timeout:20_000,timeoutMsg:'The Agent view still shows the stopped turn as running'});
+      const keysBefore=await stopFromView(agent,view);
 
       // A bare Escape is the whole interrupt; switching views must not send it again.
       await showTerminal(agent);
