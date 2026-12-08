@@ -67,7 +67,9 @@ export function useAgentModelPicker({target, session, turnRunning, invoke, lazy 
     return () => { alive = false; };
   }, [key, reloads, invoke, lazy]); // eslint-disable-line react-hooks/exhaustive-deps -- `target` is represented by `key`.
 
-  // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived.
+  // The agent's own report wins as soon as it differs from what it reported when the host's read-back arrived, and for good: a later
+  // change in the TUI back to that value is again the agent's report, not the read-back.
+  useEffect(() => { setConfirmed(held => held && held.baseline.model === session.model && held.baseline.effort === session.effort ? held : undefined); }, [session.model, session.effort]);
   const current = useMemo<Shown>(() => listed(confirmed && confirmed.baseline.model === session.model && confirmed.baseline.effort === session.effort ? confirmed.shown : session, state.models, state.hostCurrent),
     [confirmed, session, state.models, state.hostCurrent]);
 

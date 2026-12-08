@@ -224,13 +224,19 @@ The first client slice (Claude Code and Codex, [#1124](https://github.com/mihazs
 
   | Agent | Model | Effort | Freshness |
   | --- | --- | --- | --- |
-  | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing |
-  | Codex | `model` of the newest `turn_context` | `collaboration_mode.settings.reasoning_effort` of the same record | From the next `turn_context` (not observed stale yet) |
+  | Claude Code | `message.model` of the newest non-synthetic assistant record; after `/model`, the name in its `Set model to` output | `effort` field of the newest assistant record (absent for a model without one); after `/effort` or `/model ... with <level> effort`, the level in the command output | A change made in the TUI shows from its `<local-command-stdout>` record, before the next reply. `Kept model` and `Auto-compact` outputs change nothing. The model picker shortcut (Alt+P) writes no record: its change shows with the next reply (observed 2.1.326), and the status line, which has the model at once, is not the companion's to read. A model-only change keeps the effort of the last reply until the next one |
+  | Codex | `model` of the newest `turn_context` or `thread_settings_applied` event, whichever is later in the rollout | `effort` of the `turn_context` (0.174; older versions `collaboration_mode.settings.reasoning_effort`), `reasoning_effort` of the `thread_settings_applied` event | A change from `/model` is recorded as `thread_settings_applied` at once (observed 0.174.0), so it shows before the next turn; versions that do not write it show it from the next `turn_context` |
   | Gemini CLI | newest message's model | not reported | Next message |
   | OpenCode | `model.id` (V2) or `modelID` (V1) of the newest assistant message | `model.variant` of that same message (V2; absent when the reply ran with the model's default settings, never an older reply's) | Next message |
   | Antigravity | `modelName` of the newest hook report (a plain identifier, else none); shown as a read-only badge in the state-only view | not reported | Next hook report |
   | Grok Build | not reported | not reported | n/a |
   | Cline | no session is read; the badge shows the model its provider settings name (`providers.json`, the last used provider), as configured | `reasoning.effort` of that provider (`none` when reasoning is off) | Read when the pane's list is asked for; the running session can differ (`-m`, `--thinking`, `/model`) |
+
+  The chip shows what the agent reported most recently. After the app itself switches the model the chip shows the host's
+  read-back, and the first later report that differs from the one before the switch (a change in the TUI included, also
+  back to the value the session had before the app switched) replaces it for good. Gemini CLI, OpenCode, Grok Build,
+  Cline and Antigravity were not observed live for this ([#4137](https://github.com/mihazs/lazysh/issues/4137)): their cells
+  above stay as recorded.
 
   The `/model` output names the model as the agent displays it (`Opus 5.5`), while a reply
   records its id (`claude-opus-5-5`); the client shows either.

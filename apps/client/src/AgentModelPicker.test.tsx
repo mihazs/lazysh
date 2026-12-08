@@ -114,6 +114,17 @@ it('lets the agent\'s own report win once it moves on from what the read-back re
   expect(screen.getByRole('button', {name: /^Model Haiku 4.5/})).toBeTruthy();
 });
 
+it('follows a later change in the TUI even when it returns to the model the session reported before the app switched', async () => {
+  const view = render(<Harness />);
+  fireEvent.click(within(await open()).getByRole('option', {name: /Opus 5.5/}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // The agent's own report catches up with the switch, then `/model` in the TUI goes back to what it was.
+  view.rerender(<Harness session={{model: 'claude-opus-5-5', effort: 'max'}} />);
+  expect(screen.getByRole('button', {name: /^Model Opus 5.5/})).toBeTruthy();
+  view.rerender(<Harness session={{model: 'claude-sonnet-5-5', effort: 'high'}} />);
+  expect(screen.getByRole('button', {name: /^Model Sonnet 5.5/})).toBeTruthy();
+});
+
 it.each([
   ['a host reason', () => catalog({readOnly: 'agent_cannot_switch', canModel: false}), "Claude Code can't change model from here."],
   ['a pane with no input path', () => catalog({readOnly: 'no_input_path'}), t('agentModelReadOnlyNoInput', {agent: 'Claude Code'})],
