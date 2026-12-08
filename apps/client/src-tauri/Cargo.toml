@@ -135,6 +135,8 @@ tempfile = "3"
 tauri = { version = "2", features = ["test"] }
 # The ntfy receiver test (all platforms) and the Linux agent board case read the clock.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Seals the encrypted Web Push events the desktop receiver test publishes (the client crate only opens them).
+web-push-native = { version = "=0.5.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Only the Linux owned-OpenSSH agent board case writes companion state directly.
