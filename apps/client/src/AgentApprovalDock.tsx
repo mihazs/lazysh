@@ -26,5 +26,5 @@ export default function AgentApprovalDock({sessionId, shown, row, zellijSession,
     const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})).filter(item => zellijSession ? zellijPane(item.paneId)?.session === zellijSession : item.paneId === pane);
     return rows.length === 1 && rows[0].paneId === pane && rows[0].agent === reported && rows[0].sessionId === match!.agentSessionId && access.current();
   }
-  return <ApprovalPanel key={`${match.agent}:${match.agentSessionId}:${match.paneId}`} sessionId={sessionId} visible={shown} compactEmpty match={match} validate={validate} delay={400} />;
+  return <ApprovalPanel key={`${match.agent}:${match.agentSessionId}:${match.paneId}`} sessionId={sessionId} visible={shown} compactEmpty match={match} validate={validate} delay={400} dock />;
 }
