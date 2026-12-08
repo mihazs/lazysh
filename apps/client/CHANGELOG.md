@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.17.0
+
+### Minor Changes
+
+- feat(agents): list unread agent notifications in Activity ([#4039](https://github.com/mihazs/lazysh/pull/4039))
+
+  <details><summary>Details</summary>
+
+  The Agents Activity section now starts with the agent inbox: unread events first, a Show read switch, and a row opens the originating session and pane and marks the event read. The reported-session board stays below it.
+
+  </details>
+
 ## 2.16.0
 
 ### Minor Changes
