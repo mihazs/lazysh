@@ -51,11 +51,16 @@ The Agent view and Host settings show **Update available** after the host's last
 
 A companion older than the app that talks to it updates itself to the app's version (policy `install`, the default). Nothing needs doing, and nothing is downloaded on the phone: the host fetches the release itself. It also looks for a newer release by itself, at most once a day, and installs it when the host is idle (never during an agent turn; you can restrict it to a time window). To stop it, run `lazysh-agent auto-update status` on the host, then `lazysh-agent auto-update set --expected-revision <revision> --policy off` (or `notify` to keep it from changing the executable). To undo an update, use `lazysh-agent update --rollback`; the rolled-back version is not installed again behind your back. See [Companion updates](../companion-settings.md#companion-updates).
 
-## Let lazysh set up the host (planned)
+## Let lazysh set up the host
 
-Design: [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). Not implemented yet. This guide will lose its install and shim command steps and gain the steps below; until each slice lands, the steps above stay correct.
+When you connect to a host (native app, SSH sessions), a card **Set up lazysh on <host>** lists what lazysh would put there: the companion in your user data folder, and the [browser shim](../companion.md#open-host-browser-requests-on-your-device-browser-shim) (links in your user data folder and one marked block in your shell startup files). Nothing is written before you answer:
 
-- Connect to a host and answer the **Set up this host** card: Always, Not now or Never ([#3940](https://github.com/mihazs/lazysh/issues/3940)).
+- **Always** installs the companion through the host (the host downloads and verifies it, as in [Install on the remote host](#install-on-the-remote-host); a host without a route to GitHub offers **Install through this device**) and then enables the shim. The card ends with a reminder to restart your shell on the host. The next connections to that host set up anything still missing without asking.
+- **Not now** hides the card for this connection only; it comes back on the next one.
+- **Never** is remembered for the host on this device and the host is not read again. Take it back under **Agents → Setup → Setting up this host**.
+
+The answer lives on this device, per host. A host whose shim is already enabled, or that cannot have it, shows no card. **Preferences → Sign-in on hosts** shows the shim as Enabled, Not enabled or needing the companion, with **Enable**, **Repair** or **Set up this host** to do it from the app. No step needs a command on the host. The remaining slices (below) add hooks for detected agents, repair and removal. Design: [ADR 0004](../architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). The steps below are still planned; until each slice lands, the commands above stay correct for them.
+
 - Choose which detected agents get hooks ([#3941](https://github.com/mihazs/lazysh/issues/3941)).
 - Check the host's setup, repair it or remove lazysh from it ([#3942](https://github.com/mihazs/lazysh/issues/3942)).
 - Open a new shell or restart a running agent to pick up what changed, and what the setup cannot reach (`ssh host command`, cron, a cleaned `PATH`) ([#3938](https://github.com/mihazs/lazysh/issues/3938)).

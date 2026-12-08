@@ -1417,14 +1417,27 @@ The answer is `{status: "report", ...}` or `{status: "companionTooOld"}`. A repo
 
 `lazysh-agent review status DIRECTORY` and `lazysh-agent review diff DIRECTORY FILE` print the changed files of a Git repository and the patch of one file, as plain text or with `--json` as one line, read-only and under the app's review bounds. Details, output formats, exit classes and the languages of the help are in [Repository review](repository-review.md#review-from-the-hosts-terminal). The command is not part of what the app calls, so it needs no companion update to use the Diff view and no settings switch.
 
+## The Set up this host card
+
+Tracking: [#3940](https://github.com/mihazs/lazysh/issues/3940), part of the built-in host setup ([epic #3945](https://github.com/mihazs/lazysh/issues/3945)). On a connected SSH session whose terminal is showing, the app reads the host with `companion_setup` `{action: "check"}` (read-only, [above](#host-setup-commands-in-the-app-companion_setup)). It offers the card when the host's companion is absent or has no `setup`, or when the report says the browser shim is `absent`, `partial` or `failed`. It stays silent when the shim is `installed` or `unsupported`, and when the host cannot answer.
+
+| Row | What it writes | When it is listed |
+| --- | --- | --- |
+| The companion | `lazysh/companion/lazysh-agent` in the user data folder, installed through the host (the host downloads and verifies it), or through this device when the host has no route to GitHub and you choose **Install through this device** | the host has no companion, or one without `setup` |
+| The browser shim | The wrapper links and the marked block in the shell startup files described [below](#what-install-writes), through `companion_setup` `{action: "apply", shim: true}` | the shim is not enabled |
+
+Nothing is written before an answer. **Always** runs the rows above in order and ends with a note to restart the shell on the host (running shells keep their old `PATH`); **Not now** hides the card for this connection and stores nothing; **Never** stores the choice for the host. The choice is kept on this device only (`lazysh.host-setup-consent.v1` in the app's storage, one entry per host, the same shape as the update choice) and can be taken back under **Agents → Setup**. With Always given, later connections run the same check and set up what is missing without a card, once per connection; a failure is shown with **Try again**.
+
+A companion too old to have `setup` is replaced by this install, so the question [Update the host companion to match this app?](how-to/configure-companion.md#keep-the-companion-current) waits while the card may still install it and is not shown for the same host in the same connection. **Preferences → Sign-in on hosts** offers the same actions for the open session's host (**Set up this host**, **Enable**, **Repair**). Hooks for detected agents are the next slice ([#3941](https://github.com/mihazs/lazysh/issues/3941)); repair after an update and removal follow in [#3942](https://github.com/mihazs/lazysh/issues/3942), so the shim's **Remove** is still `lazysh-agent browser-shim uninstall` until then.
+
 ## Built-in host setup (planned)
 
-Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup) and [ADR 0003](architecture/adr-0003-host-side-companion-update.md#amendment-first-install-and-repair-as-part-of-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). Not implemented yet: after one consent per host (Always, Not now, Never) the app installs the companion, the browser shim, and hooks and skills for detected agents, so nobody types a host command. The sections below are outlines; each slice writes its final text.
+Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup) and [ADR 0003](architecture/adr-0003-host-side-companion-update.md#amendment-first-install-and-repair-as-part-of-built-in-host-setup), epic [#3945](https://github.com/mihazs/lazysh/issues/3945). The first-connect card is written; the rest is not yet. After one consent per host (Always, Not now, Never) the app installs the companion, the browser shim, and hooks and skills for detected agents, so nobody types a host command. The sections below are outlines; each slice writes its final text.
 
 | Section to write | Content | Slice |
 | --- | --- | --- |
 | `lazysh-agent setup` and `uninstall` | Written: [Set up the host with one command](#set-up-the-host-with-one-command-setup) | [#3938](https://github.com/mihazs/lazysh/issues/3938) |
-| The Set up this host card | What it lists, the three answers, what is written for each item | [#3940](https://github.com/mihazs/lazysh/issues/3940) |
+| The Set up this host card | Written: [The Set up this host card](#the-set-up-this-host-card) | [#3940](https://github.com/mihazs/lazysh/issues/3940) |
 | Hooks and skills in the card | Detected agents, plan hash, `missingProfile`, `conflict` and `manual` rows | [#3941](https://github.com/mihazs/lazysh/issues/3941) |
 | Repair after an update, Remove lazysh from this host | What repair touches, byte-for-byte removal | [#3942](https://github.com/mihazs/lazysh/issues/3942) |
 | Managed Herdr offer | Off by default, only where a verified release exists | [#3943](https://github.com/mihazs/lazysh/issues/3943) |

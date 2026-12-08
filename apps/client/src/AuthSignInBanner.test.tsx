@@ -247,14 +247,15 @@ it('settings choose the page choice per host and show what the host has: shim st
   expect([authChoice('host-1', 'browser'), authChoice('host-1', 'tunnel')]).toEqual(['never', 'ask']);
   fireEvent.change(screen.getByRole('combobox', {name: 'Open host browser requests on this device'}), {target: {value: 'always'}});
   expect(screen.getByRole('option', {name: 'Default (Always)'})).toBeTruthy();
-  expect(await screen.findByText(/Not installed on Build box\. To turn it on, run lazysh-agent browser-shim install on the host/)).toBeTruthy();
+  expect(await screen.findByText('Not enabled on Build box.')).toBeTruthy();
+  expect(screen.queryByText(/lazysh-agent browser-shim/)).toBeNull();
   expect(screen.getByText('This device is not listening for the browser requests of Build box because its choice is Never.')).toBeTruthy();
   status.mockResolvedValue({installed: true, attached: true});
   fireEvent.click(screen.getByRole('button', {name: 'Check again'}));
-  expect(await screen.findByText(/Installed on Build box: programs there that open a browser/)).toBeTruthy();
+  expect(await screen.findByText(/Enabled on Build box: pages opened there go to the device that attached last/)).toBeTruthy();
   status.mockResolvedValue(null);
   fireEvent.click(screen.getByRole('button', {name: 'Check again'}));
-  expect(await screen.findByText('The companion on Build box has no browser shim yet. Update the companion first.')).toBeTruthy();
+  expect(await screen.findByText('Build box has no up to date companion yet.')).toBeTruthy();
   status.mockRejectedValue(new Error('exec failed'));
   fireEvent.click(screen.getByRole('button', {name: 'Check again'}));
   expect(await screen.findByText('The browser shim state of Build box could not be read.')).toBeTruthy();
@@ -268,6 +269,36 @@ it('settings choose per host whether browser requests open on this device or in 
   expect([authChoice('host-1', 'hostBrowser'), authChoice('host-2', 'hostBrowser')]).toEqual(['always', 'ask']);
   fireEvent.change(screen.getByRole('combobox', {name: 'Where host browser requests open'}), {target: {value: 'always'}});
   expect(screen.getByRole('option', {name: 'Default (Host browser)'})).toBeTruthy();
+});
+
+const shimReport = {status: 'report' as const, schemaVersion: 1 as const, action: 'apply' as const, version: '1.2.3', complete: true, recorded: {shim: true, hooks: []}, items: {shim: {state: 'installed' as const, reason: null}, hooks: []}};
+
+it('settings enable the shim from the app and say to restart the shell, with no command to type', async () => {
+  const status = vi.spyOn(api, 'browserShimStatus').mockResolvedValue({installed: false, attached: false});
+  vi.spyOn(api, 'startBrowserWatch').mockResolvedValue('watch');
+  const setup = vi.spyOn(api, 'companionSetup').mockResolvedValue(shimReport);
+  const install = vi.spyOn(api, 'installCompanion');
+  render(<AuthSignInSettings hosts={[]} session={{id: 'session-1', hostName: 'Build box'}}/>);
+  await screen.findByText('Not enabled on Build box.');
+  status.mockResolvedValue({installed: true, attached: false});
+  fireEvent.click(screen.getByRole('button', {name: 'Enable'}));
+  expect(await screen.findByText('Restart your shell on Build box to apply it.')).toBeTruthy();
+  expect(setup).toHaveBeenCalledExactlyOnceWith('session-1', {action: 'apply', shim: true});
+  expect(install).not.toHaveBeenCalled();
+  expect(await screen.findByText(/Enabled on Build box/)).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'Repair'})).toBeTruthy();
+});
+
+it('settings install the companion first when the host has none, and show why a failed setup failed', async () => {
+  vi.spyOn(api, 'browserShimStatus').mockResolvedValue(null);
+  vi.spyOn(api, 'startBrowserWatch').mockResolvedValue('watch');
+  const install = vi.spyOn(api, 'installCompanion').mockRejectedValue({kind: 'companion_host_network'});
+  const setup = vi.spyOn(api, 'companionSetup');
+  render(<AuthSignInSettings hosts={[]} session={{id: 'session-1', hostName: 'Build box'}}/>);
+  fireEvent.click(await screen.findByRole('button', {name: 'Set up this host'}));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/download/i);
+  expect(install).toHaveBeenCalledOnce();
+  expect(setup).not.toHaveBeenCalled();
 });
 
 it('settings say whether this device receives the host\'s requests, and offer to take them back', async () => {
