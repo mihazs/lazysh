@@ -76,7 +76,8 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   const rows = lines.slice(top + 1, bottom);
   // A paste or an image the box shows as a token (`[Pasted text #1 +20 lines]`) hides its text: it is not the text a person typed.
   if (rows.some(row => hidden.test(row))) return {box: unknown};
-  if (!rows.length || !rows[0].startsWith(profile.mark) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return {box: unknown};
+  // An empty box is the bare mark: its trailing space is not on the screen.
+  if (!rows.length || !(rows[0].startsWith(profile.mark) || rows[0] === profile.mark.trimEnd()) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return {box: unknown};
   const parts = rows.map(row => row.slice(2));
   // Claude Code draws its suggested next prompt in the box in faint text, as the text of a draft would look but for that.
   const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[top + 1 + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: {kind: 'text', text, ...caret !== undefined && {caret}, ...historyRule.test(lines[top].trim()) && {history: true as const}}};
