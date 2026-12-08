@@ -59,7 +59,12 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         // Side by side options need Left and Right, which no Herdr dialog was recorded to take: they stay in the terminal.
         Input::Pick { across: true, .. } => return None,
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
+        Input::Select { .. }
+        | Input::Submit { .. }
+        | Input::Pick { .. }
+        | Input::Rewind { .. }
+        | Input::Back { .. }
+        | Input::Next { .. } => {
             format!(
                 "agent send-keys {} {}",
                 quote(&target.pane),
@@ -329,7 +334,10 @@ mod tests {
             (Input::pick_for_test(2, false), "down down"),
             (Input::pick_for_test(-1, true), "up enter"),
             (Input::pick_for_test(0, true), "enter"),
-        ] {
+        ]
+        .into_iter()
+        .chain(Input::step_cases_for_test())
+        {
             assert_eq!(
                 command(&target(), &input).unwrap(),
                 format!("herdr --session 'it'\\''s' agent send-keys 'w2E:pF' {keys}")
@@ -616,6 +624,18 @@ mod tests {
                         .to_vec(),
                 },
                 "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15 1b 5b 32 30 30 7e 2d 78 20 69 74 27 73 20 24 28 6e 6f 29 0a 74 77 6f 1b 5b 32 30 31 7e 20",
+            ),
+            (
+                Input::Back {
+                    seen: Input::seen_for_test(),
+                },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15 1b 5b 32 30 30 7e 2d 78 20 69 74 27 73 20 24 28 6e 6f 29 0a 74 77 6f 1b 5b 32 30 31 7e 20 1b 5b 44",
+            ),
+            (
+                Input::Next {
+                    seen: Input::seen_for_test(),
+                },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15 1b 5b 32 30 30 7e 2d 78 20 69 74 27 73 20 24 28 6e 6f 29 0a 74 77 6f 1b 5b 32 30 31 7e 20 1b 5b 44 1b 5b 43",
             ),
         ] {
             let sent = run(&command(&target, &input).unwrap());
