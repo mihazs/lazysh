@@ -45,6 +45,15 @@ it.each([
   expect(invoke).toHaveBeenCalledWith('multiplexer_history', { sessionId: 'ssh1', kind, name: 'work' }, expect.anything());
 });
 
+it('reads the attached rmux session through the same host command and says when it was cut', async () => {
+  open({ kind: 'rmux', name: 'work' }, { text: lines(5000), lines: 5000, truncated: true });
+  const text = await screen.findByLabelText('Pane history', { selector: 'pre' });
+  expect(invoke).toHaveBeenCalledWith('multiplexer_history', { sessionId: 'ssh1', kind: 'rmux', name: 'work' }, expect.anything());
+  expect(text.textContent).toMatch(/^line 1\n/);
+  expect(text.textContent).toMatch(/\nline 5000$/);
+  expect(screen.getByRole('note').textContent).toBe('Older output is not shown: this view keeps the newest 20,000 lines or 2 MiB.');
+});
+
 it('reports an empty pane and a host failure without showing stale text', async () => {
   open({ kind: 'zellij', name: 'work' }, { text: '', lines: 0, truncated: false });
   expect(await screen.findByText('The pane has no history yet.')).toBeTruthy();
