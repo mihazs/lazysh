@@ -63,12 +63,7 @@ internal class NativeSessionDriver {
 
     fun leaveTheAppAsFound() {
         // What the case chose and saved is the app's: end the session, delete the host and give the engine choice back to Auto.
-        if (connectingHost) runCatching {
-            if (js("window.__lz.click(\"button[aria-label='Disconnect $hostName']\")") != "true") {
-                click("button.mobile-tools, button[aria-label='Workspace tools']")
-                click(".workspace-tools-end", "End $hostName connection")
-            }
-        }
+        if (connectingHost) runCatching { endSession() }
         if (savingHost) runCatching {
             revealHosts()
             if (js("window.__lz.click(\"button[aria-label='Delete $hostName']\")") == "true") {
@@ -82,6 +77,14 @@ internal class NativeSessionDriver {
         }
         runCatching { scenario.moveToState(Lifecycle.State.RESUMED) }
         previousSoftwareGpu?.let { NativeSoftwareGpu.swap(it) }
+    }
+
+    /** Ends the connection to the owned host, the way a user does. */
+    fun endSession() {
+        if (js("window.__lz.click(\"button[aria-label='Disconnect $hostName']\")") != "true") {
+            click("button.mobile-tools, button[aria-label='Workspace tools']")
+            click(".workspace-tools-end", "End $hostName connection")
+        }
     }
 
     fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }

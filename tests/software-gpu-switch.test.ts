@@ -8,7 +8,10 @@ const script = join(project, '.github', 'scripts', 'software-gpu-switch.sh');
 const temporary: string[] = [];
 afterAll(() => Promise.all(temporary.map(path => rm(path, { recursive: true, force: true }))));
 
-const withSwitch = Buffer.concat([Buffer.alloc(64, 1), Buffer.from('LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU\0'), Buffer.alloc(64, 2)]);
+const library = (...names: string[]) => Buffer.concat([Buffer.alloc(64, 1), ...names.map(name => Buffer.from(`${name}\0`)), Buffer.alloc(64, 2)]);
+const gpu = 'LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU';
+const failure = 'Java_app_lazysh_client_NativeCreateFailure_swap';
+const withSwitch = library(gpu, failure);
 const without = Buffer.alloc(200, 3);
 
 /** An APK is a zip with the library of each ABI under lib/; python's zipfile makes one on any runner. */
@@ -36,10 +39,10 @@ test('the wrong answer fails and names the artifact, for either expectation', as
   const leaking = await apk({ 'arm64-v8a': without, 'x86_64': withSwitch });
   const absent = await spawnText(project, ['sh', script, 'absent', leaking.file]);
   expect(absent.code).toBe(1);
-  expect(absent.stderr).toContain('lib/x86_64/liblazysh_lib.so: the switch is present, it must be absent');
+  expect(absent.stderr).toContain('lib/x86_64/liblazysh_lib.so: the switch ' + gpu + ' is present, it must be absent');
   const control = await spawnText(project, ['sh', script, 'present', join(leaking.root, 'lib/arm64-v8a/liblazysh_lib.so')]);
   expect(control.code).toBe(1);
-  expect(control.stderr).toContain('the switch is absent, it must be present');
+  expect(control.stderr).toContain('the switch ' + gpu + ' is absent, it must be present');
 });
 
 test('an APK or path with no library is a failure, never a pass', async () => {
@@ -48,4 +51,14 @@ test('an APK or path with no library is a failure, never a pass', async () => {
   const missing = await spawnText(project, ['sh', script, 'absent', join(empty.root, 'nothing.so')]);
   expect(missing.code).toBe(1);
   expect(missing.stderr).toContain('No library at');
+});
+
+test('each switch is checked on its own: a library with only the create-failure entry point leaks, or is not a debug library', async () => {
+  const half = await apk({ x86_64: library(failure) });
+  const leak = await spawnText(project, ['sh', script, 'absent', half.file]);
+  expect(leak.code).toBe(1);
+  expect(leak.stderr).toContain(`the switch ${failure} is present, it must be absent`);
+  const control = await spawnText(project, ['sh', script, 'present', join(half.root, 'lib/x86_64/liblazysh_lib.so')]);
+  expect(control.code).toBe(1);
+  expect(control.stderr).toContain(`the switch ${gpu} is absent, it must be present`);
 });
