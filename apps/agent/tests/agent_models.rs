@@ -18,20 +18,24 @@ fn models(agent: &str, codex_home: &Path) -> Output {
         .output()
         .unwrap()
 }
-#[test]
-fn codex_lists_its_visible_models_in_its_own_order_with_their_effort_levels() {
+fn codex_home() -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex-models-cache.json"),
         home.path().join("models_cache.json"),
     )
     .unwrap();
+    home
+}
+#[test]
+fn codex_lists_its_visible_models_in_its_own_order_with_their_effort_levels() {
+    let home = codex_home();
     let listed = quota_host::json(&models("codex", home.path()));
     assert_eq!(
         listed["actions"],
         json!({"listModels": true, "setModel": false, "setEffort": false})
     );
-    assert_eq!(listed["capability"]["readOnly"], "agent_cannot_switch");
+    assert_eq!(listed["capability"]["readOnly"], "no_input_path");
     assert_eq!(listed["fetchedAt"], "2026-11-28T08:08:01.155062984Z");
     assert_eq!(
         listed["models"],
@@ -48,6 +52,77 @@ fn codex_lists_its_visible_models_in_its_own_order_with_their_effort_levels() {
             {"id": "plain-model", "name": "plain-model", "description": null, "defaultEffort": null, "efforts": []}
         ])
     );
+}
+
+fn codex(home: &Path, args: &[&str]) -> serde_json::Value {
+    let output = Command::new(binary::path())
+        .args(args)
+        .args(["--agent", "codex", "--pane-id", "%3"])
+        .env("CODEX_HOME", home)
+        .env("LAZYSH_STATE_DIR", home.join("state"))
+        .output()
+        .unwrap();
+    quota_host::json(&output)
+}
+
+#[test]
+fn a_codex_pane_can_switch_and_its_version_decides_whether_it_may() {
+    let home = codex_home();
+    let listed = codex(home.path(), &["models"]);
+    assert_eq!(listed["capability"]["canModel"], true);
+    assert_eq!(listed["capability"]["mechanism"], "tmuxModelDialog");
+    assert_eq!(
+        listed["actions"],
+        json!({"listModels": true, "setModel": true, "setEffort": true})
+    );
+    // Codex 0.172 drew the lists differently, and a version nobody measured stays read-only.
+    let day = home.path().join("sessions/2026/12/07");
+    fs::create_dir_all(&day).unwrap();
+    for (id, version) in [("old-1", "0.172.0"), ("new-1", "0.174.2")] {
+        fs::write(
+            day.join(format!("rollout-2026-12-07T01-00-00-{id}.jsonl")),
+            format!("{{\"payload\":{{\"cli_version\":\"{version}\"}}}}\n"),
+        )
+        .unwrap();
+    }
+    let read_only =
+        |id| codex(home.path(), &["models", "--session-id", id])["capability"]["readOnly"].clone();
+    assert_eq!(read_only("old-1"), "unsupported_version");
+    assert_eq!(read_only("new-1"), serde_json::Value::Null);
+    assert_eq!(read_only("unknown-session"), serde_json::Value::Null);
+    let refused = codex(
+        home.path(),
+        &[
+            "set-model",
+            "--session-id",
+            "old-1",
+            "--model",
+            "gpt-6.2-sol",
+            "--effort",
+            "low",
+        ],
+    );
+    assert_eq!(refused["reason"], "unsupported_version");
+}
+
+#[test]
+fn a_codex_change_naming_what_the_cache_does_not_have_is_refused_before_any_key() {
+    let home = codex_home();
+    for (model, effort, reason) in [
+        ("gpt-nope", Some("low"), "unknown_model"),
+        ("gpt-6.2-sol", Some("high"), "unsupported_effort"),
+        ("plain-model", Some("low"), "unsupported_effort"),
+        ("gpt-6.1-terra", Some("max"), "unsupported_effort"),
+    ] {
+        let mut args = vec!["set-model", "--model", model];
+        args.extend(effort.into_iter().flat_map(|effort| ["--effort", effort]));
+        let refused = codex(home.path(), &args);
+        assert_eq!(
+            (refused["result"].as_str(), refused["reason"].as_str()),
+            (Some("refused"), Some(reason)),
+            "{model} {effort:?}"
+        );
+    }
 }
 
 #[test]
