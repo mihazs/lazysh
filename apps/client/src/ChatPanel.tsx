@@ -663,7 +663,12 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       setMore(page.hasMore);
       if (replace && (!slice || slice.kind === 'tail')) {setActivity(page.activity);setQueued(page.queued ?? []);setWork(page.work);setSession(page.session);}
       // A records page names only the mode its own records changed; the earlier one stays until a page reports another.
-      else if (page.session && source.view !== 'conversation') setSession(previous => ({...previous, ...page.session}));
+      // The goal is the state at the end of the records, so the page that reaches it without one means the goal ended.
+      else if (source.view !== 'conversation' && (page.session || !page.hasMore)) setSession(previous => {
+        const next = {...previous, ...page.session};
+        if (!page.hasMore && !page.session?.goal) delete next.goal;
+        return next;
+      });
       // A page that adds nothing ends that direction: a host that keeps claiming more would be asked for it again and again.
       const exhausted = !!end && page.messages.length === 0;
       if (source.view === 'conversation') place(slice ?? {kind: 'tail'}, page.messages, {older: !exhausted && page.truncated === true, newer: !exhausted && page.hasNewer === true}, reset && !slice);
