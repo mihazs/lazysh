@@ -189,11 +189,13 @@ it('switches between the terminal and the Agent view on the terminal\'s two-fing
 it('opens New agent of a session with no multiplexer as a new terminal session tab that shows its Agent view',async()=>{
   mocks.api.connect.mockResolvedValue({sessionId:'plain-parent'});
   mocks.api.agentTerminal.mockResolvedValue({sessionId:'agent-child'});
-  mocks.invoke.mockImplementation(async command=>{
+  // Once the launch is made, the agent it started reports the identifier it exported, from the new terminal's host session only.
+  let identifier:string|undefined;
+  mocks.invoke.mockImplementation(async (command,args)=>{
     switch(command) {
-      case 'agent_snapshot':return {schemaVersion:1,sessions:[]};
+      case 'agent_snapshot':return {schemaVersion:1,sessions:identifier&&(args as {sessionId:string}).sessionId==='agent-child'?[{sessionId:'codex-new',agent:'Codex',project:'/work/app',state:'working',updatedAt:new Date().toISOString(),summary:'Working',paneId:`lazysh:${identifier}`,eventCount:1}]:[]};
       case 'herdr_agent_kinds':return [{kind:'codex',label:'Codex',executable:'codex',prompt:true,installed:true}];
-      case 'terminal_launch_plan':return {steps:[{stage:'terminal',argv:['sh'],command:"'sh' '-c'"}]};
+      case 'terminal_launch_plan':identifier=(args as {request:{terminalId:string}}).request.terminalId;return {steps:[{stage:'terminal',argv:['sh'],command:"'sh' '-c'"}]};
       case 'terminal_launch_prepare':return {};
       default:return false;
     }
@@ -209,7 +211,7 @@ it('opens New agent of a session with no multiplexer as a new terminal session t
   await user.click(within(dialog).getByRole('button',{name:'Review commands'}));
   expect(mocks.api.agentTerminal).not.toHaveBeenCalled();
   await user.click(await within(dialog).findByRole('button',{name:'Create and start agent'}));
-  const request={target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)}};
+  const request={target:{type:'directory',label:'app',directory:'/work/app'},agent:{kind:'codex',name:expect.stringMatching(/^codex-[0-9a-f]{8}$/)},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)};
   await waitFor(()=>expect(mocks.api.agentTerminal).toHaveBeenCalledExactlyOnceWith('plain-parent',request,expect.any(Function)));
   expect(mocks.invoke.mock.calls.filter(([command])=>command==='terminal_launch_prepare').map(([,args])=>args)).toEqual([{sessionId:'plain-parent',request}]);
   // The new terminal is a tab of its own, on the same host, and it is the one shown, in its Agent view.
@@ -217,6 +219,8 @@ it('opens New agent of a session with no multiplexer as a new terminal session t
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getAllByRole('tab')[1].getAttribute('aria-selected')).toBe('true');
   expect(views().getByRole('button',{name:'Agent'}).getAttribute('aria-pressed')).toBe('true');
+  // The new terminal's Agent view binds the report that names the launch's identifier: it reads that agent's history, with no pick.
+  await waitFor(()=>expect(mocks.invoke.mock.calls.filter(([command])=>command==='agent_reported_history_reference').map(([,args])=>args)).toEqual([{sessionId:'agent-child',agentSessionId:'codex-new'}]));
   expect(mocks.api.attachMultiplexer).not.toHaveBeenCalled();expect(mocks.api.attachTmux).not.toHaveBeenCalled();expect(mocks.api.write).not.toHaveBeenCalled();
 });
 

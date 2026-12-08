@@ -26,6 +26,8 @@ export type LiveSession = {
   /** The transport dropped without the remote ending the session; reconnecting may resume it. */
   lost?: true;
   attached?: import('./workspace').SessionAttachment;
+  /** The `LAZYSH_TERMINAL` identifier of the agent this terminal was launched to run: its Agent view follows the one report that names it. */
+  launchedTerminal?: string;
 };
 
 export function modifiedTerminalText(data: string, ctrl: boolean, alt: boolean): string {

@@ -12,7 +12,7 @@ pub(super) fn environment(directory: &Path) -> String {
     let agent = directory.join("claude-stub");
     fs::write(
         &agent,
-        "#!/bin/sh\nprintf 'AGENT<%s>' \"$PWD\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END\\n'\n",
+        "#!/bin/sh\nprintf 'AGENT<%s>' \"$PWD\"\nfor a in \"$@\"; do printf '<%s>' \"$a\"; done\nprintf 'END\\n'\nprintf 'ID<%s>\\n' \"${LAZYSH_TERMINAL-unset}\"\n",
     )
     .unwrap();
     fs::set_permissions(&agent, fs::Permissions::from_mode(0o755)).unwrap();
@@ -107,6 +107,15 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
         assert!(!directory.join(name).exists() && !folder.join(name).exists());
     }
     assert!(!directory.join("new parent").join("INJECTED1").exists());
+
+    // The identifier the app chose reaches the agent's environment, where its hooks read it; a launch without one sets none.
+    let terminal = "0123456789abcdef0123456789abcdef";
+    let mut identified = request();
+    identified["terminalId"] = terminal.into();
+    let (_, output) = run(app, id, identified).await;
+    assert!(output.contains(&format!("ID<{terminal}>")), "{output:?}");
+    let (_, output) = run(app, id, request()).await;
+    assert!(output.contains("ID<unset>"), "{output:?}");
 
     // A folder that is not there stops the terminal with the shell's own error and no agent output.
     let missing = directory.join("missing");

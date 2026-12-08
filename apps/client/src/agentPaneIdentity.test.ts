@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {attachedPaneServer,herdrPaneOf,paneAgent,validPaneIdentity,zellijPane} from './agentPaneIdentity';
+import {attachedPaneServer,herdrPaneOf,launchedTerminalPane,paneAgent,validPaneIdentity,zellijPane} from './agentPaneIdentity';
 import type {AgentSession} from './AgentPanel';
 
 it('reads the session and the pane number of a Zellij report, session names with colons included',()=>{
@@ -39,4 +39,10 @@ it('names the server a display is attached to as the companion records it',()=>{
 it('reads the session and pane id of a Herdr report',()=>{
   expect(herdrPaneOf('herdr:work:w3V:p1')).toEqual({session:'work',pane:'w3V:p1'});
   for(const id of ['herdr:..:w3V:p1','herdr:work:p1','%4',null])expect(herdrPaneOf(id)).toBeUndefined();
+});
+
+it('knows a launched terminal only by the exact identifier lazysh exports',()=>{
+  const id='0123456789abcdef0123456789abcdef';
+  expect(launchedTerminalPane(`lazysh:${id}`)).toBe(true);
+  for(const other of [null,undefined,'',`lazysh:${id.toUpperCase()}`,`lazysh:${id.slice(1)}`,`lazysh:${id}0`,`lazysh:${id}\n`,'%7','zellij:work:3'])expect(launchedTerminalPane(other)).toBe(false);
 });
