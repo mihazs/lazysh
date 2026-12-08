@@ -47,6 +47,8 @@ test('header inbox shows unread attention and clears it when archived',async({pa
   const button=page.getByRole('button',{name:'Notification inbox',exact:true});
   await expectReachable(page,button);
   await expect(button).toHaveAccessibleDescription('Needs you');
+  // Wider phones hide the bell without unread attention so the session title keeps its room; with attention it stays.
+  if(testInfo.project.name==='phone'){await page.setViewportSize({width:390,height:844});await expect(button).toBeVisible();await page.setViewportSize({width:320,height:844});}
   await inbox.getByRole('article',{name:'Claude Code'}).first().getByRole('button',{name:'Archive'}).click();
   await expect(button).not.toHaveAttribute('aria-describedby');
   await page.evaluate(async row=>{
