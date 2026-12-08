@@ -20,6 +20,8 @@ async function open(page:Page,options:{title?:string;loop?:boolean;reduced?:bool
 /** `scrollLeft` is negative in a right-to-left page; `left` is the distance from the start edge either way. */
 const metrics=(region:Locator)=>region.evaluate(node=>({left:Math.abs(Math.round(node.scrollLeft)),scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,line:parseFloat(getComputedStyle(node).lineHeight),ellipsis:getComputedStyle(node).textOverflow==='ellipsis'}));
 const left=async(region:Locator)=>(await metrics(region)).left;
+/** A key pressed while the previous key's smooth scroll still runs is dropped, so wait until the offset stops moving. */
+const settled=async(region:Locator)=>{let last=-1;await expect.poll(async()=>{const now=await left(region);const same=now===last;last=now;return same;}).toBe(true);};
 const end=async(region:Locator)=>{const m=await metrics(region);return m.scrollWidth-m.clientWidth;};
 
 /** From here the header's timers run only when the test says so. */
@@ -128,6 +130,7 @@ test('the scrolling regions pass axe and the arrow keys scroll them, toward the 
     await region.focus();
     await page.keyboard.press('ArrowRight');
     await expect.poll(()=>left(region)).toBeGreaterThan(0);
+    await settled(region);
     await page.keyboard.press('ArrowLeft');
     await expect.poll(()=>left(region)).toBe(0);
   }
@@ -136,6 +139,7 @@ test('the scrolling regions pass axe and the arrow keys scroll them, toward the 
   await title.focus();
   await page.keyboard.press('ArrowLeft');
   await expect.poll(()=>left(title)).toBeGreaterThan(0);
+  await settled(title);
   await page.keyboard.press('ArrowRight');
   await expect.poll(()=>left(title)).toBe(0);
 });
