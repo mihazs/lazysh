@@ -10,6 +10,15 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.10.0] - 2026-12-08
+
+### New
+
+- **rmux:** open Jump To on verified RMUX 0.11 SSH terminals ([#4005](https://github.com/mihazs/lazysh/pull/4005))
+- **multiplexers:** browse local Herdr workspaces ([#4000](https://github.com/mihazs/lazysh/pull/4000))
+- **agents:** the Agent view follows the agent that New agent starts in a session with no multiplexer ([#3999](https://github.com/mihazs/lazysh/pull/3999))
+- **agent:** add `lazysh-agent setup` and `uninstall` for the browser shim and hooks, with repair after an update ([#3998](https://github.com/mihazs/lazysh/pull/3998))
+
 ## [2.9.1] - 2026-12-08
 
 ### Fixed

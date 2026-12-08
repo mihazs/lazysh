@@ -1,0 +1,5 @@
+- open Jump To on verified RMUX 0.11 SSH terminals
+- browse local Herdr workspaces
+- the Agent view follows the agent that New agent starts in a session with no multiplexer
+- add lazysh-agent setup and uninstall for the browser shim and hooks, with repair after an update
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.10.0

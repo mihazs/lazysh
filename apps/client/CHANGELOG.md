@@ -1,5 +1,31 @@
 # @lazysh/client
 
+## 2.10.0
+
+### Minor Changes
+
+- feat(rmux): open Jump To on verified RMUX 0.11 SSH terminals ([#4005](https://github.com/mihazs/lazysh/pull/4005))
+
+  <details><summary>Details</summary>
+
+  Jump To appears when lazysh has bound the active RMUX 0.11 display over SSH.
+
+  </details>
+- feat(multiplexers): browse local Herdr workspaces ([#4000](https://github.com/mihazs/lazysh/pull/4000))
+
+  <details><summary>Details</summary>
+
+  A desktop session on the default local shell can browse and focus its Herdr workspaces from the Workspaces navigation. Pane focus still needs the companion; other local targets keep their existing limitations.
+
+  </details>
+- feat(agents): the Agent view follows the agent that New agent starts in a session with no multiplexer ([#3999](https://github.com/mihazs/lazysh/pull/3999))
+
+  <details><summary>Details</summary>
+
+  The new terminal now runs the agent under a random `LAZYSH_TERMINAL` identifier, shown in the reviewed command. The companion's hook reports it, and the Agent view of that terminal opens the conversation of the one report that names it, with no manual pick. A host whose companion predates the identity keeps the picker.
+
+  </details>
+
 ## 2.9.1
 
 ### Patch Changes
