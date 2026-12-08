@@ -258,25 +258,30 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   header and the row below the composer read **Working in the background** with what runs ("2 sub-agents, 1
   shell or monitor"), the board row lists the same under its summary, and a Herdr pane status of idle or done
   does not outrank it. A companion that sends no `background` changes nothing.
-  Each workflow that runs is its own row of the background-work panel; one whose run files the companion has not
-  read yet (only its launch is known) says **Started; details are not available yet** instead of an empty row, and
-  one launched from a `scriptPath` is titled by the script's file name until the run reports its own name. A workflow's row header shows the time since that workflow's own start (not the
-  session's): it counts up while the run is running and stays at its end time once the run is done, failed or stopped.
-  While a workflow runs, a one-line **progress strip** sits below the message field, outside the background-work list: its
-  name, the running phase ("Review 2 of 4"), a bar with one segment per phase (each filled by the share of that phase's
-  agents that finished), agents finished of known, and the run's own elapsed time. With several running workflows it
-  shows the latest and "+N more"; a launch without details shows a moving bar and cannot be opened. The strip ends with
-  the run (done, failed or stopped).
+  Every dynamic workflow is collapsed into **one badge** in the status chip row, next to the shell and monitor counters
+  and not beside the sub-agent toggle: **2 workflows** (**1 workflow**), a pulsing dot while one runs, and the elapsed time
+  of the workflow that has run longest. Tapping the badge opens the list **under the chip row**, outside its sideways scroll, so
+  nothing is clipped; tapping it again, or the last active workflow ending, closes it. A row per workflow shows its name (a
+  script-file launch is titled by the file name until the run reports its own), its state, the running phase ("Review 2 of 4"),
+  agents finished of known, the time since that workflow's own start (counting up while it runs, frozen at its end once it is done,
+  failed or stopped) and a bar with one segment per phase, each filled by the share of that phase's agents that finished.
+  Running workflows come first, then the ones not confirmed, then the ended ones newest end first, three of them and **N more**.
+  A launch whose run files the companion has not read yet (only its launch is known) shows a moving bar and **Started; details are not
+  available yet**, and cannot be opened. The sub-agent toggle (**N running**) counts and lists what is not a workflow.
+  The badge is there as long as a workflow runs, also when the Agent view was opened while it already ran: the companion
+  reads the work from the whole conversation, not only the part the page shows, including a conversation over 16 MiB that is
+  read from its newest part.
 
-  **Explore a workflow.** Tapping the strip, or **Explore** on a workflow row, opens the workflow in place of the
+  **Explore a workflow.** Tapping a workflow row opens it in place of the
   conversation (no dialog, and the composer is hidden, so the keyboard is closed): header with state, elapsed time,
   bar and totals; an **All / Running / Failed** filter (Failed includes stopped agents); the phases, with only the
   running one open; and each agent's state, tool calls, tokens, duration, last line and **Open conversation**. A phase
   lists its first 20 agents, always including failed and stopped ones, and **Show N more agents** for the rest. It
   updates while the run goes and freezes when it ends. **Back to the conversation** returns to the timeline where it
-  was; an agent opened from the explorer returns to the explorer with its place kept. The strip has a fixed height, so
-  the keyboard opening does not move it and neither the strip nor the explorer takes focus from the terminal input.
-  Prompt, result and error per agent, and stopping a workflow, are not here yet.
+  was, with the badge's list still open; an agent opened from the explorer returns to the explorer with its place kept. The
+  row opens on a tap without taking focus from the terminal input.
+  Each agent also shows its model and attempt, and its prompt, result or error; the run shows its script name, arguments, return value
+  and error, each bounded by the companion and cut with **Show more**. Stopping a workflow is not here yet.
   The shell and monitor counters count the tasks that still run (a launch that is not confirmed is not counted, and a
   kind with nothing running has no counter). Their list shows running tasks first, then the unconfirmed ones, then the
   ended ones newest first; the ended ones beyond three fold behind **N more**. A monitor ends as done at the notice
@@ -370,13 +375,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   after 8 s, **Not sent** with **Retry** (bind again, send once) when nothing was written,
   and **Delivery is unknown** with no Retry once writing began. **Request stop** needs a
   second press within 4 s, because Escape interrupts a running turn.
-- The status block (workflow strip, model chip, background counters and the **Working** row)
+- The status block (model chip, background counters, the workflow badge and the **Working** row)
   sits below the message field, so the field stays next to the timeline.
-  The model chip and the background counters share one row, however many there are: what does not
+  The model chip, the background counters and the workflow badge share one row, however many there are: what does not
   fit scrolls sideways (touch momentum, no scrollbar, a soft fade at the clipped edge, nothing passed on
   to the page), so the block does not grow taller. A chip is never squeezed or wrapped, a focused chip is
   scrolled into view, and a horizontal swipe on a row that overflows scrolls it instead of switching
-  between the terminal and the Agent view. The lists the counters open sit below the row, outside the scroll.
+  between the terminal and the Agent view. The lists the counters and the workflow badge open sit below the row, outside the scroll.
 - `@` in the composer opens a picker of the files and folders of the folder the agent works
   in (the project the hook report names, listed over the same SFTP read the Files explorer
   uses, at most 150 ms after the last key, one listing per folder per conversation). A

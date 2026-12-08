@@ -26,6 +26,20 @@ impl Log {
     fn result(&mut self, minute: u32, id: &str, text: &str, error: bool) {
         self.push("user", minute, json!([{"type":"tool_result","tool_use_id":id,"content":[{"type":"text","text":text}],"is_error":error}]));
     }
+    fn background_agent(&mut self, minute: u32, id: &str, description: &str, agent_id: &str) {
+        self.call(
+            minute,
+            id,
+            "Agent",
+            json!({"description":description,"run_in_background":true}),
+        );
+        self.result(
+            minute,
+            id,
+            &format!("Async agent launched successfully.\nagentId: {agent_id}"),
+            false,
+        );
+    }
     fn notice(&mut self, minute: u32, body: &str) {
         self.push(
             "user",
@@ -330,18 +344,7 @@ fn a_failed_stop_a_failed_launch_and_an_unknown_notice_are_not_guessed() {
 fn a_finished_sub_agent_carries_its_tokens_and_run_time_and_a_workflow_waits_for_its_notice() {
     let mut log = Log(Vec::new());
     log.push("user", 0, json!("Go"));
-    log.call(
-        1,
-        "a1",
-        "Agent",
-        json!({"description":"Review","run_in_background":true}),
-    );
-    log.result(
-        1,
-        "a1",
-        "Async agent launched successfully.\nagentId: a1x",
-        false,
-    );
+    log.background_agent(1, "a1", "Review", "a1x");
     log.call(
         1,
         "w1",
@@ -1162,4 +1165,85 @@ fn shells_and_monitors_of_a_sub_agent_count_until_a_notice_delivered_as_an_attac
     assert_eq!(row(&work, "subagent:a1b2:wait")["taskId"], "wait1");
     // The moved command and the monitor whose notices arrived as attachments are over, so they are not lifted at all.
     assert_eq!(work.iter().filter(|t| t["kind"] != "agent").count(), 3);
+}
+
+/// A conversation over 16 MiB is read from its newest part. Everything launched before that part is still the
+/// conversation's background work: a workflow still running when the Agent view opens must not vanish with the old part.
+#[test]
+fn work_launched_before_the_newest_part_of_a_long_conversation_is_still_listed() {
+    let mut log = Log(Vec::new());
+    log.push("user", 0, json!("Go"));
+    log.background_agent(1, "a1", "Review", "a1x");
+    for (minute, id, name, task, run) in [
+        (2, "w1", "ship-release", "w1x", "wf_ship-1"),
+        (3, "w2", "triage", "w2x", "wf_triage-1"),
+    ] {
+        log.call(
+            minute,
+            id,
+            "Workflow",
+            json!({"script":format!("export const meta = {{\n  name: '{name}',\n}};")}),
+        );
+        log.result(
+            minute,
+            id,
+            &format!("Workflow launched in background. Task ID: {task}\nTranscript dir: /s/subagents/workflows/{run}\nRun ID: {run}"),
+            false,
+        );
+    }
+    log.call(
+        4,
+        "sh",
+        "Bash",
+        json!({"command":"sleep 999","run_in_background":true}),
+    );
+    log.result(
+        4,
+        "sh",
+        "Command running in background with ID: sh1. Output is being written to: /t/sh1.output",
+        false,
+    );
+    // Not background work: a foreground command and a read, whose results are large.
+    log.call(5, "fg", "Bash", json!({"command":"ls"}));
+    log.result(5, "fg", &"x".repeat(100_000), false);
+    for n in 0..90 {
+        let kind = if n % 2 == 0 { "assistant" } else { "user" };
+        log.push(kind, 6, json!([{"type":"text","text":"y".repeat(200_000)}]));
+    }
+    log.notice(
+        10,
+        "<task-id>w2x</task-id>\n<status>completed</status>\n<summary>Triaged</summary>",
+    );
+    log.push(
+        "assistant",
+        11,
+        json!([{"type":"text","text":"Still working."}]),
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("long.jsonl");
+    log.save(&path);
+    assert!(fs::metadata(&path).unwrap().len() > 16 * 1024 * 1024);
+
+    let work = read_work(&path);
+    let states: Vec<_> = work
+        .iter()
+        .map(|task| {
+            (
+                task["id"].as_str().unwrap(),
+                task["state"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("a1", "running"),
+            ("w1", "running"),
+            ("w2", "done"),
+            ("sh", "running")
+        ]
+    );
+    assert_eq!(row(&work, "w1")["title"], "ship-release");
+    assert_eq!(row(&work, "w1")["runId"], "wf_ship-1");
+    assert_eq!(row(&work, "w1")["startedAt"], "2026-11-11T10:02:00Z");
 }

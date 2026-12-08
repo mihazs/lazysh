@@ -1,7 +1,7 @@
 //! A bounded index of Claude records. Message bodies are re-read only for the requested page.
 use super::conversation::{
     active_chain, activity, claude_message, is_conversation_record, is_main, prepare_records,
-    ClaudeContext,
+    project_claude_after, ClaudeContext,
 };
 use super::window::{self, Window};
 use super::{
@@ -10,7 +10,7 @@ use super::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
 };
@@ -105,31 +105,103 @@ fn read_record(file: &mut File, offset: u64, info: &RecordInfo) -> Result<Value>
     serde_json::from_slice(&bytes).map_err(|_| Error::InvalidEvent)
 }
 
-/// The prefix records that carry queue and session state, which are small and start with their type. Other lines are
-/// skipped without being parsed. shortcut: this still reads the prefix once and drops state lines over 1 MiB; index it if reads get slow.
-fn state_lines(file: &mut File, end: u64) -> Result<Vec<u8>> {
+/// Background work names whose calls start or stop a task (see `work::start`).
+const WORK_TOOLS: [&str; 6] = [
+    r#""name":"Workflow""#,
+    r#""name":"Agent""#,
+    r#""name":"Task""#,
+    r#""name":"Monitor""#,
+    r#""name":"TaskStop""#,
+    r#""name":"Bash""#,
+];
+
+/// The `tool_use_id`s a line's results name.
+fn result_ids(line: &str) -> impl Iterator<Item = &str> {
+    const KEY: &str = r#""tool_use_id":""#;
+    line.match_indices(KEY).filter_map(|(at, _)| {
+        let rest = &line[at + KEY.len()..];
+        Some(&rest[..rest.find('"')?])
+    })
+}
+
+/// A record before the suffix that launches, settles or stops background work, or `None` for any other line. `calls` holds the
+/// ids of the launches seen so far (a foreground `Bash` call is `Some(false)`: only a result that says Claude Code moved it to the
+/// background counts), so a result is parsed only when it answers one. A line that is not worth parsing is never parsed.
+fn work_record(
+    line: &[u8],
+    calls: &mut HashMap<String, bool>,
+    seen: &mut HashSet<String>,
+) -> Option<Value> {
+    let line = std::str::from_utf8(line).ok()?;
+    let notice = line.contains("<task-notification>");
+    let launch =
+        line.contains(r#""type":"tool_use""#) && WORK_TOOLS.iter().any(|name| line.contains(name));
+    let answer = line.contains(r#""type":"tool_result""#)
+        && result_ids(line).any(|id| match calls.get(id) {
+            Some(background) => *background || line.contains("was moved to the background"),
+            None => false,
+        });
+    if !(notice || launch || answer) {
+        return None;
+    }
+    let record: Value = serde_json::from_str(line).ok()?;
+    if !is_conversation_record(&record) || !is_main(&record) {
+        return None;
+    }
+    if !seen.insert(record["uuid"].as_str()?.to_owned()) {
+        return None;
+    }
+    for block in record["message"]["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let (Some("tool_use"), Some(id)) = (block["type"].as_str(), block["id"].as_str()) {
+            let foreground = block["name"] == "Bash" && block["input"]["run_in_background"] != true;
+            calls.insert(id.to_owned(), !foreground);
+        }
+    }
+    Some(record)
+}
+
+/// What the file before the suffix still contributes: the small records that carry queue and session state, as lines, and the
+/// records that launch, settle or stop background work, parsed. Other lines are skipped without being parsed.
+/// shortcut: this reads the prefix once per page and does not follow `parentUuid`, so work of an abandoned branch is kept
+/// and a line over 4 MiB is dropped; index it if reads get slow or rewinds matter.
+fn earlier_records(file: &mut File, end: u64) -> Result<(Vec<u8>, Vec<Value>)> {
     const STATE: [&[u8]; 4] = [
         br#"{"type":"queue-operation""#,
         br#"{"type":"permission-mode""#,
         br#"{"type":"cost-state""#,
         br#"{"type":"worktree-state""#,
     ];
-    const CHUNK: u64 = 1024 * 1024;
     file.seek(SeekFrom::Start(0))?;
     let mut reader = BufReader::new(file.take(end));
-    let (mut state, mut chunk) = (Vec::new(), Vec::new());
+    let (mut state, mut work, mut chunk) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut calls, mut seen) = (HashMap::new(), HashSet::new());
     loop {
         chunk.clear();
-        if (&mut reader).take(CHUNK).read_until(b'\n', &mut chunk)? == 0 {
-            return Ok(state);
+        if (&mut reader)
+            .take(MAX_RECORD)
+            .read_until(b'\n', &mut chunk)?
+            == 0
+        {
+            return Ok((state, work));
         }
         let mut whole = chunk.last() == Some(&b'\n');
-        if STATE.iter().any(|prefix| chunk.starts_with(prefix)) && whole {
-            state.extend_from_slice(&chunk);
+        if whole {
+            if STATE.iter().any(|prefix| chunk.starts_with(prefix)) {
+                state.extend_from_slice(&chunk);
+            } else {
+                work.extend(work_record(&chunk, &mut calls, &mut seen));
+            }
         }
         while !whole {
             chunk.clear();
-            whole = (&mut reader).take(CHUNK).read_until(b'\n', &mut chunk)? == 0
+            whole = (&mut reader)
+                .take(MAX_RECORD)
+                .read_until(b'\n', &mut chunk)?
+                == 0
                 || chunk.last() == Some(&b'\n');
         }
     }
@@ -167,8 +239,9 @@ fn tail(
                 .map(|position| position + 1)
         };
         if let Some(body_start) = body_start {
-            let project = |bytes: Vec<u8>| {
-                super::conversation::project_claude_bounded(
+            let project = |earlier: &[Value], bytes: Vec<u8>| {
+                project_claude_after(
+                    earlier,
                     bytes,
                     limit,
                     images,
@@ -178,7 +251,7 @@ fn tail(
                     window,
                 )
             };
-            if let Ok(mut page) = project(bytes[body_start..].to_vec()) {
+            if let Ok(mut page) = project(&[], bytes[body_start..].to_vec()) {
                 if page.truncated || start == 0 {
                     let mut selected = open()?;
                     before.same_file(&selected)?;
@@ -194,10 +267,11 @@ fn tail(
                         return Err(Error::InvalidEvent);
                     }
                     if start > 0 {
-                        // The prefix holds the queue and session state the suffix alone would lose.
-                        let mut state = state_lines(&mut open()?, start + body_start as u64)?;
+                        // The prefix holds the queue, session state and background work the suffix alone would lose.
+                        let (mut state, work) =
+                            earlier_records(&mut open()?, start + body_start as u64)?;
                         state.extend_from_slice(&bytes[body_start..]);
-                        page = project(state)?;
+                        page = project(&work, state)?;
                     }
                     page.next_offset = before.len();
                     return Ok(Some(page));
