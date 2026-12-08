@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.15.0
+
+### Minor Changes
+
+- feat(agents): write the Agent view composer text into the agent's input box on tmux ([#4035](https://github.com/mihazs/lazysh/pull/4035))
+
+  <details><summary>Details</summary>
+
+  Text typed in the Agent view composer now goes into the input box of Claude Code or Codex on tmux, without Enter, once it has settled for about 600 ms, so continuing in the terminal starts from it. The box is emptied and read back first, text typed in the terminal since the last sync is never overwritten, and a draft with attachments, a dialog or a box that cannot be read exactly is skipped. Herdr and Zellij still mirror from the terminal only.
+
+  </details>
+
 ## 2.14.1
 
 No changes in this release.
