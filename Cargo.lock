@@ -4025,7 +4025,7 @@ dependencies = [
 
 [[package]]
 name = "lazysh-access-lease"
-version = "2.15.0"
+version = "2.26.4"
 dependencies = [
  "serde",
  "serde_json",

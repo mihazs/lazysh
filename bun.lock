@@ -114,7 +114,7 @@
     },
     "packages/access-lease": {
       "name": "@lazysh/access-lease",
-      "version": "2.15.0",
+      "version": "2.26.4",
     },
     "packages/account-usage": {
       "name": "@lazysh/account-usage",
