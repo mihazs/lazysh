@@ -174,10 +174,44 @@ pub(crate) fn insert(
             &source.session_id,
         )?;
     }
+    if let Some(path) = source.path.as_deref() {
+        let known: Option<(Option<String>, bool)> = transaction
+            .query_row(
+                "SELECT path,ambiguous FROM claude_reported_history WHERE session_id=?1",
+                [&source.session_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((Some(previous), false)) = known {
+            if rewound_rollout(&previous, path, &source.session_id) {
+                transaction.execute("UPDATE claude_reported_history SET path=?2,pane_id=?3,updated_at=?4 WHERE session_id=?1", params![source.session_id, path, source.pane_id, now.timestamp_millis()])?;
+                return retain(transaction, now);
+            }
+        }
+    }
     // A conflict stays ambiguous for its retained lifetime, even if another
     // event repeats the original path. Never choose a guessed latest source.
     transaction.execute("INSERT INTO claude_reported_history(session_id,path,pane_id,updated_at,ambiguous) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(session_id) DO UPDATE SET path=CASE WHEN ambiguous=0 AND path=excluded.path THEN path ELSE NULL END,pane_id=CASE WHEN ambiguous=0 AND path=excluded.path THEN excluded.pane_id ELSE NULL END,ambiguous=CASE WHEN ambiguous=1 OR path IS NOT excluded.path THEN 1 ELSE 0 END,updated_at=excluded.updated_at", params![source.session_id, source.path, source.pane_id, now.timestamp_millis(), source.path.is_none()])?;
     retain(transaction, now)
+}
+
+/// The thread and the start time of a Codex rollout file name, and whether it is a segment: `rollout-<time>-<thread>.jsonl`
+/// is a thread's first file, `rollout-<time>-<thread>_<segment>.jsonl` the one the TUI starts when the conversation is rewound.
+fn rollout_name(path: &str) -> Option<(&str, &str, bool)> {
+    let name = Path::new(path).file_name()?.to_str()?;
+    let rest = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let (time, rest) = (rest.get(..19)?, rest.get(20..)?);
+    let (thread, segment) = rest
+        .split_once('_')
+        .map_or((rest, false), |(thread, _)| (thread, true));
+    Some((time, thread, segment))
+}
+
+/// Whether `next` is the rollout Codex started when it rewound the session that reported `previous`: the same session id in
+/// both names, a segment file, and not older. This is the one change of path that is not a conflict, and it is decided from
+/// the two names alone: nothing is read from disk and no newest file is guessed.
+fn rewound_rollout(previous: &str, next: &str, session_id: &str) -> bool {
+    matches!((rollout_name(previous), rollout_name(next)), (Some((before, old, _)), Some((after, new, true))) if old == session_id && new == session_id && after >= before && previous != next)
 }
 
 impl Store {

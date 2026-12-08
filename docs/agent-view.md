@@ -951,6 +951,26 @@ transcript, so it works for dialogs no hook or transcript record describes.
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
   the card says **The agent is waiting for you in the terminal**. Dialogs that read text (login codes, the "Tell Claude what to change" field) stay in the terminal. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
 
+### Rewind and edit a previous prompt
+
+Every agent below can rewind a conversation to an earlier prompt in its TUI and put that prompt back for editing. The conversation the Agent view shows
+is the one the TUI shows after that: the abandoned turns leave the view and the edited prompt and its answer take their place. Rewinding itself writes
+nothing in Claude Code, and the view cannot know about it until the prompt is sent again (the terminal shows the rewound screen meanwhile).
+Starting a rewind from the app ("Rewind" in the options, "Edit and resend from here" on a message) is the second slice
+([#4138](https://github.com/mihazs/lazysh/issues/4138)): it is not shipped yet, and every row says so.
+
+| Agent | TUI gesture | What it writes | How the Agent view reads it | Evidence |
+| --- | --- | --- | --- | --- |
+| Claude Code | `/rewind` or Esc Esc, pick a prompt, then Restore code and conversation, Restore conversation, Restore code, Summarize from here, Summarize up to here | Nothing until the prompt is sent again; then a `user` record whose `parentUuid` is the record before the rewound prompt, in the same file, and a `last-prompt` marker. The old turns stay as a dead branch. No hook fires | The active branch: the chain from the newest main leaf back through `parentUuid`. The stream sends a new generation, so dropped turns leave; tool calls stay paired with their results | Recorded on 2.1.326 with tool calls and a code restore (`tests/fixtures/claude-rewind.jsonl`, `watch.rs`) |
+| Codex 0.174.0 | Esc Esc, Left or Right to a prompt, Enter | A new rollout file for the same thread, `rollout-<time>-<thread>_<segment>.jsonl`, with `session_meta.history_base` (the file it continues, the cut ordinal and byte offset); the first rollout is untouched. Hooks send `SessionEnd` for the old file, then `SessionStart` with `source: "resume"` and the new `transcript_path`, same `session_id`. It restores the conversation only | The reported path may change to a later `_<segment>` rollout of the same session id: the companion issues a new reference and the old one stops reading. Any other change of path stays ambiguous. A rollout continuing a `_<segment>` file reads through its base. Herdr's lookup by thread id takes the newest rollout. Older `thread_rolled_back` events are still read | Recorded on 0.174.0, two chained rewinds (`tests/fixtures/codex-rewind`, `tests/codex_rewind.rs`, Vitest "moves to the conversation a rewind in the TUI started") |
+| OpenCode | `/undo`, `/redo` | `revert` (`messageID`) on the session row of its database; the messages stay | The reader cuts the conversation at the revert boundary | Read in code and covered by `tests/opencode_conversation.rs`; no real session recorded here |
+| Gemini CLI | `/rewind` or Esc Esc on an empty prompt (`/restore` is a separate checkpoint feature) | A `{"$rewindTo":"<messageId>"}` line appended to the session file | `$rewindTo` drops the message and all after it | Public source and `tests/gemini_conversation.rs`; not installed here |
+| Grok Build | `/rewind` (alias `/undo`) or Esc Esc | A `rewind_marker` with `target_prompt_index` in `updates.jsonl` | The page names the branch `grok-rewind-<position>` and drops the abandoned actions | `tests/grok_conversation.rs`; not installed here |
+| Kimi Code | `/undo [count]` or Esc Esc | `agent.switched` (reason `undo`), `context.undo`, `context.undone` in `wire.jsonl`: a tree, not a truncation | Not followed: the records-only reader shows every record, so an undone turn still appears ([#4146](https://github.com/mihazs/lazysh/issues/4146)) | Public source only |
+| Antigravity, Cline, GitHub Copilot CLI, omp, Pi, Amp, Cursor CLI, Factory Droid | See [#4147](https://github.com/mihazs/lazysh/issues/4147) | Unknown, a new session file (omp, Cline CLI) or a tree inside the file (Pi) | Read-only records or state only; no conversation to go stale | Public docs and source only |
+
+A rewind that was started and not confirmed changes nothing on disk, so the view keeps the conversation until the agent writes.
+
 ### First-run dialogs
 
 A freshly started agent has no hook report and no transcript until its first dialog is answered (Claude Code's theme page, login, folder trust,
