@@ -358,7 +358,7 @@ fn read_with(
 
 // The selected file is explicit. Only its recognizable sessions/archive tree can
 // supply referenced prefixes; an arbitrary exported JSONL cannot expand its scope.
-fn home(path: &Path) -> Result<PathBuf> {
+pub(super) fn home(path: &Path) -> Result<PathBuf> {
     if !path.is_absolute()
         || path
             .components()
@@ -387,7 +387,7 @@ fn home(path: &Path) -> Result<PathBuf> {
     }
     Err(Error::InvalidArgument)
 }
-fn directory_owned(path: &Path) -> Result<()> {
+pub(super) fn directory_owned(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(Error::InvalidArgument);

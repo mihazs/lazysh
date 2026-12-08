@@ -4,7 +4,7 @@ import '../../src/AgentView.css';
 import {accessSnapshot,applyAccessStatus} from '../../src/access';
 
 /** The Agent view's timeline reader bound to a synthetic conversation; the page's `agent_transcript` answers come from the test. */
-export function mountAgentWorkHarness(agent: 'claude' | 'gemini' = 'claude') {
+export function mountAgentWorkHarness(agent: 'claude' | 'codex' | 'gemini' = 'claude') {
   applyAccessStatus({initialized:true,supported:true,reason:'Synthetic browser access fixture.',enabled:true,locked:false,
     generation:String(BigInt(accessSnapshot().status?.generation??'0')+1n),nonce:'a'.repeat(64)});
   const host=document.createElement('section');

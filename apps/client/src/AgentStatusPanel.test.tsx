@@ -190,6 +190,17 @@ describe('AgentStatusPanel from the companion work list', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Open conversation'}));
     expect(opened).toEqual(['/s/subagents/agent-1.jsonl']);
   });
+  it('lists a Codex sub-agent with its nickname and role, and a stopped one as stopped, each beside its title', () => {
+    vi.useFakeTimers({now: clock});
+    render(<AgentStatusPanel messages={[]} work={[
+      {...work[2], kind: 'agent', id: 't1', title: 'auth_review', subtitle: 'Bacon (reviewer)', state: 'running', startedAt: agoIso(5000)},
+      {...work[2], kind: 'agent', id: 't2', title: 'closure_review', subtitle: 'Hume', state: 'stopped', startedAt: agoIso(60_000), endedAt: agoIso(1000)}]} />);
+    fireEvent.click(screen.getByRole('button', {name: '1 running'}));
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0].textContent).toContain('auth_review');
+    expect(rows[0].textContent).toContain('Bacon (reviewer)');
+    expect(rows[1].textContent).toMatch(/Hume.*Stopped/);
+  });
   it('shows no panel while nothing is running or unconfirmed, and says not confirmed when only that is left', () => {
     vi.useFakeTimers({now: clock});
     const {container, rerender} = render(<AgentStatusPanel messages={[]} work={[work[2]]} />);

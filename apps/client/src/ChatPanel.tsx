@@ -735,7 +735,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const promptTexts = useMemo(() => flow.filter(message => message.role === 'user' && !message.event).map(message => message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n')).filter(Boolean), [flow]);
   useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text)), [onPrompts, promptTexts, queued]);
   // A sub-agent's own conversation opens in place of this one; Back restores the reader where it was.
-  const [child, setChild] = useState<{path: string; title: string}>();
+  const [child, setChild] = useState<{path: string; title: string; agent: 'claude' | 'codex'}>();
   // A workflow opens its explorer the same way (by id, so it follows the live list); an agent opened from it returns to it.
   const [explorer, setExplorer] = useState<string>();
   const parentView = useRef<{outer: ScrollPosition; list: number} | undefined>(undefined);
@@ -743,7 +743,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   function openChild({childPath, label}: StatusItem) {
     if (!childPath || !access.current()) return;
     holdView();
-    setChild({path: childPath, title: label});
+    // A Claude Code sub-agent's file and a Codex sub-agent's rollout are each read by their parent's own reader.
+    setChild({path: childPath, title: label, agent: agent === 'codex' ? 'codex' : 'claude'});
   }
   useLayoutEffect(() => {
     const saved = parentView.current;
@@ -851,7 +852,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {explorer && <AgentWorkflowExplorer work={work ?? []} id={explorer} hidden={!!child} onBack={() => setExplorer(undefined)} onOpen={openChild} />}
       {child && <div className="agent-child">
         <header><button type="button" className="subtle-button" onClick={() => setChild(undefined)}><ArrowLeft size={18} aria-hidden="true"/>{t(explorer ? 'agentWorkflowBack' : 'agentStatusBack')}</button><strong title={child.title}>{child.title}</strong></header>
-        <ChatPanel sessionId={sessionId} bound={{agent: 'claude', path: child.path}} timeline allowStage={false} />
+        <ChatPanel sessionId={sessionId} bound={{agent: child.agent, path: child.path}} timeline allowStage={false} />
       </div>}
       {!bound && <>
       <h3>{t("chatTitle")}</h3>
