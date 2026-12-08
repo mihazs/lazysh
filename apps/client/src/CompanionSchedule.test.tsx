@@ -23,7 +23,7 @@ it('keeps a conflicting draft while loading the current revision for review',asy
 });
 it('rejects invalid input and does not promise a timer state the host did not confirm',async()=>{
   answer({get_companion_schedule:[schedule],set_companion_timer:[schedule]});render(<CompanionSchedule sessionId="a" visible revision={4} reload={0}/>);
-  fireEvent.change(await screen.findByLabelText('Install window in host local time (optional)'),{target:{value:'12:00-12:00'}});fireEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+  fireEvent.change(await screen.findByLabelText('Install window (host time, optional)'),{target:{value:'12:00-12:00'}});fireEvent.click(screen.getByRole('button',{name:'Save schedule'}));
   expect(screen.getByRole('alert').textContent).toContain('valid window');expect(calls('update_companion_schedule')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button',{name:'Enable scheduled timer'}));await screen.findByText('The host did not confirm the requested timer state.');
 });
