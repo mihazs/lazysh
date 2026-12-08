@@ -100,7 +100,7 @@ pub(super) fn project_claude(
 
 /// A 16 MiB snapshot holds at most this many records of any realistic size; the cap stops a file of
 /// tiny records from costing more memory than the snapshot budget implies.
-const MAX_RECORDS: usize = 100_000;
+pub(super) const MAX_RECORDS: usize = 100_000;
 
 /// One Claude record as a page message. A block longer than the client accepts is cut and says so, never refused.
 pub(super) fn claude_message(record: &Value, inline_images: bool, position: u64) -> Option<Value> {
@@ -300,7 +300,7 @@ pub(super) fn project_claude_after(
                 }
                 records.push((offset, record));
                 if records.len() > record_limit {
-                    return Err(Error::InvalidArgument);
+                    return Err(Error::TooLarge);
                 }
             }
         }
