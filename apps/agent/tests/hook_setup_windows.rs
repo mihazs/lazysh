@@ -28,6 +28,8 @@ use std::{
 };
 #[path = "support/binary.rs"]
 mod binary;
+#[path = "support/exec_hook.rs"]
+mod exec_hook;
 #[path = "support/json_output.rs"]
 mod json_output;
 #[path = "support/plugin_cases.rs"]
@@ -39,8 +41,12 @@ const PLUGIN_AGENTS: [record::Agent; 3] = [
     record::Agent::Cline,
     record::Agent::Amp,
 ];
-/// Spaces, a quote, a dollar sign and characters outside the ANSI code page.
-const COMPANION: &str = "Companion's $ path é ✓.exe";
+/// Spaces, a quote, `% ! ^ &`, a dollar sign and characters outside the ANSI code page.
+const COMPANION: &str = "Companion's 100% ! ^ & $ path é ✓.exe";
+/// The JSON providers of this suite: Claude Code runs the executable itself (exec form), no shell involved.
+const JSON_AGENT: record::Agent = record::Agent::Claude;
+/// A settings file with values lazysh does not own, one of them an event lazysh also hooks.
+const FOREIGN: &str = "{ \"model\": \"opus\", \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"notify done\"}]}]} }\n";
 
 fn icacls(path: &Path, args: &[&str]) -> String {
     let output = Command::new("icacls")
@@ -72,6 +78,9 @@ impl Fixture {
         fs::create_dir(&profile).unwrap();
         let companion = root.path().join(COMPANION);
         fs::write(&companion, b"MZ stand-in for the companion executable").unwrap();
+        if !agent.is_whole_file() {
+            fs::write(profile.join(agent.provider_name()), FOREIGN).unwrap();
+        }
         Self {
             root,
             target: files::Target { agent, profile },
@@ -90,6 +99,48 @@ impl Fixture {
         let plan = self.plan_for(source, action);
         commit::apply(self.target.clone(), source, action, &plan).unwrap()
     }
+    /// Installs the current companion while `at_provider` runs just before the provider file is committed.
+    fn install_interrupted(&self, at_provider: impl Fn() + 'static) -> commit::Outcome {
+        let plan = self.plan_for(&self.companion, Action::Install);
+        commit::INTERRUPT.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move |point| {
+                if point == commit::Boundary::BeforeProvider {
+                    at_provider();
+                }
+                Ok(())
+            }))
+        });
+        let outcome = commit::apply(self.target.clone(), &self.companion, Action::Install, &plan);
+        commit::INTERRUPT.with(|slot| *slot.borrow_mut() = None);
+        outcome.unwrap()
+    }
+    /// Installs the current companion, reuses it, then updates to a second companion. `check` sees the provider
+    /// file after the install and after the update; the replaced file keeps the DACL it had. Returns the second.
+    fn install_reuse_and_update(&self, check: impl Fn(&Path)) -> PathBuf {
+        let installed = self.apply_current(Action::Install);
+        assert_eq!(installed.status, "configured");
+        assert!(installed.metadata_committed && installed.provider_committed);
+        let provider = self.provider();
+        check(&self.companion);
+        // The record is private, and the provider is not wider than the profile it sits in.
+        windows_acl::admit_path(&self.manifest(), Need::Private).unwrap();
+        windows_acl::admit_path(&provider, Need::NoForeignChange).unwrap();
+        assert_eq!(self.apply_current(Action::Install).status, "reused");
+
+        // An update replaces the file by name, and the replacement keeps what the old one granted.
+        icacls(&provider, &["/grant", "*S-1-1-0:R"]);
+        let before = icacls(&provider, &[]);
+        assert!(before.contains("Everyone:(R)"), "{before}");
+        let second = self.root.path().join("second companion's é.exe");
+        fs::copy(&self.companion, &second).unwrap();
+        assert_eq!(
+            self.apply_for(&second, Action::Install).status,
+            "configured"
+        );
+        check(&second);
+        assert_eq!(icacls(&provider, &[]), before);
+        second
+    }
     fn apply_current(&self, action: Action) -> commit::Outcome {
         self.apply_for(&self.companion, action)
     }
@@ -102,11 +153,11 @@ impl Fixture {
     }
     fn provider(&self) -> PathBuf {
         let agent = self.target.agent;
-        let plugins = agent.asset_directory().expect("a plugin provider");
-        self.target
-            .profile
-            .join(plugins)
-            .join(agent.provider_name())
+        match agent.asset_directory() {
+            Some(plugins) => self.target.profile.join(plugins),
+            None => self.target.profile.clone(),
+        }
+        .join(agent.provider_name())
     }
     fn manifest(&self) -> PathBuf {
         self.target
@@ -119,33 +170,13 @@ impl Fixture {
 fn plugin_hooks_install_reuse_update_and_remove_and_keep_the_replaced_files_acl() {
     for agent in PLUGIN_AGENTS {
         let fixture = Fixture::new(agent);
-        let installed = fixture.apply_current(Action::Install);
-        assert_eq!(installed.status, "configured");
-        assert!(installed.metadata_committed && installed.provider_committed);
         let provider = fixture.provider();
-        assert_eq!(
-            fs::read_to_string(&provider).unwrap(),
-            render::owned_file(agent, &fixture.companion).unwrap()
-        );
-        // The record is private, and the plugin is not wider than the profile it sits in.
-        windows_acl::admit_path(&fixture.manifest(), Need::Private).unwrap();
-        windows_acl::admit_path(&provider, Need::NoForeignChange).unwrap();
-        assert_eq!(fixture.apply_current(Action::Install).status, "reused");
-
-        // An update replaces the file by name, and the replacement keeps what the old one granted.
-        icacls(&provider, &["/grant", "*S-1-1-0:R"]);
-        let before = icacls(&provider, &[]);
-        assert!(before.contains("Everyone:(R)"), "{before}");
-        let second = fixture.root.path().join("second companion.exe");
-        fs::copy(&fixture.companion, &second).unwrap();
-        let updated = fixture.apply_for(&second, Action::Install);
-        assert_eq!(updated.status, "configured");
-        assert_eq!(
-            fs::read_to_string(&provider).unwrap(),
-            render::owned_file(agent, &second).unwrap()
-        );
-        assert_eq!(icacls(&provider, &[]), before);
-
+        let second = fixture.install_reuse_and_update(|companion| {
+            assert_eq!(
+                fs::read_to_string(&provider).unwrap(),
+                render::owned_file(agent, companion).unwrap()
+            );
+        });
         let removed = fixture.apply_for(&second, Action::Remove);
         assert_eq!(removed.status, "removed");
         assert!(!provider.exists());
@@ -189,86 +220,77 @@ fn an_alternate_data_stream_or_device_name_in_the_profile_path_is_refused() {
 
 #[test]
 fn a_foreign_owner_a_foreign_grant_a_link_or_a_hard_link_refuses_the_provider_file_unchanged() {
-    let fixture = Fixture::new(record::Agent::Opencode);
-    fixture.apply_current(Action::Install);
-    let provider = fixture.provider();
-    let original = fs::read(&provider).unwrap();
-    let unchanged = || {
-        assert_eq!(fs::read(&provider).unwrap(), original);
-        assert!(fixture.manifest().exists());
-    };
+    for agent in [record::Agent::Opencode, JSON_AGENT] {
+        let fixture = Fixture::new(agent);
+        fixture.apply_current(Action::Install);
+        let provider = fixture.provider();
+        let original = fs::read(&provider).unwrap();
+        let unchanged = || {
+            assert_eq!(fs::read(&provider).unwrap(), original);
+            assert!(fixture.manifest().exists());
+        };
 
-    // Everyone may change it.
-    icacls(&provider, &["/grant", "*S-1-1-0:M"]);
-    assert_eq!(fixture.inspect_error(), "HooksUnhandledAcl");
-    icacls(&provider, &["/remove:g", "*S-1-1-0"]);
-    assert!(files::inspect(fixture.target.clone(), &fixture.companion).is_ok());
-    unchanged();
+        // Everyone may change it.
+        icacls(&provider, &["/grant", "*S-1-1-0:M"]);
+        assert_eq!(fixture.inspect_error(), "HooksUnhandledAcl");
+        icacls(&provider, &["/remove:g", "*S-1-1-0"]);
+        assert!(files::inspect(fixture.target.clone(), &fixture.companion).is_ok());
+        unchanged();
 
-    // Another account owns it.
-    icacls(&provider, &["/setowner", "*S-1-5-32-545"]);
-    assert_eq!(fixture.inspect_error(), "HooksUnhandledAcl");
-    unchanged();
-    icacls(
-        &provider,
-        &[
-            "/setowner",
-            &format!("*{}", windows_acl::current_user().unwrap()),
-        ],
-    );
+        // Another account owns it.
+        icacls(&provider, &["/setowner", "*S-1-5-32-545"]);
+        assert_eq!(fixture.inspect_error(), "HooksUnhandledAcl");
+        unchanged();
+        icacls(
+            &provider,
+            &[
+                "/setowner",
+                &format!("*{}", windows_acl::current_user().unwrap()),
+            ],
+        );
 
-    // A second name for the same data.
-    let alias = fixture.root.path().join("alias");
-    fs::hard_link(&provider, &alias).unwrap();
-    assert_eq!(fixture.inspect_error(), "HooksUnsafeFile");
-    fs::remove_file(&alias).unwrap();
-    assert!(files::inspect(fixture.target.clone(), &fixture.companion).is_ok());
+        // A second name for the same data.
+        let alias = fixture.root.path().join("alias");
+        fs::hard_link(&provider, &alias).unwrap();
+        assert_eq!(fixture.inspect_error(), "HooksUnsafeFile");
+        fs::remove_file(&alias).unwrap();
+        assert!(files::inspect(fixture.target.clone(), &fixture.companion).is_ok());
 
-    // The provider name is a link to something else.
-    let elsewhere = fixture.root.path().join("elsewhere.js");
-    fs::rename(&provider, &elsewhere).unwrap();
-    std::os::windows::fs::symlink_file(&elsewhere, &provider)
-        .expect("symbolic links need an elevated runner or Developer Mode");
-    assert_eq!(fixture.inspect_error(), "HooksUnsafeFile");
-    assert_eq!(fs::read(&elsewhere).unwrap(), original);
+        // The provider name is a link to something else.
+        let elsewhere = fixture.root.path().join("elsewhere.js");
+        fs::rename(&provider, &elsewhere).unwrap();
+        std::os::windows::fs::symlink_file(&elsewhere, &provider)
+            .expect("symbolic links need an elevated runner or Developer Mode");
+        assert_eq!(fixture.inspect_error(), "HooksUnsafeFile");
+        assert_eq!(fs::read(&elsewhere).unwrap(), original);
+    }
 }
 
 #[test]
 fn a_foreign_grant_on_the_profile_directory_or_the_executable_is_refused() {
-    let fixture = Fixture::new(record::Agent::Opencode);
-    for (path, class) in [
-        (fixture.target.profile.clone(), "InstallUnsafeNamespace"),
-        (fixture.companion.clone(), "HooksUnsafeBinary"),
-    ] {
-        icacls(&path, &["/grant", "*S-1-1-0:M"]);
-        assert_eq!(fixture.inspect_error(), class);
-        icacls(&path, &["/remove:g", "*S-1-1-0"]);
-        assert!(files::inspect(fixture.target.clone(), &fixture.companion).is_ok());
+    for agent in [record::Agent::Opencode, JSON_AGENT] {
+        let fixture = Fixture::new(agent);
+        for (path, class) in [
+            (fixture.target.profile.clone(), "InstallUnsafeNamespace"),
+            (fixture.companion.clone(), "HooksUnsafeBinary"),
+        ] {
+            icacls(&path, &["/grant", "*S-1-1-0:M"]);
+            assert_eq!(fixture.inspect_error(), class);
+            icacls(&path, &["/remove:g", "*S-1-1-0"]);
+            assert!(files::inspect(fixture.target.clone(), &fixture.companion).is_ok());
+        }
     }
 }
 
 #[test]
 fn a_provider_created_between_inspection_and_commit_is_preserved_and_never_replaced() {
     let fixture = Fixture::new(record::Agent::Opencode);
-    let plan = fixture.plan_for(&fixture.companion, Action::Install);
     let provider = fixture.provider();
     let created = provider.clone();
-    commit::INTERRUPT.with(|slot| {
-        *slot.borrow_mut() = Some(Box::new(move |point| {
-            if point == commit::Boundary::BeforeProvider {
-                fs::write(&created, "foreign plugin written during the commit")?;
-            }
-            Ok(())
-        }))
+    let outcome = fixture.install_interrupted(move || {
+        fs::write(&created, "foreign plugin written during the commit").unwrap()
     });
-    let outcome = commit::apply(
-        fixture.target.clone(),
-        &fixture.companion,
-        Action::Install,
-        &plan,
-    );
-    commit::INTERRUPT.with(|slot| *slot.borrow_mut() = None);
-    assert_eq!(outcome.unwrap().status, "uncertain");
+    assert_eq!(outcome.status, "uncertain");
     assert_eq!(
         fs::read_to_string(&provider).unwrap(),
         "foreign plugin written during the commit"
@@ -354,7 +376,7 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
         fs::metadata(&companion).unwrap().len() <= 64 * 1024 * 1024,
         "the companion is over the 64 MiB bound hook setup binds"
     );
-    for agent in ["claude", "codex", "droid", "gemini", "cursor", "copilot"] {
+    for agent in ["codex", "droid", "gemini", "cursor", "copilot"] {
         let preview = cli(&companion, "preview", agent, None, None);
         assert_eq!(preview["binaryBinding"], "unboundTemplate", "{agent}");
         assert_eq!(preview["managedSetupSupported"], false, "{agent}");
@@ -369,19 +391,34 @@ fn the_real_companion_previews_and_manages_the_plugin_providers_and_keeps_the_ot
             .unwrap();
         assert!(!refused.status.success(), "{agent}");
     }
-    for agent in ["opencode", "cline", "amp"] {
+    for agent in ["claude", "opencode", "cline", "amp"] {
         let profile = root.path().join(format!("{agent} profile é"));
         fs::create_dir(&profile).unwrap();
         let preview = cli(&companion, "preview", agent, None, None);
         assert_eq!(preview["binaryBinding"], "currentExecutable", "{agent}");
         let binary = preview["binary"].as_str().unwrap();
-        assert!(
-            preview["asset"]
-                .as_str()
-                .unwrap()
-                .contains(&serde_json::to_string(binary).unwrap()),
-            "{agent}"
-        );
+        if agent == "claude" {
+            // Claude Code runs the path itself: the executable is a JSON string and the arguments a vector.
+            assert_eq!(preview["dialect"], "shell-free-exec");
+            for entry in preview["asset"].as_array().unwrap() {
+                let handler = &entry["group"]["hooks"][0];
+                assert_eq!(handler["command"], binary, "{entry}");
+                assert_eq!(
+                    handler["args"],
+                    serde_json::json!(["ingest", "--agent", "claude"]),
+                    "{entry}"
+                );
+            }
+            fs::write(profile.join("settings.json"), FOREIGN).unwrap();
+        } else {
+            assert!(
+                preview["asset"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&serde_json::to_string(binary).unwrap()),
+                "{agent}"
+            );
+        }
         let status = cli(&companion, "status", agent, Some(&profile), None);
         assert_eq!(status["supported"], true, "{agent}");
         let configured = cli(
@@ -438,4 +475,104 @@ fn rendered_plugins_run_their_quoted_companion_through_the_bun_launcher() {
         );
         plugin_cases::assert_working(&report, expected_agent, &expected_session);
     }
+}
+
+fn settings(fixture: &Fixture) -> Value {
+    serde_json::from_str(&fs::read_to_string(fixture.provider()).unwrap()).unwrap()
+}
+/// Every group lazysh owns in `settings` names `companion` as the executable of an exec-form handler.
+fn assert_owned_exec_groups(settings: &Value, companion: &Path) {
+    let events = settings["hooks"].as_object().unwrap();
+    let mut owned = 0;
+    for groups in events.values() {
+        for handler in groups
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| &group["hooks"][0])
+            .filter(|handler| handler["args"].is_array())
+        {
+            assert_eq!(handler["command"], companion.to_str().unwrap());
+            assert_eq!(
+                handler["args"],
+                serde_json::json!(["ingest", "--agent", "claude"])
+            );
+            owned += 1;
+        }
+    }
+    assert!(owned > 1, "the exec-form groups are in the settings");
+}
+
+#[test]
+fn claude_hooks_install_reuse_update_and_remove_keep_foreign_values_and_the_files_acl() {
+    let fixture = Fixture::new(JSON_AGENT);
+    let second = fixture.install_reuse_and_update(|companion| {
+        let installed = settings(&fixture);
+        assert_eq!(installed["model"], "opus");
+        assert!(
+            installed["hooks"]["Stop"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|group| group["hooks"][0]["command"] == "notify done"),
+            "the foreign Stop group stays"
+        );
+        assert_owned_exec_groups(&installed, companion);
+    });
+    assert_eq!(fixture.apply_for(&second, Action::Remove).status, "removed");
+    assert_eq!(
+        settings(&fixture),
+        serde_json::from_str::<Value>(FOREIGN).unwrap()
+    );
+}
+
+#[test]
+fn a_foreign_edit_of_the_claude_settings_during_the_commit_is_preserved_and_never_replayed() {
+    let fixture = Fixture::new(JSON_AGENT);
+    let provider = fixture.provider();
+    let edited = provider.clone();
+    // Windows may refuse the foreign write while the commit holds the file; then there is no race to survive.
+    let wrote = std::rc::Rc::new(std::cell::Cell::new(false));
+    let flag = wrote.clone();
+    let outcome = fixture.install_interrupted(move || {
+        flag.set(fs::write(&edited, "{\"model\":\"foreign concurrent edit\"}").is_ok())
+    });
+    if wrote.get() {
+        assert_eq!(outcome.status, "uncertain");
+        assert!(!outcome.provider_committed);
+        assert_eq!(
+            fs::read_to_string(&provider).unwrap(),
+            "{\"model\":\"foreign concurrent edit\"}"
+        );
+    } else {
+        assert_eq!(outcome.status, "configured");
+    }
+}
+
+/// The launcher is a fixture (the real Claude Code needs an account): it spawns the installed handler's
+/// `command` with its `args` and no shell, which is what the documented exec form does on every platform. The
+/// companion path has spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and characters outside the ANSI code page.
+#[test]
+fn the_installed_claude_handlers_run_the_companion_through_the_exec_form_launcher_fixture() {
+    let fixture = Fixture::new(JSON_AGENT);
+    // The real companion stands where the stand-in file was, under the same awkward name.
+    fs::copy(binary::path(), &fixture.companion).unwrap();
+    fixture.apply_current(Action::Install);
+    let installed = settings(&fixture);
+    assert_owned_exec_groups(&installed, &fixture.companion);
+    let state = fixture.root.path().join("state é");
+    exec_hook::run(
+        &installed["hooks"]["UserPromptSubmit"][0]["hooks"][0],
+        &state,
+        &serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"owned-exec","cwd":"C:\\owned\\project"}),
+    );
+    let report = json_output::decode(
+        Command::new(&fixture.companion)
+            .args(["snapshot", "--limit", "1"])
+            .env("LAZYSH_STATE_DIR", &state)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(report["sessions"][0]["sessionId"], "owned-exec");
+    assert_eq!(report["sessions"][0]["state"], "working");
 }

@@ -110,25 +110,37 @@ check. A companion reached through a symbolic link is refused, and on macOS
 `/tmp`, `/var` and `/etc` are symbolic links (the first hosted run failed on
 exactly this with a temporary directory); install the companion under a
 physical path such as your home directory or `/usr/local/bin`.
-On a Windows host only the OpenCode, Cline and Amp plugins are managed (see
+On a Windows host only Claude Code and the OpenCode, Cline and Amp plugins are managed (see
 below); every other agent's writes remain unsupported and its preview returns the
 existing unbound print-only templates, without an executable binding, and does
 not quote a Windows executable as a POSIX command. Preview labels POSIX shell,
-Bun JavaScript or Cline JavaScript dialect. These limits do not disable the existing
+shell-free exec, Bun JavaScript or Cline JavaScript dialect. These limits do not disable the existing
 print-only configuration commands below.
 
 ### Windows hosts
 
-On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage only the
-three providers whose hook is a JavaScript plugin that spawns the companion as an argument
-vector: OpenCode, Cline and Amp. The plugin holds the absolute `lazysh-agent.exe` path as a
-JSON string literal, so no shell dialect quotes it, and `hooks preview` reports
-`binaryBinding: currentExecutable` for these three. Every other provider (Claude Code,
-Codex, Droid, Gemini CLI, Cursor CLI, GitHub Copilot CLI) keeps the unbound print-only
-template (`binaryBinding: unboundTemplate`, `managedSetupSupported: false`), `hooks status`
-answers `HooksAclUnsupported` and `install` and `remove` refuse: a Windows path is never
-quoted as a POSIX command, and no launcher of those providers has been shown to run a path
-with spaces yet (tracked in #1959 and #1960). The additive `readiness` of `hooks status` reports its
+On a Windows host `lazysh-agent hooks status`, `install` and `remove` manage four providers:
+three whose hook is a JavaScript plugin that spawns the companion as an argument vector
+(OpenCode, Cline and Amp) and Claude Code. The plugin holds the absolute `lazysh-agent.exe`
+path as a JSON string literal, so no shell dialect quotes it, and `hooks preview` reports
+`binaryBinding: currentExecutable` for these four.
+
+Claude Code runs a hook `command` string through Git Bash on Windows, or PowerShell when Git
+Bash is not installed, and no single quoting is true for both. Lazysh therefore writes the
+exec form Claude Code documents: `command` is the absolute `lazysh-agent.exe` path as a JSON
+string and `args` is `["ingest", "--agent", "claude"]`, which Claude Code spawns directly with
+no shell, so `'`, `%`, `!`, `^`, `&`, `$` and spaces need no quoting. Preview labels the
+dialect `shell-free-exec`, and the persisted record carries template version 2 (POSIX hosts
+and every other provider keep version 1, and a record of one version is refused by the other
+version's entries). The minimum Claude Code version that honours `args` is not documented;
+an older release would ignore `args` and run the bare path as a shell command, so keep Claude
+Code current on a Windows host.
+
+Every other provider (Codex, Droid, Gemini CLI, Cursor CLI, GitHub Copilot CLI) keeps the
+unbound print-only template (`binaryBinding: unboundTemplate`, `managedSetupSupported: false`),
+`hooks status` answers `HooksAclUnsupported` and `install` and `remove` refuse: a Windows path
+is never quoted as a POSIX command, and no launcher of those providers has been shown to run a
+path with spaces yet (tracked in #1959 and #1960). The additive `readiness` of `hooks status` reports its
 local-event fact as `notChecked` on Windows: the event store has no owner or link-count
 admission there, so it is not read.
 
@@ -153,7 +165,14 @@ NTFS volume (another volume answers `HooksAclUnsupported`):
 
 Qualified by `apps/agent/tests/hook_setup_windows.rs` on a hosted Windows runner (`windows-latest`,
 x86_64, NTFS, elevated), with the real `lazysh-agent.exe` and the real Bun launcher on a path
-with spaces, an apostrophe and non-ASCII characters. Not exercised: the real OpenCode, Cline
+with spaces, an apostrophe and non-ASCII characters. The Claude Code cases install, reuse,
+update and remove the exec-form groups in a `settings.json` that holds foreign values (they
+stay, and the file keeps the DACL it had), repeat the owner, Everyone-grant, hard-link,
+symbolic-link and profile-grant refusals on it, and run the installed handler through a
+fixture launcher that spawns `command` with `args` and no shell, with a companion path holding
+spaces, an apostrophe, `%`, `!`, `^`, `&`, `$` and non-ASCII characters; the companion
+receives the lifecycle event. That launcher is a fixture: the real Claude Code needs an
+account, so its own spawn, Git Bash and PowerShell are not exercised. Not exercised: the real OpenCode, Cline
 and Amp CLIs on Windows (Bun stands for the plugin host), a non-elevated user, ReFS, FAT, a
 network drive, 32-bit and ARM64 Windows, and a Windows host reached from the app, which cannot
 discover or offer Windows profiles yet (#1961). A directory handle has no durability barrier on

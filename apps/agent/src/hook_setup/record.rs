@@ -154,7 +154,7 @@ impl Record {
                 .ok_or("HooksInvalidRecord");
         }
         for owned in [&self.previous, &self.next].into_iter().flatten() {
-            if owned.template_version != 1
+            if !matches!(owned.template_version, 1 | 2)
                 || owned.package_version.is_empty()
                 || owned.package_version.len() > 64
                 || !valid_path(&owned.binary.path)
@@ -186,10 +186,11 @@ impl Record {
                     for entry in &owned.entries {
                         if !events.insert(&entry.event)
                             || entry
-                                != &super::render::v1_entry(
+                                != &super::render::template_entry(
                                     self.agent,
                                     &owned.binary.path,
                                     &entry.event,
+                                    owned.template_version,
                                 )?
                         {
                             return Err("HooksInvalidRecord");
