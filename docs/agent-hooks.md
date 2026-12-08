@@ -300,9 +300,14 @@ agent, another platform) leaves the stored one untouched. It is never read from 
 to a relay, and an older companion ignores it.
 
 It is a claim, not proof of a session: one process can report several sessions (the OpenCode plugin does), and a
-nearer agent of another provider in the chain makes the owner ambiguous, so none is recorded. Correlating it with a live
-process, with revalidation of the owner and start time at use, is a later slice of #2544; until then it grants no input
-or transcript target.
+nearer agent of another provider in the chain makes the owner ambiguous, so none is recorded.
+
+`correlate::correlate` attaches a live process to a stored session only when the claim revalidates at use: the PID is
+a live (not exited) process owned by the same user, its `/proc` start time equals the recorded one and it is still that
+provider's agent. A reused PID, an exited process, another provider's process, another owner, or a session with no claim
+stays unmerged. Several sessions may attach to one process. Claims are read from this host's store and `/proc` only, so
+hosts never match each other's processes. The result grants no input or transcript target and is not yet sent to clients;
+showing it on the Agent session row is the next slice of #2544.
 
 OpenCode 2.2 events are server-wide. Lazysh matches the plugin directory exactly
 and keeps up to 256 verified session locations, including separate child IDs.

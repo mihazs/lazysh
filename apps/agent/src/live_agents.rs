@@ -30,7 +30,7 @@ pub struct LiveAgents {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+pub(crate) mod linux {
     use super::{LiveAgent, LiveAgents, ProcessIdentity};
     use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
 
@@ -110,6 +110,14 @@ mod linux {
             pid = parent;
         }
         None
+    }
+
+    /// Whether `claim` is still, right now, the live process of `agent` it was observed to be: same owner, same PID and
+    /// the same `/proc` start time, so a recycled PID, an exited process or another provider's process never matches.
+    pub fn confirms(root: &Path, uid: u32, agent: &str, claim: &ProcessIdentity) -> bool {
+        claim.uid == uid
+            && recognize(&root.join(claim.pid.to_string()), uid)
+                .is_some_and(|(label, found)| label == agent && found.start == claim.start_time)
     }
 
     fn provider(command: &[u8]) -> Option<&'static str> {
@@ -216,8 +224,26 @@ pub fn hook_process(agent: &str) -> Option<ProcessIdentity> {
     }
 }
 
+/// Whether `claim` still names the live `agent` process on this host; always false off Linux.
+pub fn confirms(agent: &str, claim: &ProcessIdentity) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::confirms(
+            std::path::Path::new("/proc"),
+            unsafe { libc::geteuid() },
+            agent,
+            claim,
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (agent, claim);
+        false
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
-mod tests {
+pub(crate) mod tests {
     use super::{linux::ancestor, linux::scan, ProcessIdentity};
     use std::{fs, os::unix::fs::MetadataExt};
 
@@ -309,7 +335,7 @@ mod tests {
     }
 
     /// A fake `/proc` with `(pid, parent, state, command, start)` entries, owned by the current user.
-    fn proc_tree(entries: &[(u32, u32, char, &[u8], u64)]) -> (tempfile::TempDir, u32) {
+    pub(crate) fn proc_tree(entries: &[(u32, u32, char, &[u8], u64)]) -> (tempfile::TempDir, u32) {
         let root = tempfile::tempdir().unwrap();
         for (pid, parent, state, command, start) in entries {
             let path = root.path().join(pid.to_string());
