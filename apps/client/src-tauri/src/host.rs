@@ -23,24 +23,26 @@ pub(crate) enum Host {
     Local(LocalHost),
 }
 
-pub(crate) use lazysh_host_base::Cmd;
+pub(crate) use lazysh_host_base::{Cmd, CmdExec};
 
 /// Runs a native-built command on an SSH session: a Herdr command first resolves its owner-checked user install.
-pub(crate) async fn exec_ssh(
-    cmd: &Cmd,
-    session: &ssh::Session,
-    lease: &AccessLease,
-    deadline: Duration,
-    limit: usize,
-) -> Result<String> {
-    let line = if cmd.is_herdr() {
-        crate::herdr_backend::resolve(session, lease, &cmd.render()).await?
-    } else {
-        cmd.render()
-    };
-    ssh::exec_bounded(session, line, lease, deadline, limit, None)
-        .await
-        .map_err(crate::multiplexer::host_shell)
+impl CmdExec for ssh::Session {
+    async fn exec_cmd(
+        &self,
+        lease: &AccessLease,
+        cmd: &Cmd,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<String> {
+        let line = if cmd.is_herdr() {
+            crate::herdr_backend::resolve(self, lease, &cmd.render()).await?
+        } else {
+            cmd.render()
+        };
+        ssh::exec_bounded(self, line, lease, deadline, limit, None)
+            .await
+            .map_err(crate::multiplexer::host_shell)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -259,9 +261,9 @@ impl Host {
         limit: usize,
     ) -> Result<String> {
         match self {
-            Self::Remote(session) => exec_ssh(cmd, session, lease, deadline, limit).await,
+            Self::Remote(session) => session.exec_cmd(lease, cmd, deadline, limit).await,
             #[cfg(desktop)]
-            Self::Local(host) => ssh::command_text(host.exec(lease, cmd, deadline, limit).await?),
+            Self::Local(host) => host.exec_cmd(lease, cmd, deadline, limit).await,
         }
     }
     /// One `lazysh-agent …` command line, as the companion builders write it, on this host's
@@ -718,6 +720,18 @@ pub(crate) const INHERITED: [&str; 8] = [
     "ENV",
     "BASH_ENV",
 ];
+#[cfg(desktop)]
+impl CmdExec for LocalHost {
+    async fn exec_cmd(
+        &self,
+        lease: &AccessLease,
+        cmd: &Cmd,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<String> {
+        ssh::command_text(self.exec(lease, cmd, deadline, limit).await?)
+    }
+}
 #[cfg(desktop)]
 impl LocalHost {
     /// The data directory a test session keeps its managed files in; this device's own otherwise.
