@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.11.0
+
+### Minor Changes
+
+- feat(companion): roll the host companion back from the app to the version the host kept ([#4004](https://github.com/mihazs/lazysh/pull/4004))
+
+  <details><summary>Details</summary>
+
+  After **Check for updates**, a host whose companion can update itself and kept a previous version shows **Roll back to X.Y.Z**. The host restores that copy itself and nothing is downloaded on this device. The app binds the rollback to the digest of the kept copy it just read, so if another update replaced it first the host refuses and the panel asks you to check again. English, Portuguese and Spanish.
+
+  </details>
+
 ## 2.10.0
 
 ### Minor Changes

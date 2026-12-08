@@ -1,0 +1,2 @@
+- roll the host companion back from the app to the version the host kept
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.11.0
