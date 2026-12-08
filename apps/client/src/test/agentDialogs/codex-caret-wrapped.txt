@@ -1,0 +1,10 @@
+
+  Tip: Maximize usage with GPT-6.1 Sol. Try it on complex work for near-Astra performance at a lower
+  cost.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› hello wor and now a much longer line of typed text that will certainly wrap around the pane width
+  of one hundred columns wide okay
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6.2-Sol default · ~/…/work
+                                                                          ⚠ 2 warnings · f2 to view

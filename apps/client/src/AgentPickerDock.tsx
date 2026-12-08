@@ -8,7 +8,7 @@ import type {TerminalAdapter} from './terminalAdapter';
 import './AgentPickerDock.css';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
-export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'viewport' | 'subscribe'> & {
+export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'viewport' | 'subscribe'> & Partial<Pick<TerminalAdapter, 'cursor'>> & {
   /** A screen read from the host instead of a live terminal buffer: read it again before deciding from it. */
   readAgain?: () => Promise<void>;
 };

@@ -102,6 +102,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const [historyOpen,setHistoryOpen]=useState(false);
   const [slashIndex,setSlashIndex]=useState(0),[slashClosed,setSlashClosed]=useState(false),[caret,setCaret]=useState(0);
   const wantCaret=useRef<number|undefined>(undefined);
+  // Where the terminal's caret was in the text the mirror took: put once the draft shows that text (the draft changes a render later).
+  const mirroredCaret=useRef<{text:string;at:number}|undefined>(undefined);
   const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number}>();
   const [stopArmed,setStopArmed]=useState(false);
   // A recalled prompt is shown, not kept: the stored draft stays until the person edits.
@@ -141,7 +143,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const holdSend=useDialogOpen(sessionId) || dialogReported;
   const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,
-    adopt:text=>{edit(text);wantCaret.current=text.length;}});
+    adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   const live=shown && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
@@ -183,6 +185,11 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   useEffect(()=>{
     if(wantCaret.current===undefined)return;
     field.current?.setSelectionRange(wantCaret.current,wantCaret.current);setCaret(wantCaret.current);wantCaret.current=undefined;
+  },[draft]);
+  useEffect(()=>{
+    const mirrored=mirroredCaret.current;
+    if(mirrored?.text!==draft)return;
+    field.current?.setSelectionRange(mirrored.at,mirrored.at);setCaret(mirrored.at);mirroredCaret.current=undefined;
   },[draft]);
   // The field grows with what is typed, soft wraps included, up to the height its stylesheet allows; no line is clipped. Once a draft
   // needs a second line the composer takes its tall layout and keeps it until the draft is empty again, so it cannot flip back and forth.
