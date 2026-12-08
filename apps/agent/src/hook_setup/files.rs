@@ -419,7 +419,7 @@ impl Inspection {
             None
         };
         Ok(Owned {
-            template_version: 1,
+            template_version: render::template_version(self.target.agent),
             package_version: env!("CARGO_PKG_VERSION").into(),
             binary: self.binary.clone(),
             entries,

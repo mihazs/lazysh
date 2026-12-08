@@ -30,6 +30,8 @@ const WHOLE_FILE_AGENTS: [record::Agent; 5] = [
 use serde_json::{json, Value};
 #[path = "support/binary.rs"]
 mod binary;
+#[path = "support/exec_hook.rs"]
+mod exec_hook;
 #[path = "support/json_output.rs"]
 mod json_output;
 #[path = "support/plugin_cases.rs"]
@@ -141,13 +143,11 @@ fn output_size_is_bounded_before_any_prepared_metadata_can_be_written() {
     );
 }
 
-#[test]
-fn owned_record_checksums_and_templates_bind_the_selected_binary_without_provider_contents() {
-    use record::{Agent, Binary, FileState, Identity, Owned, Record};
-    let binary = Binary {
+fn owned_binary() -> record::Binary {
+    record::Binary {
         path: "/owned/it's a companion".into(),
         sha256: "ab".repeat(32),
-        identity: Identity {
+        identity: record::Identity {
             device: 1,
             inode: 2,
             owner: 1000,
@@ -157,7 +157,13 @@ fn owned_record_checksums_and_templates_bind_the_selected_binary_without_provide
             modified: [1, 0],
             changed: [1, 0],
         },
-    };
+    }
+}
+
+#[test]
+fn owned_record_checksums_and_templates_bind_the_selected_binary_without_provider_contents() {
+    use record::{Agent, FileState, Owned, Record};
+    let binary = owned_binary();
     for agent in [
         Agent::Claude,
         Agent::Codex,
@@ -342,6 +348,93 @@ fn generated_shell_handlers_execute_the_quoted_absolute_companion_with_an_empty_
         assert_eq!(report["sessions"][0]["state"], "working");
         assert!(!report.to_string().contains("must not be retained"));
     }
+}
+
+/// The exec form is what Claude Code runs on Windows. Rendering it is platform independent, so a Linux run shows
+/// the same: the path reaches the companion exactly as written, whatever a shell would have done to `' % ! ^ & $`.
+#[cfg(unix)]
+#[test]
+fn claude_exec_form_hooks_run_the_companion_by_a_path_no_shell_dialect_has_to_quote() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory
+        .path()
+        .join("Companion's 100% ! ^ & $HOME é ✓.exe");
+    std::fs::copy(binary::path(), &path).unwrap();
+    let entries = render::entries_in(record::Agent::Claude, &path, 2).unwrap();
+    assert_eq!(
+        entries.len(),
+        render::entries(record::Agent::Claude, &path).unwrap().len()
+    );
+    for entry in &entries {
+        let handler = &entry.group["hooks"][0];
+        assert_eq!(handler["command"], path.to_str().unwrap());
+        assert_eq!(handler["args"], json!(["ingest", "--agent", "claude"]));
+    }
+    let state = directory.path().join("state é");
+    let handler = &entries
+        .iter()
+        .find(|entry| entry.event == "UserPromptSubmit")
+        .unwrap()
+        .group["hooks"][0];
+    exec_hook::run(
+        handler,
+        &state,
+        &json!({"hook_event_name":"UserPromptSubmit","session_id":"owned-exec","cwd":"/owned/project","response":"must not be retained"}),
+    );
+    let report = snapshot(&path, &state);
+    assert_eq!(report["sessions"][0]["sessionId"], "owned-exec");
+    assert_eq!(report["sessions"][0]["state"], "working");
+    assert!(!report.to_string().contains("must not be retained"));
+}
+
+#[test]
+fn a_version_2_record_binds_the_exec_form_and_no_other_agent_or_version_confuses_the_two() {
+    use record::{Agent, FileState, Owned, Record};
+    let binary = owned_binary();
+    let record = |agent, version, entries: Vec<Entry>| {
+        let after = record::hash(
+            render::configuration(agent, "{}\n", &[], &entries)
+                .unwrap()
+                .as_bytes(),
+        );
+        Record {
+            schema_version: 1,
+            product: "lazysh".into(),
+            agent,
+            profile: "/owned/profile".into(),
+            profile_identity: [1, 3],
+            previous: None,
+            next: Some(Owned {
+                template_version: version,
+                package_version: env!("CARGO_PKG_VERSION").into(),
+                binary: binary.clone(),
+                entries,
+                plugin_sha256: None,
+            }),
+            provider_before: FileState::Missing,
+            provider_after_sha256: Some(after),
+        }
+    };
+    let exec = render::entries_in(Agent::Claude, &binary.path, 2).unwrap();
+    let shell = render::entries_in(Agent::Claude, &binary.path, 1).unwrap();
+    let valid = record(Agent::Claude, 2, exec.clone());
+    assert_eq!(Record::decode(&valid.encode().unwrap()).unwrap(), valid);
+    // Each version accepts only its own entries, and version 2 exists for Claude Code alone.
+    assert_eq!(
+        record(Agent::Claude, 1, exec).encode(),
+        Err("HooksInvalidRecord")
+    );
+    assert_eq!(
+        record(Agent::Claude, 2, shell).encode(),
+        Err("HooksInvalidRecord")
+    );
+    assert!(render::entries_in(Agent::Codex, &binary.path, 2).is_err());
+    assert!(render::entries_in(Agent::Claude, &binary.path, 3).is_err());
+    assert_eq!(
+        render::template_version(Agent::Claude),
+        1,
+        "a POSIX host keeps the shell form"
+    );
 }
 
 #[cfg(unix)]
