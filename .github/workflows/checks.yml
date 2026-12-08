@@ -1403,6 +1403,22 @@ jobs:
           # A renamed case must not turn this step into a zero-test pass.
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --list --ignored --exact | grep -c ': test$' | grep -Fx 1
           cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$CASE_NAME" -- --ignored --exact
+      # #1861: rmux 0.10 binds no display for Jump To, so this case runs against 0.11.0. The install replaces LAZYSH_TEST_RMUX and the PATH for later steps, so it is the job's last.
+      - name: Install the pinned official rmux 0.11.0 release outside the checkout (the native GUI Jump To case drives it)
+        env:
+          LAZYSH_RMUX_FIXTURE_RELEASE: 0.11.0
+        run: *pinned-rmux-install
+      - name: Exercise Jump To on an owned rmux 0.11.0 session in the native GUI
+        working-directory: apps/client
+        env:
+          LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
+          LAZYSH_NATIVE_GUI_RMUX_JUMP: '1'
+        run: |
+          test "$("$LAZYSH_TEST_RMUX" capabilities --json | jq -r '.version, .wire_version' | paste -sd' ')" = '0.11.0 9'
+          report="$RUNNER_TEMP/rmux-jump.json"
+          LAZYSH_TEST_SSH_USER_NAMESPACE=1 bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/rmuxJump.spec.ts --reporter=default --reporter=json --outputFile.json="$report"
+          # A skipped or renamed case must not turn this step into a zero-test pass.
+          jq -e '.numTotalTests == 1 and .numPassedTests == 1' "$report"
 
   # The app bridge (terminal_core.rs, local.rs, ssh.rs) links the shared terminal core only with the optional
   # `native-terminal` feature, which no other job enables, so a change to the core crate's API could break the
