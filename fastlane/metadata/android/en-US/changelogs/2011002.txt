@@ -1,0 +1,2 @@
+- show dynamic workflows that were already running when the Agent view opened, in one badge
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.11.2
