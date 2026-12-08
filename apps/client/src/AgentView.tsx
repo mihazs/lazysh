@@ -30,7 +30,7 @@ import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents} from './agentConversationSource';
 import {parseTerminalSnapshot, type TerminalInputLabels, type ZellijTarget} from './ChatTerminalInput';
-import {onServer,zellijPane} from './agentPaneIdentity';
+import {herdrPaneIdentity,onServer,zellijPane} from './agentPaneIdentity';
 import {StatusRing, herdrTones, reportedTones} from './AgentStatus';
 import {herdrStatusKeys, useHerdrNavigation, type LiveAgent} from './useHerdrNavigation';
 import {formatRelativeTime, pathBasename, useNow} from './relativeTime';
@@ -319,20 +319,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const workState = background ? 'working' : selected?.status ? ({working: 'working', blocked: 'waiting', done: 'idle', idle: 'idle', unknown: undefined} as const)[selected.status]
     : row && hookFresh ? ({working: 'working', needs_attention: 'waiting', done: 'idle'} as const)[row.state] : undefined;
   const liveState: LiveState = {state: workState, label: workState === 'waiting' && waiting ? t(waitingKeys[waiting]) : undefined, background: backgroundLine(background)};
-  // The model chip's picker: the host lists the agent's models for this pane and switches one. Only a live tmux pane can be driven,
-  // except for OpenCode, whose own service switches a session by its id with no multiplexer. Cline has no conversation to read, so its pane is named by the hook report.
-  const modelPane = tmux ? row?.paneId ?? undefined : undefined;
-  const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
-  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
-    target: shown && fresh && !selected && modelKind && (modelPane || modelKind === 'opencode' && row?.sessionId)
-      ? {sessionId, agent: modelKind, paneId: modelPane, server: modelPane ? paneServer : undefined, agentSessionId: row?.sessionId} : undefined});
   // An agent with no conversation to read (Antigravity) still has a model badge: the model its hook reports, with the host's reason it cannot be switched.
   const reportedRow = !selected && binding.kind === 'partial' && !binding.records ? binding.row : undefined;
   const reportedAgent = reportedRow?.model ? reportedModelAgent(reportedRow.agent) : undefined;
   const reportedPicker = useAgentModelPicker({turnRunning: false, session: {model: reportedRow?.model}, invoke,
     target: shown && tmux && reportedAgent && reportedRow?.paneId ? {sessionId, agent: reportedAgent, paneId: reportedRow.paneId, server: paneServer, agentSessionId: reportedRow.sessionId} : undefined});
-  // The `/model` send is only for a companion too old to switch models itself.
-  const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   const counts = usage && ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'].some(key=>usage[key]!==undefined) ? (key:string)=>formatNumber(Number(usage[key] ?? 0)) : undefined;
   // The pane a hook report names, or the pane Herdr reports as focused, is the evidence the composer binds on. A conversation the person
   // picked has none, so its destination stays an explicit confirmation (tmux) or is not offered (Herdr).
@@ -351,6 +342,20 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // and the pane's own viewport (not Zellij's composite screen) is what the dialog card reads.
   const zellijAgent = useMemo<ZellijTarget | undefined>(() => proof?.kind === 'zellij' && (kept?.agent === 'claude' || kept?.agent === 'codex') ? Object.freeze({zellijSession: proof.session, pane: proof.pane, agent: kept.agent}) : undefined,
     [proof?.kind === 'zellij' ? proof.session : undefined, proof?.kind === 'zellij' ? proof.pane : undefined, kept?.agent]);
+  // The model chip's picker: the host lists the agent's models for this pane and switches one by typing into it, so the pane is named the way the
+  // companion's own report names it: a tmux pane with its server, a Zellij pane (`zellij:<session>:<n>`) or the Herdr pane the conversation is linked to.
+  // OpenCode needs no pane: its own service switches a session by its id, so it is listed and switched in any terminal.
+  const modelPane = tmux && !selected && row?.paneId ? {paneId: row.paneId, server: paneServer, agentSessionId: row.sessionId}
+    : !selected && kept?.agent === 'opencode' && row?.sessionId ? {agentSessionId: row.sessionId}
+    : proof?.kind === 'zellij' ? {paneId: `zellij:${proof.session}:${proof.pane}`, agentSessionId: row?.sessionId}
+    : proof?.kind === 'herdr' && selected?.conversation.herdr ? {paneId: herdrPaneIdentity(selected.conversation.herdr.herdrSession, selected.conversation.herdr.paneId), agentSessionId: selected.conversation.path}
+    : undefined;
+  // Cline has no conversation to read, so its pane is named by the hook report.
+  const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
+  const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
+    target: shown && fresh && modelKind && modelPane ? {sessionId, agent: modelKind, ...modelPane} : undefined});
+  // The `/model` send is only for a companion too old to switch models itself.
+  const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
   const zellijReport = useCallback(async () => {
     if (!zellijAgent || !row?.paneId || !shown || !access.current()) return undefined;

@@ -5,7 +5,7 @@
 //!
 //! Never typed: `/model set <id>` (its first Enter was swallowed by the command suggestion on 0.72.0, and a typed id is a
 //! text path) and Tab (which toggles "Remember"). Gemini CLI has no reasoning-effort setting, so there is no effort to set.
-use super::claude::{press, wait, Key, Pane, TmuxPane, MOVED, WAIT};
+use super::claude::{press, tmux_pane, wait, Key, Pane, MOVED, WAIT};
 use super::{
     Capability, Change, Model, ModelAdapter, ModelAgent, ModelList, Observed, Outcome, Target,
 };
@@ -262,21 +262,10 @@ fn walk<P: Pane>(pane: &mut P, want: Option<&str>) -> Walk<Vec<Model>> {
     Ok(select(pane, id)?.map(|()| models))
 }
 
-fn input(target: &Target) -> Option<TmuxPane<'_>> {
-    let label = match target.server.as_deref() {
-        None => None,
-        Some(server) => Some(server.strip_prefix("tmux:")?),
-    };
-    Some(TmuxPane {
-        label,
-        pane: target.pane_id.as_deref()?,
-    })
-}
-
 pub(super) struct Gemini;
 impl ModelAdapter for Gemini {
     fn list(&self, target: &Target) -> Result<ModelList> {
-        let Some(mut pane) = input(target) else {
+        let Some(mut pane) = tmux_pane(target) else {
             return Ok(ModelList::new(
                 ModelAgent::Gemini,
                 None,
@@ -313,7 +302,7 @@ impl ModelAdapter for Gemini {
         let Some(want) = change.model.as_deref().filter(|id| id_ok(id)) else {
             return Ok(Outcome::refused("unknown_model", None));
         };
-        let Some(mut pane) = input(target) else {
+        let Some(mut pane) = tmux_pane(target) else {
             return Ok(Outcome::refused("no_input_path", None));
         };
         Ok(match walk(&mut pane, Some(want))? {

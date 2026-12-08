@@ -4,6 +4,7 @@
 //!
 //! Never typed: `/model <id>` and `/effort <level>`. Both were observed (2.1.326) to overwrite the saved default in
 //! `~/.claude/settings.json`, and Enter in the dialog does the same; only `s` is session-only.
+use super::multiplexers::{has_input_path, open};
 use super::{
     config_dir, text, Capability, Change, Effort, Model, ModelAdapter, ModelAgent, ModelList,
     Observed, Outcome, Target,
@@ -240,7 +241,7 @@ impl ModelAdapter for Claude {
         if running.is_some() && !known.is_some_and(|(major, minor, _)| (major, minor) == (2, 1)) {
             read_only("unsupported_version");
         }
-        if tmux_pane(target).is_none() {
+        if !has_input_path(target) {
             read_only("no_input_path");
         }
         let models = file
@@ -292,7 +293,7 @@ impl ModelAdapter for Claude {
         {
             return Ok(Outcome::refused("unsupported_effort", None));
         }
-        let Some(mut pane) = tmux_pane(target) else {
+        let Some(mut pane) = open(target)? else {
             return Ok(Outcome::refused("no_input_path", None));
         };
         drive(&mut pane, &list.models, model, change.effort.as_deref())
@@ -322,9 +323,13 @@ pub(super) struct TmuxPane<'a> {
     pub(super) label: Option<&'a str>,
     pub(super) pane: &'a str,
 }
-/// The pane to drive: a tmux pane on the default server or a named one. Anything else has no input path.
+/// The pane to drive: a tmux pane (`%7`) on the default server or a named one. Anything else has no input path here: a Zellij or
+/// Herdr id is not a tmux target, and `multiplexers::open` is what drives those.
 pub(super) fn tmux_pane(target: &Target) -> Option<TmuxPane<'_>> {
-    let pane = target.pane_id.as_deref()?;
+    let pane = target
+        .pane_id
+        .as_deref()
+        .filter(|pane| pane.starts_with('%'))?;
     let label = match target.server.as_deref() {
         None => None,
         Some(server) => Some(server.strip_prefix("tmux:")?),
