@@ -2682,6 +2682,8 @@ jobs:
             'host::tests::local::wsl::a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments: test' \
             'host::tests::local::wsl::every_command_runs_through_wsl_exe_from_the_home_directory_with_its_environment: test' \
             'host::tests::local::wsl::files_and_a_repository_diff_are_read_inside_the_distribution: test' \
+            'host::tests::local::wsl::install_in_wsl_refuses_a_download_that_does_not_match_the_pin_and_a_downgrade: test' \
+            'host::tests::local::wsl::install_in_wsl_runs_the_pinned_bootstrap_inside_the_distribution_and_confirms_it: test' \
             'host::tests::local::wsl::only_this_distributions_paths_are_read_and_a_drive_path_is_translated_by_wslpath: test' \
             'host::tests::local::wsl::wsl_capability_reports_only_a_checked_distribution_companion: test' \
             'host::tests::local::wsl::wsl_companion_cannot_spawn_after_access_or_session_is_closed: test' \
