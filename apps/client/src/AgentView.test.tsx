@@ -56,6 +56,11 @@ const calls=(name:string)=>vi.mocked(invoke).mock.calls.filter(([command])=>comm
 /** The one agent the view looked up the history of: every other report is left unread. */
 const expectOnlyClaudeRead=()=>expect(new Set(calls('agent_reported_history_reference').map(args=>JSON.stringify(args)))).toEqual(new Set([JSON.stringify({sessionId:'ssh',agentSessionId:'Claude Code-session'})]));
 const transcriptReads=()=>[...calls('agent_reported_conversation'),...calls('agent_transcript')];
+/** The guarded Herdr terminal's chat replies, with its destination read as `guard()`. */
+const guardedHerdrChat=async(args:unknown,guard:()=>unknown)=>{
+  const reply=await herdrChatReply('herdr_chat',args) as {kind:string};
+  return reply.kind==='prepared'?{...herdrPrepared,destination:guard()}:reply.kind==='bound'?{...herdrBound,destination:guard()}:reply;
+};
 const advance=async(ms:number)=>{await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});};
 /** The tmux pane the hook reports tie to a conversation, mounted and settled. */
 const mountTmux=async(tmuxSession?:string)=>{render(<AgentView sessionId="ssh" shown tmux tmuxSession={tmuxSession} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);};
@@ -610,10 +615,7 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='multiplexer_sessions')return [{name:'owned'}];
     if(command==='herdr_tree')return {...herdrNavigationTree,agents:[first]};
-    if(command==='herdr_chat'){
-      const reply=await herdrChatReply(command,args) as {kind:string};
-      return reply.kind==='prepared'?{...herdrPrepared,destination:guard()}:reply.kind==='bound'?{...herdrBound,destination:guard()}:reply;
-    }
+    if(command==='herdr_chat')return guardedHerdrChat(args,guard);
     if(command==='agent_herdr_conversation'){if(!available)throw new Error('Session unavailable');return page('codex',turn('Prompt','Verified answer'));}
     throw new Error('unavailable');
   });
@@ -2458,6 +2460,50 @@ describe('coming back to a terminal whose pane was bound',()=>{
     await mountTmux();
     await advance(0);
     expect(document.querySelector('.chat-panel')?.hasAttribute('hidden')).toBe(true);
+  });
+});
+
+describe('coming back to a Herdr terminal whose focused pane was linked to a conversation',()=>{
+  const first={...herdrNavigationTree.agents[0],agent_session:{source:'herdr:codex',agent:'codex',kind:'id',value:'session-one'}};
+  const guard=()=>({...herdrTarget,pane:'w2E:pF',terminal:'term-one'});
+  let tree:unknown,held=false;const waiting:(()=>void)[]=[];
+  const mountHerdr=async()=>{render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);};
+  beforeEach(()=>{
+    held=false;waiting.length=0;tree={...herdrNavigationTree,agents:[first]};
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='multiplexer_sessions')return [{name:'owned'}];
+      if(command==='herdr_tree')return held?new Promise(resolve=>waiting.push(()=>resolve(tree))):tree;
+      if(command==='herdr_chat')return guardedHerdrChat(args,guard);
+      if(command==='agent_herdr_conversation')return page('codex',turn('Prompt','Verified answer'));
+      throw new Error('unavailable');
+    });
+  });
+  const answer=async()=>{await act(async()=>{waiting.splice(0).forEach(release=>release());await vi.advanceTimersByTimeAsync(0);});await advance(0);};
+
+  it('shows and reads the last known conversation before the focused pane is read, and offers no input until it is read',async()=>{
+    await mountHerdr();
+    expect(screen.getByText('Verified answer')).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+    cleanup();held=true;vi.mocked(invoke).mockClear();
+    await mountHerdr();
+    // The tree has not been answered: the conversation is already read and shown as last known, with no composer, no list and no "finding" note.
+    expect(screen.getByText('Verified answer')).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(screen.queryByRole('region',{name:'Live Herdr agents'})).toBeNull();
+    expect(screen.queryByText('Looking for the agent in this terminal…')).toBeNull();
+    expect(calls('agent_herdr_conversation').length).toBeGreaterThan(0);
+    await answer();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+  });
+
+  it('shows nothing of the old conversation once the focused pane holds no agent',async()=>{
+    await mountHerdr();
+    cleanup();held=true;tree={...herdrNavigationTree,agents:[]};
+    await mountHerdr();
+    expect(screen.getByText('Verified answer')).toBeTruthy();
+    await answer();
+    expect(screen.queryByText('Verified answer')).toBeNull();
+    expect(document.querySelector('.chat-panel')?.hasAttribute('hidden') ?? true).toBe(true);
   });
 });
 
