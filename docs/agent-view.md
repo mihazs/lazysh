@@ -97,7 +97,7 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
 **Fail closed.** The box is read only as the one whole box between two rules with the
 agent's prompt mark (Claude Code's top rule may carry `History 2/2` while an earlier prompt is
 recalled with Up, and its status row under the box may carry `ctrl+g to edit in <editor>`), and the draft is left alone when a dialog is open, the box shows
-its placeholder (read as empty), a paste or an image appears as a token such as
+its placeholder or a faint suggestion (read as empty, see [Prompt suggestions](#prompt-suggestions)), a paste or an image appears as a token such as
 `[Pasted text #1 +20 lines]`, a wrapped box has wide characters, or the screen is
 unknown. A wrapped row is joined with one space when the next word would not have fitted
 on it, and a row that would have fitted is a typed new line. Trailing spaces are not on
@@ -122,6 +122,18 @@ box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 **Layout.** The line ("Mirrored from the terminal" or "Not mirrored") is a note under
 the field row, the same slot as the other composer notes. The field, Send and the
 keyboard-open layout do not move, and nothing takes focus.
+
+## Prompt suggestions
+
+Claude Code (2.1.x) can draw a suggested next prompt, faint, in its empty input box after a turn (the **Prompt suggestions** toggle in `/config`, `promptSuggestionEnabled`, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`). Checked in real Claude Code 2.1.326 in tmux: it is only on the screen (no transcript record, no hook), it is drawn with SGR 2 (faint) where typed text has no style, **Tab** or **Right Arrow** turn it into real typed text in the box, **Enter** on a suggestion does nothing, typing a character replaces it, and it is gone while a turn runs. With the setting off nothing is drawn. The `Try "..."` hint on a new session is a different, inert placeholder: Tab does not take it.
+
+The Agent view shows it as the composer's placeholder, in the same words, and a **Use suggestion** chip under it for a touch keyboard that has no Tab:
+
+- **Detected from the screen**, the same read as the input box mirror (`readScreenBox`, `agentInputLift.ts`): the box row after the prompt mark is a suggestion only when every cell of its text is faint (`TerminalAdapter.readFaintRows`). Only the xterm.js backend (tmux terminal) reads cell styles. The native engine, Herdr and Zellij read plain text rows, so they show no suggestion, and there a suggestion is still read as typed text by the mirror (follow-up issue).
+- **Never typed text.** A suggestion is read as an empty box: it is not mirrored into the draft, it is not a draft, and a draft typed in the Agent view is never replaced by it.
+- **Accepted** with Tab or Right Arrow in the empty field, or the chip: the words become the draft, caret at the end, as editable text, and Enter or Send sends them. The terminal's box keeps showing the faint suggestion until the draft is written into it (Agent view to TUI) or sent; nothing is sent to the terminal by accepting.
+- **Cleared** when the agent starts a turn (its box is drawn without the suggestion), when a dialog is open or a send is in flight, and as soon as the draft is not empty.
+- **Agents.** Claude Code only; Codex and other agents have no suggestion. There is no Agent view setting: Claude Code's own setting decides whether it draws one.
 
 ## What exists today
 
