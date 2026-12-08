@@ -113,7 +113,7 @@ pub(super) async fn refused(
 
 /// Runs one hook command on the host exactly as an agent would: the event on stdin
 /// and the pane identity inherited from the multiplexer environment.
-async fn hook(session: &Session, command: &str, pane: &str, payload: Value) -> String {
+pub(super) async fn hook(session: &Session, command: &str, pane: &str, payload: Value) -> String {
     exec(
         session,
         &access_lease(),
