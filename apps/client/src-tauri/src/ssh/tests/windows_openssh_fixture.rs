@@ -414,6 +414,45 @@ async fn verify(shell: Shell) {
         "{name}: the preview still listens after it was stopped"
     );
 
+    // Listener discovery and repository review send POSIX command lines: a Windows login shell cannot run them, and the app says
+    // so with the documented kind instead of a shell's parser error.
+    let refused = |what: &str, kind: &str, message: String| {
+        assert_eq!(kind, "unsupported_host_shell", "{name}: {what}: {message}");
+    };
+    let discovery = crate::previews::discover_preview_ports(
+        access_lease(),
+        app.state(),
+        app.state(),
+        id.clone(),
+        None,
+        None,
+    )
+    .await;
+    let discovery = discovery.err().unwrap_or_else(|| {
+        panic!(
+            "{name}: port discovery ran on a Windows host\n{}",
+            sshd.log()
+        )
+    });
+    let discovery = discovery.into_inner().unwrap();
+    refused("port discovery", discovery.kind(), format!("{discovery:?}"));
+    let review = Box::pin(crate::repository::repository_status(
+        app.state(),
+        app.state(),
+        id.clone(),
+        owned_sshd::slashes(&files),
+        access_lease(),
+    ))
+    .await;
+    let review = review.err().unwrap_or_else(|| {
+        panic!(
+            "{name}: repository review ran on a Windows host\n{}",
+            sshd.log()
+        )
+    });
+    let review = review.into_inner().unwrap();
+    refused("repository review", review.kind(), format!("{review:?}"));
+
     // The app's own version reaches a PATH-resolved companion through the server's shell: this test binary stands in for it
     // and its probe case fails unless the environment it was started in names the version this build carries. The real
     // companion has served every command above, so it can be replaced now.

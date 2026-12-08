@@ -797,8 +797,9 @@ fn tool(kind: MultiplexerKind, line: &str) -> Tool {
         reason: None,
     }
 }
-// A Windows OpenSSH login shell (PowerShell or cmd) cannot parse the POSIX discovery script.
-fn host_shell(error: SshError) -> SshError {
+// A Windows OpenSSH login shell (PowerShell or cmd) cannot parse a POSIX command line: multiplexer discovery,
+// listener discovery and repository review all report it as `unsupported_host_shell`.
+pub(crate) fn host_shell(error: SshError) -> SshError {
     let message = error.message();
     if error.kind() == "remote_command_failed"
         && [
@@ -812,7 +813,7 @@ fn host_shell(error: SshError) -> SshError {
     {
         SshError::new(
             "unsupported_host_shell",
-            "This host's login shell is not POSIX sh (for example PowerShell or cmd), so lazysh cannot read its multiplexers",
+            "This host's login shell is not POSIX sh (for example PowerShell or cmd), so lazysh cannot run its POSIX commands there (multiplexers, port discovery and repository review)",
         )
     } else {
         error
@@ -1789,7 +1790,10 @@ mod tests {
         let powershell = "At line:1 char:3\r\n+ if command -v tmux >/dev/null 2>&1; then printf 'tmux\\t1\\t%s\\n' ...\r\n+   ~\r\nMissing '(' after 'if' in if statement.\r\n    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : NoOpenParenthesisAfterIf";
         let pwsh = "ParserError: \nLine |\n   1 |  if command -v tmux >/dev/null 2>&1; then printf 'tmux\\t1\\t%s\\n' \"$(tmux -V 2>/dev/null | head -n 1)\"; …\n     |    ~\n     | Missing '(' after 'if' in if statement.";
         let cmd = "-v was unexpected at this time.";
-        for message in [powershell, pwsh, cmd] {
+        // Listener discovery and repository review start with `if command -v ss` and `GIT_OPTIONAL_LOCKS=0 git`.
+        let ps_term = "GIT_OPTIONAL_LOCKS=0 : The term 'GIT_OPTIONAL_LOCKS=0' is not recognized as the name of a cmdlet, function, script file, or operable program.";
+        let cmd_term = "'GIT_OPTIONAL_LOCKS' is not recognized as an internal or external command,\r\noperable program or batch file.";
+        for message in [powershell, pwsh, cmd, ps_term, cmd_term] {
             assert_eq!(
                 host_shell(SshError::new("remote_command_failed", message)).kind(),
                 "unsupported_host_shell"

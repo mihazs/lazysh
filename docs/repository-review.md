@@ -88,6 +88,10 @@ English). The output, the failure classes and the parser's usage errors are not
 translated. The tests drive real Git on Linux and macOS hosts; no Windows host was
 available, so the Windows build of the command is untested.
 
+## Windows hosts
+
+Repository review over SSH runs POSIX `git` command lines, so a host whose login shell is PowerShell or cmd (Windows OpenSSH) is reported as `unsupported_host_shell`, the same result as port discovery and multiplexer discovery. Local Windows repositories are unaffected. The owned Windows `sshd.exe` case (`ssh::tests::windows_openssh_fixture`, `native-desktop (windows-latest)`) asserts this result under cmd.exe and Windows PowerShell; its first hosted run is pending.
+
 ## Bounds
 
 See [bounds](reference/repository-review.md#bounds) for details.
