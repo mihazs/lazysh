@@ -1,0 +1,14 @@
+  ┃ /thinking    Switch model variant                                                            ┃
+  ┃ /variants    Switch model variant                                                            ┃
+  ┃ /timeline    Jump to message                                                                 ┃
+  ┃ /worktrees   Manage workspaces                                                               ┃
+  ┃ /rename      Rename session                                                                  ┃
+  ┃ /compact     Compact session                                                                 ┃
+  ┃ /btw         One-shot answer from the session's context without adding to the conversation   ┃
+  ┃ /review      review changes [commit|branch|pr], defaults to uncommitted                      ┃
+  ┃
+  ┃  /mo
+  ┃
+  ┃  Build · Big Pickle OpenCode
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/work  14.2K (7%)  ctrl+p commands

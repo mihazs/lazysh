@@ -1,0 +1,12 @@
+  ┃  say only the word ok
+  ┃
+     + 1 thought
+     ok
+     Build · Big Pickle · 6.6s · 100.6 tok/s
+  ┃
+  ┃  a long line of text that is sure to wrap around the width of the one hundred column pane
+  ┃  because it keeps going on
+  ┃
+  ┃  Build · Big Pickle OpenCode
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/work  14.2K (7%)  ctrl+p commands
