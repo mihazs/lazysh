@@ -42,6 +42,9 @@ describe('liftInputBox on recorded screens', () => {
     expect(claude('idle')).toEqual({kind: 'empty'});
     expect(codex('codex-input-empty')).toEqual({kind: 'empty'});
   });
+  it('reads the bare prompt mark of Claude Code 2.1.326, a box emptied with Ctrl+U, as an empty box', () => {
+    expect(claude('claude-input-empty')).toEqual({kind: 'empty'});
+  });
   it('lifts nothing while a dialog is open or when the box is not on the screen', () => {
     for (const name of ['trust', 'model', 'permission', 'rewind-list', 'plan']) expect(claude(name)).toEqual({kind: 'unknown'});
     for (const name of ['codex-model', 'codex-approval', 'codex-question']) expect(codex(name)).toEqual({kind: 'unknown'});
