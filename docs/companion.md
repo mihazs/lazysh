@@ -1423,7 +1423,7 @@ Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.
 
 | Section to write | Content | Slice |
 | --- | --- | --- |
-| `lazysh-agent setup` and `uninstall` | Flags, JSON result, per-item states, the setup record, exit codes | [#3938](https://github.com/mihazs/lazysh/issues/3938) |
+| `lazysh-agent setup` and `uninstall` | Written: [Set up the host with one command](#set-up-the-host-with-one-command-setup) | [#3938](https://github.com/mihazs/lazysh/issues/3938) |
 | The Set up this host card | What it lists, the three answers, what is written for each item | [#3940](https://github.com/mihazs/lazysh/issues/3940) |
 | Hooks and skills in the card | Detected agents, plan hash, `missingProfile`, `conflict` and `manual` rows | [#3941](https://github.com/mihazs/lazysh/issues/3941) |
 | Repair after an update, Remove lazysh from this host | What repair touches, byte-for-byte removal | [#3942](https://github.com/mihazs/lazysh/issues/3942) |
@@ -1431,6 +1431,26 @@ Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.
 | Limits | Non-interactive shells, `ssh host command`, a cleaned `PATH`, open shells, Windows | [#3938](https://github.com/mihazs/lazysh/issues/3938), final check in [#3944](https://github.com/mihazs/lazysh/issues/3944) |
 
 Until then, the shim section below describes the manual commands, which stay as the scripting interface.
+
+## Set up the host with one command (`setup`)
+
+Tracking: [#3938](https://github.com/mihazs/lazysh/issues/3938), part of the built-in host setup ([epic #3945](https://github.com/mihazs/lazysh/issues/3945), design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.md#amendment-built-in-host-setup)). The app drives this command after the per-host consent; you can also run it yourself or from a script. Linux and macOS hosts; a host without the browser shim support reports the item as `unsupported`. Nothing needs root and nothing leaves your home directory.
+
+```sh
+lazysh-agent setup --check [--json]                    # report every item and the record; changes nothing
+lazysh-agent setup --apply [--shim] [--hooks AGENT...] # apply the selected items and record them
+lazysh-agent setup --repair [--json]                   # re-apply only what the record names and went stale
+lazysh-agent uninstall [--json]                        # remove exactly what the record names
+```
+
+- `--apply` with no item flag applies the browser shim. `--hooks claude codex` applies lifecycle hooks for those detected agents (the same inspected plan and installer as [`hooks install`](agent-hooks.md), bound to the running companion's path, which is the managed copy when the app runs it). Each item is applied on its own and reports its own state; one that cannot be applied never blocks another.
+- The **record** is `setup.json` in the companion state directory (`LAZYSH_STATE_DIR`, owner-only). It holds which items you opted into (`shim`, `hooks` as agent names) and the companion version that last repaired. `--check` never creates it. `--repair` does nothing on a host with an empty record, so a host that never opted in is never touched.
+- **Repair** re-links a dangling or stale shim wrapper and rewrites a stale startup block (your own `BROWSER` stays preserved in `LAZYSH_ORIGINAL_BROWSER`), and re-binds a recorded hook whose companion path moved. It also runs once, automatically, on the first `snapshot` after the companion updates to a new version; a failure there is not retried until `setup --repair` or the next version.
+- **Uninstall** removes the recorded items: each startup file returns to its previous bytes, a file `setup` created and left empty is deleted, the wrapper links and their empty directories go, and recorded hooks are removed with the same plan check. An item that fails stays recorded, so running it again finishes the job. A shim installed by hand with `browser-shim install` is not in the record and is left alone. The shim is inert with no device attached.
+
+`--json` prints one object: `schemaVersion` (1), `version` (the companion), `action`, `complete`, `recorded` (`shim`, `hooks`) and `items.shim` and `items.hooks[]`, each with a `state` and, where there is more to say, a `reason` or `detail` (the `browser-shim` report, a hook's `installPlan` or outcome). Item states: shim `installed`, `partial`, `absent`, `failed` (with the fixed `reason`, such as `BrowserNoHome` or `BrowserOutsideHome`) or `unsupported`; hook `absent`, `configured`, `installed`, `conflict`, `unsupported`, `missingProfile` (agent not detected or its profile directory is missing) or `failed`. A startup file that is read-only, over 1 MiB, outside the home or has an unterminated block is left unchanged and shown in the shim `detail`. Without `--check`, the command exits non-zero when `complete` is false, after printing the report.
+
+Limits: shells that are already open, `ssh host command`, cron and a cleaned `PATH` do not read the startup block; agents that are already running keep the hooks they started with. Windows hosts get nothing.
 
 ## Open host browser requests on your device (browser shim)
 
