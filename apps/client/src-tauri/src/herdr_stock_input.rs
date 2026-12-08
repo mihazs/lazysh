@@ -11,7 +11,7 @@
 use crate::{
     app_lock::AccessLease,
     ssh::{self, quote, Result, Session, SshError},
-    tmux_jump::chat::Input,
+    tmux_jump::chat::{Input, SEND_MAX},
 };
 use serde::Deserialize;
 
@@ -55,11 +55,21 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&target.pane),
             input.dialog_keys().join(" ").to_lowercase()
         ),
+        // The composer text goes into the agent's own box without Enter: one bracketed paste (`pane send-text` writes bytes as they are, so the
+        // paste markers are added by the host's own `printf`, which also keeps a leading `-` or `/` from reading as an option or a command), and
+        // Ctrl+U to empty the box first.
+        Input::Insert { text } if text.len() <= SEND_MAX => format!(
+            "pane send-text {} \"$(printf '\\033[200~%s\\033[201~' {})\"",
+            quote(&target.pane),
+            quote(text)
+        ),
+        Input::Clear { .. } => format!(
+            "agent send-keys {} {}",
+            quote(&target.pane),
+            vec!["ctrl+u"; input.clear_presses()?].join(" ")
+        ),
         // Stock input has no long-paste path and no mode key profile: those stay in the terminal.
-        Input::SendLong { .. }
-        | Input::Insert { .. }
-        | Input::Clear { .. }
-        | Input::CycleMode {} => return None,
+        Input::SendLong { .. } | Input::Insert { .. } | Input::CycleMode {} => return None,
     };
     Some(format!(
         "herdr --session {} {rest}",
@@ -154,6 +164,14 @@ pub(crate) async fn deliver(
     )
     .await
     .map_err(before_send)?;
+    // The paste markers of an insert are written by a POSIX `printf`: a host not positively known as Unix gets nothing typed.
+    if matches!(input, Input::Insert { .. })
+        && !crate::herdr_path::admit(session, lease)
+            .await
+            .map_err(before_send)?
+    {
+        return Err(invalid());
+    }
     let command = crate::herdr_backend::resolve(session, lease, &command)
         .await
         .map_err(before_send)?;
@@ -301,10 +319,23 @@ mod tests {
                 format!("herdr --session 'it'\\''s' agent send-keys 'w2E:pF' {keys}")
             );
         }
+        // The composer text goes into the box as a paste without Enter, after Ctrl+U for each line, each break and once more.
         assert_eq!(
-            command(&target(), &Input::SendLong { text: "x".into() }),
-            None
+            command(&target(), &Input::Insert { text: "it's\ntwo".into() }).unwrap(),
+            "herdr --session 'it'\\''s' pane send-text 'w2E:pF' \"$(printf '\\033[200~%s\\033[201~' 'it'\\''s\ntwo')\""
         );
+        assert_eq!(
+            command(&target(), &Input::Clear { lines: 2 }).unwrap(),
+            "herdr --session 'it'\\''s' agent send-keys 'w2E:pF' ctrl+u ctrl+u ctrl+u ctrl+u ctrl+u"
+        );
+        for input in [
+            Input::SendLong { text: "x".into() },
+            Input::Insert {
+                text: "x".repeat(SEND_MAX + 1),
+            },
+        ] {
+            assert_eq!(command(&target(), &input), None);
+        }
         assert_eq!(command(&target(), &Input::CycleMode {}), None);
     }
     #[test]
@@ -506,6 +537,18 @@ mod tests {
                 },
                 "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d",
             ),
+            // The box is emptied (Ctrl+U for the line, the break and once more, 0x15 each) and the text arrives as one bracketed paste, a leading dash,
+            // a quote, a dollar and a new line included, with no Enter.
+            (
+                Input::Clear { lines: 1 },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15",
+            ),
+            (
+                Input::Insert {
+                    text: "-x it's $(no)\ntwo".into(),
+                },
+                "1b 5b 42 1b 5b 42 0d 32 2d 78 20 69 74 27 73 0d 15 15 15 1b 5b 32 30 30 7e 2d 78 20 69 74 27 73 20 24 28 6e 6f 29 0a 74 77 6f 1b 5b 32 30 31 7e",
+            ),
         ] {
             let sent = run(&command(&target, &input).unwrap());
             assert!(
@@ -587,10 +630,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn delivery_runs_the_chosen_herdr_and_never_the_other() {
-        let commands: Vec<String> = [Input::Send { text: "hi".into() }, Input::RequestStop]
-            .iter()
-            .map(|input| command(&target(), input).unwrap())
-            .collect();
+        let commands: Vec<String> = [
+            Input::Send { text: "hi".into() },
+            Input::RequestStop,
+            Input::Insert { text: "hi".into() },
+            Input::Clear { lines: 1 },
+        ]
+        .iter()
+        .map(|input| command(&target(), input).unwrap())
+        .collect();
         crate::herdr_backend::sandbox::assert_both_backends(&commands);
     }
 }

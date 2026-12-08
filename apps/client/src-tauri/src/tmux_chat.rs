@@ -394,6 +394,13 @@ impl Input {
         }
         Ok(())
     }
+    /// How many times Ctrl+U clears the box: once for the text of each line and once for each break, and once more for the line the caret is on.
+    pub(crate) fn clear_presses(&self) -> Option<usize> {
+        match self {
+            Self::Clear { lines } => Some(2 * usize::from(*lines) + 1),
+            _ => None,
+        }
+    }
     fn paste_text(&self) -> Option<&str> {
         match self {
             Self::Send { text } if text.contains(['\n', '\t']) => Some(text),
@@ -428,9 +435,10 @@ impl Input {
                 return Err(invalid())
             }
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
-            Self::Clear { lines } => format!(
+            Self::Clear { .. } => format!(
                 "send-keys -t {pane} {}",
-                ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
+                ["C-u"; 2 * CLEAR_LINES as usize + 1][..self.clear_presses().unwrap_or(1)]
+                    .join(" ")
             ),
             Self::Submit { .. } | Self::Pick { .. } => {
                 format!("send-keys -t {pane} {}", self.dialog_keys().join(" "))
