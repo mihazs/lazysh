@@ -843,7 +843,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // The status block sits under the message field when AgentView offers a slot for it.
   const status = <>
   {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} onExplore={item => {holdView(); setExplorer(item.id);}} stop={agent === 'claude' ? stopper : undefined}
-    modelChip={sourceMatches && session && !isRecordsAgent(bound.agent) && <AgentModelChip session={session} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
+    modelChip={sourceMatches && !isRecordsAgent(bound.agent) && (session || bound.agent === 'grok-acp') && <AgentModelChip session={session ?? {}} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
   {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
   </>;
