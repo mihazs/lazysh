@@ -51,6 +51,9 @@
 .agent-composer-insert > .agent-composer-insert-step { justify-content: center; min-width: 34px; padding: 0; }
 .agent-composer-insert > button > span { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-weight: 600; color: var(--theme-text); }
 .agent-composer[data-attachment-open] .agent-composer-insert { display: none; }
+/* The suggested next prompt: a pill like the quick inserts, always shown while the field is empty, since its text is the field's placeholder. */
+.agent-composer-suggestion { position: relative; align-self: flex-start; min-height: 34px; margin: 0 4px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--av-row-hover); color: var(--av-quiet); font-size: 13px; }
+.agent-composer-suggestion::before { content: ''; position: absolute; inset: -5px -3px; }
 /* The paperclip and its menu hold the focus without the field: the chips stay away, so opening and closing the menu never changes the composer's height. */
 .agent-composer:has(.agent-composer-clip:focus, .agent-attach-pop :focus):not(:has(textarea:focus)) .agent-composer-insert { display: none; }
 .agent-composer-note { margin: 0 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
