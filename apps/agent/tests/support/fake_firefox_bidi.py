@@ -56,7 +56,17 @@ def shown(context):
 
 
 def title_of(context):
-    return "Fixture page" if shown(context) == page_url else "Title of " + shown(context).split("://", 1)[-1]
+    return "Fixture page" if shown(context) in (page_url, os.environ.get("FAKE_START")) else "Title of " + shown(context).split("://", 1)[-1]
+
+
+# What Firefox 160 answers to a navigation to an address it cannot load, even with `wait: none`: an error that
+# names the failure, after the page was committed. It fires no `browsingContext.navigationFailed` (measured).
+FAILURES = {"refused.test": "NS_ERROR_CONNECTION_REFUSED", "nohost.test": "NS_ERROR_UNKNOWN_HOST"}
+
+
+def failure(url, error):
+    name = next((name for host, name in FAILURES.items() if host in url), None)
+    return error("unknown error", "Error: " + name) if name else None
 
 
 def answer(message):
@@ -101,9 +111,9 @@ def answer(message):
             for _ in range(20 if "popups" in params["url"] else "popup" in params["url"]):
                 made += 1
                 contexts[f"C{made}"] = {"entries": ["http://127.0.0.1:3000/popped"], "index": 0, "opener": params["context"]}
-            return ok({"navigation": "N1", "url": params["url"]})
+            return failure(params["url"], error) or ok({"navigation": "N1", "url": params["url"]})
         if method == "browsingContext.reload":
-            return ok({"navigation": "N2", "url": shown(context)})
+            return failure(shown(context), error) or ok({"navigation": "N2", "url": shown(context)})
         if method == "browsingContext.traverseHistory":
             at = context["index"] + params["delta"]
             if not 0 <= at < len(context["entries"]):

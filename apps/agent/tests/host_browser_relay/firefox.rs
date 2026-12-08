@@ -28,11 +28,17 @@ pub(super) fn fixture() -> Fixture {
 /// A relay over the stand-in Firefox, which reads its mode and version from its environment. The relay's own
 /// environment grants system access to the browser, which the relay must take away.
 fn serve(fixture: &Fixture, mode: &str, version: &str) -> Relay {
+    serve_at(fixture, mode, version, START)
+}
+
+/// [`serve`], with `url` as the first page.
+fn serve_at(fixture: &Fixture, mode: &str, version: &str, url: &str) -> Relay {
     let (mode, version) = (Path::new(mode), Path::new(version));
     let envs = [
         ("FAKE_BROWSER_DIR", fixture.directory.path()),
         ("FAKE_MODE", mode),
         ("FAKE_VERSION", version),
+        ("FAKE_START", Path::new(START)),
         ("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS", Path::new("1")),
     ];
     let mut relay = Relay::start(
@@ -40,7 +46,7 @@ fn serve(fixture: &Fixture, mode: &str, version: &str) -> Relay {
         &envs,
         &["--binary", fixture.fake.to_str().unwrap()],
     );
-    relay.open_as("firefox", "http://127.0.0.1:3000/start");
+    relay.open_as("firefox", url);
     relay
 }
 
@@ -119,7 +125,8 @@ fn frames_and_page_text_flow_two_at_a_time_until_the_device_acknowledges() {
         "--headless",
         "--no-remote",
         profile.to_str().unwrap(),
-        "http://127.0.0.1:3000/start",
+        // The first page is loaded by command, so that a failure to load it is reported.
+        "about:blank",
     ] {
         assert!(args.contains(&expected), "missing {expected}: {args:?}");
     }
@@ -627,6 +634,17 @@ fn real(fixture: &Fixture, binary: &Path, home: &Path, page: &str) -> Relay {
     relay
 }
 
+/// What a test of the real Firefox starts from: the browser, a site of fixture pages, a fixture and a home of its own.
+fn real_with_site() -> Option<(PathBuf, Site, Fixture, tempfile::TempDir)> {
+    let binary = firefox()?;
+    Some((
+        binary,
+        Site::start(),
+        Fixture::enabled(),
+        tempfile::tempdir().unwrap(),
+    ))
+}
+
 /// A relay over the real Firefox, showing the fixture page of a server that the test keeps alive.
 struct OnFixturePage {
     fixture: Fixture,
@@ -901,6 +919,44 @@ fn streams(fixture: &Fixture, context: &str) {
 }
 
 #[test]
+fn a_page_firefox_cannot_load_is_reported_with_its_reason_and_the_next_page_that_loads_ends_it() {
+    let fixture = fixture();
+    // The first page is loaded by command, not given on the command line, so its failure is reported too.
+    let first = "http://refused.test/first";
+    let mut client = Client::new(serve_at(&fixture, "", "160.0", first));
+    client.until("the first failure", |known| !known.load_failures.is_empty());
+    let args = fixture.recorded("args").unwrap();
+    assert!(!args.contains("refused.test"), "{args}");
+    assert_eq!(
+        client.known.load_failures,
+        [json!({"type": "loadFailed", "reason": "Refused", "url": first})]
+    );
+    let address = "http://nohost.test/a";
+    client.send(json!({"type": "navigate", "url": address}));
+    client.until("the failure", |known| known.load_failures.len() == 2);
+    // Try again reloads the page: it fails the same way, once the page that failed is the one the tabs show.
+    client.until("the address", |known| known.shown()["url"] == address);
+    client.send(json!({"type": "reload"}));
+    client.until("the second failure", |known| known.load_failures.len() == 3);
+    for failure in &client.known.load_failures[1..] {
+        assert_eq!(
+            failure,
+            &json!({"type": "loadFailed", "reason": "NameNotResolved", "url": address})
+        );
+    }
+    assert_eq!(client.known.loaded, 0);
+    client.send(json!({"type": "navigate", "url": START}));
+    client.until("loaded", |known| known.loaded == 1);
+    // A page that loads when nothing failed needs no `loaded`.
+    client.send(json!({"type": "navigate", "url": "https://example.com/a"}));
+    client.until("the page", |known| {
+        known.at("Title of example.com/a", "https://example.com/a")
+    });
+    assert_eq!(client.known.loaded, 1);
+    client.relay.stop();
+}
+
+#[test]
 fn navigation_messages_become_exactly_their_commands_and_stop_is_refused() {
     let fixture = fixture();
     let mut client = client(&fixture, "");
@@ -1121,11 +1177,9 @@ fn a_page_that_opens_windows_without_end_is_held_to_sixteen_tabs() {
 /// The real Firefox: two pages, then history, a reload, a second tab, and an address it must never be sent.
 #[test]
 fn a_real_firefox_navigates_goes_back_and_forward_reloads_and_switches_tabs() {
-    let Some(binary) = firefox() else {
+    let Some((binary, site, fixture, home)) = real_with_site() else {
         return;
     };
-    let site = Site::start();
-    let (fixture, home) = (Fixture::enabled(), tempfile::tempdir().unwrap());
     let mut client = Client::new(real(&fixture, &binary, home.path(), &site.url("/start")));
     let (start, next, count) = (site.url("/start"), site.url("/next"), site.url("/count"));
     client.until("the start page", |known| {
@@ -1188,6 +1242,37 @@ fn a_real_firefox_navigates_goes_back_and_forward_reloads_and_switches_tabs() {
     assert_ne!(client.known.tabs["activeId"], first.as_str());
     client.relay.stop();
     assert_real_browser_is_gone(&profile);
+}
+
+/// The real Firefox: an address nothing listens on, as the first page and later, is `Refused` and not a silent page.
+#[test]
+fn a_real_firefox_reports_an_address_nothing_listens_on_and_then_the_page_that_loads() {
+    let Some((binary, site, fixture, home)) = real_with_site() else {
+        return;
+    };
+    // A port that was free a moment ago, so that nothing answers on it.
+    let closed = format!(
+        "http://127.0.0.1:{}/",
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    );
+    let mut client = Client::new(real(&fixture, &binary, home.path(), &closed));
+    client.until("the first failure", |known| !known.load_failures.is_empty());
+    assert_eq!(
+        client.known.load_failures,
+        [json!({"type": "loadFailed", "reason": "Refused", "url": closed})]
+    );
+    let start = site.url("/start");
+    client.send(json!({"type": "navigate", "url": start}));
+    client.until("the page and its end of the failure", |known| {
+        known.loaded == 1 && known.at("Start", &start) && known.shows(YELLOW)
+    });
+    client.send(json!({"type": "navigate", "url": closed}));
+    client.until("the second failure", |known| known.load_failures.len() == 2);
+    client.relay.stop();
 }
 
 /// The capture requests the stand-in Firefox received, in order.
