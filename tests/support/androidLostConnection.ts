@@ -1,6 +1,6 @@
 import {join,resolve} from 'node:path';
-import {readdir,readFile,rm} from 'node:fs/promises';
-import {OwnedProcess,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,prepareOwnedDevice,type OwnedDeviceState} from './androidSsh';
+import {readdir,readFile} from 'node:fs/promises';
+import {OwnedProcess,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,prepareOwnedDevice,retainLaneReport,type OwnedDeviceState} from './androidSsh';
 import {TmuxFixture} from './androidTmux';
 import {close,listen,nonceControl,type Control} from './androidSshParity';
 import {OwnedSshRelay} from '../../apps/client/native-e2e/sshRelay';
@@ -51,7 +51,7 @@ export async function androidLostConnectionAcceptance(root=resolve(import.meta.d
       privateKey:ssh.privateKey,primary:{port:relay.port,fingerprint:ssh.fingerprint,prompt:ssh.prompt},tmux:owned.metadata()});
     const android=join(root,'apps/client/src-tauri/gen/android');
     const report=join(android,'app/build/outputs/androidTest-results/lost-connection-ui');
-    await rm(report,{recursive:true,force:true});
+    await retainLaneReport(android,'lost-connection-ui');
     await new OwnedProcess(join(android,'gradlew'),['-p',android,':app:connectedUniversalDebugAndroidTest','--no-daemon',
       '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug','-PlazyshLostConnectionAcceptance=true',
       `-Pandroid.testInstrumentationRunnerArguments.class=${nativeClass}#${lostConnectionCase}`,
