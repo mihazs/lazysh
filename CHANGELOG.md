@@ -10,6 +10,17 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.13.0] - 2026-12-08
+
+### New
+
+- **agents:** show the recorded Kimi Code goal and its status in the Agent view ([#4028](https://github.com/mihazs/lazysh/pull/4028))
+- **agents:** show Gemini CLI messages of an unknown type as a "Not shown natively" line in the Agent view ([#4029](https://github.com/mihazs/lazysh/pull/4029))
+
+### Under the hood
+
+- **android:** force a native create failure and check the xterm.js fallback on the emulator ([#4030](https://github.com/mihazs/lazysh/pull/4030))
+
 ## [2.12.0] - 2026-12-08
 
 ### New

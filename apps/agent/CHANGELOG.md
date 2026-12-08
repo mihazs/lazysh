@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.13.0
+
+### Minor Changes
+
+- feat(agents): show the recorded Kimi Code goal and its status in the Agent view ([#4028](https://github.com/mihazs/lazysh/pull/4028))
+
+  <details><summary>Details</summary>
+
+  The read-only Kimi Code records view now shows the agent's current goal, its status (active, paused, blocked or complete) and its token and time use, and follows pause, resume, completion and clearing as the journal grows.
+
+  </details>
+
 ## 2.12.0
 
 ### Minor Changes
