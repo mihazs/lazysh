@@ -987,7 +987,9 @@ it('writes the OpenCode draft through tmux without sending and reads the result 
   mount({screen:pane.source,conversation:{agent:'opencode',path:'/owned/opencode.db',transcriptSessionId:'ses_mirror',report:{sessionId:'ses_mirror',agent:'OpenCode',paneId:'%3'}}});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hello');
-  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hello'}]));
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([expect.objectContaining({kind:'clear_input',lines:1}),{kind:'insert',text:'hello'}]));
+  // The clear may move to End first; both key sequences were verified on OpenCode.
+  expect([undefined,true]).toContain((inputs()[0].input as {end?:true}).end);
   await afterSettle();expect(box().value).toBe('hello');expect(inputs()).toHaveLength(2);
 });
 
