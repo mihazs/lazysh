@@ -191,7 +191,8 @@ test('tmux command failures and supervisor status keep only fixed classes and bo
 });
 
 test('lost-connection control answers only its nonce, cuts and restores a real relayed route and reports closed facts',async()=>{
-  const upstream=createServer(socket=>{socket.on('error',()=>{});socket.pipe(socket);});
+  let accepted=0;
+  const upstream=createServer(socket=>{accepted++;socket.on('error',()=>{});socket.pipe(socket);});
   await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve));
   const relay=await OwnedSshRelay.start((upstream.address() as {port:number}).port);
   let clients=1;
@@ -206,7 +207,10 @@ test('lost-connection control answers only its nonce, cuts and restores a real r
   try {
     for(const request of [undefined,{nonce:'foreign',action:'cut'},{nonce:'owner',action:'remove'}])await expect(control.reply(request)).rejects.toThrow();
     expect(relay.refused).toBe(0);
+    // Listener observation cannot make a reconnect or consume a relayed connection.
+    expect(relay.listening).toBe(true);expect(relay.active).toBe(0);expect(accepted).toBe(0);
     expect(await open()).toBe('echoed');
+    expect(accepted).toBe(1);
     await wait(()=>relay.active===0);
     const held=connect({host:'127.0.0.1',port:relay.port});held.on('error',()=>{});
     await new Promise(resolve=>held.once('connect',resolve));
@@ -221,6 +225,7 @@ test('lost-connection control answers only its nonce, cuts and restores a real r
     expect(await open()).toBe('echoed');
   } finally {
     await relay.stop();
+    expect(relay.listening).toBe(false);expect(relay.active).toBe(0);
     await new Promise<void>(resolve=>upstream.close(()=>resolve()));
   }
 });

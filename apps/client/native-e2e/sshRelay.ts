@@ -21,6 +21,8 @@ export class OwnedSshRelay {
   });
   private constructor(private readonly target:number) {}
   get port(){return (this.server.address() as {port:number}).port;}
+  /** Observe the listener without creating a stream that the witness could count as a reconnect. */
+  get listening(){return this.server.listening;}
   get active(){return this.pairs.size;}
   static async start(target:number) {
     const relay=new OwnedSshRelay(target);
