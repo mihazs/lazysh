@@ -1176,9 +1176,17 @@ function herdrModelDialog() {
   };
 }
 
+/** The followed Claude Code agent's pane shows its empty input box with a suggested next prompt drawn faint, as `herdr agent read --format ansi` reports it: the rows, and per row where the text is faint. */
+function herdrSuggestion() {
+  const base=window.nativeFixtureInvoke!,rule='─'.repeat(30);
+  window.nativeFixtureInvoke=async(command,args)=>command==='herdr_agent_screen'
+    ?{rows:['',rule,'❯ commit this',rule,'  ⏵⏵ auto mode on'],ink:['','t'.repeat(30),'t ffffff ffff','t'.repeat(30),'tt tttt ttt ttttttttttt']}
+    :base(command,args);
+}
+
 /** Stock Herdr host: six live agents (one per workspace `w0`..`w5`), fifty ended hook reports without pane identity, and a companion that may predate conversation reading.
  * `focus` is the focused pane (`w2:p1`); the page can move it later through `herdrFixture.focus`. `agents` limits how many agents run. */
-async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean}={}) {
+async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean}={}) {
   await installBaseHost(page);
   await page.addInitScript(({companion,rich,richConversation,start})=>{
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'herdr',name:'owned'}}]));
@@ -1242,6 +1250,7 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
   },{companion,rich,richConversation,start});
   if(start.waits)await page.addInitScript(herdrClaudeWaits);
   if(start.dialog)await page.addInitScript(herdrModelDialog);
+  if(start.suggestion)await page.addInitScript(herdrSuggestion);
   await page.goto('/');
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
@@ -1340,6 +1349,15 @@ test('stock Herdr: a typed answer picks the free-text row and goes to the pane a
   await send.click();
   await expect(card.getByRole('status')).toContainText('Sent to the terminal');
   expect((await herdrFixture(page)).inputs.map(item=>(item as {input:unknown}).input)).toEqual([{kind:'select',option:3,of:3},{kind:'type',text:'Green'}]);
+});
+
+test('stock Herdr: the faint suggested next prompt on the pane\'s screen is the composer placeholder and chip, never a mirrored draft',async({page})=>{
+  await openHerdr(page,true,false,{focus:'w2:p1',suggestion:true});
+  const agent=agentView(page),field=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
+  await expect(field).toHaveAttribute('placeholder','commit this');
+  await expect(field).toHaveValue('');
+  await expect(agent.getByRole('button',{name:'Use suggestion: commit this'})).toBeVisible();
+  await expect(agent.getByText(/Mirrored from the terminal|Not mirrored/)).toHaveCount(0);
 });
 
 test('stock Herdr: a list dialog open on the followed agent\'s pane is answered with the arrows and Enter a person presses, after reading the highlight back',async({page})=>{

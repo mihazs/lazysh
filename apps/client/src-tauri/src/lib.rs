@@ -5,6 +5,7 @@ mod account_usage;
 mod acp_sessions;
 mod acp_transport;
 mod agent_models;
+mod agent_screen;
 mod app_icons;
 mod app_lock;
 mod apple_speech;
