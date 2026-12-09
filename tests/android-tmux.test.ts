@@ -666,6 +666,31 @@ test.skipIf(process.platform!=='linux' || process.env.LAZYSH_ANDROID_UI_TMUX!=='
 },1_200_000);
 
 const codes=(text:string)=>Array.from(text,character=>String(character.codePointAt(0)));
+// The app's Open terminal tap is played by the host here; the instrumented case drives the real tap on the emulator.
+test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !process.env.LAZYSH_TEST_AGENT_BIN)('owned tmux approvals fixture binds two waiting requests and accepts only beta selected with no input',async()=>{
+  const owned=await TmuxFixture.start(undefined,process.env.LAZYSH_TEST_AGENT_BIN,'tmux',false,false,true);
+  try {
+    const {approvals,windows}=owned.metadata();
+    expect(approvals).toEqual({pane:'approval-tmux-beta',other:'approval-tmux-other'});
+    expect(windows.map(({name,paneId})=>[name,paneId])).toEqual([['alpha','%0'],['beta','%1']]);
+    const host=async(command:string)=>(await owned.ssh.client(true,`tmux -L default ${command}`)).finish('owned tmux approvals selection',5000);
+    await owned.observe();
+    await expect(owned.verifyApprovalOpenTerminal()).rejects.toThrow('did not select beta and nothing else');
+    await host("select-window -t '=owned-tmux:1' \\; select-pane -t '%1'");
+    await owned.observe();
+    await owned.verifyApprovalOpenTerminal();
+    // A byte typed into beta's shell, or the other server's request selecting alpha's pane id, is refused.
+    await host("send-keys -l -t '%1' x");
+    await wait(async()=>(await host("capture-pane -p -t '%1'")).includes('x'));
+    await expect(owned.verifyApprovalOpenTerminal()).rejects.toThrow('received input');
+    await host("select-window -t '=owned-tmux:0'");
+    await owned.observe();
+    await expect(owned.verifyApprovalOpenTerminal()).rejects.toThrow('did not select beta and nothing else');
+  } finally {
+    await owned.stop();
+  }
+},60_000);
+
 test('the reporting agent key log admits each prompt once, typed or pasted, and no other key',()=>{
   const prompts=['hold ab12','send ab12','type ab12'];
   const typed=(prompt:string,enter='13')=>[...codes(prompt),enter],pasted=(prompt:string)=>['27',...codes(prompt),'27','13'];

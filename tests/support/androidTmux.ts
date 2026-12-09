@@ -9,6 +9,9 @@ type OwnedChat={transcript:string;record:string;draft:string;window:'alpha'};
 export const agentLaunchLog='agent-launches';
 export const agentLaunchRepository='launch/repo';
 type OwnedAgent=ReturnType<typeof reportingAgentPrompts>;
+/** The waiting requests: `pane` is beta's pane on the owned server, `other` a pane of a second server whose pane id equals alpha's. */
+type OwnedApprovals={pane:string;other:string;pids:number[]};
+export const approvalOtherServer='other';
 type OwnedWindow={windowId:string;index:number;name:'alpha'|'beta';marker:string;paneId:string;pane:OwnedPid};
 const paneRow=/^(@[0-9]{1,9})\|([0-9]{1,3})\|(alpha|beta)\|([01])\|(%[0-9]{1,9})\|([1-9][0-9]{0,9})\|([01])$/;
 
@@ -258,18 +261,22 @@ export class TmuxFixture {
   private split:TmuxSplitPane|undefined;
   private modes:number[]=[];
   private agent:OwnedAgent|undefined;
+  private approvals:OwnedApprovals|undefined;
+  private other:OwnedProcess|undefined;
   private constructor(readonly ssh:SshFixture,readonly binary:MuxBinary) {this.name=flavours[binary].session;}
   /**
    * `binary` is the explicit pinned executable of that multiplexer (rmux: the `bin/rmux` of its install tree), by default from `LAZYSH_TEST_TMUX` or `LAZYSH_TEST_RMUX`.
    * With an `agent` companion the fixture also owns a synthetic Claude transcript, so the app can open it and send Chat input.
    * With `reporting` too, window alpha runs the hook-reporting stand-in agent instead of `sleep`, so the Agent view binds to a real pane.
+   * With `approvals` the companion holds two waiting permission requests, one from beta's pane and one from a second owned server.
    */
-  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting=false,launch=false) {
+  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting=false,launch=false,approvals=false) {
     binary??=process.env[muxVariable[kind]];
     if(agent!==undefined && !isAbsolute(agent))throw new Error('Explicit current-source companion required');
     if(agent!==undefined && kind!=='tmux')throw new Error('Owned companion requires pinned tmux');
     if(reporting && agent===undefined)throw new Error('The reporting agent needs the current-source companion');
     if(launch && (kind!=='tmux' || !agent))throw new Error('The launcher fixture needs pinned tmux and the current-source companion');
+    if(approvals && (kind!=='tmux' || !agent || reporting || launch))throw new Error('The approvals fixture needs pinned tmux and the current-source companion alone');
     const flavour=flavours[kind];
     if(!binary || !binary.startsWith('/'))throw new Error(`Explicit pinned ${kind} binary required`);
     const ssh=await SshFixture.start(undefined,{privateTtyGroup:true,...(kind==='rmux'?{rmuxBinary:binary}:{tmuxBinary:binary,agentBinary:agent,tmuxSftp:launch})});
@@ -320,7 +327,8 @@ export class TmuxFixture {
           await delay(10);
         }
       }
-      if(agent && !reporting && !launch)await owned.prepareChat();
+      if(agent && !reporting && !launch && !approvals)await owned.prepareChat();
+      if(approvals)owned.approvals=await owned.prepareApprovals();
       if(launch)await owned.prepareLaunch();
       await owned.observe();
       return owned;
@@ -461,6 +469,84 @@ export class TmuxFixture {
     if(page.schemaVersion!==1 || !JSON.stringify(page.messages).includes(record))throw new Error('Owned tmux companion did not read the synthetic transcript');
     this.chat={transcript,record,draft:`tmux chat ${nonce}: it's "quoted" $HOME #{pane_id} a;b`,window:'alpha'};
   }
+  private runOther(args:string[]) {
+    return new OwnedProcess(this.ssh.ownedBinary('tmux'),['-L',approvalOtherServer,...args],this.ssh.directory,this.ssh.environment).finish('owned second tmux command',3000);
+  }
+  /**
+   * Two requests wait in the companion, each raised by its own `approval-request` run by the pane's server (`run-shell`, so the hook
+   * inherits that server's `TMUX` as Claude's does): one from beta's pane, and one from the only pane of a second private server,
+   * whose pane id is alpha's. A tap that matched the pane id alone would select alpha on the owned server.
+   */
+  private async prepareApprovals():Promise<OwnedApprovals> {
+    const directory=this.ssh.directory,[alpha,beta]=this.windows,sessions={pane:'approval-tmux-beta',other:'approval-tmux-other'};
+    this.other=this.ssh.tmuxServer(['-v','-D','-f','/dev/null','-L',approvalOtherServer]);
+    const until=performance.now()+3000;
+    while(!await this.runOther(['list-sessions']).then(()=>true,()=>false)) {
+      if(performance.now()>=until || !await this.other.liveIdentity())throw new Error('Owned second tmux startup deadline');
+      await delay(10);
+    }
+    await this.runOther(['new-session','-d','-s',approvalOtherServer,'-x','80','-y','24','-c',directory,'exec sleep 3600']);
+    const otherPane=(await this.runOther(['list-panes','-a','-F','#{pane_id}'])).trim();
+    if(otherPane!==alpha.paneId)throw new Error('Owned second tmux pane id differs from alpha');
+    const pids:number[]=[];
+    for(const [name,run,pane] of [['pane',(args:string[])=>this.run(args),beta.paneId],['other',(args:string[])=>this.runOther(args),otherPane]] as const) {
+      const file=(kind:string)=>join(directory,`approval-${name}.${kind}`);
+      await writeFile(file('json'),JSON.stringify({hook_event_name:'PermissionRequest',session_id:sessions[name],cwd:directory,tool_name:'Bash',tool_input:{command:`git push --dry-run ${name}`}}),{mode:0o600,flag:'wx'});
+      // `#{pane_id}` is the target pane's own id, so the hook's TMUX_PANE needs no literal `%`, which tmux would pass through strftime.
+      await run(['run-shell','-b','-t',pane,`echo $$ > '${file('pid')}'; export TMUX_PANE='#{pane_id}'; exec lazysh-agent approval-request --agent claude --timeout-seconds 240 < '${file('json')}' > '${file('decision')}' 2> '${file('err')}'`]);
+    }
+    const deadline=performance.now()+10_000;
+    while(true) {
+      const listed=await this.approvalRequests();
+      if(Object.values(sessions).every(session=>listed.some(request=>request.sessionId===session)))break;
+      if(performance.now()>=deadline)throw new Error('Owned approvals were not listed by the companion');
+      await delay(50);
+    }
+    for(const name of ['pane','other'])pids.push(Number((await readFile(join(directory,`approval-${name}.pid`),'utf8')).trim()));
+    if(pids.some(pid=>!Number.isSafeInteger(pid) || pid<=1))throw new Error('Owned approval hook pid invalid');
+    return {...sessions,pids};
+  }
+  /** What the app's companion lists over SSH, read the same way. */
+  private async approvalRequests() {
+    const read=await this.ssh.client(true,'lazysh-agent approval-list');
+    const page=JSON.parse(await read.finish('owned tmux approval list',5000)) as {requests:{sessionId:string;paneId?:string;paneServer?:string;paneServerInstance?:string}[]};
+    return page.requests;
+  }
+  /**
+   * After the run: both requests are still waiting and undecided, the first is bound to the owned server and beta's pane and the other
+   * to the second server and alpha's pane id, the app selected beta's pane and nothing else (alpha was shown, then beta, never alpha again),
+   * and no pane received a byte.
+   */
+  async verifyApprovalOpenTerminal() {
+    const approvals=this.approvals,[alpha,beta]=this.windows;
+    if(!approvals)throw new Error('Owned tmux approvals fixture required');
+    await this.untilDetached();
+    const requests=await this.approvalRequests(),bound=(session:string)=>requests.filter(request=>request.sessionId===session);
+    const [first,second]=[bound(approvals.pane),bound(approvals.other)];
+    if(first.length!==1 || second.length!==1)throw new Error('Owned approval requests were decided or lost');
+    if(first[0].paneServer!=='tmux:default' || first[0].paneId!==beta.paneId || second[0].paneServer!==`tmux:${approvalOtherServer}` || second[0].paneId!==alpha.paneId
+      || !first[0].paneServerInstance || !second[0].paneServerInstance || first[0].paneServerInstance===second[0].paneServerInstance)throw new Error('Owned approval requests do not name their panes and servers');
+    for(const name of ['pane','other'])if((await readFile(join(this.ssh.directory,`approval-${name}.decision`),'utf8'))!=='')throw new Error('Owned approval hook printed a decision');
+    if(JSON.stringify(this.views.map(view=>view.window+(view.zoomed?'+zoom':'')))!==JSON.stringify(['alpha','beta']))throw new Error('Owned tmux Open terminal did not select beta and nothing else');
+    const rows=tmuxPaneRows(await this.panes());
+    for(const window of this.windows) {
+      const row=rows.find(value=>value.paneId===window.paneId);
+      if(!row || row.dead || row.pid!==window.pane.pid || row.active!==(window===beta))throw new Error('Owned tmux Open terminal left another pane active');
+      // A pane shows only its own marker and, in beta's shell, one prompt: a typed byte or Enter would add text or a second prompt line.
+      const lines=(await this.run(['capture-pane','-p','-J','-t',window.paneId])).split('\n').map(line=>line.trim()).filter(Boolean);
+      const [marker,...rest]=lines;
+      if(marker!==window.marker || rest.length>(window===beta?1:0) || rest.some(line=>!/[$#%>]$/.test(line)))throw new Error('Owned tmux pane received input');
+    }
+    if((await this.runOther(['list-panes','-a','-F','#{pane_id}'])).trim()!==alpha.paneId)throw new Error('Owned second tmux server changed');
+  }
+  private async endApprovals() {
+    const approvals=this.approvals;
+    for(const pid of approvals?.pids??[])try{process.kill(pid,'SIGTERM');}catch{/* Already ended. */}
+    if(!this.other)return;
+    await this.runOther(['kill-server']).catch(()=>{});
+    const code=await Promise.race([this.other.done.catch(()=>null),delay(5000).then(()=>'deadline' as const)]);
+    if(code==='deadline')await stopOwnedTree(this.other,'tmux',true);
+  }
   /** The stand-in agent, its fixed prompts and the companion's own state directory, which the app's companion reads over SSH too. */
   private async prepareAgent() {
     const directory=this.ssh.directory;
@@ -583,7 +669,7 @@ time.sleep(3600)
   }
   metadata() {
     if(this.windows.length!==2)throw new Error('Owned tmux topology required');
-    return {binary:this.binary,version:this.version,name:this.name,windows:this.windows.map(({index,name,marker,paneId})=>({index,name,marker,paneId})),lifecycle:[...tmuxLifecycleNames],panelSession:tmuxPanelName,defaultName:tmuxDefaultName,...(this.chat?{chat:this.chat}:{}),...(this.agent?{agent:this.agent}:{})};
+    return {binary:this.binary,version:this.version,name:this.name,windows:this.windows.map(({index,name,marker,paneId})=>({index,name,marker,paneId})),lifecycle:[...tmuxLifecycleNames],panelSession:tmuxPanelName,defaultName:tmuxDefaultName,...(this.chat?{chat:this.chat}:{}),...(this.agent?{agent:this.agent}:{}),...(this.approvals?{approvals:{pane:this.approvals.pane,other:this.approvals.other}}:{})};
   }
   private stopping:Promise<void>|undefined;
   /** Idempotent: every caller observes the one teardown's result. */
@@ -592,6 +678,7 @@ time.sleep(3600)
     const server=this.server,serverAtStop=!server?'absent':await server.liveIdentity()?'live':'exited';
     const observation:TmuxTeardownEvidence={serverAtStop,clients:null,processes:null,detached:'not-requested',straysRetired:null,sockets:null,shutdown:'not-requested',exitMs:null};
     let failure:unknown;
+    try{await this.endApprovals();}catch(error){failure=error;}
     // A remote client still attached at teardown, such as the app's control-mode Jump
     // binding, first leaves through the original server's own detach, not an SSH signal.
     if(server && serverAtStop==='live')try {
