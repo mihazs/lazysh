@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.20.1
+
+### Patch Changes
+
+- ci(release): drop the native acceptance status from release notes ([#4247](https://github.com/mihazs/lazysh/pull/4247))
+
+  <details><summary>Details</summary>
+
+  The GitHub release notes no longer end with the long native acceptance status section; they end with the pointer to the attached installation guide, which still carries it. Releases already published keep their text.
+
+  </details>
+
 ## 2.20.0
 
 No changes in this release.
