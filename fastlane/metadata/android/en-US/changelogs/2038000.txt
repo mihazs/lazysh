@@ -1,0 +1,2 @@
+- step back through a multi-page question dialog and see the chosen answers on its review page
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.38.0
