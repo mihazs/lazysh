@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 2.22.0
+
+### Minor Changes
+
+- feat(agents): answer Claude Code's /hooks and /release-notes lists from the Agent view ([#4254](https://github.com/mihazs/lazysh/pull/4254))
+
+  <details><summary>Details</summary>
+
+  When Claude Code opens `/hooks` or `/release-notes`, the Agent view now shows the rows as a dialog card with the highlighted row marked, and a tap moves the highlight and presses Enter to open that row's read-only view. A long list of versions says that more are in the terminal. `/memory`, tabbed panes and text fields still show the terminal text with Show terminal.
+
+  </details>
+
+### Patch Changes
+
+- feat(agents): open a relative file card in Files and Diff from the agent's working folder ([#4255](https://github.com/mihazs/lazysh/pull/4255))
+
+  <details><summary>Details</summary>
+
+  A file card for a relative edit now has Open in Files and Open in Diff, resolved against the working folder of the session.
+
+  </details>
+
 ## 2.21.0
 
 ### Minor Changes
