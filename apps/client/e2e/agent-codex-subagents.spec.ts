@@ -1,12 +1,15 @@
 import {expect,test} from '@playwright/test';
 import {openAgentWork,openWorkList} from './fixtures/agentWorkPage';
 
-const card=(id:string,name:string,input:object,text:string)=>({id,role:'assistant',blocks:[{type:'tool_use',id,name,text:JSON.stringify(input)},{type:'tool_result',id,text}]});
+const line=(id:string,kind:string,text:string,detail?:string)=>({id,role:'event',blocks:[],event:{kind,text,...(detail&&{detail})}});
 const messages=[
   {id:'q',role:'user',blocks:[{type:'text',text:'Review the change with sub-agents'}]},
-  card('s1','spawn_agent',{agent:'/root/auth_review',model:'gpt-test'},'Started'),
-  card('s2','spawn_agent',{agent:'/root/closure_review',model:'gpt-test'},'Started'),
-  card('w1','wait_agent',{},''),
+  line('s1','subAgentStarted','Bacon (reviewer) \u00b7 /root/auth_review','gpt-test \u00b7 medium'),
+  line('s2','subAgentStarted','/root/closure_review'),
+  {id:'cmd',role:'assistant',blocks:[{type:'tool_use',id:'cmd',name:'command',text:'git diff'},{type:'tool_result',id:'cmd',text:'ok'}]},
+  line('m1','subAgentSaid','/root/closure_review'),
+  line('w1','subAgentWaited','Wait completed.'),
+  line('a1','subAgentAnswered','Bacon (reviewer) \u00b7 /root/auth_review','The auth module looks clean.\nSecond line'),
   {id:'end',role:'assistant',blocks:[{type:'text',text:'Waiting for the reviewers'}]}];
 const child='/home/user/.codex/sessions/2026/01/02/rollout-2026-01-02T03-00-03-22222222-2222-4222-8222-222222222222.jsonl';
 const work=[
@@ -16,11 +19,30 @@ const work=[
 const children={[child]:[
   {id:'c0',role:'assistant',blocks:[{type:'text',text:'No auth issue found in the diff.'}]}]};
 
-test('Codex sub-agent cards, rows with nickname and state, and a read-only child conversation with Back',async({page})=>{
+test('Codex sub-agent lines stay visible in their turn, with the answer one tap away',async({page})=>{
   await openAgentWork(page,messages,{work},children,'codex');
-  await page.locator('.agent-turn-activity > summary').click();
-  await expect(page.locator('.agent-tool').filter({hasText:'spawn_agent'})).toHaveCount(2);
-  await expect(page.locator('.agent-tool').filter({hasText:'/root/auth_review'})).toBeVisible();
+  const lines=page.locator('.agent-event');
+  // Nothing is opened: the lines are not inside a fold, and they do not split the turn.
+  await expect(lines).toHaveCount(5);
+  await expect(page.locator('.agent-turn')).toHaveCount(1);
+  await expect(page.locator('.agent-turn-activity .agent-event')).toHaveCount(0);
+  await expect(page.locator('.agent-turn-activity')).toHaveCount(1);
+  await expect(lines.filter({hasText:'Sub-agent started'})).toHaveCount(2);
+  await expect(lines.filter({hasText:'Bacon (reviewer) \u00b7 /root/auth_review'}).first()).toBeVisible();
+  await expect(lines.filter({hasText:'Message from sub-agent'})).toContainText('/root/closure_review');
+  await expect(lines.filter({hasText:'Waited for sub-agents'})).toContainText('Wait completed.');
+  const answer=lines.filter({hasText:'Sub-agent answered'});
+  await expect(answer.getByText('The auth module looks clean.')).toBeHidden();
+  await answer.locator('summary').click();
+  await expect(answer.getByText('The auth module looks clean.')).toBeVisible();
+  for(const element of await lines.all()){
+    const box=(await element.boundingBox())!;
+    expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+});
+
+test('Codex sub-agent rows with nickname and state, and a read-only child conversation with Back',async({page})=>{
+  await openAgentWork(page,messages,{work},children,'codex');
 
   const panel=await openWorkList(page);
   const rows=panel.locator('.agent-status-tree > li');

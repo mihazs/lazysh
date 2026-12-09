@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
-import {parseTranscript,groupTurns} from './ChatPanel';
+import {parseTranscript,groupTurns,foldWork} from './ChatPanel';
+import {subAgentEventKinds} from './chatInjected';
 
 const page=(messages:unknown[],agent='claude',view='active_branch')=>({schemaVersion:1,agent,view,messages,nextOffset:1,hasMore:false});
 const goal={id:'e1',role:'event',blocks:[],event:{kind:'goal',text:'Merge every ready PR'}};
@@ -31,4 +32,22 @@ it.each(['codex','opencode'])('shows the compaction line the companion writes fo
   const compacted={id:'c1',role:'event',blocks:[],event:{kind:'compacted',text:''}};
   const extra=agent==='opencode'?{branchId:'ses_1',truncated:false,nextOffset:0}:{};
   expect(parseTranscript({...page([compacted],agent),...extra}).messages.map(message=>message.role)).toEqual(['event']);
+});
+
+it('keeps the lines of a Codex sub-agent in their turn, between the folds of its work',()=>{
+  const line=(id:string,kind:string)=>({id,role:'event',blocks:[],event:{kind,text:'Bacon (reviewer) \u00b7 /root/auth_review',detail:'said it'}});
+  const command={id:'c',role:'assistant',blocks:[{type:'tool_use',id:'c',name:'command',text:'git diff'},{type:'tool_result',id:'c',text:'ok'}]};
+  const parsed=parseTranscript(page([
+    {id:'p',role:'user',blocks:[{type:'text',text:'Go'}]},line('s',subAgentEventKinds[0]),command,line('a',subAgentEventKinds[3]),{...command,id:'d'},goal,line('w','subAgentWaited'),
+    {id:'z',role:'assistant',blocks:[{type:'text',text:'Done'}]},
+  ],'codex')).messages;
+  const turns=groupTurns(parsed);
+  // Only the harness goal starts a turn; the lines are activity of the turn they came in.
+  expect(turns.map(turn=>[turn.prompt?.id,turn.event?.id,turn.activity.map(message=>message.id)])).toEqual([['p',undefined,['s','c','a','d']],[undefined,'e1',['w']]]);
+  expect(foldWork(turns[0].activity).map(part=>Array.isArray(part)?part.map(message=>message.id):part.id)).toEqual(['s',['c'],'a',['d']]);
+  expect(turns[1].answer?.id).toBe('z');
+});
+
+it('refuses a sub-agent line of a kind no companion writes',()=>{
+  expect(()=>parseTranscript(page([{id:'x',role:'event',blocks:[],event:{kind:'subAgentDeleted',text:'x'}}],'codex'))).toThrow();
 });
