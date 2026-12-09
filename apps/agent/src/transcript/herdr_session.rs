@@ -270,7 +270,8 @@ fn read_in_large(
     let source = super::SourceSnapshot::capture(&original)?;
     let mut page = match agent {
         TranscriptAgent::Claude => {
-            if source.len() > 64 * 1024 * 1024 {
+            // The same switch and cap as the ordinary read, so a session that opens there opens here.
+            if source.len() > lazysh_common::record_checkpoint::MAX_SNAPSHOT {
                 super::claude_large::read(
                     || Ok(parent.open_file(leaf, libc::O_RDONLY)?),
                     limit,
@@ -285,7 +286,7 @@ fn read_in_large(
                     limit,
                     false,
                     4 * 1024 * 1024,
-                    20_000,
+                    super::conversation::MAX_RECORDS,
                     Some(id),
                     window,
                 )?
@@ -615,6 +616,30 @@ mod tests {
         std::os::unix::fs::symlink(temp.path().canonicalize().unwrap().join("outside"), &file)
             .unwrap();
         assert!(read_in(&root, TranscriptAgent::Codex, ID, 50, &Window::Tail).is_err());
+    }
+
+    #[test]
+    fn selected_claude_session_with_more_than_20000_records_still_opens() {
+        // The owner's long session failed with `InvalidArgument` once it passed 20,000 records, whatever their size.
+        for (padding, over_snapshot) in [(0, false), (700, true)] {
+            let (_temp, root, file) = claude_fixture(ID);
+            let filler = "x".repeat(padding);
+            let mut input = String::new();
+            for index in 0..25_000 {
+                let parent = (index > 0).then(|| format!("r{}", index - 1));
+                let record = json!({"type":"system","uuid":format!("r{index}"),"parentUuid":parent,"sessionId":ID,"content":filler});
+                input.push_str(&format!("{record}\n"));
+            }
+            let last = json!({"type":"user","uuid":"last","parentUuid":"r24999","sessionId":ID,"message":{"content":"hello"}});
+            input.push_str(&format!("{last}\n"));
+            fs::write(&file, &input).unwrap();
+            assert_eq!(
+                input.len() as u64 > lazysh_common::record_checkpoint::MAX_SNAPSHOT,
+                over_snapshot
+            );
+            let page = read_in(&root, TranscriptAgent::Claude, ID, 50, &Window::Tail).unwrap();
+            assert_eq!(page.messages.last().unwrap()["blocks"][0]["text"], "hello");
+        }
     }
 
     #[test]
