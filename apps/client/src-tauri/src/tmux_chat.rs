@@ -263,6 +263,10 @@ pub enum Input {
     Pick {
         rows: i8,
         enter: bool,
+        /// The options sit side by side (OpenCode's Skip and Update): `rows` moves the highlight with Left and Right. Only tmux sends it:
+        /// an older host does not know the field and refuses the pick, and Herdr and Zellij refuse it as well.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across: bool,
         seen: Vec<String>,
     },
     /// One line typed into the free-text row a dialog has open, then Enter. Only Herdr's own agent input has this kind (its `prompt`
@@ -282,6 +286,7 @@ impl Input {
         Self::Pick {
             rows,
             enter,
+            across: false,
             seen: ["Pick one", "1. Yes", "Enter to confirm"]
                 .map(String::from)
                 .to_vec(),
@@ -370,10 +375,11 @@ impl Input {
                 return Err(invalid())
             }
             Self::Submit { of } if !(1..=8).contains(of) => return Err(invalid()),
-            Self::Pick { rows, enter, seen }
-                if !(-PICK_ROWS..=PICK_ROWS).contains(rows)
-                    || (*rows == 0 && !enter)
-                    || !seen_valid(seen) =>
+            Self::Pick {
+                rows, enter, seen, ..
+            } if !(-PICK_ROWS..=PICK_ROWS).contains(rows)
+                || (*rows == 0 && !enter)
+                || !seen_valid(seen) =>
             {
                 return Err(invalid())
             }
@@ -453,9 +459,17 @@ impl Input {
                 .chain(["Enter".to_owned()])
                 .collect(),
             Self::Pick {
-                rows: moved, enter, ..
+                rows: moved,
+                enter,
+                across,
+                ..
             } => rows(
-                if *moved < 0 { "Up" } else { "Down" },
+                match (*across, *moved < 0) {
+                    (false, true) => "Up",
+                    (false, false) => "Down",
+                    (true, true) => "Left",
+                    (true, false) => "Right",
+                },
                 usize::from(moved.unsigned_abs()),
             )
             .chain(enter.then(|| "Enter".to_owned()))
@@ -1226,6 +1240,7 @@ mod tests {
         Input::Pick {
             rows,
             enter,
+            across: false,
             seen: dialog(),
         }
     }
@@ -1300,6 +1315,7 @@ mod tests {
         let with = |seen: Vec<String>| Input::Pick {
             rows: 1,
             enter: true,
+            across: false,
             seen,
         };
         assert!(with(dialog()).validate().is_ok());
@@ -1597,6 +1613,29 @@ mod tests {
         ] {
             assert_eq!(pick(rows, enter).keys("%12").unwrap(), keys);
         }
+        // Buttons side by side (OpenCode's Skip and Update) move with Left and Right, and the field is not sent when it is not needed.
+        let across = |rows: i8, enter: bool| Input::Pick {
+            rows,
+            enter,
+            across: true,
+            seen: dialog(),
+        };
+        assert_eq!(
+            across(-1, false).keys("%12").unwrap(),
+            "send-keys -t %12 Left"
+        );
+        assert_eq!(
+            across(1, true).keys("%12").unwrap(),
+            "send-keys -t %12 Right Enter"
+        );
+        assert!(across(0, false).keys("%12").is_err());
+        let wire = serde_json::to_value(across(-1, false)).unwrap();
+        assert_eq!(wire["across"], true);
+        assert!(serde_json::from_value::<Input>(wire).is_ok());
+        assert!(serde_json::to_value(pick(1, true))
+            .unwrap()
+            .get("across")
+            .is_none());
         // Nothing to send, or further than any list is long, is refused.
         for (rows, enter) in [
             (0, false),

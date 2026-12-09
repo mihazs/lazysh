@@ -8,13 +8,15 @@ export type LiftedDialog = Readonly<{
   /** Text between the title and the options, such as the folder a trust prompt asks about. */
   body: readonly string[];
   /** `remember`: choosing it keeps a permission rule the agent will not ask about again, so a tap needs its own confirmation. */
-  options: readonly Readonly<{label: string; detail?: string; remember?: true}>[];
+  options: readonly Readonly<{label: string; detail?: string; remember?: true; /** Choosing it installs a new version of the agent, so a tap needs its own confirmation. */ installs?: true}>[];
   /** The option the TUI highlights now. */
   highlighted: number;
   /** What the dialog says about its keys, the footer last. */
   hint: readonly string[];
   /** Esc does nothing useful here (it interrupts the agent's turn in a Codex question, and a first-run page has nowhere to go back to), so the card offers no Cancel. */
   noCancel?: true;
+  /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
+  across?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
   more?: true;
   /** Same title, body, options and footer: the dialog a person saw is the dialog an answer is sent to. */

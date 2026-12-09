@@ -1,0 +1,98 @@
+import {clip, lastWhere, limits, none, unliftable, type Lift} from './agentDialogLift';
+import type {StyledRun} from './terminalAdapter';
+
+/** A read-only lift of the modal OpenCode 2.3.2 has open (Update available, Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help).
+ *
+ * OpenCode draws a modal as a panel with a title and `esc` on its first row, a search box and a list, or a text and its buttons. The highlighted row, or the
+ * highlighted button, is marked by its background colour alone, so the plain text of the screen cannot say which it is. Both are read together: the rows of text
+ * and the same rows as runs of one background colour (`TerminalAdapter.readStyledRows`). A backend that cannot read styles has no highlight: the modal is
+ * `unliftable`, never a guess. The shapes were captured from OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/opencode-2.3.2-*.ansi.txt`).
+ *
+ * The panel is the background of the run that holds the title. The highlight is a run of another background that sits between two panel runs of its row
+ * (the composer behind the modal has backgrounds too, but never inside the panel). A list row is wide, a button is not. A heading of a group (`Popular`, `Today`)
+ * is bold on the panel; a row of hints under a blank row is the footer. */
+const titleRow = /^(\S.*?)\s{2,}esc(?:\/enter)?$/;
+const hints = /\b(?:ctrl|shift|alt)\+\S|\bspace$/;
+/** The row `Update available` offers Skip and Update on: choosing Update installs a new version of OpenCode. */
+const updateTitle = /^Update available$/;
+/** A window of a list shows as many rows as the terminal has, far more than the dialogs of the other agents list. */
+const listOptions = 40;
+const screenTitle = /^ {2,}\S.*? {3,}esc(?:\/enter)?$/;
+
+type Cell = Readonly<{accent?: StyledRun; text: string; heading: boolean; runs: readonly StyledRun[]}>;
+const blank = (run: StyledRun) => !run.text.trim();
+
+/** One row of the modal: its text on the panel (the highlight included), and the run that highlights it, if any. Runs of one background are one run here; `runs` keeps the weights. */
+function cell(runs: readonly StyledRun[], panel: string): Cell {
+  const merged = runs.reduce<StyledRun[]>((all, run) => {
+    const before = all.at(-1);
+    if (before?.background === run.background) all[all.length - 1] = {...before, text: before.text + run.text}; else all.push(run);
+    return all;
+  }, []);
+  const at = merged.findIndex((run, index) => !blank(run) && run.background !== '' && run.background !== panel && merged[index - 1]?.background === panel && merged[index + 1]?.background === panel);
+  const accent = at >= 0 ? merged[at] : undefined;
+  const text = merged.filter(run => run === accent || run.background === panel).map(run => run.text).join('');
+  return {accent, text, heading: !accent && runs.some(run => run.background === panel && run.bold && !blank(run)), runs};
+}
+
+const modalRow = (runs: readonly StyledRun[], panel: string) => runs.some(run => run.background === panel);
+
+export function liftOpenCodeDialog(screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): Lift {
+  const lines = screen.map(line => line.trimEnd());
+  // Without styles the modal is recognized by its title row only, to say that it waits in the terminal.
+  if (!styled) return lines.some((line, index) => screenTitle.test(line) && !lines[index + 1]) ? unliftable : none;
+  let top = -1, panel = '';
+  for (let index = styled.length - 1; index >= 0 && top < 0; index--) {
+    for (const background of new Set(styled[index].map(run => run.background))) {
+      if (!background || !titleRow.test(styled[index].filter(run => run.background === background).map(run => run.text).join('').trim())) continue;
+      top = index; panel = background; break;
+    }
+  }
+  if (top < 0) return lines.some((line, index) => screenTitle.test(line) && !lines[index + 1]) ? unliftable : none;
+  const head = titleRow.exec(cell(styled[top], panel).text.trim())![1];
+  const cells: Cell[] = [];
+  for (let index = top + 1; index < styled.length && modalRow(styled[index], panel); index++) cells.push(cell(styled[index], panel));
+  const width = cell(styled[top], panel).text.length;
+  const last = lastWhere(cells, row => !!row.text.trim());
+  const rows = cells.slice(0, last + 1);
+  const picked = rows.filter(row => row.accent);
+  if (last < 0 || picked.length !== 1) return unliftable;
+  // The modal's blank rows separate its groups.
+  const groups: Cell[][] = [[]];
+  for (const row of rows) if (row.text.trim()) groups.at(-1)!.push(row); else if (groups.at(-1)!.length) groups.push([]);
+  if (!groups.at(-1)!.length) groups.pop();
+  const footer = groups.length > 1 && !groups.at(-1)!.some(row => row.accent) && hints.test(groups.at(-1)!.map(row => row.text.trim()).join(' ')) ? groups.pop()!.map(row => clip(row.text.trim().replace(/\s{2,}/g, ' · '))) : [];
+  const accent = picked[0].accent!;
+  const title = clip(head), text = (row: Cell) => row.text.trim();
+  const seen = lines.slice(top, top + 1 + last + 1);
+  if (seen.some(line => /[\u0000-\u001f\u007f]/.test(line))) return unliftable;
+  const finish = (body: readonly string[], options: {label: string; detail?: string; installs?: true}[], highlighted: number, across?: true, more?: true | false): Lift => {
+    if (options.length < 1 || options.length > listOptions || body.length > limits.body || highlighted < 0) return unliftable;
+    const hint = footer.slice(0, limits.hint);
+    return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint, ...(across ? {across} : {}), ...(more ? {more: true as const} : {}),
+      signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(seen)})};
+  };
+  if (accent.text.length < width * 0.8) {
+    // A button row: the buttons are the words apart by two spaces; the text above it is the body.
+    const at = groups.findIndex(group => group.some(row => row.accent));
+    if (at < 1 || groups[at].length !== 1) return unliftable;
+    const labels = text(groups[at][0]).split(/\s{2,}/);
+    const options = labels.map(label => ({label: clip(label), ...updateTitle.test(head) && label === 'Update' ? {installs: true as const} : {}}));
+    const body = groups.slice(0, at).flatMap(group => group.map(text));
+    return finish(body, options, labels.indexOf(accent.text.trim()), true);
+  }
+  // A list: a search box in a group of its own, then groups of rows, each with an optional bold heading, the highlighted row in one of them.
+  const [search, ...lists] = groups;
+  if (search?.length !== 1 || !lists.length || search[0].accent) return unliftable;
+  const options: {label: string; detail?: string}[] = [];
+  let highlighted = -1;
+  for (const group of lists) for (const [index, row] of group.entries()) {
+    // A heading names its group and is not a row the arrows stop on; a bold row anywhere else is a shape this profile does not know.
+    if (row.heading) {if (index === 0) continue; return unliftable;}
+    if (row.accent) highlighted = options.length;
+    const [label, ...detail] = text(row).replace(/^● /, '').split(/ {2,}/);
+    options.push({label: clip(label), ...detail.length ? {detail: clip(detail.join(' '))} : {}});
+  }
+  // shortcut: a window of 12 rows or more is taken to scroll (measured on OpenCode 2.3.2 at 40 rows: Select model and Themes do); upgrade when a version tells it on screen.
+  return finish([], options, highlighted, undefined, lists.flat().length + lists.length - 1 >= 12);
+}

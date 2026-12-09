@@ -24,6 +24,7 @@
     "**/test-results/**",
     "docs/architecture/benchmarks/**",
     "apps/client/bench/fixtures/**",
+    "apps/client/src/test/agentDialogs/*.ansi.txt",
     "packages/terminal-runtime/fixtures/control-plane.json",
     "apps/client/e2e/fixtures/platform-keys/**",
     "packages/mosh-transport/vendor/**",

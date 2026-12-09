@@ -827,7 +827,7 @@ evidence. [Agent view parity](reference/agent-view-parity.md) has the element-by
 | --- | --- | --- |
 | Claude Code | The whole table: timeline, live stream, hook state, questions, menus and approvals (docks), interrupt, header pills (model, mode, context, branch), work panel with sub-agents and workflows, send, queue, attachments, slash palette, copy, search and history ([#1293](https://github.com/mihazs/lazysh/pull/1293), [#1276](https://github.com/mihazs/lazysh/pull/1276), [#1351](https://github.com/mihazs/lazysh/pull/1351), [#1356](https://github.com/mihazs/lazysh/pull/1356), [#1377](https://github.com/mihazs/lazysh/pull/1377), [#1431](https://github.com/mihazs/lazysh/pull/1431)) | A dialog with a text field |
 | Codex | Timeline, live stream, hook state, header from the transcript, send and Stop, the approval prompt and list dialogs answered through keys read back from the screen ([#1490](https://github.com/mihazs/lazysh/pull/1490)), permission requests answered through the `PermissionRequest` hook decision in the dock on tmux ([#1796](https://github.com/mihazs/lazysh/issues/1796)), sub-agents in the work panel ([#1480](https://github.com/mihazs/lazysh/pull/1480)) and their spawn, message, wait, result and interrupt as tool cards in the conversation ([#4155](https://github.com/mihazs/lazysh/issues/4155)), sub-agent rows with nickname and role, an interrupted one as Stopped, and **Open conversation** on a row whose own rollout the companion found, read-only with **Back to the conversation** ([#4156](https://github.com/mihazs/lazysh/issues/4156); entering the thread in the Codex TUI is [#4157](https://github.com/mihazs/lazysh/issues/4157)), a question Codex asks answered from its conversation card by the option's digit, which Codex takes as select and submit, one question after the other (checked on Codex 0.172.0 in a real tmux pane; not yet run end to end against the app) | The notes box of a Codex question (free text), the Codex app-server daemon |
-| OpenCode | Timeline from its database, header (model, context in use, cost), send and Stop on tmux ([#1491](https://github.com/mihazs/lazysh/pull/1491)), sub-agents ([#1480](https://github.com/mihazs/lazysh/pull/1480)), and, when the OpenCode 2.x background service runs on the host, its permission requests (allow once, always allow behind a confirmation, reject with a message), question forms and Stop answered through that service ([#1656](https://github.com/mihazs/lazysh/issues/1656), [the contract and its limits](opencode-service.md)) | Every dialog the service does not hold: OpenCode marks the highlighted choice by colour only, which a read of the screen's text cannot see, so `/models` and the other lists stay in the terminal; a permission request or question form with a field the app cannot show; every prompt when no OpenCode 2.x service is usable (OpenCode 1.x has none); Herdr and Zellij panes (Herdr's session reference is not a transcript the view can read) |
+| OpenCode | Timeline from its database, header (model, context in use, cost), send and Stop on tmux ([#1491](https://github.com/mihazs/lazysh/pull/1491)), sub-agents ([#1480](https://github.com/mihazs/lazysh/pull/1480)), and, when the OpenCode 2.x background service runs on the host, its permission requests (allow once, always allow behind a confirmation, reject with a message), question forms and Stop answered through that service ([#1656](https://github.com/mihazs/lazysh/issues/1656), [the contract and its limits](opencode-service.md)) | Every dialog the service does not hold: OpenCode marks the highlighted choice by colour only, which a read of the screen's text cannot see, so `/models` and the other lists are read from the cell colours on tmux ([OpenCode modals](#opencode-modals)) and stay in the terminal elsewhere; a permission request or question form with a field the app cannot show; every prompt when no OpenCode 2.x service is usable (OpenCode 1.x has none); Herdr and Zellij panes (Herdr's session reference is not a transcript the view can read) |
 | Gemini CLI | Timeline, hook state, header model and tokens, plan, sub-agent and background-shell cards, send on tmux ([#1568](https://github.com/mihazs/lazysh/pull/1568)) | Questions, approvals and dialogs |
 | Grok Build | Timeline from its session log (turns, tool calls with their output, thinking), the plan card, hook state, send on tmux. The pane is bound by a hook report that names it, so it needs the opted-in hook file (installed from the Agents hook setup, or printed by `lazysh-agent grok-config --reported-history`), or the Claude Code hooks (Grok Build runs those too) | Questions, approvals (the view says the agent waits in the terminal and holds the draft), dialogs, Stop, header pills (the log records no model or usage), sub-agents and background work |
 | GitHub Copilot CLI, Kimi CLI, Droid | The records of the reported session, read-only in the timeline under a partial label, with the hook state in the header, **Show terminal** and no composer ([#1658](https://github.com/mihazs/lazysh/issues/1658)). Found by the session id the adapter's discovery names: Copilot's and Kimi's session directory, Droid's UUID file name | Everything else: sending, dialogs, approvals and Stop. Not run against a real Copilot CLI, Kimi CLI or Droid: the format cases use records written to each adapter's documented layout, so that each agent's hook `session_id` equals the id in its record path is documented behaviour, not observed here |
@@ -1001,11 +1001,10 @@ transcript, so it works for dialogs no hook or transcript record describes.
   there is no listed record to expire: a card is read again at each tap, and the Enter is sent to a read-back that is at most the 3 second
   read-back window old. The result is the card's note and the pane itself; nothing is stored.
   The capture is tmux's check: a pane followed through Herdr or Zellij gets the same keys after that backend's own destination check, without it.
-- **Which agents.** Exactly those with a recorded profile below, Claude Code and Codex, through the one reader this card already has (there is no
-  second reader). An agent with no profile has no reader, so its prompt is not answered from here and stays in the terminal: OpenCode (colour-only
-  highlight; its own channel is [#1656](https://github.com/mihazs/lazysh/issues/1656)), Grok Build, Gemini CLI and the records-only agents wait for
-  a captured corpus from a real session.
-- **Authority.** Terminal output never grants authority: `pick` has no key path other than Up, Down and Enter, at most 30 rows, tmux only
+- **Which agents.** Exactly those with a recorded profile below: Claude Code, Codex and, for the modals listed under **OpenCode modals**, OpenCode. An agent with no profile has no reader,
+  so its prompt is not answered from here and stays in the terminal: Grok Build, Gemini CLI and the records-only agents wait for a captured corpus from a real session. OpenCode's permission
+  requests and question forms keep their own channel ([#1656](https://github.com/mihazs/lazysh/issues/1656)).
+- **Authority.** Terminal output never grants authority: `pick` has no key path other than Up, Down and Enter (Left and Right for options side by side, `across`, which only tmux sends), at most 30 rows, tmux only
   (the Herdr guard rejects it, so a Herdr pane shows the card read-only with **Show terminal**; see **Herdr panes** below for what a Herdr pane can answer). A dialog an approval or question card
   already answers shows no second card (Claude's permission request and every agent's question the conversation shows as a card; a question with no card yet keeps its screen and **Show terminal**); Codex has no approval hook here, so its
   approval prompt is answered by this card.
@@ -1026,7 +1025,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   way, so it is answered from the card with the arrows and Enter whatever the transcript or hook says: Enter takes the highlighted option and Codex
   goes on to the next question, which is its own card. Esc interrupts Codex's turn there, so that card offers no **Cancel the dialog**. The notes box
   (Tab) is a text field that no guarded input opens, so a question that has its notes open, Codex's `/resume` table and any other footer fall
-  back to the banner. OpenCode, Grok and Gemini have no captured corpus yet and fall back to the banner. An option that keeps a permission
+  back to the banner. Grok and Gemini have no captured corpus yet and fall back to the banner. An option that keeps a permission
   rule (Codex's **Yes, and don't ask again for commands that start with …**) is never one tap: the card first shows the option's exact text
   and what it keeps, and **Back** sends nothing.
 - **Vendor redraws.** Claude Code and Codex update themselves and redraw their dialogs without notice, and a redraw turns a card into the banner.
@@ -1097,6 +1096,26 @@ conversation binds and the view used to say only "No agent conversation for this
 - **Still read-only.** Herdr and Zellij read the agent pane through the host and need a pane without a session id first, so a fresh pane there shows no card yet. Pages that take text, multi-selects and unknown footers stay in
   the terminal. The remaining slices of [#3670](https://github.com/mihazs/lazysh/issues/3670) are the Codex hook-review and update dialogs, which were not captured.
 
+### OpenCode modals
+
+OpenCode 2.3.2 draws its dialogs as modals (Update available, Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help) whose highlighted row, or highlighted button,
+is a background colour and nothing else: the text of the screen is the same wherever the highlight is. The xterm.js backend therefore reads the rows twice, as text and as runs of cells that share
+one background colour and weight (`TerminalAdapter.readStyledRows`, next to `readFaintRows`; no other style leaves the backend), and `liftOpenCodeDialog(rows, styled)` finds the modal from both.
+
+- **Reading.** The modal is the rows under the title row (`Title ... esc`, or `esc/enter`); its panel is the background of the title's run. The highlight is the one run of another background that sits between
+  two panel runs of its row (the composer drawn behind the modal has backgrounds too, never inside the panel). A wide highlight is a list row, a narrow one is a button. A list is a search box in a group of its own,
+  then groups of rows a blank row apart; a bold row that opens a group (`Popular`, `Today`) is a heading, not an option; a last group of key hints (`ctrl+a`, `space`) is the footer. The current
+  model (`●`) is left out of the label. A window of 12 rows or more is taken to scroll, so the card says more rows are in the terminal.
+- **Unstyled is unknown.** A backend with no styles (the native core, Herdr, Zellij) or a modal with no highlighted row (`No items available`) is `unliftable`: the card says the agent waits in the terminal
+  and shows **Show terminal**, and nothing is sent. The highlight is never guessed from the text.
+- **Answering.** The same guarded path as the other agents, tmux only: arrows to the chosen row (`pick` with `enter: false`), the highlight read back from the colours, then Enter, the host checking the
+  pane's text against the dialog block before each key. Update available is two buttons: `pick` carries `across: true`, which sends Left or Right where a list takes Up or Down. An older host does not know the field
+  and refuses the pick; Herdr and Zellij refuse it. Esc is **Cancel the dialog**.
+- **Update available.** The card offers **Skip** and **Update**, never draws the TUI's highlight (OpenCode starts on Update) as a choice, says that Update installs a new version of the agent and asks for a
+  restart, and sends nothing for Update until the person confirms (**Install the update**). The model marks Update `caution`.
+- **Recorded.** `opencode-2.3.2-*.ansi.txt` (tmux `capture-pane -e`, 100 columns) are replayed into xterm.js by the tests, with the highlight on the first row and moved, and the plain `.txt` screens are the
+  unstyled read. Not recorded: a Select model list with several providers and the other versions of OpenCode (1.x has none of these modals). The MCP servers list is recorded with two configured servers (a row each, `Disabled ○` as its detail) and empty.
+
 ### Dialog model and registry
 
 Every reader returns one typed `AgentDialog` (`agentDialogModel.ts`, `readDialog(agent, screen)`): `kind` (`choice`, `multi`, `input` or `unknown`), `id` (`folder-trust`,
@@ -1133,7 +1152,9 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
 | Codex 0.174.0 | `/theme`, `/status`, `/resume` | unknown or none | none | terminal text |
-| OpenCode 2.3.2 | Update available (Skip, Update), models | none (no reader; highlight is a background colour only) | none | terminal |
+| OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
+| OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
+| OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |
 | Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
 
 Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of an npm or brew install (a banner under a source build), any

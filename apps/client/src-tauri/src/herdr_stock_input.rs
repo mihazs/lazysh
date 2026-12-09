@@ -49,6 +49,8 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&target.pane),
             quote(&format!("{text}\r"))
         ),
+        // Side by side options need Left and Right, which no Herdr dialog was recorded to take: they stay in the terminal.
+        Input::Pick { across: true, .. } => return None,
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
         Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => format!(
             "agent send-keys {} {}",
@@ -306,6 +308,14 @@ mod tests {
             None
         );
         assert_eq!(command(&target(), &Input::CycleMode {}), None);
+        // Options side by side (OpenCode's buttons) need Left and Right, which no Herdr dialog was recorded to take.
+        let across = Input::Pick {
+            rows: 1,
+            enter: true,
+            across: true,
+            seen: vec![],
+        };
+        assert_eq!(command(&target(), &across), None);
     }
     #[test]
     fn a_screen_read_is_bounded_text_without_control_characters() {

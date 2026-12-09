@@ -1,9 +1,11 @@
 import {describe, expect, it} from 'vitest';
 import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './agentDialogModel';
-import {corpus, fixtures, missing, unregistered} from './test/agentDialogFixtures';
+import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
 import {dialogScreen} from './test/agentDialogScreens';
 
-const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : 'Claude Code', dialogScreen(file));
+const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
+/** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
+const plain = fixtures.filter(entry => entry.agent !== 'Gemini CLI' && !isStyled(entry));
 const dialog = (file: string): AgentDialog => {const found = read(file); if (!found) throw new Error(`${file}: no dialog`); return found;};
 
 describe('the registry of recorded screens', () => {
@@ -15,7 +17,7 @@ describe('the registry of recorded screens', () => {
     expect(unregistered([...corpus(), 'claude-9.9.9-new-dialog.txt'])).toEqual(['claude-9.9.9-new-dialog.txt']);
     expect(missing(corpus().filter(file => file !== 'trust.txt'))).toEqual(['trust']);
   });
-  it.each(fixtures.filter(entry => entry.agent === 'Claude Code' || entry.agent === 'Codex'))('reads $file as the model the registry expects', entry => {
+  it.each(plain)('reads $file as the model the registry expects', entry => {
     const found = read(entry.file);
     if (entry.kind === 'none') {expect(found, entry.note).toBeUndefined(); return;}
     expect(found?.kind).toBe(entry.kind);
@@ -25,13 +27,13 @@ describe('the registry of recorded screens', () => {
     // A dialog nothing reads still carries the terminal's own text, so it can be shown with a way to the terminal.
     if (entry.kind === 'unknown') expect(found?.text.length).toBeGreaterThan(0);
   });
-  it('has no reader for OpenCode or Gemini CLI yet, and says so for each recorded screen', () => {
-    for (const entry of fixtures.filter(candidate => candidate.agent === 'OpenCode' || candidate.agent === 'Gemini CLI')) expect(entry.kind).toBe('none');
+  it('has no reader for Gemini CLI yet, and says so for each recorded screen', () => {
+    for (const entry of fixtures.filter(candidate => candidate.agent === 'Gemini CLI')) expect(entry.kind).toBe('none');
   });
   // A dangerous row the vendor highlights by default would mean one Enter removes a safeguard: the guard flags it. A caution may be the vendor's default (Codex highlights
   // "Trust and continue"), which is why a container never draws the TUI's highlight as the app's own default.
   it('never finds the vendor highlighting a dangerous choice by default', () => {
-    for (const entry of fixtures) {
+    for (const entry of plain) {
       const found = entry.kind === 'choice' ? read(entry.file) : undefined;
       if (found) expect(found.options[found.selected].danger, `${entry.file} highlights "${found.options[found.selected].label}"`).not.toBe('dangerous');
     }
