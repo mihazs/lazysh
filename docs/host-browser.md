@@ -238,7 +238,7 @@ Trust boundaries:
 | A page tries to attack the app | The app displays decoded images only. URLs, titles, dialog text and tab names are untrusted text, rendered as text. Frames are bounded in size and rate and decoded off the main flow. No page content reaches a web view as HTML. | A decoder bug in the device's JPEG stack. |
 | A remote website attacks the debug endpoint from the host's own browser (DNS rebinding, cross-site request) | Chrome refuses a `Host` that is not an IP address or `localhost` and any `Origin` not in an allow list; Firefox refuses any `Origin` and a `Host` without its port (all measured). The managed browser sits behind the relay, so nothing that is not the relay connects. | None known beyond the next row. |
 | Another account on the host drives the browser through the loopback port | Chrome uses the pipe: no socket exists. Firefox has no pipe, so its loopback port is used by the relay for the session's lifetime only, on an unpredictable port. | On a shared host a local user can still reach Firefox's port during a session. The first-use confirmation names this; slice #1258 evaluates refusing Firefox when other interactive accounts are present. |
-| The debug endpoint is left open | Bounded lifetime (requirement 9) and tests that kill the SSH channel, the companion and the app and then check for the process, the port and the profile. | A kill of the companion and the browser together leaves a profile for the next start to remove. |
+| The debug endpoint is left open | Bounded lifetime (requirement 9) and tests that kill the SSH channel, the companion and the app and then check for the process, the port and the profile. | A kill of the companion and the browser together leaves a profile for the next start to remove. A browser that stays alive but stops reading its pipe cannot hold the relay: each command is written without blocking and waits at most 5 seconds for the pipe to drain, then the session ends with `BrowserStalled` and the browser's process group is killed. Firefox's WebSocket transport is not bounded this way. |
 | The phone drives the browser into the host's network (SSRF-like) | The user already has an SSH shell on the host. The risk is a compromised or malicious phone app or a pasted link. Typed navigations are limited to `http`, `https` and `about:blank`; `file:`, `chrome:`, `view-source:`, `javascript:` and `data:` are refused. A confirmation names the host for private ranges, loopback and link-local addresses. | The browser can reach whatever the host can; this is stated in the first-use confirmation. |
 | Cookies and sessions are read through the protocol | The relay exposes a closed operation set; the protocol's cookie, storage, evaluate and download-behavior commands are not on it. The profile is ephemeral by default. | Anything on the page itself can be seen in frames, as for a person at the host. |
 | Typed secrets are captured | Text goes phone to relay to browser in memory over SSH. It is never logged or stored. The text field sets no-suggestions and no-learning keyboard hints; password fields are detected best-effort. | The phone keyboard's own policies. |
@@ -319,7 +319,7 @@ per reason, sent at count 1, 2, 4, 8 and so on; the reasons are `OperationRefuse
 `InputOutOfRange`, `PermissionRefused`, `AddressRefused` and `InputRateLimited`), the messages of "Navigation, tabs
 and dialogs" below, and `closed {reason, detail?}` as the last message: `ClientClosed`, `PageClosed` (the browser has no
 page left),
-`BrowserExited`, `PageCrashed`, `ProtocolViolation`, `IdleReleased` (the view was hidden for the idle time, below), or the class of a failure before the stream started
+`BrowserExited`, `BrowserStalled` (the browser stopped reading its pipe), `PageCrashed`, `ProtocolViolation`, `IdleReleased` (the view was hidden for the idle time, below), or the class of a failure before the stream started
 (`HostBrowserDisabled`, `BrowserNotFound`, `AddressRefused`, `ViewportInvalid`, and so on).
 
 `control {on}` turns Control on or off, and `capabilities.control` in `state` says the relay accepts it. A
@@ -645,7 +645,7 @@ on a canvas inside `HostBrowserInput` (see "Input mapping for a phone"): with Co
 States, each in the tool's live region (`role="status"`): **Starting** (until the first frame is on the canvas), **Live**,
 **Paused**, **Closed** and **Failed**. A `closed` message shows its reason in words that say what to do, in en, pt-BR and es:
 `HostBrowserDisabled`, `BrowserNotFound`, `BrowserVersionUnsupported` (with the version the relay names), `PageClosed`,
-`BrowserExited`, `PageCrashed`, `AddressRefused`, `ViewportInvalid`, `HostBrowserUnsupported`, `ProtocolViolation`, the
+`BrowserExited`, `BrowserStalled`, `PageCrashed`, `AddressRefused`, `ViewportInvalid`, `HostBrowserUnsupported`, `ProtocolViolation`, the
 timeouts, and the app's own `Disconnected`, `ConnectFailed`, `ChannelFailed`, `ChannelEnded`, `HostCommandFailed`,
 `CompanionRequired` and `Stopped`. A reason that is not in that list is shown as its code, which the app already limited to
 64 letters and digits. A failed command or a message the viewer cannot read is **Failed**. A reason is announced as an alert,
