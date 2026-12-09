@@ -10,7 +10,8 @@ it('answers a question and approves a hook from the Agent view',async()=>{
   await agent.waitFor('ASKING');
   const question=await view.$('section[aria-label="Question"]');
   await question.waitForDisplayed({timeout:30_000});
-  const nested=await question.$('button=Nested');
+  // The dock names each choice button by its label and draws the description inside it, so the visible text is not just the label.
+  const nested=await question.$('button[aria-label="Nested"]');
   await nested.waitForEnabled({timeout:20_000});await nested.click();
   await agent.waitFor('ANSWER 2');
   await browser.waitUntil(async()=>(await view.getText()).includes('Chose Nested.'),{timeout:30_000});
