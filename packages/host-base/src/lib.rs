@@ -1,7 +1,9 @@
 //! The base layer of the host and multiplexer code: the error every host operation returns, POSIX
-//! shell quoting and the native-built command. It depends on neither Tauri nor an SSH stack, so
-//! the multiplexer logic built on it compiles and tests without them.
+//! shell quoting, the native-built command and the trait that runs one on a host. It depends on
+//! neither Tauri nor an SSH stack, so the multiplexer logic built on it compiles and tests without them.
+pub use lazysh_access_lease::AccessLease;
 use serde::Serialize;
+use std::{future::Future, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -125,6 +127,20 @@ impl Cmd {
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// A host that runs a native-built command: the SSH session over the wire, this device as argv.
+/// Logic generic over it runs against either, and against a fake in tests.
+pub trait CmdExec: Sync {
+    /// Runs `cmd` to completion within `deadline` and returns its stdout, at most `limit` bytes.
+    /// A failing exit status is an error; `lease` ends the command when app access changes.
+    fn exec_cmd(
+        &self,
+        lease: &AccessLease,
+        cmd: &Cmd,
+        deadline: Duration,
+        limit: usize,
+    ) -> impl Future<Output = Result<String>> + Send;
 }
 
 #[cfg(test)]

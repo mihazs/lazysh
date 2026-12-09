@@ -1,5 +1,6 @@
+/// The access state and lease live in `lazysh-access-lease`; the plugin keeps the path.
+pub use lazysh_access_lease as access;
 use serde::{Deserialize, Serialize};
-pub mod access;
 #[cfg(target_os = "macos")]
 mod macos_resume;
 #[cfg(target_os = "macos")]
@@ -726,6 +727,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                     _runtime: std::marker::PhantomData,
                 }
             };
+            app.manage(vault.access().clone());
             app.manage(vault);
             #[cfg(target_os = "ios")]
             {

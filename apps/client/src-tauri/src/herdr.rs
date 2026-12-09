@@ -1,5 +1,5 @@
 use crate::app_lock::AccessLease;
-use crate::host::{Cmd, Host};
+use crate::host::{Cmd, CmdExec, Host};
 use crate::local::LocalState;
 use crate::ssh::{quote, AppState, Result, SshError, FILE_LIMIT, OP_TIMEOUT};
 use serde::{Deserialize, Serialize};
@@ -563,14 +563,14 @@ async fn read_tree_ssh(
     access: &AccessLease,
 ) -> Result<HerdrTree> {
     parse(
-        &crate::host::exec_ssh(
-            &command(name, &["api", "snapshot"])?,
-            session,
-            access,
-            OP_TIMEOUT,
-            FILE_LIMIT as usize,
-        )
-        .await?,
+        &session
+            .exec_cmd(
+                access,
+                &command(name, &["api", "snapshot"])?,
+                OP_TIMEOUT,
+                FILE_LIMIT as usize,
+            )
+            .await?,
     )
 }
 

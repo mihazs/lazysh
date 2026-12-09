@@ -1,0 +1,19 @@
+[package]
+name = "lazysh-access-lease"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+description = "The app-lock access state and lease, usable without Tauri"
+
+[features]
+# Adds the Tauri command argument and response impls.
+tauri = ["dep:tauri"]
+
+[dependencies]
+tauri = { version = "2", default-features = false, optional = true }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["sync", "macros", "rt", "time"] }
+
+[dev-dependencies]
+serde_json = "1"

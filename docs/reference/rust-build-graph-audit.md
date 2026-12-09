@@ -35,10 +35,11 @@ The cut line in finding 7 was wrong: `multiplexer.rs`, `herdr.rs`, `zellij.rs` a
 | Slice | Content | State |
 | --- | --- | --- |
 | 1 | `packages/host-base` (`lazysh-host-base`, depends on `serde` only): `SshError`, `ConnectReason`, `Result`, `quote` and the native-built `Cmd`. The client re-exports them, so no call site changes except `Cmd::exec_ssh`, now `host::exec_ssh(&cmd, ...)`. | Done |
-| 2 | `AccessLease` and an exec trait over the SSH session and the local host (`AccessLease` is defined in `tauri-plugin-lazysh-vault` beside its Tauri `CommandArg` impl, so it needs splitting first), then the pure parsers, command builders and types (`parse_tree`, `action_cmd`, Herdr and Zellij parsing, `tmux_server`) with their pure tests. | Open |
+| 2a | `packages/access-lease` (`lazysh-access-lease`): `AccessState`, `AccessLease`, `Guarded` and `GuardedError`, split out of `tauri-plugin-lazysh-vault`. Their Tauri `CommandArg` and `IpcResponse` impls sit behind the crate's `tauri` feature, which the vault plugin enables; the plugin re-exports the crate as `access` and manages the shared `AccessState` at setup. `lazysh-host-base` gains the `CmdExec` trait, implemented by the SSH `Session` and the local host, so logic generic over a host builds on the base alone. | Done |
+| 2b | The pure parsers, command builders and types (`parse_tree`, `action_cmd`, Herdr and Zellij parsing, `tmux_server`) with their pure tests, in a plain crate on top of the base. | Open |
 | 3 | The glue, the before/after measurements of `cargo test -p <crate> --no-run` and `cargo test -p lazysh --lib --no-run`, `cargo tree -p <crate>` showing no `tauri`, `wry`, `webkit2gtk` or `gtk`, and the moon graph update. | Open |
 
-Slice 1 moves no compile time yet: it only creates the Tauri-free base the later slices build on.
+Slices 1 and 2a move no compile time yet: they create the Tauri-free base the later slices build on. `cargo tree -p lazysh-host-base -e normal,build` lists 24 lines and no `tauri`, `wry`, `webkit2gtk` or `gtk` (`serde`, `tokio` with its sync, macros, rt and time features, and `uuid`).
 
 ## Not measured
 

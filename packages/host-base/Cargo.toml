@@ -3,9 +3,10 @@ name = "lazysh-host-base"
 version.workspace = true
 edition = "2021"
 license.workspace = true
-description = "Tauri-independent error, shell-quoting and command types shared by the host and multiplexer code"
+description = "Tauri-independent error, shell-quoting, command and exec types shared by the host and multiplexer code"
 
 [dependencies]
+lazysh-access-lease = { path = "../access-lease" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

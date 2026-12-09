@@ -67,6 +67,9 @@
     "et-transport": [
       "client"
     ],
+    "access-lease": [
+      "client"
+    ],
     "host-base": [
       "client"
     ],
