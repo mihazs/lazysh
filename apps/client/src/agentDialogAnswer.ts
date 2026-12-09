@@ -7,17 +7,18 @@ import type {DialogAnswerer, TerminalControl} from './ChatTerminalInput';
  * and the conversation reads the combination. One entry per terminal session. A second guard, which only needs the pane to
  * still belong to the same reported session, lets the background-work panel send one message (a request to stop a task). */
 export type TaskStopper = (text: string) => Promise<boolean>;
-type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; open?: boolean; questionCard?: boolean; screen?: ScreenSource; slot?: HTMLElement; docked?: readonly string[]; refocus?: boolean};
+type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; rewindGuard?: () => Promise<boolean>; rewinder?: DialogAnswerer; open?: boolean; questionCard?: boolean; screen?: ScreenSource; slot?: HTMLElement; docked?: readonly string[]; refocus?: boolean};
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
 function update(sessionId: string, change: Partial<Entry>) {
   const entry = {...entries.get(sessionId), ...change};
-  const {control, guard, taskGuard} = entry;
+  const {control, guard, taskGuard, rewindGuard} = entry;
   // A new answerer only when its inputs change, so subscribers do not re-render for nothing.
-  if ('control' in change || 'guard' in change || 'taskGuard' in change || !('answerer' in entry)) {
+  if ('control' in change || 'guard' in change || 'taskGuard' in change || 'rewindGuard' in change || !('answerer' in entry)) {
     entry.answerer = control?.ready && guard ? async answer => await guard() && control.answer(answer) : undefined;
     entry.stopper = control?.ready && taskGuard ? async text => await taskGuard() && control.answer({kind: 'send', text}) : undefined;
+    entry.rewinder = control?.ready && rewindGuard ? async answer => await rewindGuard() && control.answer(answer) : undefined;
   }
   entries.set(sessionId, entry);
   listeners.forEach(listener => listener());
@@ -47,7 +48,10 @@ export const publishDocked = (sessionId: string, id: string, on: boolean) => {
 /** Once, after the last dialog closed: whether the message box had the focus when the first one replaced it. */
 export const takeRefocus = (sessionId: string): boolean => {const entry = entries.get(sessionId); const refocus = !!entry?.refocus; if (entry) entry.refocus = false; return refocus;};
 export const useDocked = (sessionId: string): boolean => useSyncExternalStore(subscribe, () => !!entries.get(sessionId)?.docked?.length);
+/** Codex's rewind presses keys at an idle agent: its guard re-proves, before each key, that the pane is still this agent's and not working or waiting. */
+export const publishRewindGuard = (sessionId: string, rewindGuard?: () => Promise<boolean>) => update(sessionId, {rewindGuard});
 export const publishTaskGuard = (sessionId: string, taskGuard?: () => Promise<boolean>) => update(sessionId, {taskGuard});
 const subscribe = (listener: () => void) => {listeners.add(listener); return () => {listeners.delete(listener);};};
 export const useDialogAnswerer = (sessionId: string): DialogAnswerer | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.answerer);
 export const useTaskStopper = (sessionId: string): TaskStopper | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.stopper);
+export const useRewindAnswerer = (sessionId: string): DialogAnswerer | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.rewinder);

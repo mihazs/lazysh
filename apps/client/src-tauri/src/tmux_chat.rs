@@ -277,6 +277,20 @@ pub enum Input {
     Dismiss {
         seen: Vec<String>,
     },
+    /// One key of Codex's rewind (checked on 0.174.0): Escape (twice) opens its transcript, Left picks the previous prompt, Enter takes the
+    /// prompt it shows. The pane is read again right before the key and must show `seen` exactly once; each key names the screen it is for.
+    Rewind {
+        key: RewindKey,
+        seen: Vec<String>,
+    },
+}
+/// The closed key set of a rewind: nothing else is ever sent for it, and none confirms a restore of code (Codex 0.174.0 has none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RewindKey {
+    Open,
+    Back,
+    Confirm,
 }
 #[cfg(test)]
 impl Input {
@@ -289,6 +303,24 @@ impl Input {
             seen: ["Pick one", "1. Yes", "Enter to confirm"]
                 .map(String::from)
                 .to_vec(),
+        }
+    }
+    /// A rewind key whose block passes validation, for tests of the paths that never compare `seen` with a pane.
+    pub(crate) fn rewind_for_test(key: RewindKey) -> Self {
+        Self::Rewind {
+            key,
+            seen: match key {
+                RewindKey::Open => ["─".repeat(20).as_str(), "› ", "─".repeat(20).as_str()]
+                    .map(String::from)
+                    .to_vec(),
+                _ => [
+                    "• charlie",
+                    "  Worked for 1s",
+                    "Browsing transcript · ←→/hl prompts · ↵ rewind · esc back",
+                ]
+                .map(String::from)
+                .to_vec(),
+            },
         }
     }
 }
@@ -339,6 +371,20 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
             .count()
             == 1
 }
+/// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
+const REWIND_FOOTER: &str = "Browsing transcript";
+/// What the rows a rewind key is read from must show: `Open` an idle input box (no turn to interrupt), the others the transcript overlay.
+fn rewind_screen_valid(key: RewindKey, seen: &[String]) -> bool {
+    match key {
+        RewindKey::Open => {
+            seen.iter().any(|row| row.trim_start().starts_with("› "))
+                && !seen.iter().any(|row| row.contains("esc to interrupt"))
+        }
+        RewindKey::Back | RewindKey::Confirm => seen
+            .last()
+            .is_some_and(|row| row.trim().starts_with(REWIND_FOOTER) && row.contains("↵ rewind")),
+    }
+}
 impl Input {
     pub(crate) fn validate(&self) -> Result<()> {
         if let Self::Send { text } | Self::SendLong { text } | Self::Insert { text } = self {
@@ -387,6 +433,9 @@ impl Input {
                 return Err(invalid())
             }
             Self::Dismiss { seen } if !seen_valid(seen) => return Err(invalid()),
+            Self::Rewind { key, seen } if !seen_valid(seen) || !rewind_screen_valid(*key, seen) => {
+                return Err(invalid())
+            }
             _ => {}
         }
         Ok(())
@@ -395,6 +444,10 @@ impl Input {
     pub(crate) fn validate_for(&self, source: &Source) -> Result<()> {
         self.validate()?;
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
+            return Err(invalid());
+        }
+        // Rewind is Codex's: its keys are never sent to another program.
+        if matches!(self, Self::Rewind { .. }) && source.agent != Agent::Codex {
             return Err(invalid());
         }
         if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
@@ -447,7 +500,12 @@ impl Input {
                 // Enter in one bounded send-keys command.
                 format!("send-keys -t {pane} -H {bytes} 0d")
             }
-            Self::RequestStop | Self::Dismiss { .. } => format!("send-keys -t {pane} Escape"),
+            Self::RequestStop
+            | Self::Dismiss { .. }
+            | Self::Rewind {
+                key: RewindKey::Open,
+                ..
+            } => format!("send-keys -t {pane} Escape"),
             Self::Select { option, .. } => format!("send-keys -t {pane} -H {:02x}", b'0' + option),
             Self::SendLong { .. } | Self::Insert { .. } | Self::Type { .. } => {
                 return Err(invalid())
@@ -458,7 +516,7 @@ impl Input {
                 if *end { "C-e " } else { "" },
                 ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
             ),
-            Self::Submit { .. } | Self::Pick { .. } => {
+            Self::Submit { .. } | Self::Pick { .. } | Self::Rewind { .. } => {
                 format!("send-keys -t {pane} {}", self.dialog_keys().join(" "))
             }
         };
@@ -484,6 +542,12 @@ impl Input {
             .chain(enter.then(|| "Enter".to_owned()))
             .chain(space.then(|| "Space".to_owned()))
             .collect(),
+            Self::Rewind { key, .. } => vec![match key {
+                RewindKey::Open => "Escape",
+                RewindKey::Back => "Left",
+                RewindKey::Confirm => "Enter",
+            }
+            .to_owned()],
             _ => Vec::new(),
         }
     }
@@ -955,7 +1019,10 @@ impl Control {
                 self.chat_ready(&bound.destination, budget).await?;
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
-                if let Input::Pick { seen, .. } | Input::Dismiss { seen } = &input {
+                if let Input::Pick { seen, .. }
+                | Input::Dismiss { seen }
+                | Input::Rewind { seen, .. } = &input
+                {
                     // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
                     let program = bound.source.agent.pane_program();
                     if bound.source.view == View::Dialog
@@ -1255,8 +1322,11 @@ mod tests {
         }
     }
     fn ordinary_source() -> Source {
+        ordinary_source_for(Agent::Claude)
+    }
+    fn ordinary_source_for(agent: Agent) -> Source {
         Source {
-            agent: Agent::Claude,
+            agent,
             path: "/owned".into(),
             view: View::Records,
             inline_images: false,
@@ -1757,6 +1827,121 @@ mod tests {
         if let Some(received) = bytes_received_by_a_real_pane(Input::Select { option: 2, of: 3 }, 1)
         {
             assert_eq!(received, "32", "the option digit and nothing else");
+        }
+    }
+
+    /// The last `count` rows with text of a recorded Codex 0.174.0 screen, as the app takes them for a rewind key.
+    fn recorded_tail(screen: &str, count: usize) -> Vec<String> {
+        let rows: Vec<String> = screen
+            .lines()
+            .map(|row| row.trim_end().to_owned())
+            .collect();
+        let end = rows.iter().rposition(|row| !row.is_empty()).unwrap() + 1;
+        rows[end - count..end].to_vec()
+    }
+    const REWIND_HINT: &str =
+        include_str!("../../src/test/agentDialogs/codex-0.174.0-rewind-hint.txt");
+    const REWIND_TRANSCRIPT: &str =
+        include_str!("../../src/test/agentDialogs/codex-0.174.0-rewind-transcript.txt");
+    fn rewind(key: RewindKey) -> Input {
+        let (screen, count) = match key {
+            RewindKey::Open => (REWIND_HINT, 5),
+            _ => (REWIND_TRANSCRIPT, 4),
+        };
+        Input::Rewind {
+            key,
+            seen: recorded_tail(screen, count),
+        }
+    }
+
+    /// Rewind has three keys and no other: Escape, Left and Enter, each for the screen it was read from, and only for Codex.
+    #[test]
+    fn a_rewind_key_is_one_of_three_and_only_for_the_screen_and_agent_it_belongs_to() {
+        for key in [RewindKey::Open, RewindKey::Back, RewindKey::Confirm] {
+            assert!(rewind(key).validate().is_ok(), "{key:?}");
+            assert!(rewind(key)
+                .validate_for(&ordinary_source_for(Agent::Codex))
+                .is_ok());
+            for agent in [Agent::Claude, Agent::Opencode, Agent::GrokAcp] {
+                assert!(
+                    rewind(key)
+                        .validate_for(&ordinary_source_for(agent))
+                        .is_err(),
+                    "{key:?}"
+                );
+            }
+            // Never as the only input of a pane with no transcript: that takes a pick or a dismiss.
+            assert!(rewind(key)
+                .validate_for(&dialog_source(Agent::Codex))
+                .is_err());
+        }
+        // Left and Enter need the transcript's footer, Escape the idle input box: a block of another screen is refused.
+        let wrong = |key, seen: Vec<String>| Input::Rewind { key, seen }.validate().is_err();
+        assert!(wrong(RewindKey::Back, recorded_tail(REWIND_HINT, 5)));
+        assert!(wrong(RewindKey::Confirm, recorded_tail(REWIND_HINT, 5)));
+        assert!(wrong(RewindKey::Open, recorded_tail(REWIND_TRANSCRIPT, 4)));
+        assert!(wrong(RewindKey::Open, dialog()));
+        // A turn that runs (`esc to interrupt`) is interrupted by Escape: never pressed for it.
+        let mut working = recorded_tail(REWIND_HINT, 5);
+        working.insert(0, "• Working (3s • esc to interrupt)".into());
+        assert!(wrong(RewindKey::Open, working));
+        assert!(wrong(RewindKey::Back, dialog()));
+        // The wire form is closed: a key name that is not one of the three, or a field that is not named, is refused.
+        let seen = serde_json::to_string(&recorded_tail(REWIND_TRANSCRIPT, 4)).unwrap();
+        for wire in [
+            format!(r#"{{"kind":"rewind","key":"back","seen":{seen}}}"#),
+            format!(r#"{{"kind":"rewind","key":"confirm","seen":{seen}}}"#),
+        ] {
+            assert!(serde_json::from_str::<Input>(&wire)
+                .unwrap()
+                .validate()
+                .is_ok());
+        }
+        for wire in [
+            format!(r#"{{"kind":"rewind","key":"restore_code","seen":{seen}}}"#),
+            format!(r#"{{"kind":"rewind","key":"back","seen":{seen},"keys":"x"}}"#),
+            r#"{"kind":"rewind","key":"back"}"#.to_owned(),
+        ] {
+            assert!(serde_json::from_str::<Input>(&wire).is_err(), "{wire}");
+        }
+    }
+
+    /// The pane is compared with the rows of the recorded screen the key was read from: the same screen takes the key, the transcript with a prompt changed or gone does not.
+    #[test]
+    fn a_rewind_key_is_pressed_only_while_the_pane_shows_the_recorded_screen_once() {
+        let rows = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
+        let Input::Rewind { seen, .. } = rewind(RewindKey::Back) else {
+            unreachable!()
+        };
+        assert!(shows_once(&rows(REWIND_TRANSCRIPT), &seen));
+        assert!(!shows_once(&rows(REWIND_HINT), &seen));
+        let moved = REWIND_TRANSCRIPT.replace("• charlie", "• delta");
+        assert!(!shows_once(&rows(&moved), &seen));
+        let Input::Rewind { seen, .. } = rewind(RewindKey::Open) else {
+            unreachable!()
+        };
+        assert!(shows_once(&rows(REWIND_HINT), &seen));
+        assert!(!shows_once(&rows(REWIND_TRANSCRIPT), &seen));
+    }
+
+    /// The keys a person presses for a rewind, by name, and as the bytes a real tmux pane receives: Escape, Left, Enter and nothing else.
+    #[test]
+    fn rewind_reaches_a_real_pane_as_escape_left_and_enter() {
+        for (key, names, bytes) in [
+            (RewindKey::Open, "Escape", "1b"),
+            (RewindKey::Back, "Left", "1b 5b 44"),
+            (RewindKey::Confirm, "Enter", "0d"),
+        ] {
+            let input = rewind(key);
+            assert_eq!(input.dialog_keys(), [names]);
+            assert_eq!(
+                input.keys("%12").unwrap(),
+                format!("send-keys -t %12 {names}")
+            );
+            // tmux sends a lone Escape byte only after its escape-time; a program reading raw input gets exactly the key's bytes.
+            if let Some(received) = bytes_received_by_a_real_pane(input, bytes.split(' ').count()) {
+                assert_eq!(received, bytes, "{key:?}");
+            }
         }
     }
 

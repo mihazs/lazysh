@@ -8,4 +8,5 @@
 .agent-copy { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; opacity: 0.55; }
 .agent-copy:hover, .agent-copy:focus-visible, .agent-copy[data-state] { opacity: 1; }
 .agent-bubble > .agent-copy { position: absolute; top: 2px; inset-inline-end: 2px; }
+.agent-bubble > .agent-copy.agent-rewind { inset-inline-end: 32px; }
 .agent-view[data-history="conversation"] .agent-turn-activity { display: none; }

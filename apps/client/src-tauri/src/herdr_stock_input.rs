@@ -11,7 +11,7 @@
 use crate::{
     app_lock::AccessLease,
     ssh::{self, quote, Result, Session, SshError},
-    tmux_jump::chat::{Input, SEND_MAX},
+    tmux_jump::chat::{Input, RewindKey, SEND_MAX},
 };
 use serde::Deserialize;
 
@@ -38,9 +38,16 @@ impl StockTarget {
 
 fn command(target: &StockTarget, input: &Input) -> Option<String> {
     let rest = match input {
+        // Rewind is Codex's: its keys are never sent to another agent's pane.
+        Input::Rewind { .. } if target.agent != "codex" => return None,
         Input::Send { text } => format!("agent prompt {} {}", quote(&target.pane), quote(text)),
         // Cancelling a dialog is the same Escape; only tmux reads the pane again before it.
-        Input::RequestStop | Input::Dismiss { .. } => {
+        Input::RequestStop
+        | Input::Dismiss { .. }
+        | Input::Rewind {
+            key: RewindKey::Open,
+            ..
+        } => {
             format!("agent send-keys {} esc", quote(&target.pane))
         }
         // The line and its Enter are one literal write, as tmux's `Send` writes them. `agent prompt` would refuse the agent that waits for this answer.
@@ -50,11 +57,13 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&format!("{text}\r"))
         ),
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => format!(
-            "agent send-keys {} {}",
-            quote(&target.pane),
-            input.dialog_keys().join(" ").to_lowercase()
-        ),
+        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
+            format!(
+                "agent send-keys {} {}",
+                quote(&target.pane),
+                input.dialog_keys().join(" ").to_lowercase()
+            )
+        }
         // The composer text goes into the agent's own box without Enter: one bracketed paste (`pane send-text` writes bytes as they are, so the
         // paste markers are added by the host's own `printf`, which also keeps a leading `-` or `/` from reading as an option or a command), and
         // Ctrl+U to empty the box first.
@@ -353,6 +362,26 @@ mod tests {
             assert_eq!(command(&target(), &input), None);
         }
         assert_eq!(command(&target(), &Input::CycleMode {}), None);
+    }
+    /// Codex's rewind is Escape, Left and Enter, named the way Herdr names them, and only for a pane that runs Codex.
+    #[test]
+    fn rewind_is_three_named_keys_for_codex_only() {
+        let codex = StockTarget {
+            agent: "codex".into(),
+            ..target()
+        };
+        for (key, keys) in [
+            (RewindKey::Open, "esc"),
+            (RewindKey::Back, "left"),
+            (RewindKey::Confirm, "enter"),
+        ] {
+            let input = Input::rewind_for_test(key);
+            assert_eq!(
+                command(&codex, &input).unwrap(),
+                format!("herdr --session 'it'\\''s' agent send-keys 'w2E:pF' {keys}")
+            );
+            assert_eq!(command(&target(), &input), None);
+        }
     }
     #[test]
     fn a_screen_read_is_bounded_text_without_control_characters() {

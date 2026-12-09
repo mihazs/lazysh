@@ -1,0 +1,121 @@
+import {describe, expect, it} from 'vitest';
+import {readRewind, rewindCodex, stepsBack} from './agentRewind';
+import {dialogScreen, runsOn} from './test/agentDialogScreens';
+
+const idle = dialogScreen('codex-input-empty'), hint = dialogScreen('codex-0.174.0-rewind-hint'), transcript = dialogScreen('codex-0.174.0-rewind-transcript'), reverted = dialogScreen('codex-0.174.0-rewind-reverted');
+const prompts = ['alpha', 'bravo', 'charlie'];
+
+describe('readRewind on Codex 0.174.0 screens', () => {
+  it('reads the idle input box, with or without the hint that a second Esc opens the transcript', () => {
+    expect(readRewind(idle)).toMatchObject({kind: 'idle', empty: true, hint: false});
+    const found = readRewind(hint);
+    expect(found).toMatchObject({kind: 'idle', empty: true, hint: true});
+    expect(found.kind === 'idle' && found.rows.at(-1)).toBe('  esc again to edit previous message');
+  });
+  it('does not take a box with a draft, a running turn or a dialog for the idle screen it may press Esc at', () => {
+    expect(readRewind(dialogScreen('codex-input-typed'))).toMatchObject({kind: 'idle', empty: false});
+    const working = hint.map(row => row.startsWith('────') && hint.indexOf(row) === hint.findIndex(line => line.startsWith('────')) ? `• Working (3s • esc to interrupt)\n${row}` : row).join('\n').split('\n');
+    expect(readRewind(working)).toEqual({kind: 'other'});
+    expect(readRewind(dialogScreen('codex-model'))).toEqual({kind: 'other'});
+    expect(readRewind(dialogScreen('codex-approval'))).toEqual({kind: 'other'});
+    expect(readRewind([])).toEqual({kind: 'other'});
+  });
+  it('reads the transcript by its footer, as a block of rows that ends on it and starts on text', () => {
+    const found = readRewind(transcript);
+    expect(found.kind).toBe('transcript');
+    const rows = found.kind === 'transcript' ? found.rows : [];
+    expect(rows.at(-1)).toMatch(/^Browsing transcript · .*↵ rewind/);
+    expect(rows[0].trim()).not.toBe('');
+    expect(rows.length).toBeLessThanOrEqual(8);
+  });
+  it('reads a short transcript, whose footer is far from the text above it, as one block that the screen shows once', () => {
+    const screen = dialogScreen('codex-0.174.0-rewind-transcript-short'), found = readRewind(screen);
+    expect(found.kind).toBe('transcript');
+    const rows = found.kind === 'transcript' ? found.rows : [];
+    expect(rows[0].trim()).not.toBe('');
+    expect(rows.filter(row => row.trim()).length).toBeGreaterThanOrEqual(3);
+    expect(rows.at(-1)).toMatch(/^Browsing transcript/);
+    expect(runsOn(screen, rows)).toBe(1);
+  });
+  it('reads the prompt Codex put back in the box once the conversation reverted', () => {
+    expect(readRewind(reverted)).toMatchObject({kind: 'idle', empty: false, hint: false});
+  });
+  it('counts the steps back from the last prompt', () => {
+    expect([0, 1, 2].map(index => stepsBack(prompts, index))).toEqual([2, 1, 0]);
+    expect([-1, 3].map(index => stepsBack(prompts, index))).toEqual([-1, -1]);
+  });
+});
+
+/** Codex as the recordings show it: Esc on the idle box shows the hint, Esc again the transcript with the last prompt selected, Left moves one prompt back, Enter reverts and puts that prompt in the box. */
+function fakeCodex(options: {draft?: boolean; lag?: boolean; unreadable?: boolean} = {}) {
+  let screen: 'idle' | 'hint' | 'transcript' | 'reverted' = 'idle', selected = prompts.length - 1, lag = 0;
+  const pressed: string[] = [], seen: (readonly string[])[] = [];
+  // The hint takes two reads to show after the first Esc when `lag`.
+  const rows = () => screen === 'idle' || (screen === 'hint' && options.lag && lag++ < 2) ? options.draft ? dialogScreen('codex-input-typed') : idle : screen === 'hint' ? hint : screen === 'transcript' ? transcript
+    : options.unreadable ? idle.map(row => row.replace(/^› .*/, '› [Pasted text #1 +20 lines]')) : reverted.map(row => row.replace('alpha', prompts[selected]));
+  return {pressed, seen, read: async () => rows(), pause: async () => undefined,
+    answer: async ({key, seen: block}: {key: 'open' | 'back' | 'confirm'; seen: readonly string[]}) => {
+      // The host presses a key only for the rows the pane shows now.
+      if (!rows().some((_, start) => block.every((row, offset) => rows()[start + offset]?.trimEnd() === row.trimEnd()))) return false;
+      pressed.push(key); seen.push(block);
+      if (key === 'open') screen = screen === 'idle' ? 'hint' : screen === 'hint' ? 'transcript' : screen;
+      else if (key === 'back') selected = Math.max(0, selected - 1);
+      else screen = 'reverted';
+      return true;
+    }};
+}
+
+describe('rewindCodex', () => {
+  it('presses Esc twice, Left once per step back and Enter, and returns the prompt that came back', async () => {
+    const codex = fakeCodex();
+    const result = await rewindCodex(codex, 2, 'Reply with only the word alpha');
+    expect(codex.pressed).toEqual(['open', 'open', 'back', 'back', 'confirm']);
+    expect(result).toEqual({ok: true, text: 'Reply with only the word alpha', same: true});
+  });
+  it('presses no Left for the last prompt', async () => {
+    const codex = fakeCodex();
+    await rewindCodex(codex, 0, 'Reply with only the word charlie');
+    expect(codex.pressed).toEqual(['open', 'open', 'confirm']);
+  });
+  it('names every key with the rows of the screen it was read from', async () => {
+    const codex = fakeCodex();
+    await rewindCodex(codex, 1);
+    expect(codex.seen.map(rows => rows.at(-1)?.trim())).toEqual([
+      '? for shortcuts', 'esc again to edit previous message', expect.stringMatching(/^Browsing transcript/), expect.stringMatching(/^Browsing transcript/)]);
+  });
+  it('leaves the transcript open for the person to choose when no step is asked', async () => {
+    const codex = fakeCodex();
+    expect(await rewindCodex(codex)).toEqual({ok: true});
+    expect(codex.pressed).toEqual(['open', 'open']);
+  });
+  it('says when another prompt than the chosen one came back', async () => {
+    expect(await rewindCodex(fakeCodex(), 1, 'something else')).toMatchObject({ok: true, same: false});
+  });
+  it('waits for the hint before the second Esc', async () => {
+    const codex = fakeCodex({lag: true});
+    expect(await rewindCodex(codex, 0)).toMatchObject({ok: true});
+    expect(codex.pressed).toEqual(['open', 'open', 'confirm']);
+  });
+  it('presses nothing over a draft in the agent input box', async () => {
+    const codex = fakeCodex({draft: true});
+    expect(await rewindCodex(codex, 1)).toEqual({ok: false, reason: 'draft'});
+    expect(codex.pressed).toEqual([]);
+  });
+  it('presses nothing when the screen is not the idle input box', async () => {
+    const codex = {...fakeCodex(), read: async () => dialogScreen('codex-model')};
+    expect(await rewindCodex(codex, 1)).toEqual({ok: false, reason: 'busy'});
+    expect(codex.pressed).toEqual([]);
+  });
+  it('stops without a key when the host refuses one because the pane changed', async () => {
+    const codex = fakeCodex();
+    expect(await rewindCodex({...codex, answer: async () => false}, 1)).toEqual({ok: false, reason: 'refused'});
+  });
+  it('stops after one Esc when the hint never shows', async () => {
+    const codex = {...fakeCodex(), read: async () => idle};
+    expect(await rewindCodex(codex, 1)).toEqual({ok: false, reason: 'screen'});
+    expect(codex.pressed).toEqual(['open']);
+  });
+  it('reports a prompt it cannot read instead of guessing it', async () => {
+    expect(await rewindCodex(fakeCodex({unreadable: true}), 0)).toEqual({ok: false, reason: 'unread'});
+  });
+});
