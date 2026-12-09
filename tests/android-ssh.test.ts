@@ -2887,6 +2887,7 @@ test('the general Android suite leaves owned tmux and Zellij cases to their fixt
   const command = commandLine(await moonTask('client:test-android'));
   const excluded = command.match(/-Pandroid[.]testInstrumentationRunnerArguments[.]notClass=([^\s]+)/)?.[1].split(',') ?? [];
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedTmuxThroughRealUi');
+  expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedTmuxApprovalOpenTerminalThroughRealUi');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedTmuxControlsWithNativeEngine');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedZellijThroughRealUi');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedZellijTabsWithNativeEngine');

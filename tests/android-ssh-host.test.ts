@@ -602,6 +602,11 @@ test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Agent view
   await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux',true));
 },610_000);
 
+// Two waiting requests of the real companion, one from a non-current window's pane of the owned server and one from another server; the packaged UI taps Open terminal on each.
+test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Open terminal on an approval card selects the pane of the owned tmux server and nothing for another server',async()=>{
+  await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux',false,false,true));
+},610_000);
+
 test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_TMUX!=='1')('actual Android native terminal runs the owned tmux window controls and clipboard consent',async()=>{
   const owned=await TmuxFixture.start();
   await ownedAndroidAcceptance('tmux',owned,()=>androidSshAcceptance(undefined,undefined,false,false,false,false,false,false,false,false,owned));
