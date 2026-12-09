@@ -4096,10 +4096,20 @@ class NativeWorkspaceTest {
             evaluate(scenario, """(()=>{const panel=document.querySelector(${JSONObject.quote(jumpPanel)});
               return JSON.stringify({present:!!panel,marker:panel?$jumpMarker(panel):null,
                 text:panel?.innerText.replace(/\s+/g,' ').slice(0,300),
-                navigation:Array.from(document.querySelectorAll('.workspace-navigation-modes button')).map(x=>({text:x.textContent.trim(),active:x.getAttribute('aria-pressed')}))});})()""", remaining)
+                navigation:Array.from(document.querySelectorAll('.workspace-navigation-modes button')).map(x=>({mode:x.dataset.workspaceMode,active:x.getAttribute('aria-current'),disabled:x.disabled,visible:!!x.getClientRects().length})),
+                content:document.querySelector('.workspace-navigation-content')?.innerText.replace(/\s+/g,' ').slice(0,240)});})()""", remaining)
         }
         fun jump(target: JSONObject, current: JSONObject) {
-            openOwnedWorkspaces(scenario)
+            if (rmux) {
+                // The public Jump To tool is shown only after this display reports the capability.
+                // Prove that the user action is present and actually selected Workspaces before reading its panel.
+                sessionView(scenario, "Terminal")
+                keepTopBar(scenario)
+                workspaceMenuAction(scenario, "Jump To")
+                val workspaces = ".workspace-navigation-modes button[data-workspace-mode=workspaces]"
+                awaitDocument(scenario, "owned rmux Workspaces selected", "document.querySelector('$workspaces')?.getAttribute('aria-current')==='page' && document.querySelector('$workspaces')?.disabled===false && " +
+                    workspaceButtonVisible(".workspace-navigation-modes", "Workspaces"), observe = observeJump)
+            } else openOwnedWorkspaces(scenario)
             // The current marker must come from the live tmux binding, including a switch made by the numbered control.
             awaitDocument(scenario, "live $binary Jump To marks ${title(current)} current", """
                 (()=>{const panels=document.querySelectorAll(${JSONObject.quote(jumpPanel)});
