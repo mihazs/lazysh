@@ -1,0 +1,3 @@
+- manage Whisper dictation models in Preferences without a session
+- Accept a verified multiplexer failure from a connected client for relay delivery
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.19.0

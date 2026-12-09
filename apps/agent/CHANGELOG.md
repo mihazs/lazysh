@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.19.0
+
+### Minor Changes
+
+- feat(notifications): Accept a verified multiplexer failure from a connected client for relay delivery ([#4041](https://github.com/mihazs/lazysh/pull/4041))
+
+  <details><summary>Details</summary>
+
+  The companion gains `lazysh-agent relay report-multiplexer-failure --event-id <uuid>`. With relay delivery enabled it queues one `multiplexer_failed` alert under the client's UUID, so a repeated report is sent once. It does nothing while delivery is off. The app does not call it yet.
+
+  </details>
+
 ## 2.18.0
 
 ### Minor Changes
