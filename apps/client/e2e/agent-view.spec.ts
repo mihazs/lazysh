@@ -849,6 +849,74 @@ test('asks a second tap that names the consequence before it accepts Bypass Perm
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
+/** Draws `rows` on the pane's screen, narrow as a phone's terminal is, and plays the TUI's reaction to the keys the guarded input delivers. */
+async function drawForm(page:Page,rows:string[],onKeys?:string) {
+  await page.evaluate(([rows,onKeys])=>{
+    const draw=(next:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${next.join('\r\n')}`)]});
+    (window as unknown as {drawForm:typeof draw}).drawForm=draw;
+    window.agentView.onKeys=onKeys?new Function('draw','input',onKeys).bind(null,draw) as (input:Record<string,unknown>)=>void:undefined;
+    draw(rows);
+  },[rows,onKeys] as const);
+}
+const formCard=(agent:Locator,name:string|RegExp)=>agent.getByRole('region',{name});
+
+test('ticks the project MCP servers of a check list with the arrows and Space, reads each back, and confirms with Enable selected',async({page})=>{
+  await open(page);await asClaude(page);
+  const agent=await showAgent(page);
+  // The TUI reacts to the keys the guarded input delivers: arrows move the highlight, Space ticks, Enter on the confirming row closes the list.
+  await page.evaluate(()=>{(window as unknown as {mcp:{ticked:boolean[];at:number}}).mcp={ticked:[true,true],at:0};});
+  const screen=`const state=window.mcp;const rule='─'.repeat(32);
+    const draw2=()=>draw([rule,'  2 new MCP servers found in this project','  Select any you wish to enable.','',...['demo','demo2'].map((name,index)=>(state.at===index?'  ❯ ':'    ')+'['+(state.ticked[index]?'✔':' ')+'] '+name),(state.at===2?'  ❯    ':'       ')+'Enable selected',' Space to select · Esc to reject all']);
+    if(input.kind!=='pick')return;
+    if(input.enter){draw(['> start','$ ']);return;}
+    state.at+=input.rows;if(input.space)state.ticked[state.at]=!state.ticked[state.at];draw2();`;
+  await drawForm(page,['─'.repeat(32),'  2 new MCP servers found in this project','  Select any you wish to enable.','','  ❯ [✔] demo','    [✔] demo2','       Enable selected',' Space to select · Esc to reject all'],screen);
+  const card=formCard(agent,'2 new MCP servers found in this project');
+  const second=card.getByRole('checkbox',{name:'demo2'});
+  await expect(second).toBeChecked({timeout:8000});
+  await expect(card.getByRole('checkbox',{name:'demo',exact:true})).toBeChecked();
+  await expect(draftOf(page)).toBeHidden();
+  await dockFits(page,card);
+  const sent=async()=>(await typedInputs(page)).map(action=>(action as {input:object}).input);
+  await expect(second).toBeEnabled();
+  await second.click();
+  await expect(second).not.toBeChecked();
+  expect(await sent()).toEqual([{kind:'pick',rows:1,enter:false,space:true,seen:expect.any(Array)}]);
+  await card.getByRole('button',{name:'Enable selected'}).click();
+  await expect(card).toHaveCount(0,{timeout:8000});
+  // The highlight is on the confirming row (read back) before the one Enter; no other key was sent.
+  expect((await sent()).slice(1)).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+  await expect(draftOf(page)).toBeVisible();
+});
+
+test('types the answer of a plain text box only when it is sent',async({page})=>{
+  await open(page);await asClaude(page);
+  const agent=await showAgent(page);
+  await drawForm(page,['─'.repeat(32),'  Add directory to workspace','  Directory path','  ╭'+'─'.repeat(30)+'╮','  │ Enter the path               │','  ╰'+'─'.repeat(30)+'╯','  Enter to add · Esc to cancel'],
+    "if(input.kind==='send')draw(['> added','$ ']);");
+  const card=formCard(agent,'Add directory to workspace');
+  const field=card.getByRole('textbox',{name:'Enter the path'});
+  await expect(field).toBeVisible({timeout:8000});
+  await expect(field).toBeEnabled();
+  await field.fill('/srv/app');
+  expect(await typedInputs(page)).toEqual([]);
+  await dockFits(page,card);
+  await card.getByRole('button',{name:'Send',exact:true}).click();
+  await expect(card).toHaveCount(0,{timeout:8000});
+  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([{kind:'send',text:'/srv/app'}]);
+});
+
+test('a box that takes an API key has no field, says to use the terminal and sends nothing',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  await drawForm(page,['  Welcome to Codex','','> Use your own OpenAI API key','','  Paste or type your API key below.','','╭API key'+'─'.repeat(30)+'╮','│Paste or type your API key    │','╰'+'─'.repeat(37)+'╯','  Press enter to save','  Press esc to go back']);
+  const card=formCard(agent,'Welcome to Codex');
+  await expect(card.getByRole('note')).toHaveText(/Type it in the terminal: it is never entered here/,{timeout:8000});
+  await expect(card.getByRole('textbox')).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  expect(await typedInputs(page)).toEqual([]);
+});
+
 /** A tmux session whose Claude conversation lists one running background shell. */
 async function openWithShell(page:Page) {
   await open(page);await asClaude(page);

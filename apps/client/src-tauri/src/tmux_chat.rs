@@ -260,9 +260,12 @@ pub enum Input {
     /// Moves the highlight of a list dialog by `rows` (negative is up) and, with `enter`, presses Enter: how a person chooses a row.
     /// `seen` is the dialog block the card drew, row by row: the pane is read again right before the key and must show that
     /// block exactly once, else nothing is sent.
+    /// With `space` it ticks the row it landed on instead (Claude Code's check list, Space), and then takes no `enter`.
     Pick {
         rows: i8,
         enter: bool,
+        #[serde(default)]
+        space: bool,
         seen: Vec<String>,
     },
     /// One line typed into the free-text row a dialog has open, then Enter. Only Herdr's own agent input has this kind (its `prompt`
@@ -282,6 +285,7 @@ impl Input {
         Self::Pick {
             rows,
             enter,
+            space: false,
             seen: ["Pick one", "1. Yes", "Enter to confirm"]
                 .map(String::from)
                 .to_vec(),
@@ -370,10 +374,15 @@ impl Input {
                 return Err(invalid())
             }
             Self::Submit { of } if !(1..=8).contains(of) => return Err(invalid()),
-            Self::Pick { rows, enter, seen }
-                if !(-PICK_ROWS..=PICK_ROWS).contains(rows)
-                    || (*rows == 0 && !enter)
-                    || !seen_valid(seen) =>
+            Self::Pick {
+                rows,
+                enter,
+                space,
+                seen,
+            } if !(-PICK_ROWS..=PICK_ROWS).contains(rows)
+                || (*rows == 0 && !enter && !space)
+                || (*enter && *space)
+                || !seen_valid(seen) =>
             {
                 return Err(invalid())
             }
@@ -464,12 +473,16 @@ impl Input {
                 .chain(["Enter".to_owned()])
                 .collect(),
             Self::Pick {
-                rows: moved, enter, ..
+                rows: moved,
+                enter,
+                space,
+                ..
             } => rows(
                 if *moved < 0 { "Up" } else { "Down" },
                 usize::from(moved.unsigned_abs()),
             )
             .chain(enter.then(|| "Enter".to_owned()))
+            .chain(space.then(|| "Space".to_owned()))
             .collect(),
             _ => Vec::new(),
         }
@@ -1237,6 +1250,7 @@ mod tests {
         Input::Pick {
             rows,
             enter,
+            space: false,
             seen: dialog(),
         }
     }
@@ -1311,6 +1325,7 @@ mod tests {
         let with = |seen: Vec<String>| Input::Pick {
             rows: 1,
             enter: true,
+            space: false,
             seen,
         };
         assert!(with(dialog()).validate().is_ok());
@@ -1608,6 +1623,22 @@ mod tests {
         ] {
             assert_eq!(pick(rows, enter).keys("%12").unwrap(), keys);
         }
+        // A check list is ticked with Space on the row the arrows reach, never together with Enter.
+        let tick = |rows, enter| Input::Pick {
+            rows,
+            enter,
+            space: true,
+            seen: dialog(),
+        };
+        assert_eq!(
+            tick(-2, false).keys("%12").unwrap(),
+            "send-keys -t %12 Up Up Space"
+        );
+        assert_eq!(
+            tick(0, false).keys("%12").unwrap(),
+            "send-keys -t %12 Space"
+        );
+        assert!(tick(1, true).keys("%12").is_err());
         // Nothing to send, or further than any list is long, is refused.
         for (rows, enter) in [
             (0, false),
