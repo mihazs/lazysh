@@ -1,0 +1,3 @@
+- start separate Antigravity conversations from Agent view
+- suggest setup checks when an Antigravity conversation is unavailable
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.26.0
