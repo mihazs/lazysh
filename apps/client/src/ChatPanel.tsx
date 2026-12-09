@@ -27,7 +27,7 @@ import RecordedImagePreview from './RecordedImagePreview';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {useTranscriptWatch,type WatchTarget} from './useTranscriptWatch';
 import {applyWatchOp} from './transcriptWatch';
-import {projectMessages,recordedEventKinds,type InjectedEvent} from './chatInjected';
+import {projectMessages,recordedEventKinds,subAgentEventKinds,type InjectedEvent} from './chatInjected';
 import {ChatRich} from './ChatRich';
 import AgentQueued,{parseQueued,type Queued} from './AgentQueued';
 import {placePage,windowArguments,WINDOW_CAP,type WindowRequest} from './historyWindow';
@@ -199,14 +199,17 @@ export function parseTranscript(value: unknown): Page {
 const parseWatchPage = (page: unknown) => parseTranscript(page);
 
 type Turn = {key: string; prompt?: Message; event?: Message; activity: Message[]; answer?: Message};
+const isSubAgentLine = (message: Message) => !!message.event && (subAgentEventKinds as readonly string[]).includes(message.event.kind);
 /** One block per turn: the prompt, the work in between, and the closing answer. Tool results are not prompts. */
 export function groupTurns(messages: Message[]): Turn[] {
   const turns: Turn[] = [];
   for (const message of messages) {
     // A harness event starts the next turn without being the person's prompt.
     const prompt = message.role === 'user' && !message.event && message.blocks.some(block => block.type === 'text' && !block.card);
-    if (prompt || message.event || !turns.length) turns.push({key: message.id, prompt: prompt ? message : undefined, event: message.event ? message : undefined, activity: []});
-    if (!prompt && !message.event) turns.at(-1)!.activity.push(message);
+    // A sub-agent's line belongs to the turn it happened in.
+    const harness = !!message.event && !isSubAgentLine(message);
+    if (prompt || harness || !turns.length) turns.push({key: message.id, prompt: prompt ? message : undefined, event: harness ? message : undefined, activity: []});
+    if (!prompt && !harness) turns.at(-1)!.activity.push(message);
   }
   for (const turn of turns) {
     const last = turn.activity.at(-1);
@@ -224,7 +227,8 @@ export function foldWork(activity: Message[]): (Message | Message[])[] {
       && message.blocks.every(block => (block.type === 'text' && !block.card) || block.type === 'thinking');
     const run = parts.at(-1);
     const question = message.blocks.some(block => block.card?.kind === 'question');
-    if (said || question) parts.push(message); else if (Array.isArray(run)) run.push(message); else parts.push([message]);
+    // What a sub-agent said or did stays between the folds, where it can be read without opening one.
+    if (said || question || isSubAgentLine(message)) parts.push(message); else if (Array.isArray(run)) run.push(message); else parts.push([message]);
   }
   return parts;
 }
@@ -795,7 +799,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     window.dispatchEvent(new CustomEvent("lazysh-prompt-draft", { detail: { sessionId, text: draft } }));
     setDraftStatus("chatDraftStaged");
   }
-  const eventLabel = ({kind,text}: InjectedEvent) => <>{t(({task:'chatEventTask',output:'chatEventOutput',interrupted:'chatEventInterrupted',compacted:'chatEventCompacted',answer:'chatEventAnswer',goal:'chatEventGoal',goalMet:'chatEventGoalMet',planMode:'chatEventPlanMode',planModeExit:'chatEventPlanModeExit',recap:'chatEventRecap',hookFailed:'chatEventHookFailed',unmapped:'chatEventUnmapped'} as const)[kind])}{text && <> · <span>{text}</span></>}</>;
+  const eventLabel = ({kind,text}: InjectedEvent) => <>{t(({task:'chatEventTask',output:'chatEventOutput',interrupted:'chatEventInterrupted',compacted:'chatEventCompacted',answer:'chatEventAnswer',goal:'chatEventGoal',goalMet:'chatEventGoalMet',planMode:'chatEventPlanMode',planModeExit:'chatEventPlanModeExit',recap:'chatEventRecap',hookFailed:'chatEventHookFailed',unmapped:'chatEventUnmapped',subAgentStarted:'chatEventSubAgentStarted',subAgentAsked:'chatEventSubAgentAsked',subAgentSaid:'chatEventSubAgentSaid',subAgentAnswered:'chatEventSubAgentAnswered',subAgentCompleted:'chatEventSubAgentCompleted',subAgentStopped:'chatEventSubAgentStopped',subAgentWaited:'chatEventSubAgentWaited',subAgentStatus:'chatEventSubAgentStatus'} as const)[kind])}{text && <> · <span>{text}</span></>}</>;
   const roleName = (message: Message) => t(({user:"chatRoleUser",assistant:"chatRoleAssistant",tool:"chatRoleTool",record:"chatRoleRecord",event:"chatRoleRecord"} as const)[message.role]);
   // The timeline shows prompt and answer as chat bubbles; the role stays the accessible name.
   const paired = (block: Block) => timeline && !!block.id && block.type === 'tool_result' && toolCalls.has(block.id);

@@ -143,6 +143,28 @@ pub(super) fn compacted(id: &str, timestamp: &Value) -> Value {
     message(id, json!({"kind":"compacted","text":""}), timestamp)
 }
 
+/// One interaction with a Codex sub-agent (`kind` is a `subAgent*` kind): `agent` is its path or the name the call gave it, `detail`
+/// what it said or reported. `thread` is a transient `agentThread` the page reader swaps for the nickname and role of the
+/// sub-agent's own rollout, then removes.
+pub(super) fn codex_sub_agent(
+    id: &str,
+    kind: &str,
+    agent: Option<&str>,
+    thread: Option<&str>,
+    detail: Option<&str>,
+    timestamp: &Value,
+) -> Value {
+    let text = |value: &str| value.trim().chars().take(MAX_TEXT).collect::<String>();
+    let mut event = json!({"kind":kind,"text":agent.map(text).unwrap_or_default()});
+    if let Some(detail) = detail.map(text).filter(|detail| !detail.is_empty()) {
+        event["detail"] = json!(detail);
+    }
+    if let Some(thread) = thread {
+        event["agentThread"] = json!(thread);
+    }
+    message(id, event, timestamp)
+}
+
 /// Codex `thread_goal_updated`: a goal being set (`active`) or reached (`complete`); other statuses are not shown.
 pub(super) fn codex_goal(id: &str, goal: &Value, timestamp: &Value) -> Option<Value> {
     let kind = match goal["status"].as_str()? {
