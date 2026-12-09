@@ -1086,8 +1086,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   where tmux is not installed).
 - **Read-only list panes.** `/hooks` and `/release-notes` (footer `Enter to view · Esc to close`) are read by the same file as a second profile: a title under the rule, text, options of which exactly one has `❯`, and
   rows that are not options (the event heading over a hook) kept as the detail of the options under them. `/release-notes` draws a window of its list with `↓ N more`: the card says that more options are in the terminal,
-  and an option below the window is reached by tapping a visible row. `/hooks` with no hook (one row) stays terminal text. `/memory` stays terminal text: its two lists both draw `❯` in the recorded text, so the row
-  that Enter takes is not provable (it needs the colour, which the screen rows do not carry). Tabbed panes (`/permissions`, `/status`, `/usage`, `/config`) and text fields keep the terminal text with **Show terminal**.
+  and an option below the window is reached by tapping a visible row. `/hooks` with no hook (one row) stays terminal text. `/memory` shows the file list only while the footer says `Enter to select`; the second `❯` belongs to the Auto-memory toggle. When focus moves to that toggle, the footer changes to `Space to toggle` and the card shows terminal text instead. Tabbed panes (`/permissions`, `/status`, `/usage`, `/config`) and text fields keep the terminal text with **Show terminal**.
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
   the card says **The agent is waiting for you in the terminal**. Dialogs that read a secret (login codes, API keys) stay in the terminal, and so does the "Tell Claude what to change" field. A check list and a plain text box are in **Check lists and text boxes** below. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
 
@@ -1236,7 +1235,8 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Claude Code 2.1.326 | `/model`, `/resume`, `/rewind`, `/export` | choice | none | yes |
 | Claude Code 2.1.326 | `/add-dir` | input (path) | none | model only, terminal |
 | Claude Code 2.1.326 | `/hooks` (the hooks and `All events`; the event is the detail of each hook), `/release-notes` (`Show all` and the versions of the window) | choice `hooks`, `release-notes` | none | yes: arrows and Enter open the row's read-only view |
-| Claude Code 2.1.326 | `/memory`, `/config`, `/permissions`, `/status` | unknown | none | terminal text |
+| Claude Code 2.1.326 | `/memory` (file list) | choice `memory` | none | yes: arrows and Enter open the selected file; Auto-memory toggle stays in terminal |
+| Claude Code 2.1.326 | `/config`, `/permissions`, `/status` | unknown | none | terminal text |
 | Codex 0.174.0 | Sign-in pages | choice `sign-in` / unknown (link) / input (API key, secret) | none | choice yes |
 | Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
 | Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
