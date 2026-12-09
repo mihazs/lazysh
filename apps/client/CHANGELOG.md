@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 2.27.0
+
+### Minor Changes
+
+- feat(agents): write the Agent view composer text into the agent's input box in Herdr and Zellij ([#4264](https://github.com/mihazs/lazysh/pull/4264))
+
+  <details><summary>Details</summary>
+
+  Text typed in the Agent view composer now goes into the input box of Claude Code or Codex in a Herdr or Zellij pane too, without Enter, once it has settled for about 600 ms, as it already did on tmux. The box is emptied with Ctrl+U and read back first, text typed in the terminal since the last sync is never overwritten, and a pane that no longer shows the agent gets nothing. A guarded Herdr terminal uses Herdr's own pane-checked commands for this, and a draft over 4096 bytes stays in the composer.
+
+  </details>
+
+### Patch Changes
+
+- refactor(build): split the app-lock access lease out of the vault plugin and add a command exec trait ([#4263](https://github.com/mihazs/lazysh/pull/4263))
+
+  <details><summary>Details</summary>
+
+  The second slice of #2743, part one. `AccessState` and `AccessLease` now live in `packages/access-lease`, which depends on Tauri only through an opt-in `tauri` feature; the vault plugin re-exports them and manages the shared state for the command argument, so the app behaves as before. `lazysh-host-base` gains `CmdExec`, implemented by the SSH session and the local host.
+
+  </details>
+
 ## 2.26.4
 
 ### Patch Changes

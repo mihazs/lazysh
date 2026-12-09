@@ -1,5 +1,17 @@
 # @lazysh/credential-vault
 
+## 2.27.0
+
+### Patch Changes
+
+- refactor(build): split the app-lock access lease out of the vault plugin and add a command exec trait ([#4263](https://github.com/mihazs/lazysh/pull/4263))
+
+  <details><summary>Details</summary>
+
+  The second slice of #2743, part one. `AccessState` and `AccessLease` now live in `packages/access-lease`, which depends on Tauri only through an opt-in `tauri` feature; the vault plugin re-exports them and manages the shared state for the command argument, so the app behaves as before. `lazysh-host-base` gains `CmdExec`, implemented by the SSH session and the local host.
+
+  </details>
+
 ## 2.26.4
 
 No changes in this release.
