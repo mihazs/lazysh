@@ -48,6 +48,15 @@ export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: ope
   const calls: string[] = [], inputs: HeadlessCore['inputs'] = [], keys: CoreKeyInput[] = [], mice: CoreMouseInput[] = [];
   let closed = false;
 
+  /** What the core's `screen_row_ink` says of a row: `f` faint text, `t` other text, a space a blank cell. */
+  const inkOf = (row: number) => {
+    const buffer = terminal.buffer.active, line = buffer.getLine(row), cell = buffer.getNullCell();
+    return Array.from({length: terminal.cols}, (_, x) => {
+      const c = line?.getCell(x, cell);
+      return !c?.getChars().trim() ? ' ' : c.isDim() ? 'f' : 't';
+    }).join('').trimEnd();
+  };
+
   const snapshot = (): NativeCoreSnapshot => {
     const buffer = terminal.buffer.active, {viewportY, baseY, length} = buffer;
     const first = Math.min(Math.max(0, length - window), viewportY);
@@ -57,7 +66,7 @@ export function createHeadlessCore({columns = 20, rows = 5, scrollbackLines: ope
     };
     return {
       state: {columns: terminal.cols, rows: terminal.rows, cursor: {x: buffer.cursorX, y: buffer.cursorY}, modes, scrollbackLines, viewport: {top: viewportY, rows: terminal.rows, length, following: viewportY === baseY}},
-      window: {first, rows: Array.from({length: Math.min(window, length - first)}, (_, i) => buffer.getLine(first + i)?.translateToString(true).trimEnd() ?? '')},
+      window: {first, rows: Array.from({length: Math.min(window, length - first)}, (_, i) => buffer.getLine(first + i)?.translateToString(true).trimEnd() ?? ''), ink: Array.from({length: Math.min(window, length - first)}, (_, i) => first + i >= viewportY && first + i < viewportY + terminal.rows ? inkOf(first + i) : '')},
     };
   };
   let canonical: CanonicalResize | undefined, told = false;
