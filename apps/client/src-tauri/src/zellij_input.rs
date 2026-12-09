@@ -17,7 +17,7 @@ use crate::herdr_stock_input::{
 use crate::ssh::{self, quote, Result, Session, SshError};
 use crate::{
     app_lock::AccessLease,
-    tmux_jump::chat::{Input, SEND_MAX},
+    tmux_jump::chat::{Input, RewindKey, SEND_MAX},
 };
 
 #[derive(serde::Deserialize)]
@@ -109,6 +109,8 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
     let pane = target.pane_arg();
     let enter = target.action(&format!("write {pane} 13"));
     match input {
+        // Rewind is Codex's: its keys are never sent to another agent's pane.
+        Input::Rewind { .. } if target.agent != "codex" => None,
         // A typed answer is one validated line: it goes in like a prompt, line and Enter.
         Input::Send { text } | Input::Type { text } => {
             // A multi-line prompt goes in as one bracketed paste, so its newlines are not Enter; a line is typed.
@@ -122,15 +124,19 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
                 enter,
             ])
         }
-        Input::RequestStop | Input::Dismiss { .. } => {
-            Some(vec![target.action(&format!("write {pane} 27"))])
-        }
+        Input::RequestStop
+        | Input::Dismiss { .. }
+        | Input::Rewind {
+            key: RewindKey::Open,
+            ..
+        } => Some(vec![target.action(&format!("write {pane} 27"))]),
         // Named keys, not bytes: Zellij writes an arrow as the pane's program asked for it (`ESC [ B`, or `ESC O B` in application mode).
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => Some(vec![target
-            .action(&format!(
+        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
+            Some(vec![target.action(&format!(
                 "send-keys {pane} {}",
                 input.dialog_keys().join(" ").to_lowercase()
-            ))]),
+            ))])
+        }
         // The composer text goes into the agent's own box without Enter: one bracketed paste, and Ctrl+U (byte 21) to empty it first.
         Input::Insert { text } if text.len() <= SEND_MAX => Some(vec![
             target.action(&format!("paste {pane} -- {}", quote(text)))
@@ -312,6 +318,23 @@ mod tests {
             .unwrap(),
             ["zellij --session='it'\\''s' action write --pane-id terminal_7 5 21 21 21"]
         );
+        // Codex's rewind is Escape (the byte 27), Left and Enter, and only for a pane that runs Codex.
+        let codex = Target {
+            agent: "codex".into(),
+            ..target()
+        };
+        for (key, step) in [
+            (RewindKey::Open, "write --pane-id terminal_7 27"),
+            (RewindKey::Back, "send-keys --pane-id terminal_7 left"),
+            (RewindKey::Confirm, "send-keys --pane-id terminal_7 enter"),
+        ] {
+            let input = Input::rewind_for_test(key);
+            assert_eq!(
+                steps(&codex, &input).unwrap(),
+                [format!("zellij --session='it'\\''s' action {step}")]
+            );
+            assert_eq!(steps(&target(), &input), None);
+        }
         // Long pastes and the mode key have no Zellij profile and never reach the host.
         for input in [
             Input::SendLong { text: "x".into() },

@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
-import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare} from 'lucide-react';
+import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
+import {rewindNotes, useRewind} from './useRewind';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
@@ -21,7 +22,7 @@ import AgentFreshInput from './AgentFreshInput';
 import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
-import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
+import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
@@ -368,6 +369,17 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})).filter(item => item.paneId === row.paneId);
     return rows.length === 1 && rows[0].sessionId === row.sessionId && access.current() ? rows[0].state : undefined;
   }, [zellijAgent, row?.paneId, row?.sessionId, shown, access, invoke, sessionId]);
+  // Codex's rewind presses Esc at an idle agent only: before each key the same pane must still be this agent's, and its report or Herdr's status must say it is neither working nor waiting.
+  const rewindGuard = useCallback(async () => {
+    const idle = (state?: string) => state !== undefined && state !== 'needs_attention' && state !== 'working';
+    if (herdrAgent?.agent === 'codex') return (selected?.status === 'idle' || selected?.status === 'done') && await herdrStillHere();
+    if (zellijAgent?.agent === 'codex') return idle(await zellijReport());
+    return tmux && !selected && idle(await reportedState());
+  }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
+  const rewindable = kept?.agent === 'codex' && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
+  useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
+  const rewind = useRewind(sessionId);
+  const askRewind = () => {setMenu(false); void rewind.run().then(result => {if (result?.ok) onShowTerminal();});};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => screenRows(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
@@ -480,10 +492,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
       {reader && info?.info && <AgentMenuItem icon={Info} aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</AgentMenuItem>}
+      {kept?.agent === 'codex' && rewind.available && <AgentMenuItem icon={Undo2} disabled={rewind.busy} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
       {modelFallback && <AgentMenuItem icon={Cpu} disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</AgentMenuItem>}
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
+    {rewind.busy && <p role="status">{t('agentRewinding')}</p>}
+    {rewind.note && <p role="alert">{t(rewindNotes[rewind.note])}</p>}
     {launching && launchProps && <AgentLaunchFlow {...launchProps} close={()=>setLaunching(false)}/>}
     {starting && <AgentStarting starting={starting} onShowTerminal={onShowTerminal} onDismiss={()=>setStarting(undefined)}/>}
     {(reader || records) && info?.goal && <details className="agent-goal">
