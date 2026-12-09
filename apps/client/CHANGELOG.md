@@ -1,5 +1,9 @@
 # @lazysh/client
 
+## 2.26.1
+
+No changes in this release.
+
 ## 2.26.0
 
 ### Minor Changes

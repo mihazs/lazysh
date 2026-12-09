@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.26.1
+
+### Patch Changes
+
+- fix(agent): expect the shell-free Claude Code hook preview on Windows hosts ([#4315](https://github.com/mihazs/lazysh/pull/4315))
+
+  <details><summary>Details</summary>
+
+  The Windows companion already previews Claude Code's hook as the bound `shell-free-exec` form; the release test of that preview still expected the POSIX template and failed the Windows companion build.
+
+  </details>
+
 ## 2.26.0
 
 ### Minor Changes

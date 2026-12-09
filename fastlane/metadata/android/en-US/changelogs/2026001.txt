@@ -1,0 +1,2 @@
+- expect the shell-free Claude Code hook preview on Windows hosts
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.26.1
