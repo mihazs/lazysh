@@ -6351,9 +6351,10 @@ class NativeWorkspaceTest {
                 val action = if (reused) "Update companion" else "Install companion"
                 val expected = if (reused) "reused" else "installed"
                 println("lazysh companion action: iteration=$expected boundary=beforeAction")
-                val button = onWebView().withElement(findElement(Locator.CSS_SELECTOR,
-                    "$panel > .tool-bar > button"))
-                button.perform(webScrollIntoView())
+                val selector = "$panel > .tool-bar > button"
+                val button = onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector))
+                // Espresso's nearest scroll can leave only the top edge visible below the new Setup row.
+                evaluate(scenario, "(document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'}), true)")
                 println("lazysh companion action: iteration=$expected boundary=afterScroll")
                 val companionReadinessObservation = """
                     (()=>{const p=document.querySelector(${JSONObject.quote(panel)});
@@ -6368,6 +6369,7 @@ class NativeWorkspaceTest {
                         panelPresent:!!p,panelVisible:!!p&&(${workspaceElementVisible(panel)}),detailsOpen:p?.open===true,
                         directActionPresent:direct.length>0,
                         directActionVisible:direct.length===1&&(${workspaceElementVisible("$panel > .tool-bar > button", true)}),
+                        actionBounds:button?{top:Math.round(button.getBoundingClientRect().top),bottom:Math.round(button.getBoundingClientRect().bottom),viewport:innerHeight}:null,
                         directActionEnabled:!!button&&!button.disabled,
                         labelKind:button?.textContent==='Install companion'?'install':button?.textContent==='Update companion'?'update':button?.textContent==='Installing…'?'busy':'other',
                         outcome:closed(outcome,['idle','pending','failed','uncertain','installed','reused']),

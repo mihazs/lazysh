@@ -1479,7 +1479,7 @@ test('native companion action stays owned during installed and reused results',a
       records.push({action:'after delayed readiness before rescroll',observation:await page.evaluate(contract.expression),geometry:await page.locator('details[data-install-outcome] > .tool-bar > button').evaluate(button=>({top:button.getBoundingClientRect().top,bottom:button.getBoundingClientRect().bottom,hit:document.elementFromPoint(button.getBoundingClientRect().left+button.getBoundingClientRect().width/2,button.getBoundingClientRect().top+button.getBoundingClientRect().height/2)?.tagName}))});
     }
     const button=page.getByRole('button',{name:action,exact:true});
-    await expect(button).toBeEnabled();await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeEnabled();await button.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
     records.push({action,observation:await page.evaluate(contract.expression),matches:await page.locator(contract.panel+' > .tool-bar > button').count(),geometry:await button.evaluate(node=>{const r=node.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {top:r.top,bottom:r.bottom,hit:hit?.tagName,hitClass:hit?.getAttribute('class'),hitIsTarget:!!hit&&node.contains(hit),hitIsNavigation:!!hit?.closest('.workspace-navigation-modes')};})});
     await button.click();await page.clock.runFor(200);
     await expect(page.locator('details[data-install-outcome]')).toHaveAttribute('data-install-outcome',after);
@@ -1492,6 +1492,8 @@ test('native companion action stays owned during installed and reused results',a
     expect(record.observation).toMatchObject({expectedActionVisible:true,matchingExpectedActionEnabled:true,outcomeExpected:true,
       panelPresent:true,panelVisible:true,detailsOpen:true,directActionPresent:true,directActionVisible:true,directActionEnabled:true,
       labelKind:record.action==='Install companion'?'install':'update',failure:'none'});
+    const bounds=record.observation.actionBounds as {top:number;bottom:number;viewport:number};
+    expect(bounds.top).toBeGreaterThanOrEqual(0);expect(bounds.bottom).toBeLessThanOrEqual(bounds.viewport);
   }
   expect(await page.locator('.terminal-canvas').count()).toBe(1);
   expect(await page.locator('[role=tab]').count()).toBe(1);
