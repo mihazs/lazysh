@@ -14,7 +14,15 @@ const managed=new Set<string>(['claude','codex','droid','gemini','cursor','openc
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new LocalUiError('hooksInvalid');return value as Record<string,unknown>;}
 function closed(value:Record<string,unknown>,keys:string[]){if(Object.keys(value).some(key=>!keys.includes(key)))throw new LocalUiError('hooksInvalid');}
 function boundedText(value:unknown,maximum=4096):value is string{return typeof value==='string'&&value.length>0&&value.length<=maximum&&!/[\x00-\x1f\x7f]/.test(value);}
-function absoluteProfile(value:string){return boundedText(value)&&value.startsWith('/')&&!value.split('/').some(part=>part==='.'||part==='..');}
+// A POSIX path, or on a Windows host a drive path or a UNC share; the companion and the app command apply the same rules.
+function absoluteProfile(value:string){
+  if(!boundedText(value))return false;
+  const dot=(part:string)=>part==='.'||part==='..';
+  const drive=/^[A-Za-z]:[\\/](.+)$/s.exec(value),share=/^\\\\([^\\]+)\\[^\\]+\\(.+)$/s.exec(value);
+  const rest=drive?.[1]??(share&&!['?','.'].includes(share[1])?share[2]:undefined);
+  if(rest!==undefined)return !rest.includes(':')&&!rest.split(/[\\/]/).some(dot);
+  return value.startsWith('/')&&!value.split('/').some(dot);
+}
 export function parseHookDiscovery(value:unknown,expectedVersion:1|2|3|4|5|6=1):Discovery {
   if(![1,2,3,4,5,6].includes(expectedVersion))throw new LocalUiError('hooksInvalid');
   const v=object(value);closed(v,['schemaVersion','supported','managedSetupSupported','agents','truncated']);
@@ -22,7 +30,7 @@ export function parseHookDiscovery(value:unknown,expectedVersion:1|2|3|4|5|6=1):
   const seen=new Set<string>();
   const agents=v.agents.map(raw=>{
     const a=object(raw),id=a.agent;closed(a,['agent','setup','executable','profiles']);
-    if(typeof id!=='string'||!Object.hasOwn(providers,id)||seen.has(id)||(id==='grok'&&expectedVersion<5)||(id==='antigravity'&&expectedVersion<6)||a.setup!==((managed.has(id)||(expectedVersion>=2&&id==='copilot')||(expectedVersion>=3&&id==='amp')||(expectedVersion>=4&&id==='kimi')||(expectedVersion>=5&&id==='grok')||(expectedVersion>=6&&id==='antigravity'))?'managed':id==='aider'?'healthOnly':'manual')||!Array.isArray(a.profiles)||a.profiles.length>8)throw new LocalUiError('hooksInvalid');
+    if(typeof id!=='string'||!Object.hasOwn(providers,id)||seen.has(id)||(id==='grok'&&expectedVersion<5)||(id==='antigravity'&&expectedVersion<6)||!(((managed.has(id)||(expectedVersion>=2&&id==='copilot')||(expectedVersion>=3&&id==='amp')||(expectedVersion>=4&&id==='kimi')||(expectedVersion>=5&&id==='grok')||(expectedVersion>=6&&id==='antigravity'))?['managed','manual']:id==='aider'?['healthOnly']:['manual']) as unknown[]).includes(a.setup)||!Array.isArray(a.profiles)||a.profiles.length>8)throw new LocalUiError('hooksInvalid');
     seen.add(id);
     let executable:Discovery['agents'][number]['executable']=null;
     if(a.executable!==null){const e=object(a.executable);closed(e,['path','source']);if(!boundedText(e.path)||!absoluteProfile(e.path)||!['path','codexStandalone'].includes(e.source as string)||(e.source==='codexStandalone'&&id!=='codex'))throw new LocalUiError('hooksInvalid');executable={path:e.path,source:e.source as 'path'|'codexStandalone'};}
@@ -119,7 +127,10 @@ export default function CompanionHooksPanel({sessionId,visible,reveal}:{sessionI
   const kimiSupported=!!discovery&&discovery.schemaVersion>=4&&discovery.supported&&discovery.managedSetupSupported;
   const antigravitySupported=discovery?.schemaVersion===6&&discovery.supported&&discovery.managedSetupSupported;
   const grokSupported=!!discovery&&discovery.schemaVersion>=5&&discovery.supported&&discovery.managedSetupSupported;
-  const providerAllowed=agent==='antigravity'?antigravitySupported:agent==='grok'?grokSupported:agent==='amp'?ampSupported:agent==='kimi-code'?kimiSupported:agent!=='copilot'||copilotSupported;
+  const providerCapable=agent==='antigravity'?antigravitySupported:agent==='grok'?grokSupported:agent==='amp'?ampSupported:agent==='kimi-code'?kimiSupported:agent!=='copilot'||copilotSupported;
+  // A host qualifies providers one by one: a Windows host manages only Claude Code and the plugin providers and lists the rest as manual.
+  const hostManual=!!agent&&providerCapable&&discovery?.agents.find(candidate=>managedAgent(candidate.agent)===agent)?.setup==='manual';
+  const providerAllowed=providerCapable&&!hostManual;
   async function run(action:'status'|'install'|'remove') {
     if(!providerAllowed || flight.current!==null || !visible || !access.current() || !agent || !absoluteProfile(profile) || discovery?.managedSetupSupported===false)return;
     const expectedPlan=action==='install'?status?.installPlan:status?.removePlan;
@@ -169,6 +180,7 @@ export default function CompanionHooksPanel({sessionId,visible,reveal}:{sessionI
       <label>{t('hooksProfile')}<input value={profile} disabled={busy} autoCapitalize="none" autoCorrect="off" placeholder={!agent?t('hooksProfilePlaceholder'):agent==='codex'?'/home/user/.codex':agent==='claude'?'/home/user/.claude':agent==='droid'?'/home/user/.factory':agent==='gemini'?'/home/user/.gemini':agent==='cursor'?'/home/user/.cursor':agent==='cline'?'/home/user/.cline':agent==='copilot'?'/home/user/.copilot':agent==='amp'?'/home/user/.config/amp':agent==='kimi-code'?'/home/user/.kimi-code':agent==='antigravity'?'/home/user/.gemini/config':agent==='grok'?'/home/user/.grok':'/home/user/.config/opencode'} onChange={e=>setProfile(e.target.value)}/></label>
       <button ref={inspect} className="subtle-button" disabled={busy || !providerAllowed || !agent || !absoluteProfile(profile) || discovery?.managedSetupSupported===false} onClick={()=>void run('status')}>{t('hooksInspect')}</button>
     </div>
+    {hostManual&&<p className="agent-note" role="status">{t('hooksProviderUnqualified')}</p>}
     {agent==='copilot'&&!copilotSupported&&<p className="agent-note" role="status">{t('hooksCopilotCapability')}</p>}
     {agent==='amp'&&!ampSupported&&<p className="agent-note" role="status">{t('hooksAmpCapability')}</p>}
     {agent==='kimi-code'&&!kimiSupported&&<p className="agent-note" role="status">{t('hooksKimiCodeCapability')}</p>}

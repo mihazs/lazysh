@@ -2,17 +2,17 @@
 use serde_json::{json, Value};
 
 pub fn run(schema_version: u8) -> Value {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
         inspect(schema_version, |name| std::env::var_os(name))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         json!({"schemaVersion":schema_version,"supported":false,"managedSetupSupported":false,"agents":[],"truncated":false})
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) fn inspect(
     schema_version: u8,
     environment: impl FnMut(&str) -> Option<std::ffi::OsString>,
@@ -20,14 +20,15 @@ pub(crate) fn inspect(
     metadata::discover(schema_version, environment)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod metadata {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
     use std::{
         collections::HashSet,
         ffi::OsString,
         fs, io,
-        os::unix::fs::PermissionsExt,
         path::{Component, Path, PathBuf},
     };
     const MAX_PATH: usize = 4096;
@@ -35,6 +36,34 @@ mod metadata {
     const MAX_PATH_ENTRIES: usize = 64;
     const MAX_RELEASES: usize = 16;
     const MAX_OUTPUT: usize = 65536;
+    const MAX_PATHEXT: usize = 16;
+    /// The variable that names the user's home for the host's shells; a Windows session defines no `HOME`.
+    const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    /// Windows resolves a bare command name through `PATHEXT`; this is its documented default.
+    const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+    fn absolute(text: &str) -> bool {
+        if cfg!(windows) {
+            // A drive or UNC path without device namespaces or stream names, the rule the app applies too.
+            lazysh_common::valid_windows_profile_path(text)
+        } else {
+            Path::new(text).is_absolute()
+                && !text.split('/').any(|part| part == "." || part == "..")
+        }
+    }
+    #[cfg(unix)]
+    fn runnable(meta: &fs::Metadata) -> bool {
+        meta.permissions().mode() & 0o111 != 0
+    }
+    // The extension, not a mode bit, makes a Windows file runnable: the scan already tries only `PATHEXT` names.
+    #[cfg(not(unix))]
+    fn runnable(_: &fs::Metadata) -> bool {
+        true
+    }
+    /// The agent's profile type, so the host's own qualification decides what the app may manage.
+    fn profile_type(agent: &str) -> Option<super::super::AgentProfile> {
+        clap::ValueEnum::from_str(if agent == "kimi" { "kimi-code" } else { agent }, false).ok()
+    }
 
     struct Scan<F> {
         environment: F,
@@ -53,9 +82,8 @@ mod metadata {
                 return None;
             }
             let path = Path::new(text);
-            (path.is_absolute()
+            (absolute(text)
                 && !text.chars().any(char::is_control)
-                && !text.split('/').any(|part| part == "." || part == "..")
                 && !path
                     .components()
                     .any(|part| matches!(part, Component::ParentDir)))
@@ -63,11 +91,11 @@ mod metadata {
         }
         fn profile(&mut self, raw: Option<OsString>, source: &str, suffix: &str) -> Value {
             let path = raw.and_then(|value| self.path(value)).map(|path| {
-                if suffix.is_empty() {
-                    path
-                } else {
-                    path.join(suffix)
-                }
+                // Join each segment so a Windows path never mixes the `/` of a suffix with its `\`.
+                suffix
+                    .split('/')
+                    .filter(|part| !part.is_empty())
+                    .fold(path, |path, part| path.join(part))
             });
             if path
                 .as_ref()
@@ -87,11 +115,11 @@ mod metadata {
             json!({"path":path,"source":source,"state":state})
         }
         fn home(&mut self, suffix: &str) -> Value {
-            let home = self.variable("HOME");
+            let home = self.variable(HOME);
             if home.is_none() {
-                return json!({"path":null,"source":"HOME","state":"unavailable"});
+                return json!({"path":null,"source":HOME,"state":"unavailable"});
             }
-            self.profile(home, "HOME", suffix)
+            self.profile(home, HOME, suffix)
         }
         fn selected(&mut self, variable: &str, fallback: &str, suffix: &str) -> Value {
             match self.variable(variable) {
@@ -194,13 +222,14 @@ mod metadata {
             let mut result = vec![];
             let mut seen = HashSet::new();
             let mut bytes = 0;
-            for (index, entry) in text.split(':').enumerate() {
-                bytes += entry.len() + 1;
+            // The host's own splitting: `:` on POSIX, `;` with quoted entries on Windows.
+            for (index, entry) in std::env::split_paths(text).enumerate() {
+                bytes += entry.as_os_str().len() + 1;
                 if index >= MAX_PATH_ENTRIES || bytes > MAX_PATH_BYTES {
                     self.truncated = true;
                     break;
                 }
-                if let Some(path) = self.path(entry.into()) {
+                if let Some(path) = self.path(entry.into_os_string()) {
                     if seen.insert(path.clone()) {
                         result.push(path);
                     }
@@ -214,7 +243,7 @@ mod metadata {
                 return false;
             }
             match fs::metadata(path) {
-                Ok(meta) => meta.is_file() && meta.permissions().mode() & 0o111 != 0,
+                Ok(meta) => meta.is_file() && runnable(&meta),
                 Err(error) => {
                     if error.kind() != io::ErrorKind::NotFound {
                         self.truncated = true;
@@ -222,6 +251,32 @@ mod metadata {
                     false
                 }
             }
+        }
+        /// The suffixes a command name may carry: none on a POSIX host, the bounded `PATHEXT` on Windows.
+        fn extensions(&mut self) -> Vec<String> {
+            if !cfg!(windows) {
+                return vec![String::new()];
+            }
+            let raw = self
+                .variable("PATHEXT")
+                .and_then(|value| value.into_string().ok())
+                .unwrap_or_else(|| DEFAULT_PATHEXT.into());
+            let mut result: Vec<String> = vec![];
+            for extension in raw.split(';') {
+                let valid = extension.len() > 1
+                    && extension.len() <= 8
+                    && extension.starts_with('.')
+                    && extension[1..].bytes().all(|c| c.is_ascii_alphanumeric());
+                if !valid || result.iter().any(|seen| seen == extension) {
+                    continue;
+                }
+                if result.len() >= MAX_PATHEXT {
+                    self.truncated = true;
+                    break;
+                }
+                result.push(extension.into());
+            }
+            result
         }
         fn standalone(&mut self, profiles: &[Value]) -> Option<PathBuf> {
             let profile = profiles.iter().find(|p| p["state"] == "directory")?["path"].as_str()?;
@@ -283,6 +338,7 @@ mod metadata {
             schema_version,
         };
         let paths = scan.paths();
+        let extensions = &scan.extensions();
         let mut agents = vec![];
         for (agent, command, setup) in [
             ("claude", "claude", "managed"),
@@ -307,7 +363,7 @@ mod metadata {
             }
             let profiles = scan.profiles(agent);
             // Each schema keeps every earlier schema's managed providers; Kimi Code 2.4 is the profile listed first.
-            let setup = if (agent == "copilot" && schema_version >= 2)
+            let mut setup = if (agent == "copilot" && schema_version >= 2)
                 || (agent == "amp" && schema_version >= 3)
                 || (agent == "kimi" && schema_version >= 4)
                 || (agent == "grok" && schema_version >= 5)
@@ -317,6 +373,10 @@ mod metadata {
             } else {
                 setup
             };
+            // A host qualifies providers one by one (Windows manages Claude Code and the plugin providers).
+            if profile_type(agent).is_some_and(|profile| !super::super::qualified(profile)) {
+                setup = "manual";
+            }
             // Search directories first: a legacy alias earlier on PATH wins
             // over a current alias later on PATH. Within a directory prefer agent.
             let aliases: &[&str] = if agent == "cursor" {
@@ -326,18 +386,24 @@ mod metadata {
             };
             let on_path = paths
                 .iter()
-                .flat_map(|dir| aliases.iter().map(move |alias| dir.join(alias)))
+                .flat_map(|dir| {
+                    aliases.iter().flat_map(move |alias| {
+                        extensions
+                            .iter()
+                            .map(move |extension| dir.join(format!("{alias}{extension}")))
+                    })
+                })
                 .find(|path| scan.executable(path));
             let executable = on_path
                 .map(|path| json!({"path":path,"source":"path"}))
                 .or_else(|| {
-                    (agent == "codex")
+                    (agent == "codex" && !cfg!(windows))
                         .then(|| scan.standalone(&profiles))
                         .flatten()
                         .map(|path| json!({"path":path,"source":"codexStandalone"}))
                 });
             let diagnostic = profiles.iter().any(|profile| {
-                profile["source"] != "HOME"
+                profile["source"] != HOME
                     && matches!(profile["state"].as_str(), Some("invalid" | "unavailable"))
             });
             if executable.is_none()
@@ -358,6 +424,9 @@ mod metadata {
                 scan.truncated = true;
             }
         }
-        json!({"schemaVersion":schema_version,"supported":true,"managedSetupSupported":true,"agents":agents,"truncated":scan.truncated})
+        let managed = <super::super::AgentProfile as clap::ValueEnum>::value_variants()
+            .iter()
+            .any(|profile| super::super::qualified(*profile));
+        json!({"schemaVersion":schema_version,"supported":true,"managedSetupSupported":managed,"agents":agents,"truncated":scan.truncated})
     }
 }
