@@ -1,0 +1,2 @@
+- receive the relay's encrypted Web Push events on the desktop as its second device
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.25.0
