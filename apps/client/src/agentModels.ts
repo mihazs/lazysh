@@ -66,3 +66,15 @@ export async function listModels(invoke: Invoke, target: ModelTarget): Promise<M
 export async function setModel(invoke: Invoke, target: ModelTarget, change: ModelChange): Promise<ModelOutcome | undefined> {
   return parseModelOutcome(await invoke('agent_models_set', {...args(target), model: change.model, effort: change.effort}));
 }
+
+/** Shows a Codex sub-agent in the agent's own terminal (`open-codex-thread`): `undefined` once the host read the switch back from the TUI's list,
+ * else the host's fixed reason, or `companion_too_old` for a host that predates the command. */
+export async function openCodexThread(invoke: Invoke, target: Omit<ModelTarget, 'agent'>, thread: string): Promise<string | undefined> {
+  try {
+    const outcome = await invoke<{schemaVersion?: number; result?: string; reason?: unknown}>('agent_codex_thread_open', {sessionId: target.sessionId, paneId: target.paneId, server: target.server, agentSessionId: target.agentSessionId, thread});
+    if (outcome?.schemaVersion === 1 && outcome.result === 'opened') return undefined;
+    return outcome?.schemaVersion === 1 && outcome.result === 'refused' ? optional(outcome.reason) ?? 'not_confirmed' : 'not_confirmed';
+  } catch (error) {
+    return companionTooOld(error) ? 'companion_too_old' : 'not_confirmed';
+  }
+}
