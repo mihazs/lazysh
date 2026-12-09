@@ -202,14 +202,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          # Windows compilation is only checked on a Windows runner after merge; this target catches a cfg(unix) leak here.
+          targets: x86_64-pc-windows-gnu
       # Pull requests restore main's caches but never save their own: PR-scoped entries are
       # unreadable by main and other PRs, and they evicted main's caches from the 10 GB budget.
       - uses: Swatinem/rust-cache@v2
         with: &rust-cache-main
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: bun install --frozen-lockfile
-      - name: Install bounded storage observation tool and the tmux the pane-server case runs
-        run: sudo sh .github/scripts/apt-install.sh strace tmux
+      - name: Install bounded storage observation tool, the tmux the pane-server case runs and the MinGW compiler for the Windows check
+        run: sudo sh .github/scripts/apt-install.sh strace tmux gcc-mingw-w64-x86-64
+      # `cfg(windows)` is the same for -gnu and -msvc, so this fails like the Windows release build when Unix-only code leaks into shared code.
+      - name: Check that the companion compiles for Windows
+        run: cargo check --locked -p lazysh-agent --target x86_64-pc-windows-gnu
       - name: Check companion and service packages
         id: agent-checks
         env:

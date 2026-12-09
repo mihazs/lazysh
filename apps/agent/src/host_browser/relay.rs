@@ -254,14 +254,17 @@ fn session(
         relay.navigate(url)?;
     }
     let result = relay.settle().and_then(|()| relay.run());
+    // Windows never gets here: `spawn_piped` refuses it, so only Unix keeps a profile through a protocol close.
     #[cfg(unix)]
-    // A browser that stopped reading cannot take a close either; the process-group cleanup ends it.
-    let stalled = matches!(result, Err(Error::Browser("BrowserStalled")));
-    if options.keep_profile
-        && !stalled
-        && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok()
     {
-        let _ = super::wait_for_browser_exit(&mut browser.0, Duration::from_secs(3));
+        // A browser that stopped reading cannot take a close either; the process-group cleanup ends it.
+        let stalled = matches!(result, Err(Error::Browser("BrowserStalled")));
+        if options.keep_profile
+            && !stalled
+            && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok()
+        {
+            let _ = super::wait_for_browser_exit(&mut browser.0, Duration::from_secs(3));
+        }
     }
     #[cfg(not(unix))]
     let _ = &mut browser;
