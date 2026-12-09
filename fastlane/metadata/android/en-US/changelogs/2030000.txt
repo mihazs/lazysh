@@ -1,0 +1,2 @@
+- tick a check list and fill in a text box from the Agent view, with API keys and codes kept in the terminal
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.30.0
