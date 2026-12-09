@@ -61,6 +61,16 @@ test('writes what is typed in the composer into the agent\'s input box, without 
   expect(await writes(page)).not.toContain('send');
 });
 
+test('writes an edited OpenCode draft into the tmux box without Enter',async({page})=>{
+  const agent=await openAgentView(page,{agent:'opencode',messages:[],box:'hello wor'});
+  const field=composer(agent);
+  await expect(field).toHaveValue('hello wor');
+  await field.fill('hello');
+  await expect.poll(()=>box(page)).toBe('hello');
+  await expect(field).toHaveValue('hello');
+  expect(await writes(page)).toEqual(['clear_input','insert']);
+});
+
 test('continues in the composer a message from the terminal and writes the whole text back into the box',async({page})=>{
   const agent=await openAgentView(page,{messages:[],box:'hello wor'});
   const field=composer(agent);

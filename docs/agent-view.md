@@ -180,8 +180,7 @@ text rows, a blank row and the agent and model row (`Build · Big Pickle OpenCod
 rows of the slash list above it also end in `┃` and are not text, the placeholder
 (`Ask anything…`, start screen only) is read as empty, a `[Pasted ~3 lines]` token is not
 read, and a screen whose last row is not the agent and model row (a permission prompt) is
-not read. OpenCode is read from the terminal only: the Agent view does not write
-into its box because its clear key has not been checked. Captured from OpenCode 2.3.2 on
+not read. OpenCode is also written over guarded tmux using the same clear and bracketed paste, after reading its box. Other multiplexer writes remain disabled. Captured from OpenCode 2.3.2 on
 the start screen and in a session; other versions, and a permission prompt drawn over the
 box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 
@@ -196,11 +195,11 @@ except one short turn (`reply with the single word ok`) to see the box after a t
 | --- | --- | --- |
 | Claude Code 2.1.326 | Read: the empty box (the bare `❯` mark, at start and after a turn, [#4250](https://github.com/mihazs/lazysh/issues/4250)), `hello wor` with the caret at 9, `hello world`, and the two lines `line one` / `line two`. | Works: 3 Ctrl+U empty a one-line box and 5 a two-line box (read back as empty), and a bracketed paste of one line and of two lines puts the text in the box with nothing sent. |
 | Codex 0.174.0 | Not read: this Codex draws the box without the two rules, so the reader returns `unknown` and nothing is mirrored (fails closed, [#4251](https://github.com/mihazs/lazysh/issues/4251)). | The keys work (3 Ctrl+U and a paste left `› final text` in the box), but the app writes only after reading the box, so it would not write here. |
-| OpenCode 2.3.2 (`--standalone`) | Read: the empty box, `hello wor`, `hello world`, and two lines. | The keys work (3 Ctrl+U and 5 Ctrl+U empty the box, a paste of one and of two lines fills it), so the clear key is now checked; the app does not write into OpenCode yet ([#4252](https://github.com/mihazs/lazysh/issues/4252)). |
+| OpenCode 2.3.2 (`--standalone`) | Read: the empty box, `hello wor`, `hello world`, and two lines. | Works on guarded tmux: a bracketed paste of one or two lines fills the box; 3 or 5 Ctrl+U presses empty it. On 2026-12-09, Ctrl+E before the clear also emptied the one-line box with its caret in the middle; no prompt was submitted ([#4252](https://github.com/mihazs/lazysh/issues/4252)). |
 
 The Agent view side of both directions runs in Playwright on the phone and desktop projects
-(`apps/client/e2e/agent-input-mirror.spec.ts`, over a fixture that behaves as Claude Code's
-box): the terminal text reaches the composer, composer text reaches the box without Enter and
+(`apps/client/e2e/agent-input-mirror.spec.ts`, over fixtures that behave as Claude Code's
+and OpenCode's boxes): the terminal text reaches the composer, composer text reaches the box without Enter and
 keeps up with more typing, text typed in the terminal while a write is pending is kept and
 shown as "Not mirrored", and nothing is written while an IME composition runs or a dialog
 is open (the draft goes in after both end). Not run: Android and iOS devices.
