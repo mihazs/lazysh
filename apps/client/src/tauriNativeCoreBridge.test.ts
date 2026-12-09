@@ -12,7 +12,7 @@ const modes = {bracketedPaste: true, mouseTracking: 'vt200', alternateScreen: fa
 /** What the Rust commands answer: the state without the History lines setting, and the text of a window of rows. */
 const answer = {
   state: {columns: 80, rows: 24, cursor: {x: 3, y: 1}, modes, viewport: {top: 40, rows: 24, length: 64, following: false}},
-  window: {first: 40, rows: ['$ ls', 'file.txt']},
+  window: {first: 40, rows: ['$ ls', 'file.txt'], ink: ['tt t', '', '']},
 };
 const commands = () => invoke.mock.calls.map(([command]) => command);
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -84,6 +84,7 @@ describe('the native core over the Tauri commands', () => {
     expect(adapter.modes()).toEqual(modes);
     expect(adapter.cursor()).toEqual({x: 3, y: 1});
     expect(adapter.readRows!(40, 3)).toEqual(['$ ls', 'file.txt', '']);
+    expect(adapter.readFaintRows!(40, 3)).toEqual([false, false, false]);
     expect(adapter.metrics().scrollbackLines).toBe(5000);
     await adapter.dispose();
   });

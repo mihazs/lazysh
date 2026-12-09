@@ -2914,10 +2914,21 @@ pub(crate) mod fake {
             keys(&state["viewport"]),
             ["following", "length", "rows", "top"]
         );
-        assert_eq!(keys(&answer["window"]), ["first", "rows"]);
+        assert_eq!(keys(&answer["window"]), ["first", "ink", "rows"]);
         let rows = answer["window"]["rows"].as_array().unwrap();
         assert!(rows.iter().all(Json::is_string), "a row is its text");
         assert!(rows.len() <= 1024, "a window is bounded");
+        // The one style that leaves the core: per row, one of `f` (faint), `t` (other text) or a space per column,
+        // trimmed on the right and empty outside the viewport, so it is as long as `rows` and never carries a cell.
+        let ink = answer["window"]["ink"].as_array().unwrap();
+        assert_eq!(ink.len(), rows.len(), "every row has an ink, maybe empty");
+        let columns = state["columns"].as_u64().unwrap() as usize;
+        for ink in ink {
+            let ink = ink.as_str().expect("an ink is a string");
+            assert!(ink.chars().all(|c| matches!(c, 'f' | 't' | ' ')), "{ink:?}");
+            assert!(ink.len() <= columns, "one character per column: {ink:?}");
+            assert_eq!(ink, ink.trim_end(), "trailing blanks are trimmed");
+        }
     }
 
     /// A session released while its transport keeps delivering: the Channels it had and was released to, what

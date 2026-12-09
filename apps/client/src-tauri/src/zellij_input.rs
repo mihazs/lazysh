@@ -17,9 +17,8 @@
 //! encodes an arrow for the cursor-key mode of that pane, or one typed line and its Enter. `zellij_agent_screen` reads the
 //! pane's own viewport (`dump-screen`) so the Agent view can show the dialog that is open and read the highlight back between
 //! keys; it grants nothing.
-use crate::herdr_stock_input::{
-    agent_input_command, agent_screen_command, run_agent_input, screen_rows,
-};
+use crate::agent_screen::HostScreen;
+use crate::herdr_stock_input::{agent_input_command, agent_screen_command, run_agent_input};
 use crate::ssh::{self, quote, Result, Session, SshError};
 use crate::{
     app_lock::AccessLease,
@@ -197,9 +196,11 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
     }
 }
 
-/// The host call that prints the viewport of the one pane the target names.
-fn screen_command(target: &Target) -> String {
-    target.action(&format!("dump-screen {}", target.pane_arg()))
+/// The host call that prints the viewport of the one pane the target names, with its styles (`--ansi`) when asked: they say which
+/// text is faint, a suggested prompt (#4121).
+fn screen_command(target: &Target, styled: bool) -> String {
+    let ansi = if styled { "--ansi " } else { "" };
+    target.action(&format!("dump-screen {ansi}{}", target.pane_arg()))
 }
 /// Re-reads the session's panes and proves the target is a live terminal pane running the agent. Nothing is written yet: a host
 /// that does not answer, or a session that is gone, is a plain refusal.
@@ -262,19 +263,25 @@ pub(crate) async fn deliver(
     Ok(())
 }
 
-/// Reads the viewport of the followed agent's pane as rows of text, only while the pane still runs the agent. Display only: the pane
-/// is checked again before every key.
+/// Reads the viewport of the followed agent's pane as rows of text and where it is faint, only while the pane still runs the agent.
+/// A Zellij that refuses `--ansi` is read without styles: the same rows, and nothing is faint. Display only: the pane is checked
+/// again before every key.
 pub(crate) async fn screen(
     session: &Session,
     lease: &AccessLease,
     target: &Target,
-) -> Result<Vec<String>> {
+) -> Result<HostScreen> {
     if !target.valid() {
         return Err(invalid());
     }
     live(session, lease, target).await?;
-    let output = ssh::exec_for_access(session, screen_command(target), lease).await?;
-    Ok(screen_rows(&output))
+    let output = match ssh::exec_for_access(session, screen_command(target, true), lease).await {
+        Err(error) if error.kind() == "remote_command_failed" => {
+            ssh::exec_for_access(session, screen_command(target, false), lease).await?
+        }
+        read => read?,
+    };
+    Ok(HostScreen::parse(&output))
 }
 
 agent_input_command!(
@@ -285,7 +292,7 @@ agent_input_command!(
 );
 
 agent_screen_command!(
-    /// Reads the viewport of the followed agent's pane, as rows of text.
+    /// Reads the viewport of the followed agent's pane, as rows of text and where it is faint.
     zellij_agent_screen,
     Target,
     screen
@@ -420,8 +427,12 @@ mod tests {
     #[test]
     fn the_screen_command_reads_only_the_one_pane_the_target_names() {
         assert_eq!(
-            screen_command(&target()),
+            screen_command(&target(), false),
             "zellij --session='it'\\''s' action dump-screen --pane-id terminal_7"
+        );
+        assert_eq!(
+            screen_command(&target(), true),
+            "zellij --session='it'\\''s' action dump-screen --ansi --pane-id terminal_7"
         );
     }
     #[test]
@@ -862,9 +873,10 @@ mod tests {
         };
         let mut rows = Vec::new();
         for _ in 0..250 {
-            rows = screen_rows(&String::from_utf8_lossy(
-                &run(&screen_command(&asker)).stdout,
-            ));
+            rows = HostScreen::parse(&String::from_utf8_lossy(
+                &run(&screen_command(&asker, false)).stdout,
+            ))
+            .rows;
             // The whole last row, not a piece of it. It is short enough to fit the narrowest pane, because Zellij 0.45 drops the space at the wrap of a longer line.
             if rows
                 .iter()
