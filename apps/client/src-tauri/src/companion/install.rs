@@ -167,13 +167,31 @@ impl Operation {
         )
         .await
     }
-    /// The positively identified Unix host both routes install on; anything else is unsupported.
-    async fn detect(&self, work: &mut Work) -> Result<resolve::Unix> {
+    /// The positively identified host: a Unix shell or a Windows OpenSSH host. Anything else is unsupported.
+    async fn detect_host(&self, work: &mut Work) -> Result<resolve::Host> {
         self.work_stage(&mut work.phase, Stage::Detecting);
         resolve::detect(&self.session, &self.lease)
             .await?
-            .and_then(resolve::Host::unix)
             .ok_or_else(unsupported)
+    }
+    /// The Unix host the device and Herdr routes install on: only a Unix shell can receive an upload.
+    async fn detect(&self, work: &mut Work) -> Result<resolve::Unix> {
+        self.detect_host(work).await?.unix().ok_or_else(unsupported)
+    }
+    /// The host and the verified release for its companion, for the routes the host itself downloads on.
+    async fn resolve_host(
+        &self,
+        work: &mut Work,
+        publisher: &release::Publisher,
+    ) -> Result<(resolve::Host, release::Selection)> {
+        let host = self.detect_host(work).await?;
+        let target = host.target().ok_or_else(unsupported)?;
+        self.work_stage(&mut work.phase, Stage::CheckingRelease);
+        let selection = publisher
+            .select(&target)
+            .await
+            .map_err(|error| release::selection_error(error, &mut work.detail))?;
+        Ok((host, selection))
     }
     /// The host and the verified release for it: the metadata is all either route asks the publisher for first.
     async fn resolve(
@@ -312,7 +330,7 @@ impl Operation {
 fn unsupported() -> SshError {
     error(
         "companion_install_unsupported",
-        "Installation requires a positively identified Linux or macOS SSH shell",
+        "Installation requires a positively identified Linux or macOS SSH shell, or a 64-bit Windows OpenSSH host",
     )
 }
 fn invalid() -> SshError {

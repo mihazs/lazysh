@@ -32,17 +32,23 @@ pub(super) struct Calls {
 }
 #[cfg(test)]
 impl Calls {
-    #[cfg(unix)]
     pub fn selects(&self) -> usize {
         self.selects.load(std::sync::atomic::Ordering::SeqCst)
     }
-    #[cfg(unix)]
     pub fn downloads(&self) -> usize {
         self.downloads.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn bump(counter: &std::sync::atomic::AtomicUsize) {
         counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
+}
+/// Where a Windows host downloads its companion: the release asset on GitHub, whose size and SHA-256 the app pinned.
+/// Tests may name another base, served by the owned fake release server.
+pub(super) fn windows_url(version: &str) -> String {
+    let base = "https://github.com/mihazs/lazysh/releases/download";
+    #[cfg(test)]
+    let base = std::env::var("LAZYSH_TEST_COMPANION_DOWNLOAD_BASE").unwrap_or_else(|_| base.into());
+    format!("{base}/v{version}/lazysh-{version}-windows-agent-x64.exe")
 }
 pub(super) struct Publisher {
     inner: shared::Publisher,
@@ -97,11 +103,12 @@ impl Publisher {
             Calls::bump(&self.calls.selects);
             return Ok(selection.clone());
         }
-        // The app installs only onto a positively identified Unix shell. The managed Herdr targets pass
-        // through to the shared chain, which refuses any the published release set does not list.
+        // The app installs only onto a positively identified Unix shell or an x64 Windows OpenSSH host. The managed Herdr
+        // targets pass through to the shared chain, which refuses any the published release set does not list.
         if !matches!(
             target,
-            "linux-agent-x64"
+            "windows-agent-x64"
+                | "linux-agent-x64"
                 | "linux-agent-arm64"
                 | "macos-agent-x64"
                 | "macos-agent-arm64"

@@ -125,6 +125,8 @@ lazysh-parakeet-runtime = { path = "../../../packages/parakeet-runtime", default
 
 [dev-dependencies]
 lazysh-common = { path = "../../../packages/common", features = ["test-support"] }
+# The Windows OpenSSH install fixture publishes the companion from this owned release server (#1727).
+lazysh-companion-release = { path = "../../../packages/companion-release", features = ["test-support"] }
 hound = "3.5"
 tokio = { version = "1", features = ["test-util"] }
 axum = "0.8.9"
