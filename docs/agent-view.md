@@ -449,6 +449,15 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   meant for Send can never land on Stop and Stop never takes width from the text. A long draft grows the
   field upward to 40% of the screen or 14 rem (30% on a window under 620 px tall); the text scrolls inside its own box while the button row
   stays inside the field under it and Send at its bottom corner, also with the on-screen keyboard open.
+- **Stop shows only while a turn runs.** Request stop is rendered on positive evidence that the agent is running a turn Escape can
+  interrupt, and in no other state. The evidence is the one state behind the status row ("Working · 0:13"), the same for every agent:
+  Herdr's live status, else a hook report under 10 minutes old, else the transcript's recorded turn state. Only `working` counts. Idle,
+  done, waiting for an answer, blocked on a dialog (the dock replaces the message box then, and Send is held), and an unknown state (no
+  hook, a stale report, no recorded activity) show no Stop, and neither does work that outlived its turn (background shells or
+  sub-agents with the turn over), because Escape does not stop it. Stop appears the moment work starts and stays 600 ms after the last
+  working signal, so a state that blinks between two reports does not flicker it. When it goes, a half-made "Tap again" confirmation is
+  dropped, and focus moves to the message box if Stop had it. Stop sits in the row below the text, so Send keeps its place and the
+  field keeps its width; Stop is 44 px, named **Request stop**, when it shows. Grok Build has no Stop at all.
 - The composer helps without adding a way to send anything the guarded input would refuse.
   Typing `/` as the first word opens a palette of the agent's common slash commands
   (`agentSlashCommands.ts`; the agent's own `/help` stays the authority). Choosing one
