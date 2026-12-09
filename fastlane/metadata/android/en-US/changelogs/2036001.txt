@@ -1,0 +1,2 @@
+- build the companion for Windows again
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.36.1
