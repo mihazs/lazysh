@@ -18,7 +18,7 @@ open=0
 history=''
 name() { if [ "$1" = 1 ]; then echo 'Opus 5.5'; else echo 'Sonnet 5.5'; fi; }
 level() { echo "$efforts" | cut -d' ' -f"$1"; }
-draw() {
+frame() {
   printf '\033[2J\033[H'
   if [ $open = 1 ]; then
     printf '   Select model\n   Switch between Claude models.\n'
@@ -35,6 +35,8 @@ draw() {
     printf '%s\n❯ %s\n%s\n  ● %s · /effort\n' "$rule" "$draft" "$rule" "$(level $effort)"
   fi
 }
+# One write per screen: a poll between the forks of a line-by-line redraw read a half-drawn dialog as a closed one on a loaded runner.
+draw() { out=$(frame); printf '%s' "$out"; }
 draw
 buf=''
 while :; do
