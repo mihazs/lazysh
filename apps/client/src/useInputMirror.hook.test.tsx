@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {act,cleanup,renderHook} from '@testing-library/react';
+import {useInputMirror,writeDelayMs,retryDelayMs,type BoxWriter} from './useInputMirror';
+import type {ScreenSource} from './AgentPickerDock';
+
+const rule='─'.repeat(30);
+/** A Claude Code pane whose box holds `text`, as the screen reads it. */
+const pane=(text:string)=>['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on'];
+const noop=()=>undefined;
+
+/** A fake pane: `box` is what the agent's input box holds, `on` says what each key does to it. */
+const setup=(options:{box?:string;clear?:(box:string)=>string;insert?:(box:string,text:string)=>string|undefined}={})=>{
+  const state={box:options.box??'',running:0,overlapped:false,clears:0,inserts:[] as string[]};
+  const rows=()=>pane(state.box);
+  const screen:ScreenSource={readRows:(first:number,count:number)=>rows().slice(first,first+count),readFaintRows:undefined,readStyledRows:undefined,viewport:()=>({top:0,rows:5,length:5,following:true}),subscribe:()=>({dispose:noop})} as unknown as ScreenSource;
+  const guard=async<T,>(run:()=>T):Promise<T>=>{if(state.running++)state.overlapped=true;await new Promise(resolve=>setTimeout(resolve,40));state.running--;return run();};
+  const writer:BoxWriter={
+    clear:()=>guard(()=>{state.clears++;state.box=(options.clear??(()=>''))(state.box);return true;}),
+    insert:text=>guard(()=>{const next=(options.insert??((box,value)=>box+value))(state.box,text);state.inserts.push(text);if(next===undefined)return false;state.box=next;return true;}),
+  };
+  return {state,screen,writer};
+};
+let key=0;
+const mount=(fake:ReturnType<typeof setup>,draft:string)=>{
+  const name=`k${key++}`;
+  return renderHook(({draft})=>useInputMirror({screen:fake.screen,agent:'Claude Code',active:true,mirrorKey:name,draft,hold:false,paused:false,adopt:noop,writer:fake.writer}),{initialProps:{draft}});
+};
+// Effects run when an act ends, so time passes in small steps: each write and retry is armed by the render that follows the one before.
+const settle=async(ms:number)=>{for(let spent=0;spent<ms;spent+=100)await act(()=>vi.advanceTimersByTimeAsync(100));};
+
+beforeEach(()=>{vi.useFakeTimers();});
+afterEach(()=>{cleanup();vi.useRealTimers();});
+
+it('writes only the last draft of a typing burst, one write at a time',async()=>{
+  const fake=setup();
+  const view=mount(fake,'');
+  for(const draft of ['h','he','hel','hell','hello']){view.rerender({draft});await settle(200);}
+  await settle(writeDelayMs+3000);
+  expect(fake.state.box).toBe('hello');
+  expect(fake.state.overlapped).toBe(false);
+  expect(fake.state.inserts).toEqual(['hello']);
+  expect(view.result.current).toBeUndefined();
+});
+
+it('keeps up with typing while a write is running: the draft typed meanwhile follows, never overlapping',async()=>{
+  const fake=setup({box:'hello wor',clear:()=>''});
+  const view=mount(fake,'hello wor');
+  await settle(200);
+  view.rerender({draft:'hello wo'});            // text deleted: a clear and a whole paste
+  await settle(writeDelayMs+20);                 // the write is now running
+  view.rerender({draft:'hello world'});
+  await settle(writeDelayMs+5000);
+  expect(fake.state.box).toBe('hello world');
+  expect(fake.state.overlapped).toBe(false);
+});
+
+it('tries a write the host failed again before it says anything, and says nothing once it takes',async()=>{
+  let failures=1;
+  const fake=setup({insert:(box,text)=>failures-->0?undefined:box+text});
+  const view=mount(fake,'');
+  view.rerender({draft:'hello'});
+  await settle(writeDelayMs+500);
+  expect(view.result.current?.note).toBe('syncing');
+  await settle(retryDelayMs+500);
+  expect(fake.state.box).toBe('hello');
+  expect(view.result.current).toBeUndefined();
+});
+
+it('says "did not take the text" after the retries, and a draft typed on after it is written and clears the note', async()=>{
+  let refuse=true;
+  const fake=setup({insert:(box,text)=>refuse?undefined:box+text});
+  const view=mount(fake,'');
+  view.rerender({draft:'hello'});
+  await settle(writeDelayMs+retryDelayMs*3+2000);
+  expect(view.result.current?.note).toBe('failed');
+  expect(fake.state.inserts).toHaveLength(3);
+  refuse=false;
+  view.rerender({draft:'hello there'});
+  await settle(writeDelayMs+3000);
+  expect(fake.state.box).toBe('hello there');
+  expect(view.result.current).toBeUndefined();
+});
+
+it('does not latch after a box that would not empty: the next draft typed is written once the box does',async()=>{
+  let stubborn=true;
+  const fake=setup({box:'old text',clear:box=>stubborn?box.slice(0,-1):''});
+  const view=mount(fake,'old text');
+  await settle(100);
+  view.rerender({draft:'new'});
+  await settle(writeDelayMs+30000);
+  expect(view.result.current?.note).toBe('stuck');
+  stubborn=false;
+  view.rerender({draft:'newer'});
+  await settle(writeDelayMs+8000);
+  expect(fake.state.box).toBe('newer');
+  expect(view.result.current).toBeUndefined();
+});
+
+it('writes into a box whose emptied state shows the agent suggestion again',async()=>{
+  // Claude Code draws its suggestion back into an emptied box; this screen has no faint cells, so it reads as text.
+  const suggestion='is it done yet?';
+  const fake=setup({box:suggestion,clear:()=>suggestion,insert:(_,text)=>text});
+  const view=mount(fake,suggestion);
+  await settle(100);
+  view.rerender({draft:'is it'});
+  await settle(writeDelayMs+15000);
+  expect(fake.state.box).toBe('is it');
+  expect(view.result.current).toBeUndefined();
+});

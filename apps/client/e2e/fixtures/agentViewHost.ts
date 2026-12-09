@@ -22,6 +22,10 @@ export type AgentViewOptions={
   terminal?:string;
   /** Claude Code's input box starts with this text, and the terminal then behaves as that box: `clear_input` empties it and `insert` pastes at its end, each redrawing the pane. */
   box?:string;
+  /** The box draws this text back whenever it is emptied, as Claude Code draws its suggested next prompt (here plain text, as a screen with no faint cells reads it). */
+  suggestion?:string;
+  /** The pane redraws this many ms after a key (a slow link), not at once. */
+  slow?:number;
 };
 declare global {interface Window {agentViewDesign:{inputs:{kind:string;input?:{kind:string;text?:string}}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
@@ -58,8 +62,10 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           window.agentViewDesign.inputs.push(action);
           window.agentViewDesign.onAction?.(action);
           if(action.kind==='input' && options.box!==undefined){
-            if(action.input?.kind==='clear_input')design.typeInTerminal('');
-            if(action.input?.kind==='insert')design.typeInTerminal(design.box+action.input.text);
+            const redraw=(text:string)=>options.slow?setTimeout(()=>design.typeInTerminal(text),options.slow):design.typeInTerminal(text);
+            if(action.input?.kind==='clear_input')redraw(options.suggestion??'');
+            // Text typed into the box replaces the suggestion it shows.
+            if(action.input?.kind==='insert')redraw((design.box===options.suggestion?'':design.box)+action.input.text);
           }
           if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'}};
           if(action.kind==='bind')return bound;
