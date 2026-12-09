@@ -4012,6 +4012,8 @@ class NativeWorkspaceTest {
         require(rmux || binary == "tmux")
         val server = tmux.getString("name")
         val sessionTitle = if (rmux) "rmux: $server" else server
+        // lazysh offers Jump To over SSH on rmux 0.11.0 (wire 9); 0.10.0 shows it as unavailable.
+        require(!rmux || tmux.getString("version") == "rmux 0.11.0") { "Owned rmux 0.11.0 fixture required" }
         require(server == "owned-$binary") { "Owned tmux fixture required" }
         val windows = tmux.getJSONArray("windows")
         require(windows.length() == 2) { "Owned tmux topology required" }
@@ -4025,7 +4027,8 @@ class NativeWorkspaceTest {
         val labels = JSONArray(listOf(parent, child))
         val observer = InstrumentationRegistry.getInstrumentation().context.assets.open("owned-visible-herdr.js").use { it.reader().readText() }
         require(observer.length <= 4096)
-        val jumpPanel = "section[aria-label='tmux Jump To']"
+        val jumpLabel = if (rmux) "RMUX Jump To" else "tmux Jump To"
+        val jumpPanel = "section[aria-label='$jumpLabel']"
         fun title(window: JSONObject) = "${window.getInt("index")}: ${window.getString("name")}"
         fun click(xpath: String) = onWebView().withElement(findElement(Locator.XPATH, xpath)).perform(webScrollIntoView()).perform(webClick())
         // Jump To lists each window's panes under it, and its one Current marker sits on the pane row of the displayed window.
@@ -4077,7 +4080,7 @@ class NativeWorkspaceTest {
                 awaitDocument(scenario, "rmux discovery", "Boolean($browse) || document.querySelector('.multiplexer-panel .mux-list summary')?.textContent.includes('rmux: ')")
                 if (evaluate(scenario, "Boolean($browse)") == "true") click("//section[contains(@class,'multiplexer-panel')]//button[normalize-space(.)='Browse rmux sessions']")
             }
-            val status = if (rmux) "(panel.querySelector('p.muted')?.textContent??'').includes('rmux 0.10.0 (Limited)')"
+            val status = if (rmux) "(panel.querySelector('p.muted')?.textContent??'').includes('${tmux.getString("version")} (Limited)')"
                          else """/^tmux \S+ \((?:Supported|Limited)\)/.test(panel.querySelector('p.muted')?.textContent??'')"""
             awaitDocument(scenario, "live tmux sessions discovered $stage", panelWindows(listOf(alpha, beta).map { title(it) + if (it === active) " · active" else "" }, """
                 $status &&
@@ -4099,7 +4102,7 @@ class NativeWorkspaceTest {
                   return found.windows.length===2 && found.panes===2 && found.marked===1 && found.onPane && found.owner===${JSONObject.quote(title(current))} &&
                     found.windows.includes(${JSONObject.quote(title(target))});})()
             """)
-            click("//section[@aria-label='tmux Jump To']//button[normalize-space(.)='${title(target)}']")
+            click("//section[@aria-label='$jumpLabel']//button[normalize-space(.)='${title(target)}']")
             awaitDocument(scenario, "tmux Jump To reached ${title(target)}", """
                 (()=>{const panel=document.querySelector(${JSONObject.quote(jumpPanel)});
                   if(!panel)return true;
@@ -4305,8 +4308,9 @@ class NativeWorkspaceTest {
                 visible(beta, alpha, "rmux numbered Window 1 shows beta")
                 numbered(alpha)
                 visible(alpha, beta, "rmux numbered Window 0 shows alpha")
-                numbered(beta)
-                visible(beta, alpha, "rmux returns to beta before detach")
+                // Jump To marks the displayed window current, lists the other one and moves the display there.
+                jump(beta, alpha)
+                visible(beta, alpha, "rmux Jump To shows beta before detach")
                 detach("by closing its tab")
                 attach(beta, "after detach")
                 visible(beta, alpha, "reattached rmux shows the original beta pane")
