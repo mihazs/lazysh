@@ -60,6 +60,18 @@ pub use windows_profile_path::valid_windows_profile_path;
 mod pane_identity;
 pub use pane_identity::{valid_herdr_session, valid_pane_identity};
 
+/// The name (`pts/<n>` or `tty<n>`) of a Linux `tty_nr` as `/proc/<pid>/stat` reports it: major in bits 8..20, minor split
+/// around it. Only pseudo-terminals and virtual consoles are named.
+pub fn tty_device(tty_nr: u64) -> Option<String> {
+    let major = (tty_nr >> 8) & 0xfff;
+    let minor = (tty_nr & 0xff) | ((tty_nr >> 12) & 0xfff00);
+    match major {
+        136..=143 => Some(format!("pts/{}", minor + (major - 136) * 256)),
+        4 if (1..=63).contains(&minor) => Some(format!("tty{minor}")),
+        _ => None,
+    }
+}
+
 /// Exact public Herdr workspace, tab or pane identifier; no labels or aliases.
 pub fn valid_herdr_id(value: &str, kind: Option<char>) -> bool {
     let mut parts = value.split(':');

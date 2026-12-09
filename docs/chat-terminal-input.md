@@ -306,6 +306,30 @@ screen against synthetic native replies; the native bridge is covered by its own
 unit and owned OpenSSH plus stock Herdr tests. They do not prove packaged Android or
 desktop behaviour or the original-process identity that stock Herdr cannot offer.
 
+## Plain session PTY proof
+
+Status: the proof exists; nothing writes to a plain session's PTY yet, so the Agent view composer there stays on **Stage in
+terminal** ([#1422](https://github.com/mihazs/lazysh/issues/1422), slice b).
+
+A plain SSH shell and a local session have no multiplexer pane, so the session's own PTY is the only place input can go, and
+it reaches the agent only while the agent's process group is that PTY's foreground group. The `pty_foreground_proof` command
+takes the session id and the `paneTty` the companion recorded for the agent (`device`, `pgrp`, `start`, see
+[Companion](companion.md)) and answers `{bound, reason}`. It binds only when all of these hold on the host, read from
+`/proc/<pgrp>/stat` of the group leader:
+
+1. The session names its own terminal, and it is the agent's `device`. A local session reads it from its PTY master. An SSH
+   session takes the one terminal held by the processes of its own connection (the `sshd` process above the command and
+   everything below it), so zero or several terminals refuse (`no_session_tty`), as does any other terminal
+   (`other_terminal`). A Mosh or ET session runs its shell on another connection and always refuses `no_session_tty`.
+2. The leader still exists (`gone`), is the group's own pid and has the recorded start time (`replaced`: a reused pid is another process).
+3. The leader is still on that terminal and its group is the terminal's foreground group (`not_foreground`): a prompt written
+   at a shell would run as a command.
+
+Linux hosts and Linux local sessions only: macOS and Windows (ConPTY) sessions have no `/proc` and refuse. The proof reads and
+grants nothing. The writer that follows proves again right before each write, and the check and the write are two calls, so a
+foreground change between them (the agent exits and the shell takes the terminal back) is a window no check can close; a
+write that lands there is typed at the shell. The Linux experiment behind this is recorded on #1422 (2026-12-03).
+
 ## Packaged Android guarded Herdr acceptance
 
 The native Android instrumentation contains a dedicated

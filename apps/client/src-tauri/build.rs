@@ -245,6 +245,7 @@ fn main() {
         "herdr_agent_screen",
         "zellij_agent_input",
         "zellij_agent_screen",
+        "pty_foreground_proof",
         "herdr_tree",
         "agent_herdr_conversation",
         "acp_open",
