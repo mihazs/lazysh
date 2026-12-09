@@ -130,6 +130,8 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
             key: RewindKey::Open,
             ..
         } => Some(vec![target.action(&format!("write {pane} 27"))]),
+        // Side by side options need Left and Right, which no Zellij dialog was recorded to take: they stay in the terminal.
+        Input::Pick { across: true, .. } => None,
         // Named keys, not bytes: Zellij writes an arrow as the pane's program asked for it (`ESC [ B`, or `ESC O B` in application mode).
         Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
             Some(vec![target.action(&format!(
@@ -272,6 +274,15 @@ mod tests {
                 )]
             );
         }
+        // Options side by side (OpenCode's buttons) need Left and Right, which no Zellij dialog was recorded to take.
+        let across = Input::Pick {
+            rows: 1,
+            enter: true,
+            space: false,
+            across: true,
+            seen: vec![],
+        };
+        assert!(steps(&target(), &across).is_none());
         assert_eq!(
             steps(
                 &target(),
