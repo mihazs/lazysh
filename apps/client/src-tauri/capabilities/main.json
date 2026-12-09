@@ -67,6 +67,7 @@
     "allow-sync-preview",
     "allow-sync-apply",
     "allow-agent-approvals",
+    "allow-companion-event-journal",
     "allow-resolve-agent-approval",
     "allow-agent-models-list",
     "allow-agent-models-set",

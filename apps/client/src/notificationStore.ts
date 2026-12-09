@@ -5,13 +5,27 @@ import { localHostLabel } from './localHost';
 import { attachedPaneServer, herdrPaneOf, zellijPane } from './agentPaneIdentity';
 
 export type InboxSession = { id: string; hostId: string; name: string; connected: boolean; local?: boolean; target?: string; attached?: { kind: string; name?: string } };
-export type InboxRow = { id: string; eventId: string; sessionId: string; hostId: string; hostName: string; agent: string; project: string; agentSessionId: string; state: 'working' | 'needs_attention' | 'done'; updatedAt: string; paneId: string | null; /** `tmux:<label>` or `rmux:<label>`: the server `paneId` belongs to, from a companion that records it. */paneServer?: string; /** The `eventId` the person has opened; the row is unread while it differs, so a newer event is unread again. */readEventId?: string };
-type InboxState = { version: 1; monitoring: boolean; notifications: boolean; rows: InboxRow[]; latest: Record<string, string>; error: string };
+/** Why a host's event journal recorded an entry: a question is a follow-up, approval, plan, menu and attention are blockers. */
+export const journalReasons = ['question', 'approval', 'plan', 'menu', 'attention', 'interrupted', 'completion'] as const;
+export type JournalReason = typeof journalReasons[number];
+/** Where reading a host's event journal stopped: the journal's own ID and the cursor after the last entry read. */
+export type JournalCursor = { journalId: string; after: string };
+export type InboxRow = { id: string; eventId: string; sessionId: string; hostId: string; hostName: string; agent: string; project: string; agentSessionId: string; state: 'working' | 'needs_attention' | 'done'; updatedAt: string; paneId: string | null; /** `tmux:<label>` or `rmux:<label>`: the server `paneId` belongs to, from a companion that records it. */paneServer?: string; /** The `eventId` the person has opened; the row is unread while it differs, so a newer event is unread again. */readEventId?: string; /** `journal:<journalId>:<entryId>` of the host journal entry this row is; the entry ID is stable across reloads and reconnects. */journalKey?: string; reason?: JournalReason };
+type InboxState = { version: 1; monitoring: boolean; notifications: boolean; rows: InboxRow[]; latest: Record<string, string>; journals: Record<string, JournalCursor>; error: string };
 const storageKey = 'lazysh.inbox.v1';
 const eventName = 'lazysh-inbox';
 const hashPattern = /^[a-f\d]{64}$/;
 const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length <= limit;
-const defaults = (): InboxState => ({ version: 1, monitoring: false, notifications: false, rows: [], latest: {}, error: '' });
+export const journalKeyPattern = /^journal:[\da-f-]{36}:[\da-f-]{36}$/;
+const cursorPattern = /^\d{1,18}$/;
+function parseJournals(value: unknown): Record<string, JournalCursor> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, JournalCursor] => {
+    const cursor = entry[1] as Partial<JournalCursor> | null;
+    return !!cursor && typeof cursor === 'object' && text(entry[0], 100) && typeof cursor.journalId === 'string' && /^[\da-f-]{36}$/.test(cursor.journalId) && typeof cursor.after === 'string' && cursorPattern.test(cursor.after);
+  }).slice(0, 200).map(([hostId, cursor]) => [hostId, { journalId: cursor.journalId, after: cursor.after }]));
+}
+const defaults = (): InboxState => ({ version: 1, monitoring: false, notifications: false, rows: [], latest: {}, journals: {}, error: '' });
 
 export const isUnread = (row: InboxRow) => row.readEventId !== row.eventId;
 
@@ -19,9 +33,9 @@ export function parseInbox(value: unknown): InboxState {
   if (!value || typeof value !== 'object') return defaults();
   const data = value as Record<string, unknown>;
   if (data.version !== 1 || !Array.isArray(data.rows) || data.rows.length > 100 || !data.latest || typeof data.latest !== 'object' || Array.isArray(data.latest) || Object.keys(data.latest).length > 4000) return defaults();
-  const rows = data.rows.filter((row): row is InboxRow => !!row && typeof row === 'object' && text(row.id, 64) && hashPattern.test(row.id) && text(row.eventId, 64) && hashPattern.test(row.eventId) && text(row.sessionId, 100) && text(row.hostId, 100) && text(row.hostName, 80) && text(row.agent, 80) && text(row.project, 200) && text(row.agentSessionId, 4096) && ['working', 'needs_attention', 'done'].includes(row.state) && text(row.updatedAt, 64) && Number.isFinite(Date.parse(row.updatedAt)) && (row.paneId === null || text(row.paneId, 256)) && (row.paneServer === undefined || text(row.paneServer, 256)) && (row.readEventId === undefined || (text(row.readEventId, 64) && hashPattern.test(row.readEventId)))).map(row => ({ id: row.id, eventId: row.eventId, sessionId: row.sessionId, hostId: row.hostId, hostName: row.hostName, agent: row.agent, project: row.project, agentSessionId: row.agentSessionId, state: row.state, updatedAt: row.updatedAt, paneId: row.paneId, ...(row.paneServer === undefined ? {} : { paneServer: row.paneServer }), ...(row.readEventId === undefined ? {} : { readEventId: row.readEventId }) }));
+  const rows = data.rows.filter((row): row is InboxRow => !!row && typeof row === 'object' && text(row.id, 64) && hashPattern.test(row.id) && text(row.eventId, 64) && hashPattern.test(row.eventId) && text(row.sessionId, 100) && text(row.hostId, 100) && text(row.hostName, 80) && text(row.agent, 80) && text(row.project, 200) && text(row.agentSessionId, 4096) && ['working', 'needs_attention', 'done'].includes(row.state) && text(row.updatedAt, 64) && Number.isFinite(Date.parse(row.updatedAt)) && (row.paneId === null || text(row.paneId, 256)) && (row.paneServer === undefined || text(row.paneServer, 256)) && (row.readEventId === undefined || (text(row.readEventId, 64) && hashPattern.test(row.readEventId))) && (row.journalKey === undefined || (text(row.journalKey, 120) && journalKeyPattern.test(row.journalKey))) && (row.reason === undefined || (journalReasons as readonly string[]).includes(row.reason))).map(row => ({ id: row.id, eventId: row.eventId, sessionId: row.sessionId, hostId: row.hostId, hostName: row.hostName, agent: row.agent, project: row.project, agentSessionId: row.agentSessionId, state: row.state, updatedAt: row.updatedAt, paneId: row.paneId, ...(row.paneServer === undefined ? {} : { paneServer: row.paneServer }), ...(row.readEventId === undefined ? {} : { readEventId: row.readEventId }), ...(row.journalKey === undefined ? {} : { journalKey: row.journalKey }), ...(row.reason === undefined ? {} : { reason: row.reason }) }));
   const latest = Object.fromEntries(Object.entries(data.latest).filter(([key, value]) => hashPattern.test(key) && typeof value === 'string' && hashPattern.test(value)));
-  return { version: 1, monitoring: data.monitoring === true, notifications: data.notifications === true, rows, latest, error: '' };
+  return { version: 1, monitoring: data.monitoring === true, notifications: data.notifications === true, rows, latest, journals: parseJournals(data.journals), error: '' };
 }
 let cached: InboxState | undefined;
 let serialized: string | undefined;
@@ -52,7 +66,8 @@ export async function hash(value: unknown): Promise<string> {
 }
 export const summaryText = (value: string, limit: number) => value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, limit);
 
-export async function collectInbox(session: InboxSession, snapshot: unknown, baseline: boolean, canCommit = () => true, persist = true): Promise<InboxRow[]> {
+/** `covered` holds the ids of the agent sessions whose attention and completion the host's event journal already reports. */
+export async function collectInbox(session: InboxSession, snapshot: unknown, baseline: boolean, canCommit = () => true, persist = true, covered: ReadonlySet<string> = new Set()): Promise<InboxRow[]> {
   const reported = parseSnapshot(snapshot);
   const events = await Promise.all(reported.map(async row => {
     const id = await hash([session.hostId, row.agent, row.sessionId]);
@@ -73,6 +88,8 @@ export async function collectInbox(session: InboxSession, snapshot: unknown, bas
       if (existing) rows.set(event.id, { ...existing, sessionId: session.id, hostName: event.hostName });
       continue;
     }
+    // The host's event journal speaks for a session it recorded: its entries are the rows, not this latest state of it.
+    if (event.state !== 'working' && covered.has(event.id)) { rows.delete(event.id); continue; }
     rows.set(event.id, event);
     if (!baseline && event.state === 'needs_attention') alerts.push(event);
   }

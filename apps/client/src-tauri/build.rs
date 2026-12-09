@@ -170,6 +170,7 @@ fn main() {
         "sync_preview",
         "sync_apply",
         "agent_approvals",
+        "companion_event_journal",
         "resolve_agent_approval",
         "agent_models_list",
         "agent_models_set",
