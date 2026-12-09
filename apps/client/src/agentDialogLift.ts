@@ -51,7 +51,10 @@ export const lastWhere = <T>(items: readonly T[], test: (item: T, index: number)
 export const clip = (text: string) => text.length > limits.text ? `${text.slice(0, limits.text - 1)}…` : text;
 
 /** The list dialog, or one of the read-only list panes that the list reader does not take. */
-export const liftDialog = (screen: readonly string[]): Lift => { const lifted = liftList(screen); return lifted.kind === 'unliftable' ? liftPane(screen) ?? lifted : lifted; };
+export const liftDialog = (screen: readonly string[]): Lift => {
+  const lifted = liftList(screen);
+  return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
+};
 
 function liftList(screen: readonly string[]): Lift {
   const lines = screen.map(line => line.trimEnd());
@@ -146,33 +149,47 @@ function liftFirstRun(lines: readonly string[]): Lift | undefined {
 
 /** Claude Code's read-only list panes (`/hooks`, `/release-notes`) whose footer says `Enter to view`: a title under the top rule, text, then rows of which exactly one carries `❯`.
  * Rows that are not options are headings (`/hooks` names the event over its hooks), kept as the detail of the options under them. Fail closed like `liftDialog`: any other row is `unliftable`.
- * `/memory` is not read: its two lists both draw `❯` and the plain text does not say which one Enter takes (`claude-2.1.326-memory.txt`). Tabbed panes keep the terminal text. */
+ * `/memory` draws two pointers; its footer distinguishes the file list (Enter) from the toggle (Space). Only the file list is answerable. Tabbed panes keep the terminal text. */
 type Pane = Readonly<{title: RegExp; option: RegExp}>;
-const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/}];
+const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/},
+  {title: /^Memory$/, option: /^(?:(?:User|Project) instructions {2,}Saved in \S.*|(?:\/|~\/|\.\/)\S.*\/CLAUDE\.md|Open auto-memory folder)$/}];
 const paneFooter = /\bEnter to view\b.*\bEsc to close\b/, paneRow = /^ {2}(❯)? ?(\S.*)$/, hiddenRows = /^[↑↓] \d+ more$/;
+const memoryFooter = /^\s*↑\/↓ to navigate · (Enter to select|Space to toggle) · Esc to close$/;
 const paneLimits = {options: 20, body: 4, below: 2};
 
 /** `undefined`: the screen is not one of these panes. */
 function liftPane(screen: readonly string[]): Lift | undefined {
   const lines = screen.map(line => line.trimEnd());
-  const end = lastWhere(lines, line => paneFooter.test(line));
+  const end = lastWhere(lines, line => paneFooter.test(line) || memoryFooter.test(line));
   const top = lastWhere(lines, (line, index) => index < end && rule.test(line.trim()));
   if (end < 0 || top < 0 || lines.slice(end + 1).filter(Boolean).length > paneLimits.below) return undefined;
   const titleRow = lines.findIndex((line, index) => index > top && line.trim());
   const pane = panes.find(candidate => candidate.title.test(lines[titleRow]?.trim() ?? ''));
   if (!pane) return undefined;
+  const memory = lines[titleRow].trim() === 'Memory';
+  if (memory ? memoryFooter.exec(lines[end])?.[1] !== 'Enter to select' : !paneFooter.test(lines[end])) return unliftable;
   const body: string[] = [], options: {label: string; detail?: string}[] = [];
+  let list = lines.slice(titleRow + 1, end);
+  if (memory) {
+    // The unchanged pointer on the toggle is not a file selection; preserve the original guard rows including the footer.
+    const column = indent(lines[titleRow]);
+    const [toggle, ...rest] = list.filter(Boolean).map(row => row.slice(column - 2));
+    const link = rest.pop();
+    if (column < 2 || column > 3 || !/^  ❯ Auto-memory {2,}(?:on|off)$/.test(toggle ?? '') || link !== '  Learn more: https://code.claude.com/docs/en/memory') return unliftable;
+    body.push(toggle.trim().slice(2), link.trim());
+    list = rest;
+  }
   let heading = '', highlighted = -1, more = false;
-  for (const row of lines.slice(titleRow + 1, end)) {
+  for (const row of list) {
     const found = paneRow.exec(row.replace(/^ {4}(?=\S)/, '  '));
     if (!row.trim()) {heading = ''; continue;}
     if (!found) return unliftable;
     const text = found[2];
-    if (hiddenRows.test(text)) {more = true; continue;}
+    if (hiddenRows.test(text)) {if (memory) return unliftable; more = true; continue;}
     if (!pane.option.test(text)) {
       // A heading sits at the option column, over the options up to the next blank row; text above the list sits at the title's.
       const heads = /^ {4}\S/.test(row);
-      if (found[1] || (!heads && options.length)) return unliftable;
+      if (memory || found[1] || (!heads && options.length)) return unliftable;
       if (heads) heading = text.split(/ {2,}/)[0]; else body.push(text);
       continue;
     }
