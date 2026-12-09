@@ -29,6 +29,7 @@ function herdr(host:Partial<Host>={}) {
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
     // The guard is the same one the composer binds to; a stock host has none.
     if(command==='herdr_chat'){const reply=await herdrChatReply(command,args) as {kind:string};
+      if(state.guard && reply.kind==='delivered')state.press?.((args as {action:{input:{kind:string}}}).action.input);
       return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,pane:state.pane,terminal:'term-one'}}:reply;}
     if(command==='herdr_agent_screen')return state.screen;
     if(command==='herdr_agent_input'){state.press?.((args as {input:{kind:string}}).input);return undefined;}
@@ -85,14 +86,22 @@ describe('the open question of the agent followed in a Herdr pane',()=>{
   const fruitsScreen=(review:boolean)=>[`←  ${review?'☒':'☐'} Fruits  ✔ Submit  →`,...review?['Review your answers',' ● Pick fruits','   → Pear','Ready to submit your answers?','❯ 1. Submit answers','  2. Cancel']:['Pick fruits','❯ 1. [ ] Apple','  2. [ ] Pear']];
   const card=()=>screen.getByRole('region',{name:'Question'});
   const click=async(name:string)=>{await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name}));await vi.advanceTimersByTimeAsync(0);});};
-  it.each([['stock',false],['guarded',true]])('sends the digit of the chosen option once through Herdr\'s own agent input on a %s host',async(_,guard)=>{
-    herdr({guard,messages:ask([color])});
+  const guardInputs=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:object}}).action).filter(action=>action.kind==='input');
+  it('sends the digit of the chosen option once through Herdr\'s own agent input on a stock host',async()=>{
+    herdr({guard:false,messages:ask([color])});
     await mount();await advance(400);
     await click('Blue');await click('Blue');
     expect(keys()).toEqual([{kind:'select',option:2,of:2}]);
     expect(calls('herdr_agent_input')[0]).toMatchObject({target:{herdrSession:'owned',pane:'w2E:pF',terminal:'term-one',agent:'claude',agentSessionId:SESSION}});
-    // On a guarded host the guard carried no dialog key.
-    expect(calls('herdr_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+    expect(guardInputs()).toEqual([]);
+    expect(within(card()).getByRole('status').textContent).toContain('Sent to the terminal');
+  });
+  it('sends the digit of the chosen option once through the guard on a guarded host, and no key through Herdr\'s agent input',async()=>{
+    herdr({guard:true,messages:ask([color])});
+    await mount();await advance(400);
+    await click('Blue');await click('Blue');
+    expect(guardInputs().map(action=>action.input)).toEqual([{kind:'select',option:2,of:2}]);
+    expect(calls('herdr_agent_input')).toEqual([]);
     expect(within(card()).getByRole('status').textContent).toContain('Sent to the terminal');
   });
   it('picks the free-text row and types the line as one literal write, which Herdr\'s prompt would refuse for a waiting agent',async()=>{
@@ -135,6 +144,16 @@ describe('a dialog open on the pane of the agent followed in Herdr',()=>{
     expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
     // No tmux pane was involved, and Herdr's tree was read again before the keys.
     expect(calls('tmux_chat')).toEqual([]);expect(calls('herdr_tree').length).toBeGreaterThan(2);
+  });
+  it('answers the /model picker through the guard on a guarded host, with the dialog block it read, and no key through Herdr\'s agent input',async()=>{
+    const host=herdr({guard:true});picker(host,5);
+    await settle();
+    await act(async()=>{fireEvent.click(within(dialog()).getByRole('button',{name:/^Fable/}));await vi.advanceTimersByTimeAsync(3000);});
+    const sent=calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:{kind:string;rows:number;enter:boolean;seen:string[]}}}).action).filter(action=>action.kind==='input').map(action=>action.input!);
+    expect(sent.map(({kind,rows,enter})=>({kind,rows,enter}))).toEqual([{kind:'pick',rows:-2,enter:false},{kind:'pick',rows:0,enter:true}]);
+    expect(sent.every(input=>input.seen.length>=3)).toBe(true);
+    expect(calls('herdr_agent_input')).toEqual([]);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
   });
   it('answers a Codex approval prompt through the same card',async()=>{
     herdr({agent:'codex',status:'blocked',screen:onTmux(dialogScreen('codex-approval'))});

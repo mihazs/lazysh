@@ -83,9 +83,65 @@ impl Target {
 #[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
-    Send { text: String },
-    Insert { text: String },
+    Send {
+        text: String,
+    },
+    Insert {
+        text: String,
+    },
     RequestStop,
+    /// One option of a numbered dialog: its digit alone, no Enter.
+    Select {
+        option: u8,
+        of: u8,
+    },
+    /// Confirms a multi-select list of `of` options: the Submit row follows "Type something".
+    Submit {
+        of: u8,
+    },
+    /// Moves a list dialog's highlight by `rows` (negative is up), then Enter when `enter`. Written only while the screen shows `seen` once.
+    Pick {
+        rows: i8,
+        enter: bool,
+        seen: Vec<String>,
+    },
+    /// Escape, written only while the screen shows `seen` once.
+    Dismiss {
+        seen: Vec<String>,
+    },
+}
+
+/// A key of a dialog answer. The runtime encodes it for the terminal modes the pane has now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DialogKey {
+    Digit(u8),
+    Up,
+    Down,
+    Enter,
+}
+
+const PICK_ROWS: i8 = 30;
+const SEEN_ROWS: usize = 100;
+const SEEN_ROW_BYTES: usize = 2000;
+const SEEN_BYTES: usize = 16 * 1024;
+const SEEN_TEXT_ROWS: usize = 3;
+
+/// A dialog block the screen can be compared with: bounded, printable, starting and ending on text, and long enough to name one dialog.
+fn seen_valid(seen: &[String]) -> bool {
+    let has_text = |row: &&String| !row.trim().is_empty();
+    let printable =
+        |row: &String| row.len() <= SEEN_ROW_BYTES && !row.chars().any(char::is_control);
+    let (bytes, text_rows) = (
+        seen.iter().map(String::len).sum::<usize>(),
+        seen.iter().filter(has_text).count(),
+    );
+    seen.len() <= SEEN_ROWS
+        && bytes <= SEEN_BYTES
+        && text_rows >= SEEN_TEXT_ROWS
+        && seen.iter().all(printable)
+        && [seen.first(), seen.last()]
+            .into_iter()
+            .all(|edge| edge.is_some_and(|row| has_text(&row)))
 }
 
 impl Input {
@@ -100,8 +156,61 @@ impl Input {
                     })
             }
             Self::RequestStop => true,
+            // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
+            Self::Select { option, of } => (1..=9).contains(of) && (1..=*of).contains(option),
+            Self::Submit { of } => (1..=8).contains(of),
+            Self::Pick { rows, enter, seen } => {
+                (-PICK_ROWS..=PICK_ROWS).contains(rows)
+                    && (*rows != 0 || *enter)
+                    && seen_valid(seen)
+            }
+            Self::Dismiss { seen } => seen_valid(seen),
         }
     }
+
+    /// The keys of a dialog answer, as a person presses them. Empty for any other input.
+    pub(crate) fn dialog_keys(&self) -> Vec<DialogKey> {
+        let (key, count, enter) = match self {
+            Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
+            Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
+            Self::Pick { rows, enter, .. } => {
+                let key = if *rows < 0 {
+                    DialogKey::Up
+                } else {
+                    DialogKey::Down
+                };
+                (key, usize::from(rows.unsigned_abs()), *enter)
+            }
+            _ => return Vec::new(),
+        };
+        let mut keys = vec![key; count];
+        keys.extend(enter.then_some(DialogKey::Enter));
+        keys
+    }
+
+    /// The dialog block this input was read from, which the screen must still show exactly once before anything is written.
+    pub(crate) fn seen(&self) -> Option<&[String]> {
+        match self {
+            Self::Pick { seen, .. } | Self::Dismiss { seen } => Some(seen),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `screen` shows `seen` as one run of rows exactly once (rows compared without trailing blanks): a dialog that is gone,
+/// changed or drawn twice is not the one the card was read from.
+pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
+    let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    !seen.is_empty()
+        && rows
+            .windows(seen.len())
+            .filter(|run| {
+                run.iter()
+                    .zip(seen)
+                    .all(|(row, want)| *row == want.trim_end())
+            })
+            .count()
+            == 1
 }
 
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, &'static str> {
@@ -130,6 +239,82 @@ mod tests {
             decode::<Secret>(&vec![b' '; MAX_ENVELOPE + 1]).err(),
             Some("guard_invalid")
         );
+    }
+
+    #[test]
+    fn dialog_answers_have_the_closed_key_set_and_bounds() {
+        let block = || {
+            ["Pick one", "1. Yes", "2. No", "Enter to confirm"]
+                .map(String::from)
+                .to_vec()
+        };
+        assert_eq!(
+            Input::Select { option: 2, of: 3 }.dialog_keys(),
+            [DialogKey::Digit(b'2')]
+        );
+        assert_eq!(
+            Input::Submit { of: 2 }.dialog_keys(),
+            [
+                DialogKey::Down,
+                DialogKey::Down,
+                DialogKey::Down,
+                DialogKey::Enter
+            ]
+        );
+        let pick = |rows, enter| Input::Pick {
+            rows,
+            enter,
+            seen: block(),
+        };
+        assert_eq!(
+            pick(-2, true).dialog_keys(),
+            [DialogKey::Up, DialogKey::Up, DialogKey::Enter]
+        );
+        assert_eq!(pick(1, false).dialog_keys(), [DialogKey::Down]);
+        assert!(
+            Input::Dismiss { seen: block() }.valid()
+                && Input::Dismiss { seen: block() }.dialog_keys().is_empty()
+        );
+        for refused in [
+            Input::Select { option: 0, of: 2 },
+            Input::Select { option: 3, of: 2 },
+            Input::Select { option: 1, of: 10 },
+            Input::Submit { of: 0 },
+            Input::Submit { of: 9 },
+            pick(0, false),
+            pick(31, true),
+            pick(-31, true),
+            Input::Pick {
+                rows: 1,
+                enter: true,
+                seen: vec!["a".into(), "b".into()],
+            },
+            Input::Dismiss { seen: vec![] },
+            Input::Dismiss {
+                seen: vec!["a".into(), "b\u{1b}".into(), "c".into()],
+            },
+            Input::Dismiss {
+                seen: vec![String::new(), "b".into(), "c".into(), "d".into()],
+            },
+        ] {
+            assert!(!refused.valid());
+        }
+        assert!(pick(0, true).valid() && pick(30, true).valid() && pick(-30, false).valid());
+        assert!(decode::<Input>(br#"{"kind":"select","option":1,"of":2,"extra":1}"#).is_err());
+        assert!(decode::<Input>(br#"{"kind":"cycle_mode"}"#).is_err());
+    }
+
+    #[test]
+    fn a_dialog_block_must_show_exactly_once() {
+        let seen: Vec<String> = ["Pick one", "1. Yes", "2. No"].map(String::from).to_vec();
+        assert!(shows_once("noise\nPick one  \n1. Yes\n2. No\n", &seen));
+        assert!(!shows_once("noise\nPick one\n1. Yes\n2. Maybe\n", &seen));
+        assert!(!shows_once(
+            "Pick one\n1. Yes\n2. No\nPick one\n1. Yes\n2. No",
+            &seen
+        ));
+        assert!(!shows_once("Pick one\n1. Yes", &seen));
+        assert!(!shows_once("", &[]));
     }
 
     #[test]

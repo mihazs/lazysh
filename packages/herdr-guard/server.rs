@@ -152,7 +152,8 @@ impl HeadlessServer {
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::protocol::{
-    Cancellation, ClientChallenge, Commit, Input, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
+    shows_once, Cancellation, ClientChallenge, Commit, DialogKey, Input, PreparedReply,
+    CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -485,6 +486,14 @@ impl HeadlessServer {
                 .state
                 .runtime_for_pane_in_workspace(&self.app.terminal_runtimes, workspace, pane)
                 .ok_or("guard_stale")?;
+            // A dialog the screen no longer shows exactly once is not the one the answer was read from: nothing is written.
+            if input
+                .seen()
+                .is_some_and(|seen| !shows_once(&runtime.visible_text(), seen))
+            {
+                return Err("guard_stale");
+            }
+            let keys = input.dialog_keys();
             let submit = matches!(&input, Input::Send { .. });
             let bytes = match input {
                 Input::Send { text } | Input::Insert { text } => {
@@ -498,7 +507,11 @@ impl HeadlessServer {
                     }
                     text.into_bytes()
                 }
-                Input::RequestStop => vec![0x1b],
+                Input::RequestStop | Input::Dismiss { .. } => vec![0x1b],
+                Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => keys
+                    .into_iter()
+                    .flat_map(|key| dialog_key_bytes(runtime, key))
+                    .collect(),
             };
             runtime
                 .try_send_bytes(bytes::Bytes::from(bytes))
@@ -506,4 +519,16 @@ impl HeadlessServer {
         });
         self.guard_finish(client, outcome);
     }
+}
+
+/// A digit is its own byte; the arrows and Enter follow the terminal modes the pane has now (application cursor keys).
+fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) -> Vec<u8> {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let code = match key {
+        DialogKey::Digit(digit) => return vec![digit],
+        DialogKey::Up => KeyCode::Up,
+        DialogKey::Down => KeyCode::Down,
+        DialogKey::Enter => KeyCode::Enter,
+    };
+    runtime.encode_terminal_key(KeyEvent::new(code, KeyModifiers::NONE).into())
 }

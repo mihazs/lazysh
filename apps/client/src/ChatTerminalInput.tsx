@@ -36,8 +36,8 @@ class ScreenChanged extends Error {}
 type Problem={key:FailureKey;raw?:string}|{raw:string};
 /** Failures that prove nothing was written; after any other failure of a send, delivery is unknown. */
 const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline'];
-/** The dialog answers Herdr's own agent input takes: named keys, or one typed line. */
-const herdrKeys:readonly string[]=['select','submit','pick','dismiss','rewind','type','clear_input','insert'];
+/** The dialog answers a Herdr pane leaves to Herdr's own agent input (one typed line, the composer text going in and out of its box, a Codex rewind key): the guard writes the named dialog keys itself. */
+const stockKinds:readonly string[]=['type','clear_input','insert','rewind'];
 const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh_open_busy','app_locked'];
 const invalid=()=>new InputFailure('chatTerminalInvalidReply');
 const wellFormed=(value:string)=>!/[\uD800-\uDFFF]/u.test(value);
@@ -303,8 +303,9 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     flight.current=true;setBusy(true);setError(undefined);setStatus('');
     let stocked=false;
     try {
-      // The guard has no key profile: on Herdr a dialog answer goes to the pane as the keys Herdr's own agent input names, guarded host or not.
-      stocked=!!permission.stock || (labels.backend==='herdr' && !!stock && herdrKeys.includes(body.kind));
+      // A guarded Herdr pane takes the dialog keys through the guard, which writes them to the verified runtime and compares the screen for `pick` and `dismiss`.
+      // A typed line stays with Herdr's own agent input (one literal write of the line and its Enter, checked against the followed session).
+      stocked=!!permission.stock || (labels.backend==='herdr' && !!stock && stockKinds.includes(body.kind));
       // A typed answer is a line and its Enter; only Herdr's own agent input has a kind for it, since its `prompt` refuses a waiting agent. tmux and the guard take it as a send.
       const wire=body.kind==='type' && !stocked?{kind:'send' as const,text:body.text}:body;
       const reply=stocked?(await stockInput(body),undefined):await call({kind:'input',receipt:permission.receipt,source,operation:permission.nextOperation,input:wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire});
