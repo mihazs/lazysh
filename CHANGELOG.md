@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.25.0] - 2026-12-09
+
+### New
+
+- **notifications:** receive the relay's encrypted Web Push events on the desktop as its second device ([#4261](https://github.com/mihazs/lazysh/pull/4261))
+
 ## [2.24.0] - 2026-12-09
 
 ### New
