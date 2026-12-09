@@ -10,6 +10,14 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.21.0] - 2026-12-09
+
+### New
+
+- **rmux:** offer Jump To on verified rmux 0.11 Mosh sessions ([#4241](https://github.com/mihazs/lazysh/pull/4241))
+- **agents:** write composer edits into the agent's input box as minimal edits, with a Syncing note and Retry ([#4243](https://github.com/mihazs/lazysh/pull/4243))
+- **ssh:** report a Windows SSH host as unsupported for port discovery and repository review ([#4244](https://github.com/mihazs/lazysh/pull/4244))
+
 ## [2.20.1] - 2026-12-09
 
 ### Under the hood
