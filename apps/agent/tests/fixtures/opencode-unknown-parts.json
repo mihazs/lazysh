@@ -1,0 +1,24 @@
+{
+  "provenance": "Independently authored synthetic test data shaped like OpenCode's message and part rows, not an official CLI capture. The part type plugin-status and the role plugin-banner stand for a record a future OpenCode or a plug-in adds.",
+  "v1": {
+    "messages": [
+      {"id": "msg_user", "time": 1, "data": {"role": "user"}},
+      {"id": "msg_assistant", "time": 2, "data": {"role": "assistant"}},
+      {"id": "msg_banner", "time": 3, "data": {"role": "assistant"}}
+    ],
+    "parts": [
+      {"message": "msg_user", "data": {"type": "text", "text": "Run the build"}},
+      {"message": "msg_assistant", "data": {"type": "text", "text": "Building."}},
+      {"message": "msg_assistant", "data": {"type": "plugin-status", "text": "PRIVATE build: 3 jobs running", "prompt": "PRIVATE prompt"}},
+      {"message": "msg_banner", "data": {"type": "plugin-status", "text": "PRIVATE again"}},
+      {"message": "msg_banner", "data": {"type": "plugin-panel", "private": "PRIVATE panel"}}
+    ]
+  },
+  "v2": {
+    "messages": [
+      {"id": "msg_user", "seq": 1, "role": "user", "data": {"text": "Run the build"}},
+      {"id": "msg_assistant", "seq": 2, "role": "assistant", "data": {"content": [{"type": "text", "text": "Building."}, {"type": "plugin-status", "text": "PRIVATE build: 3 jobs running"}]}},
+      {"id": "msg_banner", "seq": 3, "role": "plugin-banner", "data": {"text": "PRIVATE banner", "prompt": "PRIVATE prompt"}}
+    ]
+  }
+}
