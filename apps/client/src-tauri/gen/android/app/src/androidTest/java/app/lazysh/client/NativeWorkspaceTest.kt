@@ -3937,6 +3937,66 @@ class NativeWorkspaceTest {
         endOwnedConnection(scenario, child)
     }
 
+    // The host's companion holds two waiting permission requests: one raised from beta's pane (not the shown window) of the owned
+    // tmux server and one from a pane of a second tmux server whose pane id is alpha's. The packaged UI attaches the owned server and taps
+    // Open terminal on each card. The host reads the selection from the server afterwards (TmuxFixture.verifyApprovalOpenTerminal): beta's
+    // pane selected, alpha never selected again, no byte written to a pane, both requests still undecided.
+    private fun verifyOwnedTmuxApprovalOpenTerminal(scenario: ActivityScenario<MainActivity>, tmux: JSONObject, parent: String) {
+        val server = tmux.getString("name")
+        require(server == "owned-tmux") { "Owned tmux fixture required" }
+        val approvals = tmux.getJSONObject("approvals")
+        val sessions = listOf("pane", "other").map { approvals.getString(it) }
+        for (session in sessions) require(Regex("approval-tmux-(beta|other)").matches(session))
+        val (opened, elsewhere) = sessions
+        val windows = tmux.getJSONArray("windows")
+        val alphaMarker = windows.getJSONObject(0).getString("marker")
+        val betaMarker = windows.getJSONObject(1).getString("marker")
+        val child = "$parent / $server"
+        val cards = "Array.from(document.querySelectorAll('.approval-panel:not([hidden]) .approval-card'))"
+        fun card(session: String) = "$cards.find(card=>card.textContent.includes(${JSONObject.quote(session)}))"
+        fun observe(remaining: Long) = evaluate(scenario, """JSON.stringify({cards:$cards.map(card=>card.textContent.slice(0,120)),
+            alert:document.querySelector('.approval-panel [role=alert]')?.textContent??'',
+            tabs:Array.from(document.querySelectorAll('.session-tabs [role=tab]')).map(x=>x.textContent.trim()+':'+x.getAttribute('aria-selected')),
+            alpha:${terminalScreenContains(alphaMarker)},beta:${terminalScreenContains(betaMarker)}})""", remaining)
+        fun openAgentsBoard() {
+            sessionView(scenario, "Agents")
+            onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".agent-section-jumps:not([hidden]) button[aria-label='Reported agent activity']"))
+                .perform(webScrollIntoView()).perform(webClick())
+            awaitDocument(scenario, "both waiting requests of the owned servers listed and undecided",
+                "!!(${card(opened)}) && !!(${card(elsewhere)}) && !document.querySelector('.approval-panel [role=alert]')", observe = ::observe)
+        }
+        fun tapOpenTerminal(session: String) {
+            val button = "(${card(session)})?.querySelector('.approval-terminal button')"
+            awaitDocument(scenario, "Open terminal of $session enabled", "!!($button) && !($button).disabled", observe = ::observe)
+            onWebView().withElement(findElement(Locator.XPATH,
+                "//article[contains(@class,'approval-card')][.//dd[normalize-space(.)='$session']]//div[contains(@class,'approval-terminal')]/button"))
+                .perform(webScrollIntoView()).perform(webClick())
+        }
+        sessionView(scenario, "Sessions")
+        val attach = "Attach $server"
+        awaitDocument(scenario, "live tmux session discovered for the approval panes", """
+            Array.from(document.querySelectorAll('.multiplexer-panel button')).some(x=>x.textContent.trim()===${JSONObject.quote(attach)} && !x.disabled)""")
+        onWebView().withElement(findElement(Locator.XPATH, "//section[contains(@class,'multiplexer-panel')]//button[normalize-space(.)='$attach']"))
+            .perform(webScrollIntoView()).perform(webClick())
+        awaitDocument(scenario, "owned tmux display attached on alpha, the window shown first", """
+            (()=>{const tabs=document.querySelectorAll('.session-tabs [role=tab]');
+              return tabs.length===2 && tabs[1].textContent.trim()===${JSONObject.quote(child)} && tabs[1].getAttribute('aria-selected')==='true';})()
+            && ${terminalScreenContains(alphaMarker)} && !(${terminalScreenContains(betaMarker)})""", observe = ::observe)
+        openAgentsBoard()
+        // The pane of the owned server: the server selects it and its window comes to the display; the request is not decided.
+        tapOpenTerminal(opened)
+        awaitDocument(scenario, "Open terminal showed beta's window of the owned display", """
+            ${workspaceElementVisible(".terminal-pane[style*='display: flex'] .xterm-screen", true)} && ${terminalScreenContains(betaMarker)} && !(${terminalScreenContains(alphaMarker)})""", observe = ::observe)
+        // A pane of another server has the id of alpha's pane here: it must select nothing and say so.
+        openAgentsBoard()
+        tapOpenTerminal(elsewhere)
+        awaitDocument(scenario, "a request of another tmux server opened nothing", """
+            (document.querySelector('.approval-panel [role=alert]')?.textContent??'').includes('Nothing was opened') && !!(${card(opened)}) && !!(${card(elsewhere)})
+            && !(${card(elsewhere)}).querySelector('.approval-allow').disabled""", observe = ::observe)
+        endOwnedConnection(scenario, child)
+        println("lazysh tmux approvals: Open terminal selected the request's pane of the owned server and nothing for a pane of another server; both requests stayed undecided")
+    }
+
     // The host harness owns this pinned tmux server and its two pane processes. This
     // case drives only the packaged UI: discovery, attach, Jump To, the numbered
     // window control, confirmed Chat input to the displayed pane, a top/bottom split and zoom of beta's pane
@@ -4657,6 +4717,7 @@ class NativeWorkspaceTest {
     @Test fun ownedMoshUploadsLargeClipboardImageThroughRealUi() = ownedSshUi(false, requireAttachments = true)
     @Test fun ownedTmuxThroughRealUi() = ownedSshUi(false, requireTmux = true)
     @Test fun ownedTmuxAgentViewThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = true)
+    @Test fun ownedTmuxApprovalOpenTerminalThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxApprovals = true)
     @Test fun ownedTmuxControlsWithNativeEngine() {
         Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
         ownedSshUi(false, requireTmux = true, nativeTmux = true)
@@ -5801,7 +5862,8 @@ class NativeWorkspaceTest {
         closeSoftKeyboard()
     }
 
-    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false) {
+    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false) {
+        require(!requireTmuxApprovals || (requireTmux && !nativeTmux && !requireTmuxAgent)) { "Owned tmux approvals mode requires the packaged tmux fixture" }
         require(!requireTmuxAgent || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
         require(!requireZellij || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded && !requireTmux)) { "Owned Zellij mode must be isolated" }
         require(!requireTmux || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded)) { "Owned tmux mode must be isolated" }
@@ -6427,7 +6489,8 @@ class NativeWorkspaceTest {
                     })()""")
                     val tmux = fixture.getJSONObject("tmux")
                     require(requireTmuxAgent == tmux.has("agent")) { "Owned tmux agent fixture mode mismatch" }
-                    if (requireTmuxAgent) verifyOwnedTmuxAgentView(scenario, tmux, name, label) else {
+                    require(requireTmuxApprovals == tmux.has("approvals")) { "Owned tmux approvals fixture mode mismatch" }
+                    if (requireTmuxApprovals) verifyOwnedTmuxApprovalOpenTerminal(scenario, tmux, name) else if (requireTmuxAgent) verifyOwnedTmuxAgentView(scenario, tmux, name, label) else {
                         verifyOwnedTmux(scenario, tmux, name, nonce, label, nativeTmux || nativeRmux)
                         if (!nativeTmux && !nativeRmux) verifyOwnedTmuxDefault(scenario, fixture, name, label)
                     }
