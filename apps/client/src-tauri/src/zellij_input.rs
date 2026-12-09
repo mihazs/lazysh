@@ -564,6 +564,9 @@ mod tests {
         }
         assert_eq!(run_insert("", 7, text), (Some(72), String::new()));
     }
+    /// The line a fixture agent prints right after it enables bracketed paste.
+    #[cfg(unix)]
+    const STAND_IN_TOKEN: &str = "lazysh-ready";
     /// An isolated background Zellij session that dies with the value.
     #[cfg(unix)]
     struct Real {
@@ -615,33 +618,40 @@ mod tests {
                 .env_remove("ZELLIJ_PANE_ID");
             command.output().unwrap()
         }
-        /// The script of a fixture agent: it sets the terminal flags `stty`, turns bracketed paste on as the real agents do, copies what
-        /// it receives to `out`, and creates `<out>.ready` once both are done. Zellij wraps a paste in its markers only for a pane that
-        /// has already turned the mode on, so nothing may be pasted before `await_stand_in` returns.
+        /// The script of a fixture agent: it sets the terminal flags `stty`, turns bracketed paste on as the real agents do, prints a
+        /// visible token line, and copies what it receives to `out`. Zellij wraps a paste in its markers only for a pane that has already
+        /// processed the enable sequence, and it reads the pane's output asynchronously, so nothing may be pasted before
+        /// `await_stand_in` has seen the token on the pane's screen: a rendered token means every byte before it was processed.
         fn stand_in_script(stty: &str, out: &std::path::Path) -> String {
             format!(
-                "stty {stty}\nprintf '\\033[?2004h'\n: > {}\ncat > {}\n",
-                quote(out.with_extension("ready").to_str().unwrap()),
+                "stty {stty}\nprintf '\\033[?2004h{STAND_IN_TOKEN}\\n'\ncat > {}\n",
                 quote(out.to_str().unwrap())
             )
         }
-        fn await_stand_in(out: &std::path::Path) {
+        /// Waits until Zellij itself shows the stand-in's token on the screen of pane `pane`.
+        fn await_stand_in(&self, pane: u32) {
+            let target = Target {
+                zellij_session: self.name.clone(),
+                pane,
+                agent: "claude".into(),
+            };
             for _ in 0..500 {
-                if out.with_extension("ready").exists() {
+                let screen = self.run(&screen_command(&target)).stdout;
+                if String::from_utf8_lossy(&screen).contains(STAND_IN_TOKEN) {
                     return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            panic!("the fixture agent writing {out:?} never became ready");
+            panic!("the fixture agent in pane {pane} never showed {STAND_IN_TOKEN} on its screen");
         }
-        /// Starts the fixture agent as pane `program` and returns its id once it is ready.
+        /// Starts the fixture agent as pane `program` and returns its id once Zellij has processed its enable sequence.
         fn stand_in_pane(&self, program: &str, stty: &str, out: &std::path::Path) -> u32 {
             let id = self
                 .spawn(program, &Self::stand_in_script(stty, out))
                 .unwrap_or_else(|last| {
                     panic!("zellij never printed the pane id of {program}: {last}")
                 });
-            Self::await_stand_in(out);
+            self.await_stand_in(id);
             id
         }
         /// Runs the executable script `body` as a pane named `program` and returns the pane id Zellij prints once the
@@ -929,7 +939,7 @@ mod tests {
         .unwrap()
         .parse()
         .unwrap();
-        Real::await_stand_in(&raw_out);
+        rig.await_stand_in(boxed);
         let mut verdict = Err(invalid());
         for _ in 0..250 {
             verdict = ready(&listing(), &target(boxed));
