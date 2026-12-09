@@ -179,7 +179,7 @@ implemented without full evidence, *part* means partial.
 | Resize | yes | impl → yes #1685 | yes | yes |
 | History | yes | yes | part: Herdr serves the newest 1000 lines | yes (0.10.0) → #1700 |
 | OSC 52 | impl; `set-clipboard` documented → yes #1699 | impl; default → yes #1699 | impl; default over SSH → yes #1699 | no → #1147 |
-| Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145) | guarded yes; stock #655 | no → #1140 |
+| Confirmed input | yes | yes (`zellij action paste --pane-id`, `zellij_input.rs`, #1145); draft insert without Enter is one host call that checks the pane and pastes (#3185) | guarded yes; stock #655 | no → #1140 |
 | Agent state | companion hooks | hooks, pane link `zellij:<session>:<pane>` (#1146) | native | no → #1146 |
 | Notification opens the pane | part → #1146 | part: the attached session's pane #1690 | part → #1146 | no → #1146 |
 | Restore | desktop yes; Android #988 | yes for live sessions. [main Linux GUI job 141264198977](https://github.com/mihazs/lazysh/actions/runs/46234739547/job/141264198977), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | impl → #990, #988 | yes while the daemon lives; a vanished session is offered for recreation |

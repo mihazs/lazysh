@@ -163,7 +163,7 @@ no longer showing the conversation's agent session (Herdr), gets nothing:
 | Step | Zellij | Herdr |
 | --- | --- | --- |
 | `clear_input` | `action write --pane-id terminal_N 21 …` (Ctrl+U, once per line, once per break, once more) | `agent send-keys <pane> ctrl+u …` |
-| `insert` | `action paste` (bracketed paste, no Enter) | `pane send-text` of the text between the bracketed-paste markers, which the host's `printf` writes |
+| `insert` | `action paste` (bracketed paste, no Enter), in the same host call that re-reads the pane list and checks the pane | `pane send-text` of the text between the bracketed-paste markers, which the host's `printf` writes |
 
 The Herdr write works with or without the managed guard: the guard has no key to empty a
 box, so a guarded Herdr terminal uses the same pane-checked commands as a stock one, and
