@@ -1,7 +1,7 @@
 #[path = "support/recorded_conversations.rs"]
 mod recorded_conversations;
 
-use lazysh_agent::transcript::opencode_conversation;
+use lazysh_agent::transcript::{opencode_conversation, read_database_page, TranscriptAgent};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{fs, process::Command};
@@ -285,13 +285,109 @@ fn empty_bounds_malformed_unknown_and_session_isolation_fail_truthfully() {
         let page = f.page(1);
         assert_eq!(texts(&page), ["b"]);
         assert_eq!(page["truncated"], true);
+        // An unknown part no longer fails the read: it shows by its type only, never by its private fields.
         if v2 {
             f.part("msg_b", 0, json!({"type":"future","private":"secret"}));
         } else {
-            f.part("msg_b", 2, json!({"type":"future"}));
+            f.part("msg_b", 2, json!({"type":"future","private":"secret"}));
         }
+        let page = f.page(50);
+        let last = page["messages"].as_array().unwrap().len() - 1;
+        assert_eq!(
+            page["messages"][last]["event"],
+            json!({"kind":"unmapped","text":"future"})
+        );
+        assert!(!page.to_string().contains("secret"));
+        // A known part of a malformed shape still fails closed.
+        f.part(
+            "msg_b",
+            3,
+            json!({"type":"tool","id":"call","state":{"status":"bogus"}}),
+        );
         assert!(opencode_conversation(&f.path, "selected", 50).is_err());
     }
+}
+
+#[test]
+fn recorded_unknown_parts_and_roles_show_as_labelled_lines_in_both_database_formats() {
+    let recorded: Value =
+        serde_json::from_str(include_str!("fixtures/opencode-unknown-parts.json")).unwrap();
+    for v2 in [false, true] {
+        let f = Fixture::new(v2);
+        let rows = &recorded[if v2 { "v2" } else { "v1" }];
+        for row in rows["messages"].as_array().unwrap() {
+            let seq = row[if v2 { "seq" } else { "time" }].as_i64().unwrap();
+            let role = if v2 {
+                row["role"].as_str().unwrap()
+            } else {
+                row["data"]["role"].as_str().unwrap()
+            };
+            f.message(row["id"].as_str().unwrap(), seq, role, row["data"].clone());
+        }
+        for (ordinal, part) in rows["parts"].as_array().into_iter().flatten().enumerate() {
+            f.part(
+                part["message"].as_str().unwrap(),
+                ordinal as i64,
+                part["data"].clone(),
+            );
+        }
+        let page = f.page(50);
+        let shown: Vec<_> = page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let event = &m["event"];
+                if event.is_null() {
+                    m["blocks"][0]["text"].clone()
+                } else {
+                    event["text"].clone()
+                }
+            })
+            .collect();
+        let expected = if v2 {
+            json!([
+                "Run the build",
+                "Building.",
+                "plugin-status",
+                "plugin-banner"
+            ])
+        } else {
+            json!([
+                "Run the build",
+                "Building.",
+                "plugin-status",
+                "plugin-status",
+                "plugin-panel"
+            ])
+        };
+        assert_eq!(json!(shown), expected, "v2={v2}");
+        assert!(!page.to_string().contains("PRIVATE"));
+    }
+}
+
+#[test]
+fn records_view_keeps_a_record_with_unknown_parts_whole_and_pages_on() {
+    let f = Fixture::new(false);
+    f.message("msg_a", 1, "assistant", json!({}));
+    f.part("msg_a", 0, json!({"type":"text","text":"a"}));
+    f.part("msg_a", 1, json!({"type":"future","private":"secret"}));
+    f.message("msg_b", 2, "assistant", json!({}));
+    f.part("msg_b", 2, json!({"type":"text","text":"b"}));
+    let read = |offset| {
+        read_database_page(&f.path, TranscriptAgent::Opencode, "selected", offset, 1).unwrap()
+    };
+    // The first record has two lines; alone it still comes whole at limit 1 so the cursor advances.
+    let first = read(0);
+    assert_eq!(first.messages.len(), 2);
+    assert_eq!(
+        first.messages[1]["event"],
+        json!({"kind":"unmapped","text":"future"})
+    );
+    assert!(first.has_more);
+    let second = read(first.next_offset);
+    assert_eq!(second.messages[0]["blocks"][0]["text"], "b");
+    assert!(!serde_json::to_string(&first).unwrap().contains("secret"));
 }
 
 #[test]
