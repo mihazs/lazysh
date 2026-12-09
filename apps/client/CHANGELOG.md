@@ -1,5 +1,28 @@
 # @lazysh/client
 
+## 2.35.0
+
+### Minor Changes
+
+- feat(companion): install, update and roll back the companion on a 64-bit Windows host from the app ([#4305](https://github.com/mihazs/lazysh/pull/4305))
+
+  <details><summary>Details</summary>
+
+  The host route now installs on a Windows OpenSSH host (PowerShell downloads the release file over TLS 1.2, checks its size and SHA-256, then runs `update --ensure-managed`), reuses a managed copy that has the pinned bytes, and keeps the running executable and the previous copy. There is no upload through the phone for Windows, and x86 and ARM64 Windows hosts stay unsupported. The panel texts say so in English, Portuguese and Spanish.
+
+  </details>
+
+### Patch Changes
+
+- test(client): leave the docked Agents board before the native Herdr GUI specs end their connection ([#4304](https://github.com/mihazs/lazysh/pull/4304))
+- fix(companion): the host bootstrap and the host's own update share one installation lock ([#4306](https://github.com/mihazs/lazysh/pull/4306))
+
+  <details><summary>Details</summary>
+
+  Updating a companion that has no `update` command through the app and running `lazysh-agent update` on the same host at the same time could replace the companion twice. The bootstrap now takes the installation lock the agent holds and answers "Another update is running on this host" while an update runs. A host with neither `flock` nor `perl` keeps the old protection against another bootstrap only.
+
+  </details>
+
 ## 2.34.0
 
 ### Minor Changes
