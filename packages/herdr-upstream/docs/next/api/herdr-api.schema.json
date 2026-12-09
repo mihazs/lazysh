@@ -2321,6 +2321,52 @@
             },
             {
               "additionalProperties": false,
+              "description": "One modified arrow in Codex's collapsed asynchronous question stack.",
+              "properties": {
+                "kind": {
+                  "const": "open_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One line into an empty asynchronous free-text question, without Enter.",
+              "properties": {
+                "kind": {
+                  "const": "type_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "Escape, written only while the screen shows `seen` once.",
               "properties": {
                 "kind": {

@@ -800,7 +800,7 @@ pub enum Action {
 }
 /// Only the managed host guard can insert into the verified runtime. A dialog answer is a closed set of keys it writes
 /// itself, and `pick` and `dismiss` only while the pane still shows the dialog they were read from.
-fn guarded_input(input: &Input) -> WireOutcome<()> {
+fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
     match input {
         // Options side by side need Left and Right, which only tmux sends.
         Input::Pick { across: true, .. } => return Err(Fault::Invalid),
@@ -809,11 +809,13 @@ fn guarded_input(input: &Input) -> WireOutcome<()> {
         | Input::Select { .. }
         | Input::Submit { .. }
         | Input::Pick { .. }
+        | Input::OpenAsyncQuestion { .. }
+        | Input::TypeAsyncQuestion { .. }
         | Input::Dismiss { .. } => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
         _ => return Err(Fault::Invalid),
     }
-    input.validate().map_err(|_| Fault::Invalid)
+    input.validate_for(source).map_err(|_| Fault::Invalid)
 }
 impl Action {
     fn validate(&self) -> WireOutcome<()> {
@@ -852,7 +854,7 @@ impl Action {
                 input,
             } if token(receipt) && *operation > 0 && *operation < u32::MAX => {
                 source.validate().map_err(|_| Fault::Invalid)?;
-                guarded_input(input)?;
+                guarded_input(input, source)?;
                 // A transcript-less dialog view is tied to its agent only by the program the pane runs, which the guard does not read.
                 if source.is_dialog() {
                     return Err(Fault::Invalid);
@@ -1186,7 +1188,7 @@ impl Control {
                 let mut bound = self.bound.take().ok_or(Fault::Stale)?;
                 bound.owner.check().map_err(|_| Fault::Stale)?;
                 source.validate().map_err(|_| Fault::Invalid)?;
-                guarded_input(&input)?;
+                guarded_input(&input, &source)?;
                 if !bound.confirmed || bound.source != source || bound.next != operation {
                     return Err(Fault::Stale);
                 }
