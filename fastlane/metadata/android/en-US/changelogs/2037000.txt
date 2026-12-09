@@ -1,0 +1,2 @@
+- check the Zellij pane and paste the composer draft in one host call
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.37.0
