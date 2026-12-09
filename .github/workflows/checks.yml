@@ -1420,6 +1420,17 @@ jobs:
           CASE_NAME: ssh::tmux_jump_fixture::real_mosh_ordinary_entries_require_child_receipts_and_keep_the_selected_display
           LAZYSH_TEST_HERDR_STOCK: ${{ runner.temp }}/lazysh-stock-herdr/herdr
         run: *exact-ignored-case
+      - name: Exercise Jump To on an owned rmux 0.11.0 session in the native GUI
+        working-directory: apps/client
+        env:
+          LAZYSH_NATIVE_GUI_DRIVER: ${{ runner.temp }}/lazysh-native-driver/bin/tauri-driver
+          LAZYSH_NATIVE_GUI_RMUX_JUMP: '1'
+        run: |
+          test "$("$LAZYSH_TEST_RMUX" capabilities --json | jq -r '.version, .wire_version' | paste -sd' ')" = '0.11.0 9'
+          report="$RUNNER_TEMP/rmux-jump.json"
+          LAZYSH_TEST_SSH_USER_NAMESPACE=1 bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/rmuxJump.spec.ts --reporter=default --reporter=json --outputFile.json="$report"
+          # A skipped or renamed case must not turn this step into a zero-test pass.
+          jq -e '.numTotalTests == 1 and .numPassedTests == 1' "$report"
 
   # The app bridge (terminal_core.rs, local.rs, ssh.rs) links the shared terminal core only with the optional
   # `native-terminal` feature, which no other job enables, so a change to the core crate's API could break the
