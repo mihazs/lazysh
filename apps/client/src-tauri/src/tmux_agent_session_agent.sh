@@ -176,6 +176,12 @@ while true; do
     next=
     IFS= read -rsn1 -d '' -t 1 next
     if [[ $next != '[' ]]; then
+      # OpenCode arms an interrupt on the first Escape and requires a second one (its real 2.2.7 key profile).
+      if [[ $report == opencode ]] && ((held)); then
+        if [[ $next != $'\e' ]]; then pending=$next; hint 'esc again to interrupt'; continue; fi
+        printf '%d\n' "'$next" >> "$log.keys"
+        next=''
+      fi
       note INTERRUPT; asking=0; text 'Interrupted by the user.'
       if ((held)); then held=0; hint '? for shortcuts'; printf '\r\nInterrupted by the user.\r\n'; hook Stop ''; fi
       pending=$next; continue
