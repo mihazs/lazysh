@@ -305,6 +305,12 @@ fn adapter(agent: ModelAgent) -> Box<dyn ModelAdapter> {
 pub fn list(agent: ModelAgent, target: &Target) -> Result<ModelList> {
     adapter(agent).list(target)
 }
+/// Shows the sub-agent `thread` (the id Codex's `/subagents` list prints) in the Codex of the pane `target` names, and answers `opened`
+/// only after the list read again marks it as the one shown (#4157).
+pub fn open_codex_thread(target: &Target, thread: &str) -> Result<ThreadOutcome> {
+    codex::open_thread(target, thread)
+}
+pub use codex::ThreadOutcome;
 pub fn set(agent: ModelAgent, target: &Target, change: &Change) -> Result<Outcome> {
     if change.model.is_none() && change.effort.is_none()
         || change.effort.is_some() && change.model.is_none()

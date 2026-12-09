@@ -40,10 +40,9 @@ fn option(name: &str, value: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-/// The arguments naming the agent and, when there is one, the pane and session the request is about. A pane is named as the
-/// agent's hook report names it: `%7` (with the `tmux:<label>` server it is on), `zellij:<session>:<n>` or `herdr:<session>:<pane>`.
-fn target(
-    agent: &str,
+/// The arguments naming the pane and session a request is about. A pane is named as the agent's hook report names it: `%7` (with the
+/// `tmux:<label>` server it is on), `zellij:<session>:<n>` or `herdr:<session>:<pane>`.
+fn pane_arguments(
     pane_id: Option<&str>,
     server: Option<&str>,
     agent_session_id: Option<&str>,
@@ -62,19 +61,30 @@ fn target(
     });
     let session_ok = agent_session_id
         .is_none_or(|id| word(id, 128, |b| b.is_ascii_alphanumeric() || b"-_".contains(&b)));
-    if !AGENTS.contains(&agent)
-        || !pane_ok
-        || !server_ok
-        || !session_ok
-        || (server.is_some() && !tmux_pane)
-    {
+    if !pane_ok || !server_ok || !session_ok || (server.is_some() && !tmux_pane) {
         return Err(invalid());
     }
     Ok(format!(
-        "--agent={agent}{}{}{}",
+        "{}{}{}",
         option("pane-id", pane_id),
         option("server", server),
         option("session-id", agent_session_id)
+    ))
+}
+
+/// The arguments naming the agent and, when there is one, the pane and session the request is about.
+fn target(
+    agent: &str,
+    pane_id: Option<&str>,
+    server: Option<&str>,
+    agent_session_id: Option<&str>,
+) -> Result<String> {
+    if !AGENTS.contains(&agent) {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "--agent={agent}{}",
+        pane_arguments(pane_id, server, agent_session_id)?
     ))
 }
 
@@ -112,6 +122,21 @@ fn set_command(
         target(agent, pane_id, server, agent_session_id)?,
         option("model", model),
         option("effort", effort)
+    ))
+}
+
+fn open_thread_command(
+    pane_id: Option<&str>,
+    server: Option<&str>,
+    agent_session_id: Option<&str>,
+    thread_id: &str,
+) -> Result<String> {
+    if !lazysh_common::valid_thread_id(thread_id) {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "lazysh-agent open-codex-thread{} --thread={thread_id}",
+        pane_arguments(pane_id, server, agent_session_id)?
     ))
 }
 
@@ -161,6 +186,29 @@ pub async fn agent_models_set(
     companion_json(&state, &local, &session_id, command, &access).await
 }
 
+/// Shows a sub-agent of a Codex session in its terminal, the way the TUI's `/subagents` list does (#4157): the host companion types
+/// the closed key set into the pane the agent's hook report names and answers `opened` only after reading the list back.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn agent_codex_thread_open(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    pane_id: Option<String>,
+    server: Option<String>,
+    agent_session_id: Option<String>,
+    thread: String,
+    access: AccessLease,
+) -> Reply {
+    let command = open_thread_command(
+        pane_id.as_deref(),
+        server.as_deref(),
+        agent_session_id.as_deref(),
+        &thread,
+    );
+    companion_json(&state, &local, &session_id, command, &access).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +235,31 @@ mod tests {
             set_command("codex", Some("herdr:work:w1:p1"), None, Some("abc-1"), Some("m"), None).unwrap(),
             "lazysh-agent set-model --agent=codex --pane-id='herdr:work:w1:p1' --session-id='abc-1' --model='m'"
         );
+    }
+
+    #[test]
+    fn a_sub_agent_is_opened_by_its_id_in_a_named_pane_and_nothing_else_reaches_the_host() {
+        let id = "01a257b1-515f-7553-8e64-ac646012eb91";
+        assert_eq!(
+            open_thread_command(Some("%7"), Some("tmux:work"), Some("abc-1"), id).unwrap(),
+            "lazysh-agent open-codex-thread --pane-id='%7' --server='tmux:work' --session-id='abc-1' --thread=01a257b1-515f-7553-8e64-ac646012eb91"
+        );
+        assert!(open_thread_command(Some("zellij:work:3"), None, None, id).is_ok());
+        for refused in [
+            open_thread_command(Some("%7"), None, None, "/root/alpha_check"),
+            open_thread_command(
+                Some("%7"),
+                None,
+                None,
+                "01A257B1-515F-7553-8E64-AC646012EB91",
+            ),
+            open_thread_command(Some("%7"), None, None, &format!("{id};id")),
+            open_thread_command(Some("%7;x"), None, None, id),
+            open_thread_command(Some("%7"), Some("tmux:../x"), None, id),
+            open_thread_command(Some("zellij:work:3"), Some("tmux:work"), None, id),
+        ] {
+            assert!(refused.is_err());
+        }
     }
 
     #[test]

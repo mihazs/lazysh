@@ -335,6 +335,40 @@ describe('Switch model in the options, for a companion that cannot switch models
   });
 });
 
+describe('a Codex sub-agent row in a tmux pane',()=>{
+  const thread='01a257b1-515f-7553-8e64-ac646012eb91';
+  const mountWithWork=async(agent:string,answer:unknown)=>{
+    host(agent,[row(agent==='codex'?'Codex':'Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+    const base=vi.mocked(invoke).getMockImplementation()!;
+    const work=[{id:agent==='codex'?thread:'toolu_01',kind:'agent',title:'alpha_check',state:'running',startedAt:new Date().toISOString(),events:[]}];
+    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_codex_thread_open'?answer:command==='agent_reported_conversation'?{...(await base(command,args) as object),work}:base(command,args));
+    const shown=vi.fn();
+    render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={shown}/>);
+    await advance(0);await advance(3000);
+    fireEvent.click(screen.getByRole('button',{name:'1 running'}));
+    return shown;
+  };
+  it('shows the sub-agent in the terminal through the pane the report names and then shows the terminal',async()=>{
+    const shown=await mountWithWork('codex',{schemaVersion:1,result:'opened'});
+    fireEvent.click(screen.getByRole('button',{name:'Open in terminal'}));
+    await advance(0);
+    expect(calls('agent_codex_thread_open')).toEqual([{sessionId:'ssh',paneId:'%3',agentSessionId:'Codex-session',thread}]);
+    expect(shown).toHaveBeenCalledTimes(1);
+  });
+  it('says why when the terminal did not switch and does not show it',async()=>{
+    const shown=await mountWithWork('codex',{schemaVersion:1,result:'refused',reason:'pane_busy'});
+    fireEvent.click(screen.getByRole('button',{name:'Open in terminal'}));
+    await advance(0);
+    expect(screen.getByText(/Clear what is typed in the terminal/).getAttribute('role')).toBe('status');
+    expect(shown).not.toHaveBeenCalled();
+  });
+  it('offers it for no other agent, whose rows are not thread ids',async()=>{
+    await mountWithWork('claude',{schemaVersion:1,result:'opened'});
+    expect(screen.queryByRole('button',{name:'Open in terminal'})).toBeNull();
+    expect(calls('agent_codex_thread_open')).toEqual([]);
+  });
+});
+
 it('shows what the harness wrote as compact events and keeps token counters out of the message flow',async()=>{
   const flow=await openConversation([
     {id:'p',role:'user',blocks:[{type:'text',text:'Explain the build'}]},

@@ -58,7 +58,7 @@ mod windows_profile_path;
 pub use windows_profile_path::valid_windows_profile_path;
 
 mod pane_identity;
-pub use pane_identity::{valid_herdr_session, valid_pane_identity};
+pub use pane_identity::{valid_herdr_session, valid_pane_identity, valid_thread_id};
 
 /// The name (`pts/<n>` or `tty<n>`) of a Linux `tty_nr` as `/proc/<pid>/stat` reports it: major in bits 8..20, minor split
 /// around it. Only pseudo-terminals and virtual consoles are named.
