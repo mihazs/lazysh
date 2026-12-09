@@ -13,6 +13,7 @@ while [ "$#" -gt 0 ]; do
 done
 case $(cat "$ASSETS/mode") in
   fail) exit 6;;
+  hold) while [ ! -e "$ASSETS/release" ]; do sleep 0.1; done; cp "$ASSETS/${url##*/}" "$out";;
   tamper) cp "$ASSETS/${url##*/}" "$out"; printf x >> "$out";;
   flip) cp "$ASSETS/${url##*/}" "$out"; printf '\001' | dd of="$out" bs=1 seek=100 conv=notrunc 2>/dev/null;;
   *) cp "$ASSETS/${url##*/}" "$out";;
@@ -196,6 +197,7 @@ pub(super) async fn verify(app: &tauri::App<tauri::test::MockRuntime>, id: &str,
     host_update(&session, directory).await;
     update_command_route(&session, directory).await;
     shipped_update_command(&session, directory).await;
+    shared_installation_lock(&session, directory).await;
 }
 /// A host whose architecture has no published companion is refused by both routes before anything is fetched or written.
 /// The probe is asked once per connection, so this case owns its connection.
@@ -1098,4 +1100,77 @@ async fn shipped_update_command(session: &Arc<Session>, directory: &Path) {
         fs::read(&candidate).unwrap(),
         "nothing was replaced"
     );
+}
+/// The bootstrap and the host's own `update` share the agent's installation lock: whichever starts second is
+/// busy (exit 26) and changes nothing, and the first one still finishes.
+async fn shared_installation_lock(session: &Arc<Session>, directory: &Path) {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    settled(session).await;
+    let candidate = owned_agent_binary();
+    let lease = access_lease();
+    let managed = directory.join("data/lazysh/companion");
+    let agent = managed.join("lazysh-agent");
+    let owned = crate::companion::Owned::new(&candidate, env!("CARGO_PKG_VERSION"));
+    // A real published companion without `update`, so the app takes the bootstrap route.
+    let stand_in = fs::read(
+        std::path::PathBuf::from(std::env::var_os("LAZYSH_TEST_OLD_COMPANIONS").unwrap())
+            .join("lazysh-1.28.0-linux-agent-x64.bin"),
+    )
+    .unwrap();
+    fs::write(&agent, &stand_in).unwrap();
+    fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_file(managed.join("lazysh-agent.previous"));
+    let install = || {
+        owned.install(
+            session.clone(),
+            &lease,
+            crate::companion::install::Route::Host,
+        )
+    };
+    let update = || {
+        std::process::Command::new(&candidate)
+            .args(["update", "--rollback", "--yes", "--json"])
+            .env("XDG_DATA_HOME", directory.join("data"))
+            .env("LAZYSH_STATE_DIR", directory.join("state"))
+            .output()
+            .unwrap()
+    };
+    let before = curl_calls(directory);
+
+    // An update holds the lock (the kernel lock `installation::lock` takes): the bootstrap is busy before any download.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(managed.join("installation.lock"))
+        .unwrap();
+    held.try_lock().unwrap();
+    let failure = install().await.unwrap_err();
+    assert_eq!(failure.kind(), "companion_host_busy");
+    assert_eq!(fs::read(&agent).unwrap(), stand_in, "nothing was replaced");
+    assert_eq!(curl_calls(directory), before, "nothing was downloaded");
+    assert!(residue(&managed).is_empty());
+    drop(held);
+
+    // A running bootstrap holds it: a concurrent update is busy and the bootstrap still installs.
+    serve(directory, "hold");
+    let _ = fs::remove_file(directory.join("assets/release"));
+    let (installed, refused) = tokio::join!(install(), async {
+        while curl_calls(directory) == before {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let refused = update();
+        fs::write(directory.join("assets/release"), "").unwrap();
+        refused
+    });
+    serve(directory, "ok");
+    assert_eq!(refused.status.code(), Some(26), "{refused:?}");
+    assert_eq!(
+        serde_json::to_value(installed.unwrap()).unwrap()["status"],
+        "installed"
+    );
+    assert_eq!(fs::read(&agent).unwrap(), fs::read(&candidate).unwrap());
+    assert!(residue(&managed).is_empty());
 }
