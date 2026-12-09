@@ -194,6 +194,7 @@ export class HerdrReportingAgent extends ReportingAgent {
   static async start(fixture:Fixture,managedBinary?:string) {
     fixture.captureSafe=false;
     const tools=herdrTools();
+    tools.sftp=true; // The reporting agent can receive file attachments over its owned SSH host.
     if(managedBinary)tools.herdrBinary=managedBinary;
     const herdr=await HerdrFixture.start(tools);fixture.ssh=herdr;
     const managed=managedBinary?await herdr.installManagedBinary(managedBinary):undefined;
