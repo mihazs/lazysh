@@ -1072,6 +1072,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   back to the banner. Grok and Gemini have no captured corpus yet and fall back to the banner. An option that keeps a permission
   rule (Codex's **Yes, and don't ask again for commands that start with …**) is never one tap: the card first shows the option's exact text
   and what it keeps, and **Back** sends nothing.
+- **Codex asynchronous follow-ups** (`request_user_input_async`, Codex 0.175): while the agent works, the separate queued-question card shows the count and leaves the main composer available. **Answer questions** opens the live queue with Shift+Left, without sending a new prompt. The expanded screen can answer choices and a short empty text field on tmux and the updated managed Herdr; text is read back before Enter. The Other field of a choice, stock Herdr, Zellij, and any unrecognized or already edited screen use **Show terminal**. The queue is read from the live screen rather than treating the asynchronous tool result as a blocking question.
 - **Vendor redraws.** Claude Code and Codex update themselves and redraw their dialogs without notice, and a redraw turns a card into the banner.
   `bun run --cwd apps/client agent-dialogs:check` (`apps/client/src/test/agentDialogDrift.ts`) runs each installed agent in a private tmux pane in a
   throwaway directory, opens the dialogs of `/model`, `/theme`, `/permissions`, `/review`, `/resume` and others, reads the pane
