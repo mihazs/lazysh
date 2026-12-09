@@ -615,6 +615,35 @@ mod tests {
                 .env_remove("ZELLIJ_PANE_ID");
             command.output().unwrap()
         }
+        /// The script of a fixture agent: it sets the terminal flags `stty`, turns bracketed paste on as the real agents do, copies what
+        /// it receives to `out`, and creates `<out>.ready` once both are done. Zellij wraps a paste in its markers only for a pane that
+        /// has already turned the mode on, so nothing may be pasted before `await_stand_in` returns.
+        fn stand_in_script(stty: &str, out: &std::path::Path) -> String {
+            format!(
+                "stty {stty}\nprintf '\\033[?2004h'\n: > {}\ncat > {}\n",
+                quote(out.with_extension("ready").to_str().unwrap()),
+                quote(out.to_str().unwrap())
+            )
+        }
+        fn await_stand_in(out: &std::path::Path) {
+            for _ in 0..500 {
+                if out.with_extension("ready").exists() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("the fixture agent writing {out:?} never became ready");
+        }
+        /// Starts the fixture agent as pane `program` and returns its id once it is ready.
+        fn stand_in_pane(&self, program: &str, stty: &str, out: &std::path::Path) -> u32 {
+            let id = self
+                .spawn(program, &Self::stand_in_script(stty, out))
+                .unwrap_or_else(|last| {
+                    panic!("zellij never printed the pane id of {program}: {last}")
+                });
+            Self::await_stand_in(out);
+            id
+        }
         /// Runs the executable script `body` as a pane named `program` and returns the pane id Zellij prints once the
         /// session has settled its first pane, or what it printed instead.
         fn spawn(&self, program: &str, body: &str) -> std::result::Result<u32, String> {
@@ -662,14 +691,7 @@ mod tests {
         let run = |text: &str| rig.run(text);
         // The fixture agent is named for it, turns bracketed paste on as the real agents do, and copies what it receives to a file.
         let agent_pane = |program: &str, out: &str| -> u32 {
-            rig.spawn(
-                program,
-                &format!(
-                    "stty -echo -icanon\nprintf '\\033[?2004h'\ncat > {}\n",
-                    quote(temp.join(out).to_str().unwrap())
-                ),
-            )
-            .unwrap_or_else(|last| panic!("zellij never printed the pane id of {program}: {last}"))
+            rig.stand_in_pane(program, "-echo -icanon", &temp.join(out))
         };
         let agent = agent_pane("claude", "received");
         let target = |pane| Target {
@@ -886,8 +908,8 @@ mod tests {
         std::fs::write(
             &raw,
             format!(
-                "#!/bin/sh\nstty raw -echo\nprintf '\\033[?2004h'\ncat > {}\n",
-                quote(raw_out.to_str().unwrap())
+                "#!/bin/sh\n{}",
+                Real::stand_in_script("raw -echo", &raw_out)
             ),
         )
         .unwrap();
@@ -907,10 +929,11 @@ mod tests {
         .unwrap()
         .parse()
         .unwrap();
+        Real::await_stand_in(&raw_out);
         let mut verdict = Err(invalid());
         for _ in 0..250 {
             verdict = ready(&listing(), &target(boxed));
-            if verdict.is_ok() && std::fs::metadata(&raw_out).is_ok() {
+            if verdict.is_ok() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
