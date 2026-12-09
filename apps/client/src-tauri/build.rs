@@ -179,6 +179,7 @@ fn main() {
         "notify_agent_attention",
         "remote_notifications_status",
         "remote_notifications_configure",
+        "remote_notifications_enroll",
         "remote_notifications_pause",
         "remote_notifications_resume",
         "remote_notifications_forget",

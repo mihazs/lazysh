@@ -10,13 +10,23 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true })
 vi.mock('@tauri-apps/plugin-notification', () => ({ isPermissionGranted: vi.fn(), requestPermission: vi.fn() }));
 afterEach(async () => { cleanup(); vi.clearAllMocks(); await uiI18n.changeLanguage('en'); });
 
-const off = { supported: true, configured: false, enabled: false, running: false, origin: null, error: null };
+const off = { supported: true, configured: false, enabled: false, running: false, webpush: false, origin: null, error: null };
 const on = { ...off, configured: true, enabled: true, running: true, origin: 'https://gotify.example.com' };
 const access = { headers: { 'X-Lazysh-Access': expect.any(String) } };
 const commands = () => vi.mocked(invoke).mock.calls.map(([command]) => command);
 async function enter(origin = 'https://gotify.example.com', token = 'client-token') {
   fireEvent.change(await screen.findByLabelText('Gotify server address (HTTPS)'), { target: { value: origin } });
   fireEvent.change(screen.getByLabelText('Gotify client token'), { target: { value: token } });
+}
+
+/** Fills the Web Push form; `beforeRelay` runs once the ntfy fields are in and the relay fields are still empty. */
+async function enterEnrollment(beforeRelay = () => {}) {
+  fireEvent.change(await screen.findByLabelText('Server'), { target: { value: 'webpush' } });
+  fireEvent.change(screen.getByLabelText('ntfy server address (HTTPS)'), { target: { value: 'https://ntfy.example.com' } });
+  fireEvent.change(screen.getByLabelText('ntfy topic'), { target: { value: 'desk' } });
+  beforeRelay();
+  fireEvent.change(screen.getByLabelText('Relay address (HTTPS)'), { target: { value: 'https://relay.example.com' } });
+  fireEvent.change(screen.getByLabelText('Add-device capability'), { target: { value: 'c'.repeat(64) } });
 }
 
 it('stays absent where the build has no desktop receiver and never contacts a server on mount', async () => {
@@ -123,4 +133,36 @@ it('shows the native code for a bad topic in the interface language', async () =
   expect((await screen.findByRole('alert')).textContent).toBe(t('remoteNotifErrorTopic'));
   await act(async () => { await uiI18n.changeLanguage('es'); });
   expect(screen.getByRole('alert').textContent).toBe('Introduce el nombre del tema: hasta 64 letras, dígitos, _ o -.');
+});
+
+it('enrolls the computer as a second relay device from the relay address and a single-use capability, and keeps neither in the form', async () => {
+  vi.mocked(isPermissionGranted).mockResolvedValue(true);
+  vi.mocked(invoke).mockResolvedValueOnce(off).mockResolvedValueOnce({ ...on, webpush: true, origin: 'https://ntfy.example.com' });
+  render(<RemoteNotificationsPanel />);
+  await enterEnrollment(() => expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(true));
+  const connect = screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement;
+  expect(connect.disabled).toBe(false);
+  fireEvent.click(connect);
+  expect(await screen.findByText('Receiving from https://ntfy.example.com.')).toBeTruthy();
+  expect(invoke).toHaveBeenLastCalledWith('remote_notifications_enroll', { origin: 'https://ntfy.example.com', topic: 'desk', token: '', relay: 'https://relay.example.com', capability: 'c'.repeat(64) }, access);
+  expect(document.body.innerHTML).not.toContain('c'.repeat(64));
+  expect(screen.getByText(t('remoteNotifForgetHintWebPush'))).toBeTruthy();
+});
+
+it('shows a finite enrollment code in the interface language', async () => {
+  vi.mocked(isPermissionGranted).mockResolvedValue(true);
+  vi.mocked(invoke).mockResolvedValueOnce(off).mockRejectedValueOnce('capability');
+  render(<RemoteNotificationsPanel />);
+  await enterEnrollment();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('remoteNotifErrorCapability'));
+  await act(async () => { await uiI18n.changeLanguage('pt-BR'); });
+  expect(screen.getByRole('alert').textContent).toContain('capacidade');
+});
+
+it('reports a relay that could not be reached while removing an enrolled computer', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ ...on, webpush: true }).mockResolvedValueOnce({ ...off, error: 'revoke_failed' });
+  render(<RemoteNotificationsPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove from this computer' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('remoteNotifErrorRevoke'));
 });
