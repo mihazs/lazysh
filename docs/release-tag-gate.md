@@ -114,11 +114,11 @@ acknowledged digest, and publishes only after all uploads succeed. The final PAT
 uses `make_latest: legacy` to select latest by creation date and semantic version
 rather than build completion order. Existing
 releases are never overwritten or automatically resumed after uncertain outcomes.
-Every release includes the current native acceptance status from
-[install-and-update.md](install-and-update.md#current-native-acceptance-status);
-the notes group the version's changelog entries as New, Improved, Fixed, Documentation
-and Under the hood, and initial notes additionally include the root Unreleased changes. Missing status
-blocks note generation. Passing build gates does not claim full native parity.
+The notes group the version's changelog entries as New, Improved, Fixed, Documentation
+and Under the hood, and initial notes additionally include the root Unreleased changes.
+They end with a pointer to the attached installation guide, which carries the
+[current native acceptance status](install-and-update.md#current-native-acceptance-status).
+Passing build gates does not claim full native parity.
 See [release-artifacts.md](release-artifacts.md) for signing and activation limits.
 
 ## Ref writes and workflow files

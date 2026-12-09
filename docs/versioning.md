@@ -47,7 +47,7 @@ hand-written bullets still under `[Unreleased]` into it. The GitHub release note
 (`releaseNotes()` in `.changeset/release-artifacts.ts`) regroup the same lines as
 **New**, **Improved**, **Fixed**, **Documentation** and **Under the hood**, merge in
 the versions that were prepared but never published with one "Includes the
-unpublished versions" line, and end with the native acceptance status.
+unpublished versions" line, and end with a pointer to the attached installation guide.
 `.changeset/changelog-model.mjs` holds the shared parsing, the legacy classifier and
 the rendering; `bun run changelog:preview` prints the pending fragments in the same
 grouping. The root history from before the structured changelog stays verbatim under

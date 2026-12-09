@@ -242,12 +242,6 @@ export async function releaseNotes(root: string, version: string, initial = fals
     requireArtifact(current?.trim(), 'missing initial development changes');
     notes += `\n\n## Current development changelog\n\n${current.trim()}`;
   }
-  const guide = await Bun.file(join(root, 'docs/install-and-update.md')).text();
-  const status = guide.split(/^## Current native acceptance status\s*$/m);
-  requireArtifact(status.length === 2, 'missing or ambiguous native acceptance status');
-  const sectionStatus = status[1].split(/^## /m)[0].trim();
-  requireArtifact(sectionStatus, 'empty native acceptance status');
-  notes += `\n\n## Current native acceptance status\n\n${sectionStatus}`;
   return `${notes}\n\nSee the attached installation guide and release.json for architecture, signing and channel limitations.\n`;
 }
 

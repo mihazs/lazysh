@@ -193,7 +193,7 @@ async function publication(root: string, failure?: string, enabled = true) {
   });
   return { calls, result };
 }
-test('initial notes include current development changes and explicit native limits without backfill', () => fixture(async root => {
+test('initial notes include current development changes without backfill and no native acceptance status', () => fixture(async root => {
   const version = policy.initialPublication.version;
   await mkdir(join(root, 'apps/client'), { recursive: true });
   await mkdir(join(root, '.changeset'));
@@ -203,30 +203,29 @@ test('initial notes include current development changes and explicit native limi
   await Bun.write(join(root, 'apps/client/CHANGELOG.md'), `# Client\n\n## ${version}\n\nPrepared release.\n\n## 0.22.0\n\nHistorical release.\n`);
   await Bun.write(join(root, 'CHANGELOG.md'), '# Changes\n\n## [Unreleased]\n\nCurrent source change.\n\n## [0.22.0]\n\nOld source change.\n');
   const initial = await releaseNotes(root, version, true);
-  for (const text of ['Prepared release.', 'Current source change.', '#352', '#344', '#379', '#306', '#459', '#457', '#458', 'does not establish full', 'same-version repair']) {
-    expect(initial).toContain(text);
-  }
+  expect(initial).toContain('Prepared release.');
+  expect(initial).toContain('Current source change.');
+  expect(initial).toMatch(/\nSee the attached installation guide and release\.json for architecture, signing and channel limitations\.\n$/);
+  expect(initial).not.toMatch(/native acceptance|#352|same-version repair/i);
   expect(initial).not.toContain('Historical release.');
   expect(initial).not.toContain('Old source change.');
   const ordinary = await releaseNotes(root, version);
   expect(ordinary).not.toContain('Current source change.');
-  expect(ordinary).toContain('Native gaps #352 #344 #379 #306 #459 #457 #458');
-  expect(ordinary).not.toContain('Old native status.');
-  expect(initial).not.toContain('Old native status.');
+  expect(ordinary).not.toMatch(/native acceptance|#352|Old native status\./i);
   await expect(releaseNotes(root, '0.22.0', true)).rejects.toThrow('not allowlisted');
   await Bun.write(join(root, 'CHANGELOG.md'), '# Empty');
   await expect(releaseNotes(root, version, true)).rejects.toThrow('development changes');
-  for (const status of ['# Missing', '## Current native acceptance status\n\n## Next\nEmpty',
+  for (const guide of ['# Missing', '## Current native acceptance status\n\n## Next\nEmpty',
     '## Current native acceptance status\nOne\n## Current native acceptance status\nTwo']) {
-    await Bun.write(join(root, 'docs/install-and-update.md'), status);
-    await expect(releaseNotes(root, version)).rejects.toThrow('native acceptance status');
+    await Bun.write(join(root, 'docs/install-and-update.md'), guide);
+    expect(await releaseNotes(root, version)).toContain('Prepared release.');
   }
+  await rm(join(root, 'docs/install-and-update.md'));
+  expect(await releaseNotes(root, version)).toContain('Prepared release.');
 }));
 
 test('notes carry the changes of prepared versions that were never published since the last published tag', () => fixture(async root => {
   await mkdir(join(root, 'apps/client'), { recursive: true });
-  await mkdir(join(root, 'docs'));
-  await Bun.write(join(root, 'docs/install-and-update.md'), '# Install\n\n## Current native acceptance status\n\nNative gaps.\n');
   await Bun.write(join(root, 'apps/client/CHANGELOG.md'), '# Client\n\n## 1.21.0\n\n### Minor Changes\n\n- 1111111: Toolbar pages.\n\n'
     + '## 1.20.1\n\n### Patch Changes\n\n- 2222222: Fix a skipped patch.\n\n## 1.20.0\n\n### Minor Changes\n\n- 3333333: Skipped minor.\n\n'
     + '## 1.19.0\n\n- 4444444: Published earlier.\n\n## 1.18.0\n\n- 5555555: Older release.\n');
@@ -242,7 +241,7 @@ test('notes carry the changes of prepared versions that were never published sin
   expect(publishedTagVersions(root).sort()).toEqual(['1.18.0', '1.19.0', '1.21.0']);
   const notes = await releaseNotes(root, '1.21.0', false, publishedTagVersions(root));
   const order = ['Includes the unpublished versions 1.20.0 and 1.20.1.', '## New', 'Toolbar pages', 'Skipped minor', '## Fixed', 'Fix a skipped patch',
-    'Native gaps.'].map(text => notes.indexOf(text));
+    'See the attached installation guide'].map(text => notes.indexOf(text));
   expect(order.every(index => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((a, b) => a - b));
   for (const text of ['Published earlier.', 'Older release.']) expect(notes).not.toContain(text);
