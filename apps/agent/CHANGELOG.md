@@ -1,5 +1,27 @@
 # @lazysh/agent
 
+## 2.31.0
+
+### Minor Changes
+
+- feat(agents): show an unknown OpenCode part or message as a "Not shown natively" line ([#4298](https://github.com/mihazs/lazysh/pull/4298))
+
+  <details><summary>Details</summary>
+
+  An OpenCode part of an unknown type, or a V2 message of an unknown role, used to make the conversation unreadable. It now shows a muted line labelled with the type or role. The line carries no text, prompt or other field of the record.
+
+  </details>
+
+### Patch Changes
+
+- fix(browser): end the host browser relay when the browser stops reading its pipe ([#4297](https://github.com/mihazs/lazysh/pull/4297))
+
+  <details><summary>Details</summary>
+
+  A Chrome that stays alive but stops reading its command pipe no longer holds the relay, and so the session, until it dies: the write gives up after 5 seconds, the session closes with `BrowserStalled` ("The browser on the host stopped responding and was ended.") and the browser is killed.
+
+  </details>
+
 ## 2.30.0
 
 No changes in this release.

@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 2.31.0
+
+### Patch Changes
+
+- test(rmux): drive Jump To on a real rmux 0.11 session in the Linux native GUI ([#4283](https://github.com/mihazs/lazysh/pull/4283))
+
+  <details><summary>Details</summary>
+
+  Test-only, no user-facing change. The Linux GUI suite attaches an owned rmux 0.11.0 session through Browse rmux sessions, jumps to its second window, closes the tab and checks that the session and both panes survive with no client attached.
+
+  </details>
+- fix(browser): end the host browser relay when the browser stops reading its pipe ([#4297](https://github.com/mihazs/lazysh/pull/4297))
+
+  <details><summary>Details</summary>
+
+  A Chrome that stays alive but stops reading its command pipe no longer holds the relay, and so the session, until it dies: the write gives up after 5 seconds, the session closes with `BrowserStalled` ("The browser on the host stopped responding and was ended.") and the browser is killed.
+
+  </details>
+
 ## 2.30.0
 
 ### Minor Changes

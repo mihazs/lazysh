@@ -1,0 +1,3 @@
+- end the host browser relay when the browser stops reading its pipe
+- show an unknown OpenCode part or message as a "Not shown natively" line
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.31.0

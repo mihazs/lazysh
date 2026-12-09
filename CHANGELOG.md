@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.31.0] - 2026-12-09
+
+### New
+
+- **agents:** show an unknown OpenCode part or message as a "Not shown natively" line ([#4298](https://github.com/mihazs/lazysh/pull/4298))
+
+### Fixed
+
+- **browser:** end the host browser relay when the browser stops reading its pipe ([#4297](https://github.com/mihazs/lazysh/pull/4297))
+
+### Under the hood
+
+- **rmux:** drive Jump To on a real rmux 0.11 session in the Linux native GUI ([#4283](https://github.com/mihazs/lazysh/pull/4283))
+
 ## [2.30.0] - 2026-12-09
 
 ### New
