@@ -1,5 +1,5 @@
 import AttachmentPanel from './AttachmentPanel';
-import {ArrowDown,ArrowLeft,Info,MessageSquare,Paperclip,RefreshCw,Terminal,Trash2,X} from 'lucide-react';
+import {ArrowDown,ArrowLeft,Info,MessageSquare,Paperclip,RefreshCw,Terminal,Trash2,Undo2,X} from 'lucide-react';
 import './AgentTokens.css';
 import './AgentRows.css';
 import './AgentChrome.css';
@@ -47,6 +47,8 @@ import {parseWork,type WorkItem} from './agentWork';
 import {parseSession,type AgentSessionInfo} from './agentSession';
 import AgentWorkingRow, {turnProgress, type LiveState} from './AgentWorkingRow';
 import {AgentSearch,CopyButton,matchingIds,messageMarkdown,type Reading} from './AgentReading';
+import {stepsBack} from './agentRewind';
+import {rewindNotes, useRewind} from './useRewind';
 import {cachedConversation,conversationKey,rememberConversation} from './agentConversationCache';
 
 type Block = {
@@ -740,6 +742,16 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // What the person typed, for the composer's receipts: harness events and tool results are not prompts.
   const promptTexts = useMemo(() => flow.filter(message => message.role === 'user' && !message.event).map(message => message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n')).filter(Boolean), [flow]);
   useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text)), [onPrompts, promptTexts, queued]);
+  // Codex's rewind: a prompt of the conversation, as many Left presses back from the last prompt as prompts follow it, comes back in the composer.
+  const rewind = useRewind(sessionId);
+  const prompts = useMemo(() => turns.flatMap(turn => turn.prompt ? [turn.prompt] : []), [turns]);
+  const editFrom = async (message: Message) => {
+    const text = message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n');
+    const steps = stepsBack(prompts, prompts.findIndex(prompt => prompt.id === message.id));
+    if (steps < 0 || !text.trim() || composing.current) return;
+    const result = await rewind.run(steps, text);
+    if (result?.ok && result.text !== undefined) setDraft(result.text);
+  };
   // A sub-agent's own conversation opens in place of this one; Back restores the reader where it was.
   const [child, setChild] = useState<{path: string; title: string; agent: 'claude' | 'codex'}>();
   // A workflow opens its explorer the same way (by id, so it follows the live list); an agent opened from it returns to it.
@@ -830,6 +842,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         );
       })}
       {timeline && messageMarkdown(message) && <CopyButton text={messageMarkdown(message)} label={t('agentCopyMessage')} />}
+      {timeline && bound?.agent === 'codex' && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
       {timeline && Number.isFinite(Date.parse(message.timestamp ?? '')) && <time className="agent-stamp" dateTime={message.timestamp}>{t('chatMessageTime',{time:formatDate(Date.parse(message.timestamp!),{dateStyle:'medium',timeStyle:'short'})})}</time>}
       {message.usage && !timeline && (
         <small>
@@ -981,6 +994,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       )}
       {error instanceof LocalUiError && error.key === "herdrConversationCompanion" && onOpenCompanion && <button type="button" className="subtle-button" onClick={onOpenCompanion}>{t("companionInstallTitle")}</button>}
       {bound && busy && !opened && !error && <p role="status">{t("chatReading")}</p>}
+      {rewind.busy && <p role="status">{t('agentRewinding')}</p>}
+      {rewind.note && <p role="alert">{t(rewindNotes[rewind.note])}</p>}
       {opened && !bound && (
         <p>
           <code>{opened.path}</code> ·{" "}

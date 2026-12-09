@@ -1,0 +1,66 @@
+import {expect,test,type Locator,type Page} from '@playwright/test';
+import {openAgentView} from './fixtures/agentViewHost';
+
+/** Codex's input box and transcript as its pane draws them, sized for the fixture terminal (the recorded 100-column screens are read by Vitest). */
+const rule='─'.repeat(30),words=['alpha','bravo','charlie'];
+const idle=(footer:string)=>['',rule,'› Ask Codex to do anything',rule,`  ${footer}`];
+const transcript=['/ TRANSCRIPT /',...words.map(word=>`› Say ${word}`),'Browsing transcript · ↵ rewind'];
+const messages=words.flatMap(word=>[{id:`u-${word}`,role:'user',blocks:[{type:'text',text:`Say ${word}`}]},{id:`a-${word}`,role:'assistant',blocks:[{type:'text',text:word}]}]);
+const open=(page:Page,state:'done'|'working'='done')=>openAgentView(page,{agent:'codex',state,activity:'idle',messages,terminal:`\x1b[2J\x1b[H${idle('? for shortcuts').join('\r\n')}`});
+/** A stand-in Codex that reacts to the rewind keys the app presses: Esc shows the hint, Esc again the transcript, Left moves back, Enter puts the prompt in its box. */
+const standIn=(page:Page,draft='')=>page.evaluate(({idle,transcript,words,draft})=>{
+  let shown='idle',selected=words.length-1;
+  const draw=(rows:string[])=>window.agentViewDesign.writeTerminal(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
+  const box=(footer:string)=>idle.map(row=>row.replace('Ask Codex to do anything',draft||'Ask Codex to do anything').replace('? for shortcuts',footer));
+  window.agentViewDesign.onAction=action=>{
+    const key=(action.input as {kind?:string;key?:string}|undefined);
+    if(key?.kind!=='rewind')return;
+    if(key.key==='open'){shown=shown==='idle'?'hint':'transcript';draw(shown==='hint'?box('esc again to edit previous message'):transcript);}
+    else if(key.key==='back')selected--;
+    else draw(box('? for shortcuts').map(row=>row.replace('Ask Codex to do anything',`Say ${words[selected]}`)));
+  };
+},{idle:idle('? for shortcuts'),transcript,words,draft});
+const keys=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {input?:{kind:string;key?:string;seen?:string[]}}).input?.kind==='rewind'?[(action as {input:{key:string}}).input.key]:[]));
+/** A tap or the pointer over a message shows what it offers. */
+const editOf=async(agent:Locator,word:string)=>{
+  const bubble=agent.locator(`[data-message-id="u-${word}"]`);
+  await bubble.getByText(`Say ${word}`).click();
+  return bubble.getByRole('button',{name:'Edit and resend from here'});
+};
+
+test('puts an earlier message in the composer through Esc, Esc, one Left per later message and Enter',async({page})=>{
+  const agent=await open(page);
+  await standIn(page);
+  const edit=await editOf(agent,'alpha');
+  await expect(edit).toBeVisible();
+  const [box,view]=[(await edit.boundingBox())!,page.viewportSize()!];
+  expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(view.width);
+  await edit.click();
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('Say alpha');
+  expect(await keys(page)).toEqual(['open','open','back','back','confirm']);
+  await expect(agent.getByRole('alert')).toHaveCount(0);
+});
+
+test('opens Codex\'s rewind from the options and leaves the choice to the terminal',async({page})=>{
+  const agent=await open(page);
+  await standIn(page);
+  await agent.getByRole('button',{name:'Agent view options'}).click();
+  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
+  await expect.poll(()=>keys(page)).toEqual(['open','open']);
+});
+
+test('says why nothing was pressed when the agent input box holds a draft',async({page})=>{
+  const agent=await open(page);
+  await standIn(page,'half a thought');
+  await page.evaluate(()=>window.agentViewDesign.writeTerminal(`\x1b[2J\x1b[H${['',`${'─'.repeat(30)}`,'› half a thought',`${'─'.repeat(30)}`,'  ? for shortcuts'].join('\r\n')}`));
+  const edit=await editOf(agent,'bravo');
+  await edit.click();
+  await expect(agent.getByRole('alert')).toHaveText('Clear the agent\'s input box first. Nothing was pressed.');
+  expect(await keys(page)).toEqual([]);
+});
+
+test('offers no rewind while the agent works',async({page})=>{
+  const agent=await open(page,'working');
+  await agent.locator('[data-message-id="u-alpha"]').getByText('Say alpha').click();
+  await expect(agent.getByRole('button',{name:'Edit and resend from here'})).toHaveCount(0);
+});

@@ -1,0 +1,86 @@
+import {lastWhere} from './agentDialogLift';
+import {readInputBox} from './agentInputLift';
+import type {DialogAnswer} from './ChatTerminalInput';
+
+/** Codex's rewind (0.174.0, `src/test/agentDialogs/codex-0.174.0-rewind-*.txt`): Esc on an idle, empty input box shows `esc again to edit previous message`; Esc again opens its transcript
+ * (`Browsing transcript · ←→/hl prompts · ↵ rewind`) with the last prompt selected, Left selects the one before it, and Enter puts the selected prompt back in the input box and says
+ * `Conversation reverted to this point. File changes are unchanged.` Codex has no code restore, so the plan has no key that could ask for one.
+ *
+ * The transcript marks the selected prompt by colour only, which the rows do not carry: the plan counts the steps from the conversation, reads the screen before and after every key,
+ * and checks the prompt that came back against the one that was chosen. A key is sent only with the rows it was read from; the host presses it only if the pane still shows them. */
+export type RewindScreen =
+  | {kind: 'idle'; empty: boolean; hint: boolean; rows: readonly string[]}
+  | {kind: 'transcript'; rows: readonly string[]}
+  | {kind: 'other'};
+const other: RewindScreen = {kind: 'other'};
+const footer = /^Browsing transcript\b.*↵ rewind\b/, hintRow = /^esc again to edit previous message$/, working = /\besc to interrupt\b/, rule = /^─{20,}$/;
+/** The most rows the host compares with the pane for the transcript: far fewer than it accepts. */
+const block = 24;
+
+export function readRewind(screen: readonly string[]): RewindScreen {
+  const lines = screen.map(line => line.trimEnd());
+  const last = lastWhere(lines, line => !!line.trim());
+  if (last < 0) return other;
+  // The block ends on the footer and holds the four rows with text above it (a short transcript leaves blank rows between): the host refuses one that starts blank or has too little text.
+  if (footer.test(lines[last].trim())) {
+    let from = last, text = 1;
+    while (from > 0 && text < 4 && last - from < block) {from--; if (lines[from].trim()) text++;}
+    const rows = lines.slice(from, last + 1);
+    const found = rows.slice(rows.findIndex(row => row.trim()));
+    return found.filter(row => row.trim()).length >= 3 ? {kind: 'transcript', rows: found} : other;
+  }
+  const rules = lines.flatMap((line, index) => rule.test(line.trim()) ? [index] : []);
+  if (rules.length < 2 || lines.some(line => working.test(line))) return other;
+  const box = readInputBox('Codex', lines).box;
+  if (box.kind === 'unknown') return other;
+  // Two rows above the box show a turn that runs (`Working (3s • esc to interrupt)`): they are part of what the host compares.
+  const rows = lines.slice(Math.max(rules.at(-2)! - 2, 0), last + 1);
+  return {kind: 'idle', empty: box.kind === 'empty', hint: hintRow.test(lines[last].trim()), rows: rows.slice(rows.findIndex(row => row.trim()))};
+}
+
+/** How many times Left is pressed to go from the last prompt to prompt `index` of `prompts`: the prompts after it. -1 when `index` is no prompt. */
+export const stepsBack = (prompts: readonly unknown[], index: number) => index >= 0 && index < prompts.length ? prompts.length - 1 - index : -1;
+
+export type RewindFailure = 'busy' | 'draft' | 'screen' | 'refused' | 'unread';
+export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean} | {ok: false; reason: RewindFailure}>;
+type Dependencies = Readonly<{
+  /** The pane's rows, read again from the host. */ read: () => Promise<readonly string[]>;
+  /** One guarded key: false when the host did not press it. */ answer: (answer: Extract<DialogAnswer, {kind: 'rewind'}>) => Promise<boolean>;
+  pause?: (milliseconds: number) => Promise<void>;
+}>;
+const normal = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** Esc, Esc (leaving the transcript open when `steps` is undefined), then Left once per step and Enter. Each key waits until the screen shows what it should; a screen that does not
+ * stops the plan with nothing pressed after it. `expected` is the prompt the steps lead to. */
+export async function rewindCodex({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Dependencies, steps?: number, expected?: string): Promise<Rewound> {
+  const screen = async () => readRewind(await read());
+  const settle = async (test: (screen: RewindScreen) => boolean) => {for (let attempt = 0; attempt < 60; attempt++) {const now = await screen(); if (test(now)) return now; await pause(150);} return undefined;};
+  const first = await screen();
+  if (first.kind !== 'idle') return {ok: false, reason: 'busy'};
+  if (!first.empty) return {ok: false, reason: 'draft'};
+  if (!await answer({kind: 'rewind', key: 'open', seen: first.rows})) return {ok: false, reason: 'refused'};
+  const hint = await settle(now => now.kind === 'idle' && now.hint);
+  if (hint?.kind !== 'idle' || !await answer({kind: 'rewind', key: 'open', seen: hint.rows})) return {ok: false, reason: hint ? 'refused' : 'screen'};
+  let page = await settle(now => now.kind === 'transcript');
+  if (page?.kind !== 'transcript') return {ok: false, reason: 'screen'};
+  if (steps === undefined) return {ok: true};
+  for (let step = 0; step < steps; step++) {
+    if (!await answer({kind: 'rewind', key: 'back', seen: page.rows})) return {ok: false, reason: 'refused'};
+    await pause(150);
+    const next = await settle(now => now.kind === 'transcript');
+    if (next?.kind !== 'transcript') return {ok: false, reason: 'screen'};
+    page = next;
+  }
+  if (!await answer({kind: 'rewind', key: 'confirm', seen: page.rows})) return {ok: false, reason: 'refused'};
+  // Codex takes a moment to rebuild its history: the prompt is in the box once the transcript is gone.
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const rows = await read();
+    const now = readRewind(rows);
+    if (now.kind === 'idle') {
+      const box = readInputBox('Codex', rows).box;
+      if (box.kind === 'text') return {ok: true, text: box.text, same: expected === undefined || normal(box.text) === normal(expected)};
+    }
+    await pause(150);
+  }
+  return {ok: false, reason: 'unread'};
+}

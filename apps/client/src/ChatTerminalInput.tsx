@@ -10,8 +10,9 @@ export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';i
 ) | {agent:'claude'|'codex';path:'';view:'dialog';inlineImages:false;transcriptSessionId?:never}>;
 /** What the Agent view may send besides the composer's draft: an option digit of a dialog, its multi-select confirmation, a free-text answer, a move of a list dialog's highlight (with Enter to take the row) and Escape to leave it.
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux only): Ctrl+U for each of `lines` lines, and one guarded bracketed paste.
- * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once. */
-export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'request_stop'}|{kind:'clear_input';lines:number}|{kind:'insert';text:string}>;
+ * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
+ * A `rewind` is one key of Codex's rewind (Escape, Left, Enter) with the same rule; `agentRewind.ts` plans them. */
+export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm';seen:readonly string[]}|{kind:'request_stop'}|{kind:'clear_input';lines:number}|{kind:'insert';text:string}>;
 /** Where Shift+Tab landed, as the agent's status line showed it; `unconfirmed` when the screen was not recognised. */
 export const permissionModes=['default','acceptEdits','plan','auto','bypassPermissions','unconfirmed'] as const;
 export type PermissionMode=typeof permissionModes[number];
@@ -36,7 +37,7 @@ type Problem={key:FailureKey;raw?:string}|{raw:string};
 /** Failures that prove nothing was written; after any other failure of a send, delivery is unknown. */
 const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline'];
 /** The dialog answers Herdr's own agent input takes: named keys, or one typed line. */
-const herdrKeys:readonly string[]=['select','submit','pick','dismiss','type'];
+const herdrKeys:readonly string[]=['select','submit','pick','dismiss','rewind','type'];
 const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh_open_busy','app_locked'];
 const invalid=()=>new InputFailure('chatTerminalInvalidReply');
 const wellFormed=(value:string)=>!/[\uD800-\uDFFF]/u.test(value);

@@ -21,7 +21,7 @@ export type AgentViewOptions={
   /** What the terminal shows once attached (as the pane's output); the shell prompt by default. */
   terminal?:string;
 };
-declare global {interface Window {agentViewDesign:{inputs:{kind:string}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void}}}
+declare global {interface Window {agentViewDesign:{inputs:{kind:string}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Draws text in the attached terminal, as the pane's program would. */writeTerminal:(text:string)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -29,7 +29,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
   await installNativeBridge(page);
   await page.addInitScript(({snapshot,bound,reference,options})=>{
     const claude=(options.agent??'claude')==='claude';
-    window.agentViewDesign={inputs:[],tabCalls:[],finishTab:()=>{},emit:()=>{throw new Error('The live stream is not open yet');}};
+    window.agentViewDesign={inputs:[],tabCalls:[],finishTab:()=>{},emit:()=>{throw new Error('The live stream is not open yet');},writeTerminal:()=>{throw new Error('The terminal is not attached yet');}};
     let connections=0;
     // Keep the top bar so the same header shows on a phone and on the desktop project.
     localStorage.setItem('lazysh.show-top-bar.v1','true');
@@ -44,12 +44,14 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
         case 'connect':return {sessionId:`ssh-${++connections}`};
         case 'attach_tmux':{
           const session=`display-${String(args.name)}`,events=args.events as {onmessage:(event:unknown)=>void};
-          setTimeout(()=>events.onmessage({type:'data',data:[...new TextEncoder().encode(options.terminal??'$ claude\r\n')]}));
+          window.agentViewDesign.writeTerminal=text=>events.onmessage({type:'data',data:[...new TextEncoder().encode(text)]});
+          setTimeout(()=>window.agentViewDesign.writeTerminal(options.terminal??'$ claude\r\n'));
           return {sessionId:session};
         }
         case 'tmux_chat':{
           const action=args.action as {kind:string;operation?:number;input?:{kind:string}};
           window.agentViewDesign.inputs.push(action);
+          window.agentViewDesign.onAction?.(action);
           if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:'%3'}};
           if(action.kind==='bind')return bound;
           if(action.kind==='release')return {kind:'released'};
