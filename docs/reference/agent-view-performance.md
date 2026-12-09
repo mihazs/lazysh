@@ -11,7 +11,7 @@ The question it answers: how long from tapping the Agent view to the latest mess
 | Budget | Where it is measured | Status |
 | --- | --- | --- |
 | First meaningful content (the latest messages) under 1 s on a LAN link after tapping the Agent view | Modelled SSH link, production bundle (below) | see [Results](#results) |
-| Last-known content shown instantly (under 100 ms) while the refresh runs | Production bundle | met for tmux and Zellij on desktop (62 ms); not met for Herdr (about 580 ms); no phone number |
+| Last-known content shown instantly (under 100 ms) while the refresh runs | Production bundle | met for tmux, Zellij and Herdr on desktop with the modelled link (62 ms, 93 ms); not met with a 4x CPU throttle (320 ms); no phone number |
 | No main-thread task above 50 ms during load | Chromium long tasks; 4x CPU throttle as a phone proxy (under 200 ms) | see [Results](#results) |
 | 60 fps scrolling | Chromium frame intervals | see [Results](#results) |
 | A streaming update costs O(changed rows) | React render counts | see [Results](#results) |
@@ -283,7 +283,37 @@ Desktop Chromium on the Ryzen 9 5900X, five runs, production bundle, concurrent 
 | Herdr, mobile | 579 ms | 611 ms (unchanged: Herdr takes its binding from the server list and the tree, not remembered yet) |
 | Herdr, mobile, 4x CPU | 754 ms | 796 ms (unchanged) |
 
-Remaining for the under-100 ms budget: the Herdr path, and a phone measurement.
+### Revisit before the focused pane is read (Herdr)
+
+A Herdr terminal takes its conversation from the focused pane: the server list, then the tree, then the link Herdr reports for that pane
+(three sequential steps on the mobile link model, about 170 ms each) before the cached messages could be shown. The link is now remembered
+in memory like the tmux binding (`rememberBinding` under `herdr:<session>`, same lifetime, same drop on an access-epoch change), so a
+terminal whose focused pane was linked before shows and reads that conversation at once while the list and the tree are read again. The
+read is the host's own check of that exact pane. Only the read-only conversation is shown early: the message field, the docks and the agent
+list wait for the live reading, and a pane that no longer holds the agent hides the conversation again. Tests: `AgentView.test.tsx`,
+"coming back to a Herdr terminal whose focused pane was linked to a conversation".
+
+Desktop Chromium on the Ryzen 9 5900X, five runs, production bundle, concurrent host activity (so the spread is wide), modelled SSH link
+(not a phone), 2026-12-08:
+
+| Scenario (Herdr revisit) | Before (2026-12-07) | After, median | After, runs |
+| --- | ---: | ---: | --- |
+| Mobile link | 611 ms | **93 ms** | 79, 85, 251, 111, 93 |
+| Mobile link, 4x CPU | 796 ms | **320 ms** | 402, 320, 423, 314, 247 |
+
+The 4x CPU case stays above 100 ms: it is the mount and first render of 100 messages on a throttled CPU, not host round trips.
+The same bench with the phone viewport (still desktop Chromium) gave medians of 66 ms and 266 ms. Remaining for the under-100 ms budget:
+rendering cost at phone CPU speed, and a measurement on a real phone, which stays with the owner.
+
+### Guardrails that do not depend on the clock
+
+Wall-clock thresholds are flaky on shared machines, so the regression guards count work instead:
+
+- `ChatPanel.openBudget.test.tsx` (Vitest) opens the recorded 100-message `typical` page and asserts one host read, at most 3 message
+  projections and at most 5 React commits (measured: 3 and 5); one more message over a poll costs one read, one projection and at most 3 commits.
+- The `agent-view-bench.spec.ts` smoke run (part of the default e2e run) asserts the native commands of an open: a tmux open reads
+  the reports once and issues at most 6 native commands before its first conversation read, and a Herdr revisit starts reading the
+  remembered conversation before the tree answers.
 
 ### Not measured
 
