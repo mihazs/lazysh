@@ -172,8 +172,9 @@ pub fn start_when(kind: Kind, stand_in: &Path, draft: bool, ready: &str) -> Opti
         herdr: None,
         log: log.clone(),
     };
+    // Run through its own shebang: `sh` is dash on Debian and Ubuntu, which cannot read the Codex stand-in's bash.
     let script = format!(
-        "sh {} {}{}",
+        "{} {}{}",
         stand_in.display(),
         log.display(),
         if draft { " draft" } else { "" }
