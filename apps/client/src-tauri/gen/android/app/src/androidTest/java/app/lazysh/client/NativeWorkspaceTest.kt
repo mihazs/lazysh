@@ -4092,23 +4092,29 @@ class NativeWorkspaceTest {
                   return tabs.length===2 && tabs[1].textContent.trim()===${JSONObject.quote(child)} && tabs[1].getAttribute('aria-selected')==='true';})()
             """)
         }
+        val observeJump = { remaining: Long ->
+            evaluate(scenario, """(()=>{const panel=document.querySelector(${JSONObject.quote(jumpPanel)});
+              return JSON.stringify({present:!!panel,marker:panel?$jumpMarker(panel):null,
+                text:panel?.innerText.replace(/\s+/g,' ').slice(0,300),
+                navigation:Array.from(document.querySelectorAll('.workspace-navigation-modes button')).map(x=>({text:x.textContent.trim(),active:x.getAttribute('aria-pressed')}))});})()""", remaining)
+        }
         fun jump(target: JSONObject, current: JSONObject) {
             openOwnedWorkspaces(scenario)
             // The current marker must come from the live tmux binding, including a switch made by the numbered control.
-            awaitDocument(scenario, "live tmux Jump To marks ${title(current)} current", """
+            awaitDocument(scenario, "live $binary Jump To marks ${title(current)} current", """
                 (()=>{const panels=document.querySelectorAll(${JSONObject.quote(jumpPanel)});
                   if(panels.length!==1 || panels[0].querySelector('[role=status],[role=alert]'))return false;
                   const found=$jumpMarker(panels[0]);
                   return found.windows.length===2 && found.panes===2 && found.marked===1 && found.onPane && found.owner===${JSONObject.quote(title(current))} &&
                     found.windows.includes(${JSONObject.quote(title(target))});})()
-            """)
+            """, observe = observeJump)
             click("//section[@aria-label='$jumpLabel']//button[normalize-space(.)='${title(target)}']")
-            awaitDocument(scenario, "tmux Jump To reached ${title(target)}", """
+            awaitDocument(scenario, "$binary Jump To reached ${title(target)}", """
                 (()=>{const panel=document.querySelector(${JSONObject.quote(jumpPanel)});
                   if(!panel)return true;
                   const found=$jumpMarker(panel);
                   return !panel.querySelector('[role=status],[role=alert]') && found.marked===1 && found.onPane && found.owner===${JSONObject.quote(title(target))};})()
-            """)
+            """, observe = observeJump)
         }
         fun numbered(target: JSONObject) {
             sessionView(scenario, "Sessions")
