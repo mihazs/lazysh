@@ -1,0 +1,2 @@
+- show live Herdr agents in local sessions
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.24.0

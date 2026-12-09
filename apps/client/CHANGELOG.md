@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.24.0
+
+### Minor Changes
+
+- feat(multiplexers): show live Herdr agents in local sessions ([#4223](https://github.com/mihazs/lazysh/pull/4223))
+
+  <details><summary>Details</summary>
+
+  The Agents view of a desktop session on the default local shell lists the live Herdr agents next to the reported activity, using the status this device's companion reports. Other local targets keep their existing limitations.
+
+  </details>
+
 ## 2.23.1
 
 ### Patch Changes
