@@ -1885,6 +1885,35 @@ test('Enter sends from a hardware keyboard and stays a line break on a touch key
   await expect.poll(async()=>(await fixture(page)).inputs.filter(input=>(input as {input?:{kind:string}}).input?.kind==='request_stop').length).toBe(1);
 });
 
+test('Stop shows only while the agent runs a turn: Send and the composer keep their place when it goes, and its focus moves to the message box',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  const stop=agent.getByRole('button',{name:'Request stop',exact:true}),send=agent.getByRole('button',{name:'Send to the agent',exact:true});
+  const composer=agent.getByRole('region',{name:'Message composer'}),draft=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
+  // The working line under the composer goes with the turn and moves the whole composer; what Stop must not move is Send inside it.
+  const geometry=async()=>{
+    const [sent,box]=await Promise.all([send.boundingBox(),composer.boundingBox()]);
+    return {send:{width:sent!.width,height:sent!.height,right:box!.x+box!.width-sent!.x,bottom:box!.y+box!.height-sent!.y},composer:{x:box!.x,width:box!.width,height:box!.height}};
+  };
+  await expect(stop).toBeVisible();
+  const target=await stop.boundingBox();expect([target!.width,target!.height]).toEqual([44,44]);
+  // The quick inserts show while the field has the focus, so both measures are taken with it focused.
+  await draft.focus();
+  const working=await geometry();
+  await stop.focus();
+  // The agent finished its turn: Stop goes after a short grace, hands its focus to the message box, and nothing else moves.
+  await page.evaluate(()=>{window.agentView.state='done';});
+  await expect(stop).toHaveCount(0,{timeout:10000});
+  await expect(draft).toBeFocused();
+  const idle=await geometry();
+  expect(idle).toEqual(working);
+  await expect(send).toBeVisible();
+  // A new turn brings it back at once.
+  await page.evaluate(()=>{window.agentView.state='working';});
+  await expect(stop).toBeVisible({timeout:10000});
+  expect(await geometry()).toEqual(working);
+});
+
 test('a message queued while the agent works shows as a card between the turns and the composer, and goes once taken',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
@@ -1908,6 +1937,8 @@ test('holds Send while the agent waits for an answer, so Enter cannot answer its
   const send=agent.getByRole('button',{name:'Send to the agent',exact:true});
   await expect(agent.getByText(/The agent is waiting for your answer/)).toBeVisible({timeout:8000});
   await expect(send).toBeDisabled();
+  // A dialog is open: Escape would not interrupt a turn, so there is no Stop beside the held Send.
+  await expect(agent.getByRole('button',{name:'Request stop',exact:true})).toHaveCount(0);
   // A touch keyboard keeps Enter as a new line; a hardware keyboard's Enter would send.
   if(testInfo.project.name==='desktop')await draft.press('Enter');
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
@@ -1915,6 +1946,7 @@ test('holds Send while the agent waits for an answer, so Enter cannot answer its
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   await page.evaluate(()=>{window.agentView.state='working';});
   await expect(send).toBeEnabled({timeout:8000});
+  await expect(agent.getByRole('button',{name:'Request stop',exact:true})).toBeVisible();
   await expect(draft).toHaveValue('no, use the trash instead');
   await send.click();
   await expect(agent.getByText('Answered: no, use the trash instead',{exact:true})).toBeVisible({timeout:6000});

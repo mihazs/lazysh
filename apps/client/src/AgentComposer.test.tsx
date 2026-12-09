@@ -23,9 +23,9 @@ const tmuxLabels={backend:'tmux' as const,hostLabel:'host',terminalLabel:'work'}
 const actions=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='tmux_chat'||command==='herdr_chat').map(([,args])=>(args as {action:{kind:string;input?:unknown;operation?:number}}).action);
 const inputs=()=>actions().filter(action=>action.kind==='input');
 function mount(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
-  const access=captureAccess();
-  const view=render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage {...props}/>);
-  return {view,access};
+  const access=captureAccess(),invoke=bindProtectedInvoke(access);
+  const view=render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={invoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage running {...props}/>);
+  return {view,access,invoke};
 }
 const box=()=>screen.getByRole('textbox',{name:t('chatDraftLabel')}) as HTMLTextAreaElement;
 const type=(value:string)=>fireEvent.change(box(),{target:{value}});
@@ -124,6 +124,52 @@ it('requests a stop only on the second press, once',async()=>{
   await waitFor(()=>expect(inputs()).toHaveLength(1));
   expect(inputs()[0]).toMatchObject({operation:1,input:{kind:'request_stop'}});
   expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).toBeNull();
+});
+
+const stopButton=()=>screen.queryByRole('button',{name:t('chatTerminalStop')});
+
+it('shows Stop only while the agent runs a turn, and drops a half-made confirmation when it goes',async()=>{
+  vi.useFakeTimers({shouldAdvanceTime:true});
+  try {
+    const {view,access,invoke}=mount({running:false});
+    await screen.findByRole('button',{name:t('agentComposerSend')});
+    // Idle, waiting, blocked and unknown states reach the composer as running=false: no Stop, and Send is still there.
+    expect(stopButton()).toBeNull();
+    const rerender=(props:Partial<Parameters<typeof AgentComposer>[0]>)=>view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={invoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage {...props}/>);
+    rerender({running:true});
+    const stop=await waitFor(()=>{const button=screen.getByRole<HTMLButtonElement>('button',{name:t('chatTerminalStop')});expect(button.disabled).toBe(false);return button;});
+    fireEvent.click(stop);
+    await screen.findByRole('button',{name:t('agentComposerStopConfirm')});
+    rerender({running:false});
+    // The grace keeps it through a blink; then it goes and nothing was sent.
+    expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).not.toBeNull();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).toBeNull();
+    expect(stopButton()).toBeNull();
+    expect(inputs()).toHaveLength(0);
+    rerender({running:true});expect(await screen.findByRole('button',{name:t('chatTerminalStop')})).toBeTruthy();
+    expect(screen.getByRole('button',{name:t('agentComposerSend')})).toBeTruthy();
+  } finally {vi.useRealTimers();}
+});
+
+it('hides Stop while a dialog holds the composer even if the agent reports work',async()=>{
+  mount({running:true,holdSend:true});
+  await screen.findByRole('button',{name:t('agentComposerSend')});
+  await waitFor(()=>expect(box()).toBeTruthy());
+  expect(stopButton()).toBeNull();
+});
+
+it('moves the focus to the message box when the focused Stop goes away',async()=>{
+  vi.useFakeTimers({shouldAdvanceTime:true});
+  try {
+    const {view,access,invoke}=mount({running:true});
+    const stop=await screen.findByRole('button',{name:t('chatTerminalStop')});
+    stop.focus();expect(document.activeElement).toBe(stop);
+    view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={invoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage running={false}/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(stopButton()).toBeNull();
+    expect(document.activeElement).toBe(box());
+  } finally {vi.useRealTimers();}
 });
 
 it('refuses to send when the pane the agent runs in is not the terminal, and offers Stage with the reason',async()=>{
