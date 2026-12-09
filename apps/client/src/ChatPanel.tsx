@@ -262,7 +262,7 @@ export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: R
 
 /** `shown` false keeps an opened reader, its position and the unsent draft while another session view is in front.
  * `bound` opens and follows that conversation without the picker; `timeline` groups messages by turn. */
-export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[])=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null }) {
+export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[])=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string }) {
   useUi();
   const [access]=useState(()=>reportedHistory?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(access),[access]);
@@ -808,7 +808,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {message.blocks.map((block, index) => {
         if (timeline && (isPlanBlock(block) || isThinking(block))) return null;
         if (paired(block)) return null;
-        if (timeline && block.id && block.type === 'tool_use' && !block.card) return <AgentToolCard key={index} use={block} result={toolResults.get(block.id)} live={liveCalls.has(block.id)} resultMessage={resultAnchors.get(block.id)} />;
+        if (timeline && block.id && block.type === 'tool_use' && !block.card) return <AgentToolCard key={index} use={block} result={toolResults.get(block.id)} live={liveCalls.has(block.id)} resultMessage={resultAnchors.get(block.id)} folder={folder} />;
         const card = block.card && <ChatCard card={block.card} body={block.text} answered={!!block.id && (answered.has(block.id) || toolResults.has(block.id))} inline={timeline} result={block.id ? toolResults.get(block.id)?.text : undefined} onOpenTerminal={onOpenTerminal} answerer={block.id && block.id===pendingQuestion && (bound?.agent==='claude' || bound?.agent==='codex') ? answerer : undefined} keys={bound?.agent==='codex' ? 'codex' : 'claude'} screen={answerScreen} dock={dock} />;
         if (timeline && block.card?.kind === 'question') return <Fragment key={index}>{card}</Fragment>;
         // In the conversation timeline an admitted image is a visible control in the bubble, not a folded row.
@@ -858,7 +858,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {explorer && <AgentWorkflowExplorer work={work ?? []} id={explorer} hidden={!!child} onBack={() => setExplorer(undefined)} onOpen={openChild} />}
       {child && <div className="agent-child">
         <header><button type="button" className="subtle-button" onClick={() => setChild(undefined)}><ArrowLeft size={18} aria-hidden="true"/>{t(explorer ? 'agentWorkflowBack' : 'agentStatusBack')}</button><strong title={child.title}>{child.title}</strong></header>
-        <ChatPanel sessionId={sessionId} bound={{agent: child.agent, path: child.path}} timeline allowStage={false} />
+        <ChatPanel sessionId={sessionId} bound={{agent: child.agent, path: child.path}} timeline allowStage={false} folder={folder} />
       </div>}
       {!bound && <>
       <h3>{t("chatTitle")}</h3>
