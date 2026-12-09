@@ -21,7 +21,7 @@ describe('liftInputBox on recorded screens', () => {
   });
   it('reads a box that shows the editor hint on its status row, and a recalled history entry', () => {
     expect(claude('claude-input-lines-editor-hint')).toEqual({kind: 'text', text: 'line one\nline two\nline threeor'});
-    expect(claude('claude-input-history')).toEqual({kind: 'text', text: 'second old prompt that is long enough'});
+    expect(claude('claude-input-history')).toEqual({kind: 'text', text: 'second old prompt that is long enough', history: true});
   });
   it('reads the caret from the terminal cursor, which Claude Code and Codex park on it (cursor cells measured with tmux)', () => {
     const at = (agent: string, name: string, x: number, y: number) => liftInputBox(agent, dialogScreen(name), {x, y});

@@ -975,15 +975,42 @@ const emptiesOnClear=(pane:ReturnType<typeof paneScreen>)=>vi.mocked(invoke).moc
   return tmuxChatReply(command,args);
 });
 
-it('empties the input box and pastes the composer text into it, once, when the text settles',async()=>{
+it('empties the input box and pastes the composer text into it, once, when the text is cut short',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));emptiesOnClear(pane);
   mount({screen:pane.source,conversation:mirrorOf('/mirror/e.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
-  type('hello world');
+  type('hello');
   await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','insert']));
-  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hello world'}]);
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hello'}]);
   expect(inputs().map(action=>action.operation)).toEqual([1,2]);
-  await afterSettle();expect(inputs()).toHaveLength(2);expect(box().value).toBe('hello world');
+  await afterSettle();expect(inputs()).toHaveLength(2);expect(box().value).toBe('hello');
+});
+
+it('pastes only the added text when the composer continues the box, with a Syncing note while it runs',async()=>{
+  const pane=paneScreen(claudeBox('hello wor'));
+  let release:()=>void=()=>undefined;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
+    if(input?.kind==='insert')await new Promise<void>(resolve=>{release=resolve;});
+    if(input?.kind==='insert')pane.show(claudeBox(`hello wor${input.text}`));
+    return tmuxChatReply(command,args);
+  });
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/append.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hello world');
+  expect(await screen.findByText(t('agentMirrorSyncing'))).toBeTruthy();
+  release();
+  await waitFor(()=>expect(screen.queryByText(t('agentMirrorSyncing'))).toBeNull());
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'ld'}]);
+  expect(screen.queryByText(t('agentMirrorFailed'))).toBeNull();expect(box().value).toBe('hello world');
+});
+
+it('clears from the end of the line when the box caret is in the middle of its text',async()=>{
+  const pane=paneScreen(claudeBox('hello wXYor'),undefined,{x:10,y:2});emptiesOnClear(pane);
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/middle.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wXYor'));
+  type('hello wXYorld');
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello wXYorld'}]));
 });
 
 it('writes into an empty box without clearing it, and clears a box for an emptied composer',async()=>{
@@ -1006,14 +1033,18 @@ it('leaves the box alone when it holds text typed there since the last sync, or 
   type('mine');await afterSettle();expect(inputs()).toEqual([]);
 });
 
-it('does not insert when the box does not empty after the clear, and does not try the same text again',async()=>{
+it('does not insert when the box does not empty after the clear, says why, and tries again on Retry',async()=>{
   const pane=paneScreen(claudeBox('left of the caret'));
   mount({screen:pane.source,conversation:mirrorOf('/mirror/i.jsonl')});
   await waitFor(()=>expect(box().value).toBe('left of the caret'));
-  type('left of the caret!');
+  type('left of the');
   await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input']));
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,2200));});
-  expect(inputs()).toHaveLength(1);expect(screen.getByText(t('agentMirrorSkipped'))).toBeTruthy();expect(box().value).toBe('left of the caret!');
+  expect(inputs()).toHaveLength(1);expect(screen.getByText(t('agentMirrorStuck'))).toBeTruthy();expect(box().value).toBe('left of the');
+  emptiesOnClear(pane);
+  fireEvent.click(screen.getByRole('button',{name:t('agentMirrorRetry')}));
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert']));
+  await waitFor(()=>expect(screen.queryByText(t('agentMirrorStuck'))).toBeNull());
 });
 
 it('writes nothing while an IME composition is open',async()=>{
