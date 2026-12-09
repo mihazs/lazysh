@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 2.32.0
+
+### Minor Changes
+
+- feat(agents): answer Codex's update prompt and syntax theme list from the Agent view ([#4309](https://github.com/mihazs/lazysh/pull/4309))
+
+  <details><summary>Details</summary>
+
+  Codex's update prompt now shows the command Update now runs, with Skip and Skip until next version, and nothing runs until a tap. Its `/theme` list (Select Syntax Theme) is a card of theme names with the current one marked; the syntax preview stays in the terminal.
+
+  </details>
+- feat(agents): rewind a Codex conversation from the Agent view and edit an earlier message ([#4295](https://github.com/mihazs/lazysh/pull/4295))
+
+  <details><summary>Details</summary>
+
+  For Codex 0.174.0 in tmux, Zellij and Herdr, **Rewind to an earlier message** in the Agent view options opens Codex's own rewind (Esc, Esc) and shows the terminal so you pick the message there. **Edit and resend from here** on a message presses Esc, Esc, Left once for each later message and Enter, and puts that message in the composer to edit and send again. Each key is pressed only after the screen is read again and shows the screen it was chosen from. The agent must be idle with an empty input box, nothing is pressed otherwise, and the plan stops with a note if Codex shows another screen or puts back another message. It rewinds the conversation only: Codex restores no files, and no key of the plan could ask it to.
+
+  </details>
+
 ## 2.31.0
 
 ### Patch Changes

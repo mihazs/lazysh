@@ -19,7 +19,7 @@ debug = "line-tables-only"
 opt-level = 3
 
 [workspace.package]
-version = "2.31.0"
+version = "2.32.0"
 license = "GPL-3.0-or-later"
 
 [profile.release]
