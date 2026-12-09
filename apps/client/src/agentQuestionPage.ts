@@ -34,3 +34,35 @@ export async function readScreen(source: ScreenSource): Promise<readonly string[
   await source.readAgain?.();
   return rowsNow(source);
 }
+
+const tabRow = /^←\s.*✔ Submit\s+→$/;
+const footerRow = /Esc to cancel$/;
+/** The rows of the page the dialog shows, from its tab row down to its footer (or its last row): what a guarded arrow or Escape is checked against.
+ * Undefined when the screen shows no Claude Code question dialog. */
+export function pageBlock(screen: readonly string[]): readonly string[] | undefined {
+  const rows = screen.map(row => row.trimEnd());
+  const start = rows.map(row => tabRow.test(row.trim())).lastIndexOf(true);
+  if (start < 0) return undefined;
+  const footer = rows.findIndex((row, index) => index > start && footerRow.test(row.trim()));
+  let end = footer < 0 ? rows.length - 1 : footer;
+  while (end > start && !rows[end].trim()) end--;
+  return rows.slice(start, end + 1);
+}
+
+/** The answers Claude Code lists on its review page (`● Question` over `→ Answer`), one `Question → Answer` line each; empty when the screen is not that page. */
+export function reviewAnswers(screen: readonly string[]): readonly string[] {
+  const rows = screen.map(row => row.trim());
+  const start = rows.findIndex(row => normal(row) === 'Review your answers');
+  if (start < 0) return [];
+  const answers: string[] = [];
+  let question = '', answer: string | undefined;
+  const flush = () => {if (question && answer) answers.push(`${question} → ${answer}`); question = ''; answer = undefined;};
+  for (const row of rows.slice(start + 1)) {
+    if (/^Ready to submit/.test(row) || optionRow.test(row)) break;
+    if (row.startsWith('●')) {flush(); question = row.slice(1).trim();}
+    else if (row.startsWith('→')) answer = row.slice(1).trim();
+    else if (row) {if (answer === undefined) question = `${question} ${row}`.trim(); else answer = `${answer} ${row}`;}
+  }
+  flush();
+  return answers;
+}

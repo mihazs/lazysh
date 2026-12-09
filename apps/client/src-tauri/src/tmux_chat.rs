@@ -285,6 +285,14 @@ pub enum Input {
     Dismiss {
         seen: Vec<String>,
     },
+    /// One Left arrow, which Claude Code's question dialog reads as the previous page, only if the pane still shows the page `seen` once.
+    Back {
+        seen: Vec<String>,
+    },
+    /// One Right arrow, the next page of that dialog, under the same screen guard as `Back`.
+    Next {
+        seen: Vec<String>,
+    },
     /// One key of Codex's rewind (checked on 0.174.0): Escape (twice) opens its transcript, Left picks the previous prompt, Enter takes the
     /// prompt it shows. The pane is read again right before the key and must show `seen` exactly once; each key names the screen it is for.
     Rewind {
@@ -309,9 +317,7 @@ impl Input {
             enter,
             space: false,
             across: false,
-            seen: ["Pick one", "1. Yes", "Enter to confirm"]
-                .map(String::from)
-                .to_vec(),
+            seen: Self::seen_for_test(),
         }
     }
     /// A rewind key whose block passes validation, for tests of the paths that never compare `seen` with a pane.
@@ -331,6 +337,28 @@ impl Input {
                 .to_vec(),
             },
         }
+    }
+    /// `Back` and `Next` over the same block, with the key names Herdr and Zellij take for them.
+    pub(crate) fn step_cases_for_test() -> [(Self, &'static str); 2] {
+        [
+            (
+                Self::Back {
+                    seen: Self::seen_for_test(),
+                },
+                "left",
+            ),
+            (
+                Self::Next {
+                    seen: Self::seen_for_test(),
+                },
+                "right",
+            ),
+        ]
+    }
+    pub(crate) fn seen_for_test() -> Vec<String> {
+        ["Pick one", "1. Yes", "Enter to confirm"]
+            .map(String::from)
+            .to_vec()
     }
 }
 /// What `Send` takes in one tmux command.
@@ -442,7 +470,11 @@ impl Input {
             {
                 return Err(invalid())
             }
-            Self::Dismiss { seen } if !seen_valid(seen) => return Err(invalid()),
+            Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
+                if !seen_valid(seen) =>
+            {
+                return Err(invalid())
+            }
             Self::Rewind { key, seen } if !seen_valid(seen) || !rewind_screen_valid(*key, seen) => {
                 return Err(invalid())
             }
@@ -526,11 +558,27 @@ impl Input {
                 if *end { "C-e " } else { "" },
                 ["C-u"; 2 * CLEAR_LINES as usize + 1][..2 * usize::from(*lines) + 1].join(" ")
             ),
-            Self::Submit { .. } | Self::Pick { .. } | Self::Rewind { .. } => {
+            Self::Submit { .. }
+            | Self::Pick { .. }
+            | Self::Rewind { .. }
+            | Self::Back { .. }
+            | Self::Next { .. } => {
                 format!("send-keys -t {pane} {}", self.dialog_keys().join(" "))
             }
         };
         Ok(command)
+    }
+    /// Whether the input is a dialog answer written as named keys (`dialog_keys`), which Herdr and Zellij take as they are.
+    pub(crate) fn is_key_answer(&self) -> bool {
+        matches!(
+            self,
+            Self::Select { .. }
+                | Self::Submit { .. }
+                | Self::Pick { .. }
+                | Self::Rewind { .. }
+                | Self::Back { .. }
+                | Self::Next { .. }
+        )
     }
     /// The keys of a dialog answer by name, as a person presses them: an option's digit, `Up`, `Down` and `Enter`. Empty for any other input.
     pub(crate) fn dialog_keys(&self) -> Vec<String> {
@@ -564,6 +612,8 @@ impl Input {
                 RewindKey::Confirm => "Enter",
             }
             .to_owned()],
+            Self::Back { .. } => vec!["Left".to_owned()],
+            Self::Next { .. } => vec!["Right".to_owned()],
             _ => Vec::new(),
         }
     }
@@ -1037,7 +1087,9 @@ impl Control {
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
                 if let Input::Pick { seen, .. }
                 | Input::Dismiss { seen }
-                | Input::Rewind { seen, .. } = &input
+                | Input::Rewind { seen, .. }
+                | Input::Back { seen }
+                | Input::Next { seen } = &input
                 {
                     // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
                     let program = bound.source.agent.pane_program();
@@ -1437,7 +1489,15 @@ mod tests {
             ),
         ] {
             assert!(with(seen.clone()).validate().is_err(), "{name}");
-            assert!(Input::Dismiss { seen }.validate().is_err(), "{name}");
+            assert!(
+                Input::Dismiss { seen: seen.clone() }.validate().is_err(),
+                "{name}"
+            );
+            assert!(
+                Input::Back { seen: seen.clone() }.validate().is_err(),
+                "{name}"
+            );
+            assert!(Input::Next { seen }.validate().is_err(), "{name}");
         }
         assert!(with(vec!["x".repeat(SEEN_ROW_BYTES); SEEN_ROWS])
             .validate()
@@ -1767,6 +1827,19 @@ mod tests {
             serde_json::from_str::<Input>(&format!(r#"{{"kind":"dismiss",{seen}}}"#)).unwrap();
         assert_eq!(dismiss.keys("%12").unwrap(), "send-keys -t %12 Escape");
         assert!(serde_json::from_str::<Input>(r#"{"kind":"dismiss"}"#).is_err());
+        // A page change is one arrow, and only for the page block the card was read from.
+        for (kind, key) in [("back", "Left"), ("next", "Right")] {
+            let step =
+                serde_json::from_str::<Input>(&format!(r#"{{"kind":"{kind}",{seen}}}"#)).unwrap();
+            assert_eq!(step.keys("%12").unwrap(), format!("send-keys -t %12 {key}"));
+            assert!(step.validate_for(&ordinary_source()).is_ok());
+            assert!(step.validate_for(&dialog_source(Agent::Claude)).is_err());
+            assert!(serde_json::from_str::<Input>(&format!(r#"{{"kind":"{kind}"}}"#)).is_err());
+            assert!(serde_json::from_str::<Input>(&format!(
+                r#"{{"kind":"{kind}",{seen},"keys":"x"}}"#
+            ))
+            .is_err());
+        }
         assert!(serde_json::from_str::<Input>(&format!(
             r#"{{"kind":"pick","rows":1,"enter":true,{seen}}}"#
         ))

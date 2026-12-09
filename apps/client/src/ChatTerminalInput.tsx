@@ -12,7 +12,7 @@ export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';i
  * `clear_input` and `insert` are how the composer's text goes into the agent's own input box without Enter (tmux, Zellij, and Herdr with its pane target): Ctrl+U for each of `lines` lines (Ctrl+E first with `end`), and one bracketed paste.
  * A `pick` names the rows of the dialog it was read from (`seen`): the host reads the pane again right before the key and sends nothing unless the pane shows exactly that dialog, once.
  * A `rewind` is one key of Codex's rewind (Escape, Left, Enter) with the same rule; `agentRewind.ts` plans them. */
-export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;/** Ticks the row it lands on (a check list) instead of Enter. */space?:boolean;/** The options sit side by side: the rows are moves of Left and Right. */across?:true;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm';seen:readonly string[]}|{kind:'request_stop'}|{kind:'clear_input';lines:number;end?:true}|{kind:'insert';text:string}>;
+export type DialogAnswer=Readonly<{kind:'select';option:number;of:number}|{kind:'submit';of:number}|{kind:'send';text:string}|{kind:'type';text:string}|{kind:'cycle_mode'}|{kind:'pick';rows:number;enter:boolean;/** Ticks the row it lands on (a check list) instead of Enter. */space?:boolean;/** The options sit side by side: the rows are moves of Left and Right. */across?:true;seen:readonly string[]}|{kind:'dismiss';seen:readonly string[]}|{kind:'back';seen:readonly string[]}|{kind:'next';seen:readonly string[]}|{kind:'rewind';key:'open'|'back'|'confirm';seen:readonly string[]}|{kind:'request_stop'}|{kind:'clear_input';lines:number;end?:true}|{kind:'insert';text:string}>;
 /** Where Shift+Tab landed, as the agent's status line showed it; `unconfirmed` when the screen was not recognised. */
 export const permissionModes=['default','acceptEdits','plan','auto','bypassPermissions','unconfirmed'] as const;
 export type PermissionMode=typeof permissionModes[number];
@@ -37,7 +37,7 @@ type Problem={key:FailureKey;raw?:string}|{raw:string};
 /** Failures that prove nothing was written; after any other failure of a send, delivery is unknown. */
 const refusals:readonly FailureKey[]=['chatTerminalInvalid','chatTerminalStale','chatTerminalBusy','chatHerdrBlocked','chatHerdrRejected','chatHerdrOffline'];
 /** The dialog answers a Herdr pane leaves to Herdr's own agent input (one typed line, the composer text going in and out of its box, a Codex rewind key): the guard writes the named dialog keys itself. */
-const stockKinds:readonly string[]=['type','clear_input','insert','rewind'];
+const stockKinds:readonly string[]=['back','next','type','clear_input','insert','rewind'];
 const offline=['disconnected','timeout','ssh_error','ssh_host_tools_closed','ssh_open_busy','app_locked'];
 const invalid=()=>new InputFailure('chatTerminalInvalidReply');
 const wellFormed=(value:string)=>!/[\uD800-\uDFFF]/u.test(value);
