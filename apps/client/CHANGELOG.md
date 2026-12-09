@@ -1,5 +1,21 @@
 # @lazysh/client
 
+## 2.19.0
+
+### Minor Changes
+
+- feat(settings): manage Whisper dictation models in Preferences without a session ([#4033](https://github.com/mihazs/lazysh/pull/4033))
+
+  <details><summary>Details</summary>
+
+  Preferences now has a Dictation models page that downloads, imports and removes local Whisper models without an open terminal session. Voice keeps model choice, language and recording, and links to the page. The page is locked while dictation records or transcribes, and Voice cannot start recording while it is open. Parakeet and Apple assets still live in Voice.
+
+  </details>
+
+### Patch Changes
+
+- test(agents): check the Agent view header regions with axe and the arrow keys ([#4038](https://github.com/mihazs/lazysh/pull/4038))
+
 ## 2.18.0
 
 ### Minor Changes

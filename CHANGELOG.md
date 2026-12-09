@@ -10,6 +10,17 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.19.0] - 2026-12-09
+
+### New
+
+- **settings:** manage Whisper dictation models in Preferences without a session ([#4033](https://github.com/mihazs/lazysh/pull/4033))
+- **notifications:** Accept a verified multiplexer failure from a connected client for relay delivery ([#4041](https://github.com/mihazs/lazysh/pull/4041))
+
+### Under the hood
+
+- **agents:** check the Agent view header regions with axe and the arrow keys ([#4038](https://github.com/mihazs/lazysh/pull/4038))
+
 ## [2.18.0] - 2026-12-08
 
 ### New
