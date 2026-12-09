@@ -380,8 +380,10 @@ pub(super) fn normalize(
     data: &Value,
     parts: Option<&[Value]>,
     time: i64,
-) -> Result<Option<Value>> {
+) -> Result<Vec<Value>> {
     let mut blocks = Vec::new();
+    // Parts and roles this adapter does not map: each is shown by its type alone, never by its content.
+    let mut unmapped: Vec<String> = Vec::new();
     // OpenCode records a compaction as a message of its own: a V1 user message holding one `compaction` part, or a V2 `compaction` role.
     let mut compacted = role == "compaction";
     if kind == Schema::V2 && role == "user" {
@@ -442,7 +444,7 @@ pub(super) fn normalize(
                 "compaction" => compacted = true,
                 "step-start" | "step-finish" | "snapshot" | "patch" | "retry" | "agent"
                 | "subtask" => {}
-                _ => return Err(Error::InvalidEvent),
+                other => unmapped.push(other.into()),
             }
         }
     } else {
@@ -475,7 +477,7 @@ pub(super) fn normalize(
                 None,
             )),
             "compaction" | "idle" | "agent-switched" | "model-switched" | "location-switched" => {}
-            _ => return Err(Error::InvalidEvent),
+            other => unmapped.push(other.into()),
         }
     }
     if role == "assistant" && data.get("error").is_some_and(|error| !error.is_null()) {
@@ -489,12 +491,33 @@ pub(super) fn normalize(
     let timestamp = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(time)
         .ok_or(Error::InvalidEvent)?
         .to_rfc3339();
-    if blocks.is_empty() {
-        return Ok(compacted.then(|| super::events::compacted(id, &json!(timestamp))));
+    let mut messages = Vec::new();
+    if !blocks.is_empty() {
+        let mut message = json!({"id":id,"role":if role=="user" {"user"}else{"assistant"},"blocks":blocks,"timestamp":timestamp});
+        database::opencode_usage(&mut message, data);
+        messages.push(message);
+    } else if compacted {
+        messages.push(super::events::compacted(id, &json!(timestamp)));
     }
-    let mut message = json!({"id":id,"role":if role=="user" {"user"}else{"assistant"},"blocks":blocks,"timestamp":timestamp});
-    database::opencode_usage(&mut message, data);
-    Ok(Some(message))
+    let mut labels: Vec<String> = Vec::new();
+    for kind in unmapped {
+        let label: String = kind.chars().filter(|c| !c.is_control()).collect();
+        let label = if label.trim().is_empty() {
+            "unknown".into()
+        } else {
+            label
+        };
+        if !labels.contains(&label) {
+            messages.push(super::events::unmapped_message(
+                &format!("{id}:unmapped:{}", labels.len()),
+                &label,
+                "",
+                &json!(timestamp),
+            ));
+            labels.push(label);
+        }
+    }
+    Ok(messages)
 }
 
 fn tool(part: &Value, blocks: &mut Vec<Value>) -> Result<()> {
@@ -635,25 +658,31 @@ pub(super) fn records(
             }
             parts.push(decoded(&raw?, &mut bytes)?);
         }
-        if let Some(message) = normalize(
+        let batch = normalize(
             Schema::V1,
             &id,
             &text(&data, "role")?,
             &data,
             Some(&parts),
             row.get(3)?,
-        )? {
-            let size = super::message_size(&message)?;
-            if size > MAX_PAGE {
-                return Err(Error::InvalidEvent);
-            }
-            if messages.len() == usize::from(limit) || output + size > MAX_PAGE {
-                has_more = true;
-                break;
-            }
-            messages.push(message);
-            output += size;
+        )?;
+        let size = batch
+            .iter()
+            .map(super::message_size)
+            .sum::<Result<usize>>()?;
+        if size > MAX_PAGE {
+            return Err(Error::InvalidEvent);
         }
+        // A record's lines stay together; a record that alone exceeds `limit` still comes whole so the cursor advances.
+        if !batch.is_empty()
+            && ((!messages.is_empty() && messages.len() + batch.len() > usize::from(limit))
+                || output + size > MAX_PAGE)
+        {
+            has_more = true;
+            break;
+        }
+        messages.extend(batch);
+        output += size;
         next = u64::try_from(position)
             .ok()
             .and_then(|n| n.checked_add(1))
