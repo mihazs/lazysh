@@ -4105,6 +4105,8 @@ class NativeWorkspaceTest {
                 // Prove that the user action is present and actually selected Workspaces before reading its panel.
                 sessionView(scenario, "Terminal")
                 keepTopBar(scenario)
+                // The previous native window control can leave the IME covering the final Connections-page action.
+                awaitKeyboardSettled(scenario, "owned rmux Jump To")
                 workspaceMenuAction(scenario, "Jump To")
                 val workspaces = ".workspace-navigation-modes button[data-workspace-mode=workspaces]"
                 awaitDocument(scenario, "owned rmux Workspaces selected", "document.querySelector('$workspaces')?.getAttribute('aria-current')==='page' && document.querySelector('$workspaces')?.disabled===false && " +
