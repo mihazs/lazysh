@@ -43,6 +43,7 @@ export const fixtures: readonly Fixture[] = [
   none('claude-2.1.326-suggestion-accepted.ansi', 'Claude Code', '2.1.326', 'the composer input box after the suggestion is accepted, as SGR escapes: read by the composer placeholder (#4120)'),
   none('claude-caret-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-caret-mid', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
+  none('claude-input-empty', 'Claude Code', '2.1.326', 'the composer input box emptied with Ctrl+U: the bare prompt mark, no placeholder'),
   none('claude-input-history', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-lines-editor-hint', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),

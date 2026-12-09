@@ -1,4 +1,5 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Locator,type Page} from '@playwright/test';
+import {readFileSync} from 'node:fs';
 import {openAgentView} from './fixtures/agentViewHost';
 
 /** Claude Code's input box as the pane draws it: the box between two rules and the mode line under it. */
@@ -41,4 +42,73 @@ test('pastes only what the composer added, then says why the terminal did not ta
   // The note sits under the field row: Send keeps its row.
   const [row,send,line]=await Promise.all([agent.getByRole('form',{name:'Draft'}).boundingBox(),agent.getByRole('button',{name:'Send to the agent'}).boundingBox(),retry.boundingBox()]);
   expect(send!.y+send!.height).toBeLessThanOrEqual(row!.y+row!.height+0.5);expect(line!.y).toBeGreaterThanOrEqual(row!.y+row!.height-0.5);
+});
+
+/** What the composer has asked the pane to do, by the guarded input it was: nothing here is a send. */
+const writes=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input').map(action=>action.input!.kind));
+const box=(page:Page)=>page.evaluate(()=>window.agentViewDesign.box);
+const composer=(agent:Locator)=>agent.getByRole('textbox',{name:'Draft for this terminal'});
+
+test('writes what is typed in the composer into the agent\'s input box, without Enter, and keeps up with more typing',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  await field.pressSequentially('hello');
+  await expect.poll(()=>box(page)).toBe('hello');
+  await field.pressSequentially(' world');
+  await expect.poll(()=>box(page)).toBe('hello world');
+  await expect(field).toHaveValue('hello world');
+  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  expect(await writes(page)).not.toContain('send');
+});
+
+test('continues in the composer a message from the terminal and writes the whole text back into the box',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:'hello wor'});
+  const field=composer(agent);
+  await expect(field).toHaveValue('hello wor');
+  await field.pressSequentially('ld');
+  await expect.poll(()=>box(page)).toBe('hello world');
+});
+
+test('keeps the text typed in the terminal and says so when the composer was edited meanwhile',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:'hello'});
+  const field=composer(agent);
+  await expect(field).toHaveValue('hello');
+  await field.pressSequentially(' w');
+  // The person types in the terminal before the composer's text settles.
+  await page.evaluate(()=>window.agentViewDesign.typeInTerminal('hello there'));
+  await expect(agent.getByText(/^Not mirrored/)).toBeVisible();
+  // Past the settle delay the box is still what was typed in the terminal, and nothing was cleared or pasted.
+  await page.waitForTimeout(1500);
+  expect(await box(page)).toBe('hello there');
+  expect(await writes(page)).toEqual([]);
+  await expect(field).toHaveValue('hello w');
+});
+
+test('writes nothing into the box while an IME composition runs, and writes the finished text after it',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  await field.focus();
+  await field.evaluate(element=>element.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));
+  await field.fill('こんにちは');
+  await page.waitForTimeout(1500);
+  expect(await box(page)).toBe('');
+  expect(await writes(page)).toEqual([]);
+  await field.evaluate(element=>element.dispatchEvent(new CompositionEvent('compositionend',{data:'こんにちは',bubbles:true})));
+  await expect.poll(()=>box(page)).toBe('こんにちは');
+});
+
+test('writes nothing into the box while the agent shows a dialog, and writes the draft once it is answered',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  await field.fill('hello');
+  // The agent opens a dialog before the text has settled: the recorded model picker of Claude Code 2.1.326.
+  const dialog=readFileSync(new URL('../src/test/agentDialogs/claude-2.1.326-model.txt',import.meta.url),'utf8').split('\n').join('\r\n');
+  await page.evaluate(dialog=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${dialog}`),dialog);
+  await expect(agent.getByRole('region',{name:'Dialog in the terminal',exact:true})).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await writes(page)).toEqual([]);
+  // The dialog closes and the box is back: the draft goes in.
+  await page.evaluate(()=>window.agentViewDesign.typeInTerminal(''));
+  await expect(agent.getByRole('region',{name:'Dialog in the terminal',exact:true})).toHaveCount(0);
+  await expect.poll(()=>box(page)).toBe('hello');
 });

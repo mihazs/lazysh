@@ -156,6 +156,26 @@ into its box because its clear key has not been checked. Captured from OpenCode 
 the start screen and in a session; other versions, and a permission prompt drawn over the
 box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 
+**Checked against real agents.** The runs below were made on 2026-12-08 in a private tmux server
+(`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in
+file and the trust of an empty work folder. The box was read by the app's own `readInputBox`
+from `capture-pane` and the terminal cursor, and written with the keys the host sends: Ctrl+U
+`2 * lines + 1` times, and one bracketed paste (`paste-buffer -p -r`). Nothing was submitted
+except one short turn (`reply with the single word ok`) to see the box after a turn.
+
+| Agent and version | TUI to Agent view (read) | Agent view to TUI (clear, then paste) |
+| --- | --- | --- |
+| Claude Code 2.1.326 | Read: the empty box (the bare `❯` mark, at start and after a turn, [#4250](https://github.com/mihazs/lazysh/issues/4250)), `hello wor` with the caret at 9, `hello world`, and the two lines `line one` / `line two`. | Works: 3 Ctrl+U empty a one-line box and 5 a two-line box (read back as empty), and a bracketed paste of one line and of two lines puts the text in the box with nothing sent. |
+| Codex 0.174.0 | Not read: this Codex draws the box without the two rules, so the reader returns `unknown` and nothing is mirrored (fails closed, [#4251](https://github.com/mihazs/lazysh/issues/4251)). | The keys work (3 Ctrl+U and a paste left `› final text` in the box), but the app writes only after reading the box, so it would not write here. |
+| OpenCode 2.3.2 (`--standalone`) | Read: the empty box, `hello wor`, `hello world`, and two lines. | The keys work (3 Ctrl+U and 5 Ctrl+U empty the box, a paste of one and of two lines fills it), so the clear key is now checked; the app does not write into OpenCode yet ([#4252](https://github.com/mihazs/lazysh/issues/4252)). |
+
+The Agent view side of both directions runs in Playwright on the phone and desktop projects
+(`apps/client/e2e/agent-input-mirror.spec.ts`, over a fixture that behaves as Claude Code's
+box): the terminal text reaches the composer, composer text reaches the box without Enter and
+keeps up with more typing, text typed in the terminal while a write is pending is kept and
+shown as "Not mirrored", and nothing is written while an IME composition runs or a dialog
+is open (the draft goes in after both end). Not run: Android and iOS devices.
+
 **Layout.** The line ("Mirrored from the terminal", "Syncing…" or "Not mirrored") is a note under
 the field row, the same slot as the other composer notes. The field, Send and the
 keyboard-open layout do not move, and nothing takes focus.
