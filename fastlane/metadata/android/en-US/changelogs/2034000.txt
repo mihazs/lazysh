@@ -1,0 +1,2 @@
+- answer OpenCode's modals (update, models, connect, sessions, themes, agents) from the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.34.0
