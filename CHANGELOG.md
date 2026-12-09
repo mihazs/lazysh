@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.26.3] - 2026-12-09
+
+### Under the hood
+
+- **agent:** match a live agent process to a stored session report only when its PID, start time and owner still verify ([#4231](https://github.com/mihazs/lazysh/pull/4231))
+
 ## [2.26.2] - 2026-12-09
 
 ### Fixed
