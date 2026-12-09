@@ -1719,6 +1719,29 @@ test('focused work destinations retain the terminal and expose every contextual 
   expect(calls.filter(name=>['write_stdin','disconnect','herdr_action','attach_multiplexer'].includes(name))).toEqual([]);
 });
 
+test('the docked Agents board covers the Workspace tools trigger until Return to terminal closes it',async({page},testInfo)=>{
+  test.skip(testInfo.project.name!=='desktop','The board only docks over the workspace from 1100px');
+  await page.setViewportSize({width:1200,height:800});
+  await openClockedNavigation(page);
+  await openConnectedAgents(page,false);
+  const trigger=page.locator('.workspace-tools-trigger');
+  const sidebar=page.getByRole('complementary',{name:'Hosts and connections',exact:true});
+  await expect(sidebar.getByRole('group',{name:'Live Herdr agents',exact:true})).toBeVisible();
+  // The trigger's centre, what a WebDriver click targets, and the element on top of it there.
+  const topAtTrigger=()=>trigger.evaluate(node=>{
+    const r=node.getBoundingClientRect(),top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return {trigger:node.contains(top),board:!!top?.closest('.workspace-navigation-scroll'),inert:!!node.closest('[inert]')};
+  });
+  // From 1100px wide the board spans the whole workspace, header included, and the workspace is inert: a press at the trigger lands on the board.
+  expect(await topAtTrigger()).toEqual({trigger:false,board:true,inert:true});
+  const rects=await page.evaluate(()=>{const box=(selector:string)=>{const r=document.querySelector(selector)!.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
+    return {trigger:box('.workspace-tools-trigger'),board:box('.workspace-navigation-scroll')};});
+  expect(rects.board.left).toBeLessThanOrEqual(rects.trigger.left);expect(rects.board.right).toBeGreaterThanOrEqual(rects.trigger.right);
+  expect(rects.board.top).toBeLessThanOrEqual(rects.trigger.top);expect(rects.board.bottom).toBeGreaterThanOrEqual(rects.trigger.bottom);
+  await page.getByRole('button',{name:'Return to terminal',exact:true}).click();
+  expect(await topAtTrigger()).toEqual({trigger:true,board:false,inert:false});
+});
+
 test('Preferences search opens host agent settings before Activity has loaded',async({page},testInfo)=>{
   await openClockedNavigation(page);
   await openConnectedAgents(page,testInfo.project.name==='phone');

@@ -265,6 +265,9 @@ export async function finishOwnedHerdr(gui:NativeGui,browser:NonNullable<NativeG
   expect(await browser.$$('[role="tab"]')).toHaveLength(1);
   expect(await gui.appOwner()).toEqual(owner);expect(gui.connections).toBe(0);
   await herdr.expectBytes(Buffer.alloc(0));
+  // From 1100px wide the docked Agents board covers the workspace header and makes it inert (#4246), so the Workspace tools trigger takes no press until the board is left.
+  const back=await browser.$('.workspace-destination-heading button[aria-label="Return to terminal"]');
+  if(await back.isDisplayed()){await back.click();await terminal.waitForDisplayed();}
   await disconnectOwnedSsh(gui,terminal,`Owned SSH GUI host / ${herdr.name}`);
 }
 
