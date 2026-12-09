@@ -88,15 +88,29 @@ if [ -e "$agent" ] || [ -L "$agent" ]; then
 fi
 
 # Another bootstrap on this host waits out a ten minute stale rule.
+busy() { finish 26 failed busy '' 'Another update is running on this host'; }
 if ! mkdir "$dir/.lazysh-bootstrap.lock" 2>/dev/null; then
   if [ -n "$(find "$dir/.lazysh-bootstrap.lock" -prune -mmin +10 2>/dev/null)" ]; then
     rmdir "$dir/.lazysh-bootstrap.lock" 2>/dev/null || true
-    mkdir "$dir/.lazysh-bootstrap.lock" 2>/dev/null || finish 26 failed busy '' 'Another update is running on this host'
+    mkdir "$dir/.lazysh-bootstrap.lock" 2>/dev/null || busy
   else
-    finish 26 failed busy '' 'Another update is running on this host'
+    busy
   fi
 fi
 lock=$dir/.lazysh-bootstrap.lock
+# `lazysh-agent update` and `installation install` hold a flock on installation.lock for a whole run. Take the same
+# lock on descriptor 9, held until this script exits, so a bootstrap and an update never overlap. A host with neither
+# flock nor perl keeps only the directory lock above (shortcut: no exclusion against the agent on such a host).
+if command -v flock >/dev/null 2>&1; then holder=flock
+elif command -v perl >/dev/null 2>&1; then holder=perl
+else holder=; fi
+if [ -n "$holder" ]; then
+  [ ! -L "$dir/installation.lock" ] || unsafe
+  ( : >>"$dir/installation.lock" ) 2>/dev/null || unsafe
+  exec 9>>"$dir/installation.lock"
+  if [ "$holder" = flock ]; then flock -n 9 || busy
+  else perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) or exit 2; flock($f, LOCK_EX | LOCK_NB) or exit 1' || busy; fi
+fi
 # This run holds the lock, so any earlier staging directory is residue of a run that was killed.
 find "$dir" -maxdepth 1 -type d -name '.update.*' -exec rm -rf {} + 2>/dev/null || true
 work=$(mktemp -d "$dir/.update.XXXXXX") || unsafe
@@ -115,7 +129,7 @@ await() { # pid seconds [reporter]
       [ "$t" -le $(($2 * 10)) ] || { kill "$1" 2>/dev/null || true; break; }
       sleep 0.1
     done
-  ) &
+  ) 9>&- &
   aw=$!
   ar=0; wait "$1" || ar=$?
   : >"$work/finished"
@@ -125,7 +139,7 @@ await() { # pid seconds [reporter]
 # Run a command with a time limit and a named input file; the status is the command's own.
 limited() { # seconds input command...
   secs=$1 input=$2; shift 2
-  "$@" <"$input" &
+  "$@" <"$input" 9>&- &
   await "$!" "$secs"
 }
 
@@ -176,7 +190,7 @@ blocks=$((bytes / 512 + 8))
   fi
   exec wget --quiet --https-only --check-certificate --secure-protocol=TLSv1_2 --max-redirect=3 \
     --tries=1 --timeout=60 -O "$asset" "$url"
-) >/dev/null 2>&1 </dev/null &
+) >/dev/null 2>&1 </dev/null 9>&- &
 pid=$!
 progress() {
   size=0; [ ! -f "$asset" ] || size=$(( $(wc -c <"$asset") ))
