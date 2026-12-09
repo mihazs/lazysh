@@ -1376,7 +1376,7 @@ mod tests {
                     probe: &dyn Fn() -> std::result::Result<u64, String>,
                     matches: &dyn Fn(u64) -> bool| {
             let mut last = String::new();
-            for _ in 0..250 {
+            for _ in 0..500 {
                 match probe() {
                     Ok(value) if matches(value) => return value,
                     Ok(value) => last = format!("observed {value}"),
@@ -1583,23 +1583,31 @@ mod tests {
                 }
             }))
         };
-        let attached_pane = || {
-            client_focus(&run(format!(
-                "zellij --session={} action list-clients",
-                quote(&name)
-            )))
-            .map(u64::from)
+        // The attached client reports its focused pane asynchronously after a focus action, so wait for the exact expected pane.
+        let attached_pane = |expected: u64| {
+            wait(
+                "the attached client on the expected pane",
+                &|| {
+                    client_focus(&run(format!(
+                        "zellij --session={} action list-clients",
+                        quote(&name)
+                    )))
+                    .map(u64::from)
+                    .ok_or_else(|| "no focused pane reported".to_string())
+                },
+                &|pane| pane == expected,
+            )
         };
         focus_by_number(first).unwrap();
-        assert_eq!(attached_pane(), Some(first));
+        assert_eq!(attached_pane(first), first);
         // A pane that has gone changes nothing.
         assert_eq!(
             focus_by_number(9999).unwrap_err().kind(),
             "zellij_pane_gone"
         );
-        assert_eq!(attached_pane(), Some(first));
+        assert_eq!(attached_pane(first), first);
         focus_by_number(second).unwrap();
-        assert_eq!(attached_pane(), Some(second));
+        assert_eq!(attached_pane(second), second);
         run(command(&name, &ZellijAction::ZoomPane).unwrap().render());
         let tabs = run(format!(
             "zellij --session={} action list-tabs --json",
@@ -1652,10 +1660,10 @@ mod tests {
             .and_then(|pane| pane["id"].as_u64())
             .expect("the second tab has a terminal pane");
         focus_by_number(other_tab_pane).unwrap();
-        assert_eq!(attached_pane(), Some(other_tab_pane));
+        assert_eq!(attached_pane(other_tab_pane), other_tab_pane);
         assert_eq!(wait("focus in another tab", &active_tab, &|_| true), 1);
         focus_by_number(first).unwrap();
-        assert_eq!(attached_pane(), Some(first));
+        assert_eq!(attached_pane(first), first);
         assert_eq!(
             wait("focus back in the first tab", &active_tab, &|_| true),
             0
