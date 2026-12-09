@@ -4,6 +4,7 @@ import {afterEach, expect, it, vi} from 'vitest';
 import AgentWorkflowExplorer from './AgentWorkflowExplorer';
 import {parseWork, type WorkItem, type WorkflowAgent} from './agentWork';
 import recorded from '../../agent/tests/fixtures/claude-stopped-projection.json';
+import {failedRun, largeRun} from './test/workflowRuns';
 
 afterEach(() => {cleanup(); vi.useRealTimers();});
 const agent = (index: number, phase: string, state: WorkflowAgent['state'], extra: Partial<WorkflowAgent> = {}): WorkflowAgent => ({agentId: `a${phase}${index}`, label: `${phase}:#${index}`, phase, state, ...extra});
@@ -103,4 +104,39 @@ it('refuses detail text the companion would never send', () => {
   expect(bad({prompt: 'x'.repeat(5000)})).toThrow();
   expect(bad({attempt: 'two'})).toThrow();
   expect(bad({attempt: 2, prompt: 'ok'})).not.toThrow();
+});
+
+const open = (tree: WorkItem['workflow'], state: WorkItem['state']) => show(parseWork([{id: 'w', kind: 'workflow', title: 'x', state, events: [], workflow: tree}])!);
+
+it('renders a recorded failed run with every field the TUI shows, the failed agent marked', () => {
+  open(failedRun, 'failed');
+  expect(screen.getByText(/Failed · .*2 agents · 6 tool calls · 2,400 tokens/)).toBeTruthy();
+  expect(screen.getByText('review-fix-wf_1.js')).toBeTruthy();
+  expect(screen.getByText('{"mr":"!360"}')).toBeTruthy();
+  expect(screen.getByText('Agent fix:#2 failed after 2 attempts')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: /^Review/}));
+  expect(screen.getByText('Review merge request !360')).toBeTruthy();
+  expect(screen.getByText('No findings')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: /^Fix/}));
+  expect(screen.getByText('ENOTFOUND api.example.com')).toBeTruthy();
+  expect(screen.getByText('Attempt 2')).toBeTruthy();
+  expect(screen.getByText('Retrying the request')).toBeTruthy();
+});
+
+it('renders the recorded stopped run with its phases, totals and stopped agents', () => {
+  open(recorded as WorkItem['workflow'], 'stopped');
+  expect(screen.getByText(/^Stopped · /)).toBeTruthy();
+  expect(screen.getAllByRole('button', {name: /^phase0\d/})).toHaveLength(recorded.phases.length);
+  expect(screen.getByText(new RegExp(`${recorded.totals.agents} agents`))).toBeTruthy();
+});
+
+it('renders a run of 120 agents lazily and keeps its failed agent and totals in view', () => {
+  open(largeRun(), 'done');
+  expect(screen.getByText(/120 agents · 360 tool calls · 144,000 tokens/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: /^Scan/}));
+  expect(screen.getAllByText(/^scan:#/)).toHaveLength(20);
+  expect(screen.getByRole('button', {name: 'Show 20 more agents'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Failed'}));
+  expect(screen.getByText('report:#77')).toBeTruthy();
+  expect(screen.getByText('timeout')).toBeTruthy();
 });
