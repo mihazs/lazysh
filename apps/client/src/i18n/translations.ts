@@ -2343,6 +2343,7 @@ const translations = {
   hostBrowserReasonVersion: ["A versão do navegador deste host ({{version}}) não é compatível. É preciso Chrome ou Chromium 111 ou mais recente.", "La versión del navegador de este host ({{version}}) no es compatible. Se necesita Chrome o Chromium 111 o más reciente."],
   hostBrowserReasonPageClosed: ["A página foi fechada no host.", "La página se cerró en el host."],
   hostBrowserReasonBrowserExited: ["O navegador do host foi encerrado.", "El navegador del host se cerró."],
+  hostBrowserReasonBrowserStalled: ["O navegador do host parou de responder e foi encerrado.", "El navegador del host dejó de responder y se cerró."],
   hostBrowserReasonPageCrashed: ["A página travou no host.", "La página se bloqueó en el host."],
   hostBrowserReasonAddress: ["O navegador recusou o endereço. Só são permitidos http, https e about:blank.", "El navegador rechazó la dirección. Solo se permiten http, https y about:blank."],
   hostBrowserReasonViewport: ["O tamanho da visão não é compatível.", "El tamaño de la vista no es compatible."],

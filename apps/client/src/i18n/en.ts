@@ -2348,6 +2348,7 @@ export const english = {
   hostBrowserReasonVersion: "This host's browser version ({{version}}) is not supported. Chrome or Chromium 111 or newer is needed.",
   hostBrowserReasonPageClosed: "The page was closed on the host.",
   hostBrowserReasonBrowserExited: "The browser on the host exited.",
+  hostBrowserReasonBrowserStalled: "The browser on the host stopped responding and was ended.",
   hostBrowserReasonPageCrashed: "The page crashed on the host.",
   hostBrowserReasonAddress: "The browser refused the address. Only http, https and about:blank are allowed.",
   hostBrowserReasonViewport: "The size of the view is not supported.",
