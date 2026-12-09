@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.23.0] - 2026-12-09
+
+### New
+
+- **hooks:** find agents and profiles on a Windows host and offer managed hook setup only for providers it qualifies ([#4257](https://github.com/mihazs/lazysh/pull/4257))
+
+### Fixed
+
+- **agents:** write the composer text into a Claude Code input box that is empty ([#4256](https://github.com/mihazs/lazysh/pull/4256))
+
 ## [2.22.0] - 2026-12-09
 
 ### New
