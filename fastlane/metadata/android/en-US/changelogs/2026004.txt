@@ -1,0 +1,2 @@
+- show a Herdr terminal's last known conversation before its pane is read
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.26.4
