@@ -1,6 +1,6 @@
 //! Bounded turn and item locations for an exact Codex conversation projection.
 use super::super::{Error, Result, TranscriptAgent};
-use super::{canonical, legacy, pending_question, required, Projection};
+use super::{canonical, collab_line, legacy, pending_question, required, Projection};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -16,6 +16,7 @@ pub(crate) enum Kind {
     Goal,
     Canonical,
     Legacy,
+    Collab,
 }
 
 #[derive(Clone, Debug)]
@@ -146,6 +147,18 @@ impl Index {
         Ok(())
     }
 
+    /// Whether the turn being read already has a line with this id.
+    fn current_has(&self, id: &str) -> bool {
+        self.current.as_ref().is_some_and(|turn| {
+            let scoped = if turn.id.is_empty() {
+                id.to_owned()
+            } else {
+                format!("{}:{}{id}", turn.id.len(), turn.id)
+            };
+            turn.positions.contains_key(&scoped)
+        })
+    }
+
     fn target(&mut self, id: Option<&str>) -> Result<&mut Turn> {
         if let Some(id) = id {
             if self.current.as_ref().is_some_and(|turn| turn.id == id) {
@@ -226,6 +239,12 @@ impl Index {
                     self.charge_derived(value["timestamp"].as_str().map_or(0, str::len) + 864)?;
                 }
                 self.agents.message(payload, value["timestamp"].as_str());
+            }
+            let seen = payload["call_id"]
+                .as_str()
+                .is_some_and(|id| self.current_has(id));
+            if let Some(line) = collab_line(payload, &value["timestamp"], seen) {
+                self.put(None, line, key, Kind::Collab, record_hash)?;
             }
         }
         if value["type"] == "compacted" {
@@ -425,6 +444,7 @@ pub(crate) fn materialize(
         ),
         Kind::Canonical => canonical(&value["payload"]["item"], &value["timestamp"], images)?,
         Kind::Legacy => legacy(&value["payload"], key, &value["timestamp"], images)?,
+        Kind::Collab => collab_line(&value["payload"], &value["timestamp"], true),
     }
     .ok_or(Error::InvalidEvent)?;
     scoped(message, turn_id)
@@ -499,35 +519,73 @@ mod tests {
     }
 
     #[test]
-    fn sub_agent_cards_are_indexed_and_materialized_from_their_own_record() {
+    fn sub_agent_lines_are_indexed_and_materialized_from_their_own_record() {
         let item = |item: Value| {
             event(
                 "item_completed",
                 json!({"thread_id":"thread","turn_id":"turn","item":item}),
             )
         };
+        let response = |payload: Value| json!({"type":"response_item", "payload":payload});
         let records = [
             event("task_started", json!({"turn_id":"turn"})),
             item(
                 json!({"type":"SubAgentActivity","id":"call","kind":"started","agent_thread_id":"child","agent_path":"/root/child"}),
             ),
+            response(
+                json!({"type":"function_call","namespace":"collaboration","name":"wait_agent","arguments":"{}","call_id":"wait"}),
+            ),
             item(
                 json!({"type":"CollabAgentToolCall","id":"wait","tool":"wait","status":"completed","receiver_thread_ids":[],"agents_states":{}}),
             ),
+            // The result replaces the line of its call; an output of a call that is no line adds none.
+            response(
+                json!({"type":"function_call_output","call_id":"wait","output":"{\"message\":\"Wait timed out.\",\"timed_out\":true}"}),
+            ),
+            response(
+                json!({"type":"function_call_output","call_id":"other","output":"{\"message\":\"x\",\"timed_out\":true}"}),
+            ),
+            response(
+                json!({"type":"agent_message","id":"mail","author":"/root/child","recipient":"/root","content":[{"type":"input_text","text":"Message Type: FINAL_ANSWER\nPayload:\nAll good"}]}),
+            ),
+            // The parent's own message to a sub-agent is the line of its call.
+            response(
+                json!({"type":"agent_message","id":"task","author":"/root","recipient":"/root/child","content":[{"type":"input_text","text":"Message Type: NEW_TASK\nPayload:\n"}]}),
+            ),
         ];
         let result = index_records(&records, true).finish();
-        assert_eq!(keys(&result.messages), ["1", "2"]);
-        let names: Vec<_> = result
+        assert_eq!(keys(&result.messages), ["1", "4", "6"]);
+        let lines: Vec<_> = result
             .messages
             .iter()
             .map(|entry| {
                 let record = &records[entry.key.parse::<usize>().unwrap()];
                 let message = materialize(record, &entry.key, "turn", entry.kind, false).unwrap();
                 assert_eq!(message["id"], entry.id.as_str());
-                message["blocks"][0]["name"].as_str().unwrap().to_owned()
+                let event = &message["event"];
+                (
+                    event["kind"].as_str().unwrap().to_owned(),
+                    event["text"].as_str().unwrap().to_owned(),
+                    event["detail"].as_str().map(str::to_owned),
+                )
             })
             .collect();
-        assert_eq!(names, ["spawn_agent", "wait_agent"]);
+        assert_eq!(
+            lines,
+            [
+                ("subAgentStarted".to_owned(), "/root/child".to_owned(), None),
+                (
+                    "subAgentWaited".to_owned(),
+                    "Wait timed out.".to_owned(),
+                    None
+                ),
+                (
+                    "subAgentAnswered".to_owned(),
+                    "/root/child".to_owned(),
+                    Some("All good".to_owned())
+                ),
+            ]
+        );
     }
 
     fn keys(items: &[IndexedMessage]) -> Vec<&str> {

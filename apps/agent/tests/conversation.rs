@@ -724,7 +724,7 @@ fn codex_partial_keeps_new_messages_after_an_older_nine_mib_record() {
     assert_eq!(
         page.messages
             .iter()
-            .filter(|message| message["role"] == "event")
+            .filter(|message| message["event"]["kind"] == "goal")
             .count(),
         1
     );
@@ -948,66 +948,63 @@ fn codex_sub_agents_run_from_their_start_until_their_recorded_completion() {
     );
 }
 
+/// The sub-agent lines of a page as `(kind, text, detail)`.
+fn sub_agent_lines(
+    page: &lazysh_agent::transcript::TranscriptPage,
+) -> Vec<(String, String, String)> {
+    page.messages
+        .iter()
+        .filter(|message| message["role"] == "event")
+        .map(|message| {
+            let event = &message["event"];
+            let text = |field: &str| event[field].as_str().unwrap_or_default().to_owned();
+            (text("kind"), text("text"), text("detail"))
+        })
+        .collect()
+}
+
 #[test]
-fn codex_sub_agent_spawn_message_wait_result_and_interrupt_are_cards_in_their_turn() {
+fn codex_sub_agent_calls_mail_waits_and_listings_are_lines_in_their_turn() {
     // A redacted rollout in the shapes Codex 0.174 records for a v2 multi-agent session: the call texts are ciphertext.
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/codex-sub-agents.jsonl");
     let page = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
-    let cards: Vec<(String, String, String, bool)> = page
-        .messages
-        .iter()
-        .filter_map(|message| {
-            let blocks = message["blocks"].as_array()?;
-            let (call, result) = (blocks.first()?, blocks.get(1)?);
-            (call["type"] == "tool_use").then(|| {
-                (
-                    call["name"].as_str().unwrap().to_owned(),
-                    call["text"].as_str().unwrap().to_owned(),
-                    result["text"].as_str().unwrap().to_owned(),
-                    result["isError"].as_bool().unwrap(),
-                )
-            })
-        })
-        .collect();
-    let card = |name: &str, input: &str, output: &str| {
-        (name.to_owned(), input.to_owned(), output.to_owned(), false)
+    let line = |kind: &str, text: &str, detail: &str| {
+        (kind.to_owned(), text.to_owned(), detail.to_owned())
     };
     assert_eq!(
-        cards,
+        sub_agent_lines(&page),
         [
-            card(
-                "spawn_agent",
-                r#"{"agent":"/root/auth_review","model":"gpt-test","reasoning_effort":"medium"}"#,
-                "Started"
+            line("subAgentStarted", "/root/auth_review", "gpt-test \u{b7} medium"),
+            line("subAgentAsked", "/root/auth_review", ""),
+            // The wait's result replaces the empty line the call and its item made.
+            line("subAgentWaited", "Wait completed.", ""),
+            // A readable final answer is shown; the one that is only ciphertext is never read.
+            line(
+                "subAgentAnswered",
+                "/root/auth_review",
+                "No auth issue found in the diff.\nSecond line"
             ),
-            card(
-                "send_message",
-                r#"{"agent":"/root/auth_review","model":"gpt-test","reasoning_effort":"medium"}"#,
-                "Message sent"
+            line("subAgentCompleted", "/root/auth_review", ""),
+            line("subAgentStarted", "/root/closure_review", "gpt-test \u{b7} medium"),
+            line("subAgentStopped", "/root/closure_review", ""),
+            // `followup_task` has no item, and `spawn_agent` without one names the agent as the call did.
+            line("subAgentAsked", "/root/closure_review", ""),
+            line("subAgentWaited", "Wait timed out.", ""),
+            line(
+                "subAgentStatus",
+                "",
+                "/root: running\n/root/auth_review: completed - No auth issue found in the diff.\n/root/closure_review: interrupted"
             ),
-            card("wait_agent", "{}", ""),
-            card(
-                "agent_completed",
-                r#"{"agent":"/root/auth_review","model":"gpt-test","reasoning_effort":"medium"}"#,
-                "Completed"
-            ),
-            card(
-                "spawn_agent",
-                r#"{"agent":"/root/closure_review","model":"gpt-test","reasoning_effort":"medium"}"#,
-                "Started"
-            ),
-            card(
-                "interrupt_agent",
-                r#"{"agent":"/root/closure_review","model":"gpt-test","reasoning_effort":"medium"}"#,
-                "Interrupted"
-            ),
+            // Mail from a sub-agent is named; the parent's own `NEW_TASK` to it is the call's line.
+            line("subAgentSaid", "/root/closure_review", ""),
+            line("subAgentStarted", "docs_check", ""),
         ]
     );
-    // The ciphertext of the call texts and the sub-agent's answer envelope never reach the page.
+    // Ciphertext never reaches the page, and no tool card is made of a sub-agent call.
     let all = serde_json::to_string(&page.messages).unwrap();
-    assert!(!all.contains("gAAAA") && !all.contains("FINAL_ANSWER"));
-    // The cards sit in the turn between the question and the answer, with ids no other message shares.
+    assert!(!all.contains("gAAAA") && !all.contains("tool_use"));
+    // The lines sit in the turn between the question and the answer, with ids no other message shares.
     let order: Vec<_> = page
         .messages
         .iter()
@@ -1074,6 +1071,14 @@ fn codex_sub_agent_rows_name_the_agent_and_open_its_own_rollout_of_the_same_code
     );
     assert_eq!(rows[0]["subtitle"], "Bacon (reviewer)");
     assert_eq!(rows[0]["childPath"], child.to_string_lossy().as_ref());
+    // Its lines name it by the nickname and role its own rollout gives; one without a rollout keeps its path.
+    let lines = sub_agent_lines(&conversation(&parent, TranscriptAgent::Codex, 100).unwrap());
+    let named: Vec<_> = lines.iter().map(|line| line.1.as_str()).collect();
+    assert!(named.contains(&"Bacon (reviewer) \u{b7} /root/auth_review"));
+    assert!(named.contains(&"/root/closure_review") && !named.contains(&"/root/auth_review"));
+    assert!(!serde_json::to_string(&lines)
+        .unwrap()
+        .contains("agentThread"));
     // A sub-agent whose rollout is not there has a row and nothing to open.
     assert!(rows[1].get("childPath").is_none() && rows[1].get("subtitle").is_none());
     // The path the row carries is read like any other: only the sub-agent's own messages, not the forked history.

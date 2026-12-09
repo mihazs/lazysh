@@ -1,8 +1,8 @@
 //! Recorded UI history, qualified against Codex 0.166.0. Not model context.
 use super::window::{fit, select, Window, MAX_TEXT};
 use super::{
-    codex_lineage, interaction, message_size, Error, Result, TranscriptAgent, TranscriptPage,
-    MAX_PAGE,
+    codex_lineage, events, interaction, message_size, Error, Result, TranscriptAgent,
+    TranscriptPage, MAX_PAGE,
 };
 use serde_json::{json, Value};
 #[path = "codex_index.rs"]
@@ -173,75 +173,163 @@ fn file_change_patch(changes: &Value) -> Option<String> {
     patch.push_str("*** End Patch");
     Some(patch)
 }
-/// A Codex multi-agent item as one tool card named like the call the agent made (`spawn_agent`, `send_message`,
-/// `wait_agent`, `interrupt_agent`), or `agent_completed` for the end of a sub-agent. Codex encrypts the task and message
-/// texts it writes, so a card names the sub-agent, its model and effort and what happened to it, never what was said.
-fn sub_agent_card(item: &Value, id: &str, timestamp: &Value) -> Option<Value> {
-    let (name, key, input, mut output) = if item["type"] == "SubAgentActivity" {
-        let kind = item["kind"].as_str()?;
-        let (name, done) = match kind {
-            "started" => ("spawn_agent", "Started"),
-            "interacted" => ("send_message", "Message sent"),
-            "completed" => ("agent_completed", "Completed"),
-            "interrupted" => ("interrupt_agent", "Interrupted"),
+/// A Codex multi-agent item as one event line of the conversation: what the sub-agent's thread did (`SubAgentActivity`) or
+/// the multi-agent call the agent made (`CollabAgentToolCall`). Codex encrypts the task and message texts it writes, so a
+/// line names the sub-agent, its model and effort and what happened to it, never what was said.
+fn sub_agent_line(item: &Value, id: &str, timestamp: &Value) -> Option<Value> {
+    if item["type"] == "SubAgentActivity" {
+        let kind = match item["kind"].as_str()? {
+            "started" => "subAgentStarted",
+            "interacted" => "subAgentAsked",
+            "completed" => "subAgentCompleted",
+            "interrupted" => "subAgentStopped",
             _ => return None,
         };
-        let mut input = json!({"agent": item["agent_path"].as_str()?});
-        for field in ["model", "reasoning_effort"] {
-            if let Some(value) = item[field].as_str() {
-                input[field] = json!(value);
+        let model = ["model", "reasoning_effort"]
+            .iter()
+            .filter(|_| kind == "subAgentStarted")
+            .filter_map(|field| item[*field].as_str())
+            .collect::<Vec<_>>()
+            .join(" \u{b7} ");
+        return Some(events::codex_sub_agent(
+            id,
+            kind,
+            item["agent_path"].as_str(),
+            item["agent_thread_id"].as_str(),
+            Some(&model),
+            timestamp,
+        ));
+    }
+    let kind = match item["tool"]
+        .as_str()?
+        .to_ascii_lowercase()
+        .replace('_', "")
+        .as_str()
+    {
+        "spawnagent" => "subAgentStarted",
+        "sendinput" | "sendmessage" | "resumeagent" => "subAgentAsked",
+        "wait" | "waitagent" => "subAgentWaited",
+        "closeagent" => "subAgentStopped",
+        _ => return None,
+    };
+    // One line per agent the call names: its thread and the state it reported.
+    let mut lines: Vec<String> = item["agents_states"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .take(32)
+        .map(|(thread, state)| {
+            let status = state["status"].as_str().unwrap_or("unknown");
+            match state["message"].as_str().and_then(|m| m.lines().next()) {
+                Some(line) if !line.is_empty() => format!("{thread}: {status} - {line}"),
+                _ => format!("{thread}: {status}"),
+            }
+        })
+        .collect();
+    if item["status"] == "failed" {
+        lines.insert(0, "failed".to_owned());
+    }
+    Some(events::codex_sub_agent(
+        id,
+        kind,
+        None,
+        None,
+        Some(&lines.join("\n")),
+        timestamp,
+    ))
+}
+/// A readable payload of Codex agent mail (`Message Type: ...\nPayload:\n<text>`): the parts that are not ciphertext.
+fn mail_payload(parts: &Value) -> String {
+    parts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|part| part["type"] == "input_text")
+        .filter_map(|part| part["text"].as_str()?.split_once("Payload:\n"))
+        .map(|(_, payload)| payload.trim())
+        .filter(|payload| !payload.starts_with("gAAAA"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+/// What a `response_item` records of the multi-agent v2 protocol, as an event line: the `collaboration` calls, the output of
+/// a wait or a listing (`call_seen`: its call is already a line of the turn), and the mail a sub-agent sends. The parent's own
+/// messages to a sub-agent are the calls' lines, so mail from an agent to one below it adds nothing.
+fn collab_line(payload: &Value, timestamp: &Value, call_seen: bool) -> Option<Value> {
+    let line = |id, kind, agent, detail: Option<&str>| {
+        Some(events::codex_sub_agent(
+            id, kind, agent, None, detail, timestamp,
+        ))
+    };
+    match payload["type"].as_str()? {
+        "function_call" if payload["namespace"] == "collaboration" => {
+            let arguments: Value = serde_json::from_str(payload["arguments"].as_str()?).ok()?;
+            let id = payload["call_id"].as_str()?;
+            let target = |field: &str| arguments[field].as_str();
+            match payload["name"].as_str()? {
+                "spawn_agent" => line(id, "subAgentStarted", target("task_name"), target("model")),
+                "send_message" | "followup_task" => {
+                    line(id, "subAgentAsked", target("target"), None)
+                }
+                "interrupt_agent" | "close_agent" => {
+                    line(id, "subAgentStopped", target("target"), None)
+                }
+                "wait_agent" => line(id, "subAgentWaited", None, None),
+                "list_agents" => line(id, "subAgentStatus", None, None),
+                _ => None,
             }
         }
-        (name, format!("{id}-{kind}"), input, done.to_owned())
-    } else {
-        let tool = item["tool"].as_str()?;
-        let name = match tool.to_ascii_lowercase().replace('_', "").as_str() {
-            "spawnagent" => "spawn_agent",
-            "sendinput" | "sendmessage" => "send_message",
-            "resumeagent" => "resume_agent",
-            "wait" | "waitagent" => "wait_agent",
-            "closeagent" => "close_agent",
-            _ => tool,
-        };
-        let mut input = json!({});
-        if let Some(ids) = item["receiver_thread_ids"]
-            .as_array()
-            .filter(|ids| !ids.is_empty())
-        {
-            input["agents"] = json!(ids.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+        "function_call_output" if call_seen => {
+            let output: Value = serde_json::from_str(payload["output"].as_str()?).ok()?;
+            let id = payload["call_id"].as_str()?;
+            if output["timed_out"].is_boolean() {
+                return line(id, "subAgentWaited", output["message"].as_str(), None);
+            }
+            // `agent_status` is a word, or `{"completed": "<what it answered>"}`.
+            let statuses = output["agents"]
+                .as_array()?
+                .iter()
+                .filter_map(|agent| {
+                    let name = agent["agent_name"].as_str()?;
+                    let state = match &agent["agent_status"] {
+                        Value::String(word) => word.clone(),
+                        Value::Object(map) => {
+                            map.iter().next().map_or_else(String::new, |(word, said)| {
+                                let first = said.as_str().and_then(|said| said.lines().next());
+                                first.map_or_else(
+                                    || word.clone(),
+                                    |first| format!("{word} - {first}"),
+                                )
+                            })
+                        }
+                        _ => String::new(),
+                    };
+                    Some(format!("{name}: {state}"))
+                })
+                .take(32)
+                .collect::<Vec<_>>();
+            line(id, "subAgentStatus", None, Some(&statuses.join("\n")))
         }
-        // One line per agent the call names: its thread and the state it reported.
-        let states = item["agents_states"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .take(32)
-            .map(|(thread, state)| {
-                let status = state["status"].as_str().unwrap_or("unknown");
-                match state["message"].as_str().and_then(|m| m.lines().next()) {
-                    Some(line) if !line.is_empty() => format!("{thread}: {status} - {line}"),
-                    _ => format!("{thread}: {status}"),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        (name, id.to_owned(), input, states)
-    };
-    output.truncate(
-        output
-            .char_indices()
-            .nth(2000)
-            .map_or(output.len(), |(n, _)| n),
-    );
-    message(
-        &key,
-        "assistant",
-        vec![
-            json!({"type":"tool_use","id":key,"name":name,"text":input.to_string()}),
-            json!({"type":"tool_result","id":key,"text":output,"isError":item["status"] == "failed"}),
-        ],
-        timestamp,
-    )
+        "agent_message" => {
+            let (author, recipient) = (payload["author"].as_str()?, payload["recipient"].as_str()?);
+            if recipient.starts_with(&format!("{author}/")) {
+                return None;
+            }
+            let answer = payload["content"][0]["text"]
+                .as_str()?
+                .contains("Message Type: FINAL_ANSWER");
+            line(
+                payload["id"].as_str()?,
+                if answer {
+                    "subAgentAnswered"
+                } else {
+                    "subAgentSaid"
+                },
+                Some(author),
+                Some(&mail_payload(&payload["content"])),
+            )
+        }
+        _ => None,
+    }
 }
 fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let kind = required(item, "type")?;
@@ -374,7 +462,7 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
             ("assistant", blocks)
         }
         "SubAgentActivity" | "CollabAgentToolCall" => {
-            return Ok(sub_agent_card(item, id, timestamp))
+            return Ok(sub_agent_line(item, id, timestamp))
         }
         // Other recorded provider surfaces do not gain approval/stop authority.
         _ => return Ok(None),
@@ -545,6 +633,16 @@ fn project(
             pending_question(&value["payload"], &mut asked);
             if value["payload"]["type"] == "agent_message" {
                 agents.message(&value["payload"], value["timestamp"].as_str());
+            }
+            let payload = &value["payload"];
+            let seen = payload["call_id"].as_str().is_some_and(|id| {
+                projection
+                    .current
+                    .as_ref()
+                    .is_some_and(|turn| turn.items.contains_key(id))
+            });
+            if let Some(line) = collab_line(payload, &value["timestamp"], seen) {
+                projection.put(None, line)?;
             }
         }
         if value["type"] == "compacted" {
