@@ -2690,6 +2690,7 @@ jobs:
             'host::tests::local::only_the_three_newest_finished_copies_stay_staged_for_other_apps: test' \
             'host::tests::local::wsl::a_distribution_reports_files_and_repository_only_when_git_starts_inside_it: test' \
             'host::tests::local::wsl::a_link_resolves_to_a_path_of_the_distribution_and_never_outside_it: test' \
+            'host::tests::local::wsl::a_wsl_companion_serves_event_journal_pages_and_an_old_one_is_reported_unsupported: test' \
             'host::tests::local::wsl::a_wsl_session_runs_its_owned_managed_companion_with_literal_arguments: test' \
             'host::tests::local::wsl::every_command_runs_through_wsl_exe_from_the_home_directory_with_its_environment: test' \
             'host::tests::local::wsl::files_and_a_repository_diff_are_read_inside_the_distribution: test' \

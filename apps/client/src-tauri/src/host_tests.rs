@@ -1364,6 +1364,60 @@ exec "$@"
         }
 
         #[tokio::test]
+        async fn a_wsl_companion_serves_event_journal_pages_and_an_old_one_is_reported_unsupported()
+        {
+            const JOURNAL: &str = "b714333f-82b1-4ee0-a383-6fd6dc1eca01";
+            let (temp, app, id) = session("/").await;
+            // A scripted companion: one page for the first read, a refusal of a cursor of another journal.
+            managed_agent(
+                &app,
+                temp.path(),
+                &format!(
+                    r#"#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/arguments"
+case "$*" in
+  "event-journal --limit 50") printf '%s' '{{"schemaVersion":1,"journalId":"{JOURNAL}","events":[{{"cursor":"1","id":"0a3c6b3e-2f6e-4b7e-9c1a-6a1b6f1d9e11","agent":"Codex","sessionId":"s","project":"/work","paneId":"%1","paneServer":"tmux:x","reason":"question","occurredAt":"2026-12-07T10:00:00.000000Z"}}],"nextAfter":"1","hasMore":false,"prunedThrough":"0","gap":false}}' ;;
+  *) echo 'lazysh-agent: InvalidArgument: operation failed' >&2; exit 1 ;;
+esac
+"#
+                ),
+            );
+            let read = |after: Option<&str>, journal: Option<&str>| {
+                let (app, id) = (&app, id.clone());
+                let (after, journal) = (after.map(str::to_owned), journal.map(str::to_owned));
+                async move {
+                    ok(Box::pin(crate::event_journal::companion_event_journal(
+                        app.state(),
+                        app.state(),
+                        id,
+                        after,
+                        journal,
+                        None,
+                        lease(),
+                    )))
+                    .await
+                }
+            };
+            let first = serde_json::to_value(read(None, None).await).unwrap();
+            assert_eq!(first["events"][0]["reason"], "question");
+            assert_eq!(first["nextAfter"], "1");
+            let stale = serde_json::to_value(read(Some("1"), Some(JOURNAL)).await).unwrap();
+            assert_eq!(stale, serde_json::json!({"reset": true}));
+            assert_eq!(
+                fs::read_to_string(temp.path().join("arguments")).unwrap(),
+                format!("event-journal --limit 50\nevent-journal --limit 50 --after 1 --journal-id {JOURNAL}\n")
+            );
+            // A companion that predates the command: clap exits 2, which answers the marker, not an error.
+            managed_agent(
+                &app,
+                temp.path(),
+                "#!/bin/sh\necho \"error: unrecognized subcommand 'event-journal'\" >&2\nexit 2\n",
+            );
+            let old = serde_json::to_value(read(None, None).await).unwrap();
+            assert_eq!(old, serde_json::json!({"unsupported": true}));
+        }
+
+        #[tokio::test]
         async fn wsl_companion_output_is_bounded_and_a_closed_stream_is_reaped() {
             let (temp, app, id) = session("/").await;
             managed_agent(&app, temp.path(), "#!/bin/sh\nif [ \"$1\" = flood ]; then head -c 2097152 /dev/zero; else echo $$; exec sleep 60; fi\n");

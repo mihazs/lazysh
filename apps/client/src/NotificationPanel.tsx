@@ -11,8 +11,11 @@ import { isPermissionGranted, onAction, registerActionTypes, requestPermission }
 import { collectInbox, getInbox, isUnread, openInboxEvent, updateInbox, useInbox, type InboxRow, type InboxSession } from './notificationStore';
 import { herdrTransitionEvent, type HerdrTransition } from './herdrEvents';
 import { collectHerdrTransition, reportedByHerdr, withAgentSession } from './herdrInbox';
+import { collectJournal, readJournal } from './eventJournalInbox';
 import { followHerdrServer, herdrMonitorStreams } from './herdrMonitor';
 
+const JOURNAL_RETRY_MS = 10 * 60_000;
+const reasonLabels = { question: 'inboxReasonQuestion', approval: 'inboxReasonApproval', plan: 'inboxReasonPlan', menu: 'inboxReasonMenu', attention: 'inboxReasonAttention', interrupted: 'inboxReasonInterrupted', completion: 'inboxReasonCompletion' } as const;
 const inboxGroups = [['needs_attention', 'inboxNeedsYou'], ['working', 'inboxWorking'], ['done', 'inboxDone']] as const;
 import { errorMessage } from './SessionTools';
 
@@ -26,6 +29,8 @@ export function NotificationMonitor({ sessions }: { sessions: InboxSession[] }) 
   const currentSessions = useRef(sessions);
   currentSessions.current = sessions;
   const baselineHosts = useRef(new Set<string>());
+  // Hosts whose companion predates the event journal, asked again after JOURNAL_RETRY_MS in case it was updated.
+  const unsupported = useRef(new Map<string, number>());
   const connected = sessions.filter(session => session.connected);
   const sessionKey = connected.map(session => session.id).sort().join(':');
   useEffect(() => {
@@ -46,8 +51,19 @@ export function NotificationMonitor({ sessions }: { sessions: InboxSession[] }) 
             const snapshot = await invoke('agent_snapshot', { sessionId: session.id });
             const valid = () => active && getInbox().monitoring && currentSessions.current.some(item => item.id === session.id && item.connected);
             if (!valid()) continue;
+            // A host whose companion has the event journal also reports what happened between two polls; one that has not keeps the snapshot alone.
+            let journalAlerts: InboxRow[] = [];
+            let covered = new Set<string>();
+            if ((unsupported.current.get(session.hostId) ?? 0) <= Date.now()) {
+              try {
+                const read = await readJournal(invoke, session, getInbox().journals[session.hostId]);
+                if (!valid()) continue;
+                if (read) ({ alerts: journalAlerts, covered } = await collectJournal(session, read, valid, false, (sessionKey, row) => reportedByHerdr({ ...row, id: sessionKey })));
+                else unsupported.current.set(session.hostId, Date.now() + JOURNAL_RETRY_MS);
+              } catch { /* the snapshot below is the fallback, and a host that cannot answer it fails there; the next poll continues from the stored cursor */ }
+            }
             // A turn Herdr already reported is not a second alert when the hook's report of it arrives.
-            const alerts = (await collectInbox(session, snapshot, !baselineHosts.current.has(session.hostId), valid, false)).filter(event => !reportedByHerdr(event));
+            const alerts = [...journalAlerts, ...await collectInbox(session, snapshot, !baselineHosts.current.has(session.hostId), valid, false, covered)].filter(event => !reportedByHerdr(event));
             if (!valid()) continue;
             baselineHosts.current.add(session.hostId);
             if (alerts.length && getInbox().notifications && await isPermissionGranted()) {
@@ -155,7 +171,7 @@ export default function NotificationPanel({ sessions, embedded = false }: { sess
           <StatusRing tone={reportedTones[row.state]} />
           <div className="inbox-row-body">
             <strong id={`${idPrefix}-${row.id}`}>{row.agent}</strong>
-            <span className="inbox-row-context"><span className="inbox-project">{pathBasename(row.project)}</span><span>{row.hostName}</span>{!isUnread(row) && <span>{t("inboxRead")}</span>}<time dateTime={row.updatedAt} title={formatDateTime(new Date(row.updatedAt))}>{formatRelativeTime(row.updatedAt, now)}</time></span>
+            <span className="inbox-row-context"><span className="inbox-project">{pathBasename(row.project)}</span><span>{row.hostName}</span>{row.reason && <span className="inbox-reason" data-reason={row.reason}>{t(reasonLabels[row.reason])}</span>}{!isUnread(row) && <span>{t("inboxRead")}</span>}<time dateTime={row.updatedAt} title={formatDateTime(new Date(row.updatedAt))}>{formatRelativeTime(row.updatedAt, now)}</time></span>
             <code>{row.project}</code>
           </div>
           <div className="inbox-row-actions">

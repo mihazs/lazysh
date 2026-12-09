@@ -21,6 +21,7 @@ mod desktop_launch;
 mod devices;
 mod edge_gestures;
 mod et;
+mod event_journal;
 mod file_transfer;
 mod forward_agent;
 mod herdr;
@@ -323,6 +324,7 @@ pub fn run() {
                 sync::sync_preview,
                 sync::sync_apply,
                 approvals::agent_approvals,
+                event_journal::companion_event_journal,
                 approvals::resolve_agent_approval,
                 agent_models::agent_models_list,
                 agent_models::agent_models_set,
