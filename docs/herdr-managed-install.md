@@ -97,6 +97,23 @@ binary keeps running after the file is removed (the host keeps the open file unt
 - The macOS branch of the script (BSD `stat -f`, Mach-O headers) was simulated on Linux with shimmed `stat` and `uname`
   for `inspect` only.
 
+### Published v2.15.0 Linux x64 Herdr
+
+The v2.15.0 managed binary, notices and receipt matched the published `SHA256SUMS`. The receipt (release profile,
+`lazysh-managed`, binary SHA-256 `3708cbc867c51d6b36c9af7fbdcf073078252cebb0249ee4b5199ef3e99985e2`) names the tag commit
+`86c3b31a5e2afcb72e6d562a80d70931f5831822` as its checkout, the pinned Herdr source commit and the digest of the tagged
+`SOURCE-MANIFEST.sha256`. With `LAZYSH_TEST_HERDR_MANAGED` set to the downloaded executable the owned `acceptance::` cases
+passed (12 passed, 3 need a stock Herdr), and the coexistence and managed-client-over-OpenSSH cases passed beside the official
+stock Herdr v0.9.5 Linux x86-64 release asset. The binary's digest did not change.
+[Run record](https://github.com/mihazs/lazysh/issues/1940#issuecomment-7532464181)
+
+The managed GUI cases on the packaged v2.15.0 .deb are **not accepted yet**. On the machine used, the Spaces and Agents
+case reached its teardown and then failed because the docked Agents sidebar covered the Workspace tools trigger. The same
+case built from the tagged source failed the same way, so the cause (harness against a newer WebKitGTK, or a layout defect)
+is open. The Mosh and reporting-agent cases failed earlier, entering the private key, and the restore case was not
+provisioned. No Android run was made on v2.15.0: the published APKs are arm64 only. The v1.116.0 results below stand for
+what they cover.
+
 ### Published Linux x64 Herdr
 
 The v1.116.0 binary, attribution files and release receipt matched the published `SHA256SUMS`. The receipt matched the
