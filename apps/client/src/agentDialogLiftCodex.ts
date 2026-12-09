@@ -11,10 +11,14 @@ import {clip, limits, none, unliftable, type Lift} from './agentDialogLift';
  * in, and `tab to add notes | enter to submit answer | esc to interrupt`. Enter submits the highlighted option and goes on to the next question;
  * Esc interrupts the turn instead of closing the dialog, so the card offers no Cancel. The notes box (Tab) is a text field and stays in the terminal. */
 /** Each captured footer says Enter takes the highlighted row and Esc leaves; another footer (a question with notes, a full-screen table) is not read. */
-const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/];
+const footers = [/^ {2}enter select · esc back$/, /^ {2}enter default · s session · esc back$/, /^ {2}Press enter to confirm or esc to cancel$/, /^ {2}enter continue · esc back · \^c quit$/, /^ {2}enter continue · esc skip$/];
 /** Codex 0.174.0's sign-in pages (`codex-0.174.0-signin*.txt`): `Welcome to Codex ...`, a question, options drawn as `> 1. Sign in with ChatGPT` (a `›` in some builds) with their description a row
  * below and a blank row between them, and `Press ...` footers. Only a page whose footer says Enter continues with the highlighted row is a list; the link and key pages take text or a browser. */
 const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) to \S.*$/, welcomeOption = /^([>›] | {2})(\d)\. (\S.*)$/;
+/** The update prompt of Codex 0.174.0 (`codex-0.174.0-update.txt`) is a numbered list under `Update available · 0.174.0 → 0.175.0` with its own footer (`enter continue · esc skip`); the first option names the command it runs.
+ * Codex 0.174.0's `/theme` picker (`codex-0.174.0-theme.txt`) is an unnumbered list: a title, a hint, a `Type to filter themes...` row, a window of theme names (`›` before the highlighted one, ` (current)` after the saved one)
+ * between `↑` and `↓` rows when more exist, and a syntax preview drawn in a column to the right of every row, which is not read. A filter typed into the box is not drawn like the placeholder, so that page stays in the terminal. */
+const themeTitle = /^ {2}Select Syntax Theme$/, themeFilter = /^ {2}Type to filter themes\.\.\.(?: {2,}\S.*)?$/, themeRow = /^([› ]) (\S.*?)(?: {2,}\S.*)?$/, themeArrows = /^[↑↓](?: {2,}\S.*)?$/, previewOnly = /^ {20,}\S/;
 /** Any row that offers Enter and Esc, so that a dialog this profile does not know shows the banner instead of nothing. */
 export const keyRow = /^ {1,2}(?:Press )?enter\b.*\besc\b/i;
 const numbered = /^( {0,2})([› ]) (\d{1,2})\. (\S.*)$/;
@@ -57,6 +61,25 @@ function liftWelcome(lines: readonly string[], text: readonly number[]): Lift {
     ...(hint.some(row => /\besc\b/.test(row)) ? {} : {noCancel: true as const}), signature: JSON.stringify([title, about, options, hint]), rows: Object.freeze(lines.slice(text[0], text[last] + 1))})};
 }
 
+/** The `/theme` picker, from its title row to its footer. */
+function liftTheme(lines: readonly string[], text: readonly number[], title: number, footer: number): Lift {
+  const rows = text.filter(index => index > title && index < footer);
+  const [about, filter, ...list] = rows;
+  if (rows.length < 4 || previewOnly.test(lines[about]) || !themeFilter.test(lines[filter])) return unliftable;
+  const items: {label: string; marked: boolean}[] = [];
+  let arrows = 0;
+  for (const index of list) {
+    const row = lines[index], found = themeRow.exec(row);
+    if (themeArrows.test(row)) arrows++;
+    else if (!previewOnly.test(row) && found) items.push({label: found[2], marked: found[1] === '›'});
+    else if (!previewOnly.test(row)) return unliftable;
+  }
+  if (items.length < 2 || items.length > limits.options || items.filter(item => item.marked).length !== 1 || arrows > 2) return unliftable;
+  const hint = [lines[footer].trim()], body = [lines[about].trim()], options = items.map(item => ({label: clip(item.label)}));
+  return {kind: 'dialog', dialog: Object.freeze({title: lines[title].trim(), body, options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
+    ...(arrows ? {more: true as const} : {}), signature: JSON.stringify([lines[title].trim(), body, options, hint, 'theme']), rows: Object.freeze(lines.slice(title, footer + 1))})};
+}
+
 export function liftCodexDialog(screen: readonly string[]): Lift {
   const lines = screen.map(line => line.trimEnd());
   const text = lines.flatMap((line, index) => line ? [index] : []);
@@ -81,6 +104,8 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
     if (footer === undefined) return none;
     if (!footers.some(pattern => pattern.test(lines[footer!]))) return unliftable;
     last = footer;
+    const themed = text.filter(index => index < footer! && themeTitle.test(lines[index])).pop();
+    if (themed !== undefined) return liftTheme(lines, text, themed, footer);
   }
   // The options end above the footer and a blank row, and run up as numbered rows with deeper-indented continuations.
   let end = footer! - 1;
@@ -134,7 +159,9 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
     const detail = [...columns];
     for (const row of more) {
       const [piece, ...tail] = row.trim().split(/ {2,}/);
-      if (detailAt !== undefined && row.length - row.trimStart().length < detailAt) {name += ` ${piece}`; detail.push(...tail);}
+      // An option with no description column that wraps (the update command on a phone's width) is a longer label.
+      if (detailAt === undefined) name += ` ${row.trim()}`;
+      else if (row.length - row.trimStart().length < detailAt) {name += ` ${piece}`; detail.push(...tail);}
       else detail.push(row.trim().replace(/ {2,}/g, ' '));
     }
     const note = detail.join(' ');

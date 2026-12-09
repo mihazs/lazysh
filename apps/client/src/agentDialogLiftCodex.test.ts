@@ -219,3 +219,33 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
     expect(lift('codex-0.174.0-signin-apikey').kind).toBe('unliftable');
   });
 });
+
+describe('liftCodexDialog on the /theme picker and the update prompt (Codex 0.174.0)', () => {
+  it('lifts the theme names without their syntax preview, with the hidden rows left to the terminal', () => {
+    const found = dialog('codex-0.174.0-theme');
+    expect(found.body).toEqual(['Move up/down to live preview themes']);
+    expect(found.options.map(option => option.label)).toEqual(['base16-eighties-dark', 'base16-mocha-dark', 'base16-ocean-dark', 'base16-ocean-light', 'catppuccin-frappe', 'catppuccin-latte', 'catppuccin-macchiato', 'catppuccin-mocha (current)']);
+    expect([found.highlighted, found.more, found.hint]).toEqual([7, true, ['enter select · esc back']]);
+    expect(runsOn(onTmux(dialogScreen('codex-0.174.0-theme').slice(12)), found.rows)).toBe(1);
+  });
+  it('keeps the dialog when the highlight moves, and reads it on a screen where the preview changed', () => {
+    const screen = dialogScreen('codex-0.174.0-theme');
+    const moved = lift('moved', screen.map(row => row.replace(/^› /, '  ').replace(/^ {2}base16-mocha-dark/, '› base16-mocha-dark').replace(/ {2}35 \+ .*$/, '  35 + different preview')));
+    expect(moved.kind === 'dialog' && [moved.dialog.highlighted, moved.dialog.signature]).toEqual([1, dialog('codex-0.174.0-theme').signature]);
+  });
+  it.each([['a filter typed in the box', (row: string) => row.replace('Type to filter themes...', 'cat')], ['two highlights', (row: string) => row.replace(/^ {2}base16-mocha-dark/, '› base16-mocha-dark')],
+    ['no highlighted row', (row: string) => row.replace(/^› /, '  ')]])('does not lift the theme list with %s', (_, change) => {
+    expect(lift('changed', dialogScreen('codex-0.174.0-theme').map(change)).kind).toBe('unliftable');
+  });
+  it('lifts the update prompt: the release notes link, the three choices and Esc to skip', () => {
+    const found = dialog('codex-0.174.0-update');
+    expect([found.title, found.body, found.highlighted, found.noCancel, found.hint]).toEqual(['Update available · 0.174.0 → 0.175.0', ['Release notes: https://github.com/openai/codex/releases/latest'], 0, undefined, ['enter continue · esc skip']]);
+    expect(found.options[0].label).toBe('Update now (runs `npm install -g @openai/codex`)');
+    expect(runsOn(onTmux(dialogScreen('codex-0.174.0-update')), found.rows)).toBe(1);
+  });
+  it('reads the update command whole when a phone-width terminal wraps it, instead of putting the end of it in the description', () => {
+    const found = dialog('codex-0.174.0-update-narrow');
+    expect(found.options.map(option => [option.label, option.detail])).toEqual([['Update now (runs `npm install -g @openai/codex`)', undefined], ['Skip', undefined], ['Skip until next version', undefined]]);
+    expect(found.body).toEqual(['Release notes:', 'https://github.com/openai/codex/rele', 'ases/latest']);
+  });
+});

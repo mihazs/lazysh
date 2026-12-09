@@ -1139,7 +1139,11 @@ conversation binds and the view used to say only "No agent conversation for this
   (`❯` before the highlighted one, `✔` before the saved one) are data in `agentDialogLift.ts`. Codex's sign-in pages (`Welcome to Codex ...`, options drawn as `> 1. Sign in with ChatGPT` with a
   description row and a blank row between them, footer `Press enter to continue`) and folder trust (`enter continue · esc back · ^c quit`) are data in `agentDialogLiftCodex.ts`.
   Captured from Claude Code 2.1.326 and Codex 0.174.0 in a throwaway home (`src/test/agentDialogs/*firstrun*`, `codex-0.174.0-*`). The Claude login list has no footer, the project MCP approval is
-  a multi-select, and Codex's browser link and API key pages take text: all stay **The agent is waiting for you in the terminal**. A dialog of Codex that reviews hooks and Claude Code's update
+  a multi-select, and Codex's browser link and API key pages take text: all stay **The agent is waiting for you in the terminal**. Codex's update prompt of an npm install (`Update available · 0.174.0 → 0.175.0`, recorded with
+  `CODEX_MANAGED_BY_NPM=1` and a `version.json` that names a newer release in a throwaway `CODEX_HOME`, also at 40 columns, where the command wraps and still reads as one label) is a list
+  whose first option names the command it runs (`Update now (runs `npm install -g @openai/codex`)`, a `brew` install names its own command) with **Skip** and **Skip until next version**; Update now is a `caution`, is never preselected
+  by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) is a choice with no danger: the filter row, the arrow rows and the syntax preview are not options (a typed
+  filter, which is drawn differently from the placeholder, stays in the terminal). A dialog of Codex that reviews hooks and Claude Code's update
   prompt were not captured and show the banner when their footer is not one of those above.
 - **Answering a fresh pane (tmux).** The Agent view binds `tmux_chat` to the pane with a dialog-only source (`{agent, path: '', view: 'dialog', inlineImages: false}`, agent `claude` or `codex`),
   which has no transcript. The host takes only `pick` and `dismiss` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
@@ -1152,7 +1156,7 @@ conversation binds and the view used to say only "No agent conversation for this
   highlight before the second tap and never preselects the safe row: the highlight shown is the one the TUI draws. The answer is read back from the screen as for any other row. English, Portuguese and Spanish.
   The project MCP multi-select is not lifted yet and stays in the terminal.
 - **Still read-only.** Herdr and Zellij read the agent pane through the host and need a pane without a session id first, so a fresh pane there shows no card yet. Pages that take text, multi-selects and unknown footers stay in
-  the terminal. The remaining slices of [#3670](https://github.com/mihazs/lazysh/issues/3670) are the Codex hook-review and update dialogs, which were not captured.
+  the terminal. The remaining slice of [#3670](https://github.com/mihazs/lazysh/issues/3670) is the Codex hook-review dialog, which was not captured.
 
 ### Dialog model and registry
 
@@ -1189,11 +1193,13 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
 | Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
-| Codex 0.174.0 | `/theme`, `/status`, `/resume` | unknown or none | none | terminal text |
+| Codex 0.174.0 | `/theme` (Select Syntax Theme, filter row, `↑` and `↓` rows, ` (current)` marker, preview column ignored) | choice `theme` | none | yes (the rest of a long list in the terminal) |
+| Codex 0.174.0 | Update available (`Update now (runs ...)`, `Skip`, `Skip until next version`; `enter continue · esc skip`), 100 and 40 columns | choice `update` | caution on Update now | yes |
+| Codex 0.174.0 | `/status`, `/resume` | unknown or none | none | terminal text |
 | OpenCode 2.3.2 | Update available (Skip, Update), models | none (no reader; highlight is a background colour only) | none | terminal |
 | Gemini CLI, Grok Build, Cline | not recorded (not installed on the development host) | none | none | terminal |
 
-Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of an npm or brew install (a banner under a source build), any
+Not seen in a real session: Claude Code's update notice and auto-update prompt (a banner here), Codex's update prompt of a brew install (only the npm wording was recorded), any
 permission dialog that needs a model call (the 401 of a throwaway key stops them), and every screen of Gemini CLI, Grok Build and Cline. The epic is
 [#4111](https://github.com/mihazs/lazysh/issues/4111).
 
