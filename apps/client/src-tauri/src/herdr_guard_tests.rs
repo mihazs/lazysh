@@ -507,23 +507,55 @@ fn queued_binding() -> (Binding, mpsc::Receiver<Work>, AccessLease) {
 }
 
 #[test]
-fn dialog_answers_never_reach_the_herdr_guard() {
-    let input = |input| {
+fn the_herdr_guard_takes_dialog_answers_with_a_closed_key_set_and_nothing_else() {
+    let block = json!(["Select model", "1. One", "2. Two", "Enter to select"]);
+    let input = |view, input| {
         json!({"kind":"input","receipt":"22345678-1234-4234-8234-123456789abc",
-            "source":{"agent":"claude","path":"/owned","view":"records","inlineImages":false},"operation":1,"input":input})
+            "source":{"agent":"claude","path":"/owned","view":view,"inlineImages":false},"operation":1,"input":input})
+    };
+    let valid = |view, answer| {
+        serde_json::from_value::<Action>(input(view, answer))
+            .unwrap()
+            .validate()
+            .is_ok()
     };
     for answer in [
-        json!({"kind":"select","option":1,"of":2}),
+        json!({"kind":"select","option":2,"of":2}),
         json!({"kind":"submit","of":2}),
-        json!({"kind":"cycle_mode"}),
-        json!({"kind":"pick","rows":1,"enter":true,"seen":["Select model","1. One","2. Two","Enter to select"]}),
-        json!({"kind":"dismiss","seen":["Select model","1. One","2. Two","Enter to select"]}),
+        json!({"kind":"pick","rows":1,"enter":true,"seen":block}),
+        json!({"kind":"pick","rows":-2,"enter":false,"seen":block}),
+        json!({"kind":"dismiss","seen":block}),
+        json!({"kind":"request_stop"}),
     ] {
-        let action: Action = serde_json::from_value(input(answer)).unwrap();
-        assert!(matches!(action.validate(), Err(Fault::Invalid)));
+        assert!(valid("records", answer.clone()), "{answer}");
     }
-    let stop: Action = serde_json::from_value(input(json!({"kind":"request_stop"}))).unwrap();
-    assert!(stop.validate().is_ok());
+    // A pane with no transcript is tied to its agent only by the program it runs, which the guard does not read.
+    let dialog = json!({"kind":"input","receipt":"22345678-1234-4234-8234-123456789abc",
+        "source":{"agent":"claude","path":"","view":"dialog","inlineImages":false},"operation":1,
+        "input":{"kind":"dismiss","seen":block}});
+    let action: Action = serde_json::from_value(dialog).unwrap();
+    assert!(matches!(action.validate(), Err(Fault::Invalid)));
+    for answer in [
+        json!({"kind":"select","option":3,"of":2}),
+        json!({"kind":"select","option":1,"of":10}),
+        json!({"kind":"submit","of":9}),
+        json!({"kind":"pick","rows":0,"enter":false,"seen":block}),
+        json!({"kind":"pick","rows":31,"enter":true,"seen":block}),
+        json!({"kind":"pick","rows":1,"enter":true,"seen":["Select model","1. One"]}),
+        json!({"kind":"dismiss","seen":[]}),
+        json!({"kind":"cycle_mode"}),
+        json!({"kind":"clear_input","lines":1}),
+        json!({"kind":"type","text":"free text"}),
+    ] {
+        let action = serde_json::from_value::<Action>(input("records", answer.clone()));
+        assert!(
+            action.map_or(true, |action| matches!(
+                action.validate(),
+                Err(Fault::Invalid)
+            )),
+            "{answer}"
+        );
+    }
 }
 
 #[test]

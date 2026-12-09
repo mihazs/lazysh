@@ -240,7 +240,7 @@ one live agent row carries the conversation's session id in the exact pane and
 terminal the conversation was opened from; no focus is involved and no companion
 is needed. The message is confirmed by the conversation showing it, and a failure
 after the command started is never resent. A guarded host keeps using the guarded
-input. A dialog answer (an option's digit, arrows and Enter) goes through `herdr agent send-keys PANE KEY...` on either kind of host, after the same check of the pane's agent session, and the dialog itself is read with `herdr agent read PANE --source visible`; see [Herdr panes](agent-view.md#herdr-panes).
+input. A dialog answer (an option's digit, arrows and Enter) goes through the guard's `select`, `submit`, `pick` and `dismiss` inputs on a managed guarded host (the host writes the keys to the verified runtime and, for `pick` and `dismiss`, first compares the visible rows with the dialog the card read) and through `herdr agent send-keys PANE KEY...` on a stock host, after the same check of the pane's agent session, and the dialog itself is read with `herdr agent read PANE --source visible`; see [Herdr panes](agent-view.md#herdr-panes).
 
 Herdr **Spaces** has a **Jump To layout** control above the workspace tree with the
 same three layouts and the same remembered preference as tmux Jump To

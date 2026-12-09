@@ -70,6 +70,10 @@ impl Agent {
     }
 }
 impl Source {
+    /// A pane with no transcript, which only the program it runs ties to the agent.
+    pub(crate) fn is_dialog(&self) -> bool {
+        self.view == View::Dialog
+    }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.view == View::Dialog {
             // No transcript: nothing but the agent names what the pane runs.
