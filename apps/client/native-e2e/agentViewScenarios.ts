@@ -34,6 +34,23 @@ export async function sendFromView(agent:ReportingAgent,view:Awaited<ReturnType<
   await send.waitForEnabled({timeout:20_000});await send.click();
 }
 
+/** A single question choice must reach the pane once, as only the digit, after the guarded Agent view reads the report. */
+export async function answerLayoutQuestion(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>) {
+  await sendFromView(agent,view,'ask layout');
+  await agent.waitFor('ASKING');
+  const question=await view.$('section[aria-label="Question"]');
+  await question.waitForDisplayed({timeout:30_000});
+  const nested=await question.$('button[aria-label="Nested"]');
+  await nested.waitForEnabled({timeout:20_000});
+  const before=await agent.keys();
+  await nested.click();
+  await agent.waitFor('ANSWER 2');
+  await agent.browser.waitUntil(async()=>(await view.getText()).includes('Chose Nested.'),{timeout:30_000});
+  expect((await agent.log()).filter(row=>row.startsWith('ANSWER '))).toEqual(['ANSWER 2']);
+  expect(await agent.keys()).toEqual([...before,'50']);
+  await agent.expectSubmitted(['first question','ask layout']);
+}
+
 const showTerminal=async(agent:ReportingAgent)=>{
   await (await agent.browser.$(`${ReportingAgent.switcher} button[aria-label="Terminal"]`)).click();
   await agent.terminal.waitForDisplayed({timeout:20_000});
@@ -66,7 +83,7 @@ export async function stopFromView(agent:ReportingAgent,view:Awaited<ReturnType<
   return keysBefore;
 }
 
-async function openWithFirstPrompt(agent:ReportingAgent) {
+export async function openWithFirstPrompt(agent:ReportingAgent) {
   await agent.typePrompt('first question');
   await agent.browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000,timeoutMsg:'The first prompt did not reach the agent'});
   await agent.expectSubmitted(['first question']);
