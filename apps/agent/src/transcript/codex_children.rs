@@ -80,19 +80,55 @@ fn parent_day(rollout: &Path) -> Option<[u32; 3]> {
     Some([number(year)?, number(month)?, number(day)?])
 }
 
+/// The sub-agents the event lines of a page name: `(message position, thread)` for each, the thread known from the line itself or
+/// from another line naming the same path. The transient `agentThread` of every line is removed.
+fn named_lines(page: &mut TranscriptPage) -> Vec<(usize, String)> {
+    let mut threads = HashMap::new();
+    for message in &page.messages {
+        if let (Some(path), Some(thread)) = (
+            message["event"]["text"].as_str(),
+            message["event"]["agentThread"].as_str(),
+        ) {
+            threads.insert(path.to_owned(), thread.to_owned());
+        }
+    }
+    let mut lines = Vec::new();
+    for (position, message) in page.messages.iter_mut().enumerate() {
+        // `get_mut`, not `["event"]`: indexing a mutable value inserts a null `event` into every message that has none.
+        let Some(event) = message.get_mut("event").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let own = event.remove("agentThread");
+        let thread = own
+            .as_ref()
+            .and_then(Value::as_str)
+            .or_else(|| threads.get(event["text"].as_str()?).map(String::as_str));
+        if let Some(thread) = thread {
+            lines.push((position, thread.to_owned()));
+        }
+    }
+    lines
+}
+
 /// Adds `childPath` and a `subtitle` (the nickname and role) to the `agent` rows of a Codex page whose own rollout is
-/// found. `parent` is the rollout the page was read from.
+/// found, and puts the nickname and role before the path in the event lines that name a sub-agent. `parent` is the
+/// rollout the page was read from.
 pub(super) fn attach(page: &mut TranscriptPage, parent: &Path) {
     let Some(thread) = page.branch_id.clone() else {
         return;
     };
-    let Some(work) = page.work.as_mut().filter(|work| !work.is_empty()) else {
-        return;
+    let lines = named_lines(page);
+    let rows = |page: &TranscriptPage| -> Vec<String> {
+        page.work
+            .iter()
+            .flatten()
+            .filter(|item| item["kind"] == "agent")
+            .filter_map(|item| item["id"].as_str().map(str::to_owned))
+            .collect()
     };
-    let wanted: HashSet<String> = work
-        .iter()
-        .filter(|item| item["kind"] == "agent")
-        .filter_map(|item| item["id"].as_str().map(str::to_owned))
+    let wanted: HashSet<String> = rows(page)
+        .into_iter()
+        .chain(lines.iter().map(|(_, thread)| thread.clone()))
         .collect();
     if wanted.is_empty() {
         return;
@@ -141,33 +177,48 @@ pub(super) fn attach(page: &mut TranscriptPage, parent: &Path) {
     for id in ambiguous {
         found.remove(&id);
     }
-    for item in work.iter_mut().filter(|item| item["kind"] == "agent") {
-        let Some(id) = item["id"].as_str().map(str::to_owned) else {
-            continue;
-        };
-        let Some(path) = found.get(&id) else {
-            continue;
-        };
-        let Some(meta) = first_record(path) else {
-            continue;
-        };
+    // The rollout and the nickname and role of each sub-agent whose own file names it and the parent.
+    let owned = |id: &str| -> Option<(PathBuf, Option<String>)> {
+        let path = found.get(id)?;
+        let meta = first_record(path)?;
         let spawn = &meta["source"]["subagent"]["thread_spawn"];
-        let owned = meta["id"] == id.as_str()
+        let by_parent = meta["id"] == id
             && spawn["parent_thread_id"]
                 .as_str()
                 .is_some_and(|spawned_by| parents.contains(spawned_by));
-        if !owned {
-            continue;
+        if !by_parent {
+            return None;
         }
-        item["childPath"] = json!(path.to_string_lossy());
         let nickname = label(&spawn["agent_nickname"]).or_else(|| label(&meta["agent_nickname"]));
         let role = label(&spawn["agent_role"]);
         let subtitle = match (nickname, role) {
             (Some(nickname), Some(role)) => Some(format!("{nickname} ({role})")),
             (nickname, role) => nickname.or(role),
         };
+        Some((path.clone(), subtitle))
+    };
+    for item in page
+        .work
+        .iter_mut()
+        .flatten()
+        .filter(|item| item["kind"] == "agent")
+    {
+        let Some((path, subtitle)) = item["id"].as_str().and_then(owned) else {
+            continue;
+        };
+        item["childPath"] = json!(path.to_string_lossy());
         if let Some(subtitle) = subtitle {
             item["subtitle"] = json!(subtitle);
         }
+    }
+    for (position, thread) in lines {
+        let Some(subtitle) = owned(&thread).and_then(|(_, subtitle)| subtitle) else {
+            continue;
+        };
+        let event = &mut page.messages[position]["event"];
+        event["text"] = match event["text"].as_str().filter(|text| !text.is_empty()) {
+            Some(path) => json!(format!("{subtitle} \u{b7} {path}")),
+            None => json!(subtitle),
+        };
     }
 }
