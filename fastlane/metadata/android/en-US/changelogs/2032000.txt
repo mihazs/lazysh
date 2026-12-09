@@ -1,0 +1,3 @@
+- answer Codex's update prompt and syntax theme list from the Agent view
+- rewind a Codex conversation from the Agent view and edit an earlier message
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.32.0
