@@ -72,6 +72,26 @@ internal object PageDriver {
         return true;
     })()"""
 
+    /**
+     * The page script that answers the first-connect "Set up this host" card (#3940) "Never" for the saved host called `name`, before it connects: the card
+     * belongs to the cases about it, and in any other case it would take terminal rows and probe the fixture host over a second channel. It reads the
+     * host's id through the app's own `list_hosts` and stores the answer under the key `setupConsent` in `hostSetup.ts` reads. The page sets
+     * `window.__lazyshHostSetupSeeded` to true once stored, and to false when the host is not exactly one.
+     */
+    fun declineHostSetupScript(name: String) = """(() => {
+        window.__lazyshHostSetupSeeded = undefined;
+        (async () => {
+            const access = await window.__TAURI_INTERNALS__.invoke('app_lock_status', {});
+            const hosts = await window.__TAURI_INTERNALS__.invoke('list_hosts', {}, {headers: access.nonce ? {'X-Lazysh-Access': access.nonce} : {}});
+            const found = hosts.filter(host => host.name === ${JSONObject.quote(name)});
+            if (found.length !== 1) { window.__lazyshHostSetupSeeded = false; return; }
+            const key = 'lazysh.host-setup-consent.v1';
+            localStorage.setItem(key, JSON.stringify({...JSON.parse(localStorage.getItem(key) ?? '{}'), [found[0].id]: 'never'}));
+            window.__lazyshHostSetupSeeded = true;
+        })().catch(() => { window.__lazyshHostSetupSeeded = false; });
+        return true;
+    })()"""
+
     /** The result of `expression` as JSON text; the WebView is looked up again for every call, since a recreation replaces it. */
     fun js(expression: String): String {
         val result = AtomicReference<String>()
