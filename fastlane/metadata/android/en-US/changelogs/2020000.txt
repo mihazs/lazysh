@@ -1,0 +1,2 @@
+- discover running agent processes on macOS and Windows hosts
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.20.0

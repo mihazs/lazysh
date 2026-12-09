@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.20.0
+
+### Minor Changes
+
+- feat(agents): discover running agent processes on macOS and Windows hosts ([#4034](https://github.com/mihazs/lazysh/pull/4034))
+
+  <details><summary>Details</summary>
+
+  The companion's snapshot now lists same-user agent processes on macOS and Windows, recognized by exact executable name with a process id and start time. Discovery never reads arguments or environment, so an agent run as a `node` or `bun` script is still found only on Linux.
+
+  </details>
+
 ## 2.19.0
 
 ### Minor Changes
