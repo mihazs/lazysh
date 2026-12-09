@@ -94,7 +94,7 @@ dialog card: the xterm buffer on tmux, `herdr_agent_screen` on Herdr and
 - A send from the composer remembers the sent text, so the box that still shows it for
   a moment is not taken back.
 
-**Fail closed.** The box is read only as the one whole box between two rules with the
+**Fail closed.** The box is read only as the one whole box between two rules (or, for Codex without rules, see below) with the
 agent's prompt mark (Claude Code's top rule may carry `History 2/2` while an earlier prompt is
 recalled with Up, and its status row under the box may carry `ctrl+g to edit in <editor>`), and the draft is left alone when a dialog is open, the box shows
 its placeholder or a faint suggestion (read as empty, see [Prompt suggestions](#prompt-suggestions)), a paste or an image appears as a token such as
@@ -102,6 +102,20 @@ its placeholder or a faint suggestion (read as empty, see [Prompt suggestions](#
 unknown. A wrapped row is joined with one space when the next word would not have fitted
 on it, and a row that would have fitted is a typed new line. Trailing spaces are not on
 the screen, so a caret past the last character is placed on it.
+
+**Codex without rules.** Codex 0.174.0 draws the box between two rules only on a terminal that has
+color. With `NO_COLOR` set, or a `TERM` without 256 colors (`xterm`, no `COLORTERM`), it draws no rules:
+the `› ` row (and the rows that follow it, indented by two spaces), one blank row, the model row
+(`GPT-6.2-Sol medium · ~/work`, which also names the task and wraps when long) and the footer row
+(`← for agents · ? for shortcuts`, or only the warnings while text is typed). There is no Codex
+setting for it: `/config` has no option for the rules, and a Vim mode, the terminal
+(`xterm-256color`, `screen`, `tmux-256color`) and a pane of 100x30 or 100x40 do not change them (checked
+on 0.174.0 in tmux). That layout is read as the `› ` rows above the last model row that follows a
+blank row, with at most three rows under the blank row; a dialog, a row that is not part of a box
+or a screen without a model row is unknown. A wrapped row needs the pane width, which tmux gives the
+terminal buffer; on Herdr and Zellij, whose screens carry no size, a rule-less box of one row is
+read and a box of several rows is not. Recorded screens:
+`apps/client/src/test/agentDialogs/codex-input-ruleless-*.txt`.
 
 | Backend | TUI to Agent view | Agent view to TUI |
 | --- | --- | --- |

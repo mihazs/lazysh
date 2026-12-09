@@ -4,7 +4,7 @@ import type {ScreenSource} from './AgentPickerDock';
 
 /** A read-only lift of the text in an agent's own input box, from the rows of the terminal screen.
  *
- * Fail closed: anything but one whole box between two rules (a dialog is open, no rule, a row that is not part of a box, wide
+ * Fail closed: anything but one whole box between two rules, or Codex's box with no rules (see `bareBox`) (a dialog is open, no rule, a row that is not part of a box, wide
  * characters in a wrapped box, a box that is not the last thing drawn) is `unknown`, and the caller keeps what it has. The shapes were
  * captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real tmux pane (`src/test/agentDialogs/*-input-*.txt`). The caret
  * is not in the rows: it is the terminal cursor, taken when the caller passes it (`caret`, an offset in `text`), else the caller takes it to be at the end. */
@@ -12,9 +12,9 @@ export type InputBox = Readonly<{kind: 'text'; text: string; caret?: number} | {
 /** The terminal cursor cell on the screen the rows were read from: Claude Code and Codex park it on the caret of their box. */
 export type Cursor = Readonly<{x: number; y: number}>;
 const unknown: InputBox = {kind: 'unknown'};
-const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true}>> = {
+const profiles: Readonly<Record<string, {mark: string; dialog: (screen: readonly string[]) => Lift; placeholder: RegExp; suggests?: true; bare?: true}>> = {
   'Claude Code': {mark: '❯ ', dialog: liftDialog, placeholder: /^Try "/, suggests: true},
-  Codex: {mark: '› ', dialog: liftCodexDialog, placeholder: /^(?:Ask Codex to do anything|Ask a follow-up question)$/},
+  Codex: {mark: '› ', dialog: liftCodexDialog, placeholder: /^(?:Ask Codex to do anything|Ask a follow-up question)$/, bare: true},
 };
 /** Rows the agent may draw below the box: its mode line, a status line of the host, a warning. */
 const belowBox = 3;
@@ -62,34 +62,53 @@ export type BoxReading = Readonly<{box: InputBox; suggestion?: string}>;
 export const liftInputBox = (agent: string, screen: readonly string[], cursor?: Cursor): InputBox => readInputBox(agent, screen, undefined, cursor).box;
 
 /** `faint` says per screen row whether its text after the prompt mark is all faint (`TerminalAdapter.readFaintRows`); without it a suggestion reads as typed text. */
-export function readInputBox(agent: string, screen: readonly string[], faint?: readonly boolean[], cursor?: Cursor): BoxReading {
+export function readInputBox(agent: string, screen: readonly string[], faint?: readonly boolean[], cursor?: Cursor, columns?: number): BoxReading {
   if (agent === 'OpenCode') return {box: liftOpenCodeBox(screen)};
   const profile = profiles[agent];
   if (!profile) return {box: unknown};
   // Claude Code draws a no-break space after its prompt mark.
   const lines = screen.map(line => line.replace(/\u00a0/g, ' ').trimEnd());
-  const rules = lines.flatMap((line, index) => rule.test(line.trim()) || historyRule.test(line.trim()) ? [index] : []);
-  const [top, bottom] = rules.slice(-2);
+  const found = ruledBox(lines) ?? (profile.bare ? bareBox(lines, profile.mark, columns) : undefined);
+  if (!found) return {box: unknown};
+  const {first, rows, width, below} = found;
   // The editor hint on the status row under a multi-line box is not a dialog footer (a dialog has no rule under its rows).
-  if (profile.dialog(screen.map((line, index) => index > bottom ? line.replace(editorHint, '') : line)).kind !== 'none') return {box: unknown};
-  if (rules.length < 2 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return {box: unknown};
-  const rows = lines.slice(top + 1, bottom);
+  if (profile.dialog(screen.map((line, index) => index >= below ? line.replace(editorHint, '') : line)).kind !== 'none') return {box: unknown};
   // A paste or an image the box shows as a token (`[Pasted text #1 +20 lines]`) hides its text: it is not the text a person typed.
   if (rows.some(row => hidden.test(row))) return {box: unknown};
   if (!rows.length || !rows[0].startsWith(profile.mark) || rows.slice(1).some(row => !row.startsWith('  ') && row !== '')) return {box: unknown};
   const parts = rows.map(row => row.slice(2));
   // Claude Code draws its suggested next prompt in the box in faint text, as the text of a draft would look but for that.
-  const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[top + 1 + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: caret === undefined ? {kind: 'text', text} : {kind: 'text', text, caret}};
+  const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[first + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: caret === undefined ? {kind: 'text', text} : {kind: 'text', text, caret}};
   if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {box: {kind: 'empty'}};
-  if (parts.length > 1 && !parts.every(part => narrow.test(part))) return {box: unknown};
-  const {text, starts} = joinRows(parts, rows.map(row => row.length), lines[bottom].length);
+  if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || !width)) return {box: unknown};
+  const {text, starts} = joinRows(parts, rows.map(row => row.length), width ?? 0);
   // The cursor on a row of the box is the caret, a column per character (a row of wide characters is not read).
-  const row = cursor ? cursor.y - top - 1 : -1;
+  const row = cursor ? cursor.y - first : -1;
   return reading(text, row >= 0 && row < parts.length && cursor!.x >= 2 && narrow.test(parts[row]) ? starts[row] + Math.min(cursor!.x - 2, parts[row].length) : undefined);
+}
+
+/** The rows of a box found on the screen: where its first row is, the row the rows under it start at, and the columns a row wraps at (`undefined` when not known). */
+type Found = Readonly<{first: number; rows: string[]; width?: number; below: number}>;
+/** The box between the last two rules (a rule is as wide as the pane), with at most `belowBox` rows under it. */
+function ruledBox(lines: readonly string[]): Found | undefined {
+  const rules = lines.flatMap((line, index) => rule.test(line.trim()) || historyRule.test(line.trim()) ? [index] : []);
+  const [top, bottom] = rules.slice(-2);
+  if (rules.length < 2 || lines.slice(bottom + 1).filter(Boolean).length > belowBox) return undefined;
+  return {first: top + 1, rows: lines.slice(top + 1, bottom), width: lines[bottom].length, below: bottom + 1};
+}
+/** Codex 0.174.0 draws no rules when the terminal has no color (`NO_COLOR`, or a `TERM` such as `xterm` without 256 colors): the box is the `› ` row and the rows that follow it, a blank row,
+ * the model row (`GPT-6.2-Sol medium · ~/work`) and the footer row (`← for agents · ? for shortcuts`, or only its warnings). The model row is the last one that follows a blank row and starts with a word. A row wraps at the
+ * columns of the pane, which the rows do not say: without `columns`, a box of several rows is not read. */
+function bareBox(lines: readonly string[], mark: string, columns?: number): Found | undefined {
+  const model = lines.flatMap((line, index) => index > 1 && lines[index - 1] === '' && /^ {2}\w.* · \S/.test(line) ? [index] : []).at(-1) ?? -1;
+  if (model < 0 || lines.slice(model).filter(Boolean).length > belowBox) return undefined;
+  let first = model - 2;
+  while (first >= 0 && !lines[first].startsWith(mark) && (lines[first] === '' || lines[first].startsWith('  '))) first--;
+  return first >= 0 && lines[first].startsWith(mark) ? {first, rows: lines.slice(first, model - 1), width: columns, below: model} : undefined;
 }
 
 /** The agent's input box on the live screen of `screen`, read with the faint cells where the backend has them: the one way to read the box, so a suggestion is never taken for typed text. */
 export function readScreenBox(screen: ScreenSource, agent: string): BoxReading {
   const {length, rows} = screen.viewport(), first = length - rows;
-  return readInputBox(agent, screen.readRows?.(first, rows) ?? [], screen.readFaintRows?.(first, rows, {start: profiles[agent]?.mark.length ?? 0, end: 1 << 20}), screen.cursor?.());
+  return readInputBox(agent, screen.readRows?.(first, rows) ?? [], screen.readFaintRows?.(first, rows, {start: profiles[agent]?.mark.length ?? 0, end: 1 << 20}), screen.cursor?.(), screen.size?.().columns);
 }
