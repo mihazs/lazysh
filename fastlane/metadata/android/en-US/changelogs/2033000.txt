@@ -1,0 +1,3 @@
+- answer an agent dialog from the Agent view through the guard on a guarded Herdr pane
+- read Codex's input box when the terminal has no color and Codex draws it without rules
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.33.0

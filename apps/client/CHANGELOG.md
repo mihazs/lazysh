@@ -1,5 +1,27 @@
 # @lazysh/client
 
+## 2.33.0
+
+### Minor Changes
+
+- feat(agents): answer an agent dialog from the Agent view through the guard on a guarded Herdr pane ([#4313](https://github.com/mihazs/lazysh/pull/4313))
+
+  <details><summary>Details</summary>
+
+  On a managed guarded Herdr, the Agent view now sends a question or list-dialog answer (an option's digit, the Submit row, arrows with Enter, Escape) through the guarded input: the host writes the keys to the verified pane itself, and for a list pick or dismiss only while the pane still shows the dialog the card was read from. A stock Herdr keeps its own `agent send-keys`. A managed Herdr built before this release refuses the new inputs, so update the managed Herdr on the host to answer dialogs from the Agent view there.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): read Codex's input box when the terminal has no color and Codex draws it without rules ([#4311](https://github.com/mihazs/lazysh/pull/4311))
+
+  <details><summary>Details</summary>
+
+  The Agent view composer mirrored nothing from Codex's input box, and wrote nothing into it, when Codex was started with `NO_COLOR` or in a terminal without 256 colors: Codex then draws no rules around the box. The box is now read from its `›` rows above the model row, including a wrapped or multi-line draft and the caret; a dialog, or a screen without the box, is still left alone. A box of several rows needs the pane width, so Herdr and Zellij read only a one-row box there.
+
+  </details>
+
 ## 2.32.0
 
 ### Minor Changes

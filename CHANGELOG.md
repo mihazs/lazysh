@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.33.0] - 2026-12-09
+
+### New
+
+- **agents:** answer an agent dialog from the Agent view through the guard on a guarded Herdr pane ([#4313](https://github.com/mihazs/lazysh/pull/4313))
+
+### Fixed
+
+- **agents:** read Codex's input box when the terminal has no color and Codex draws it without rules ([#4311](https://github.com/mihazs/lazysh/pull/4311))
+
 ## [2.32.0] - 2026-12-09
 
 ### New
