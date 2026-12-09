@@ -6,6 +6,8 @@ export const dialogScreen = (name: string) => readFileSync(`src/test/agentDialog
 export const onTmux = (rows: string[]) => [...rows, ...Array(39 - rows.length).fill(''), ' [work] 0:node*                                     "host" 12:34 12-Nov-26'];
 /** The /model picker with the highlight on option `to` (1 to 5), as the TUI redraws it after an arrow key. */
 export const modelScreen = (to: number) => onTmux(dialogScreen('model')).map(row => row.replace(/^ {2}❯ (\d)\./, '    $1.').replace(new RegExp(`^ {4}${to}\\.`), `  ❯ ${to}.`));
+/** The two pointers persist when focus moves to Auto-memory; the live 2.1.326 capture changes the key hint to Space. */
+export const memoryToggleScreen = () => dialogScreen('claude-2.1.326-memory-project').map(row => row.replace('     /home/user/.claude/CLAUDE.md', '   ❯ /home/user/.claude/CLAUDE.md').replace('   ❯ Project instructions', '     Project instructions').replace('Enter to select', 'Space to toggle'));
 /** How many times `block` is on `screen` as one run of rows, compared without trailing blanks: what the host asks of a pane before it presses a key. */
 export const runsOn = (screen: readonly string[], block: readonly string[]) => {
   const rows = screen.map(row => row.trimEnd());
