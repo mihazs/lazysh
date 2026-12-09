@@ -94,7 +94,8 @@ fn named_lines(page: &mut TranscriptPage) -> Vec<(usize, String)> {
     }
     let mut lines = Vec::new();
     for (position, message) in page.messages.iter_mut().enumerate() {
-        let Some(event) = message["event"].as_object_mut() else {
+        // `get_mut`, not `["event"]`: indexing a mutable value inserts a null `event` into every message that has none.
+        let Some(event) = message.get_mut("event").and_then(Value::as_object_mut) else {
             continue;
         };
         let own = event.remove("agentThread");
