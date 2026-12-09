@@ -3,7 +3,8 @@ import {api as nativeApi} from './bridge';
 import {useMountedAccess,useProtectedApi,useProtectedInvoke} from './access';
 import {t,useUi} from './i18n/core';
 import {appVersion} from './version';
-import {companionUpdatedEvent,compareVersions,consentEvent,readConsent,writeConsent,type Consent} from './companionUpdate';
+import {companionUpdatedEvent,compareVersions,updateConsent,type Consent} from './companionUpdate';
+import {updateConsentHeld,useUpdateConsentHeld} from './hostSetupHold';
 
 type Probe={sessionId:string;version:string|null;unix:boolean};
 const parseProbe=(value:unknown,sessionId:string):Probe|undefined=>{
@@ -12,12 +13,12 @@ const parseProbe=(value:unknown,sessionId:string):Probe|undefined=>{
   return {sessionId,version:probe.version as string|null,unix:probe.unix};
 };
 /** The remembered choice for a host, kept current when another view changes it. */
-export function useConsent(host:string):Consent|undefined {
-  const [consent,setConsent]=useState(()=>readConsent(host));
+export function useConsent(host:string,store:typeof updateConsent=updateConsent):Consent|undefined {
+  const [consent,setConsent]=useState(()=>store.read(host));
   useEffect(()=>{
-    const sync=()=>setConsent(readConsent(host));sync();
-    window.addEventListener(consentEvent,sync);return()=>window.removeEventListener(consentEvent,sync);
-  },[host]);
+    const sync=()=>setConsent(store.read(host));sync();
+    window.addEventListener(store.event,sync);return()=>window.removeEventListener(store.event,sync);
+  },[host,store]);
   return consent;
 }
 
@@ -29,12 +30,12 @@ export default function CompanionUpdateConsent({sessionId,host,ready,companionRe
   const [declined,setDeclined]=useState<string>();
   const [phase,setPhase]=useState<{sessionId:string;state:'running'|'done'|'failed'}>();
   const asked=useRef<string|undefined>(undefined);const started=useRef<string|undefined>(undefined);
-  const consent=useConsent(host);
+  const consent=useConsent(host);const held=useUpdateConsentHeld(sessionId);
   useEffect(()=>{
-    if(!ready || companionReplied || asked.current===sessionId)return;
+    if(!ready || held || updateConsentHeld(sessionId) || companionReplied || asked.current===sessionId)return;
     asked.current=sessionId;
     invoke('companion_version',{sessionId}).then(value=>{if(mounted.current)setProbe(parseProbe(value,sessionId));},()=>{});
-  },[ready,companionReplied,sessionId]);
+  },[ready,held,companionReplied,sessionId]);
   const current=probe?.sessionId===sessionId && probe.unix && probe.version && (compareVersions(probe.version,appVersion)??0)<0?probe.version:undefined;
   async function install() {
     if(!current || started.current===sessionId || !access.current())return;
@@ -49,7 +50,7 @@ export default function CompanionUpdateConsent({sessionId,host,ready,companionRe
   useEffect(()=>{if(current && consent==='always')void install();},[current,consent,sessionId]);
   const choose=(choice:Consent|'later')=>{
     if(choice==='later'){setDeclined(sessionId);return;}
-    writeConsent(host,choice);
+    updateConsent.write(host,choice);
     if(choice==='always')void install();
   };
   const here=phase?.sessionId===sessionId?phase.state:undefined;
@@ -69,11 +70,11 @@ export default function CompanionUpdateConsent({sessionId,host,ready,companionRe
 }
 
 /** Lets the user take the remembered choice back: shown only while one exists. */
-export function CompanionConsentSetting({host}:{host:string}) {
-  useUi();const consent=useConsent(host);
+export function CompanionConsentSetting({host,store=updateConsent,label='companionConsentSetting'}:{host:string;store?:typeof updateConsent;label?:'companionConsentSetting'|'hostSetupConsentSetting'}) {
+  useUi();const consent=useConsent(host,store);
   if(!consent)return null;
-  return <label className="companion-consent-setting">{t('companionConsentSetting')}
-    <select value={consent} onChange={event=>writeConsent(host,event.target.value==='ask'?undefined:event.target.value as Consent)}>
+  return <label className="companion-consent-setting">{t(label)}
+    <select value={consent} onChange={event=>store.write(host,event.target.value==='ask'?undefined:event.target.value as Consent)}>
       <option value="ask">{t('companionConsentAsk')}</option>
       <option value="always">{t('companionConsentAlways')}</option>
       <option value="never">{t('companionConsentNever')}</option>

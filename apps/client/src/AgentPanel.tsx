@@ -17,6 +17,7 @@ import CompanionUpdateRow from './CompanionUpdateRow';
 import CompanionUpdateConsent,{CompanionConsentSetting} from './CompanionUpdateConsent';
 import {companionUpdatedEvent,parseCompanionUpdate,type CompanionUpdate} from './companionUpdate';
 import CompanionInstallPanel from './CompanionInstallPanel';
+import {setupConsent} from './hostSetup';
 import CompanionHooksPanel from './CompanionHooksPanel';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {archiveReport,isArchived,readArchive,reconcileArchive,restoreReport,saveArchive,type ArchivedReport} from './agentArchive';
@@ -247,6 +248,7 @@ export function AgentPanel({ sessionId,hostKey,hostLabel,hosts,local,companionSo
   useEffect(()=>{if(settingsActive && installRequest?.sessionId===sessionId)setInstallReveal(value=>value+1);},[settingsActive,installRequest,sessionId]);
   const configuration=<section className="agent-configuration settings-flow" aria-label={t('agentsSetupAction')}>
     <CompanionConsentSetting host={archiveHost}/>
+    <CompanionConsentSetting host={archiveHost} store={setupConsent} label="hostSetupConsentSetting"/>
     {local?<p className="agent-note" data-companion-source={companionSource}>{companionSource?t('companionLocalSource',{source:t(companionSourceLabels[companionSource])}):t('companionLocalNote')}</p>:<CompanionInstallPanel reveal={installReveal} sessionId={sessionId} visible={settingsVisible} ready={ready && !error} onInstalled={()=>{window.dispatchEvent(new CustomEvent(companionUpdatedEvent));request.current++;snapshotFlight.current=null;void refresh();}}/>}
     <CompanionHooksPanel sessionId={sessionId} visible={settingsVisible} reveal={hookSetupRequest}/>
     {ready && <CompanionSettingsPanel onOpenInstall={local?undefined:()=>setInstallReveal(value=>value+1)} key={sessionId} sessionId={sessionId} hostKey={archiveHost} visible={settingsVisible && !error} />}

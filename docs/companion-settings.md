@@ -151,4 +151,4 @@ Design: [ADR 0004](architecture/adr-0004-sso-localhost-tunnel-and-guest-browser.
 
 ## Host browser shim
 
-The browser shim (host browser requests opened on your device) is not one of these switches. It is installed, inspected and removed on the host with `lazysh-agent browser-shim install|status|uninstall`, is off until installed, and the app's own policy for it (ask, always or never, per host and per device) is not stored in the host settings. See [Open host browser requests on your device](companion.md#open-host-browser-requests-on-your-device-browser-shim).
+The browser shim (host browser requests opened on your device) is not one of these switches. It is enabled from the app (the [Set up this host card](companion.md#the-set-up-this-host-card) and Preferences) or on the host with `lazysh-agent browser-shim install|status|uninstall`, is off until enabled, and the app's own policy for it (ask, always or never, per host and per device) is not stored in the host settings. See [Open host browser requests on your device](companion.md#open-host-browser-requests-on-your-device-browser-shim).

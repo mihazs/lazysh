@@ -1942,3 +1942,7 @@ button svg {
 @media (min-width: 361px) and (max-width: 600px) { .header-right > .inbox-header:not([data-prominent]) { display: none; } }
 @media (forced-colors: active) { .inbox-header-dot { background: Highlight; outline-color: Canvas; } }
 @media (max-width: 360px) { .header-right .session-view-switch > button[aria-pressed="true"] { display: none; } }
+.host-setup p, .host-setup-items li { display: flex; align-items: center; gap: 8px; margin: 0; }
+.host-setup-items { display: grid; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.host-setup-items svg { flex: none; }
+.host-setup .tool-bar { flex-wrap: wrap; }
