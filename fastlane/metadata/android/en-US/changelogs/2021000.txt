@@ -1,0 +1,4 @@
+- offer Jump To on verified rmux 0.11 Mosh sessions
+- write composer edits into the agent's input box as minimal edits, with a Syncing note and Retry
+- report a Windows SSH host as unsupported for port discovery and repository review
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.21.0

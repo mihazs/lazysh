@@ -1,5 +1,34 @@
 # @lazysh/client
 
+## 2.21.0
+
+### Minor Changes
+
+- feat(rmux): offer Jump To on verified rmux 0.11 Mosh sessions ([#4241](https://github.com/mihazs/lazysh/pull/4241))
+
+  <details><summary>Details</summary>
+
+  Jump To now also appears for an rmux 0.11 session attached through Mosh, the same as over SSH. rmux 0.10.x and local rmux sessions still open as a plain terminal.
+
+  </details>
+- feat(agents): write composer edits into the agent's input box as minimal edits, with a Syncing note and Retry ([#4243](https://github.com/mihazs/lazysh/pull/4243))
+
+  <details><summary>Details</summary>
+
+  When you add text to the end of the Agent view composer, only the new text is pasted into the agent's input box on tmux, and the box is read back; anything else still clears the box and pastes the whole text. A box whose caret was in the middle of a line is now cleared from the end of that line, so no tail is left behind. A line under the field says Syncing while the write runs, and "Not mirrored" with the reason and a Retry button when it fails. A recalled history entry in the box is never written over.
+
+  </details>
+
+### Patch Changes
+
+- feat(ssh): report a Windows SSH host as unsupported for port discovery and repository review ([#4244](https://github.com/mihazs/lazysh/pull/4244))
+
+  <details><summary>Details</summary>
+
+  Port discovery and repository review on a host whose login shell is PowerShell or cmd now report `unsupported_host_shell` instead of a shell parser error, the same result multiplexer discovery already gives.
+
+  </details>
+
 ## 2.20.1
 
 ### Patch Changes
