@@ -1,0 +1,3 @@
+- install, update and roll back the companion on a 64-bit Windows host from the app
+- the host bootstrap and the host's own update share one installation lock
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.35.0

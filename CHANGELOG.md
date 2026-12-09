@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.35.0] - 2026-12-09
+
+### New
+
+- **companion:** install, update and roll back the companion on a 64-bit Windows host from the app ([#4305](https://github.com/mihazs/lazysh/pull/4305))
+
+### Fixed
+
+- **companion:** the host bootstrap and the host's own update share one installation lock ([#4306](https://github.com/mihazs/lazysh/pull/4306))
+
+### Under the hood
+
+- **client:** leave the docked Agents board before the native Herdr GUI specs end their connection ([#4304](https://github.com/mihazs/lazysh/pull/4304))
+
 ## [2.34.0] - 2026-12-09
 
 ### New
