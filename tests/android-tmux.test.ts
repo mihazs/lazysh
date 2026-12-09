@@ -310,6 +310,10 @@ for(const kind of ['tmux','rmux'] as const) {
       const clients=async(count:number)=>wait(async()=>{await owned.observe();return owned.diagnostic().history.at(-1)===count;});
       const attach=(marker:string)=>attachDisplay(owned,owned.name,marker);
       client=await attach(alpha.marker);await clients(1);
+      if(owned.version==='rmux 0.11.0') {
+        const rows=await owned.ssh.rmuxServer(['-u','-L','default','-N','list-clients','-F','#{client_control_mode}:#{client_tty}']).finish('owned rmux display identity',5000);
+        expect(rows.split('\n')).toEqual(expect.arrayContaining([expect.stringMatching(/^0:\/dev\/pts\/\d+$/)]));
+      }
       // The host reads a window's original pane: its own marker is there, anything else is not.
       expect(await owned.paneHolds(0,alpha.marker)).toBe(true);
       expect(await owned.paneHolds(0,'NOT_IN_THE_PANE')).toBe(false);
