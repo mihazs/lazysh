@@ -1778,8 +1778,10 @@ describe('a freshly started agent with a dialog open',()=>{
     ['Claude Code theme page','claude','claude-2.1.326-firstrun-theme','Choose the text style that looks best with your terminal','Dark mode'],
     ['Claude Code bypass approval','claude','claude-2.1.326-firstrun-bypass','WARNING: Claude Code running in Bypass Permissions mode','Yes, I accept'],
     ['Codex sign-in','codex','codex-0.174.0-signin','Choose how you want to use Codex.','Sign in with Device Code'],
+    ['Codex update prompt','codex','codex-0.174.0-update','Update available · 0.174.0 → 0.175.0','Skip until next version'],
+    ['Codex syntax theme list','codex','codex-0.174.0-theme','Select Syntax Theme','catppuccin-latte'],
   ])('shows the %s as a card of options instead of the no-conversation text, and sends no key until one is tapped',async(_name,command,file,title,option)=>{
-    await fresh(onTmux(dialogScreen(file)),command);
+    await fresh(onTmux(dialogScreen(file).slice(-38)),command);
     expect(within(card()).getByRole('heading',{name:title})).toBeTruthy();
     expect(within(card()).getAllByRole('button',{name:new RegExp(option)}).length).toBeGreaterThan(0);
     expect(within(card()).queryByRole('note')).toBeNull();

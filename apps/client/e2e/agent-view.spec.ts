@@ -779,20 +779,23 @@ test('answers a question Codex asks with the keys a person presses and offers no
   expect(sent).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
 
-/** A tmux pane that no agent has reported from, which runs `claude` and draws the page Claude Code 2.1.326 shows on a first start. */
-test('shows the first-run page of a freshly started agent as a card that fits the screen, also with the keyboard open, and leaves the terminal alone',async({page})=>{
+/** A tmux pane that no agent has reported from, which runs `command` and draws `rows`: the first page of a freshly started agent. */
+async function freshPane(page:Page,command:string,rows:string[]) {
   await open(page);
-  await page.evaluate(()=>{
+  await page.evaluate(command=>{
     const base=window.nativeFixtureInvoke!;
-    window.nativeFixtureInvoke=async(command,args)=>{
-      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
-      const result=await base(command,args);
-      return command==='tmux_chat' && (args.action as {kind:string}).kind==='snapshot' ? {...(result as object),paneCommand:'claude'} : result;
+    window.nativeFixtureInvoke=async(name,args)=>{
+      if(name==='agent_snapshot')return {schemaVersion:1,sessions:[]};
+      const result=await base(name,args);
+      return name==='tmux_chat' && (args.action as {kind:string}).kind==='snapshot' ? {...(result as object),paneCommand:command} : result;
     };
-  });
-  // The page without its welcome art and the code preview under the list, which a phone's short screen would scroll off.
-  const rows=readFileSync(new URL('../src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt',import.meta.url),'utf8').split('\n').filter(row=>!/^[. *█▓░▄]+$|^ ?╌|^ {1,2}\d |Syntax theme|^$/.test(row)||row==='');
+  },command);
   await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
+}
+
+/** The page Claude Code 2.1.326 shows on a first start, without its welcome art and the code preview under the list, which a phone's short screen would scroll off. */
+test('shows the first-run page of a freshly started agent as a card that fits the screen, also with the keyboard open, and leaves the terminal alone',async({page})=>{
+  await freshPane(page,'claude',readFileSync(new URL('../src/test/agentDialogs/claude-2.1.326-firstrun-theme.txt',import.meta.url),'utf8').split('\n').filter(row=>!/^[. *█▓░▄]+$|^ ?╌|^ {1,2}\d |Syntax theme|^$/.test(row)||row===''));
   const terminal=page.locator('.terminal-pane:visible');
   const edge=async()=>(await terminal.boundingBox())!.y;
   const top=await edge();
@@ -822,6 +825,23 @@ test('shows the first-run page of a freshly started agent as a card that fits th
   // The card is not part of the terminal: its top edge is where it was.
   expect(await edge()).toBe(top);
 });
+
+/** Codex 0.174.0's update prompt and its `/theme` picker, as recorded: cards of the options, with the command the update runs in its label, and nothing typed until one is tapped.
+ * A phone's terminal is about 40 columns wide: the update prompt is its own recording at that width; the theme list is the 100-column recording without the preview column (not recorded at that width). */
+for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','Update available · 0.174.0 → 0.175.0',/^Skip until next version$/],['syntax theme list','codex-0.174.0-theme','Select Syntax Theme',/^catppuccin-latte$/]] as const)
+  test(`shows Codex's ${name} as a card of options that fits the screen and types nothing until one is tapped`,async({page},info)=>{
+    const narrow=info.project.name==='phone';
+    const recorded=readFileSync(new URL(`../src/test/agentDialogs/${file}${narrow&&file.endsWith('update')?'-narrow':''}.txt`,import.meta.url),'utf8').split('\n').filter(row=>row.trim());
+    await freshPane(page,'codex',narrow?recorded.map(row=>row.replace(/(?<=\S) {3,}\S.*$/,'')):recorded);
+    await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+    const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+    await expect(card.getByRole('heading',{name:title,exact:true})).toBeVisible({timeout:8000});
+    await expect(card.getByRole('button',{name:option})).toBeEnabled();
+    if(file.endsWith('update'))await expect(card.getByRole('button',{name:'Update now (runs `npm install -g @openai/codex`)',exact:true})).toBeVisible();
+    await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+    const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+  });
 
 /** A tmux session whose Claude conversation lists one running background shell. */
 async function openWithShell(page:Page) {

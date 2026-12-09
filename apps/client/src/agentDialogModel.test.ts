@@ -111,9 +111,24 @@ describe('a text box', () => {
   });
 });
 
+describe('Codex 0.174.0 theme and update dialogs', () => {
+  it('reads the syntax theme list as a choice with no danger, the saved theme marked and the rest in the terminal', () => {
+    const found = dialog('codex-0.174.0-theme');
+    expect(found).toMatchObject({kind: 'choice', id: 'theme', title: 'Select Syntax Theme', danger: 'none', selected: 7, cancel: true});
+    expect(found.options.map(option => option.label).at(-1)).toBe('catppuccin-mocha (current)');
+    expect(keysFor(found, 5)).toEqual(['Up', 'Up', 'Enter']);
+  });
+  it('reads the update prompt with the command it runs, a caution on Update now and Skip a tap away, never preselected', () => {
+    const found = dialog('codex-0.174.0-update');
+    expect(found.options.map(option => [option.label, option.danger])).toEqual([['Update now (runs `npm install -g @openai/codex`)', 'caution'], ['Skip', 'none'], ['Skip until next version', 'none']]);
+    expect(found).toMatchObject({id: 'update', title: 'Update available · 0.174.0 → 0.175.0', cancel: true});
+    expect(keysFor(found, 1)).toEqual(['Down', 'Enter']);
+  });
+});
+
 describe('a dialog no reader takes exactly', () => {
   it('is unknown, keeps the terminal text and has no keys', () => {
-    for (const file of ['claude-2.1.326-memory', 'claude-2.1.326-release-notes', 'codex-0.174.0-theme', 'permissions-tabs']) {
+    for (const file of ['claude-2.1.326-memory', 'claude-2.1.326-release-notes', 'permissions-tabs']) {
       const found = dialog(file);
       expect(found).toMatchObject({kind: 'unknown', id: 'unknown', options: [], rows: []});
       expect(found.text).toMatch(/\S/);

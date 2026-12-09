@@ -59,6 +59,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Codex', id: 'approval', when: /^Would you like to run the following command/},
   {agent: 'Codex', id: 'review', when: /^Select a review preset$/},
   {agent: 'Codex', id: 'skills', when: /^Skills$/},
+  {agent: 'Codex', id: 'theme', when: /^Select Syntax Theme$/},
+  {agent: 'Codex', id: 'update', when: /^Update available\b/, danger: [[/^Update now/, 'caution']]},
 ];
 const rank: Readonly<Record<Danger, number>> = {none: 0, caution: 1, dangerous: 2};
 const worst = (levels: readonly Danger[]): Danger => levels.reduce((top, level) => rank[level] > rank[top] ? level : top, 'none');
