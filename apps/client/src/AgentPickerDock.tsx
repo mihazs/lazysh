@@ -1,7 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
-import {liftDialog, none, type Lift} from './agentDialogLift';
+import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {dialogCopy} from './agentDialogScreen';
+import {readDialog, type DialogAgent} from './agentDialogModel';
 import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDialogAnswer';
 import {t} from './i18n/core';
 import type {TerminalAdapter} from './terminalAdapter';
@@ -20,7 +21,15 @@ const readLift = (terminal: ScreenSource, agent: string): Lift => {
   if (!terminal.readRows) return none;
   const {length, rows} = terminal.viewport();
   // The live screen is the last `rows` rows of the buffer.
-  return lifters[agent]?.(terminal.readRows(length - rows, rows)) ?? none;
+  const screen = terminal.readRows(length - rows, rows);
+  const lift = lifters[agent]?.(screen) ?? none;
+  return lift.kind === 'dialog' ? withDanger(agent as DialogAgent, screen, lift.dialog) : lift;
+};
+/** Marks the options the typed model rates `caution` or `dangerous`: the card never answers one with a single tap. */
+const withDanger = (agent: DialogAgent, screen: readonly string[], dialog: LiftedDialog): Lift => {
+  const model = readDialog(agent, screen);
+  if (model?.kind !== 'choice' || model.options.length !== dialog.options.length) return {kind: 'dialog', dialog};
+  return {kind: 'dialog', dialog: {...dialog, id: model.id, options: dialog.options.map((option, index) => model.options[index].danger === 'none' ? option : {...option, danger: model.options[index].danger as 'caution' | 'dangerous'})}};
 };
 const same = (a: Lift, b: Lift) => a.kind === b.kind && (a.kind !== 'dialog' || b.kind !== 'dialog' || JSON.stringify(a.dialog) === JSON.stringify(b.dialog));
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -57,6 +66,15 @@ function questionScreen(agent: string, rows: readonly string[]): string {
   })();
   return first < 0 ? '' : rows.slice(first, last + 1).join('\n').trim();
 }
+
+/** What a caution or dangerous choice does, by dialog: the second tap shows this sentence. A dialog no sentence names gets the one for its level. */
+const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' | undefined, label = '') => {
+  if (!danger) return undefined;
+  if (id === 'bypass-permissions') return 'agentPickerDangerBypass';
+  if (id === 'mcp-approval' && /all future/.test(label)) return 'agentPickerDangerMcpFuture';
+  if (id === 'folder-trust' && danger === 'dangerous') return 'agentPickerDangerTrustHooks';
+  return danger === 'dangerous' ? 'agentPickerDangerDangerous' : 'agentPickerDangerCaution';
+};
 
 type Phase = 'idle' | 'sending' | 'stale' | 'notMoved' | 'still' | 'failed';
 const phaseNote = (phase: Exclude<Phase, 'idle' | 'sending'>) => ({stale: t('agentPickerStale'), notMoved: t('agentPickerNotMoved'), still: t('agentPickerStill'), failed: t('agentPickerFailed')})[phase];
@@ -133,8 +151,10 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }
   const [confirm, setConfirm] = useState<number>();
   useEffect(() => setConfirm(undefined), [signature]);
-  // An option that keeps a permission rule is never one tap: it first shows what it keeps.
-  const choose = (index: number) => {if (dialog?.options[index]?.remember && confirm !== index) setConfirm(index); else {setConfirm(undefined); void answer(index);}};
+  // An option that keeps a permission rule, or that the model rates caution or dangerous, is never one tap: it first shows what it keeps or causes.
+  const choose = (index: number) => {const picked = dialog?.options[index]; if ((picked?.remember || picked?.danger) && confirm !== index) setConfirm(index); else {setConfirm(undefined); void answer(index);}};
+  const picked = confirm === undefined ? undefined : dialog?.options[confirm];
+  const consequence = picked?.remember ? undefined : consequenceKey(dialog?.id, picked?.danger, picked?.label);
   const actions = [
     ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     {id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal},
@@ -144,12 +164,12 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted, ...live ? {disabled: busy, onSelect: () => choose(index)} : {}})),
     hints: [...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !live ? t('agentPickerTerminalOnly') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
-    children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t('agentPickerRememberTitle')}>
-      <p>{t('agentPickerRemember')}</p>
+    children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
+      <p>{t(consequence ?? 'agentPickerRemember')}</p>
       <p><code>{dialog.options[confirm].label}</code></p>
       <div className="button-row">
         <button type="button" onClick={() => setConfirm(undefined)}>{t('agentPickerRememberCancel')}</button>
-        <button type="button" disabled={busy} onClick={() => choose(confirm)}>{t('agentPickerRememberApply')}</button>
+        <button type="button" disabled={busy} onClick={() => choose(confirm)}>{t(consequence ? 'agentPickerDangerApply' : 'agentPickerRememberApply')}</button>
       </div>
     </section>,
   }}/>;

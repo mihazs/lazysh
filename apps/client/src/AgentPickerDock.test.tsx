@@ -518,6 +518,39 @@ it('answers a first-run page of a fresh agent with one Enter on the highlighted 
   // The keys carry the rows the card read, which the host compares with the pane before it presses anything.
   expect(answers[0]).toMatchObject({seen: expect.arrayContaining([' Choose the text style that looks best with your terminal'])});
 });
+it.each([
+  ['bypass', 'Yes, I accept', 'agentPickerDangerBypass', 1],
+  ['trust-hooks', 'Yes, I trust this folder', 'agentPickerDangerTrustHooks', 1],
+  ['mcp-single', 'Use this and all future', 'agentPickerDangerMcpFuture', -1],
+  ['mcp-single', 'Use this MCP server', 'agentPickerDangerCaution', -2],
+  ['apikey', 'Yes', 'agentPickerDangerCaution', -1],
+] as const)('asks a second tap naming the consequence of a risky first-run choice (%s: %s), and sends nothing on the first', async (file, name, consequence, rows) => {
+  bind(false);
+  mount(onTmux(fixture(`claude-2.1.326-firstrun-${file}`)), {fresh: true});
+  await waitFor(() => expect(option(name).disabled).toBe(false));
+  // The TUI's own highlight is the safe row; the card never moves it before the second tap.
+  expect(screen.getByRole('button', {name: /^No|^Continue without/}).getAttribute('aria-current')).not.toBeNull();
+  fireEvent.click(option(name));
+  const confirm = screen.getByRole('region', {name: t('agentPickerDangerTitle')});
+  expect(confirm.textContent).toContain(t(consequence));
+  expect(confirm.textContent).toContain(name);
+  expect(keys()).toEqual([]);
+  fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerRememberCancel')}));
+  expect(screen.queryByRole('region', {name: t('agentPickerDangerTitle')})).toBeNull();
+  expect(keys()).toEqual([]);
+  fireEvent.click(option(name));
+  fireEvent.click(screen.getByRole('button', {name: t('agentPickerDangerApply')}));
+  await waitFor(() => expect(keys()[0]).toEqual({kind: 'pick', rows: expect.any(Number), enter: false}));
+  expect(keys()[0]).toMatchObject({rows});
+});
+it('answers the safe first-run choices with one tap, as before', async () => {
+  bind(false);
+  mount(onTmux(fixture('claude-2.1.326-firstrun-bypass')), {fresh: true});
+  await waitFor(() => expect(option('No, exit').disabled).toBe(false));
+  fireEvent.click(option('No, exit'));
+  expect(screen.queryByRole('region', {name: t('agentPickerDangerTitle')})).toBeNull();
+  await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
+});
 it('offers Cancel on a first-run page where Esc goes back', async () => {
   bind(false);
   mount(onTmux(fixture('codex-0.174.0-signin-other')), {fresh: true, agent: 'Codex'});

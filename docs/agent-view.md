@@ -1116,6 +1116,11 @@ conversation binds and the view used to say only "No agent conversation for this
   program the pane runs (`#{pane_current_command}`, `claude` or `codex` for that agent) and captures the pane, and sends nothing (`tmux_chat_screen`, the binding stays) unless the pane still runs that agent and shows the tapped
   dialog exactly once. The view re-reads the pane's program and id before each key as well. A page the agent closes in the terminal first, or a pane that now runs a shell, gets no key. The next first-run dialog replaces
   the card, and the view follows the agent's conversation once it reports. The options carry the same 400 ms arming delay as every other card.
+- **A second tap for a risky choice.** A row the typed model ([Dialog model and registry](#dialog-model-and-registry)) rates `caution` or `dangerous` (Bypass Permissions
+  `Yes, I accept`, folder trust that loads hooks and MCP servers, `Use this and all future MCP servers`, a custom API key, Codex Full Access and trust) is never answered by one tap: the first tap
+  opens **Confirm a choice with consequences**, a note that names what the choice does and the row's own text, with **Back** and **Yes, choose it**, and sends no key. The card never moves the TUI's
+  highlight before the second tap and never preselects the safe row: the highlight shown is the one the TUI draws. The answer is read back from the screen as for any other row. English, Portuguese and Spanish.
+  The project MCP multi-select is not lifted yet and stays in the terminal.
 - **Still read-only.** Herdr and Zellij read the agent pane through the host and need a pane without a session id first, so a fresh pane there shows no card yet. Pages that take text, multi-selects and unknown footers stay in
   the terminal. The remaining slices of [#3670](https://github.com/mihazs/lazysh/issues/3670) are the Codex hook-review and update dialogs, which were not captured.
 
