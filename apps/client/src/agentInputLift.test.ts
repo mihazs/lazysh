@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {liftInputBox} from './agentInputLift';
+import {liftInputBox, readInputBox} from './agentInputLift';
 import {dialogScreen} from './test/agentDialogScreens';
 
 /** Screens captured from Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2 in a real 100-column tmux pane (`-s`: a session, `-h`: the start screen). */
@@ -67,8 +67,29 @@ describe('liftInputBox on recorded screens', () => {
   it('lifts nothing while a dialog is open or when the box is not on the screen', () => {
     for (const name of ['trust', 'model', 'permission', 'rewind-list', 'plan']) expect(claude(name)).toEqual({kind: 'unknown'});
     for (const name of ['codex-model', 'codex-approval', 'codex-question']) expect(codex(name)).toEqual({kind: 'unknown'});
-    expect(codex('codex-idle')).toEqual({kind: 'unknown'});
     expect(liftInputBox('Claude Code', [])).toEqual({kind: 'unknown'});
+  });
+  it('reads the box Codex 0.174.0 draws without rules when the terminal has no color, in a 100x30 pane and an empty one in a 100x40 pane', () => {
+    const bare = (name: string, rows = 100, cursor?: {x: number; y: number}) => readInputBox('Codex', dialogScreen(`codex-input-ruleless-${name}`), undefined, cursor, rows).box;
+    expect(bare('empty')).toEqual({kind: 'empty'});
+    // The idle prompt recorded earlier (a model row that also names the task, `esc again to edit previous message` as its footer) is the same layout.
+    expect(codex('codex-idle')).toEqual({kind: 'empty'});
+    expect(bare('empty-h40')).toEqual({kind: 'empty'});
+    expect(bare('typed')).toEqual({kind: 'text', text: 'hello wor'});
+    expect(bare('wrapped')).toEqual({kind: 'text', text: `hello wor ${wrapped}`});
+    expect(bare('lines')).toEqual({kind: 'text', text: `hello wor ${wrapped}\nline two`});
+    // The caret is the terminal cursor, here on the second text row: `of one hundred| columns wide okay`.
+    expect(bare('lines', 100, {x: 17, y: 25})).toEqual({kind: 'text', text: `hello wor ${wrapped}\nline two`, caret: 113});
+  });
+  it('reads one row of the rule-less Codex box without the pane width, and nothing for several rows, a dialog or a screen without the box', () => {
+    expect(liftInputBox('Codex', dialogScreen('codex-input-ruleless-typed'))).toEqual({kind: 'text', text: 'hello wor'});
+    expect(liftInputBox('Codex', dialogScreen('codex-input-ruleless-lines'))).toEqual({kind: 'unknown'});
+    expect(readInputBox('Codex', dialogScreen('codex-permissions'), undefined, undefined, 100).box).toEqual({kind: 'unknown'});
+    expect(readInputBox('Codex', dialogScreen('codex-0.174.0-skills'), undefined, undefined, 100).box).toEqual({kind: 'unknown'});
+    // The conversation above the box also shows `›` rows (the sent message) and must not be taken for the box when the box is not drawn.
+    const history = dialogScreen('codex-input-ruleless-typed').map(row => row.replace('› hello wor', '• working'));
+    expect(readInputBox('Codex', history, undefined, undefined, 100).box).toEqual({kind: 'unknown'});
+    expect(readInputBox('Claude Code', dialogScreen('codex-input-ruleless-typed'), undefined, undefined, 100).box).toEqual({kind: 'unknown'});
   });
   it('reads the OpenCode box on a session and on the start screen', () => {
     for (const layout of ['s', 'h']) {
