@@ -1782,13 +1782,19 @@ jobs:
         env:
           LAZYSH_TEST_AGENT_BIN: ${{ github.workspace }}/target/debug/lazysh-agent.exe
         run: |
-          failed=0
-          for case_name in registry_values_return_to_the_machines_own_or_to_their_absence_on_every_exit_path windows_openssh_under_cmd_exe_identifies_the_host_and_runs_the_companion windows_openssh_under_windows_powershell_identifies_the_host_and_runs_the_companion; do
-            case_path=ssh::tests::windows_openssh_fixture::$case_name
-            cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_path" -- --list --ignored --exact | grep -Fx -- "$case_path: test" || { echo "::error::$case_name is not an ignored case of the client"; failed=1; continue; }
-            cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_path" -- --ignored --exact || { echo "::error::$case_name failed"; failed=1; }
-          done
-          exit $failed
+          bash .github/scripts/run-ignored-client-cases.sh ssh::tests::windows_openssh_fixture registry_values_return_to_the_machines_own_or_to_their_absence_on_every_exit_path windows_openssh_under_cmd_exe_identifies_the_host_and_runs_the_companion windows_openssh_under_windows_powershell_identifies_the_host_and_runs_the_companion
+      # The app's install of the companion (#1727) against the same server: the host downloads from the owned fake release server
+      # (its certificate is trusted for the case), pins the file and runs it as `update --ensure-managed`. That server publishes a
+      # companion built with the update-test-endpoint seam, so it is built here, apart from the one the cases above prepared.
+      - name: Install, reuse and update the companion through an owned Windows OpenSSH server under cmd.exe and Windows PowerShell
+        if: runner.os == 'Windows' && !cancelled()
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          root="$(cygpath -m "$RUNNER_TEMP")/lazysh-update-agent"
+          cargo build --locked -p lazysh-agent --bin lazysh-agent --features update-test-endpoint --target-dir "$root"
+          export LAZYSH_TEST_UPDATE_AGENT_BIN="$root/debug/lazysh-agent.exe"
+          bash .github/scripts/run-ignored-client-cases.sh ssh::tests::windows_openssh_install_fixture windows_openssh_under_cmd_exe_installs_reuses_and_updates_the_companion windows_openssh_under_windows_powershell_installs_reuses_and_updates_the_companion
 
       # The same case runs the companion inside the packaged app, which the local arm resolves beside the app executable.
       - name: Exercise the companion in the built macOS app through real local sessions

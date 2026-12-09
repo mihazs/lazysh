@@ -1,0 +1,362 @@
+//! The app installs, reuses and updates the companion on a real Windows `sshd.exe` under each default shell (#1727),
+//! against the owned fake release server of `lazysh-companion-release`: the host downloads the file over TLS 1.2, the
+//! staged file runs `update --ensure-managed`, and the app confirms the managed executable it left.
+//! Needs Windows with the OpenSSH Server capability and administrator rights (the server's certificate goes into the
+//! machine's trusted roots for the case), and the companion built with the `update-test-endpoint` seam in
+//! `LAZYSH_TEST_UPDATE_AGENT_BIN`: the release server publishes that build.
+use super::windows_openssh_fixture::{Owned, Shell};
+use super::*;
+use crate::companion::{install::Route, InstallFailure, Installed};
+use lazysh_companion_release::fake::{Fault, Release, Server};
+use std::{
+    path::Path,
+    process::{Child, Command, Stdio},
+};
+
+/// A message that fails the case, or only prints while another failure unwinds: a second panic would abort the run.
+fn report(message: String) {
+    if std::thread::panicking() {
+        eprintln!("{message}");
+    } else {
+        panic!("{message}");
+    }
+}
+fn tool(program: &str, arguments: &[&str]) -> std::process::Output {
+    Command::new(program).args(arguments).output().unwrap()
+}
+
+/// The release server's certificate in the machine's trusted roots, where the host's PowerShell looks, for as long as
+/// this lives.
+struct Trusted(String);
+impl Trusted {
+    fn add(pem: &Path) -> Self {
+        let read = tool(
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    "(New-Object Security.Cryptography.X509Certificates.X509Certificate2 '{}').Thumbprint",
+                    pem.display()
+                ),
+            ],
+        );
+        let thumbprint = String::from_utf8_lossy(&read.stdout).trim().to_owned();
+        assert!(
+            read.status.success() && thumbprint.len() == 40,
+            "the thumbprint of {} was not read: {}",
+            pem.display(),
+            String::from_utf8_lossy(&read.stderr)
+        );
+        let added = tool(
+            "certutil.exe",
+            &["-f", "-addstore", "Root", &pem.display().to_string()],
+        );
+        let trusted = Self(thumbprint);
+        assert!(
+            added.status.success(),
+            "the release server's certificate was not trusted (administrator rights are needed): {}",
+            String::from_utf8_lossy(&added.stdout)
+        );
+        trusted
+    }
+}
+impl Drop for Trusted {
+    fn drop(&mut self) {
+        let removed = tool("certutil.exe", &["-delstore", "Root", &self.0]);
+        if !removed.status.success() {
+            report(format!(
+                "the release server's certificate {} was not removed: {}",
+                self.0,
+                String::from_utf8_lossy(&removed.stdout)
+            ));
+        }
+    }
+}
+
+/// `%LOCALAPPDATA%\lazysh`, which holds the managed companion and which this case claims empty and removes whole.
+struct Namespace(PathBuf);
+impl Namespace {
+    fn claim() -> Self {
+        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("lazysh");
+        assert!(
+            !root.exists(),
+            "{} exists: this case never installs over a companion it did not place",
+            root.display()
+        );
+        Self(root)
+    }
+    fn executable(&self) -> PathBuf {
+        self.0.join(r"companion\lazysh-agent.exe")
+    }
+    fn previous(&self) -> PathBuf {
+        self.0.join(r"companion\lazysh-agent.exe.previous")
+    }
+}
+impl Drop for Namespace {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.0) {
+            report(format!("{} was not removed: {error}", self.0.display()));
+        }
+    }
+}
+
+/// A companion process that stays running from its executable until it is dropped: it reads its stdin to the end.
+struct Running(Child);
+impl Running {
+    fn start(executable: &Path, state: &Path) -> Self {
+        Self(
+            Command::new(executable)
+                .args(["ingest", "--agent", "generic"])
+                .env("LAZYSH_STATE_DIR", state)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+    fn alive(&mut self) -> bool {
+        self.0.try_wait().unwrap().is_none()
+    }
+}
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Everything one shell's cases share: the host, its release and the app's side of it.
+struct Case {
+    name: &'static str,
+    owned: Owned,
+    state: AppState,
+    server: Server,
+    publisher: crate::companion::Owned,
+    namespace: Namespace,
+    temp: PathBuf,
+    agent: Vec<u8>,
+}
+impl Case {
+    /// A new connection per attempt: the host is identified, and its managed namespace read, once per connection.
+    async fn install(&self, route: Route) -> std::result::Result<Installed, InstallFailure> {
+        let (session, _channels) = self.owned.connect(&self.state).await;
+        self.publisher
+            .install(session, &self.owned.lease, route)
+            .await
+    }
+    async fn status(
+        &self,
+        attempt: std::result::Result<Installed, InstallFailure>,
+        expected: &str,
+    ) {
+        let installed = serde_json::to_value(attempt.unwrap_or_else(|failure| {
+            panic!(
+                "{}: the install failed: {}\n{}",
+                self.name,
+                serde_json::to_string(&failure).unwrap(),
+                self.owned.sshd.log()
+            )
+        }))
+        .unwrap();
+        assert_eq!(installed["status"], expected, "{}: {installed}", self.name);
+        assert_eq!(installed["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(installed["cleanup"], "complete", "{}", self.name);
+        self.assert_no_staging();
+    }
+    /// The attempt ended in this failure and left nothing on the host: no companion and no staged file.
+    fn refused(
+        &self,
+        attempt: std::result::Result<Installed, InstallFailure>,
+        kind: &str,
+        details: &[Option<&str>],
+    ) {
+        let failure = attempt
+            .err()
+            .unwrap_or_else(|| panic!("{}: an install that had to fail succeeded", self.name));
+        assert_eq!(failure.kind(), kind, "{}", self.name);
+        assert!(
+            details.contains(&failure.detail()),
+            "{}: {:?}",
+            self.name,
+            failure.detail()
+        );
+        assert!(
+            !self.namespace.0.exists(),
+            "{}: a refused install left the managed namespace",
+            self.name
+        );
+        self.assert_no_staging();
+    }
+    /// The host's own temporary directory holds no staged download.
+    fn assert_no_staging(&self) {
+        let staged = fs::read_dir(&self.temp)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("lazysh-") && name.ends_with(".exe"))
+            .collect::<Vec<_>>();
+        assert!(
+            staged.is_empty(),
+            "{}: staged files remain: {staged:?}",
+            self.name
+        );
+    }
+    async fn check(&self) -> serde_json::Value {
+        let (session, _channels) = self.owned.connect(&self.state).await;
+        serde_json::to_value(
+            self.publisher
+                .check(session, &self.owned.lease)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    }
+}
+
+async fn scenarios(shell: Shell) {
+    let name = shell.name();
+    let version = env!("CARGO_PKG_VERSION");
+    let binary = PathBuf::from(std::env::var_os("LAZYSH_TEST_UPDATE_AGENT_BIN").expect(
+        "build lazysh-agent with the update-test-endpoint feature and pass it as LAZYSH_TEST_UPDATE_AGENT_BIN",
+    ));
+    let agent = fs::read(&binary).unwrap();
+    // The same version with other bytes: what an older managed copy stands in for.
+    let other = [agent.clone(), vec![0]].concat();
+    let server = Server::start(vec![
+        Release::new(version).binary("windows-agent-x64", &agent)
+    ]);
+    let directory = tempfile::tempdir().unwrap();
+    let (temp, state) = (
+        directory.path().join("temp"),
+        directory.path().join("state"),
+    );
+    let authority = directory.path().join("authority.pem");
+    fs::create_dir_all(&temp).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    fs::write(&authority, &server.ca_pem).unwrap();
+    let _trusted = Trusted::add(&authority);
+    let namespace = Namespace::claim();
+    std::env::set_var("LAZYSH_TEST_COMPANION_DOWNLOAD_BASE", &server.download);
+    // What the host's sessions inherit: where the staged file goes, where the updater keeps its state and which release
+    // server it asks. No companion is on the PATH: this host has none.
+    let (owned, app_state) = Owned::start(
+        shell,
+        directory,
+        None,
+        &[
+            ("LAZYSH_STATE_DIR", state.display().to_string()),
+            ("TEMP", temp.display().to_string()),
+            ("TMP", temp.display().to_string()),
+            ("LAZYSH_UPDATE_TEST_ENDPOINT", server.api.clone()),
+            ("LAZYSH_UPDATE_TEST_CA", authority.display().to_string()),
+        ],
+    )
+    .await;
+    let case = Case {
+        name,
+        owned,
+        state: app_state,
+        server,
+        publisher: crate::companion::Owned::new(&binary, version),
+        namespace,
+        temp,
+        agent,
+    };
+    let (executable, kept) = (case.namespace.executable(), case.namespace.previous());
+
+    // A file that is not the release is discarded before anything runs it, and nothing is left on the host.
+    case.server.fault(Some(Fault::TamperedAsset));
+    let attempt = case.install(Route::Host).await;
+    case.refused(
+        attempt,
+        "companion_verification_failed",
+        &[Some("digestMismatch")],
+    );
+    // A download cut short ends in the network failure, not in a partial install.
+    case.server.fault(Some(Fault::DropAsset(1000)));
+    let attempt = case.install(Route::Host).await;
+    case.refused(
+        attempt,
+        "companion_host_network",
+        &[Some("interrupted"), None],
+    );
+    case.server.fault(None);
+
+    // No companion yet: the host downloads, pins and installs it, and the app runs the managed copy it left.
+    let attempt = case.install(Route::Host).await;
+    case.status(attempt, "installed").await;
+    assert_eq!(fs::read(&executable).unwrap(), case.agent, "{name}");
+    assert!(
+        !kept.exists(),
+        "{name}: a first install keeps no previous copy"
+    );
+    assert!(case.server.companion_downloads() >= 1, "{name}");
+    assert_eq!(
+        case.publisher.downloads(),
+        0,
+        "{name}: this device downloads nothing"
+    );
+    assert!(case.publisher.selects() >= 3, "{name}");
+
+    // The pinned bytes are already the managed copy: nothing is asked of the host's network, nothing changes.
+    let requests = case.server.requests().len();
+    let attempt = case.install(Route::Host).await;
+    case.status(attempt, "reused").await;
+    assert_eq!(case.server.requests().len(), requests, "{name}");
+    let checked = case.check().await;
+    assert_eq!(
+        (checked["via"].as_str(), checked["state"].as_str()),
+        (Some("update"), Some("upToDate")),
+        "{name}: {checked}"
+    );
+
+    // A managed copy that is not the pinned bytes, running right now, is replaced: the running file cannot be written, the
+    // updater renames it aside and keeps it as the previous copy, and the process keeps running.
+    fs::write(&executable, &other).unwrap();
+    let mut busy = Running::start(&executable, &state);
+    assert!(
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&executable)
+            .is_err(),
+        "{name}: the executable is not busy"
+    );
+    let attempt = case.install(Route::Host).await;
+    case.status(attempt, "installed").await;
+    assert_eq!(fs::read(&executable).unwrap(), case.agent, "{name}");
+    assert_eq!(
+        fs::read(&kept).unwrap(),
+        other,
+        "{name}: the previous copy is not kept"
+    );
+    assert!(busy.alive(), "{name}: the running companion was stopped");
+    drop(busy);
+
+    // The kept copy comes back through the host's own `update --rollback`.
+    let (session, _channels) = case.owned.connect(&case.state).await;
+    let restored = case
+        .publisher
+        .rollback(session, &case.owned.lease, version)
+        .await;
+    case.status(restored, "rolledBack").await;
+    assert_eq!(fs::read(&executable).unwrap(), other, "{name}");
+
+    // Everything the case started or changed is gone.
+    let Case { owned, .. } = case;
+    owned.stop().await;
+    std::env::remove_var("LAZYSH_TEST_COMPANION_DOWNLOAD_BASE");
+}
+
+#[tokio::test]
+#[ignore = "requires Windows with the OpenSSH Server capability, administrator rights and the update-test-endpoint companion this build produced in LAZYSH_TEST_UPDATE_AGENT_BIN"]
+async fn windows_openssh_under_cmd_exe_installs_reuses_and_updates_the_companion() {
+    Box::pin(scenarios(Shell::Cmd)).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Windows with the OpenSSH Server capability, administrator rights and the update-test-endpoint companion this build produced in LAZYSH_TEST_UPDATE_AGENT_BIN"]
+async fn windows_openssh_under_windows_powershell_installs_reuses_and_updates_the_companion() {
+    Box::pin(scenarios(Shell::PowerShell)).await;
+}
