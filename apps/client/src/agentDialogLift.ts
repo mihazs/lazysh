@@ -47,7 +47,10 @@ const indent = (line: string) => line.length - line.trimStart().length;
 export const lastWhere = <T>(items: readonly T[], test: (item: T, index: number) => boolean) => { let index = items.length; while (--index >= 0 && !test(items[index], index)); return index; };
 export const clip = (text: string) => text.length > limits.text ? `${text.slice(0, limits.text - 1)}…` : text;
 
-export function liftDialog(screen: readonly string[]): Lift {
+/** The list dialog, or one of the read-only list panes that the list reader does not take. */
+export const liftDialog = (screen: readonly string[]): Lift => { const lifted = liftList(screen); return lifted.kind === 'unliftable' ? liftPane(screen) ?? lifted : lifted; };
+
+function liftList(screen: readonly string[]): Lift {
   const lines = screen.map(line => line.trimEnd());
   // The row that tells how to leave is the last of the screen except for a status row a multiplexer draws below it (and a wrapped footer).
   // A footer wrapped at the pane width (`... Esc to` / `cancel`) is one footer: it ends on the row that completes it.
@@ -136,4 +139,46 @@ function liftFirstRun(lines: readonly string[]): Lift | undefined {
   const title = clip(titleText), options = items.map(item => ({label: clip(item[3])}));
   return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item[1] === '❯'), hint: [], noCancel: true,
     signature: JSON.stringify([title, body, options, []]), rows: Object.freeze(lines.slice(at, end + 1))})};
+}
+
+/** Claude Code's read-only list panes (`/hooks`, `/release-notes`) whose footer says `Enter to view`: a title under the top rule, text, then rows of which exactly one carries `❯`.
+ * Rows that are not options are headings (`/hooks` names the event over its hooks), kept as the detail of the options under them. Fail closed like `liftDialog`: any other row is `unliftable`.
+ * `/memory` is not read: its two lists both draw `❯` and the plain text does not say which one Enter takes (`claude-2.1.326-memory.txt`). Tabbed panes keep the terminal text. */
+type Pane = Readonly<{title: RegExp; option: RegExp}>;
+const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/}];
+const paneFooter = /\bEnter to view\b.*\bEsc to close\b/, paneRow = /^ {2}(❯)? ?(\S.*)$/, hiddenRows = /^[↑↓] \d+ more$/;
+const paneLimits = {options: 20, body: 4, below: 2};
+
+/** `undefined`: the screen is not one of these panes. */
+function liftPane(screen: readonly string[]): Lift | undefined {
+  const lines = screen.map(line => line.trimEnd());
+  const end = lastWhere(lines, line => paneFooter.test(line));
+  const top = lastWhere(lines, (line, index) => index < end && rule.test(line.trim()));
+  if (end < 0 || top < 0 || lines.slice(end + 1).filter(Boolean).length > paneLimits.below) return undefined;
+  const titleRow = lines.findIndex((line, index) => index > top && line.trim());
+  const pane = panes.find(candidate => candidate.title.test(lines[titleRow]?.trim() ?? ''));
+  if (!pane) return undefined;
+  const body: string[] = [], options: {label: string; detail?: string}[] = [];
+  let heading = '', highlighted = -1, more = false;
+  for (const row of lines.slice(titleRow + 1, end)) {
+    const found = paneRow.exec(row.replace(/^ {4}(?=\S)/, '  '));
+    if (!row.trim()) {heading = ''; continue;}
+    if (!found) return unliftable;
+    const text = found[2];
+    if (hiddenRows.test(text)) {more = true; continue;}
+    if (!pane.option.test(text)) {
+      // A heading sits at the option column, over the options up to the next blank row; text above the list sits at the title's.
+      const heads = /^ {4}\S/.test(row);
+      if (found[1] || (!heads && options.length)) return unliftable;
+      if (heads) heading = text.split(/ {2,}/)[0]; else body.push(text);
+      continue;
+    }
+    if (found[1]) {if (highlighted >= 0) return unliftable; highlighted = options.length;}
+    const [label, ...columns] = text.split(/ {2,}/), detail = [heading, ...columns].filter(Boolean).join(' · ');
+    options.push({label: clip(label), ...(detail ? {detail: clip(detail)} : {})});
+  }
+  if (options.length < 2 || options.length > paneLimits.options || body.length > paneLimits.body || highlighted < 0) return unliftable;
+  const title = clip(lines[titleRow].trim()), hint = [lines[end].trim()];
+  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint, ...(more ? {more: true as const} : {}),
+    signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, end + 1))})};
 }

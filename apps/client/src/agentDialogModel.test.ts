@@ -81,6 +81,27 @@ describe('the keys that choose an option', () => {
   });
 });
 
+describe('the read-only list panes of Claude Code', () => {
+  it('reads /hooks with the event over each hook and the key that opens a row', () => {
+    const found = dialog('claude-2.1.326-hooks');
+    expect(found).toMatchObject({kind: 'choice', id: 'hooks', selected: 0, cancel: true});
+    expect(found.options.map(option => [option.label, option.detail])).toEqual([['[Project] echo hi', 'PreToolUse · Bash · command'], ['All events', undefined]]);
+    expect(keysFor(found, 1)).toEqual(['Down', 'Enter']);
+  });
+  it('reads /release-notes as a window of versions ', () => {
+    const found = dialog('claude-2.1.326-release-notes');
+    expect(found.options.slice(0, 2).map(option => [option.label, option.detail])).toEqual([['Show all', '453 versions'], ['Version 2.1.337', '120 items']]);
+    const moved = readDialog('Claude Code', dialogScreen('claude-2.1.326-release-notes').map(row => row.replace('❯ Show all', '  Show all').replace('    Version 2.1.335', '  ❯ Version 2.1.335')));
+    expect(moved).toMatchObject({selected: 3, signature: found.signature});
+    expect(keysFor(moved!, 0)).toEqual(['Up', 'Up', 'Up', 'Enter']);
+  });
+  it('shows the terminal text for /memory, whose two lists both draw the pointer, and for a pane with a second highlighted row', () => {
+    expect(dialog('claude-2.1.326-memory').kind).toBe('unknown');
+    const two = dialogScreen('claude-2.1.326-release-notes').map(row => row.replace('    Version 2.1.335', '  ❯ Version 2.1.335'));
+    expect(readDialog('Claude Code', two)?.kind).toBe('unknown');
+  });
+});
+
 describe('a check list', () => {
   const mcp = () => dialog('claude-2.1.326-firstrun-mcp');
   it('reads the boxes the TUI shows ticked and the row that confirms them', () => {
@@ -113,7 +134,7 @@ describe('a text box', () => {
 
 describe('a dialog no reader takes exactly', () => {
   it('is unknown, keeps the terminal text and has no keys', () => {
-    for (const file of ['claude-2.1.326-memory', 'claude-2.1.326-release-notes', 'codex-0.174.0-theme', 'permissions-tabs']) {
+    for (const file of ['claude-2.1.326-memory', 'codex-0.174.0-theme', 'permissions-tabs']) {
       const found = dialog(file);
       expect(found).toMatchObject({kind: 'unknown', id: 'unknown', options: [], rows: []});
       expect(found.text).toMatch(/\S/);
