@@ -2,6 +2,7 @@
 //! Proposed optional protocol, not a stock Herdr API. Secret-bearing values
 //! use redacted Debug; errors contain finite codes only.
 
+use super::codex_async_question::{async_queue_seen, async_text_seen};
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -105,6 +106,15 @@ pub enum Input {
         enter: bool,
         seen: Vec<String>,
     },
+    /// One modified arrow in Codex's collapsed asynchronous question stack.
+    OpenAsyncQuestion {
+        seen: Vec<String>,
+    },
+    /// One line into an empty asynchronous free-text question, without Enter.
+    TypeAsyncQuestion {
+        text: String,
+        seen: Vec<String>,
+    },
     /// Escape, written only while the screen shows `seen` once.
     Dismiss {
         seen: Vec<String>,
@@ -118,6 +128,7 @@ pub(crate) enum DialogKey {
     Up,
     Down,
     Enter,
+    ShiftLeft,
 }
 
 const PICK_ROWS: i8 = 30;
@@ -164,6 +175,15 @@ impl Input {
                     && (*rows != 0 || *enter)
                     && seen_valid(seen)
             }
+            Self::OpenAsyncQuestion { seen } => seen_valid(seen) && async_queue_seen(seen),
+            Self::TypeAsyncQuestion { text, seen } => {
+                (1..=1000).contains(&text.len())
+                    && !text
+                        .chars()
+                        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+                    && seen_valid(seen)
+                    && async_text_seen(seen)
+            }
             Self::Dismiss { seen } => seen_valid(seen),
         }
     }
@@ -171,6 +191,7 @@ impl Input {
     /// The keys of a dialog answer, as a person presses them. Empty for any other input.
     pub(crate) fn dialog_keys(&self) -> Vec<DialogKey> {
         let (key, count, enter) = match self {
+            Self::OpenAsyncQuestion { .. } => return vec![DialogKey::ShiftLeft],
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
             Self::Pick { rows, enter, .. } => {
@@ -191,7 +212,10 @@ impl Input {
     /// The dialog block this input was read from, which the screen must still show exactly once before anything is written.
     pub(crate) fn seen(&self) -> Option<&[String]> {
         match self {
-            Self::Pick { seen, .. } | Self::Dismiss { seen } => Some(seen),
+            Self::Pick { seen, .. }
+            | Self::Dismiss { seen }
+            | Self::OpenAsyncQuestion { seen }
+            | Self::TypeAsyncQuestion { seen, .. } => Some(seen),
             _ => None,
         }
     }
@@ -223,6 +247,27 @@ pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn async_question_stack_accepts_only_its_guarded_keys() {
+        let seen = [
+            "• Queued follow-up inputs",
+            "  ? 1 question",
+            "    shift+← to answer",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let input = Input::OpenAsyncQuestion { seen: seen.clone() };
+        assert!(input.valid());
+        assert!(matches!(
+            input.dialog_keys().as_slice(),
+            [DialogKey::ShiftLeft]
+        ));
+        assert_eq!(input.seen(), Some(seen.as_slice()));
+        let mut wrong = seen;
+        wrong[2] = "← to answer".into();
+        assert!(!Input::OpenAsyncQuestion { seen: wrong }.valid());
+    }
 
     #[test]
     fn exact_secret_grammar_and_finite_errors() {
