@@ -116,7 +116,7 @@ export async function stopOwnedServer(ssh:SshFixture,server:OwnedProcess|undefin
   try{await ssh.stop();}catch(error){failure??=error;}
   if(failure)throw failure;
 }
-export type HerdrTools={herdrBinary:string;agentBinary:string;receiverBinary:string};
+export type HerdrTools={herdrBinary:string;agentBinary:string;receiverBinary:string;sftp?:boolean};
 // Shared tool fixtures keep XDG state and the tmux socket directory inside the owned fixture.
 const toolDirectories=[['XDG_CONFIG_HOME','config'],['XDG_CACHE_HOME','cache'],['XDG_STATE_HOME','state'],['XDG_RUNTIME_DIR','runtime'],['TMUX_TMPDIR','tmux']] as const;
 async function privateEnvironment(directory:string,path:string,children:readonly (readonly [string,string])[]) {
@@ -229,7 +229,7 @@ export class SshFixture {
       let subsystem:string|undefined;
       // `tmux:'/path'` keeps the system-tmux layout (a private socket directory the test observes) but runs that binary on both sides.
       const systemPath=typeof options.tmux==='string'?await installOwnedBinary(directory,'tmux',options.tmux)+':/usr/bin:/bin':'/usr/bin:/bin';
-      if(options.companion || options.moshBinary || options.sftp || options.tmuxSftp) {
+      if(options.companion || options.moshBinary || options.sftp || options.tmuxSftp || tools?.sftp) {
         for(const candidate of ['/usr/lib/openssh/sftp-server','/usr/lib/ssh/sftp-server']) {
           if(await stat(candidate).then(value=>value.isFile()).catch(()=>false)){subsystem=candidate;break;}
         }
