@@ -370,20 +370,20 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     const rows = parseSnapshot(await invoke('agent_snapshot', {sessionId})).filter(item => item.paneId === row.paneId);
     return rows.length === 1 && rows[0].sessionId === row.sessionId && access.current() ? rows[0].state : undefined;
   }, [zellijAgent, row?.paneId, row?.sessionId, shown, access, invoke, sessionId]);
-  // Codex's rewind presses Esc at an idle agent only: before each key the same pane must still be this agent's, and its report or Herdr's status must say it is neither working nor waiting.
+  // Rewind presses Esc at an idle agent only: before each key the same pane must still be this agent's, and its report or Herdr's status must say it is neither working nor waiting.
   const rewindGuard = useCallback(async () => {
     const idle = (state?: string) => state !== undefined && state !== 'needs_attention' && state !== 'working';
-    if (herdrAgent?.agent === 'codex') return (selected?.status === 'idle' || selected?.status === 'done') && await herdrStillHere();
-    if (zellijAgent?.agent === 'codex') return idle(await zellijReport());
+    if (herdrAgent) return (selected?.status === 'idle' || selected?.status === 'done') && await herdrStillHere();
+    if (zellijAgent) return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  const rewindable = !childOpen && kept?.agent === 'codex' && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && (kept?.agent === 'codex' || kept?.agent === 'claude') && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
-  const rewind = useRewind(sessionId);
+  const rewind = useRewind(sessionId, kept?.agent);
   const [rewindFor,setRewindFor]=useState<string>();
   const rewindSource=kept && reader && rewindable && shown && fresh ? JSON.stringify([sessionId,kept]) : undefined;
   useEffect(()=>{if(rewindFor!==rewindSource)setRewindFor(undefined);},[rewindSource,rewindFor]);
-  const askRewind=()=>{setMenu(false);setRewindFor(rewindSource);};
+  const askRewind=()=>{setMenu(false);if (kept?.agent==='claude') {if(rewindSource) void rewind.run();} else setRewindFor(rewindSource);};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
@@ -514,7 +514,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
       {reader && info?.info && <AgentMenuItem icon={Info} aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</AgentMenuItem>}
-      {kept?.agent === 'codex' && rewind.available && <AgentMenuItem icon={Undo2} disabled={!rewindSource || rewindFor===rewindSource} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
+      {rewind.available && <AgentMenuItem icon={Undo2} disabled={!rewindSource || rewindFor===rewindSource} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
       {modelFallback && <AgentMenuItem icon={Cpu} disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</AgentMenuItem>}
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}

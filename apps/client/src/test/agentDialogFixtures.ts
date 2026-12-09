@@ -48,6 +48,7 @@ export const fixtures: readonly Fixture[] = [
   choice('claude-2.1.326-release-notes', 'Claude Code', '2.1.326', 'release-notes', 'none', 19, 0),
   choice('claude-2.1.326-resume-list', 'Claude Code', '2.1.326', 'resume', 'none', 3, 0),
   choice('claude-2.1.326-rewind', 'Claude Code', '2.1.326', 'rewind', 'none', 2, 1),
+  choice('claude-2.1.326-rewind-narrow', 'Claude Code', '2.1.326', 'rewind', 'none', 3, 2),
   none('claude-2.1.326-suggestion.ansi', 'Claude Code', '2.1.326', 'the composer input box with a faint suggested next prompt, as SGR escapes: read by the composer placeholder (#4120)'),
   none('claude-2.1.326-suggestion-accepted.ansi', 'Claude Code', '2.1.326', 'the composer input box after the suggestion is accepted, as SGR escapes: read by the composer placeholder (#4120)'),
   none('claude-caret-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),

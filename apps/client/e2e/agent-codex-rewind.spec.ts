@@ -81,3 +81,31 @@ test('offers no rewind while the agent works',async({page})=>{
   await agent.locator('[data-message-id="u-alpha"]').getByText('Say alpha').click();
   await expect(agent.getByRole('button',{name:'Edit and resend from here'})).toHaveCount(0);
 });
+
+const claudeIdle=(draft='')=>['',rule,`❯ ${draft}`,rule,'  ⏸ manual mode on'];
+const openClaude=(page:Page)=>openAgentView(page,{agent:'claude',state:'done',activity:'idle',messages:messages.slice(0,4),terminal:`\x1b[2J\x1b[H${claudeIdle().join('\r\n')}`});
+/** The recorded Claude picker: its first Escape is silent; its list ends at (current). No programmatic key can confirm the restore. */
+const claudePicker=(page:Page)=>page.evaluate(words=>{
+  let opens=0,selected=2;
+  const list=()=>['▔'.repeat(30),'   Rewind','','   Restore the code and/or','   conversation to the point','   before…','',...words.flatMap((word,index)=>[`   ${index===selected?'❯':' '} Say ${word}`,'     No code changes','']),`   ${selected===2?'❯':' '} (current)`,'','   Enter to continue · Esc to cancel'];
+  window.agentViewDesign.onAction=action=>{
+    const input=action.input as {kind?:string;key?:string}|undefined;
+    if(input?.kind!=='rewind')return;
+    if(input.key==='claude_open'){if(++opens<2)return;}
+    else if(input.key==='claude_back')selected--;
+    window.agentViewDesign.screen(`\x1b[2J\x1b[H${list().join('\r\n')}`);
+  };
+},words.slice(0,2));
+
+test('preselects a Claude message without confirming any restore and imports its text after the person restores it',async({page})=>{
+  const agent=await openClaude(page);
+  await claudePicker(page);
+  await (await editOf(agent,'alpha')).click();
+  await expect.poll(()=>keys(page)).toEqual(['claude_open','claude_open','claude_back','claude_back']);
+  await expect(agent).not.toBeVisible();
+  // The person chooses Restore conversation in the terminal, not through a lazysh key.
+  await page.evaluate(rows=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`),claudeIdle('Say alpha'));
+  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('Say alpha');
+  expect(await keys(page)).toEqual(['claude_open','claude_open','claude_back','claude_back']);
+});

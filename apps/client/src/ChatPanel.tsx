@@ -820,7 +820,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const promptDigests=useMemo(()=>digestReady&&receiptWindow?latestPromptDigests(receiptWindow):noPromptDigests,[digestReady,receiptWindow]);
   useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text),promptDigests), [onPrompts, promptTexts, queued,promptDigests]);
   // Codex's rewind: a prompt of the conversation, as many Left presses back from the last prompt as prompts follow it, comes back in the composer.
-  const rewind = useRewind(sessionId);
+  const rewind = useRewind(sessionId, bound?.agent);
   const prompts = useMemo(() => turns.flatMap(turn => turn.prompt ? [turn.prompt] : []), [turns]);
   const pickerOpen=!!rewindPicker;
   const rewindChoices=useMemo(()=>{
@@ -933,7 +933,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         );
       })}
       {timeline && messageMarkdown(message) && <CopyButton text={messageMarkdown(message)} label={t('agentCopyMessage')} />}
-      {timeline && nativeInput && bound?.agent === 'codex' && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
+      {timeline && nativeInput && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
       {timeline && Number.isFinite(Date.parse(message.timestamp ?? '')) && <time className="agent-stamp" dateTime={message.timestamp}>{t('chatMessageTime',{time:formatDate(Date.parse(message.timestamp!),{dateStyle:'medium',timeStyle:'short'})})}</time>}
       {message.usage && !timeline && (
         <small>

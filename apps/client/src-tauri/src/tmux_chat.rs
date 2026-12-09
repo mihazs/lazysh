@@ -385,20 +385,30 @@ pub enum Input {
     Next {
         seen: Vec<String>,
     },
-    /// One key of Codex's rewind (checked on 0.174.0): Escape (twice) opens its transcript, Left picks the previous prompt, Enter takes the
-    /// prompt it shows. The pane is read again right before the key and must show `seen` exactly once; each key names the screen it is for.
+    /// A recorded rewind key. Codex opens, browses and restores its conversation; Claude only opens and highlights, never confirms a restore.
+    /// The pane is read again right before the key and must show `seen` exactly once; each key names the screen it is for.
     Rewind {
         key: RewindKey,
         seen: Vec<String>,
     },
 }
-/// The closed key set of a rewind: nothing else is ever sent for it, and none confirms a restore of code (Codex 0.174.0 has none).
+/// The closed key set of a rewind. Claude has no Enter: its separate restore confirmation always belongs to the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RewindKey {
     Open,
     Back,
     Confirm,
+    ClaudeOpen,
+    ClaudeBack,
+}
+impl RewindKey {
+    pub(crate) fn for_agent(self, agent: &str) -> bool {
+        match self {
+            Self::ClaudeOpen | Self::ClaudeBack => agent == "claude",
+            _ => agent == "codex",
+        }
+    }
 }
 #[cfg(test)]
 impl Input {
@@ -420,6 +430,19 @@ impl Input {
                 RewindKey::Open => ["─".repeat(20).as_str(), "› ", "─".repeat(20).as_str()]
                     .map(String::from)
                     .to_vec(),
+                RewindKey::ClaudeOpen => ["─".repeat(20).as_str(), "❯", "─".repeat(20).as_str()]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+                RewindKey::ClaudeBack => [
+                    "Rewind",
+                    "Restore the code and/or conversation to the point before…",
+                    "❯ (current)",
+                    "Enter to continue · Esc to cancel",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
                 _ => [
                     "• charlie",
                     "  Worked for 1s",
@@ -606,6 +629,34 @@ fn rewind_screen_valid(key: RewindKey, seen: &[String]) -> bool {
             seen.iter().any(|row| row.trim_start().starts_with("› "))
                 && !seen.iter().any(|row| row.contains("esc to interrupt"))
         }
+        RewindKey::ClaudeOpen => {
+            let rule = |row: &str| row.chars().count() >= 20 && row.chars().all(|c| c == '─');
+            seen.len() >= 3
+                && rule(seen[0].trim())
+                && seen[1].trim() == "❯"
+                && rule(seen[2].trim())
+                && !seen.iter().any(|row| row.contains("esc to interrupt"))
+        }
+        RewindKey::ClaudeBack => {
+            seen.first().is_some_and(|row| row.trim() == "Rewind")
+                && seen
+                    .iter()
+                    .filter(|row| row.trim_start().starts_with("❯ "))
+                    .count()
+                    == 1
+                && seen
+                    .iter()
+                    .skip(1)
+                    .take(6)
+                    .map(|row| row.trim())
+                    .filter(|row| !row.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .starts_with("Restore the code and/or conversation to the point before…")
+                && seen
+                    .last()
+                    .is_some_and(|row| row.trim() == "Enter to continue · Esc to cancel")
+        }
         RewindKey::Back | RewindKey::Confirm => seen
             .last()
             .is_some_and(|row| row.trim().starts_with(REWIND_FOOTER) && row.contains("↵ rewind")),
@@ -734,11 +785,9 @@ impl Input {
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
             return Err(invalid());
         }
-        // Rewind is Codex's: its keys are never sent to another program.
         if matches!(
             self,
-            Self::Rewind { .. }
-                | Self::OpenAsyncQuestion { .. }
+            Self::OpenAsyncQuestion { .. }
                 | Self::TypeAsyncQuestion { .. }
                 | Self::NavigateAsyncQuestion { .. }
                 | Self::SkipAsyncQuestion { .. }
@@ -754,6 +803,11 @@ impl Input {
         }
         if matches!(self, Self::EditAsyncOther { .. }) && source.view != View::Conversation {
             return Err(invalid());
+        }
+        if let Self::Rewind { key, .. } = self {
+            if !key.for_agent(source.agent.pane_program().unwrap_or("")) {
+                return Err(invalid());
+            }
         }
         if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
         {
@@ -871,7 +925,7 @@ impl Input {
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
-                key: RewindKey::Open,
+                key: RewindKey::Open | RewindKey::ClaudeOpen,
                 ..
             } => format!("send-keys -t {pane} Escape"),
             Self::Select { option, .. } => format!("send-keys -t {pane} -H {:02x}", b'0' + option),
@@ -933,7 +987,8 @@ impl Input {
             .chain(space.then(|| "Space".to_owned()))
             .collect(),
             Self::Rewind { key, .. } => vec![match key {
-                RewindKey::Open => "Escape",
+                RewindKey::Open | RewindKey::ClaudeOpen => "Escape",
+                RewindKey::ClaudeBack => "Up",
                 RewindKey::Back => "Left",
                 RewindKey::Confirm => "Enter",
             }
@@ -2386,9 +2441,15 @@ mod tests {
         include_str!("../../src/test/agentDialogs/codex-0.174.0-rewind-hint.txt");
     const REWIND_TRANSCRIPT: &str =
         include_str!("../../src/test/agentDialogs/codex-0.174.0-rewind-transcript.txt");
+    const CLAUDE_REWIND_IDLE: &str =
+        include_str!("../../src/test/agentDialogs/claude-input-empty.txt");
+    const CLAUDE_REWIND_LIST: &str =
+        include_str!("../../src/test/agentDialogs/claude-2.1.326-rewind-narrow.txt");
     fn rewind(key: RewindKey) -> Input {
         let (screen, count) = match key {
             RewindKey::Open => (REWIND_HINT, 5),
+            RewindKey::ClaudeOpen => (CLAUDE_REWIND_IDLE, 4),
+            RewindKey::ClaudeBack => (CLAUDE_REWIND_LIST, CLAUDE_REWIND_LIST.lines().count() - 1),
             _ => (REWIND_TRANSCRIPT, 4),
         };
         Input::Rewind {
@@ -2857,6 +2918,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn claude_rewind_has_only_escape_and_up_and_never_accepts_the_restore_screen() {
+        let confirm = include_str!("../../src/test/agentDialogs/rewind-confirm.txt");
+        for key in [RewindKey::ClaudeOpen, RewindKey::ClaudeBack] {
+            let input = rewind(key);
+            assert!(input
+                .validate_for(&ordinary_source_for(Agent::Claude))
+                .is_ok());
+            assert!(input
+                .validate_for(&ordinary_source_for(Agent::Codex))
+                .is_err());
+            assert!(input.validate_for(&dialog_source(Agent::Claude)).is_err());
+            let Input::Rewind { seen, .. } = input else {
+                unreachable!()
+            };
+            assert!(!shows_once(
+                &confirm.lines().map(str::to_owned).collect::<Vec<_>>(),
+                &seen
+            ));
+            assert!(Input::Rewind {
+                key,
+                seen: recorded_tail(confirm, 8)
+            }
+            .validate()
+            .is_err());
+        }
+        assert!(serde_json::from_str::<Input>(
+            r#"{"kind":"rewind","key":"claude_confirm","seen":["Rewind"]}"#
+        )
+        .is_err());
+    }
+
     /// The pane is compared with the rows of the recorded screen the key was read from: the same screen takes the key, the transcript with a prompt changed or gone does not.
     #[test]
     fn a_rewind_key_is_pressed_only_while_the_pane_shows_the_recorded_screen_once() {
@@ -2875,13 +2968,15 @@ mod tests {
         assert!(!shows_once(&rows(REWIND_TRANSCRIPT), &seen));
     }
 
-    /// The keys a person presses for a rewind, by name, and as the bytes a real tmux pane receives: Escape, Left, Enter and nothing else.
+    /// The recorded keys, by name and as the exact bytes a real private tmux pane receives.
     #[test]
-    fn rewind_reaches_a_real_pane_as_escape_left_and_enter() {
+    fn rewind_reaches_a_real_pane_as_only_the_recorded_keys() {
         for (key, names, bytes) in [
             (RewindKey::Open, "Escape", "1b"),
             (RewindKey::Back, "Left", "1b 5b 44"),
             (RewindKey::Confirm, "Enter", "0d"),
+            (RewindKey::ClaudeOpen, "Escape", "1b"),
+            (RewindKey::ClaudeBack, "Up", "1b 5b 41"),
         ] {
             let input = rewind(key);
             assert_eq!(input.dialog_keys(), [names]);

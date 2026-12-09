@@ -3147,7 +3147,7 @@ export const english = {
   agentRewindUnavailable: "Rewind is held until the current conversation and input can be verified.",
   agentRewindEdit: "Edit and resend from here",
   agentRewinding: "Rewinding the conversation…",
-  agentRewindBusy: "Codex is not idle, or its screen cannot be read. Nothing was pressed.",
+  agentRewindBusy: "The agent is not idle, or its screen cannot be read. Nothing was pressed.",
   agentRewindDraft: "Clear the agent's input box first. Nothing was pressed.",
   agentRewindScreen: "Codex did not open its rewind as expected. Rewind is held.",
   agentRewindRefused: "The agent changed before a key was pressed. Rewind is held.",

@@ -3153,7 +3153,7 @@ const translations = {
   agentRewindUnavailable: ["A ação aguarda a verificação da conversa e da entrada atuais.", "La acción espera hasta verificar la conversación y la entrada actuales."],
   agentRewindEdit: ["Editar e reenviar a partir daqui", "Editar y reenviar desde aquí"],
   agentRewinding: ["Voltando a conversa…", "Retrocediendo la conversación…"],
-  agentRewindBusy: ["O Codex não está ocioso, ou a tela dele não pôde ser lida. Nenhuma tecla foi pressionada.", "Codex no está inactivo, o no se puede leer su pantalla. No se pulsó ninguna tecla."],
+  agentRewindBusy: ["O agente não está ocioso, ou a tela dele não pôde ser lida. Nenhuma tecla foi pressionada.", "El agente no está inactivo, o no se puede leer su pantalla. No se pulsó ninguna tecla."],
   agentRewindDraft: ["Limpe antes a caixa de entrada do agente. Nenhuma tecla foi pressionada.", "Vacía antes el cuadro de entrada del agente. No se pulsó ninguna tecla."],
   agentRewindScreen: ["O Codex não abriu o rewind como esperado. A ação está suspensa.", "Codex no abrió el rewind como se esperaba. La acción está suspendida."],
   agentRewindRefused: ["O agente mudou antes de uma tecla ser pressionada. A ação está suspensa.", "El agente cambió antes de pulsar una tecla. La acción está suspendida."],
