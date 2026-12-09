@@ -39,6 +39,8 @@ it.skipIf(process.env.LAZYSH_NATIVE_GUI_RMUX_JUMP!=='1')('attaches an owned rmux
   expect(await panes()).toContain(`first=${before}`);
 
   gui.stage='owned rmux Jump To';
+  // The fixture must expose the display's TTY to the daemon, not just its PID.
+  expect((await rmux(ssh,['list-clients','-F','#{client_control_mode}:#{client_tty}'])).split('\n')).toEqual(expect.arrayContaining([expect.stringMatching(/^0:\/dev\/pts\/\d+$/)]));
   // Jump To is listed only once the terminal holds a live binding to the rmux display.
   await browser.waitUntil(async()=>(await workspaceToolNames(gui)).includes('Jump To'),{timeout:30_000,timeoutMsg:'Jump To was not offered for the attached rmux 0.11 session'});
   /** The window each `aria-current` row belongs to: a pane row marks its window's pane, a window row marks itself. */
