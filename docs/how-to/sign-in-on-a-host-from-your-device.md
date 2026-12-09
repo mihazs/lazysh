@@ -43,7 +43,7 @@ Programs on the host that want a browser (`gh auth login --web`, `aws sso login`
 1. While a session to that host is open, lazysh listens for its requests. A request shows a banner: **`<host>` wants to open a page on this device: `<page host>`**. It says which program asked ("Asked by `gh` through `xdg-open`"), warns about plain `http`, internationalized names and a sign-in page on a different host than the one the command printed, and, when the page returns to `localhost:PORT`, says that allowing also opens that port on your device.
 2. **Open once**, **Always for this host** or **Deny**. Allowing first binds the port the page returns to (the tunnel above), then opens the page: an in-app tab on a phone, your default browser on a desktop. On Android, with another app in front, a notification opens the page when tapped. If the tunnel cannot start, nothing opens and the banner says why. The page's address is held in memory for that and never stored or logged.
 3. The second setting in **Settings, General, Sign-in on hosts**, **Open host browser requests on this device**, is **Ask** (the default), **Always** or **Never**, as a default and per host. A page that needs a tunnel follows the weaker of that setting and **Auto tunnel for auth callbacks** (Never beats Ask beats Always), so one question covers both. **Never** also stops listening to that host.
-4. The same page shows the shim's state for the open session's host: installed or not, whether this device receives the host's requests, and a **Check again** button. It never installs or removes anything: run `lazysh-agent browser-shim install` or `uninstall` on the host.
+4. The same page shows the shim's state for the open session's host: enabled or not, whether this device receives the host's requests, and a **Check again** button. **Enable**, **Repair** and **Set up this host** (when the host has no companion yet) set the shim up from the app, and a note says to restart your shell on the host. The app has no button to remove the shim yet: run `lazysh-agent browser-shim uninstall` on the host.
 
 Only one device receives a host's requests: the one whose session attached last. If another device took over, the page says so and **Use this device** takes it back.
 
@@ -60,7 +60,7 @@ Logins that print no redirect (`claude auth login`, `az login` once a launcher e
 
 ## Install the shim
 
-On a host where tools open a browser themselves, `lazysh-agent browser-shim install` adds the wrappers and one marked block to your shell startup files; `status` shows what was written and `uninstall` removes exactly that. With no lazysh session attached the wrappers hand every request to the real browser opener, so using the same host at its own desktop does not change. Installing the shim changes which flow some tools choose: `az login` starts a localhost callback instead of a device code once it finds a launcher.
+On a host where tools open a browser themselves, the shim (enabled from the app on first connect, or with `lazysh-agent browser-shim install`) adds the wrappers and one marked block to your shell startup files; `status` shows what was written and `uninstall` removes exactly that. With no lazysh session attached the wrappers hand every request to the real browser opener, so using the same host at its own desktop does not change. Installing the shim changes which flow some tools choose: `az login` starts a localhost callback instead of a device code once it finds a launcher.
 
 One device receives the requests of a host at a time: the one whose session attached last.
 

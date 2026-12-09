@@ -1,3 +1,5 @@
+import {consentStore} from './companionUpdate';
+
 /** Host setup (#3939): the companion's `setup` command as the app reads it. Every state is a closed set; anything else is refused. */
 export type SetupAgent='claude'|'codex'|'droid'|'gemini'|'cursor'|'opencode'|'cline'|'copilot'|'amp'|'kimi-code'|'grok'|'antigravity';
 export type HostSetupRequest=
@@ -53,4 +55,16 @@ export function parseHostSetup(value:unknown):HostSetupOutcome {
       return {agent:member<SetupAgent>(row.agent,AGENTS),state:member<HookState>(row.state,HOOKS),profileRoot:row.profileRoot===null?null:text(row.profileRoot,4096)};
     })},
   };
+}
+
+/** The per-host answer to "Set up lazysh on this host": Always, Not now (this session only, so never stored) or Never. */
+export const setupConsent=consentStore('lazysh.host-setup-consent.v1','lazysh-host-setup-consent');
+
+/** What the card would write: the companion (absent or too old to have `setup`) and the browser shim. Hooks of detected agents come with #3941. */
+export type SetupPlan={companion:boolean;shim:boolean};
+/** `undefined` when there is nothing to offer: the shim is already enabled, or this host cannot have it. */
+export function planHostSetup(outcome:HostSetupOutcome):SetupPlan|undefined {
+  if(outcome.status==='companionTooOld')return {companion:true,shim:true};
+  const shim=outcome.items.shim?.state;
+  return shim==='absent'||shim==='partial'||shim==='failed'?{companion:false,shim:true}:undefined;
 }

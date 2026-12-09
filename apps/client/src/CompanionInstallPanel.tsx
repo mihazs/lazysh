@@ -13,8 +13,13 @@ type Result={schemaVersion:1;status:'installed'|'reused'|'rolledBack'|'uncertain
 const failures={companion_install_busy:'companionInstallAlreadyRunning',companion_install_unsupported:'companionInstallUnsupported',companion_release_unavailable:'companionInstallUnavailable',companion_newer_installed:'companionInstallNewer',
   companion_host_network:'companionInstallHostNetwork',companion_host_tool_missing:'companionInstallHostTools',companion_verification_failed:'companionInstallVerification',companion_self_test_failed:'companionInstallSelfTest',
   companion_rolled_back:'companionInstallRolledBack',companion_host_busy:'companionInstallHostBusy',companion_unsafe_location:'companionInstallUnsafe',companion_no_previous:'companionInstallNoPrevious',companion_previous_changed:'companionInstallPreviousChanged'} as const;
+/** What an install failure says to the user: its known kind, or the captured error. */
+export function companionInstallError(error:unknown) {
+  const kind=error && typeof error==='object' && 'kind' in error?error.kind:undefined;
+  return typeof kind==='string' && Object.hasOwn(failures,kind)?new LocalUiError(failures[kind as keyof typeof failures]):captureUiError(error);
+}
 /** Only a host that cannot download (no route to GitHub, or no downloader or digest tool) is offered the upload from this device. */
-const fallbackKinds:readonly string[]=['companion_host_network','companion_host_tool_missing'];
+export const fallbackKinds:readonly string[]=['companion_host_network','companion_host_tool_missing'];
 const details=['dns','connect','timeout','tls','http','rateLimited','interrupted','digestMismatch','sizeMismatch','pinMismatch','redirectRefused','insecureUrl','commitMismatch','noDownloader','noDigestTool'] as const;
 
 const failureKinds=['companion_install_busy','companion_install_unsupported','companion_release_unavailable','companion_newer_installed','companion_installer_invalid','companion_staging','companion_install_timeout','companion_host_network','companion_host_tool_missing','companion_verification_failed','companion_self_test_failed','companion_rolled_back','companion_host_busy','companion_unsafe_location','companion_no_previous','companion_previous_changed','disconnected','app_locked','ssh_error','remote_command_failed','invalid_output','output_too_large','timeout'] as const;
@@ -106,12 +111,11 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
         if(value.status!=='uncertain')onInstalled();
       }
     } catch(error){
-      const kind=error && typeof error==='object' && 'kind' in error?error.kind:undefined;
       if(owns()){
         const failure=companionInstallFailure(error);
         setObservation(previous=>({...previous,...(failure.phase?{phase:failure.phase}:{}),failure:failure.failure,detail:failure.detail,recheck:failure.recheck,outcome:'failed'}));
         setFallback(!wsl && route==='host' && fallbackKinds.includes(failure.failure));
-        setError(typeof kind==='string' && Object.hasOwn(failures,kind)?new LocalUiError(failures[kind as keyof typeof failures]):captureUiError(error));
+        setError(companionInstallError(error));
       }
     }
     finally {if(owns()){setStage(undefined);setCounted(undefined);}if(pending.current===current)pending.current=null;}
@@ -125,8 +129,7 @@ export default function CompanionInstallPanel({sessionId,visible=true,ready=fals
       const value=parseCompanionCheck(await api.checkCompanionUpdate(sessionId));
       if(owns())setChecked(value);
     } catch(error){
-      const kind=error && typeof error==='object' && 'kind' in error?error.kind:undefined;
-      if(owns())setError(typeof kind==='string' && Object.hasOwn(failures,kind)?new LocalUiError(failures[kind as keyof typeof failures]):captureUiError(error));
+      if(owns())setError(companionInstallError(error));
     }
     finally {if(owns())setChecking(false);if(pending.current===current)pending.current=null;}
   }
