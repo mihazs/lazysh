@@ -133,12 +133,10 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
         // Side by side options need Left and Right, which no Zellij dialog was recorded to take: they stay in the terminal.
         Input::Pick { across: true, .. } => None,
         // Named keys, not bytes: Zellij writes an arrow as the pane's program asked for it (`ESC [ B`, or `ESC O B` in application mode).
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
-            Some(vec![target.action(&format!(
-                "send-keys {pane} {}",
-                input.dialog_keys().join(" ").to_lowercase()
-            ))])
-        }
+        _ if input.is_key_answer() => Some(vec![target.action(&format!(
+            "send-keys {pane} {}",
+            input.dialog_keys().join(" ").to_lowercase()
+        ))]),
         // The composer text goes into the agent's own box without Enter: one bracketed paste, and Ctrl+U (byte 21) to empty it first.
         Input::Insert { text } if text.len() <= SEND_MAX => Some(vec![
             target.action(&format!("paste {pane} -- {}", quote(text)))
@@ -266,7 +264,10 @@ mod tests {
             (Input::Submit { of: 2 }, "down down down enter"),
             (Input::pick_for_test(-2, false), "up up"),
             (Input::pick_for_test(0, true), "enter"),
-        ] {
+        ]
+        .into_iter()
+        .chain(Input::step_cases_for_test())
+        {
             assert_eq!(
                 steps(&target(), &input).unwrap(),
                 [format!(

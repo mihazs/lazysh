@@ -43,14 +43,19 @@ fn pick(
 }
 
 fn dismiss(operation: u32, receipt: &Value, source: &Value, seen: &[String]) -> Value {
+    guarded(operation, receipt, source, "dismiss", seen)
+}
+
+/// A key that carries only the dialog block it was read from: `dismiss`, `back` or `next`.
+fn guarded(operation: u32, receipt: &Value, source: &Value, kind: &str, seen: &[String]) -> Value {
     json!({"kind":"input","receipt":receipt,"source":source,"operation":operation,
-        "input":{"kind":"dismiss","seen":seen}})
+        "input":{"kind":kind,"seen":seen}})
 }
 
 #[tokio::test]
 #[ignore = "requires owned OpenSSH and tmux 3.4+; fresh-capture pick acceptance"]
 async fn real_tmux_pick_is_delivered_only_to_the_dialog_it_was_read_from() {
-    for case in ["answers", "dismiss", "twice", "replaced", "race"] {
+    for case in ["answers", "dismiss", "pages", "twice", "replaced", "race"] {
         eprintln!("owned pick case: {case}");
         timeout(Duration::from_secs(40), probe(case))
             .await
@@ -207,6 +212,35 @@ async fn probe(case: &str) {
                 .unwrap();
             assert_eq!(result["nextOperation"], 2);
             assert_eq!(log_until(&log, 2).await, ["READY", "ESC"]);
+        }
+        // The page keys are guarded like a pick: Left and Right reach the dialog the card was read from, and not one that has been closed.
+        "pages" => {
+            let seen = dialog_rows(APPROVAL, 1);
+            for (operation, kind) in [(1, "back"), (2, "next")] {
+                let result = call(guarded(operation, &receipt, &source, kind, &seen))
+                    .await
+                    .unwrap();
+                assert_eq!(result["nextOperation"], operation + 1);
+            }
+            assert_eq!(log_until(&log, 3).await, ["READY", "LEFT", "RIGHT"]);
+            call(pick(3, &receipt, &source, 0, true, &seen))
+                .await
+                .unwrap();
+            assert_eq!(
+                log_until(&log, 4).await,
+                ["READY", "LEFT", "RIGHT", "CHOSE 1"]
+            );
+            refused(
+                call(guarded(4, &receipt, &source, "back", &seen)).await,
+                "tmux_chat_screen",
+            );
+            settled(vec![
+                "READY".into(),
+                "LEFT".into(),
+                "RIGHT".into(),
+                "CHOSE 1".into(),
+            ])
+            .await;
         }
         // Two prompts that match the card are not one request: nothing is sent, and the destination still stands.
         "twice" => {

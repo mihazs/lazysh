@@ -266,6 +266,7 @@ async fn only_text_and_escape_are_pane_input_and_they_keep_the_draft_bounds() {
         json!({"kind":"send_long","text":"x".repeat(5000)}),
         json!({"kind":"pick","rows":-1,"enter":false,"seen":["Pick one","1. Yes","Enter to confirm"]}),
         json!({"kind":"dismiss","seen":["Pick one","1. Yes","Enter to confirm"]}),
+        json!({"kind":"back","seen":["Pick one","1. Yes","Enter to confirm"]}),
         json!({"kind":"cycle_mode"}),
         json!({"kind":"submit","of":3}),
         json!({"kind":"select","option":2,"of":3}),

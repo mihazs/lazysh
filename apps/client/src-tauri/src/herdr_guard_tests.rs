@@ -544,6 +544,8 @@ fn the_herdr_guard_takes_dialog_answers_with_a_closed_key_set_and_nothing_else()
         json!({"kind":"pick","rows":1,"enter":true,"seen":["Select model","1. One"]}),
         json!({"kind":"pick","rows":1,"enter":true,"across":true,"seen":block}),
         json!({"kind":"dismiss","seen":[]}),
+        json!({"kind":"back","seen":block}),
+        json!({"kind":"next","seen":block}),
         json!({"kind":"cycle_mode"}),
         json!({"kind":"clear_input","lines":1}),
         json!({"kind":"type","text":"free text"}),
