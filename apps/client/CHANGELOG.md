@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 2.29.0
+
+### Minor Changes
+
+- feat(agents): ask a second tap that names the consequence before a risky dialog choice ([#4275](https://github.com/mihazs/lazysh/pull/4275))
+
+  <details><summary>Details</summary>
+
+  The first tap on a risky first-run choice sends nothing; the card shows what it does with Back and Yes, choose it, in English, Portuguese and Spanish.
+
+  </details>
+- feat(notifications): show agent follow-ups, blockers, interruptions and completions that happened between inbox polls ([#4302](https://github.com/mihazs/lazysh/pull/4302))
+
+  <details><summary>Details</summary>
+
+  The Agent inbox now reads the host companion's event journal, so a question, a blocked approval, an interruption or a completion that a later state would have overwritten stays listed in order, with its own label and its own read state across restarts and reconnects. Updating the host companion is required; an older companion keeps the latest-session inbox for that host. The first read of a host adds no notification, and an entry older than 15 minutes is listed without one.
+
+  </details>
+
 ## 2.28.0
 
 ### Minor Changes
