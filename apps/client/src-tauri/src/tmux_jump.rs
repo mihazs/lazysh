@@ -779,6 +779,29 @@ fn parse_tree(rows: &[String]) -> Result<Vec<Session>> {
     Ok(sessions.into_values().collect())
 }
 
+/// RMUX may still attach as an ordinary terminal when its control mode cannot be qualified.
+pub(crate) async fn prepare_rmux(
+    parent: &ssh::Session,
+    identity: Identity,
+    name: &str,
+    server: &crate::tmux_server::TmuxServer,
+    lease: &AccessLease,
+) -> Option<Control> {
+    let capabilities = ssh::exec_bounded(
+        parent,
+        "rmux capabilities --json".into(),
+        lease,
+        std::time::Duration::from_secs(2),
+        65536,
+        None,
+    )
+    .await
+    .ok()?;
+    if !crate::multiplexer::rmux_has_verified_control(&capabilities) {
+        return None;
+    }
+    prepare(&parent.handle, identity, name, server, lease).await
+}
 pub(crate) async fn prepare(
     handle: &Arc<SshHandle>,
     identity: Identity,

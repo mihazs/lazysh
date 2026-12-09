@@ -1935,6 +1935,21 @@ async fn real_mosh_ordinary_entries_require_child_receipts_and_keep_the_selected
             }
             assert!(session.bindings.herdr.lock().unwrap().is_none());
             disconnect_inner(&state, source.session_id).await.unwrap();
+            if matches!(kind, MultiplexerKind::Rmux) {
+                let version = Command::new(binary).arg("-V").output().unwrap();
+                assert!(version.status.success());
+                let guarded = String::from_utf8(version.stdout)
+                    .unwrap()
+                    .contains("0.11.0");
+                let snapshot = crate::tmux_jump::tmux_jump_snapshot(
+                    lease.clone(),
+                    app.state(),
+                    app.state(),
+                    display.session_id.clone(),
+                )
+                .await;
+                assert_eq!(snapshot.is_ok(), guarded);
+            }
             let ready = if matches!(kind, MultiplexerKind::Herdr) {
                 // The private receipt precedes Herdr's server initialization. Wait
                 // on its real named API, never a timing sleep or rendered authority.
@@ -1991,6 +2006,35 @@ async fn real_mosh_ordinary_entries_require_child_receipts_and_keep_the_selected
             )
             .await;
             assert!(!bytes.windows(14).any(|part| part == b"LAZYSH_ATTACH_"));
+            if matches!(kind, MultiplexerKind::Rmux)
+                && session.bindings.tmux.lock().unwrap().is_some()
+            {
+                let snapshot = Box::pin(snapshot_value(&app, &lease, &display.session_id)).await;
+                Box::pin(crate::multiplexer::tmux_action(
+                    app.state(),
+                    app.state(),
+                    display.session_id.clone(),
+                    crate::multiplexer::TmuxAction::CreateWindow {
+                        target: snapshot["current"]["sessionId"].as_str().unwrap().into(),
+                        name: "second".into(),
+                        directory: f.dir.path().to_str().unwrap().into(),
+                    },
+                    None,
+                    None,
+                    lease.clone(),
+                ))
+                .await
+                .unwrap();
+                let snapshot = Box::pin(snapshot_value(&app, &lease, &display.session_id)).await;
+                Box::pin(jump_to_other_rmux_window(
+                    &app,
+                    &lease,
+                    &display.session_id,
+                    snapshot,
+                ))
+                .await;
+            }
+
             disconnect_inner(&state, display.session_id.clone())
                 .await
                 .unwrap();
@@ -4884,35 +4928,13 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
     assert_eq!(snapshot.is_ok(), guarded);
     if guarded {
         let snapshot = serde_json::to_value(snapshot.unwrap().into_inner().unwrap()).unwrap();
-        let current = &snapshot["current"];
-        let session = snapshot["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|session| session["id"] == current["sessionId"])
-            .unwrap();
-        let next = session["windows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|window| window["id"] != current["windowId"])
-            .unwrap();
-        Box::pin(crate::tmux_jump::tmux_jump(
-            lease.clone(),
-            app.state(),
-            app.state(),
-            child.session_id.clone(),
-            snapshot["generation"].as_str().unwrap().into(),
-            session["id"].as_str().unwrap().into(),
-            next["id"].as_str().unwrap().into(),
-            None,
+        Box::pin(jump_to_other_rmux_window(
+            &app,
+            &lease,
+            &child.session_id,
+            snapshot,
         ))
-        .await
-        .unwrap()
-        .into_inner()
-        .unwrap();
-        let moved = Box::pin(snapshot_value(&app, &lease, &child.session_id)).await;
-        assert_eq!(moved["current"]["windowId"], next["id"]);
+        .await;
     }
     // Closing the tab leaves the durable session behind.
     Box::pin(disconnect_inner(&state, child.session_id.clone()))
@@ -4920,6 +4942,43 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .unwrap();
     let after = rmux_tree(&app, &lease, &source_id, Some(label)).await;
     assert_eq!(after["sessions"].as_array().unwrap().len(), 2);
+}
+
+async fn jump_to_other_rmux_window(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    lease: &AccessLease,
+    id: &str,
+    snapshot: serde_json::Value,
+) {
+    let current = &snapshot["current"];
+    let session = snapshot["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|session| session["id"] == current["sessionId"])
+        .unwrap();
+    let next = session["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|window| window["id"] != current["windowId"])
+        .unwrap();
+    Box::pin(crate::tmux_jump::tmux_jump(
+        lease.clone(),
+        app.state(),
+        app.state(),
+        id.into(),
+        snapshot["generation"].as_str().unwrap().into(),
+        session["id"].as_str().unwrap().into(),
+        next["id"].as_str().unwrap().into(),
+        None,
+    ))
+    .await
+    .unwrap()
+    .into_inner()
+    .unwrap();
+    let moved = Box::pin(snapshot_value(app, lease, id)).await;
+    assert_eq!(moved["current"]["windowId"], next["id"]);
 }
 
 async fn create_rmux_session(

@@ -253,9 +253,9 @@ enum EntryBinding {
         name: String,
         server: crate::tmux_server::TmuxServer,
     },
-    /// rmux: the receipt proves the child started; Jump To's control client is not bound until a real rmux verifies it (#1675).
     Rmux {
         marker: String,
+        name: String,
         server: crate::tmux_server::TmuxServer,
     },
     Herdr {
@@ -374,18 +374,29 @@ impl EntryStartup {
                             child.cancel.subscribe(),
                         ));
                 }
-                EntryBinding::Rmux { marker, server } => {
+                EntryBinding::Rmux {
+                    marker,
+                    name,
+                    server,
+                } => {
                     startup_stage!("rmux-receipt-begin");
-                    crate::tmux_jump::handshake(&mut self.channel, &mut self.bytes, marker)
-                        .await
-                        .ok_or_else(entry_failed)?;
+                    let identity =
+                        crate::tmux_jump::handshake(&mut self.channel, &mut self.bytes, marker)
+                            .await
+                            .ok_or_else(entry_failed)?;
                     startup_stage!("rmux-receipt-ok");
+                    let control =
+                        crate::tmux_jump::prepare_rmux(parent, identity, name, server, lease).await;
                     lease.check()?;
                     *child
                         .bindings
                         .tmux_server
                         .lock()
                         .map_err(|_| entry_failed())? = Some(server.clone());
+                    if let Some(control) = control {
+                        *child.bindings.tmux.lock().map_err(|_| entry_failed())? =
+                            Some(crate::tmux_jump::start(control, child.cancel.subscribe()));
+                    }
                 }
                 EntryBinding::Herdr { name } => {
                     startup_stage!("herdr-receipt-begin");
@@ -510,7 +521,11 @@ pub(crate) async fn bootstrap_entry(
             let server = entry.server()?;
             let command = crate::tmux_jump::attach_receipt(&entry.name, &marker, &server);
             let binding = match kind {
-                crate::multiplexer::MultiplexerKind::Rmux => EntryBinding::Rmux { marker, server },
+                crate::multiplexer::MultiplexerKind::Rmux => EntryBinding::Rmux {
+                    marker,
+                    name: entry.name.clone(),
+                    server,
+                },
                 _ => EntryBinding::Tmux {
                     marker,
                     name: entry.name.clone(),
