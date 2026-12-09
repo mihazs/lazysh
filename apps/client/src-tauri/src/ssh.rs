@@ -4575,6 +4575,9 @@ mod tests {
     #[cfg(windows)]
     #[path = "windows_openssh_fixture.rs"]
     mod windows_openssh_fixture;
+    #[cfg(windows)]
+    #[path = "windows_openssh_install_fixture.rs"]
+    mod windows_openssh_install_fixture;
     use super::test_support::*;
     fn fixture_state() -> (tempfile::TempDir, AppState) {
         let directory = tempfile::tempdir().unwrap();

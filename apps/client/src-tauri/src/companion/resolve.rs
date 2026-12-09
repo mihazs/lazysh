@@ -64,6 +64,27 @@ impl Host {
             Self::Windows(windows) => windows.command(original),
         }
     }
+    /// The release target of this host's companion; `None` for an architecture with no published one.
+    pub(super) fn target(&self) -> Option<String> {
+        match self {
+            Self::Unix(unix) => Some(unix.target()),
+            Self::Windows(windows) => windows.target().map(str::to_owned),
+        }
+    }
+    /// Where the managed companion belongs on this host.
+    pub(super) fn managed(&self) -> String {
+        match self {
+            Self::Unix(unix) => unix.managed(),
+            Self::Windows(windows) => windows.managed_executable(),
+        }
+    }
+    /// Confirm the private managed executable itself, without falling back to `PATH`.
+    pub(super) fn managed_command(&self, original: &str) -> Result<String> {
+        match self {
+            Self::Unix(unix) => unix.managed_command(original),
+            Self::Windows(windows) => windows.managed_command(original),
+        }
+    }
     /// `original`, answering `marker` instead of failing when the companion is missing or too old to know the command.
     /// With `diagnostics` the companion's stderr is kept, for a caller that reads it.
     pub(super) fn required(

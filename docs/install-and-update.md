@@ -51,8 +51,12 @@ explicit action and uncertain-result semantics.
 The companion also has `lazysh-agent update` to check for, install and roll back a release from
 the host itself ([reference](reference/companion-update.md)); automatic updates are planned
 ([#1446](https://github.com/mihazs/lazysh/issues/1446)). A Windows companion
-(`lazysh-<version>-windows-agent-x64.exe`) is already published but
-cannot be installed from the app yet. See [ADR 0003](architecture/adr-0003-host-side-companion-update.md)
+(`lazysh-<version>-windows-agent-x64.exe`) is installed from the app onto a
+64-bit Windows OpenSSH host through the host route: the host downloads it,
+checks its size and SHA-256 against the pin the app verified and runs it as
+`update --ensure-managed`. The upload through the phone is not offered for
+Windows, and x86 and ARM64 Windows hosts stay unsupported until a companion is
+published for them. See [ADR 0003](architecture/adr-0003-host-side-companion-update.md)
 and [the release asset contract](release-artifacts.md#companion-assets-are-an-updater-contract).
 
 Mac companion signatures are ad hoc, not Developer ID signatures or notarization.

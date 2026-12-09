@@ -409,9 +409,9 @@ async fn install_from(
 
 /// An owned release fixture: `binary` published as `version`. The metadata is the fixture's; everything
 /// the route then does to the host is real. It counts what the client was asked to fetch.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) struct Owned(release::Publisher);
-#[cfg(all(test, unix))]
+#[cfg(test)]
 impl Owned {
     pub(crate) fn new(binary: &std::path::Path, version: &str) -> Self {
         Self(release::Publisher::owned(
@@ -443,7 +443,7 @@ impl Owned {
         .await
     }
 }
-#[cfg(all(test, unix))]
+#[cfg(test)]
 impl Owned {
     /// **Roll back** to the kept previous companion `expected`; no release metadata is involved.
     pub(crate) async fn rollback(
@@ -469,7 +469,7 @@ impl Owned {
         install::check(session, lease, &self.0).await
     }
 }
-#[cfg(all(test, unix))]
+#[cfg(test)]
 impl InstallFailure {
     pub(crate) fn kind(&self) -> &str {
         self.error.kind()

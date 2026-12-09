@@ -228,7 +228,21 @@ pub(super) fn bootstrap_command(
 }
 /// `lazysh-agent update --json --yes --version V --expect-sha256 H --expect-bytes N` through the managed-executable
 /// resolver: the host re-resolves the release itself and refuses (exit 22) anything that differs from the pin.
-fn update_command(unix: &resolve::Unix, selection: &release::Selection) -> Result<String> {
+/// On Windows the running executable stands in for a missing managed copy, so a companion on the `PATH` at the pinned
+/// version would answer `upToDate` without placing one: `--ensure-managed` makes the updater install it anyway.
+fn update_command(host: &resolve::Host, selection: &release::Selection) -> Result<String> {
+    checked_pin(selection)?;
+    let ensure = if matches!(host, resolve::Host::Windows(_)) {
+        " --ensure-managed"
+    } else {
+        ""
+    };
+    host.command(&format!(
+        "lazysh-agent update --json --yes{ensure} --version {} --expect-sha256 {} --expect-bytes {}",
+        selection.version, selection.digest, selection.bytes
+    ))
+}
+fn checked_pin(selection: &release::Selection) -> Result<()> {
     if release::version(&selection.version).is_none()
         || !lazysh_common::valid_sha256(&selection.digest)
         || selection.bytes == 0
@@ -236,18 +250,28 @@ fn update_command(unix: &resolve::Unix, selection: &release::Selection) -> Resul
     {
         return Err(invalid());
     }
-    unix.command(&format!(
-        "lazysh-agent update --json --yes --version {} --expect-sha256 {} --expect-bytes {}",
-        selection.version, selection.digest, selection.bytes
-    ))
+    Ok(())
+}
+/// The one encoded PowerShell line that downloads, pins and installs the Windows companion on a host that has none.
+pub(super) fn windows_bootstrap(
+    windows: &powershell::Windows,
+    selection: &release::Selection,
+) -> Result<String> {
+    checked_pin(selection)?;
+    windows.bootstrap(
+        &selection.version,
+        &selection.digest,
+        selection.bytes,
+        &release::windows_url(&selection.version),
+    )
 }
 /// `lazysh-agent update --rollback --yes --json --expect-previous-sha256 H`: the host restores the kept previous copy
 /// only while it is still the one whose digest `update --status` reported (exit 31 otherwise).
-fn rollback_command(unix: &resolve::Unix, previous_sha256: &str) -> Result<String> {
+fn rollback_command(host: &resolve::Host, previous_sha256: &str) -> Result<String> {
     if !lazysh_common::valid_sha256(previous_sha256) {
         return Err(invalid());
     }
-    unix.command(&format!(
+    host.command(&format!(
         "lazysh-agent update --rollback --yes --json --expect-previous-sha256 {previous_sha256}"
     ))
 }
@@ -320,41 +344,58 @@ pub(super) struct Capability {
     pub managed: Option<String>,
     pub previous: Option<String>,
     pub previous_sha256: Option<String>,
+    /// The SHA-256 of the managed copy, when there is one: a Windows reuse is bound to the pinned bytes, not the version.
+    pub managed_sha256: Option<String>,
+}
+/// The companion `update --status --json` described: its result stream must be one complete, matching status.
+fn capability(output: &ssh::ExecOutput) -> Result<Capability> {
+    let line = strict_result(&output.stdout)
+        .filter(|line| {
+            line.exit_code == Some(0)
+                && line.action.as_deref() == Some("status")
+                && line.outcome.as_deref() == Some("status")
+                && line.current().is_some()
+                && line
+                    .current
+                    .as_ref()
+                    .and_then(|current| current.managed)
+                    .is_some()
+        })
+        .ok_or_else(invalid)?;
+    let managed = line
+        .current
+        .as_ref()
+        .filter(|current| current.managed == Some(true));
+    Ok(Capability {
+        managed: managed.and(line.current()).map(str::to_owned),
+        previous: line.previous().map(str::to_owned),
+        previous_sha256: line.previous_sha256().map(str::to_owned),
+        managed_sha256: managed
+            .and_then(|current| current.sha256.as_deref())
+            .filter(|digest| lazysh_common::valid_sha256(digest))
+            .map(str::to_owned),
+    })
 }
 impl Operation {
     /// Classify only a valid status, a complete legacy help response, or a positively absent executable.
-    pub(super) async fn probe(&self, unix: &resolve::Unix) -> Result<Option<Capability>> {
+    pub(super) async fn probe(&self, host: &resolve::Host) -> Result<Option<Capability>> {
         let output = self
-            .probe_command(unix.command("lazysh-agent update --status --json")?)
+            .probe_command(host.command("lazysh-agent update --status --json")?)
             .await?;
         if output.status == Some(0) {
-            let line = strict_result(&output.stdout)
-                .filter(|line| {
-                    line.exit_code == Some(0)
-                        && line.action.as_deref() == Some("status")
-                        && line.outcome.as_deref() == Some("status")
-                        && line.current().is_some()
-                        && line
-                            .current
-                            .as_ref()
-                            .and_then(|current| current.managed)
-                            .is_some()
-                })
-                .ok_or_else(invalid)?;
-            return Ok(Some(Capability {
-                managed: line
-                    .current
-                    .as_ref()
-                    .filter(|current| current.managed == Some(true))
-                    .and(line.current())
-                    .map(str::to_owned),
-                previous: line.previous().map(str::to_owned),
-                previous_sha256: line.previous_sha256().map(str::to_owned),
-            }));
+            return capability(&output).map(Some);
         }
         if output.status == Some(73) {
             return Err(failure(27));
         }
+        // A Windows companion always has `update`: no companion is exit 127, anything else is not understood.
+        let resolve::Host::Unix(unix) = host else {
+            return if output.status == Some(127) {
+                Ok(None)
+            } else {
+                Err(invalid())
+            };
+        };
         if output.status == Some(2) {
             let version = self
                 .probe_command(unix.command("lazysh-agent --version")?)
@@ -413,8 +454,8 @@ impl Operation {
             let _ = self.progress.send(progress);
         }
     }
-    async fn installed_version(&self, unix: &resolve::Unix) -> Result<String> {
-        match self.command(unix.command("lazysh-agent --version")?).await {
+    async fn installed_version(&self, host: &resolve::Host) -> Result<String> {
+        match self.command(host.command("lazysh-agent --version")?).await {
             Ok(version) => Ok(version),
             Err(error) if error.kind() == "remote_command_failed" => Ok(String::new()),
             Err(error) => Err(error),
@@ -461,11 +502,11 @@ impl Operation {
         settle(&output, work, action)
     }
     /// The app does not trust the host's JSON alone: it asks for the version again through the resolver.
-    async fn confirm(&self, work: &mut Work, unix: &resolve::Unix, expected: &str) -> Result<()> {
+    async fn confirm(&self, work: &mut Work, host: &resolve::Host, expected: &str) -> Result<()> {
         work.checking_installed = true;
         self.work_stage(&mut work.phase, Stage::CheckingInstalled);
         let version = self
-            .command(unix.managed_command("lazysh-agent --version")?)
+            .command(host.managed_command("lazysh-agent --version")?)
             .await?;
         if version.trim() != format!("lazysh-agent {expected}") {
             return Err(invalid());
@@ -477,22 +518,23 @@ impl Operation {
         work: &mut Work,
         publisher: &release::Publisher,
     ) -> Result<Installed> {
-        let (unix, selection) = self.resolve(work, publisher, Subject::Companion).await?;
-        reject_newer(&self.installed_version(&unix).await?, &selection.version)?;
+        let (host, selection) = self.resolve_host(work, publisher).await?;
+        reject_newer(&self.installed_version(&host).await?, &selection.version)?;
         self.work_stage(&mut work.phase, Stage::Verifying);
         publisher.recheck(&selection).await?;
-        let destination = unix.managed();
+        let destination = host.managed();
         // A companion with `update` re-resolves the release itself against the pin; older ones get the script.
-        let script = match self.probe(&unix).await? {
+        let script = match self.probe(&host).await? {
             // Already the pinned version in the managed location: nothing to fetch, and the host is not asked to.
-            Some(capability)
-                if capability.managed.as_deref() == Some(selection.version.as_str()) =>
-            {
-                self.confirm(work, &unix, &selection.version).await?;
+            Some(capability) if pinned(&host, &capability, &selection) => {
+                self.confirm(work, &host, &selection.version).await?;
                 return Ok(result("reused", &selection.version, &destination, None));
             }
-            Some(_) => update_command(&unix, &selection)?,
-            None => bootstrap_command(&unix, &selection)?,
+            Some(_) => update_command(&host, &selection)?,
+            None => match &host {
+                resolve::Host::Unix(unix) => bootstrap_command(unix, &selection)?,
+                resolve::Host::Windows(windows) => windows_bootstrap(windows, &selection)?,
+            },
         };
         let committing = (selection.version.clone(), destination.clone());
         let Some(line) = self
@@ -510,7 +552,7 @@ impl Operation {
         if reused {
             work.possible_commit = None;
         }
-        self.confirm(work, &unix, &selection.version).await?;
+        self.confirm(work, &host, &selection.version).await?;
         Ok(result(
             if reused { "reused" } else { "installed" },
             &selection.version,
@@ -521,9 +563,9 @@ impl Operation {
     /// Restores the kept previous companion the user saw (`expected`), bound to that copy's digest from `update --status`.
     pub(super) async fn perform_rollback(&self, work: &mut Work) -> Result<Installed> {
         let expected = work.expected_previous.clone().ok_or_else(invalid)?;
-        let unix = self.detect(work).await?;
+        let host = self.detect_host(work).await?;
         let capability = self
-            .probe(&unix)
+            .probe(&host)
             .await?
             .filter(|capability| capability.managed.is_some())
             .ok_or_else(|| failure(28))?;
@@ -534,8 +576,8 @@ impl Operation {
             (Some(kept), _) if kept != expected => return Err(failure(31)),
             _ => return Err(invalid()),
         };
-        let destination = unix.managed();
-        let script = rollback_command(&unix, &digest)?;
+        let destination = host.managed();
+        let script = rollback_command(&host, &digest)?;
         let committing = (expected.clone(), destination.clone());
         let Some(line) = self
             .dispatch(work, script, None, committing, "rollback")
@@ -551,17 +593,15 @@ impl Operation {
         if line.outcome.as_deref() != Some("rolledBack") {
             return Err(invalid());
         }
-        self.confirm(work, &unix, &expected).await?;
+        self.confirm(work, &host, &expected).await?;
         Ok(result("rolledBack", &expected, &destination, None))
     }
     /// What is installed, whether it can update itself, and how it compares with the latest release.
     pub(super) async fn check(&self, publisher: &release::Publisher) -> Result<Checked> {
         let mut work = Work::default();
-        let (unix, latest) = self
-            .resolve(&mut work, publisher, Subject::Companion)
-            .await?;
-        let installed = self.installed_version(&unix).await?;
-        let capability = self.probe(&unix).await?;
+        let (host, latest) = self.resolve_host(&mut work, publisher).await?;
+        let installed = self.installed_version(&host).await?;
+        let capability = self.probe(&host).await?;
         let current = installed
             .trim()
             .strip_prefix("lazysh-agent ")
@@ -586,6 +626,13 @@ impl Operation {
             state,
         })
     }
+}
+/// Whether the managed copy already is the release the app pinned. A Windows copy must also have the pinned bytes: the
+/// same version with other bytes is what `update --ensure-managed` replaces.
+fn pinned(host: &resolve::Host, capability: &Capability, selection: &release::Selection) -> bool {
+    capability.managed.as_deref() == Some(selection.version.as_str())
+        && (matches!(host, resolve::Host::Unix(_))
+            || capability.managed_sha256.as_deref() == Some(selection.digest.as_str()))
 }
 /// Whether the script found the pinned version already installed; any outcome but `updated` or `upToDate` is invalid.
 pub(super) fn reused(line: &Line) -> Result<bool> {
@@ -721,9 +768,88 @@ mod tests {
         }
         assert!(bootstrap_command(&unix("/data/../escape"), &selection).is_err());
     }
+    fn windows_host() -> powershell::Windows {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let data = STANDARD.encode("C:\\Users\\o\\AppData\\Local");
+        let text = format!(
+            "lazysh-windows-v1\nAMD64\nS-1-5-21-1004336348-1177238915-682003330-1001\n{data}\n"
+        );
+        powershell::Windows::parse(&text).unwrap()
+    }
+    fn windows() -> resolve::Host {
+        resolve::Host::Windows(windows_host())
+    }
+    /// The PowerShell a Windows command line carries.
+    fn script_of(command: &str) -> String {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let bytes = STANDARD
+            .decode(command.rsplit_once(' ').unwrap().1)
+            .unwrap();
+        char::decode_utf16(
+            bytes
+                .chunks(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]])),
+        )
+        .map(|c| c.unwrap())
+        .collect()
+    }
+    #[tokio::test]
+    async fn a_windows_update_ensures_the_managed_copy_and_a_unix_one_does_not() {
+        let selection = selection("1.54.1").await;
+        let script = script_of(&update_command(&windows(), &selection).unwrap());
+        assert!(
+            script.contains(&format!(
+                "'update' '--json' '--yes' '--ensure-managed' '--version' '1.54.1' '--expect-sha256' '{}' '--expect-bytes' '32'",
+                selection.digest
+            )),
+            "{script}"
+        );
+        let unix = update_command(
+            &resolve::Host::Unix(unix("/home/owned/.local/share")),
+            &selection,
+        )
+        .unwrap();
+        assert!(!unix.contains("--ensure-managed"), "{unix}");
+        let mut pin = selection.clone();
+        pin.digest = "ABC".into();
+        assert!(update_command(&windows(), &pin).is_err());
+        assert!(windows_bootstrap(&windows_host(), &pin).is_err());
+        assert!(windows_bootstrap(&windows_host(), &selection).is_ok());
+    }
+    #[tokio::test]
+    async fn a_windows_copy_is_reused_only_with_the_pinned_bytes() {
+        let selection = selection("1.54.1").await;
+        let capability = |version: &str, sha256: Option<&str>| Capability {
+            managed: Some(version.into()),
+            previous: None,
+            previous_sha256: None,
+            managed_sha256: sha256.map(str::to_owned),
+        };
+        let digest = selection.digest.as_str();
+        let (windows, unix) = (windows(), resolve::Host::Unix(unix("/data")));
+        assert!(pinned(
+            &windows,
+            &capability("1.54.1", Some(digest)),
+            &selection
+        ));
+        // The same version with other bytes is what `--ensure-managed` replaces.
+        assert!(!pinned(
+            &windows,
+            &capability("1.54.1", Some(&"b".repeat(64))),
+            &selection
+        ));
+        assert!(!pinned(&windows, &capability("1.54.1", None), &selection));
+        assert!(!pinned(
+            &windows,
+            &capability("1.54.0", Some(digest)),
+            &selection
+        ));
+        // A Unix host keeps reusing by version.
+        assert!(pinned(&unix, &capability("1.54.1", None), &selection));
+    }
     #[test]
     fn the_rollback_command_carries_only_the_kept_copys_digest_through_the_resolver() {
-        let host = unix("/home/owned/.local/share");
+        let host = resolve::Host::Unix(unix("/home/owned/.local/share"));
         let digest = "d".repeat(64);
         let command = rollback_command(&host, &digest).unwrap();
         assert!(command.contains(&format!(
@@ -816,7 +942,7 @@ mod tests {
             5,
         )
         .unwrap();
-        let host = unix("/home/owned/.local/share");
+        let host = resolve::Host::Unix(unix("/home/owned/.local/share"));
         let status = |code: u32, action: &str, previous: &str| {
             format!("{{\"schemaVersion\":1,\"event\":\"result\",\"action\":\"{action}\",\"outcome\":\"status\",\"exitCode\":{code},\"current\":{{\"version\":\"1.55.0\",\"managed\":true}},\"previous\":{previous},\"later\":true}}\n")
         };
