@@ -1453,7 +1453,11 @@ fn wait_for_fixture(relay: &mut Relay, port: u16) {
                 }
             }
             Some(Message::Json(message))
-                if message["type"] == "page" && message["title"] == "Green" =>
+                // The address is read once a second, so a Firefox that loads its first page by command
+                // announces the new title with the old address first.
+                if message["type"] == "page"
+                    && message["title"] == "Green"
+                    && message["url"] == format!("http://127.0.0.1:{port}/") =>
             {
                 page = Some(message);
             }
@@ -1461,7 +1465,6 @@ fn wait_for_fixture(relay: &mut Relay, port: u16) {
         }
     }
     assert!((center.unwrap()[1] as i32 - 200).abs() < 40, "{center:?}");
-    assert_eq!(page.unwrap()["url"], format!("http://127.0.0.1:{port}/"));
 }
 
 /// After the relay stopped: no process still runs with `profile` on its command line, and the profile is gone.

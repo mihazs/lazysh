@@ -18,7 +18,7 @@ use super::{
         announce_page, await_reply, bounded, connect_when_allowed, major, report_quality,
         running_state, tally, Event, Handler, Owned, Running, Serve, CLIENT_CLOSED, TICK,
     },
-    tabs::{self, Tab, MAX_TABS},
+    tabs::{self, Tab, MAX_TABS, MAX_URL},
     wire::{self, Client, Viewport},
     FIREFOX_CANDIDATES, START_TIMEOUT,
 };
@@ -285,7 +285,9 @@ fn launch<'a>(
         .args(["--no-remote", "--profile"])
         .arg(profile.path())
         .args(["--remote-debugging-port", "0"])
-        .arg(open.url)
+        // The first page is loaded by command once the session exists, so that a failure to load it is reported
+        // like any other (a page given on the command line fails silently).
+        .arg("about:blank")
         // Never on: it lets a page's script reach the browser itself (docs/host-browser.md, "Managed browser").
         .env_remove("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS")
         // A crash report names the pages that were open, and goes to the host's own profile directory.
@@ -397,7 +399,13 @@ pub(super) fn session(
         backlog.extend(inbox.try_iter());
         backlog.retain(|event| !matches!(event, Event::Browser(_) | Event::BrowserGone));
     };
-    stream_pages(&mut launched, outbox, open.viewport, Owned::default())
+    stream_pages(
+        &mut launched,
+        outbox,
+        open.viewport,
+        Owned::default(),
+        Some(open.url),
+    )
 }
 
 /// Use the Firefox the user already runs: nothing is started, and its session, the contexts the relay did not open
@@ -414,16 +422,24 @@ pub(super) fn attach(
     let mut backlog = VecDeque::new();
     let connection = connect_when_allowed(endpoint, outbox, inbox, &mut backlog)?;
     let mut launched = start(None, connection, events, inbox, &mut backlog, detail)?;
-    stream_pages(&mut launched, outbox, viewport, Owned::users_browser())
+    stream_pages(
+        &mut launched,
+        outbox,
+        viewport,
+        Owned::users_browser(),
+        None,
+    )
 }
 
 /// List the browser's top-level contexts, size and show the first, and stream until the view ends. `owned` is
-/// `Some` for the user's browser: the contexts the relay creates, the only ones it may close.
+/// `Some` for the user's browser: the contexts the relay creates, the only ones it may close. `first` is the
+/// address a managed browser loads once it is shown.
 fn stream_pages(
     launched: &mut Launched,
     outbox: &Arc<Outbox>,
     viewport: Viewport,
     owned: Owned,
+    first: Option<&str>,
 ) -> Result<&'static str> {
     let tree = launched.link.call("browsingContext.getTree", json!({}))?;
     let tabs: Vec<Tab> = top_level(&tree)
@@ -459,7 +475,10 @@ fn stream_pages(
     }
     outbox.control(running_state(&launched.product, viewport, capabilities));
     let mut stream = Stream::new(launched, outbox, viewport, tabs, owned);
-    let result = stream.run();
+    let result = match first.filter(|url| *url != "about:blank") {
+        Some(url) => stream.navigate(url).and_then(|()| stream.run()),
+        None => stream.run(),
+    };
     stream.detach();
     result
 }
@@ -492,6 +511,25 @@ fn sized(context: &str, viewport: Viewport) -> Value {
     })
 }
 
+/// The closed set of reasons a page can fail to load (the Chrome adapter's), from the name Firefox gives its own
+/// error in the answer to a navigation, which is never forwarded.
+fn load_failure(error: &str) -> &'static str {
+    let has = |names: &[&str]| names.iter().any(|name| error.contains(name));
+    if has(&["UNKNOWN_HOST", "UNKNOWN_PROXY_HOST"]) {
+        "NameNotResolved"
+    } else if has(&["CONNECTION_REFUSED", "NET_RESET", "NET_INTERRUPT"]) {
+        "Refused"
+    } else if has(&["UNREACHABLE", "NS_ERROR_OFFLINE"]) {
+        "Unreachable"
+    } else if has(&["NET_TIMEOUT"]) {
+        "TimedOut"
+    } else if has(&["SECURITY", "SEC_ERROR", "PKIX", "SSL_ERROR"]) {
+        "CertificateInvalid"
+    } else {
+        "Other"
+    }
+}
+
 enum Pending {
     /// A sharp still carries the sequence of the page it sharpens.
     Capture(String, Option<u32>),
@@ -501,6 +539,10 @@ enum Pending {
     Title(String),
     /// A command whose failure is not the browser failing: a page that closed meanwhile, or a history that ends.
     Action,
+    /// A navigation or reload of the shown page to this address. With `wait: none` Firefox still answers with an
+    /// error when the page it commits is its own error page (measured on Firefox 160), and never fires
+    /// `browsingContext.navigationFailed` for it; the error text names the failure.
+    Load(String),
     /// An `input.performActions`; when it fails, what it left held is released.
     Input,
     Release,
@@ -540,6 +582,8 @@ struct Stream<'l, 'a> {
     epoch: u32,
     /// The last `tabs` message sent.
     sent: Value,
+    /// The client was told the shown page failed to load, so the next load that works is owed a `loaded`.
+    failed: bool,
     /// `Some` when the browser is the user's own: the contexts this relay created, the only ones it closes. Every
     /// other context is the user's, and neither a page limit nor a close request from the client touches it.
     owned: Owned,
@@ -578,6 +622,7 @@ impl<'l, 'a> Stream<'l, 'a> {
             tabs,
             epoch: 0,
             sent: Value::Null,
+            failed: false,
             owned,
         }
     }
@@ -780,11 +825,51 @@ impl<'l, 'a> Stream<'l, 'a> {
     /// `https` or `about:blank`) and a context it never listed are counted and dropped, so that neither reaches
     /// Firefox and neither is a failure of the relay.
     fn act(&mut self, method: &str, params: Value) -> Result<()> {
+        self.act_as(method, params, Pending::Action)
+    }
+
+    /// [`Self::act`], with what to do with the answer.
+    fn act_as(&mut self, method: &str, params: Value, kind: Pending) -> Result<()> {
         let listed = params["context"].as_str().is_some_and(|id| self.listed(id));
         match allow::bidi(method, &params) {
-            Ok(()) if listed => self.request(method, params, Pending::Action),
+            Ok(()) if listed => self.request(method, params, kind),
             Ok(()) => self.refuse(allow::Refusal::Unlisted.reason()),
             Err(refusal) => self.refuse(refusal.reason()),
+        }
+    }
+
+    /// Load `url` in the shown page. A navigation does not wait for the page to load.
+    fn navigate(&mut self, url: &str) -> Result<()> {
+        let context = self.launched.context.clone();
+        self.act_as(
+            "browsingContext.navigate",
+            json!({"context": context, "url": url, "wait": "none"}),
+            Pending::Load(url.to_string()),
+        )
+    }
+
+    /// The answer to a navigation: a page that is loading ends a failure the client was told about, and an error
+    /// that names a network or security failure is told to it with the closed set of reasons, never the text.
+    fn loaded(&mut self, url: &str, error: Option<&Value>) {
+        match error {
+            None if self.failed => {
+                self.failed = false;
+                self.outbox.control(json!({"type": "loaded"}));
+            }
+            // A navigation that a newer one replaced is aborted: that is not a failure of the page.
+            Some(error)
+                if error["error"] == "unknown error"
+                    && !error["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("BINDING_ABORTED")) =>
+            {
+                self.failed = true;
+                let reason = load_failure(error["message"].as_str().unwrap_or_default());
+                self.outbox.control(
+                    json!({"type": "loadFailed", "reason": reason, "url": bounded(url, MAX_URL)}),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -972,6 +1057,7 @@ impl<'l, 'a> Stream<'l, 'a> {
                 self.frame(result["data"].as_str().unwrap_or_default(), sharp.is_some());
             }
             Pending::Tree(epoch) if epoch == self.epoch => return self.refresh(result),
+            Pending::Load(url) => self.loaded(&url, None),
             Pending::Title(id) if result["result"]["type"] == "string" => {
                 let title = result["result"]["value"].as_str().unwrap_or_default();
                 if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
@@ -991,6 +1077,10 @@ impl<'l, 'a> Stream<'l, 'a> {
     fn failed(&mut self, kind: Pending, message: &Value) -> Result<Option<&'static str>> {
         match kind {
             Pending::Title(_) | Pending::Action | Pending::Release => return Ok(None),
+            Pending::Load(url) => {
+                self.loaded(&url, Some(message));
+                return Ok(None);
+            }
             Pending::Capture(context, _) if message["error"] == "no such frame" => {
                 return self.gone(&context);
             }
@@ -1080,10 +1170,7 @@ impl Handler for Stream<'_, '_> {
             Some(Client::Pause {}) => self.pause(true)?,
             Some(Client::Resume {}) => self.pause(false)?,
             // Navigation is not input: Control does not gate it. A navigation does not wait for the page to load.
-            Some(Client::Navigate { url }) => self.act(
-                "browsingContext.navigate",
-                json!({"context": shown, "url": url, "wait": "none"}),
-            )?,
+            Some(Client::Navigate { url }) => self.navigate(&url)?,
             Some(Client::Back {}) => self.act(
                 "browsingContext.traverseHistory",
                 json!({"context": shown, "delta": -1}),
@@ -1092,10 +1179,19 @@ impl Handler for Stream<'_, '_> {
                 "browsingContext.traverseHistory",
                 json!({"context": shown, "delta": 1}),
             )?,
-            Some(Client::Reload {}) => self.act(
-                "browsingContext.reload",
-                json!({"context": shown, "wait": "none"}),
-            )?,
+            Some(Client::Reload {}) => {
+                let url = self
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == shown)
+                    .map(|tab| tab.url.clone())
+                    .unwrap_or_default();
+                self.act_as(
+                    "browsingContext.reload",
+                    json!({"context": shown, "wait": "none"}),
+                    Pending::Load(url),
+                )?;
+            }
             Some(Client::Tabs {}) => self.send_tabs(true),
             Some(Client::ActivateTab { id }) => self.activate(&id)?,
             Some(Client::NewTab {}) => self.new_tab()?,
@@ -1123,6 +1219,26 @@ impl Handler for Stream<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_load_failure_is_named_from_the_error_firefox_gives() {
+        // The messages are what Firefox 160 answered to a navigation, measured.
+        for (error, reason) in [
+            ("Error: NS_ERROR_UNKNOWN_HOST", "NameNotResolved"),
+            ("Error: NS_ERROR_CONNECTION_REFUSED", "Refused"),
+            ("Error: NS_ERROR_NET_RESET", "Refused"),
+            ("Error: NS_ERROR_NET_TIMEOUT", "TimedOut"),
+            ("Error: NS_ERROR_OFFLINE", "Unreachable"),
+            (
+                "Error: NS_ERROR_GENERATE_FAILURE(NS_ERROR_MODULE_SECURITY, MOZILLA_PKIX_ERROR_SELF_SIGNED_CERT)",
+                "CertificateInvalid",
+            ),
+            ("Error: deniedPortAccess", "Other"),
+            ("", "Other"),
+        ] {
+            assert_eq!(load_failure(error), reason, "{error}");
+        }
+    }
 
     #[test]
     fn the_port_is_taken_from_the_profile_only_when_it_is_loopback() {

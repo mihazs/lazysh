@@ -396,7 +396,7 @@ format and client messages as Chrome (`apps/agent/src/host_browser/firefox.rs`, 
 `tabs` are true. `stop` is false (see below).
 
 - **Start.** `open {"browser": "firefox"}` runs `firefox --headless --no-remote --profile <private>
-  --remote-debugging-port 0 <url>` (`firefox` or `firefox-esr` on `PATH`, or `--binary`; `--headless` is left out
+  --remote-debugging-port 0 about:blank` and then loads the first page by command (`firefox` or `firefox-esr` on `PATH`, or `--binary`; `--headless` is left out
   for a headed session). The profile is the private, ephemeral one of every managed browser. The environment
   loses `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS`, so a page's script can never reach the browser itself, and
   `--remote-allow-origins` and `--remote-allow-hosts` are never passed. Firefox's output is discarded.
@@ -686,8 +686,18 @@ below it moves) with **Try again**:
 
 `url` is the address that was asked for, at most 2048 characters, shown as text only. The app's native bridge passes
 exactly these two messages and drops any other field. An address that is not `http`, `https` or `about:blank` never
-reaches the page: the relay closes the session with `AddressRefused`. Not done: the Firefox adapter does not report
-load failures (its own error page is what the view shows).
+reaches the page: the relay closes the session with `AddressRefused`.
+
+**Load failures on Firefox.** The Firefox adapter loads the first page, an address typed in the address bar, **Open in
+host browser** and Try again with `browsingContext.navigate` or `browsingContext.reload` (the first page is not given
+on the command line, so that its failure is reported like any other). With `wait: "none"`, Firefox 160 still answers
+with an error when the page it commits is its own error page, and the error text names the failure
+(`NS_ERROR_UNKNOWN_HOST`, `NS_ERROR_CONNECTION_REFUSED`, `NS_ERROR_NET_TIMEOUT`, a security or certificate error);
+the relay maps it to the same closed set of reasons as above and sends `loadFailed {reason, url}`, never the text.
+A navigation Firefox answers without an error after a failure sends `loaded`, which ends the card. Measured:
+`browsingContext.navigationFailed` did not fire for any of these, so the adapter does not subscribe to it. Not done: a
+failure of a link that a page followed (Firefox gives no answer and no event for it; the view shows Firefox's own
+error page), and the `TimedOut` reason for a page that never paints, which only the Chrome adapter reports.
 
 **Open in host browser.** When the Host browser is on for the session, the terminal's link menu (touch and hold, or
 right-click, on a web address, a plain address or an OSC 8 hyperlink) has **Open on host** after **Copy** and **Open**.
