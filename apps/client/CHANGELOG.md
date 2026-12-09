@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 2.23.1
+
+### Patch Changes
+
+- test(auth): run the whole sign-in through the tunnel on Android with a fake provider and CLI ([#4222](https://github.com/mihazs/lazysh/pull/4222))
+- fix(browser): show why a page does not load in a Host browser that runs Firefox ([#4224](https://github.com/mihazs/lazysh/pull/4224))
+
+  <details><summary>Details</summary>
+
+  An address that Firefox cannot reach, resolve or trust, as the first page or typed later, now shows the failure card with the reason and Try again, instead of Firefox's error page. The card goes away when a page loads.
+
+  </details>
+
 ## 2.23.0
 
 ### Minor Changes
