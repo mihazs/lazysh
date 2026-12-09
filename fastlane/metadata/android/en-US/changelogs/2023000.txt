@@ -1,0 +1,3 @@
+- find agents and profiles on a Windows host and offer managed hook setup only for providers it qualifies
+- write the composer text into a Claude Code input box that is empty
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.23.0
