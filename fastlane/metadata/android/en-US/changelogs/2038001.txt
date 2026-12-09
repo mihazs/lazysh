@@ -1,0 +1,2 @@
+- show what a Codex agent and its sub-agents say to each other as lines in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.38.1

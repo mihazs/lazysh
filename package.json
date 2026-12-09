@@ -1,6 +1,6 @@
 {
   "name": "lazysh",
-  "version": "2.38.0",
+  "version": "2.38.1",
   "private": true,
   "packageManager": "bun@1.4.5",
   "workspaces": [
