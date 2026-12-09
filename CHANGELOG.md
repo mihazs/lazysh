@@ -10,6 +10,13 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.22.0] - 2026-12-09
+
+### New
+
+- **agents:** answer Claude Code's /hooks and /release-notes lists from the Agent view ([#4254](https://github.com/mihazs/lazysh/pull/4254))
+- **agents:** open a relative file card in Files and Diff from the agent's working folder ([#4255](https://github.com/mihazs/lazysh/pull/4255))
+
 ## [2.21.0] - 2026-12-09
 
 ### New

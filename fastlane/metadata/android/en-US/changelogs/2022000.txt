@@ -1,0 +1,3 @@
+- answer Claude Code's /hooks and /release-notes lists from the Agent view
+- open a relative file card in Files and Diff from the agent's working folder
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.22.0
