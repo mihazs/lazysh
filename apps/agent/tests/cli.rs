@@ -1606,7 +1606,16 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
         assert!(output.status.success());
         let preview: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(preview["agent"], agent);
-        assert_eq!(preview["dialect"], dialect);
+        // A Windows host runs Claude Code's hook in the exec form (template version 2), not a POSIX line.
+        let windows_exec = cfg!(windows) && agent == "claude";
+        assert_eq!(
+            preview["dialect"],
+            if windows_exec {
+                "shell-free-exec"
+            } else {
+                dialect
+            }
+        );
         assert_eq!(preview["reporting"], "notChecked");
         if agent == "cursor" {
             assert_eq!(preview["asset"]["version"], 1);
@@ -1617,10 +1626,10 @@ fn hook_previews_label_their_dialect_and_platform_binding_without_creating_state
                 5000
             );
         }
-        // A Windows host binds only the plugin providers (`qualified` in hook_setup/mod.rs); every other
-        // provider stays a print-only template there.
+        // A Windows host binds only the providers `qualified` in hook_setup/mod.rs (Claude Code, OpenCode,
+        // Cline, Amp); every other provider stays a print-only template there.
         let bound = cfg!(any(target_os = "linux", target_os = "macos"))
-            || (cfg!(windows) && matches!(agent, "opencode" | "amp"));
+            || (cfg!(windows) && matches!(agent, "claude" | "opencode" | "amp"));
         if bound {
             assert_eq!(preview["binaryBinding"], "currentExecutable");
             assert!(Path::new(preview["binary"].as_str().unwrap()).is_absolute());
