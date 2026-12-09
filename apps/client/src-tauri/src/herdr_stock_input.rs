@@ -57,11 +57,13 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             quote(&format!("{text}\r"))
         ),
         // A dialog answer is the keys a person presses (a digit, arrows, Enter). Herdr names keys in lowercase and refuses one it does not know.
-        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => format!(
-            "agent send-keys {} {}",
-            quote(&target.pane),
-            input.dialog_keys().join(" ").to_lowercase()
-        ),
+        Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } | Input::Rewind { .. } => {
+            format!(
+                "agent send-keys {} {}",
+                quote(&target.pane),
+                input.dialog_keys().join(" ").to_lowercase()
+            )
+        }
         // The composer text goes into the agent's own box without Enter: one bracketed paste (`pane send-text` writes bytes as they are, so the
         // paste markers are added by the host's own `printf`, which also keeps a leading `-` or `/` from reading as an option or a command), and
         // Ctrl+U to empty the box first.
