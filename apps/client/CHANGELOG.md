@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.38.0
+
+### Minor Changes
+
+- feat(agents): step back through a multi-page question dialog and see the chosen answers on its review page ([#4280](https://github.com/mihazs/lazysh/pull/4280))
+
+  <details><summary>Details</summary>
+
+  A Claude Code question with several pages now has Back, Next and Cancel the question in the Agent view. They send the terminal's left arrow, right arrow and Escape, and only while the terminal still shows the page the card shows. The review page lists the answers the terminal shows, also ones given or changed there.
+
+  </details>
+
 ## 2.37.0
 
 ### Minor Changes
