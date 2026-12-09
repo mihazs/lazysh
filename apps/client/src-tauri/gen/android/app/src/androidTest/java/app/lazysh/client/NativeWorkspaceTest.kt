@@ -6433,6 +6433,8 @@ class NativeWorkspaceTest {
                 chooseOwnedSshTransport(scenario, nonce, if (useMosh) "mosh" else "ssh")
             }
             val connect = "button[aria-label='Connect to $name']"
+            evaluate(scenario, PageDriver.declineHostSetupScript(name))
+            awaitDocument(scenario, "first-connect setup card answered for the owned host", "window.__lazyshHostSetupSeeded===true")
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, connect)).perform(webClick())
             awaitDocument(scenario, "SSH authentication dialog", present("[role=dialog] input[type=password]"))
             onWebView().withElement(findElement(Locator.CSS_SELECTOR, ".connection-options > summary"))

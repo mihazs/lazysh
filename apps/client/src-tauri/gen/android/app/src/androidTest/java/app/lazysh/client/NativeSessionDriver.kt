@@ -171,6 +171,8 @@ internal class NativeSessionDriver {
     fun connectSavedHost(trustNewKey: Boolean = false, ready: String = "false") {
         revealHosts()
         until("the saved host", 60, "Boolean(window.__lz.find(\"button[aria-label='Connect to $hostName']\"))")
+        js(PageDriver.declineHostSetupScript(hostName))
+        until("the host's setup card answered", 30, "window.__lazyshHostSetupSeeded === true")
         click("button[aria-label='Connect to $hostName']")
         until("the connection dialog", 60, "Boolean(window.__lz.find('[role=dialog] form .destination'))")
         click("[role=dialog] button", "Private key")
