@@ -1,0 +1,2 @@
+- put the Agent view composer caret where the terminal caret is in the OpenCode input box
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.28.0
