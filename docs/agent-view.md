@@ -106,10 +106,10 @@ the screen, so a caret past the last character is placed on it.
 | Backend | TUI to Agent view | Agent view to TUI |
 | --- | --- | --- |
 | tmux | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex) |
-| Herdr | Yes | Not yet (the managed guarded host inserts but cannot empty the box first); stock Herdr not yet |
-| Zellij | Yes | Not yet (needs the guarded insert of #3185) |
+| Herdr | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex), through Herdr's own commands for the pane the conversation is linked to, on a host whose Unix shell is known |
+| Zellij | Yes | Yes, after the text settles for 600 ms (Claude Code, Codex), through Zellij's own commands for the pane the agent's report names |
 
-**Agent view to TUI (tmux).** Text typed in the composer is written into the agent's input
+**Agent view to TUI.** Text typed in the composer is written into the agent's input
 box without Enter once it has settled for about 600 ms while the Agent view is shown (the
 terminal pane beside it in the Both layout, or the terminal after a switch). The write is
 guarded steps through the same receipt as Send, so a pane that moved gets nothing:
@@ -141,9 +141,23 @@ the draft agree again, and a draft that failed is not tried again until it chang
 Codex in this change: the guarded keys are covered by `cargo test` and the flow by Vitest and
 Playwright with a recorded pane.
 
+Herdr and Zellij take the same three steps, each as a separate host call that first checks
+the pane again, so a pane that is gone, exited, or no longer running the agent (Zellij), or
+no longer showing the conversation's agent session (Herdr), gets nothing:
+
+| Step | Zellij | Herdr |
+| --- | --- | --- |
+| `clear_input` | `action write --pane-id terminal_N 21 …` (Ctrl+U, once per line, once per break, once more) | `agent send-keys <pane> ctrl+u …` |
+| `insert` | `action paste` (bracketed paste, no Enter) | `pane send-text` of the text between the bracketed-paste markers, which the host's `printf` writes |
+
+The Herdr write works with or without the managed guard: the guard has no key to empty a
+box, so a guarded Herdr terminal uses the same pane-checked commands as a stock one, and
+needs the pane the conversation is linked to. It is not written to a host that is not
+positively known to run a Unix shell, because the paste markers come from `printf`. A
+draft longer than 4096 bytes stays in the composer on Herdr and Zellij (tmux takes 64 KiB).
+
 Nothing is written for a draft with attachments, while an IME composition or a dialog is
-open, while a prompt is queued, or when the host is Herdr (its guard cannot empty the
-box) or Zellij (no guarded insert yet, #3185). The write starts after the settle delay, so leaving the Agent view
+open, or while a prompt is queued. The write starts after the settle delay, so leaving the Agent view
 within 600 ms of the last keystroke leaves the box as it was.
 
 **OpenCode.** Its box is the last run of `┃` rows above the `╹▀▀▀` row: a blank row, the

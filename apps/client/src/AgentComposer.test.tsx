@@ -1047,6 +1047,50 @@ it('does not insert when the box does not empty after the clear, says why, and t
   await waitFor(()=>expect(screen.queryByText(t('agentMirrorStuck'))).toBeNull());
 });
 
+// Zellij and Herdr take the same write through their own commands, which check the pane before each one.
+const boxInputs=(calls:ReturnType<typeof agentInputs>)=>calls.map(args=>(args as {input:unknown}).input);
+const emptiesOnClearFor=(pane:ReturnType<typeof paneScreen>)=>(args:unknown)=>{
+  if((args as {input:{kind:string}}).input.kind==='clear_input')pane.show(claudeBox('Try "fix lint errors"'));
+  return null;
+};
+
+it('writes the composer text into a Zellij pane with the pane-checked clear and paste, without Enter',async()=>{
+  const pane=paneScreen(claudeBox('hello wor'));zellij(emptiesOnClearFor(pane));
+  mountZellij({screen:pane.source,conversation:mirrorOf('/mirror/zellij-a.jsonl')});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hi there\nsecond line');
+  await waitFor(()=>expect(boxInputs(zellijInputs())).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hi there\nsecond line'}]));
+  expect(zellijInputs().map(args=>(args as {target:unknown}).target)).toEqual([zellijTarget,zellijTarget]);
+  await afterSettle();expect(zellijInputs()).toHaveLength(2);
+});
+
+it('writes into an empty Zellij box without clearing, and writes nothing when Zellij refuses the pane',async()=>{
+  const pane=paneScreen(claudeBox('Try "write tests"'));zellij();
+  mountZellij({screen:pane.source,conversation:mirrorOf('/mirror/zellij-b.jsonl')});
+  await settled();type('draft');
+  await waitFor(()=>expect(boxInputs(zellijInputs())).toEqual([{kind:'insert',text:'draft'}]));
+  cleanup();
+  zellij(()=>{throw {kind:'zellij_chat_stale',message:'The Zellij pane no longer runs this agent'};});
+  mountZellij({screen:paneScreen(claudeBox('Try "write tests"')).source,conversation:mirrorOf('/mirror/zellij-c.jsonl')});
+  await settled();type('draft');
+  await waitFor(()=>expect(screen.getByText(t('agentMirrorFailed'))).toBeTruthy());
+});
+
+it('writes the composer text into a stock Herdr pane through Herdr\'s own pane-checked commands, and nothing without the pane target',async()=>{
+  const path='abcdefab-1234-4234-8234-123456789abc';
+  const pane=paneScreen(claudeBox('hello wor'));stockHerdr(emptiesOnClearFor(pane));
+  mountStock({screen:pane.source,conversation:{...stockConversation,path}});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hi there');
+  await waitFor(()=>expect(boxInputs(agentInputs())).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hi there'}]));
+  expect(agentInputs().map(args=>(args as {target:unknown}).target)).toEqual([{...stockTarget,agentSessionId:path},{...stockTarget,agentSessionId:path}]);
+  cleanup();
+  vi.mocked(invoke).mockClear();stockHerdr();
+  mountStock({screen:paneScreen(claudeBox('')).source,conversation:{...stockConversation,path:'bbbbbbbb-1234-4234-8234-123456789abc'},proof:{...stockProof,pane:'other'}});
+  await settled();type('nowhere');await afterSettle();
+  expect(agentInputs()).toEqual([]);
+});
+
 it('writes nothing while an IME composition is open',async()=>{
   const pane=paneScreen(claudeBox(''));
   mount({screen:pane.source,conversation:mirrorOf('/mirror/j.jsonl')});
