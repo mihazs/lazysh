@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.26.0] - 2026-12-09
+
+### New
+
+- **agents:** start separate Antigravity conversations from Agent view ([#4273](https://github.com/mihazs/lazysh/pull/4273))
+
+### Fixed
+
+- **agents:** suggest setup checks when an Antigravity conversation is unavailable ([#4273](https://github.com/mihazs/lazysh/pull/4273))
+
 ## [2.25.0] - 2026-12-09
 
 ### New
