@@ -3,7 +3,6 @@ import {afterEach,expect,it} from 'vitest';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {NativeGui} from './fixture';
-import {openAgentsPreferences} from './agentBoardUi';
 
 let fixture:NativeGui|undefined;
 afterEach(async context=>{
@@ -33,7 +32,7 @@ it('shows a hook event of a local agent on the Agents board under This device an
   const panel=await browser.$('section.agent-panel');await panel.waitForDisplayed({timeout:20_000});
 
   gui.stage='local companion source';
-  await openAgentsPreferences(browser);
+  const setup=await panel.$('button=Agent hook setup');await setup.waitForClickable();await setup.click();
   // The namespace binds only the application executable, so no companion sits beside it and the managed copy the fixture placed resolves.
   const line=await browser.$('[data-settings-page="agents"]:not([hidden]) p[data-companion-source]');await line.waitForDisplayed({timeout:20_000});
   expect(await line.getAttribute('data-companion-source')).toBe('managed');
