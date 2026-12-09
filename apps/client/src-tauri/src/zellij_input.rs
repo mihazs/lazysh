@@ -196,9 +196,12 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
     }
 }
 
-/// The host call that prints the viewport of the one pane the target names, with its styles (`--ansi`) when asked: they say which
-/// text is faint, a suggested prompt (#4121).
-fn screen_command(target: &Target, styled: bool) -> String {
+/// The plain viewport of the one pane the target names (also used by readiness probes).
+fn screen_command(target: &Target) -> String {
+    screen_command_with_style(target, false)
+}
+/// Include styles (`--ansi`) when asked: they say which text is faint, a suggested prompt (#4121).
+fn screen_command_with_style(target: &Target, styled: bool) -> String {
     let ansi = if styled { "--ansi " } else { "" };
     target.action(&format!("dump-screen {ansi}{}", target.pane_arg()))
 }
@@ -275,12 +278,13 @@ pub(crate) async fn screen(
         return Err(invalid());
     }
     live(session, lease, target).await?;
-    let output = match ssh::exec_for_access(session, screen_command(target, true), lease).await {
-        Err(error) if error.kind() == "remote_command_failed" => {
-            ssh::exec_for_access(session, screen_command(target, false), lease).await?
-        }
-        read => read?,
-    };
+    let output =
+        match ssh::exec_for_access(session, screen_command_with_style(target, true), lease).await {
+            Err(error) if error.kind() == "remote_command_failed" => {
+                ssh::exec_for_access(session, screen_command(target), lease).await?
+            }
+            read => read?,
+        };
     Ok(HostScreen::parse(&output))
 }
 
@@ -427,11 +431,11 @@ mod tests {
     #[test]
     fn the_screen_command_reads_only_the_one_pane_the_target_names() {
         assert_eq!(
-            screen_command(&target(), false),
+            screen_command(&target()),
             "zellij --session='it'\\''s' action dump-screen --pane-id terminal_7"
         );
         assert_eq!(
-            screen_command(&target(), true),
+            screen_command_with_style(&target(), true),
             "zellij --session='it'\\''s' action dump-screen --ansi --pane-id terminal_7"
         );
     }
@@ -896,7 +900,7 @@ mod tests {
         let mut rows = Vec::new();
         for _ in 0..250 {
             rows = HostScreen::parse(&String::from_utf8_lossy(
-                &run(&screen_command(&asker, false)).stdout,
+                &run(&screen_command(&asker)).stdout,
             ))
             .rows;
             // The whole last row, not a piece of it. It is short enough to fit the narrowest pane, because Zellij 0.45 drops the space at the wrap of a longer line.
