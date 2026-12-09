@@ -1060,7 +1060,17 @@ for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','
     const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
     await expect(card.getByRole('heading',{name:title,exact:true})).toBeVisible({timeout:8000});
     await expect(card.getByRole('button',{name:option})).toBeEnabled();
-    if(file.endsWith('update'))await expect(card.getByRole('button',{name:'Update now (runs `npm install -g @openai/codex`)',exact:true})).toBeVisible();
+    if(file.endsWith('update')) {
+      const skip=card.getByRole('button',{name:'Skip',exact:true}),update=card.getByRole('button',{name:'Update now (runs `npm install -g @openai/codex`)',exact:true});
+      await expect(card.locator('.agent-dialog-options button').first()).toHaveText('Skip');
+      await expect(skip).toBeFocused();
+      await expect(update).not.toHaveAttribute('aria-current','true');
+      await update.click();await update.click();
+      const confirmation=card.getByRole('region',{name:'Confirm an update',exact:true});
+      await expect(confirmation).toContainText('npm install -g @openai/codex');
+      expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+      await confirmation.getByRole('button',{name:'Back',exact:true}).click();
+    }
     await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
     const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
@@ -1888,6 +1898,7 @@ test('OpenCode: Update available offers Skip and Update, never shows Update as c
   const dialog=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
   await expect(dialog.getByRole('heading',{name:'Update available'})).toBeVisible({timeout:8000});
   await expect(dialog).toContainText('installs a new version');
+  await expect(dialog.getByRole('button',{name:'Skip',exact:true})).toBeFocused();
   await expect(dialog.getByRole('button',{name:'Skip',exact:true})).toBeEnabled();
   await expect(dialog.getByRole('button',{name:'Update',exact:true})).not.toHaveAttribute('aria-current','true');
   await dockFits(page,dialog);
@@ -1895,6 +1906,8 @@ test('OpenCode: Update available offers Skip and Update, never shows Update as c
   // Update installs: nothing is sent until the person confirms.
   await dialog.getByRole('button',{name:'Update',exact:true}).click();
   const confirm=dialog.getByRole('region',{name:'Confirm an update',exact:true});
+  await expect(confirm).toBeVisible();
+  await dialog.getByRole('button',{name:'Update',exact:true}).click();
   await expect(confirm).toBeVisible();
   await confirm.getByRole('button',{name:'Back',exact:true}).click();
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').length).toBe(before);

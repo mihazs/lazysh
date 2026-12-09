@@ -35,7 +35,9 @@ const readLift = (terminal: ScreenSource, agent: string): Lift => {
 const withDanger = (agent: DialogAgent, screen: readonly string[], styled: readonly (readonly StyledRun[])[] | undefined, dialog: LiftedDialog): Lift => {
   const model = readDialog(agent, screen, styled);
   if (model?.kind !== 'choice' || model.options.length !== dialog.options.length) return {kind: 'dialog', dialog};
-  return {kind: 'dialog', dialog: {...dialog, id: model.id, options: dialog.options.map((option, index) => model.options[index].danger === 'none' ? option : {...option, danger: model.options[index].danger as 'caution' | 'dangerous'})}};
+  if (model.id === 'update' && (model.options.filter(option => option.danger !== 'none').length !== 1 || !model.options.some(option => option.label === 'Skip')
+    || model.options.some(option => option.danger === 'none' && !/^Skip(?: until next version)?$/.test(option.label)))) return {kind: 'unliftable'};
+  return {kind: 'dialog', dialog: {...dialog, id: model.id, options: dialog.options.map((option, index) => model.options[index].danger === 'none' ? option : {...option, danger: model.options[index].danger as 'caution' | 'dangerous', ...model.id === 'update' && {installs: true as const}})}};
 };
 const same = (a: Lift, b: Lift) => a.kind === b.kind && (a.kind !== 'dialog' || b.kind !== 'dialog' || JSON.stringify(a.dialog) === JSON.stringify(b.dialog));
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -199,10 +201,17 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // The card is gone once the dialog closes; one that is still open says so.
     finish(await settles(() => !onScreen() && !highlightsChosen()) ? 'idle' : 'still');
   }
-  const [confirm, setConfirm] = useState<number>();
-  useEffect(() => setConfirm(undefined), [signature]);
+  const [confirmation, setConfirmation] = useState<{signature: string; index: number}>();
+  const confirm = confirmation?.signature === signature ? confirmation?.index : undefined;
+  useEffect(() => setConfirmation(undefined), [signature]);
   // An option that keeps a permission rule, installs a new version, or that the model rates caution or dangerous, is never one tap: it first shows what it keeps or causes.
-  const choose = (index: number) => {const picked = dialog?.options[index]; if ((picked?.remember || picked?.installs || picked?.danger) && confirm !== index) setConfirm(index); else {setConfirm(undefined); void answer(index);}};
+  const choose = (index: number) => {const picked = dialog?.options[index]; if (picked?.remember || picked?.installs || picked?.danger) {if (signature) setConfirmation({signature, index});} else {setConfirmation(undefined); void answer(index);}};
+  const update = dialog?.id === 'update';
+  const order = dialog?.options.map((_, index) => index) ?? [];
+  if (update && dialog) {
+    const rank = (index: number) => dialog.options[index].label === 'Skip' ? 0 : dialog.options[index].installs ? 2 : 1;
+    order.sort((a, b) => rank(a) - rank(b));
+  }
   const picked = confirm === undefined ? undefined : dialog?.options[confirm];
   const consequence = picked?.remember ? undefined : picked?.installs ? 'agentPickerInstall' : consequenceKey(dialog?.id, picked?.danger, picked?.label);
   const actions = [
@@ -222,17 +231,17 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     }}/>;
   }
   if (dialog) return <DialogDock sessionId={sessionId} dialog={{
-    id: 'list', title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
+    id: update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}})),
+    options: order.map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}};}),
     hints: [...dialog.asyncQuestion && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t('agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
       <p><code>{dialog.options[confirm].label}</code></p>
       <div className="button-row">
-        <button type="button" onClick={() => setConfirm(undefined)}>{t('agentPickerRememberCancel')}</button>
-        <button type="button" disabled={busy} onClick={() => choose(confirm)}>{t(picked?.installs ? 'agentPickerInstallApply' : consequence ? 'agentPickerDangerApply' : 'agentPickerRememberApply')}</button>
+        <button type="button" onClick={() => setConfirmation(undefined)}>{t('agentPickerRememberCancel')}</button>
+        <button type="button" disabled={busy} onClick={() => {setConfirmation(undefined); void answer(confirm);}}>{t(picked?.installs ? 'agentPickerInstallApply' : consequence ? 'agentPickerDangerApply' : 'agentPickerRememberApply')}</button>
       </div>
     </section>,
   }}/>;

@@ -539,11 +539,15 @@ it.each([
   await waitFor(() => expect(option(name).disabled).toBe(false));
   // The TUI's own highlight is the safe row; the card never moves it before the second tap.
   expect(screen.getByRole('button', {name: /^No|^Continue without/}).getAttribute('aria-current')).not.toBeNull();
-  fireEvent.click(option(name));
+  const risky = option(name);
+  fireEvent.click(risky);
   const confirm = screen.getByRole('region', {name: t('agentPickerDangerTitle')});
   expect(confirm.textContent).toContain(t(consequence));
   expect(confirm.textContent).toContain(name);
   expect(keys()).toEqual([]);
+  await act(async () => {fireEvent.click(risky); fireEvent.keyDown(window, {key: risky.getAttribute('aria-keyshortcuts')!});});
+  expect(keys()).toEqual([]);
+  expect(confirm.isConnected).toBe(true);
   fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerRememberCancel')}));
   expect(screen.queryByRole('region', {name: t('agentPickerDangerTitle')})).toBeNull();
   expect(keys()).toEqual([]);
@@ -551,6 +555,45 @@ it.each([
   fireEvent.click(screen.getByRole('button', {name: t('agentPickerDangerApply')}));
   await waitFor(() => expect(keys()[0]).toEqual({kind: 'pick', rows: expect.any(Number), enter: false}));
   expect(keys()[0]).toMatchObject({rows});
+});
+it('focuses Skip first for a Codex update and requires the named install confirmation', async () => {
+  mount(onTmux(fixture('codex-0.174.0-update')), {agent: 'Codex', fresh: true});
+  const skip = await screen.findByRole('button', {name: /^Skip$/}) as HTMLButtonElement;
+  await waitFor(() => expect(skip.disabled).toBe(false));
+  const card = screen.getByRole('region', {name: t('agentPickerTitle')});
+  expect(within(card).getAllByRole('button')[0]).toBe(skip);
+  expect(document.activeElement).toBe(skip);
+  expect(option('Update now').getAttribute('aria-current')).toBeNull();
+  fireEvent.click(option('Update now'));
+  const confirm = screen.getByRole('region', {name: t('agentPickerInstallTitle')});
+  expect(confirm.textContent).toContain('npm install -g @openai/codex');
+  await act(async () => {fireEvent.click(option('Update now'));});
+  expect(keys()).toEqual([]);
+  fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerInstallApply')}));
+  await closedByOneEnter();
+});
+
+it('keeps an unrecognized update choice in the terminal', async () => {
+  mount(onTmux(fixture('codex-0.174.0-update').map(row => row.replace('Skip until next version', 'Install another version'))), {agent: 'Codex', fresh: true});
+  expect(await screen.findByText(t('agentWaitingInTerminal'))).toBeTruthy();
+  expect(screen.queryByRole('button', {name: /^Update now/})).toBeNull();
+  expect(keys()).toEqual([]);
+});
+
+it('sends the original Codex row offset when the reordered Skip is chosen', async () => {
+  const rows = onTmux(fixture('codex-0.174.0-update'));
+  bindTo(async body => {
+    answers.push(body);
+    if (body.kind === 'pick' && !body.enter) screenOf.set(rows.map(row => row.replace('› 1. Update', '  1. Update').replace('  2. Skip', '› 2. Skip')));
+    else screenOf.set(closed);
+    return true;
+  });
+  mount(rows, {agent: 'Codex', fresh: true});
+  const skip = screen.getByRole('button', {name: /^Skip$/}) as HTMLButtonElement;
+  await waitFor(() => expect(skip.disabled).toBe(false));
+  fireEvent.click(skip);
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: 1, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
 });
 it('answers the safe first-run choices with one tap, as before', async () => {
   bind(false);

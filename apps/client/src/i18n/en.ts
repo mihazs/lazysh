@@ -2873,7 +2873,7 @@ export const english = {
   agentPickerDangerTrustHooks: "This folder's hooks and MCP servers will load and run commands on this machine. It will choose:",
   agentPickerDangerDangerous: "This removes a safeguard: the agent acts without asking you first. It will choose:",
   agentPickerDangerCaution: "This changes what the agent may do or load. It will choose:",
-  agentPickerInstallNote: "Update installs a new version of the agent and asks you to restart it. Nothing is installed until you confirm.",
+  agentPickerInstallNote: "Update installs a new version of the agent. Nothing is installed until you confirm.",
   agentPickerInstallTitle: "Confirm an update",
   agentPickerInstall: "This installs a new version of the agent. It will choose:",
   agentPickerInstallApply: "Install the update",
