@@ -469,7 +469,7 @@ pub(crate) async fn host_listeners(
     session: &crate::ssh::Session,
     access: &AccessLease,
 ) -> Result<Vec<Listener>> {
-    let text = crate::ssh::exec_for_access(session, "if command -v ss >/dev/null 2>&1; then ss -H -ltnp; else lsof -nP -iTCP -sTCP:LISTEN -F pcn; fi".into(), access).await?;
+    let text = crate::ssh::exec_for_access(session, "if command -v ss >/dev/null 2>&1; then ss -H -ltnp; else lsof -nP -iTCP -sTCP:LISTEN -F pcn; fi".into(), access).await.map_err(crate::multiplexer::host_shell)?;
     Ok(parse_listeners(&text))
 }
 

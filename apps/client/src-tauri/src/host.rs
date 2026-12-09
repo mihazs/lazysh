@@ -36,7 +36,9 @@ pub(crate) async fn exec_ssh(
     } else {
         cmd.render()
     };
-    ssh::exec_bounded(session, line, lease, deadline, limit, None).await
+    ssh::exec_bounded(session, line, lease, deadline, limit, None)
+        .await
+        .map_err(crate::multiplexer::host_shell)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
