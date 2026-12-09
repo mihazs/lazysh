@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/plugin-notification', () => ({ isPermissionGranted: vi.fn()
 vi.stubGlobal('crypto', webcrypto);
 const sessions = [{ id: 'ssh1', hostId: 'host1', name: 'Dev host', connected: true }];
 const event = { sessionId: 'agent1', agent: 'Claude', project: '/work', state: 'needs_attention', updatedAt: '2026-10-24T22:00:00Z', summary: 'private prompt', paneId: '%1', eventCount: 1 };
-beforeEach(() => { localStorage.clear(); updateInbox({ version: 1, monitoring: false, notifications: false, rows: [], latest: {}, error: '' }); vi.mocked(isPermissionGranted).mockResolvedValue(false); vi.mocked(requestPermission).mockResolvedValue('granted'); });
+beforeEach(() => { localStorage.clear(); updateInbox({ version: 1, monitoring: false, notifications: false, rows: [], latest: {}, journals: {}, error: '' }); vi.mocked(isPermissionGranted).mockResolvedValue(false); vi.mocked(requestPermission).mockResolvedValue('granted'); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 it('does not poll or request permission until explicitly enabled', async () => {
@@ -62,7 +62,10 @@ it('polls at most four hosts concurrently, asks each host for its Herdr servers 
   expect(invoke).toHaveBeenCalledTimes(4);
   await act(async () => { pending[0]({ schemaVersion: 1, sessions: [] }); });
   await waitFor(() => expect(invoke).toHaveBeenCalledTimes(5));
-  expect(vi.mocked(invoke).mock.calls[4][1]).toEqual({ sessionId: 'ssh0', kind: 'herdr' });
+  expect(vi.mocked(invoke).mock.calls[4].slice(0, 2)).toEqual(['companion_event_journal', { sessionId: 'ssh0' }]);
+  await act(async () => { pending[4]({ unsupported: true }); });
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(6));
+  expect(vi.mocked(invoke).mock.calls[5][1]).toEqual({ sessionId: 'ssh0', kind: 'herdr' });
   mounted.unmount();
   const before = getInbox().rows;
   await act(async () => { pending.slice(1).forEach(resolve => resolve({ schemaVersion: 1, sessions: [event] })); });
@@ -339,4 +342,37 @@ it('hides read events by default, shows them on request and lists an event again
   fireEvent.click(screen.getByRole('checkbox', { name: 'Show read' }));
   act(() => updateInbox({ rows: [stored('a', 'e', 'Fresh'), stored('c', 'd', 'Seen', true)] }));
   expect(screen.getByRole('article', { name: 'Fresh' })).toBeTruthy();
+});
+
+const journalEntry = (n: number, reason: string, extra: Record<string, unknown> = {}) => ({ cursor: String(n), id: `0a3c6b3e-2f6e-4b7e-9c1a-${String(n).padStart(12, '0')}`, agent: 'Codex', sessionId: 'agent1', project: '/work', paneId: '%1', paneServer: null, reason, occurredAt: new Date(Date.now() - 5000 + n).toISOString(), ...extra });
+const journalPage = (events: unknown[], nextAfter: string) => ({ schemaVersion: 1, journalId: 'b714333f-82b1-4ee0-a383-6fd6dc1eca01', events, nextAfter, hasMore: false, prunedThrough: '0', gap: false });
+
+it('shows what a host journal recorded between two polls with a label each, notifies once per new question and never repeats a retried page', async () => {
+  vi.mocked(isPermissionGranted).mockResolvedValue(true);
+  updateInbox({ monitoring: true, notifications: true });
+  let journal: unknown = journalPage([], '0');
+  vi.mocked(invoke).mockImplementation(async command => command === 'agent_snapshot' ? { schemaVersion: 1, sessions: [] } : command === 'companion_event_journal' ? journal : undefined);
+  render(<><NotificationMonitor sessions={sessions} /><NotificationPanel sessions={sessions} /></>);
+  await waitFor(() => expect(getInbox().journals.host1?.after).toBe('0'));
+  journal = journalPage([journalEntry(1, 'question'), journalEntry(2, 'interrupted'), journalEntry(3, 'completion')], '3');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh inbox' }));
+  await waitFor(() => expect(getInbox().rows).toHaveLength(3));
+  for (const label of ['Asked a follow-up question', 'Interrupted', 'Finished']) expect(screen.getByText(label)).toBeTruthy();
+  await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'notify_agent_attention')).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh inbox' }));
+  await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'companion_event_journal')).toHaveLength(3));
+  expect(getInbox().rows).toHaveLength(3);
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'notify_agent_attention')).toHaveLength(1);
+});
+
+it('keeps the snapshot inbox for a host whose companion predates the journal and asks it again only much later', async () => {
+  updateInbox({ monitoring: true });
+  vi.mocked(invoke).mockImplementation(async command => command === 'agent_snapshot' ? { schemaVersion: 1, sessions: [event] } : command === 'companion_event_journal' ? { unsupported: true } : undefined);
+  render(<><NotificationMonitor sessions={sessions} /><NotificationPanel sessions={sessions} /></>);
+  await screen.findByRole('article', { name: 'Claude' });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh inbox' }));
+  await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'agent_snapshot')).toHaveLength(2));
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'companion_event_journal')).toHaveLength(1);
+  expect(getInbox().error).toBe('');
+  expect(getInbox().journals).toEqual({});
 });
