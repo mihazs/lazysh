@@ -7,6 +7,12 @@
 //! is the one window left open, as for stock Herdr. A failure of the first write proves nothing was typed; a failure after
 //! it is reported as unconfirmed.
 //!
+//! A draft insert (`Input::Insert`) is the exception: it is one host call, a shell script that re-reads the pane list, checks the
+//! pane with `awk` and only then pastes the text as a bracketed paste with no Enter, so the pane check and the write run
+//! back to back on the host and a pane that is gone, held or no longer the agent receives nothing. Zellij numbers panes up
+//! in a session and refuses `--pane-id` of a pane that went, so what is left is a session killed and recreated under the same
+//! name inside that one script run. Both agents this target admits turn bracketed paste on, which keeps a draft's newlines text.
+//!
 //! A dialog answer is the keys a person presses (an option's digit, Up, Down, Enter) sent with Zellij's own `send-keys`, which
 //! encodes an arrow for the cursor-key mode of that pane, or one typed line and its Enter. `zellij_agent_screen` reads the
 //! pane's own viewport (`dump-screen`) so the Agent view can show the dialog that is open and read the highlight back between
@@ -103,6 +109,47 @@ fn ready(listing: &str, target: &Target) -> Result<()> {
         None => Err(stale("The Zellij pane of this agent is gone")),
     }
 }
+/// The `awk` program of the insert guard: reads `list-panes --json` as Zellij pretty-prints it (a pane is a block opened by `  {`
+/// and closed by `  }`, its own fields at four spaces) and succeeds only for a live terminal pane `id` running `agent`. It
+/// mirrors `ready` and `runs_agent`, and a test runs both on one listing.
+const PANE_GUARD: &str = r#"
+function runs(c, agent,   n, w, j, k, m, q, parts, part) {
+  n = split(c, w, /[ \t]+/); k = 0
+  for (j = 1; j <= n && k < 2; j++) {
+    if (w[j] == "") continue
+    k++; m = split(w[j], parts, "/")
+    for (q = 1; q <= m; q++) {
+      part = parts[q]; sub(/\.m?js$/, "", part)
+      if (part == agent || (agent == "claude" && part == "claude-code")) return 1
+    }
+  }
+  return 0
+}
+function field(line) { sub(/^    "[a-z_]+": /, "", line); sub(/,$/, "", line); return line }
+/^  \{$/ { i = ""; p = ""; e = ""; h = ""; c = "" }
+/^    "id": / { i = field($0) }
+/^    "is_plugin": / { p = field($0) }
+/^    "exited": / { e = field($0) }
+/^    "is_held": / { h = field($0) }
+/^    "pane_command": "/ { c = field($0); sub(/^"/, "", c); sub(/"$/, "", c) }
+/^  \},?$/ { if (i == id && p == "false" && e == "false" && h != "true" && runs(c, agent)) found = 1 }
+END { exit !found }
+"#;
+/// Nothing was written: the session did not list its panes, or the pane failed the guard.
+const NOT_LISTED: u32 = 71;
+const NOT_THE_AGENT: u32 = 72;
+/// The one host call of a draft insert.
+fn insert_command(target: &Target, text: &str) -> String {
+    let script = format!(
+        "listing=$({list}) || exit {NOT_LISTED}\nprintf '%s\\n' \"$listing\" | awk -v id={id} -v agent={agent} {guard} || exit {NOT_THE_AGENT}\nexec {paste}",
+        list = list_command(target),
+        id = target.pane,
+        agent = quote(&target.agent),
+        guard = quote(PANE_GUARD),
+        paste = target.action(&format!("paste {} -- {}", target.pane_arg(), quote(text))),
+    );
+    format!("sh -c {}", quote(&script))
+}
 /// The one or two host calls of an input, in order. Escape is the byte 27, Enter the byte 13. Long pastes and mode keys have
 /// no Zellij profile and stay in the terminal.
 fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
@@ -139,10 +186,6 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
                 input.dialog_keys().join(" ").to_lowercase()
             ))])
         }
-        // The composer text goes into the agent's own box without Enter: one bracketed paste, and Ctrl+U (byte 21) to empty it first.
-        Input::Insert { text } if text.len() <= SEND_MAX => Some(vec![
-            target.action(&format!("paste {pane} -- {}", quote(text)))
-        ]),
         Input::Clear { .. } => Some(vec![target.action(&format!(
             "write {pane} {}",
             [
@@ -172,12 +215,37 @@ async fn live(session: &Session, lease: &AccessLease, target: &Target) -> Result
     ready(&listing, target)
 }
 
+/// Pastes a draft into the agent's input box without Enter, in the one host call of `insert_command`.
+async fn insert(session: &Session, lease: &AccessLease, target: &Target, text: &str) -> Result<()> {
+    let output = ssh::exec_for_access_status(session, insert_command(target, text), lease)
+        .await
+        .map_err(|_| unconfirmed())?;
+    match output.status {
+        Some(0) => Ok(()),
+        Some(NOT_LISTED) => Err(stale("The Zellij session of this agent is gone")),
+        Some(NOT_THE_AGENT) => Err(stale("The Zellij pane no longer runs this agent")),
+        // Zellij's own refusal of the paste: it did not take the text.
+        Some(_) => Err(SshError::new(
+            "zellij_chat_rejected",
+            String::from_utf8_lossy(&output.stderr).trim(),
+        )),
+        None => Err(unconfirmed()),
+    }
+}
+
 pub(crate) async fn deliver(
     session: &Session,
     lease: &AccessLease,
     target: &Target,
     input: &Input,
 ) -> Result<()> {
+    if let Input::Insert { text } = input {
+        return if target.valid() && input.validate().is_ok() && text.len() <= SEND_MAX {
+            insert(session, lease, target, text).await
+        } else {
+            Err(invalid())
+        };
+    }
     let steps = steps(target, input)
         .filter(|_| target.valid() && input.validate().is_ok())
         .ok_or_else(invalid)?;
@@ -296,17 +364,7 @@ mod tests {
                 "zellij --session='it'\\''s' action write --pane-id terminal_7 13"
             ]
         );
-        // The composer text goes into the box as one paste without Enter, and Ctrl+U (byte 21) empties it first: once per line, once per break, once more.
-        assert_eq!(
-            steps(
-                &target(),
-                &Input::Insert {
-                    text: "two\nlines".into()
-                }
-            )
-            .unwrap(),
-            ["zellij --session='it'\\''s' action paste --pane-id terminal_7 -- 'two\nlines'"]
-        );
+        // Ctrl+U (byte 21) empties the agent's box: once per line, once per break, once more.
         assert_eq!(
             steps(
                 &target(),
@@ -353,6 +411,7 @@ mod tests {
                 text: "x".repeat(SEND_MAX + 1),
             },
             Input::CycleMode {},
+            Input::Insert { text: "x".into() },
         ] {
             assert_eq!(steps(&target(), &input), None);
         }
@@ -431,26 +490,115 @@ mod tests {
             assert_eq!(runs_agent(command, agent), expected, "{command}");
         }
     }
+    /// Runs the insert script of `insert_command` with a stand-in `zellij` that lists `listing` and records every `paste`.
     #[cfg(unix)]
-    #[test]
-    #[ignore = "requires zellij on PATH; runs an isolated background session with a fixture agent"]
-    fn real_zellij_pane_takes_one_delivery_of_a_prompt_and_of_stop_and_refuses_a_shell_or_missing_pane(
-    ) {
-        use std::process::Command;
-        let temp = tempfile::tempdir().unwrap();
-        let name = format!("ls-{}", uuid::Uuid::new_v4().simple());
-        let config = temp.path().join("config.kdl");
+    fn run_insert(listing: &str, pane: u32, text: &str) -> (Option<i32>, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(dir.path().join("listing"), listing).unwrap();
+        let fake = bin.join("zellij");
         std::fs::write(
-            &config,
-            "show_release_notes false\nshow_startup_tips false\n",
+            &fake,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n*list-panes*) cat {l};;\n*paste*) printf '%s\\n' \"$*\" >> {p};;\nesac\n",
+                l = quote(dir.path().join("listing").to_str().unwrap()),
+                p = quote(dir.path().join("pasted").to_str().unwrap())
+            ),
         )
         .unwrap();
-        let run = |text: &str| {
-            let mut command = Command::new("sh");
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(insert_command(&Target { pane, ..target() }, text))
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            )
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            std::fs::read_to_string(dir.path().join("pasted")).unwrap_or_default(),
+        )
+    }
+    #[cfg(unix)]
+    #[test]
+    fn an_insert_pastes_once_without_enter_only_in_the_same_host_call_that_proved_the_pane() {
+        let pane = |id, plugin, exited, held, command: &str| {
+            format!(
+                "  {{\n    \"id\": {id},\n    \"is_plugin\": {plugin},\n    \"exited\": {exited},\n    \"is_held\": {held},\n    \"attention\": {{\n      \"status\": \"Idle\"\n    }},\n    \"pane_command\": \"{command}\",\n    \"pane_cwd\": \"/\"\n  }}"
+            )
+        };
+        let listing = [
+            pane(3, true, false, false, "claude"),
+            pane(
+                7,
+                false,
+                false,
+                false,
+                "/opt/claude-code/bin/claude --resume abc",
+            ),
+            pane(8, false, true, true, "claude"),
+            pane(9, false, false, true, "claude"),
+            pane(11, false, false, false, "/usr/bin/zsh"),
+        ]
+        .join(",\n");
+        let listing = format!("[\n{listing}\n]\n");
+        let text = "two\nit's $(not run) -x";
+        let (code, pasted) = run_insert(&listing, 7, text);
+        assert_eq!(code, Some(0));
+        assert_eq!(
+            pasted,
+            "--session=it's action paste --pane-id terminal_7 -- two\nit's $(not run) -x\n"
+        );
+        // The same decisions as `ready`: a plugin, exited or held pane, a shell and a missing pane receive nothing.
+        for gone in [3, 8, 9, 10, 11] {
+            assert_eq!(
+                run_insert(&listing, gone, text),
+                (Some(72), String::new()),
+                "{gone}"
+            );
+        }
+        assert_eq!(run_insert("", 7, text), (Some(72), String::new()));
+    }
+    /// An isolated background Zellij session that dies with the value.
+    #[cfg(unix)]
+    struct Real {
+        temp: tempfile::TempDir,
+        name: String,
+    }
+    #[cfg(unix)]
+    impl Real {
+        fn start() -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let name = format!("ls-{}", uuid::Uuid::new_v4().simple());
+            let config = temp.path().join("config.kdl");
+            std::fs::write(
+                &config,
+                "show_release_notes false\nshow_startup_tips false\n",
+            )
+            .unwrap();
+            let rig = Self { temp, name };
+            let started = rig.run(&format!(
+                "zellij --config {} attach --create-background {}",
+                quote(config.to_str().unwrap()),
+                quote(&rig.name)
+            ));
+            assert!(
+                started.status.success(),
+                "{}",
+                String::from_utf8_lossy(&started.stderr)
+            );
+            rig
+        }
+        fn run(&self, text: &str) -> std::process::Output {
+            let mut command = std::process::Command::new("sh");
             command
                 .arg("-c")
                 .arg(text)
-                .current_dir(temp.path())
+                .current_dir(self.temp.path())
                 .env("TERM", "xterm-256color");
             for key in [
                 "XDG_RUNTIME_DIR",
@@ -458,31 +606,149 @@ mod tests {
                 "XDG_CONFIG_HOME",
                 "HOME",
             ] {
-                command.env(key, temp.path());
+                command.env(key, self.temp.path());
             }
             command
                 .env_remove("ZELLIJ")
                 .env_remove("ZELLIJ_SESSION_NAME")
                 .env_remove("ZELLIJ_PANE_ID");
             command.output().unwrap()
-        };
-        struct Server<'a>(String, &'a dyn Fn(&str) -> std::process::Output);
-        impl Drop for Server<'_> {
-            fn drop(&mut self) {
-                (self.1)(&format!("zellij kill-session -- {}", quote(&self.0)));
-            }
         }
-        let _server = Server(name.clone(), &run);
-        let started = run(&format!(
-            "zellij --config {} attach --create-background {}",
-            quote(config.to_str().unwrap()),
+        /// Runs the executable script `body` as a pane named `program` and returns the pane id Zellij prints once the
+        /// session has settled its first pane, or what it printed instead.
+        fn spawn(&self, program: &str, body: &str) -> std::result::Result<u32, String> {
+            let script = self.temp.path().join(program);
+            std::fs::write(&script, format!("#!/bin/sh\n{body}")).unwrap();
+            std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+            let mut last = String::new();
+            for _ in 0..250 {
+                let output = self.run(&format!(
+                    "zellij --session={} run --name {program} -- {}",
+                    quote(&self.name),
+                    quote(script.to_str().unwrap())
+                ));
+                last = format!(
+                    "{:?} {} {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stdout).trim(),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                if let Some(id) = String::from_utf8_lossy(&output.stdout)
+                    .trim()
+                    .strip_prefix("terminal_")
+                    .and_then(|id| id.parse().ok())
+                {
+                    return Ok(id);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(last)
+        }
+    }
+    #[cfg(unix)]
+    impl Drop for Real {
+        fn drop(&mut self) {
+            self.run(&format!("zellij kill-session -- {}", quote(&self.name)));
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires zellij on PATH; runs an isolated background session with a fixture agent"]
+    fn real_zellij_insert_pastes_a_draft_without_enter_and_gives_a_replaced_pane_nothing() {
+        let rig = Real::start();
+        let (temp, name) = (rig.temp.path(), rig.name.clone());
+        let run = |text: &str| rig.run(text);
+        // The fixture agent is named for it, turns bracketed paste on as the real agents do, and copies what it receives to a file.
+        let agent_pane = |program: &str, out: &str| -> u32 {
+            rig.spawn(
+                program,
+                &format!(
+                    "stty -echo -icanon\nprintf '\\033[?2004h'\ncat > {}\n",
+                    quote(temp.join(out).to_str().unwrap())
+                ),
+            )
+            .unwrap_or_else(|last| panic!("zellij never printed the pane id of {program}: {last}"))
+        };
+        let agent = agent_pane("claude", "received");
+        let target = |pane| Target {
+            zellij_session: name.clone(),
+            pane,
+            agent: "claude".into(),
+        };
+        let insert = |pane, text: &str| run(&insert_command(&target(pane), text)).status.code();
+        let received = |expected: &[u8]| {
+            for _ in 0..250 {
+                if std::fs::read(temp.join("received")).unwrap_or_default() == expected {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("pane received {:?}", std::fs::read(temp.join("received")));
+        };
+        // The pane takes a while to list as running the agent; the guard refuses until then and writes nothing.
+        let draft = "draft 'one' $(not run)\nsecond\t--help";
+        let mut code = None;
+        for _ in 0..250 {
+            code = insert(agent, draft);
+            if code == Some(0) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(code, Some(0));
+        // Exact bytes: one bracketed paste, no Enter after it.
+        received(format!("\x1b[200~{draft}\x1b[201~").as_bytes());
+        // A pane that went gets nothing and the next pane's bytes are untouched.
+        let replacement = agent_pane("claude", "replacement");
+        run(&format!(
+            "zellij --session={} action close-pane --pane-id terminal_{agent}",
             quote(&name)
         ));
-        assert!(
-            started.status.success(),
-            "{}",
-            String::from_utf8_lossy(&started.stderr)
-        );
+        for _ in 0..250 {
+            if insert(agent, "stale") != Some(0) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(insert(agent, "stale"), Some(72));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(std::fs::read(temp.join("replacement"))
+            .unwrap_or_default()
+            .is_empty());
+        assert_eq!(insert(replacement, "next"), Some(0));
+        // A shell in a pane, even a live one, is not the agent.
+        let shell: u32 = String::from_utf8(
+            run(&format!(
+                "zellij --session={} run --name shell -- sleep 600",
+                quote(&name)
+            ))
+            .stdout,
+        )
+        .unwrap()
+        .trim()
+        .strip_prefix("terminal_")
+        .unwrap()
+        .parse()
+        .unwrap();
+        let mut code = None;
+        for _ in 0..250 {
+            code = insert(shell, "to a shell");
+            if code == Some(72) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(code, Some(72));
+    }
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "requires zellij on PATH; runs an isolated background session with a fixture agent"]
+    fn real_zellij_pane_takes_one_delivery_of_a_prompt_and_of_stop_and_refuses_a_shell_or_missing_pane(
+    ) {
+        let rig = Real::start();
+        let (temp, name) = (rig.temp.path(), rig.name.clone());
+        let run = |text: &str| rig.run(text);
         // A background session answers its first `run` with nothing until its first terminal pane exists.
         for _ in 0..250 {
             let panes = run(&format!(
@@ -495,46 +761,15 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         // The fixture agent is a script named for it that copies what its terminal receives to a file.
-        let out = temp.path().join("received");
-        let script = temp.path().join("claude");
-        std::fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\nstty -echo\ncat > {}\n",
-                quote(out.to_str().unwrap())
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
-        // The session answers `run` with nothing while it is still settling its first pane; the pane id is what it
-        // prints once the pane exists, so wait for that and say what it printed if it never does.
-        let mut answer = None;
-        let mut last = None;
-        for _ in 0..250 {
-            let output = run(&format!(
-                "zellij --session={} run --name agent -- {}",
-                quote(&name),
-                quote(script.to_str().unwrap())
-            ));
-            let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-            if let Some(id) = text
-                .strip_prefix("terminal_")
-                .and_then(|id| id.parse::<u32>().ok())
-            {
-                answer = Some(id);
-                break;
-            }
-            last = Some((
-                output.status,
-                text,
-                String::from_utf8_lossy(&output.stderr).into_owned(),
-            ));
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let agent: u32 = answer.unwrap_or_else(|| {
-            panic!("zellij never printed the agent pane id; last run: {last:?}")
-        });
+        let out = temp.join("received");
+        let agent: u32 = rig
+            .spawn(
+                "claude",
+                &format!("stty -echo\ncat > {}\n", quote(out.to_str().unwrap())),
+            )
+            .unwrap_or_else(|last| {
+                panic!("zellij never printed the agent pane id; last run: {last}")
+            });
         let target = |pane| Target {
             zellij_session: name.clone(),
             pane,
@@ -598,7 +833,7 @@ mod tests {
         });
         received(b"it's $(not run) -x\n--help\n\x1btwo\nlines\n\x1b[B\x1b[B2\n-x it's\n");
         // The screen read prints the viewport of the agent's own pane: a fixture Codex draws a question and the read gets its rows back.
-        let codex = temp.path().join("codex");
+        let codex = temp.join("codex");
         std::fs::write(
             &codex,
             "#!/bin/sh\nprintf '  Question 1/1 (1 unanswered)\\n  Which color?\\n\\n  › 1. Red  Choose red.\\n    2. Green  Choose green.\\n\\n  esc to interrupt\\n'\nsleep 600\n",
@@ -644,9 +879,9 @@ mod tests {
         assert!(text("  esc to interrupt"), "{rows:?}");
         // The composer text goes into the agent's own box: Ctrl+U (byte 21) three times for a one-line box, then one bracketed paste with no Enter. The
         // fixture reads raw bytes and turns bracketed paste on, as the agent's TUI does.
-        std::fs::create_dir(temp.path().join("raw")).unwrap();
-        let raw_out = temp.path().join("raw-received");
-        let raw = temp.path().join("raw/claude");
+        std::fs::create_dir(temp.join("raw")).unwrap();
+        let raw_out = temp.join("raw-received");
+        let raw = temp.join("raw/claude");
         std::fs::write(
             &raw,
             format!(
@@ -680,23 +915,22 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         verdict.unwrap();
-        for input in [
-            Input::Clear {
+        let mut host_calls = steps(
+            &target(boxed),
+            &Input::Clear {
                 lines: 1,
                 end: false,
             },
-            Input::Insert {
-                text: "-x it's $(no)\ntwo".into(),
-            },
-        ] {
-            for step in steps(&target(boxed), &input).unwrap() {
-                let output = run(&step);
-                assert!(
-                    output.status.success(),
-                    "{step}: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-            }
+        )
+        .unwrap();
+        host_calls.push(insert_command(&target(boxed), "-x it's $(no)\ntwo"));
+        for step in host_calls {
+            let output = run(&step);
+            assert!(
+                output.status.success(),
+                "{step}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
         let wanted = b"\x15\x15\x15\x1b[200~-x it's $(no)\ntwo\x1b[201~";
         for _ in 0..250 {
