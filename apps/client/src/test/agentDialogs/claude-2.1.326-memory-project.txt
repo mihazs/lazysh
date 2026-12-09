@@ -1,0 +1,13 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Memory
+
+   ❯ Auto-memory  on
+
+     /home/user/.claude/CLAUDE.md
+   ❯ Project instructions   Saved in ./CLAUDE.md
+     User instructions      Saved in ~/.claude/CLAUDE.md
+     Open auto-memory folder
+
+   Learn more: https://code.claude.com/docs/en/memory
+
+   ↑/↓ to navigate · Enter to select · Esc to close
