@@ -1,0 +1,2 @@
+- open a Codex sub-agent in the terminal from its row in the Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.36.0

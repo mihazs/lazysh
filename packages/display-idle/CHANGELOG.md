@@ -1,5 +1,9 @@
 # @lazysh/display-idle
 
+## 2.36.0
+
+No changes in this release.
+
 ## 2.35.0
 
 No changes in this release.
