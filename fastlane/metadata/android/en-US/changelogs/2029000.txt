@@ -1,0 +1,3 @@
+- ask a second tap that names the consequence before a risky dialog choice
+- show agent follow-ups, blockers, interruptions and completions that happened between inbox polls
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.29.0
