@@ -1,0 +1,2 @@
+- write the Agent view composer text into the agent's input box in Herdr and Zellij
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.27.0

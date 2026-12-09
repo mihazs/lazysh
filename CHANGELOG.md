@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.27.0] - 2026-12-09
+
+### New
+
+- **agents:** write the Agent view composer text into the agent's input box in Herdr and Zellij ([#4264](https://github.com/mihazs/lazysh/pull/4264))
+
+### Improved
+
+- **build:** split the app-lock access lease out of the vault plugin and add a command exec trait ([#4263](https://github.com/mihazs/lazysh/pull/4263))
+
 ## [2.26.4] - 2026-12-09
 
 ### Improved
