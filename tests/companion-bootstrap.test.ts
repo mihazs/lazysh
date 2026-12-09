@@ -89,7 +89,7 @@ beforeAll(async () => {
   port = server.port!;
   toolbox = join(root, 'toolbox');
   await mkdir(toolbox);
-  for (const name of ['uname', 'id', 'stat', 'mkdir', 'mktemp', 'find', 'wc', 'cat', 'cp', 'mv', 'rm', 'rmdir', 'chmod', 'env', 'grep', 'head', 'sleep', 'tr', 'touch', 'sha256sum', 'shasum', 'curl', 'wget']) {
+  for (const name of ['uname', 'id', 'stat', 'mkdir', 'mktemp', 'find', 'wc', 'cat', 'cp', 'mv', 'rm', 'rmdir', 'chmod', 'env', 'grep', 'head', 'sleep', 'tr', 'touch', 'sha256sum', 'shasum', 'curl', 'wget', 'flock', 'perl']) {
     const found = Bun.which(name);
     if (found) await symlink(found, join(toolbox, name));
   }
@@ -102,13 +102,13 @@ function publish(...published: ReturnType<typeof release>[]) {
 }
 
 /** A host: the managed directory beside a private home, a restricted PATH and the state a real host would keep. */
-async function host(tools = ['curl']) {
+async function host(tools = ['curl', 'flock']) {
   const { root } = await roots.create();
   const home = await mkdtemp(join(root, 'home-'));
   const managed = join(home, '.local/share/lazysh/companion');
   const bin = join(home, 'bin');
   await mkdir(bin);
-  for (const name of readdirSyncNames(toolbox)) if (!['curl', 'wget'].includes(name) || tools.includes(name)) await symlink(join(toolbox, name), join(bin, name)).catch(() => {});
+  for (const name of readdirSyncNames(toolbox)) if (!['curl', 'wget', 'flock', 'perl'].includes(name) || tools.includes(name)) await symlink(join(toolbox, name), join(bin, name)).catch(() => {});
   for (const name of tools.filter((tool) => !readdirSyncNames(toolbox).includes(tool))) await writeFile(join(bin, name), '#!/bin/sh\n', { mode: 0o700 });
   await mkdir(join(home, 'state'), { recursive: true });
   await writeFile(join(home, 'state/settings.json'), 'settings that must stay');
@@ -384,7 +384,7 @@ test('another running bootstrap is reported busy and a stale lock is taken over'
   const item = release('1.54.1');
   publish(item);
   mode = 'ok';
-  const h = await host();
+  const h = await host(['curl']);
   await mkdir(join(h.managed, '.lazysh-bootstrap.lock'), { recursive: true, mode: 0o700 });
   expect(await install(h, item.version, item.digest, item.body.length)).toMatchObject({ exit: 26, result: { error: { kind: 'busy' } } });
   expect((await lstat(join(h.managed, '.lazysh-bootstrap.lock'))).isDirectory(), 'a lock this run did not take is never removed').toBe(true);
@@ -394,6 +394,37 @@ test('another running bootstrap is reported busy and a stale lock is taken over'
   await put(join(h.managed, '.update.killed/asset'), 'partial download');
   expect(await install(h, item.version, item.digest, item.body.length)).toMatchObject({ exit: 0, result: { outcome: 'updated' } });
   expect(await residue(h)).toEqual([]);
+});
+
+/** Whether another process can take the installation lock the agent's `update` and `installation install` hold. */
+const lockFree = async (h: { managed: string }) => (await Bun.spawn(['flock', '-n', join(h.managed, 'installation.lock'), 'true']).exited) === 0;
+
+test.each(['flock', 'perl'])('the bootstrap shares the agent installation lock through %s: busy while it is held, held while it runs', async (holder) => {
+  const old = companion('1.28.0');
+  const item = release('1.54.1', companion('1.54.1') + '#'.repeat(256 * 1024));
+  publish(item);
+  mode = 'ok';
+  const h = await host(['curl', holder]);
+  await put(h.agent, old);
+  // An update (or `installation install`) holds the lock: nothing is downloaded, replaced or left behind.
+  const update = Bun.spawn([SH, '-c', 'exec 9>>"$1"; flock -x 9; exec sleep 60', 'holder', join(h.managed, 'installation.lock')]);
+  for (let i = 0; i < 100 && !(await lstat(join(h.managed, 'installation.lock')).catch(() => null)); i++) await Bun.sleep(50);
+  log.length = 0;
+  expect(await install(h, item.version, item.digest, item.body.length)).toMatchObject({ exit: 26, result: { error: { kind: 'busy' } } });
+  expect(log).toEqual([]);
+  expect(await readFile(h.agent, 'utf8')).toBe(old);
+  expect(await residue(h)).toEqual([]);
+  update.kill();
+  await update.exited;
+  // While a bootstrap runs, an update finds the lock taken; a termination releases it.
+  const { child } = await startSlowInstall(h, item);
+  expect(await lockFree(h), 'the running bootstrap holds the installation lock').toBe(false);
+  child.kill('SIGTERM');
+  expect(await child.exited).toBe(143);
+  expect(await lockFree(h), 'the lock is released when the bootstrap ends').toBe(true);
+  expect(await readFile(h.agent, 'utf8')).toBe(old);
+  expect(await residue(h)).toEqual([]);
+  mode = 'ok';
 });
 
 test('a host without a downloader or a SHA-256 tool is told so before anything is fetched', async () => {
@@ -455,13 +486,11 @@ test('the production script contacts only the fixed release URL over HTTPS with 
   expect(await lstat(join(h.home, 'privileged')).catch(() => null)).toBeNull();
 });
 
-test('progress reports the bytes the host has received and a termination cleans up completely', async () => {
-  const big = release('1.54.1', companion('1.54.1') + '#'.repeat(256 * 1024));
-  publish(big);
+/** Starts a bootstrap against the slow server and returns once the host has received its first bytes. */
+async function startSlowInstall(h: Awaited<ReturnType<typeof host>>, item: ReturnType<typeof release>) {
   mode = 'slow';
-  const h = await host();
   const text = script.replace(PRODUCTION, `https://127.0.0.1:${port}/mihazs/lazysh/releases/download`);
-  const child = Bun.spawn([SH, '-c', text, 'lazysh-bootstrap', big.version, big.digest, String(big.body.length), TARGET, h.managed],
+  const child = Bun.spawn([SH, '-c', text, 'lazysh-bootstrap', item.version, item.digest, String(item.body.length), TARGET, h.managed],
     { stdout: 'pipe', stderr: 'pipe', env: { PATH: h.bin, HOME: h.home, CURL_CA_BUNDLE: ca, SSL_CERT_FILE: ca } });
   const reader = child.stdout.getReader();
   const decoder = new TextDecoder();
@@ -473,6 +502,14 @@ test('progress reports the bytes the host has received and a termination cleans 
     if (chunk.done) break;
     seen += decoder.decode(chunk.value);
   }
+  return { child, counted };
+}
+
+test('progress reports the bytes the host has received and a termination cleans up completely', async () => {
+  const big = release('1.54.1', companion('1.54.1') + '#'.repeat(256 * 1024));
+  publish(big);
+  const h = await host();
+  const { child, counted } = await startSlowInstall(h, big);
   expect(counted().some((bytes) => bytes > 0 && bytes < big.body.length)).toBe(true);
   child.kill('SIGTERM');
   expect(await child.exited).toBe(143);
