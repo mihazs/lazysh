@@ -48,6 +48,8 @@ const DETACH_WAIT: Duration = Duration::from_secs(2);
 const APPROVAL_NOTICE: Duration = Duration::from_millis(750);
 // A cold browser on a loaded CI runner needs well over the 1 s a developer machine takes.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long one command may wait for a browser to read its pipe before the browser counts as stalled.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A screencast frame is base64 of a JPEG of at most [`wire::MAX_JPEG`], inside a JSON object.
 const MAX_BROWSER_MESSAGE: u64 = 8 << 20;
 pub(super) const MAX_TITLE: usize = 512;
@@ -228,6 +230,8 @@ fn session(
         use std::os::fd::AsRawFd;
         to_browser.as_raw_fd()
     };
+    #[cfg(unix)]
+    let to_browser = DeadlinePipe::new(to_browser, WRITE_TIMEOUT)?;
     spawn_browser_reader(from_browser, events);
 
     let link = Link {
@@ -251,7 +255,12 @@ fn session(
     }
     let result = relay.settle().and_then(|()| relay.run());
     #[cfg(unix)]
-    if options.keep_profile && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok() {
+    // A browser that stopped reading cannot take a close either; the process-group cleanup ends it.
+    let stalled = matches!(result, Err(Error::Browser("BrowserStalled")));
+    if options.keep_profile
+        && !stalled
+        && close_kept_browser(&mut relay.link.cdp, command_fd).is_ok()
+    {
         let _ = super::wait_for_browser_exit(&mut browser.0, Duration::from_secs(3));
     }
     #[cfg(not(unix))]
@@ -521,6 +530,59 @@ fn spawn_browser_reader(from_browser: Box<dyn Read + Send>, events: mpsc::Sender
     });
 }
 
+/// The browser's command pipe, written without blocking: a browser that stays alive but stops reading it fails
+/// the write with `TimedOut` after `timeout`, instead of holding the relay (and the channel's end) hostage.
+#[cfg(unix)]
+struct DeadlinePipe {
+    pipe: io::PipeWriter,
+    timeout: Duration,
+}
+#[cfg(unix)]
+impl DeadlinePipe {
+    fn new(pipe: io::PipeWriter, timeout: Duration) -> io::Result<Self> {
+        use std::os::fd::AsRawFd;
+        let fd = pipe.as_raw_fd();
+        // SAFETY: `pipe` owns this descriptor for the whole call.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self { pipe, timeout })
+    }
+}
+#[cfg(unix)]
+impl Write for DeadlinePipe {
+    /// One deadline covers the whole buffer, so the count is always all of it.
+    fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
+        use std::os::fd::AsRawFd;
+        let (total, deadline) = (bytes.len(), Instant::now() + self.timeout);
+        while !bytes.is_empty() {
+            match self.pipe.write(bytes) {
+                Ok(written) => bytes = &bytes[written..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    let mut pollfd = libc::pollfd {
+                        fd: self.pipe.as_raw_fd(),
+                        events: libc::POLLOUT,
+                        revents: 0,
+                    };
+                    // SAFETY: one valid pollfd; a signal or an error only means the next write decides.
+                    unsafe { libc::poll(&mut pollfd, 1, left.as_millis().max(1) as libc::c_int) };
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(total)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// A started browser and the relay's ends of its pipe.
 struct Piped {
     child: Child,
@@ -613,8 +675,6 @@ impl Cdp {
         }
         let mut bytes = message.to_string().into_bytes();
         bytes.push(0);
-        // shortcut: a browser that stays alive but stops reading its pipe blocks this write, and the relay
-        // with it, until the browser dies; the channel closing still kills it at the host's side.
         self.to_browser
             .write_all(&bytes)
             .and_then(|()| self.to_browser.flush())
@@ -623,6 +683,8 @@ impl Cdp {
                 io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => {
                     Error::Browser("BrowserExited")
                 }
+                // The browser is alive but has stopped reading: the session ends, and its process group with it.
+                io::ErrorKind::TimedOut => Error::Browser("BrowserStalled"),
                 _ => error.into(),
             })?;
         Ok(self.next)
@@ -1519,6 +1581,66 @@ mod tests {
         };
         let error = cdp.send("Page.reload", json!({}), Some("s")).unwrap_err();
         assert_eq!(error.class(), "BrowserExited");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_stops_reading_its_pipe_ends_the_session_instead_of_blocking_it() {
+        let (reader, writer) = io::pipe().unwrap();
+        let (done, result) = mpsc::channel();
+        thread::spawn(move || {
+            let mut cdp = Cdp {
+                to_browser: Box::new(
+                    DeadlinePipe::new(writer, Duration::from_millis(300)).unwrap(),
+                ),
+                next: 0,
+            };
+            let started = Instant::now();
+            // Nothing reads: a pipe holds 64 KiB, so a few commands of 20 KiB fill it.
+            let outcome = (0..10)
+                .map(|_| {
+                    cdp.send(
+                        "Input.insertText",
+                        json!({"text": "a".repeat(20_000)}),
+                        Some("s"),
+                    )
+                })
+                .find_map(|sent| sent.err());
+            let _ = done.send((outcome.map(|error| error.class()), started.elapsed()));
+        });
+        let (class, took) = result
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the write blocked on a browser that stopped reading");
+        drop(reader);
+        assert_eq!(class, Some("BrowserStalled"));
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_keeps_reading_gets_every_command_whole() {
+        let (mut reader, writer) = io::pipe().unwrap();
+        let mut cdp = Cdp {
+            to_browser: Box::new(DeadlinePipe::new(writer, Duration::from_secs(5)).unwrap()),
+            next: 0,
+        };
+        let text = "a".repeat(200_000);
+        let drain = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let mut byte = [0];
+            while reader.read_exact(&mut byte).is_ok() {
+                bytes.push(byte[0]);
+                if byte[0] == 0 {
+                    break;
+                }
+            }
+            bytes
+        });
+        cdp.send("Input.insertText", json!({"text": text}), Some("s"))
+            .unwrap();
+        let bytes = drain.join().unwrap();
+        assert_eq!(bytes.last(), Some(&0));
+        assert!(bytes.len() > 200_000);
     }
 
     #[cfg(unix)]
