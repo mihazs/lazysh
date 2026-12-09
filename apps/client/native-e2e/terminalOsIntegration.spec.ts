@@ -63,12 +63,14 @@ it('a click on a terminal link hands it to the desktop URL opener, and a right c
   await run(browser,terminal,`printf 'see %s here\\n' ${url}`);
   gui.stage='owned terminal link';
   const menu=await browser.$('[role="menu"]');
-  await browser.waitUntil(async()=>{
-    const at=await pointOn(browser,terminal,row,url);
-    if(!at)return false;
-    await browser.action('pointer').move({x:at.x,y:at.y}).move({x:at.x+1,y:at.y}).down().up().perform();
-    return (await opened()).length>0;
-  },{timeout:20_000,timeoutMsg:'The desktop URL opener was not run by a click'});
+  let point:Awaited<ReturnType<typeof pointOn>>;
+  await browser.waitUntil(async()=>!!(point=await pointOn(browser,terminal,row,url)),{timeout:20_000,timeoutMsg:'The terminal link was not drawn'});
+  const outside=await pointOn(browser,terminal,row,'see');
+  await browser.action('pointer').move({x:outside!.x,y:outside!.y}).move({x:point!.x,y:point!.y}).perform(true);
+  await browser.waitUntil(()=>browser.execute((screen:HTMLElement)=>!!screen.closest('.terminal-canvas')?.querySelector('.xterm-cursor-pointer'),terminal as unknown as HTMLElement),{timeout:10_000,timeoutMsg:'The terminal link was not ready for a click'});
+  // The opener runs asynchronously. Do not send another click while observing the first.
+  await browser.action('pointer').move({x:point!.x+1,y:point!.y}).down().up().perform();
+  await browser.waitUntil(async()=>(await opened()).length>0,{timeout:20_000,timeoutMsg:'The desktop URL opener was not run by a click'});
   expect(await opened()).toEqual([url]);
   expect(await menu.isDisplayed()).toBe(false);
   const at=await pointOn(browser,terminal,row,url);
