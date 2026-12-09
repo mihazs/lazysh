@@ -262,6 +262,11 @@ impl Fixture {
     }
 
     fn start(&mut self, session: &str) {
+        self.start_with(session, "");
+    }
+
+    /// Starts a server whose focused pane runs `before` and then records every byte it receives raw.
+    fn start_with(&mut self, session: &str, before: &str) {
         for (_, path) in self.environment() {
             fs::create_dir_all(path).unwrap();
         }
@@ -313,7 +318,7 @@ impl Fixture {
         let pane = snapshot["result"]["snapshot"]["focused_pane_id"]
             .as_str()
             .unwrap();
-        let result = self.api(session, "pane.send_input", json!({"pane_id":pane,"text":"stty raw -echo; : > guard-ready; exec cat > guard-bytes","keys":["Enter"]}));
+        let result = self.api(session, "pane.send_input", json!({"pane_id":pane,"text":format!("{before}stty raw -echo; : > guard-ready; exec cat > guard-bytes"),"keys":["Enter"]}));
         assert!(result.get("error").is_none(), "owned workload setup failed");
         crate::support::wait_for_file(&self.base.join(session).join("guard-ready"), BOUND);
     }
@@ -673,8 +678,18 @@ fn preparation_stage(log: &std::path::Path, offset: u64) -> &'static str {
 }
 
 fn input(binding: &Value, operation: u64, text: Option<&str>) -> Value {
-    json!({"boot":binding["boot"],"receipt":binding["receipt"],"source":binding["source"],"operation":operation,
-        "input":text.map_or_else(|| json!({"kind":"request_stop"}), |text| json!({"kind":"send","text":text}))})
+    answer(
+        binding,
+        operation,
+        text.map_or_else(
+            || json!({"kind":"request_stop"}),
+            |text| json!({"kind":"send","text":text}),
+        ),
+    )
+}
+
+fn answer(binding: &Value, operation: u64, input: Value) -> Value {
+    json!({"boot":binding["boot"],"receipt":binding["receipt"],"source":binding["source"],"operation":operation,"input":input})
 }
 
 impl Peer {
@@ -1240,6 +1255,55 @@ fn original_client_ticket_server_boot_and_final_target_guard_real_queue() {
         .endpoint_request("integration.list", json!({}))
         .get("error")
         .is_none());
+}
+
+#[test]
+fn a_dialog_answer_writes_its_keys_once_and_only_while_the_screen_still_shows_the_dialog() {
+    let mut fixture = Fixture::new();
+    fixture.start_with(
+        "left",
+        "printf 'Pick one\\n1. Yes\\n2. No\\nEnter to confirm\\n'; ",
+    );
+    let mut original = Peer::attach(&fixture, "left", &"11".repeat(32));
+    let binding = original.prepare(&fixture, "left");
+    let seen = ["Pick one", "1. Yes", "2. No", "Enter to confirm"];
+    let mut operation = 0;
+    let mut send = |original: &mut Peer, input: Value| {
+        operation += 1;
+        let pending = fixture.request(
+            "left",
+            "lazysh.guard.input",
+            answer(&binding, operation, input),
+        );
+        let challenge = original.next_control("lazysh.guard.challenge.v1");
+        original.commit(&challenge);
+        Fixture::answer(pending)
+    };
+    assert!(
+        send(&mut original, json!({"kind":"select","option":2,"of":3}))
+            .get("error")
+            .is_none()
+    );
+    wait_bytes(&fixture, "left", b"2");
+    assert!(send(
+        &mut original,
+        json!({"kind":"pick","rows":1,"enter":true,"seen":seen})
+    )
+    .get("error")
+    .is_none());
+    wait_bytes(&fixture, "left", b"2\x1b[B\r");
+    assert!(send(&mut original, json!({"kind":"submit","of":1}))
+        .get("error")
+        .is_none());
+    wait_bytes(&fixture, "left", b"2\x1b[B\r\x1b[B\x1b[B\r");
+    assert!(send(&mut original, json!({"kind":"dismiss","seen":seen}))
+        .get("error")
+        .is_none());
+    wait_bytes(&fixture, "left", b"2\x1b[B\r\x1b[B\x1b[B\r\x1b");
+    // A dialog that changed since the card was read gets nothing, and the failure ends the binding.
+    let changed = json!({"kind":"pick","rows":1,"enter":true,"seen":["Pick one","1. Yes","2. Maybe","Enter to confirm"]});
+    assert!(send(&mut original, changed).get("error").is_some());
+    assert_eq!(fixture.bytes("left"), b"2\x1b[B\r\x1b[B\x1b[B\r\x1b");
 }
 
 #[derive(Default)]

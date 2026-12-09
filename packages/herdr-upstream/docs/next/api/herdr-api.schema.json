@@ -2237,6 +2237,108 @@
                 "kind"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One option of a numbered dialog: its digit alone, no Enter.",
+              "properties": {
+                "kind": {
+                  "const": "select",
+                  "type": "string"
+                },
+                "of": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "option": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "option",
+                "of"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Confirms a multi-select list of `of` options: the Submit row follows \"Type something\".",
+              "properties": {
+                "kind": {
+                  "const": "submit",
+                  "type": "string"
+                },
+                "of": {
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "of"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Moves a list dialog's highlight by `rows` (negative is up), then Enter when `enter`. Written only while the screen shows `seen` once.",
+              "properties": {
+                "enter": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "pick",
+                  "type": "string"
+                },
+                "rows": {
+                  "format": "int8",
+                  "maximum": 127,
+                  "minimum": -128,
+                  "type": "integer"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "rows",
+                "enter",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Escape, written only while the screen shows `seen` once.",
+              "properties": {
+                "kind": {
+                  "const": "dismiss",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
             }
           ]
         },
