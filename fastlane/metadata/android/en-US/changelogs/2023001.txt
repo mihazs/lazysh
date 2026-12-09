@@ -1,0 +1,2 @@
+- show why a page does not load in a Host browser that runs Firefox
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.23.1
