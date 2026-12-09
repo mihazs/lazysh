@@ -1,0 +1,2 @@
+- open a long Claude Code session in the Agent view instead of "InvalidArgument: operation failed"
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.26.2

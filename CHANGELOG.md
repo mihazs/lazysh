@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.26.2] - 2026-12-09
+
+### Fixed
+
+- **agents:** open a long Claude Code session in the Agent view instead of "InvalidArgument: operation failed" ([#4293](https://github.com/mihazs/lazysh/pull/4293))
+
 ## [2.26.1] - 2026-12-09
 
 ### Fixed
