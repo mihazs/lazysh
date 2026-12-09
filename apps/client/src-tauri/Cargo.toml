@@ -27,6 +27,8 @@ native-terminal = ["dep:lazysh-terminal-runtime", "dep:lazysh-terminal-renderer-
 sync-tls-acceptance = []
 # Owned desktop Gotify fixture only; never enabled for product builds.
 gotify-tls-acceptance = []
+# Debug-only owned ACP form integration fixture; never enable in product builds.
+acp-form-test-fixtures = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -38,7 +40,7 @@ path = "../../../packages/deep-link-vendor/tests/manifest.rs"
 [dependencies]
 lazysh-account-usage = { path = "../../../packages/account-usage" }
 tauri-plugin-lazysh-display-idle = { path = "../../../packages/display-idle" }
-lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review"] }
+lazysh-common = { path = "../../../packages/common", features = ["url", "repository-review", "acp-form"] }
 lazysh-companion-release = { path = "../../../packages/companion-release" }
 lazysh-parakeet-runtime = { path = "../../../packages/parakeet-runtime", default-features = false, optional = true }
 lazysh-et-transport = { path = "../../../packages/et-transport" }

@@ -1,4 +1,9 @@
+#[cfg(all(feature = "acp-form-test-fixtures", not(debug_assertions)))]
+compile_error!("ACP form test fixtures require debug assertions");
+
 mod account_usage;
+mod acp_sessions;
+mod acp_transport;
 mod agent_models;
 mod app_icons;
 mod app_lock;
@@ -157,6 +162,7 @@ pub fn run() {
         .manage(devices::DeviceStreams::default())
         .manage(host_browser::HostBrowsers::default())
         .manage(transcript_watch::TranscriptWatches::default())
+        .manage(acp_sessions::AcpSessions::default())
         .manage(browser_watch::BrowserWatches::default())
         .manage(share::ShareState::default())
         .manage(voice::cloud::CloudState::default())
@@ -400,6 +406,14 @@ pub fn run() {
                 zellij_input::zellij_agent_screen,
                 herdr::herdr_tree,
                 herdr::agent_herdr_conversation,
+                acp_sessions::acp_open,
+                acp_sessions::acp_prompt,
+                acp_sessions::acp_resume,
+                acp_sessions::acp_cancel,
+                acp_sessions::acp_next,
+                acp_sessions::acp_decide,
+                acp_sessions::acp_answer_form,
+                acp_sessions::acp_close,
                 transcript_watch::agent_watch_start,
                 transcript_watch::agent_watch_stop,
                 browser_watch::browser_watch_start,

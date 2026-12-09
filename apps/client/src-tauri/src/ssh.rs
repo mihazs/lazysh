@@ -4493,6 +4493,9 @@ mod tests {
     #[cfg(unix)]
     #[path = "account_usage_fixture.rs"]
     mod account_usage_fixture;
+    #[cfg(unix)]
+    #[path = "acp_fixture.rs"]
+    mod acp_fixture;
     #[cfg(target_os = "linux")]
     #[path = "agent_board_fixture.rs"]
     mod agent_board_fixture;
@@ -8178,6 +8181,8 @@ mod tests {
             "host_browser_clear_data",
             "host_browser_discover",
             "host_browser_navigate",
+            "acp_decide",
+            "acp_answer_form",
         ] {
             let policy = context.runtime_authority_mut();
             assert!(policy.resolve_access(command, "main", "main", &tauri::ipc::Origin::Local).is_some(), "the documented command must be admitted by the generated local-main policy: {command}");
@@ -8202,6 +8207,8 @@ mod tests {
             .plugin(crate::clipboard::init())
             .invoke_handler(tauri::generate_handler![
                 list_hosts,
+                crate::acp_sessions::acp_decide,
+                crate::acp_sessions::acp_answer_form,
                 crate::clipboard::clipboard_read,
                 crate::clipboard::clipboard_cancel,
                 crate::attachment_upload::upload_cancel,
@@ -8222,6 +8229,7 @@ mod tests {
             .unwrap();
         app.manage(AppState::new(dir.path().into()).unwrap());
         app.manage(crate::local::LocalState::default());
+        app.manage(crate::acp_sessions::AcpSessions::default());
         app.vault()
             .access()
             .initialize(false, false, "test".into())
@@ -8257,6 +8265,22 @@ mod tests {
         )
         .unwrap();
         assert!(hosts.deserialize::<Vec<Host>>().unwrap().is_empty());
+        let decision = serde_json::json!({"hostSession":"not-connected","id":"missing","token":"missing","option":"deny"});
+        let error =
+            tauri::test::get_ipc_response(&main, request(local_url, "acp_decide", decision))
+                .unwrap_err();
+        assert_eq!(
+            error["kind"], "invalid_input",
+            "the guarded handler must be reached through the local ACL: {error}"
+        );
+        let answer = serde_json::json!({"hostSession":"not-connected","id":"missing","token":"missing","action":"decline"});
+        let error =
+            tauri::test::get_ipc_response(&main, request(local_url, "acp_answer_form", answer))
+                .unwrap_err();
+        assert_eq!(
+            error["kind"], "invalid_input",
+            "the local ACL must reach the guarded handler: {error}"
+        );
         let cancel = serde_json::json!({"sessionId":"not-connected","uploadId":"unknown-receipt"});
         let reserve = serde_json::json!({"sessionId":"not-connected","size":0});
         let response = tauri::test::get_ipc_response(
@@ -8457,6 +8481,13 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    #[ignore = "requires owned OpenSSH and LAZYSH_TEST_AGENT_BIN"]
+    async fn openssh_acp_companion_round_trip_with_synthetic_provider() {
+        openssh_interoperability(OpenSshCheck::Acp).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     #[ignore = "requires owned OpenSSH and python3"]
     async fn openssh_sign_in_completes_through_the_tunnel_with_a_fake_provider_and_fake_clis() {
         openssh_interoperability(OpenSshCheck::SignIn).await;
@@ -8581,6 +8612,7 @@ mod tests {
         Clipboard,
         TranscriptImages,
         TranscriptWatch,
+        Acp,
         SignIn,
         BrowserWatch,
         AuthListeners,
@@ -8671,6 +8703,8 @@ mod tests {
                 .unwrap();
             assert!(String::from_utf8_lossy(&version.stdout).contains("mosh 1.4.0"));
             openssh_tool_environment(dir.path(), binary, "mosh-server")
+        } else if matches!(check, OpenSshCheck::Acp) {
+            acp_fixture::environment(dir.path())
         } else if matches!(check, OpenSshCheck::ClientEnvironment) {
             client_environment_fixture::environment(dir.path())
         } else if matches!(check, OpenSshCheck::AgentTerminal) {
@@ -8817,6 +8851,11 @@ mod tests {
         }
         if matches!(check, OpenSshCheck::TranscriptImages) {
             transcript_image_fixture::verify(&app, &id, dir.path()).await;
+            return;
+        }
+        if matches!(check, OpenSshCheck::Acp) {
+            app.manage(crate::acp_sessions::AcpSessions::default());
+            Box::pin(acp_fixture::verify(&app, &id, dir.path())).await;
             return;
         }
         if matches!(check, OpenSshCheck::TranscriptWatch) {

@@ -94,10 +94,11 @@ export class NativeGui {
   static async startWithInputMethod() {return this.startOwned(false,false,true);}
   /** `companion` becomes the managed copy in the private data directory, so this device's companion resolves before the application starts. */
   static async startWithCompanion(companion:Buffer) {return this.startOwned(false,false,false,companion);}
-  private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer,gotifyRoot?:Buffer) {
+  static async startWithAcpFixture() {return this.startOwned(false,false,false,undefined,undefined,'debug');}
+  private static async startOwned(disposableVault:boolean,reducedMotion=false,inputMethod=false,companion?:Buffer,gotifyRoot?:Buffer,profile='release') {
     if(process.platform!=='linux'||!process.getuid||process.getuid()===0)throw new Error('Native GUI acceptance requires an unprivileged Linux account');
     assertDirectDriverEnvironment(process.env);
-    const binary=await executable(join(ROOT,'target/release/lazysh'),'fresh bundled application','lazysh');
+    const binary=await executable(join(ROOT,'target',profile,'lazysh'),'fresh bundled application','lazysh');
     const testWorker=await identity(process.pid);if(!testWorker)throw new Error('Native GUI test worker identity unavailable');
     const directory=await mkdtemp('/tmp/lazysh-native-gui-');
     const fixture=new NativeGui(directory,binary,testWorker,disposableVault,inputMethod);
