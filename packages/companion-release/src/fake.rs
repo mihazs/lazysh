@@ -362,9 +362,36 @@ fn dropped(bytes: &[u8], after: usize) -> Response {
     ])
 }
 
+/// GitHub's own download URL of a release file, `releases/download/<tag>/<name>`, served like the asset API's redirect target.
+async fn download(
+    State(state): State<Shared>,
+    Path((tag, name)): Path<(String, String)>,
+) -> Response {
+    let id = {
+        let inner = state.lock().unwrap();
+        inner
+            .releases
+            .iter()
+            .enumerate()
+            .find_map(|(index, release)| {
+                let position = release
+                    .binaries
+                    .keys()
+                    .position(|target| release.name(target) == name)?;
+                (format!("v{}", release.version) == tag).then(|| binary_id(index, position))
+            })
+    };
+    match id {
+        Some(id) => cdn(State(state), Path(id)).await,
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 pub struct Server {
     /// `https://localhost:PORT/repos/mihazs/lazysh/`
     pub api: String,
+    /// `https://localhost:PORT/releases/download`: where `<base>/v<version>/<file name>` is a release file, as on GitHub.
+    pub download: String,
     /// The certificate clients must trust.
     pub ca_pem: String,
     state: Shared,
@@ -389,6 +416,7 @@ impl Server {
             .route(&format!("{PREFIX}releases/tags/{{tag}}"), get(tagged))
             .route(&format!("{PREFIX}git/ref/tags/{{tag}}"), get(reference))
             .route(&format!("{PREFIX}releases/assets/{{id}}"), get(asset))
+            .route("/releases/download/{tag}/{name}", get(download))
             .route("/cdn/{id}", get(cdn))
             .layer(middleware::from_fn_with_state(state.clone(), record))
             .with_state(state.clone());
@@ -430,6 +458,7 @@ impl Server {
         });
         Self {
             api: format!("https://localhost:{port}{PREFIX}"),
+            download: format!("https://localhost:{port}/releases/download"),
             ca_pem,
             state,
             runtime: Some(runtime),
@@ -445,15 +474,16 @@ impl Server {
     pub fn requests(&self) -> Vec<Logged> {
         self.state.lock().unwrap().log.clone()
     }
-    /// How many times a companion binary (not `release.json`) was requested.
+    /// How many times a companion binary (not `release.json`) was requested, through the asset API or a download URL.
     pub fn companion_downloads(&self) -> usize {
         self.requests()
             .iter()
             .filter(|r| {
-                r.path
-                    .strip_prefix(&format!("{PREFIX}releases/assets/"))
-                    .and_then(|id| id.parse::<u64>().ok())
-                    .is_some_and(|id| id % 100 != 1)
+                r.path.starts_with("/releases/download/")
+                    || r.path
+                        .strip_prefix(&format!("{PREFIX}releases/assets/"))
+                        .and_then(|id| id.parse::<u64>().ok())
+                        .is_some_and(|id| id % 100 != 1)
             })
             .count()
     }
