@@ -136,7 +136,7 @@ it('keeps host paths inert and treats malformed results as localized errors',asy
 
 it.each([
   ['companion_install_busy','Installation is already running on this connection.'],
-  ['companion_install_unsupported','Installation is not supported on this host platform yet.'],
+  ['companion_install_unsupported','Installation is not supported on this host platform yet. It needs Linux, macOS or 64-bit Windows with OpenSSH.'],
   ['companion_release_unavailable','The current release has no compatible companion available.'],
   ['companion_newer_installed','The host already has a newer companion. It has been preserved.'],
 ])('shows the native %s outcome without interpreting host error text',async(kind,message)=>{
@@ -379,7 +379,7 @@ it.each([['en','Nothing is installed until you press the button.'],['pt-BR','Nad
   render(<CompanionInstallPanel sessionId={`explain-${language}`} onInstalled={vi.fn()}/>);
   const note=document.querySelector('details.companion-install > p.agent-note')!.textContent!;
   expect(note).toContain('lazysh/companion/lazysh-agent');
-  expect(note).toContain(sentence);
+  expect(note).toContain(sentence);expect(note).toContain('Windows');
   expect(install).not.toHaveBeenCalled();expect(fromDevice).not.toHaveBeenCalled();
 });
 

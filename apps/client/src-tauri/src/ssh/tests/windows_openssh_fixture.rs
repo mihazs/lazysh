@@ -84,18 +84,18 @@ impl Drop for Registry {
 }
 
 #[derive(Clone, Copy)]
-enum Shell {
+pub(super) enum Shell {
     Cmd,
     PowerShell,
 }
 impl Shell {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Shell::Cmd => "cmd.exe",
             Shell::PowerShell => "Windows PowerShell",
         }
     }
-    fn program(self) -> PathBuf {
+    pub fn program(self) -> PathBuf {
         let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
         match self {
             Shell::Cmd => system.join("cmd.exe"),
@@ -149,29 +149,155 @@ async fn observe(
     }
 }
 
-/// A new SSH connection to the owned server. Every connection asks the host who it is afresh, so what the host holds
-/// when this opens (a managed companion, say) is what its commands see.
-async fn connect(
-    state: &AppState,
-    host: &Host,
-    key: &russh::keys::PrivateKey,
-    lease: &AccessLease,
-    sshd: &owned_sshd::OwnedSshd,
-    name: &str,
-) -> (Arc<Session>, (mpsc::Receiver<Input>, watch::Receiver<bool>)) {
-    let handle = authenticate(
-        state,
-        host,
-        None,
-        Some(key.to_openssh(Default::default()).unwrap().to_string()),
-        None,
-    )
-    .await
-    .unwrap_or_else(|error| panic!("{name}: {error:?}\n{}", sshd.log()));
-    let (input, input_end) = mpsc::channel(1);
-    let (cancel, cancel_end) = watch::channel(false);
-    let session = Session::new(Arc::new(handle), input, cancel, lease.clone(), check_size);
-    (Arc::new(session), (input_end, cancel_end))
+/// The owned `sshd.exe` under one default shell, and what its sessions inherit from the registry: set for the case and put
+/// back by `stop`. Every connection asks the host who it is afresh, so what the host holds when one opens (a managed
+/// companion, say) is what its commands see.
+pub(super) struct Owned {
+    name: &'static str,
+    pub sshd: owned_sshd::OwnedSshd,
+    registry: Vec<Registry>,
+    pub directory: tempfile::TempDir,
+    pub host: Host,
+    pub user_key: russh::keys::PrivateKey,
+    pub lease: AccessLease,
+    pub port: u16,
+    keys: Vec<(&'static str, String)>,
+    before: Vec<Option<(String, String)>>,
+    _machine: tokio::sync::MutexGuard<'static, ()>,
+}
+impl Owned {
+    /// Starts the server in `directory` with `environment` (and `bin` first on the user's `PATH`) for its sessions.
+    pub async fn start(
+        shell: Shell,
+        directory: tempfile::TempDir,
+        bin: Option<&Path>,
+        environment: &[(&'static str, String)],
+    ) -> (Self, AppState) {
+        let name = shell.name();
+        let machine = MACHINE.lock().await;
+        let mut keys = vec![(SSH, "DefaultShell".to_owned())];
+        keys.extend(bin.map(|_| (USER, "Path".to_owned())));
+        keys.extend(
+            environment
+                .iter()
+                .map(|(name, _)| (USER, (*name).to_owned())),
+        );
+        let touched = |keys: &[(&str, String)]| {
+            keys.iter()
+                .map(|(key, name)| registered(key, name))
+                .collect::<Vec<_>>()
+        };
+        let before = touched(&keys);
+        let program = shell.program().display().to_string();
+        let mut registry = vec![Registry::set(SSH, "DefaultShell", "REG_SZ", &program)];
+        assert_eq!(
+            registered(SSH, "DefaultShell"),
+            Some(("REG_SZ".into(), program)),
+            "{name}: the registry does not hold the default shell this case runs under"
+        );
+        // The host's own environment, which is where sshd takes a session's from.
+        registry.extend(bin.map(Registry::path_with));
+        registry.extend(
+            environment
+                .iter()
+                .map(|(variable, value)| Registry::set(USER, variable, "REG_SZ", value)),
+        );
+        let (host_key, user_key) = (ed25519_key(), ed25519_key());
+        let authorized = directory.path().join("authorized_keys");
+        // sshd splits `AuthorizedKeysFile` on blanks.
+        assert!(!authorized.to_str().unwrap().contains(char::is_whitespace));
+        fs::write(&authorized, user_key.public_key().to_openssh().unwrap()).unwrap();
+        let port = owned_sshd::free_port();
+        let sftp_server = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\OpenSSH\sftp-server.exe");
+        let settings = format!(
+            "AuthorizedKeysFile {}\nSubsystem sftp \"{}\"\n",
+            owned_sshd::slashes(&authorized),
+            owned_sshd::slashes(&sftp_server)
+        );
+        let sshd =
+            owned_sshd::OwnedSshd::start(directory.path(), port, &host_key, &settings, &[]).await;
+        let app_state = AppState::new(directory.path().join("config")).unwrap();
+        let host: Host = serde_json::from_value(serde_json::json!({
+            "id": "windows-openssh",
+            "name": "Windows OpenSSH fixture",
+            "hostname": "127.0.0.1",
+            "port": port,
+            "username": std::env::var("USERNAME").unwrap(),
+            "fingerprint": host_key.public_key().fingerprint(HashAlg::Sha256).to_string(),
+        }))
+        .unwrap();
+        app_state.config().unwrap().hosts.push(host.clone());
+        let owned = Self {
+            name,
+            sshd,
+            registry,
+            directory,
+            host,
+            user_key,
+            lease: access_lease(),
+            port,
+            keys,
+            before,
+            _machine: machine,
+        };
+        (owned, app_state)
+    }
+    /// A new SSH connection to the owned server.
+    pub async fn connect(
+        &self,
+        state: &AppState,
+    ) -> (Arc<Session>, (mpsc::Receiver<Input>, watch::Receiver<bool>)) {
+        let handle = authenticate(
+            state,
+            &self.host,
+            None,
+            Some(
+                self.user_key
+                    .to_openssh(Default::default())
+                    .unwrap()
+                    .to_string(),
+            ),
+            None,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{}: {error:?}\n{}", self.name, self.sshd.log()));
+        let (input, input_end) = mpsc::channel(1);
+        let (cancel, cancel_end) = watch::channel(false);
+        let session = Session::new(
+            Arc::new(handle),
+            input,
+            cancel,
+            self.lease.clone(),
+            check_size,
+        );
+        (Arc::new(session), (input_end, cancel_end))
+    }
+    /// Everything the case started or changed is gone: the server stops listening and the registry is what it was.
+    pub async fn stop(self) {
+        let Self {
+            name,
+            sshd,
+            registry,
+            port,
+            keys,
+            before,
+            ..
+        } = self;
+        drop(sshd);
+        assert!(
+            tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .is_err(),
+            "{name}: the owned sshd still accepts connections"
+        );
+        drop(registry);
+        let after = keys
+            .iter()
+            .map(|(key, name)| registered(key, name))
+            .collect::<Vec<_>>();
+        assert_eq!(after, before, "{name}: the registry was not restored");
+    }
 }
 
 /// The managed companion the app prefers over the `PATH`, in the real `%LOCALAPPDATA%` of the user the server runs
@@ -240,7 +366,6 @@ impl Drop for Managed {
 
 async fn verify(shell: Shell) {
     let name = shell.name();
-    let _machine = MACHINE.lock().await;
     let directory = tempfile::tempdir().unwrap();
     let (bin, state_dir) = (directory.path().join("bin"), directory.path().join("state"));
     fs::create_dir_all(&bin).unwrap();
@@ -251,61 +376,16 @@ async fn verify(shell: Shell) {
         bin.join("lazysh-agent.exe"),
     )
     .unwrap();
-    let touched = || {
-        [
-            (SSH, "DefaultShell"),
-            (USER, "Path"),
-            (USER, "LAZYSH_STATE_DIR"),
-        ]
-        .map(|(key, name)| registered(key, name))
-    };
-    let before = touched();
-    let program = shell.program().display().to_string();
-    let default_shell = Registry::set(SSH, "DefaultShell", "REG_SZ", &program);
-    assert_eq!(
-        registered(SSH, "DefaultShell"),
-        Some(("REG_SZ".into(), program)),
-        "{name}: the registry does not hold the default shell this case runs under"
-    );
-    // The host's own environment, which is where sshd takes a session's from: the companion on the user's PATH, and a state
-    // directory that is not the user's.
-    let environment = (
-        Registry::path_with(&bin),
-        Registry::set(
-            USER,
-            "LAZYSH_STATE_DIR",
-            "REG_SZ",
-            &state_dir.display().to_string(),
-        ),
-    );
-    let (host_key, user_key) = (ed25519_key(), ed25519_key());
-    let authorized = directory.path().join("authorized_keys");
-    // sshd splits `AuthorizedKeysFile` on blanks.
-    assert!(!authorized.to_str().unwrap().contains(char::is_whitespace));
-    fs::write(&authorized, user_key.public_key().to_openssh().unwrap()).unwrap();
-    let port = owned_sshd::free_port();
-    let sftp_server = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
-        .join(r"System32\OpenSSH\sftp-server.exe");
-    let settings = format!(
-        "AuthorizedKeysFile {}\nSubsystem sftp \"{}\"\n",
-        owned_sshd::slashes(&authorized),
-        owned_sshd::slashes(&sftp_server)
-    );
-    let sshd =
-        owned_sshd::OwnedSshd::start(directory.path(), port, &host_key, &settings, &[]).await;
-    let app_state = AppState::new(directory.path().join("config")).unwrap();
-    let host: Host = serde_json::from_value(serde_json::json!({
-        "id": "windows-openssh",
-        "name": "Windows OpenSSH fixture",
-        "hostname": "127.0.0.1",
-        "port": port,
-        "username": std::env::var("USERNAME").unwrap(),
-        "fingerprint": host_key.public_key().fingerprint(HashAlg::Sha256).to_string(),
-    }))
-    .unwrap();
-    app_state.config().unwrap().hosts.push(host.clone());
-    let lease = access_lease();
-    let (session, _channels) = connect(&app_state, &host, &user_key, &lease, &sshd, name).await;
+    // The companion on the user's PATH, and a state directory that is not the user's.
+    let (owned, app_state) = Owned::start(
+        shell,
+        directory,
+        Some(&bin),
+        &[("LAZYSH_STATE_DIR", state_dir.display().to_string())],
+    )
+    .await;
+    let (root, lease) = (owned.directory.path().to_owned(), owned.lease.clone());
+    let (session, _channels) = owned.connect(&app_state).await;
     // The commands the Files and Previews panels call resolve this session by id.
     let id = "windows-openssh-session".to_string();
     let app = tauri::test::mock_app();
@@ -317,16 +397,17 @@ async fn verify(shell: Shell) {
         .lock()
         .await
         .insert(id.clone(), session.clone());
+
     let run = |command: &str| observe(&session, &lease, shell, command.into());
 
     // The SFTP server reads only this test's temporary directory and synthetic file.
-    let files = directory.path().join("owned-files");
+    let files = root.join("owned-files");
     fs::create_dir(&files).unwrap();
     let file = files.join("owned file.txt");
     fs::write(&file, b"owned data").unwrap();
     let entries = sftp_list_dir(&session, &lease, owned_sshd::slashes(&files))
         .await
-        .unwrap_or_else(|error| panic!("{name}: SFTP list: {error:?}\n{}", sshd.log()));
+        .unwrap_or_else(|error| panic!("{name}: SFTP list: {error:?}\n{}", owned.sshd.log()));
     assert!(
         entries
             .iter()
@@ -335,7 +416,7 @@ async fn verify(shell: Shell) {
     );
     let contents = sftp_read_text(&session, &lease, owned_sshd::slashes(&file))
         .await
-        .unwrap_or_else(|error| panic!("{name}: SFTP read: {error:?}\n{}", sshd.log()));
+        .unwrap_or_else(|error| panic!("{name}: SFTP read: {error:?}\n{}", owned.sshd.log()));
     assert_eq!(contents, "owned data", "{name}: SFTP read");
 
     // An upload creates a new file and never replaces one: the second upload to the same path is refused.
@@ -351,7 +432,7 @@ async fn verify(shell: Shell) {
     };
     upload(b"first upload")
         .await
-        .unwrap_or_else(|error| panic!("{name}: SFTP upload: {error:?}\n{}", sshd.log()))
+        .unwrap_or_else(|error| panic!("{name}: SFTP upload: {error:?}\n{}", owned.sshd.log()))
         .into_inner()
         .unwrap();
     assert_eq!(
@@ -377,7 +458,7 @@ async fn verify(shell: Shell) {
         "{name}: sshd ran the command under another shell than DefaultShell names ({:?}, stderr {:?})\n{}",
         echoed.status,
         echoed.stderr,
-        sshd.log()
+        owned.sshd.log()
     );
 
     // The probe has to find a Windows host behind this shell: the adapter then sends one encoded PowerShell line.
@@ -392,7 +473,10 @@ async fn verify(shell: Shell) {
     let output = crate::companion::exec(&session, "lazysh-agent --version".into(), &lease)
         .await
         .unwrap_or_else(|error| {
-            panic!("{name}: lazysh-agent --version: {error:?}\n{}", sshd.log())
+            panic!(
+                "{name}: lazysh-agent --version: {error:?}\n{}",
+                owned.sshd.log()
+            )
         });
     assert_eq!(output.trim(), version, "{name}");
 
@@ -406,7 +490,9 @@ async fn verify(shell: Shell) {
     let json: serde_json::Value = serde_json::from_str(
         &crate::companion::exec(&session, echo, &lease)
             .await
-            .unwrap_or_else(|error| panic!("{name}: quoted argument: {error:?}\n{}", sshd.log())),
+            .unwrap_or_else(|error| {
+                panic!("{name}: quoted argument: {error:?}\n{}", owned.sshd.log())
+            }),
     )
     .unwrap();
     assert_eq!(json["sessionId"], hostile, "{name}");
@@ -451,7 +537,7 @@ async fn verify(shell: Shell) {
             None,
         )
         .await
-        .unwrap_or_else(|error| panic!("{name}: start preview: {error:?}\n{}", sshd.log()))
+        .unwrap_or_else(|error| panic!("{name}: start preview: {error:?}\n{}", owned.sshd.log()))
         .into_inner()
         .unwrap(),
     )
@@ -468,7 +554,7 @@ async fn verify(shell: Shell) {
     let mut reply = [0; 4];
     timeout(Duration::from_secs(10), browser.read_exact(&mut reply))
         .await
-        .unwrap_or_else(|_| panic!("{name}: the preview relayed nothing\n{}", sshd.log()))
+        .unwrap_or_else(|_| panic!("{name}: the preview relayed nothing\n{}", owned.sshd.log()))
         .unwrap();
     assert_eq!(&reply, b"pong", "{name}: preview relay");
     web_server.await.unwrap();
@@ -536,7 +622,9 @@ async fn verify(shell: Shell) {
     let probe = format!("lazysh-agent --ignored --exact --nocapture {PROBE}");
     let answered = crate::companion::exec(&session, probe, &lease)
         .await
-        .unwrap_or_else(|error| panic!("{name}: version handshake: {error:?}\n{}", sshd.log()));
+        .unwrap_or_else(|error| {
+            panic!("{name}: version handshake: {error:?}\n{}", owned.sshd.log())
+        });
     assert!(answered.contains(PROBE_ANSWER), "{name}: {answered}");
 
     // A companion older than the handshake knows nothing of the variable and still runs: `whoami.exe` stands in for it, and
@@ -548,7 +636,7 @@ async fn verify(shell: Shell) {
     .unwrap();
     let older = crate::companion::exec(&session, "lazysh-agent /fo csv /nh".into(), &lease)
         .await
-        .unwrap_or_else(|error| panic!("{name}: older companion: {error:?}\n{}", sshd.log()));
+        .unwrap_or_else(|error| panic!("{name}: older companion: {error:?}\n{}", owned.sshd.log()));
     let account = std::env::var("USERNAME").unwrap().to_lowercase();
     assert!(
         older.to_lowercase().contains(&account),
@@ -558,34 +646,20 @@ async fn verify(shell: Shell) {
     // The managed companion runs before the one on the `PATH` (the stand-in above, which fails on this command line) and
     // receives the version too. The host's managed namespace is read once per connection, so a new one sees the placement.
     let managed = Managed::place(&std::env::current_exe().unwrap());
-    let (second, _second_channels) = connect(
-        &app.state::<AppState>(),
-        &host,
-        &user_key,
-        &lease,
-        &sshd,
-        name,
-    )
-    .await;
+    let (second, _second_channels) = owned.connect(&app.state::<AppState>()).await;
     let probe = format!("lazysh-agent --ignored --exact --nocapture {PROBE}");
     let answered = crate::companion::exec(&second, probe, &lease)
         .await
-        .unwrap_or_else(|error| panic!("{name}: managed companion: {error:?}\n{}", sshd.log()));
+        .unwrap_or_else(|error| {
+            panic!("{name}: managed companion: {error:?}\n{}", owned.sshd.log())
+        });
     assert!(answered.contains(PROBE_ANSWER), "{name}: {answered}");
     drop((second, managed));
 
     // Everything the case started or changed is gone.
     disconnect(app.state(), id).await.unwrap();
     drop(session);
-    drop(sshd);
-    assert!(
-        tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .is_err(),
-        "{name}: the owned sshd still accepts connections"
-    );
-    drop((default_shell, environment));
-    assert_eq!(touched(), before, "{name}: the registry was not restored");
+    owned.stop().await;
 }
 
 const PROBE: &str = "ssh::tests::windows_openssh_fixture::owned_version_probe_child";

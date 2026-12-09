@@ -42,11 +42,12 @@ if($a -band 0x10){'d '+$d}else{'f '+$d;break}}";
 /// `cmd.exe` takes 8,191 characters per line, the shell's own prefix included (`"C:\Windows\System32\cmd.exe" /c ` is 33).
 const LIMIT: usize = 8191 - 100;
 
-/// A Windows host the probe identified. Installation stays unsupported.
+/// What the host downloads and runs when it has no companion yet: see `install/bootstrap.ps1`.
+const BOOTSTRAP: &str = include_str!("install/bootstrap.ps1");
+
+/// A Windows host the probe identified.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Windows {
-    /// Read by the tests only: nothing picks a download for a Windows host yet.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub arch: &'static str,
     pub sid: String,
     /// `%LOCALAPPDATA%`, where the managed companion belongs.
@@ -209,6 +210,14 @@ impl Windows {
             managed: None,
         })
     }
+    /// The release target of this host's companion: only x64 has a published Windows one.
+    pub(super) fn target(&self) -> Option<&'static str> {
+        (self.arch == "x64").then_some("windows-agent-x64")
+    }
+    /// Where `lazysh-agent update` places the managed companion, whether or not it is there yet.
+    pub(super) fn managed_executable(&self) -> String {
+        format!("{}\\{}\\{EXECUTABLE}", self.data, MANAGED.join("\\"))
+    }
     /// Reads the facts of the managed namespace in one exec: see `NAMESPACE`.
     pub(super) fn namespace_command(&self) -> Result<String> {
         let names = MANAGED.iter().chain([&EXECUTABLE]);
@@ -232,11 +241,7 @@ impl Windows {
         let admitted = namespace(answer).map(|facts| admit_facts(&self.sid, &facts));
         match admitted {
             Some(Ok(true)) => Windows {
-                managed: Some(format!(
-                    "{}\\{}\\{EXECUTABLE}",
-                    self.data,
-                    MANAGED.join("\\")
-                )),
+                managed: Some(self.managed_executable()),
                 ..self
             },
             Some(Err(refused)) => {
@@ -277,6 +282,34 @@ $LASTEXITCODE=1
 & $e.Source{arguments}
 exit $LASTEXITCODE"
         ))
+    }
+    /// Runs the managed executable only, never the one on the `PATH`: 127 when it is not a file. This is what confirms
+    /// an install, so a copy on the `PATH` cannot answer for it.
+    pub(super) fn managed_command(&self, original: &str) -> Result<String> {
+        let arguments = arguments(original)?;
+        checked(&format!(
+            "{UTF8}\n$e={}\n$env:LAZYSH_APP_VERSION={}\nif(-not(Test-Path -LiteralPath $e -PathType Leaf)){{exit 127}}\n$LASTEXITCODE=1\n& $e{arguments}\nexit $LASTEXITCODE",
+            literal(&self.managed_executable()),
+            literal(env!("CARGO_PKG_VERSION"))
+        ))
+    }
+    /// The one line that downloads the release file from `url` to a private staging file, checks its size and
+    /// SHA-256 against the pin, and runs it as `update --ensure-managed` for that pin, so the replace, the kept
+    /// `.previous` copy and the rollback are the updater's own. Every value is validated by the caller.
+    pub(super) fn bootstrap(
+        &self,
+        version: &str,
+        sha256: &str,
+        bytes: u64,
+        url: &str,
+    ) -> Result<String> {
+        checked(
+            &BOOTSTRAP
+                .replace("@VERSION@", &literal(version))
+                .replace("@SHA256@", &literal(sha256))
+                .replace("@BYTES@", &bytes.to_string())
+                .replace("@URL@", &literal(url)),
+        )
     }
     /// Prints `marker` and exits 0 where a POSIX shell would exit 2, 126 or 127: no companion, or one too old to
     /// know the command. What the companion writes to stderr is dropped, as the POSIX form drops it, unless `diagnostics`.
@@ -684,6 +717,46 @@ mod tests {
         assert!(required.contains(&format!("if(-not $e){{'{marker}';exit 0}}")));
     }
 
+    #[test]
+    fn only_an_x64_windows_host_has_a_companion_to_install() {
+        assert_eq!(host().target(), Some("windows-agent-x64"));
+        let arm = Windows::parse(&answer("ARM64", SID, "C:\\Users\\o\\AppData\\Local")).unwrap();
+        assert_eq!(arm.target(), None);
+        assert_eq!(
+            host().managed_executable(),
+            "C:\\Users\\o\\AppData\\Local\\lazysh\\companion\\lazysh-agent.exe"
+        );
+    }
+    #[test]
+    fn the_bootstrap_is_one_line_that_fits_cmd_exe_whatever_the_pin() {
+        let sha = "a".repeat(64);
+        let url = format!("https://github.com/mihazs/lazysh/releases/download/v{0}/lazysh-{0}-windows-agent-x64.exe", "123456789.123456789.123456789");
+        let command = host()
+            .bootstrap("123456789.123456789.123456789", &sha, 67_108_864, &url)
+            .unwrap();
+        assert!(command.len() <= 8191 - 33, "{}", command.len());
+        assert!(!command.contains('\n'));
+        // A URL too long for the line is refused, never cut.
+        let long = format!("{url}/{}", "x".repeat(3_000));
+        assert_eq!(
+            host()
+                .bootstrap("1.2.3", &sha, 1, &long)
+                .unwrap_err()
+                .kind(),
+            "companion_command"
+        );
+    }
+    #[test]
+    fn the_managed_command_never_falls_back_to_the_path() {
+        let script = script(
+            &admitted()
+                .managed_command("lazysh-agent --version")
+                .unwrap(),
+        );
+        assert!(script.contains("lazysh-agent.exe"), "{script}");
+        assert!(!script.contains("Get-Command"), "{script}");
+        assert!(host().managed_command("lazysh-agent \"x").is_err());
+    }
     #[test]
     fn a_command_is_kept_within_the_cmd_exe_line_and_longer_ones_are_refused() {
         let line = |length: usize| {
