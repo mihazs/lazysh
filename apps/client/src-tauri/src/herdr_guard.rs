@@ -513,6 +513,17 @@ pub(crate) async fn available(session: &ssh::Session, name: &str, lease: &Access
     )
     .await
 }
+/// A managed existing-only attachment must use the no-autostart guard even if
+/// the server disappears after preflight. Other attaches retain the stock probe.
+pub(crate) async fn for_attach(
+    session: &ssh::Session,
+    name: &str,
+    lease: &AccessLease,
+    existing_only: bool,
+) -> bool {
+    (existing_only && !crate::herdr_backend::captured(&session.handle).is_system())
+        || available(session, name, lease).await
+}
 /// Whether this device's Herdr is the guarded build; `cancel` ends the probe early.
 #[cfg(desktop)]
 pub(crate) async fn available_local(

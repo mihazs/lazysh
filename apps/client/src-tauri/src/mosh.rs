@@ -535,7 +535,13 @@ pub(crate) async fn bootstrap_entry(
             (binding, command)
         }
         crate::multiplexer::MultiplexerKind::Herdr
-            if crate::herdr_guard::available(session, &entry.name, lease).await =>
+            if crate::herdr_guard::for_attach(
+                session,
+                &entry.name,
+                lease,
+                !entry.create_if_missing,
+            )
+            .await =>
         {
             crate::herdr_guard::require_startup_fd(session, lease).await?;
             (

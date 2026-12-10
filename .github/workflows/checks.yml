@@ -1393,6 +1393,9 @@ jobs:
           LAZYSH_TEST_HERDR_MANAGED: ${{ runner.temp }}/lazysh-managed-release/herdr
         run: |
           test -x "$LAZYSH_TEST_HERDR_MANAGED"
+          case_name=ssh::tmux_jump_fixture::real_managed_existing_attach_never_recreates_after_preflight
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
           LAZYSH_TEST_SSH_USER_NAMESPACE=1 bwrap --unshare-user --unshare-net --dev-bind / / -- bunx vitest run --config vitest.native-gui.config.ts native-e2e/herdrSpaces.spec.ts native-e2e/ssh.spec.ts native-e2e/restore.spec.ts native-e2e/agentViewHerdrAgent.spec.ts -t 'managed'
       - name: Exercise the pinned pane input actor against the unchanged stock Herdr
         shell: bash

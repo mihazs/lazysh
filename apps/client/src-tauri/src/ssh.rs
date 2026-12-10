@@ -4293,7 +4293,7 @@ pub async fn attach_multiplexer(
                 entry.prepare(&parent, &lease).await?;
             }
             let guarded = matches!(kind, crate::multiplexer::MultiplexerKind::Herdr)
-                && crate::herdr_guard::available(&parent, &name, &lease).await;
+                && crate::herdr_guard::for_attach(&parent, &name, &lease, reattach.is_some()).await;
             lease.check()?;
             let mut cancellation = parent.cancel.subscribe();
             if *cancellation.borrow() {
