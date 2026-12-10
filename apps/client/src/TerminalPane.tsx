@@ -529,7 +529,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     const retireDismiss=()=>{if(scroll)scroll.dismiss=null;};
     // A finger held still and lifted selects the word beneath it; a later
     // long-press elsewhere extends that selection. Moving first always scrolls.
-    let hold: {x: number; y: number; timer?: ReturnType<typeof setTimeout>; ready?: true; url?: string} | null = null;
+    let hold: {x: number; y: number; timer?: ReturnType<typeof setTimeout>; ready?: true; url?: string; editor?: HTMLTextAreaElement} | null = null;
     let touched: TouchSelection | null = null;
     const release = () => {if (hold?.timer) clearTimeout(hold.timer); hold = null;};
     const cancel = () => {historyGesture.cancelled = true; scroll = null; remainder = null; release();};
@@ -539,7 +539,9 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       historyGesture = {failed:false};
       scroll = {x: point.clientX, y: point.clientY, lastY: point.clientY, pending: 0, direction: 0, mode: null, height: 0, active: false, dismiss:preferences.dismissKeyboardOnOverscroll&&Number.isFinite(point.clientX)&&Number.isFinite(point.clientY)&&safeDismiss(inputOwner.current)?inputOwner.current:null};
       release();
-      const pending: NonNullable<typeof hold> = {x: point.clientX, y: point.clientY};
+      const editor = session.adapter.inputElement();
+      const pending: NonNullable<typeof hold> = {x: point.clientX, y: point.clientY,
+        editor: keyboardOpen.current === true && editor === document.activeElement ? editor : undefined};
       pending.timer = setTimeout(() => {
         pending.timer = undefined; pending.ready = true;
         // A URL under a still finger gets its menu on lift instead of a word selection.
@@ -558,6 +560,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
       const url = terminalWebUrl(held.url);
       if (!url) return false;
       setLinkMenu({url, x: held.x, y: held.y});
+      // Android WebView may hide the IME on its native long press even though its terminal editor retains focus.
+      if (held.editor && held.editor === document.activeElement && document.hasFocus() && !document.hidden && access.current()) softKeyboard.request(true);
       consumeHold();
       return true;
     };

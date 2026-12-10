@@ -9,12 +9,12 @@ class PreferencesComponent extends Page {
   get privateKeyboard() { return $('aria/Private keyboard in the terminal'); }
   get resetPreferences() { return $('aria/Reset preferences'); }
 
-  /** Opens Preferences on `category` (its title in the list, for example "Keyboard and gestures"). */
-  async open(category: string) {
+  /** Opens Preferences on its title, or the exact target id for a row whose text includes a changing value. */
+  async open(category: string, target?: string) {
     await SideMenu.openByEdgeSwipe();
     await SideMenu.showConnections();
     await this.tap(() => $('aria/Preferences'));
-    await this.tap(() => $(`button=${category}`));
+    await this.tap(() => target ? $(`button[data-settings-target="${target}"]`) : $(`button=${category}`));
   }
   /** Leaves Preferences, which closes the side menu behind it too, back to the terminal. */
   async close() {
