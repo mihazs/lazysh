@@ -100,6 +100,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const images = imagePreferences ?? initialImages;
   const [history,setHistory] = useState<string>();
   const menuId = useId();
+  const [turnWorking,setTurnWorking] = useState(false);
   const [usage,setUsage] = useState<Record<string,number|string>>();
   const [prompts,setPrompts] = useState<string[]>([]);
   const [queuedPrompts,setQueuedPrompts] = useState<string[]>([]);
@@ -562,7 +563,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh onShowTerminal={onShowTerminal} />}
     {freshBound && freshName && paneId && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} paneId={paneId} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
-      bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
+      bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onTurnWorking={setTurnWorking} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
       enterThread={enterThread} modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState} onSession={setInfo} folder={viewFolder}
@@ -570,7 +571,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}
+    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}
     <div className="agent-view-status" ref={setStatusSlot}/>
   </section>;
