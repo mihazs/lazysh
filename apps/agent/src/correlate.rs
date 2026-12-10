@@ -5,7 +5,7 @@
 //! nothing here grants an input or transcript target. One process may back several sessions (the OpenCode plugin
 //! reports many), so the relation is one-to-many. Claims are per host: the store and `/proc` read here are this host's.
 
-use crate::{live_agents, Result, Store};
+use crate::{live_agents, Result, Snapshot, Store};
 
 /// A session report and the agent process its hook observed. `process` is a claim until `correlate` returns it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +20,19 @@ pub fn correlate(store: &Store) -> Result<Vec<SessionProcess>> {
     Ok(correlate_with(store.session_processes()?, |claim| {
         live_agents::confirms(&claim.agent, &claim.process)
     }))
+}
+
+/// Marks only rows in this bounded snapshot; no process identity leaves the companion.
+pub fn annotate_snapshot(store: &Store, snapshot: &mut Snapshot) {
+    for row in &mut snapshot.sessions {
+        let event = &row.event;
+        row.live_process = store
+            .session_process(&event.agent, &event.session_id)
+            .ok()
+            .flatten()
+            .filter(|claim| live_agents::confirms(&event.agent, claim))
+            .map(|_| true);
+    }
 }
 
 /// Keeps the claims `confirms` accepts, in order. Unconfirmed claims are dropped, never guessed at by name.
