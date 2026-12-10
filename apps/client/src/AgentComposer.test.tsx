@@ -981,7 +981,7 @@ it('empties the input box and pastes the composer text into it, once, when the t
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hello');
   await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','insert']));
-  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hello'}]);
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello'}]);
   expect(inputs().map(action=>action.operation)).toEqual([1,2]);
   await afterSettle();expect(inputs()).toHaveLength(2);expect(box().value).toBe('hello');
 });
@@ -1019,7 +1019,7 @@ it('writes into an empty box without clearing it, and clears a box for an emptie
   await settled();type('draft');
   await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'}]));
   pane.show(claudeBox('draft'));type('');
-  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'},{kind:'clear_input',lines:1}]));
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'},{kind:'clear_input',lines:1,end:true}]));
 });
 
 it('leaves the box alone when it holds text typed there since the last sync, or cannot be read',async()=>{
@@ -1033,17 +1033,17 @@ it('leaves the box alone when it holds text typed there since the last sync, or 
   type('mine');await afterSettle();expect(inputs()).toEqual([]);
 });
 
-it('does not insert when the box does not empty after the clear, says why, and tries again on Retry',async()=>{
+it('clears twice and pastes over a box that does not move, says why when the paste does not show, and tries again on Retry',async()=>{
   const pane=paneScreen(claudeBox('left of the caret'));
   mount({screen:pane.source,conversation:mirrorOf('/mirror/i.jsonl')});
   await waitFor(()=>expect(box().value).toBe('left of the caret'));
   type('left of the');
-  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input']));
-  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,2200));});
-  expect(inputs()).toHaveLength(1);expect(screen.getByText(t('agentMirrorStuck'))).toBeTruthy();expect(box().value).toBe('left of the');
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert']),{timeout:5000});
+  await waitFor(()=>expect(screen.getByText(t('agentMirrorStuck'))).toBeTruthy(),{timeout:5000});
+  expect(box().value).toBe('left of the');
   emptiesOnClear(pane);
   fireEvent.click(screen.getByRole('button',{name:t('agentMirrorRetry')}));
-  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert']));
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert','clear_input','insert']));
   await waitFor(()=>expect(screen.queryByText(t('agentMirrorStuck'))).toBeNull());
 });
 
@@ -1059,7 +1059,7 @@ it('writes the composer text into a Zellij pane with the pane-checked clear and 
   mountZellij({screen:pane.source,conversation:mirrorOf('/mirror/zellij-a.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hi there\nsecond line');
-  await waitFor(()=>expect(boxInputs(zellijInputs())).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hi there\nsecond line'}]));
+  await waitFor(()=>expect(boxInputs(zellijInputs())).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hi there\nsecond line'}]));
   expect(zellijInputs().map(args=>(args as {target:unknown}).target)).toEqual([zellijTarget,zellijTarget]);
   await afterSettle();expect(zellijInputs()).toHaveLength(2);
 });
@@ -1082,7 +1082,7 @@ it('writes the composer text into a stock Herdr pane through Herdr\'s own pane-c
   mountStock({screen:pane.source,conversation:{...stockConversation,path}});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hi there');
-  await waitFor(()=>expect(boxInputs(agentInputs())).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hi there'}]));
+  await waitFor(()=>expect(boxInputs(agentInputs())).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hi there'}]));
   expect(agentInputs().map(args=>(args as {target:unknown}).target)).toEqual([{...stockTarget,agentSessionId:path},{...stockTarget,agentSessionId:path}]);
   cleanup();
   vi.mocked(invoke).mockClear();stockHerdr();
