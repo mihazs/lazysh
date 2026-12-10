@@ -514,3 +514,15 @@ it('admits Codex recorded command failures only in a reconstructed conversation'
   for(const view of ['record_stream',undefined])expect(()=>parseTranscript({...response,view})).toThrow('Invalid recorded tool error');
   for(const isError of ['false',null,0])expect(()=>parseTranscript({...response,messages:[{...message,blocks:[{...response.messages[0].blocks[0],isError}]}]})).toThrow('Invalid recorded tool error');
 });
+
+it('keeps old assistant text as a fallback when recorded async question metadata is malformed or not Codex history',()=>{
+  const question={id:'["request_user_input_async","call",0]',title:'Which color?',options:['Red']};
+  const base={...page,agent:'codex',view:'active_branch'};
+  const parsed=(value:unknown,agent='codex',role='assistant')=>parseTranscript({...base,agent,messages:[{...message,role,blocks:[{type:'text',text:'Original recorded text',recordedAsyncQuestions:value}]}]}).messages[0].blocks[0];
+  expect(parsed([question]).recordedAsyncQuestions).toEqual([question]);
+  for(const value of [[question,question],[{...question,options:['x'.repeat(4097)]}],[{...question,title:''}],Array.from({length:33},(_,index)=>({...question,id:String(index)}))]){
+    expect(parsed(value)).toEqual({type:'text',text:'Original recorded text'});
+  }
+  expect(parsed([question],'claude')).toEqual({type:'text',text:'Original recorded text'});
+  expect(parsed([question],'codex','user')).toEqual({type:'text',text:'Original recorded text'});
+});

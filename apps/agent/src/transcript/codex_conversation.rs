@@ -331,13 +331,65 @@ fn collab_line(payload: &Value, timestamp: &Value, call_seen: bool) -> Option<Va
         _ => None,
     }
 }
+/// Recorded async questions are history, not authority to answer a client-local live queue.
+fn recorded_async_questions(item: &Value) -> Option<Value> {
+    if item["type"] != "AgentMessage" || item["delivery"] != "async" {
+        return None;
+    }
+    let id = required(item, "id").ok()?;
+    let [part] = item["content"].as_array()?.as_slice() else {
+        return None;
+    };
+    if !matches!(part["type"].as_str(), Some("Text" | "text")) || part["text"].as_str().is_none() {
+        return None;
+    }
+    let questions = item["questions"].as_array()?;
+    if !(1..=32).contains(&questions.len()) || id.len() > 256 {
+        return None;
+    }
+    fn text(value: &Value) -> Option<&str> {
+        value
+            .as_str()
+            .filter(|text| !text.trim().is_empty() && text.len() <= 4096)
+    }
+    let mut result = Vec::with_capacity(questions.len());
+    for (index, question) in questions.iter().enumerate() {
+        let title = text(&question["title"])?;
+        let options = match question.get("options") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(value) => {
+                let values = value.as_array()?;
+                if values.len() > 12 {
+                    return None;
+                }
+                values.iter().map(text).collect::<Option<Vec<_>>>()?
+            }
+        };
+        let question_id = serde_json::to_string(&("request_user_input_async", id, index)).ok()?;
+        result.push(json!({"id":question_id,"title":title,"options":options}));
+    }
+    let result = Value::Array(result);
+    (serde_json::to_vec(&result).ok()?.len() <= 16 * 1024).then_some(result)
+}
+
+/// Legacy compatibility events normally own display text. Async AgentMessage items
+/// have their own completed record and no matching ordinary compatibility event.
+fn legacy_suppressed_item(event: &Value) -> bool {
+    event["type"] == "item_completed"
+        && matches!(
+            event["item"]["type"].as_str(),
+            Some("UserMessage" | "AgentMessage" | "Reasoning")
+        )
+        && recorded_async_questions(&event["item"]).is_none()
+}
+
 fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let kind = required(item, "type")?;
     let id = required(item, "id")?;
     let (role, blocks) = match kind {
         "UserMessage" | "AgentMessage" => {
             let parts = item["content"].as_array().ok_or(Error::InvalidEvent)?;
-            let blocks = parts
+            let mut blocks: Vec<Value> = parts
                 .iter()
                 .filter_map(|part| {
                     if images && kind == "UserMessage" {
@@ -351,6 +403,11 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
                         .map(|s| text("text", s))
                 })
                 .collect();
+            if blocks.len() == 1 {
+                if let Some(questions) = recorded_async_questions(item) {
+                    blocks[0]["recordedAsyncQuestions"] = questions;
+                }
+            }
             (
                 if kind == "UserMessage" {
                     "user"
@@ -736,12 +793,7 @@ fn project(
         } else {
             // Legacy compatibility events own display text; response_item is
             // model context and can contain reinjection/private compaction data.
-            if event["type"] == "item_completed"
-                && matches!(
-                    event["item"]["type"].as_str(),
-                    Some("UserMessage" | "AgentMessage" | "Reasoning")
-                )
-            {
+            if legacy_suppressed_item(event) {
                 continue;
             }
             legacy(event, &record.key, &value["timestamp"], images)?

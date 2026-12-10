@@ -19,7 +19,7 @@ import {createPortal} from 'react-dom';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import {publishQuestionCard, useAnswerScreen, useDialogAnswerer, useDockSlot, useTaskStopper} from './agentDialogAnswer';
-import {ChatActivity,ChatCard,parseActivity,parseCard,type Activity,type Card} from './ChatInteraction';
+import {ChatActivity,ChatCard,RecordedAsyncQuestionCard,parseActivity,parseCard,parseRecordedAsyncQuestions,type Activity,type Card,type RecordedAsyncQuestion} from './ChatInteraction';
 import {errorMessage, captureUiError, uiErrorText, LocalUiError, type UiErrorCause} from './i18n/localError';
 import {validateRecordedPage} from './recordedFollow';
 import {recordedImage,type RecordedImage} from './recordedImage';
@@ -60,6 +60,7 @@ type Block = {
   isError?: boolean;
   imagePreview?: RecordedImage;
   card?: Card;
+  recordedAsyncQuestions?: readonly RecordedAsyncQuestion[];
   /** Set by the client on text the person pasted (a harness `pasted_content` wrapper): shown as a compact block. */
   pasted?: boolean;
 };
@@ -165,6 +166,11 @@ export function parseTranscript(value: unknown): Page {
       )
         throw new LocalUiError('chatInvalidBlock');
       if (block.card !== undefined) block.card = parseCard(block.card, {agent:page.agent, view:page.view, type:block.type});
+      if (block.recordedAsyncQuestions !== undefined) {
+        const recorded=page.agent==='codex'&&page.view==='active_branch'&&message.role==='assistant'&&block.type==='text'&&!block.card
+          ? parseRecordedAsyncQuestions(block.recordedAsyncQuestions) : undefined;
+        if(recorded)block.recordedAsyncQuestions=recorded;else delete block.recordedAsyncQuestions;
+      }
       for (const field of ["text", "id", "name"] as const)
         if (
           block[field] !== undefined &&
@@ -833,7 +839,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         // In the conversation timeline an admitted image is a visible control in the bubble, not a folded row.
         if (timeline && block.imagePreview && opened?.inlineImages) return <button key={index} type="button" className="agent-image" disabled={previewBusy || !access.current() || !sourceMatches} onClick={()=>setPreview({image:block.imagePreview!,messageId:message.id,blockIndex:index,source:previewSource,attempt:++previewAttempt.current})}>{t('agentImageView',{width:formatNumber(block.imagePreview.width),height:formatNumber(block.imagePreview.height)})}</button>;
         return block.type === "text" ? (
-          <Fragment key={index}>{card ?? (block.pasted ? <AgentPasted text={block.text || ""} /> : <ChatRich text={block.text || ""} copy={timeline} />)}</Fragment>
+          <Fragment key={index}>{card ?? (block.recordedAsyncQuestions ? <RecordedAsyncQuestionCard questions={block.recordedAsyncQuestions} /> : block.pasted ? <AgentPasted text={block.text || ""} /> : <ChatRich text={block.text || ""} copy={timeline} />)}</Fragment>
         ) : (
           <Fragment key={index}>{card}<details>
             <summary>

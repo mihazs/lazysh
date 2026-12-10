@@ -1,6 +1,8 @@
 //! Bounded turn and item locations for an exact Codex conversation projection.
 use super::super::{Error, Result, TranscriptAgent};
-use super::{canonical, collab_line, legacy, pending_question, required, Projection};
+use super::{
+    canonical, collab_line, legacy, legacy_suppressed_item, pending_question, required, Projection,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -363,12 +365,7 @@ impl Index {
                 Kind::Canonical,
             )
         } else {
-            if kind == "item_completed"
-                && matches!(
-                    event["item"]["type"].as_str(),
-                    Some("UserMessage" | "AgentMessage" | "Reasoning")
-                )
-            {
+            if legacy_suppressed_item(event) {
                 return Ok(());
             }
             (
@@ -703,6 +700,41 @@ mod tests {
             .unwrap();
         let items = index.finish().messages;
         assert_eq!(keys(&items), ["m0", "late", "m1"]);
+    }
+
+    #[test]
+    fn recorded_async_questions_rehydrate_from_the_same_item_in_both_modes() {
+        let valid = event(
+            "item_completed",
+            json!({"thread_id":"thread","turn_id":"turn","item":{
+                "type":"AgentMessage","id":"call","delivery":"async","content":[{"type":"Text","text":"Which color?"}],
+                "questions":[{"title":"Which color?","options":["Red","Green"]}]
+            }}),
+        );
+        for paginated in [false, true] {
+            let records = [
+                event("task_started", json!({"turn_id":"turn"})),
+                valid.clone(),
+            ];
+            let result = index_records(&records, paginated).finish();
+            assert_eq!(result.messages.len(), 1);
+            let entry = &result.messages[0];
+            let message = materialize(&valid, &entry.key, "turn", entry.kind, false).unwrap();
+            assert_eq!(message["id"], entry.id.as_str());
+            assert_eq!(
+                message["blocks"][0]["recordedAsyncQuestions"][0]["title"],
+                "Which color?"
+            );
+            assert_ne!(result.activity, Some("waiting"));
+        }
+        for options in [json!(["Red", null]), json!(["x".repeat(4097)])] {
+            let mut invalid = valid.clone();
+            invalid["payload"]["item"]["questions"][0]["options"] = options;
+            let message = canonical(&invalid["payload"]["item"], &Value::Null, false)
+                .unwrap()
+                .unwrap();
+            assert!(message["blocks"][0].get("recordedAsyncQuestions").is_none());
+        }
     }
 
     #[test]
