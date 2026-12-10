@@ -1747,15 +1747,16 @@ describe('answering the open question of the agent',()=>{
     await click('Red');
     expect(sent()).toEqual([]);expect(within(card()).getByRole('alert').textContent).toContain('not sent');
   });
-  it('keeps the question read-only while the pane is not bound',async()=>{
+  it('keeps native question controls disabled while the pane is not bound',async()=>{
     await open(question([single]));
     const bound=vi.mocked(invoke).getMockImplementation()!;
     cleanup();vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation(async(command,args,options)=>command==='tmux_chat' && (args as {action:{kind:string}}).action.kind==='bind'?Promise.reject(new Error('refused')):bound(command,args,options));
     render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
     await advance(0);await advance(0);
-    expect(within(card()).queryByRole('button',{name:'Red'})).toBeNull();expect(within(card()).getAllByText('Red')).toHaveLength(1);
-    expect(within(card()).queryByText(/Answer in the terminal/)).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal']);
+    expect((within(card()).getByRole('button',{name:'Red'}) as HTMLButtonElement).disabled).toBe(true);expect(within(card()).getAllByText('Red')).toHaveLength(1);
+    expect(within(card()).queryByText(/Answer in the terminal/)).toBeNull();expect(within(card()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    expect(within(card()).getByRole('button',{name:'Reconnect dialog controls'})).toBeTruthy();
   });
   describe('for Codex',()=>{
     const codex=(questions:object[])=>open(question(questions).map(message=>({...message,blocks:message.blocks.map(block=>block.type==='tool_use'?{...block,name:'request_user_input'}:block)})),'needs_attention','codex','Codex');
@@ -1771,9 +1772,9 @@ describe('answering the open question of the agent',()=>{
       await click('Large');
       expect(sent()).toEqual([{kind:'select',option:1,of:2},{kind:'select',option:2,of:2}]);
     });
-    it('leaves a multi-select question to the terminal, which Codex never asks',async()=>{
+    it('keeps an unsupported Codex multi-select read-only without terminal handoff',async()=>{
       await codex([multi]);await bind();await advance(400);
-      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Show terminal','Request stop']);
+      expect(within(card()).queryByRole('button',{name:'Send answer'})).toBeNull();expect(within(card()).getAllByRole('button').map(button=>button.textContent)).toEqual(['Request stop']);
     });
   });
   // Regression: the dock under the conversation sent a person to the terminal for a question the conversation already shows as a card with its options.

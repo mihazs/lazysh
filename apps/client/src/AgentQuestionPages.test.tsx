@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import QuestionAnswers from './AgentQuestionAnswer';
-import type {DialogAnswer} from './ChatTerminalInput';
+import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
+import {ChatCard,type Card} from './ChatInteraction';
+import {publishComposerControl} from './agentDialogAnswer';
 import {dialogScreen, fakeTerminal, runsOn} from './test/agentDialogScreens';
 
-afterEach(cleanup);
+afterEach(()=>{act(()=>publishComposerControl('question-owned',undefined));cleanup();});
 const questions = [
   {question: 'Pick a color.', multiple: false, options: [{label: 'Red'}, {label: 'Blue'}]},
   {question: 'Pick a size.', multiple: false, options: [{label: 'Small'}, {label: 'Large'}]},
@@ -22,6 +24,51 @@ function card(reply: (sent: readonly DialogAnswer[]) => string[] | undefined) {
   return {terminal, sent};
 }
 const ready = (name: string) => waitFor(() => expect((screen.getByRole('button', {name}) as HTMLButtonElement).disabled).toBe(false));
+
+it('keeps a single native question draft through binding loss and reconnect without replay',async()=>{
+  const recorded:Card={kind:'question',questions:[questions[0]]};
+  const answer=vi.fn(async()=>true),retry=vi.fn(),rebind=vi.fn(),onOpenTerminal=vi.fn();
+  const control:TerminalControl={ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)};
+  const props={card:recorded,inline:true,nativeQuestion:true,dock:'question-owned',onOpenTerminal};
+  act(()=>publishComposerControl('question-owned',control));
+  const view=render(<ChatCard {...props} answerer={answer}/>);
+  await ready('Red');
+  const field=screen.getByRole('textbox',{name:'Or type your own answer'}) as HTMLInputElement;
+  fireEvent.change(field,{target:{value:'Teal'}});
+  act(()=>publishComposerControl('question-owned',{...control,busy:true}));
+  expect(field.disabled).toBe(true);
+  act(()=>publishComposerControl('question-owned',{...control,ready:false,failed:true}));
+  view.rerender(<ChatCard {...props}/>);
+  expect(screen.getByRole('textbox',{name:'Or type your own answer'})).toBe(field);
+  expect(field.disabled).toBe(true);expect(field.value).toBe('Teal');
+  fireEvent.click(screen.getByRole('button',{name:'Reconnect dialog controls'}));
+  expect(rebind).toHaveBeenCalledOnce();expect(retry).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();expect(onOpenTerminal).not.toHaveBeenCalled();
+  act(()=>publishComposerControl('question-owned',control));view.rerender(<ChatCard {...props} answerer={answer}/>);
+  await ready('Red');expect(field.value).toBe('Teal');expect(field.disabled).toBe(false);
+});
+
+it('preserves selected checkboxes when a single supported call loses its answerer',async()=>{
+  const recorded:Card={kind:'question',questions:[{...questions[0],multiple:true}]};
+  const answer=vi.fn(async()=>true);
+  const props={card:recorded,inline:true,nativeQuestion:true};
+  const view=render(<ChatCard {...props} answerer={answer}/>);
+  const checked=screen.getByRole('checkbox',{name:'Red'}) as HTMLInputElement;
+  await waitFor(()=>expect(checked.disabled).toBe(false));fireEvent.click(checked);expect(checked.checked).toBe(true);
+  view.rerender(<ChatCard {...props}/>);
+  expect(screen.getByRole('checkbox',{name:'Red'})).toBe(checked);expect(checked.checked).toBe(true);expect(checked.disabled).toBe(true);
+  view.rerender(<ChatCard {...props} answerer={answer}/>);
+  expect(checked.disabled).toBe(false);expect(checked.checked).toBe(true);expect(answer).not.toHaveBeenCalled();
+});
+
+it('shows a pending question without an eligible call identity read-only, with no terminal handoff',()=>{
+  const onOpenTerminal=vi.fn();
+  render(<ChatCard card={{kind:'question',questions:[questions[0]]}} inline onOpenTerminal={onOpenTerminal}/>);
+  expect(screen.getAllByText('Red')).toHaveLength(1);
+  expect(screen.queryByRole('button',{name:'Red'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  expect(onOpenTerminal).not.toHaveBeenCalled();
+});
 
 it('follows the page the terminal shows, also one moved there by the person', async () => {
   const {terminal} = card(() => undefined);

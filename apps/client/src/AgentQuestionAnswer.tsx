@@ -4,6 +4,8 @@ import {pageBlock, questionPage, readScreen, reviewAnswers, rowsNow, type Questi
 import type {DialogAnswer, DialogAnswerer} from './ChatTerminalInput';
 import DialogDock, {type DockAction} from './AgentDialogDock';
 import {t} from './i18n/core';
+import {useComposerControl} from './agentDialogAnswer';
+import {nativeDialogStatus,reconnectDialog} from './AgentFormDock';
 
 type Question = Readonly<{question: string; header?: string; multiple: boolean; options: readonly Readonly<{label: string; description?: string}>[]}>;
 // Claude Code numbers its options with digits and adds "Type something" after them: at most 8 options leave it a digit.
@@ -39,8 +41,8 @@ export function QuestionReceipt({questions, result}: {questions: readonly Questi
   return <p className="chat-question-receipt">{result?.trim() ? result.trim().slice(0, 500) : t('chatQuestionAnswered')}</p>;
 }
 
-/** A question the card cannot answer: its options once, and the way to the terminal. */
-export function QuestionReadOnly({questions, onOpenTerminal, dock}: {questions: readonly Question[]; onOpenTerminal?: () => void; dock?: string}) {
+/** A question without a verified native answer target: the options once, without input authority. */
+export function QuestionReadOnly({questions, dock}: {questions: readonly Question[]; dock?: string}) {
   const [only] = questions.length === 1 ? questions : [];
   return <DialogDock sessionId={dock} dialog={{
     id: 'question', title: only ? title(only) : t('chatQuestionTitle'), label: t('chatQuestionTitle'),
@@ -52,7 +54,6 @@ export function QuestionReadOnly({questions, onOpenTerminal, dock}: {questions: 
       </li>)}</ul> : <p>{t('chatQuestionFreeform')}</p>}
     </fieldset>),
     note: t('agentQuestionReadOnly'),
-    actions: onOpenTerminal ? [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onOpenTerminal}] : [],
   }}/>;
 }
 
@@ -61,7 +62,11 @@ export function QuestionReadOnly({questions, onOpenTerminal, dock}: {questions: 
  * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it.
  * With the pane's `screen` the card follows the page the terminal shows (also one the person moved in the terminal), sends nothing to a page it is not on,
  * and stops with a message when a key leaves the terminal on the same page. Without one it counts the pages itself. */
-export default function QuestionAnswers({questions, answerer, keys = 'claude', screen, dock}: {questions: readonly Question[]; answerer: DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string}) {
+export default function QuestionAnswers({questions, answerer, keys = 'claude', screen, dock}: {questions: readonly Question[]; answerer?: DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string}) {
+  const control=useComposerControl(dock??'');
+  const available=!!answerer&&!control?.busy;
+  const connectionStatus=!answerer?nativeDialogStatus(control,!control?.ready,false):control?.busy?t('agentAsyncQuestionBusy'):undefined;
+  const reconnect=reconnectDialog(control);
   const [index, setIndex] = useState(0);
   const [sent, setSent] = useState<Readonly<Record<number, string>>>({});
   const [review, setReview] = useState(false);
@@ -111,7 +116,7 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
   const pages = questions.length + (hasReview ? 1 : 0);
   /** Back and Next send the TUI's own arrow, Cancel its Escape, each only while the terminal still shows the page the card is on (checked on the screen read right now, and by the host again). */
   const go = async (key: 'back' | 'next' | 'dismiss') => {
-    if (!screen || flying.current) return;
+    if (!available || !answerer || !screen || flying.current) return;
     const from: QuestionPage = review ? 'review' : index;
     const target: QuestionPage = key === 'back' ? (review ? questions.length - 1 : index - 1) : key === 'next' ? (last ? 'review' : index + 1) : from;
     setMoving('sending');
@@ -134,7 +139,7 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
   };
   // Both recorded Claude question shapes have an Escape; only the tabbed dialog admits Back and Next.
   const canCancel = known && keys === 'claude', arrows = canCancel && hasReview;
-  const blocked = moving === 'sending' || moving === 'cancelled';
+  const blocked = !available || moving === 'sending' || moving === 'cancelled';
   const nav: readonly DockAction[] = canCancel ? [
     ...arrows && (review || index > 0) ? [{id: 'back', label: t('agentQuestionBack'), tone: 'quiet' as const, disabled: blocked, onClick: () => void go('back')}] : [],
     ...arrows && !review && sent[index] ? [{id: 'next', label: t('agentQuestionNext'), tone: 'quiet' as const, disabled: blocked, onClick: () => void go('next')}] : [],
@@ -146,24 +151,25 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
     id: 'question', title: t('agentQuestionReview'), label: t('chatQuestionTitle'), progress: pages > 1 ? {page: pages, pages} : undefined,
     // The answers the terminal lists, not only the lines this card sent (an answer given or changed in the terminal shows too).
     body: listed.length ? listed : sentLines,
-    status: submitted ? t('agentAnswerSent') : moving === 'cancelled' ? t('agentQuestionCancelled') : undefined, alert: reviewing === 'failed' ? t('agentAnswerFailed') : moved,
+    status: submitted ? t('agentAnswerSent') : moving === 'cancelled' ? t('agentQuestionCancelled') : connectionStatus, alert: reviewing === 'failed' ? t('agentAnswerFailed') : moved,
     actions: [{id: 'submit', label: t('agentQuestionSubmitAnswers'), tone: 'primary', disabled: blocked || submitted || reviewing === 'sending', onClick: async () => {
+      if(blocked||!answerer)return;
       setReviewing('sending');
       setMoving('idle');
       if (!await onPage('review')) {setReviewing('failed'); return;}
       flying.current = true;
       try {if (await answerer({kind: 'select', option: 1, of: 2})) {setSubmitted(true); setReviewing('idle');} else setReviewing('failed');} finally {flying.current = false;}
-    }}, ...nav],
+    }}, ...nav,...reconnect],
   }}/>;
-  return <QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} review={hasReview && last} typed={keys === 'claude'}
+  return <QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} available={available} connectionStatus={connectionStatus} review={hasReview && last} typed={keys === 'claude'}
     before={() => onPage(index)} fly={on => {flying.current = on;}}
     after={async () => last ? true : await reached(index + 1, index)}
     reviewReady={() => reached('review', index)}
     onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
-    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={nav} note={moved} cancelled={moving === 'cancelled'} blocked={blocked}/>;
+    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={[...nav,...reconnect]} note={moved} cancelled={moving === 'cancelled'} blocked={blocked}/>;
 }
 
-function QuestionAnswer({question, answerer, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock, nav, note, cancelled, blocked}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean;
+function QuestionAnswer({question, answerer, available, connectionStatus, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock, nav, note, cancelled, blocked}: {question: Question; answerer?: DialogAnswerer; available:boolean; connectionStatus?:string; review: boolean; typed: boolean;
   before: () => Promise<boolean>; fly: (on: boolean) => void; after: () => Promise<boolean>; reviewReady: () => Promise<boolean>; onSent: (line: string) => void;
   progress?: {page: number; pages: number}; sent: readonly string[]; dock?: string; /** Back, Next and Cancel, which the pages share. */ nav: readonly DockAction[]; /** What the last of them left to say. */ note?: string; cancelled: boolean; blocked: boolean}) {
   const [ready, setReady] = useState(false);
@@ -173,7 +179,7 @@ function QuestionAnswer({question, answerer, review, typed, before, fly, after, 
   // A tap that landed as the card appeared must not answer.
   useEffect(() => {const timer = setTimeout(() => setReady(true), 400); return () => clearTimeout(timer);}, []);
   async function send(steps: readonly (DialogAnswer | 'review')[], line: string) {
-    if (blocked || state === 'sending' || state === 'sent') return;
+    if (blocked || !available || !answerer || state === 'sending' || state === 'sent') return;
     setState('sending');
     fly(true);
     try {
@@ -198,7 +204,7 @@ function QuestionAnswer({question, answerer, review, typed, before, fly, after, 
       onSelect: question.multiple ? () => setChecked(now => now.includes(index) ? now.filter(item => item !== index) : [...now, index]) : () => void send([{kind: 'select', option: index + 1, of}, ...tail], option.label)})),
     other: typed ? {label: t('agentAnswerOther'), submit: t('agentAnswerSendOther'), disabled: busy, onSubmit: text => void send([{kind: 'select', option: of + 1, of: of + 1}, {kind: 'type', text}, ...tail], text)} : undefined,
     actions: [...question.multiple ? [{id: 'submit', label: t('agentAnswerSubmit'), tone: 'primary' as const, disabled: busy || !checked.length, onClick: submitChecked}] : [], ...nav],
-    status: state === 'sent' ? t('agentAnswerSent') : cancelled ? t('agentQuestionCancelled') : undefined,
+    status: state === 'sent' ? t('agentAnswerSent') : cancelled ? t('agentQuestionCancelled') : connectionStatus,
     alert: state === 'failed' ? t('agentAnswerFailed') : state === 'stalled' ? t('agentQuestionStalled') : note,
   }}/>;
 }

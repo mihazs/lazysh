@@ -140,7 +140,7 @@ const nativeErrorNext={...errorNext,rate_limit:'agentErrorRateLimit',unknown:'ag
 
 /** `answerer` makes a question card answerable here; without it the card only shows the question. `inline` is the Agent view's card:
  * one set of choices, the answers once the agent recorded them (`result` is the call's result text) and the terminal only when the card cannot answer. */
-export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen,inline,result,dock}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;keys?:QuestionKeys;screen?:ScreenSource;inline?:boolean;result?:string;/** The session whose dialog dock shows an open question in place of the message box. */dock?:string}) {
+export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen,inline,result,dock,nativeQuestion}:{card:Card;body?:string;answered?:boolean;onOpenTerminal?:()=>void;answerer?:DialogAnswerer;nativeQuestion?:boolean;keys?:QuestionKeys;screen?:ScreenSource;inline?:boolean;result?:string;/** The session whose dialog dock shows an open question in place of the message box. */dock?:string}) {
   if(card.kind==='plan')return <section className="chat-card chat-plan-card" aria-label={t('chatPlanTitle')}>
     <h5>{t('chatPlanTitle')}</h5>
     {card.explanation && <p>{card.explanation}</p>}
@@ -165,8 +165,8 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen
     <h5>{t('chatQuestionTitle')}</h5>
     {answered ? <QuestionReceipt questions={card.questions} result={result}/> : <>
       {dock && <p className="chat-question-docked">{card.questions.map(question => question.question).join(' · ')} {t('agentDialogDocked')}</p>}
-      {answerer && answerable(card.questions, keys) ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys} screen={screen} dock={dock}/>
-        : <QuestionReadOnly questions={card.questions} onOpenTerminal={onOpenTerminal} dock={dock}/>}
+      {(nativeQuestion||answerer) && answerable(card.questions, keys) ? <QuestionAnswers questions={card.questions} answerer={answerer} keys={keys} screen={screen} dock={dock}/>
+        : <QuestionReadOnly questions={card.questions} dock={dock}/>}
     </>}
   </section>;
   return <section className="chat-card chat-question-card" aria-label={t('chatQuestionTitle')}>

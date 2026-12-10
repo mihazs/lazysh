@@ -603,12 +603,14 @@ test('shows the answer the agent recorded, a typed one included, instead of only
   // Nothing is pending any more: the message box is back.
   await expect(agentView(page).getByRole('textbox',{name:'Draft for this terminal',exact:true})).toBeVisible();
 });
-test('a question the card cannot answer shows its options once and one way to the terminal',async({page})=>{
+test('a pending question without live input retains its disabled native options and no terminal handoff',async({page})=>{
   const card=await askCard(page,askMessages([colorQuestion]),'working');
   await expect(card.getByText('Blue',{exact:true})).toHaveCount(1,{timeout:8000});
-  await expect(card.getByRole('button')).toHaveText(['Show terminal','Request stop']);
-  await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Blue',exact:true})).toBeDisabled();
+  await expect(card.getByRole('textbox',{name:'Or type your own answer'})).toBeDisabled();
+  await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
   await expect(card.getByText(/Answer in the terminal/)).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
 /** The message box of the open Agent view and the dialog dock that replaces it while the agent has a dialog open. */

@@ -992,8 +992,7 @@ timeline, and the card is where it is answered:
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
   agent says you declined). The answers are read from the result text (Claude Code `"Q"="A"`, Codex `{"answers":{id:{answers}}}`),
   so the companion needs no update.
-- **The terminal only when the card cannot answer.** A question with more than 8 options, a Codex multi-select, or a pane the
-  composer is not bound to shows its options once, as text, with one **Show terminal** button.
+- **Native controls through connection loss.** For a single supported pending question, the same choice buttons, checkboxes and custom field stay mounted while the binding is unavailable or busy. They are disabled until the live input guard is ready, retaining unsent choices and text. Reconnect does not submit anything. A question with more than 8 options, an unsupported Codex multi-select, or several pending calls without verified call identity remains read-only with an in-place explanation; no card asks the user to switch to Terminal. Binding several calls needs exact generation proof (#4457/#3050).
 
 The Chat panel's question card is unchanged: options as text, and the note and **Open terminal** button to answer in the
 terminal.
