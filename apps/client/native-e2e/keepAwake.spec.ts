@@ -1,9 +1,7 @@
 import {expect,it} from 'vitest';
 import type {OwnedProcess} from '../../../tests/support/ownedProcess';
-import {SshFixture} from '../../../tests/support/sshFixture';
 import {NativeGui} from './fixture';
-import {openOwnedSsh,ownedSshGui} from './sshUi';
-import {openAgentsPreferences} from './agentBoardUi';
+import {openOwnedSsh,ownedCompanionSsh,ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
 type PortalRecord={event:'ready'|'inhibit'|'close';handle:string;window:string;flags:number;reason:string};
@@ -17,7 +15,7 @@ const ACQUIRE_AND_CLOSE_MS=6_000;
 
 it('requests a portal idle inhibition only for an opted-in, focused Agent board and closes that exact request when Preferences, focus, the board or the opt-in goes away',async()=>{
   fixture.captureSafe=true;
-  const ssh=fixture.ssh=await SshFixture.start(undefined,{privateTtyGroup:true});
+  const {ssh}=await ownedCompanionSsh(fixture);
   const gui=fixture.gui=await NativeGui.start();
   const portal=await gui.portalServer(),pointer=await gui.pointer();
   const {browser,owner}=await openOwnedSsh(gui,ssh);
@@ -32,7 +30,7 @@ it('requests a portal idle inhibition only for an opted-in, focused Agent board 
   // The switch lives on Preferences > Agents and is present only while Preferences is open.
   // Preferences covers the board, so while it is open the board owns no request and the control reads "off" or "paused"; ownership shows only in the portal's records.
   const CONTROL='[data-settings-page="agents"]:not([hidden]) .keep-awake-control';
-  const openSettings=async()=>{await openAgentsPreferences(browser);await browser.$(CONTROL).waitForDisplayed({timeout:20_000});};
+  const openSettings=async()=>{const setup=await browser.$('section.agent-panel:not([hidden])').$('button=Agent hook setup');await setup.waitForClickable({timeout:20_000});await setup.click();await browser.$(CONTROL).waitForDisplayed({timeout:20_000});};
   const closeSettings=async()=>{await (await browser.$('button[aria-label="Close Preferences"]')).click();await browser.$(CONTROL).waitForExist({reverse:true,timeout:10_000});};
   const control=()=>browser.$(CONTROL),checkbox=async()=>(await control()).$('input[type="checkbox"]'),status=async()=>(await control()).$('[role="status"]');
   const shows=(text:string)=>waitFor(`status "${text}"`,async()=>await (await status()).getText()===text);
