@@ -22,8 +22,8 @@ export function urlAt(terminal: Terminal, cell: TerminalCell): string | undefine
     (y > start.y || (y === start.y && x >= start.x)) && (y < end.y || (y === end.y && x <= end.x)))?.text;
 }
 
-/** Only the primary button opens a link: the secondary one asks for the menu instead. */
-const primary = (event: MouseEvent) => !event.button;
+/** Only the primary button opens a link; WebKitGTK may emit a button-0 mouseup while the secondary button is still held. */
+const primary = (event: MouseEvent) => event.button === 0 && (event.buttons & ~1) === 0;
 
 /**
  * Registers URL and host-path detection on `terminal` and routes OSC 8 hyperlinks to the URL handler. xterm asks
