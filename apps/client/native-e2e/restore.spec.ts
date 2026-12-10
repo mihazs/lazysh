@@ -95,7 +95,7 @@ it('restores the same durable Herdr pane after the app is killed, only after exp
   fixture.captureSafe=false;
   const herdr=await HerdrFixture.start(herdrTools(),undefined,false,true);fixture.ssh=herdr;
   const gui=fixture.gui=await NativeGui.startWithDisposableVault();
-  const clients=()=>herdr.displayClients();
+  const clients=()=>herdr.displayClients(undefined,'ssh');
   const {browser,terminal}=await openOwnedRememberedSsh(gui,herdr.ssh,{kind:'herdr',name:herdr.name});
   await gui.assertDisposableCredential('saved');
   const panes=async()=>{
