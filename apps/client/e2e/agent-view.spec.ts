@@ -600,6 +600,8 @@ test('a question the card cannot answer shows its options once and one way to th
 const draftOf=(page:Page)=>agentView(page).getByRole('textbox',{name:'Draft for this terminal',exact:true});
 /** Every control of the dock is at least 44 px, and the dock stays inside the screen, at any of the sizes a phone has with and without its keyboard. */
 async function dockFits(page:Page,dialog:Locator) {
+  // Translated coordinates can differ by one floating-point ULP during the entrance; measure the final hit target.
+  await dialog.evaluate(async node=>{await Promise.all(node.getAnimations().filter(animation=>animation instanceof CSSAnimation && animation.animationName==='agent-dialog-in').map(animation=>animation.finished));});
   const view=page.viewportSize()!;
   const box=(await dialog.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(view.width);expect(box.y+box.height).toBeLessThanOrEqual(view.height);
@@ -609,6 +611,21 @@ async function dockFits(page:Page,dialog:Locator) {
     expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
 }
+test('measures a 44px dialog action after its entrance translation and still rejects a genuinely short action',async({page})=>{
+  await page.setViewportSize({width:1280,height:850});
+  await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>
+    @keyframes agent-dialog-in {0%,80%{transform:translateY(0.030927835px)}100%{transform:none}}
+    section{position:absolute;top:490px;left:50px;animation:agent-dialog-in 1500ms linear forwards}
+    button{box-sizing:border-box;height:44px;width:120px;display:block}
+    </style><section aria-label="Owned dialog"><button>Action</button></section>`);
+  const dialog=page.getByRole('region',{name:'Owned dialog'}),control=dialog.getByRole('button');
+  expect(await control.evaluate(node=>getComputedStyle(node).height)).toBe('44px');
+  expect((await control.boundingBox())!.height).toBeLessThan(44);
+  await dockFits(page,dialog);
+  await control.evaluate(node=>node.style.height='43px');
+  await expect(dockFits(page,dialog)).rejects.toThrow(/toBeGreaterThanOrEqual/);
+});
+
 for(const [width,height] of [[390,844],[390,500],[320,480]]) {
   test(`${width}x${height}: a dialog of the agent replaces the message box until it closes in the terminal, which returns it with the draft and the focus`,async({page})=>{
     await page.setViewportSize({width,height});
