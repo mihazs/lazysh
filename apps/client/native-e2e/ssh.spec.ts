@@ -243,6 +243,11 @@ it('generates an encrypted identity and logs in with its public key',async()=>{
     // Generation derives the passphrase key with bcrypt, which is slow in a debug build.
     const publicKey=await panel.$('textarea[readonly]');await publicKey.waitForDisplayed({timeout:60_000});
     const authorized=await publicKey.getValue();expect(authorized).toMatch(/^ssh-ed25519 /);
+    gui.stage='owned generated public key clipboard';
+    const sentinel=`BEFORE_${ssh.nonce}`;
+    await gui.seedClipboard(sentinel);
+    await (await panel.$('button=Copy public key')).click();
+    await gui.browser!.waitUntil(async()=>await gui.readClipboard()===authorized,{timeout:10_000,timeoutMsg:'Copied public key did not reach the owned X clipboard'});
     await writeFile(join(ssh.directory,'authorized_keys'),authorized+'\n',{mode:0o600});
     await (await panel.$('button=Use for connection')).click();
     expect(await (await (await connect.$('label*=Key passphrase (if encrypted)')).$('input[type="password"]')).getValue()).toBe(passphrase);
