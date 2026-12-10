@@ -1,5 +1,9 @@
 # @lazysh/auth-tab
 
+## 2.40.0
+
+No changes in this release.
+
 ## 2.39.2
 
 No changes in this release.

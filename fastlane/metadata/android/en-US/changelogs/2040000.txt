@@ -1,0 +1,7 @@
+- show when a reported agent session still has its verified live process
+- read Claude Code's suggested next prompt on the native engine, Herdr and Zellij
+- show recorded Codex follow-up questions as native history
+- mirror OpenCode composer drafts into the guarded tmux input box
+- cancel a single Claude Code question from the Agent view
+- show Stop in the Agent view only while the agent runs a turn
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.40.0

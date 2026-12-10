@@ -10,6 +10,34 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.40.0] - 2026-12-10
+
+### New
+
+- **agents:** show when a reported agent session still has its verified live process ([#4397](https://github.com/mihazs/lazysh/pull/4397))
+- **agents:** read Claude Code's suggested next prompt on the native engine, Herdr and Zellij ([#4268](https://github.com/mihazs/lazysh/pull/4268))
+- **agents:** show recorded Codex follow-up questions as native history ([#4513](https://github.com/mihazs/lazysh/pull/4513))
+- **agents:** mirror OpenCode composer drafts into the guarded tmux input box ([#4385](https://github.com/mihazs/lazysh/pull/4385))
+- **agents:** cancel a single Claude Code question from the Agent view ([#4393](https://github.com/mihazs/lazysh/pull/4393))
+
+### Fixed
+
+- **agent:** show Stop in the Agent view only while the agent runs a turn ([#4375](https://github.com/mihazs/lazysh/pull/4375))
+- **test:** keep connected sidebar layout, activity and host handback checks independently bounded ([#4476](https://github.com/mihazs/lazysh/pull/4476))
+- **terminal:** batch automatic xterm replies so a busy host cannot crowd out typing ([#4478](https://github.com/mihazs/lazysh/pull/4478))
+- **test:** use the owned fixture shell in native tmux handback ([#4485](https://github.com/mihazs/lazysh/pull/4485))
+- **herdr:** deliver native Agent view choices through the guarded picker ([#4512](https://github.com/mihazs/lazysh/pull/4512))
+- **agents:** keep Codex follow-up questions answerable in Agent view ([#4504](https://github.com/mihazs/lazysh/pull/4504))
+- **zellij:** distinguish unreadable client lists from unattached sessions ([#4487](https://github.com/mihazs/lazysh/pull/4487))
+- **test:** reset owned Herdr history before Appium worker attempts ([#4435](https://github.com/mihazs/lazysh/pull/4435))
+- **ssh:** tolerate brief contention when opening Agent View channels ([#4482](https://github.com/mihazs/lazysh/pull/4482))
+- **agents:** keep mirroring the composer into the agent's input box when a clear leaves text ([#4373](https://github.com/mihazs/lazysh/pull/4373))
+- **browser:** keep the adaptive quality rung at the exact delivery threshold ([#4468](https://github.com/mihazs/lazysh/pull/4468))
+
+### Under the hood
+
+- **agents:** verify the composer hold when a queued Codex question becomes answerable ([#4481](https://github.com/mihazs/lazysh/pull/4481))
+
 ## [2.39.2] - 2026-12-10
 
 ### Fixed

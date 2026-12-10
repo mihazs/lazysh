@@ -1,5 +1,34 @@
 # @lazysh/agent
 
+## 2.40.0
+
+### Minor Changes
+
+- feat(agents): show when a reported agent session still has its verified live process ([#4397](https://github.com/mihazs/lazysh/pull/4397))
+
+  <details><summary>Details</summary>
+
+  A linked session row displays a read-only Live process label only after the companion revalidates the exact observed process. Older companions and unverified or exited processes remain unmarked.
+
+  </details>
+- feat(agents): show recorded Codex follow-up questions as native history ([#4513](https://github.com/mihazs/lazysh/pull/4513))
+
+  <details><summary>Details</summary>
+
+  Codex's structured asynchronous questions now appear as a read-only conversation card with the recorded choices. A historical question is not assumed to be live or unanswered. Older clients still receive and display the original assistant text.
+
+  </details>
+
+### Patch Changes
+
+- fix(browser): keep the adaptive quality rung at the exact delivery threshold ([#4468](https://github.com/mihazs/lazysh/pull/4468))
+
+  <details><summary>Details</summary>
+
+  Floating-point rounding could incorrectly lower quality when the host was delivering exactly the required share of frames. Compare the existing 80% threshold and useful-frame-rate cap exactly, without changing adaptive quality defaults or timing.
+
+  </details>
+
 ## 2.39.2
 
 ### Patch Changes
