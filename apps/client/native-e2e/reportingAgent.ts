@@ -179,7 +179,7 @@ async function sshConnections(port:number) {
 /**
  * The stand-in in a real guarded Herdr pane, started under the name `claude` because Herdr detects an agent by its process. Herdr
  * links the conversation of the focused pane by the session that agent reports, which the transcript below answers to; the
- * stand-in reports its state to Herdr's own CLI (see its `hook`).
+ * stand-in reports its session to Herdr's own CLI; question cases also write the companion's real hook report to its default private XDG state.
  */
 export class HerdrReportingAgent extends ReportingAgent {
   private constructor(gui:NativeGui,private readonly herdr:HerdrFixture,browser:Browser,terminal:ReportingAgent['terminal'],private readonly paneId:string) {super(gui,herdr.ssh,browser,terminal);}
@@ -191,7 +191,7 @@ export class HerdrReportingAgent extends ReportingAgent {
     return {pane:[info.pane_id,info.terminal_id,info.tab_id,info.scroll.max_offset_from_bottom].join(':'),clients:connections.join('\n'),count:connections.length};
   }
 
-  static async start(fixture:Fixture,managedBinary?:string) {
+  static async start(fixture:Fixture,managedBinary?:string,reportQuestions=false) {
     fixture.captureSafe=false;
     const tools=herdrTools();
     tools.sftp=true; // The reporting agent can receive file attachments over its owned SSH host.
@@ -208,7 +208,7 @@ export class HerdrReportingAgent extends ReportingAgent {
     const tab=JSON.parse(await herdr.run(['tab','create','--workspace',herdr.metadata().agent.workspaceId,'--cwd',directory,'--label','OWNED_AGENT','--focus'])).result;
     const pane:string=tab.root_pane.pane_id;
     // Output before the agent starts is the scrollback a switch must not lose; the agent only clears the visible screen.
-    await herdr.run(['pane','run',pane,`${earlierOutput}; exec '${directory}/bin/claude' '${script}' '${transcript}' '${directory}/agent.log' '${directory}/bin/lazysh-agent' '${directory}/state' keys`]);
+    await herdr.run(['pane','run',pane,`${earlierOutput}; exec '${directory}/bin/claude' '${script}' '${transcript}' '${directory}/agent.log' '${directory}/bin/lazysh-agent' '${directory}/state/lazysh' ${reportQuestions?'report':'keys'}`]);
     // Herdr admits a session report only while it detects the agent, which it does a moment after the process starts.
     await vi.waitFor(async()=>{
       const agents:{pane_id:string;agent:string}[]=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
