@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {codexModelWindow, dialogScreen, fakeTerminal, modelScreen, onTmux} from './test/agentDialogScreens';
+import {codexModelWindow, dialogScreen, fakeTerminal, memoryToggleScreen, modelScreen, onTmux} from './test/agentDialogScreens';
 import {mountPicker} from './test/mountPicker';
 import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import AgentPickerDock from './AgentPickerDock';
@@ -75,6 +75,15 @@ it('moves the highlight, reads it back, and only then presses Enter, once', asyn
   // tapped, then as read back with the chosen option highlighted.
   expect(answers.map(body => body.kind === 'pick' ? body.seen : undefined)).toEqual([modelRows(model(5)), modelRows(model(4))]);
   expect(modelRows(model(5))).not.toEqual(modelRows(model(4)));
+});
+
+it('does not select a memory file if focus moves onto the Auto-memory toggle after the card was drawn', async () => {
+  mount(onTmux(fixture('claude-2.1.326-memory-project')));
+  await waitFor(() => expect(option('Project instructions').disabled).toBe(false));
+  screenOf.set(onTmux(memoryToggleScreen()), false);
+  fireEvent.click(option('Project instructions'));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
+  expect(keys()).toEqual([]);
 });
 
 it('presses Enter alone for the option that is already highlighted, and picks with a digit on a desktop keyboard', async () => {
