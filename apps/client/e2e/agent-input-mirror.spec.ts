@@ -33,10 +33,10 @@ test('pastes only what the composer added, then says why the terminal did not ta
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
   await expect(field).toHaveValue('hello wor');
   await field.pressSequentially('ld');
-  // The fixture's pane never redraws: the suffix does not show, so the whole box is cleared, and it does not empty either.
+  // The fixture's pane never redraws: the suffix does not show, so the whole box is cleared (twice, it does not move), pasted over, and the paste does not show either.
   const written=()=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {kind:string;input?:{kind:string}}).kind==='input'?[(action as {input:unknown}).input]:[]));
-  await expect.poll(written,{timeout:10000}).toEqual([{kind:'insert',text:'ld'},{kind:'clear_input',lines:1}]);
-  await expect(agent.getByText("Not mirrored: the terminal's message box could not be emptied.")).toBeVisible({timeout:10000});
+  await expect.poll(written,{timeout:15000}).toEqual([{kind:'insert',text:'ld'},{kind:'clear_input',lines:1,end:true},{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello world'}]);
+  await expect(agent.getByText("Not mirrored: the terminal's message box could not be emptied.")).toBeVisible({timeout:15000});
   const retry=agent.getByRole('button',{name:'Retry'});
   await expect(retry).toBeVisible();
   // The note sits under the field row: Send keeps its row.
@@ -111,4 +111,32 @@ test('writes nothing into the box while the agent shows a dialog, and writes the
   await page.evaluate(()=>window.agentViewDesign.typeInTerminal(''));
   await expect(agent.getByRole('region',{name:'Dialog in the terminal',exact:true})).toHaveCount(0);
   await expect.poll(()=>box(page)).toBe('hello');
+});
+
+test('keeps up with typing and deleting on a pane that redraws slowly, with no Not mirrored note on the way',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:'',slow:900});
+  const field=composer(agent);
+  await field.pressSequentially('hello world',{delay:150});
+  await expect.poll(()=>box(page),{timeout:15000}).toBe('hello world');
+  await field.press('Backspace');await field.press('Backspace');
+  await expect.poll(()=>box(page),{timeout:15000}).toBe('hello wor');
+  await field.pressSequentially('ld!',{delay:150});
+  await expect.poll(()=>box(page),{timeout:15000}).toBe('hello world!');
+  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  expect(await writes(page)).not.toContain('send');
+});
+
+test('writes an edited draft into a box that draws the agent\'s suggestion back when it is emptied',async({page})=>{
+  const suggestion='is it done yet?';
+  const agent=await openAgentView(page,{messages:[],box:suggestion,suggestion});
+  const field=composer(agent);
+  await field.press('End');
+  for(let index=0;index<10;index++)await field.press('Backspace');
+  await expect(field).toHaveValue('is it');
+  await expect.poll(()=>box(page),{timeout:15000}).toBe('is it');
+  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
+  await field.fill('');
+  await expect.poll(()=>box(page),{timeout:15000}).toBe(suggestion);
+  await expect(field).toHaveValue('');
+  await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
 });
