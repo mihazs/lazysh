@@ -291,8 +291,8 @@ impl AppState {
         }
         let _ = self.credential_changes.send(host_id.to_owned());
     }
-    pub(crate) async fn cancel_for_renderer_rebind(&self) {
-        crate::terminal_core::close_all();
+    pub(crate) async fn cancel_for_renderer_rebind(&self) -> Vec<String> {
+        let cores = crate::terminal_core::close_all();
         let sessions = {
             let mut active = self.sessions.lock().await;
             let mut retiring = self.retiring.lock().await;
@@ -353,6 +353,7 @@ impl AppState {
             .lock()
             .await
             .retain(|_, session| !*session.renderer_gone.borrow());
+        cores
     }
     fn config(&self) -> Result<std::sync::MutexGuard<'_, Config>> {
         self.config
