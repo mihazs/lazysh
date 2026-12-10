@@ -1,5 +1,113 @@
 # @lazysh/client
 
+## 2.40.0
+
+### Minor Changes
+
+- feat(agents): show when a reported agent session still has its verified live process ([#4397](https://github.com/mihazs/lazysh/pull/4397))
+
+  <details><summary>Details</summary>
+
+  A linked session row displays a read-only Live process label only after the companion revalidates the exact observed process. Older companions and unverified or exited processes remain unmarked.
+
+  </details>
+- feat(agents): read Claude Code's suggested next prompt on the native engine, Herdr and Zellij ([#4268](https://github.com/mihazs/lazysh/pull/4268))
+
+  <details><summary>Details</summary>
+
+  The Agent view composer now shows the suggested next prompt as its placeholder, and the input box mirror no longer takes it for typed text, on the native terminal engine, Herdr and Zellij as it already did on tmux with the xterm.js engine. The native core tells which cells are drawn faint, and the host reads of a Herdr pane (`herdr agent read --format ansi`) and of a Zellij pane (`zellij action dump-screen --ansi`) keep which text is faint. A Zellij that does not accept `--ansi` is read as before, without a suggestion.
+
+  </details>
+- feat(agents): show recorded Codex follow-up questions as native history ([#4513](https://github.com/mihazs/lazysh/pull/4513))
+
+  <details><summary>Details</summary>
+
+  Codex's structured asynchronous questions now appear as a read-only conversation card with the recorded choices. A historical question is not assumed to be live or unanswered. Older clients still receive and display the original assistant text.
+
+  </details>
+- feat(agents): mirror OpenCode composer drafts into the guarded tmux input box ([#4385](https://github.com/mihazs/lazysh/pull/4385))
+
+  <details><summary>Details</summary>
+
+  Typing or editing a draft in the Agent view now writes the text into OpenCode 2.3.2’s input box without submitting it. Herdr and Zellij writes remain unchanged.
+
+  </details>
+- feat(agents): cancel a single Claude Code question from the Agent view ([#4393](https://github.com/mihazs/lazysh/pull/4393))
+
+  <details><summary>Details</summary>
+
+  The question card checks the exact live header, question and Escape footer before cancellation, including wrapped footers. After the one guarded Escape, further answers remain disabled.
+
+  </details>
+
+### Patch Changes
+
+- fix(agent): show Stop in the Agent view only while the agent runs a turn ([#4375](https://github.com/mihazs/lazysh/pull/4375))
+
+  <details><summary>Details</summary>
+
+  Request stop no longer sits beside Send when the agent is idle, waiting for an answer or blocked on a dialog. It appears as soon as a turn starts and stays 600 ms after the last working signal. Send and the message box do not move when it goes.
+
+  </details>
+- fix(test): keep connected sidebar layout, activity and host handback checks independently bounded ([#4476](https://github.com/mihazs/lazysh/pull/4476))
+- fix(terminal): batch automatic xterm replies so a busy host cannot crowd out typing ([#4478](https://github.com/mihazs/lazysh/pull/4478))
+- fix(test): use the owned fixture shell in native tmux handback ([#4485](https://github.com/mihazs/lazysh/pull/4485))
+
+  <details><summary>Details</summary>
+
+  The native Android verification explicitly starts its private tmux panes with the same shell on every runner and checks the shell before attachment. It still requires the original outer shell to resume after the private server exits; no app or terminal behavior changes.
+
+  </details>
+- fix(herdr): deliver native Agent view choices through the guarded picker ([#4512](https://github.com/mihazs/lazysh/pull/4512))
+
+  <details><summary>Details</summary>
+
+  The managed Herdr guard now receives ordinary picker moves and Enter without the unsupported optional Space flag, so exact verified question choices can be answered in place.
+
+  </details>
+- fix(agents): keep Codex follow-up questions answerable in Agent view ([#4504](https://github.com/mihazs/lazysh/pull/4504))
+
+  <details><summary>Details</summary>
+
+  A question opened while Codex is still working now remains visible in the Agent view. The question's controls wait for the guarded input connection instead of directing the user to Terminal; reconnect does not send the composer draft or repeat an answer.
+
+  </details>
+- fix(zellij): distinguish unreadable client lists from unattached sessions ([#4487](https://github.com/mihazs/lazysh/pull/4487))
+
+  <details><summary>Details</summary>
+
+  Jump To only accepts a recognized client listing and refuses an unreadable response without sending a tab jump. A valid zero-client response and the multi-client refusal retain their existing behavior.
+
+  </details>
+- fix(test): reset owned Herdr history before Appium worker attempts ([#4435](https://github.com/mihazs/lazysh/pull/4435))
+
+  <details><summary>Details</summary>
+
+  Establish the newest synthetic history tail for each worker, including retries, while preserving previous owned toolbar-key bytes, refuse a worker whose reset failed, and retain bounded host evidence after a failure without changing the UI swipe acceptance verdict.
+
+  </details>
+- fix(ssh): tolerate brief contention when opening Agent View channels ([#4482](https://github.com/mihazs/lazysh/pull/4482))
+
+  <details><summary>Details</summary>
+
+  A busy connection now waits up to one second for one of its existing channel-opening slots rather than rejecting immediately. Cancellation, the original deadline and the limit on unconfirmed channels still apply.
+
+  </details>
+- test(agents): verify the composer hold when a queued Codex question becomes answerable ([#4481](https://github.com/mihazs/lazysh/pull/4481))
+
+  <details><summary>Details</summary>
+
+  The acceptance test checks the expanded card and the composer hold together, including the text-answer page. No production behavior or defaults change.
+
+  </details>
+- fix(agents): keep mirroring the composer into the agent's input box when a clear leaves text ([#4373](https://github.com/mihazs/lazysh/pull/4373))
+
+  <details><summary>Details</summary>
+
+  Claude Code draws its suggested next prompt back into the input box after every Ctrl+U, and the native engine, Herdr and Zellij read it as typed text, so a clear never saw the box empty and every later write was refused. Emptying the box now repeats Ctrl+E and Ctrl+U while text is left (up to 4 rounds), types over a suggestion that comes back and reads the paste back, and keeps its record of the box in step with each round. A write the host failed is tried again twice before the note shows, and typing on writes again and clears the note.
+
+  </details>
+
 ## 2.39.2
 
 ### Patch Changes
