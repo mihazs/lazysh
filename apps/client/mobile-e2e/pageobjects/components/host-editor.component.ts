@@ -19,8 +19,8 @@ class HostEditorComponent extends Page {
     await this.enter(() => this.port, host.port);
     await this.enter(() => this.username, host.username);
   }
-  /** The owned hosts speak SSH only: Auto would try Mosh and Eternal Terminal first and wait for each to fail. */
-  async useSsh() { await this.in(async () => { await $('[data-testid=host-transport-open]').click(); await this.transport.waitForDisplayed(); await this.transport.selectByAttribute('value', 'ssh'); await $('[data-testid=host-transport-back]').click(); }); }
+  /** Choose the owned host transport explicitly, not Auto. */
+  async useTransport(transport: 'ssh' | 'mosh') { await this.in(async () => { await $('[data-testid=host-transport-open]').click(); await this.transport.waitForDisplayed(); await this.transport.selectByAttribute('value', transport); await $('[data-testid=host-transport-back]').click(); }); }
   async saveHost() { await this.closeKeyboard(); await this.tap(() => this.save); }
 }
 export default new HostEditorComponent();
