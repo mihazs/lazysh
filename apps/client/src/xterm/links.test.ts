@@ -30,6 +30,9 @@ describe('with a real xterm buffer',()=>{
     installTerminalLinks(terminal,url=>opened.push(url));
     const links=await new Promise<{text:string;activate:(event:MouseEvent,text:string)=>void}[]|undefined>(resolve=>provider.provideLinks(3,resolve));
     expect(links?.map(link=>link.text)).toEqual([long]);
+    // WebKitGTK emits a synthetic primary-looking mouseup while the right button remains held.
+    links![0].activate(new MouseEvent('mouseup',{button:0,buttons:2}),links![0].text);
+    expect(opened).toEqual([]);
     links![0].activate(new MouseEvent('click'),links![0].text);
     expect(opened).toEqual([long]);
     expect(typeof terminal.options.linkHandler?.activate).toBe('function');
@@ -123,6 +126,7 @@ describe('with a real xterm buffer',()=>{
         const opened:string[]=[];
         installTerminalLinks(terminal,url=>opened.push(url),undefined,()=>{});
         terminal.options.linkHandler?.activate(new MouseEvent('mouseup',{button:2}),'https://owned.invalid/real',{start:{x:1,y:2},end:{x:2,y:2}});
+        terminal.options.linkHandler?.activate(new MouseEvent('mouseup',{button:0,buttons:2}),'https://owned.invalid/real',{start:{x:1,y:2},end:{x:2,y:2}});
         expect(opened).toEqual([]);
         terminal.options.linkHandler?.activate(new MouseEvent('mouseup',{button:0}),'https://owned.invalid/real',{start:{x:1,y:2},end:{x:2,y:2}});
         expect(opened).toEqual(['https://owned.invalid/real']);
