@@ -74,7 +74,9 @@ it('merges the reported agents of two owned SSH hosts by state, host and project
   expect(await layout()).toEqual([
     {state:'needs_attention',hosts:[{host:FIRST,projects:[{project:`alpha on ${FIRST}`,rows:['Agent needs attention']}]}]},
     {state:'working',hosts:[{host:FIRST,projects:[{project:`docs on ${FIRST}`,rows:['Working on your prompt']},{project:`alpha on ${FIRST}`,rows:['Bash']}]}]},
+    {state:'done',hosts:[]},
   ]);
+  expect(await panel.$('section.agent-column[data-state="done"]').getAttribute('data-empty')).toBe('true');
 
   gui.stage='owned all-hosts open a row';
   // A working row: a Needs you row with a pane opens the pending card in the Agent view instead of the board.
