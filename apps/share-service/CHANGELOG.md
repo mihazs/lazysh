@@ -1,5 +1,9 @@
 # @lazysh/share-service
 
+## 2.39.0
+
+No changes in this release.
+
 ## 2.38.1
 
 No changes in this release.

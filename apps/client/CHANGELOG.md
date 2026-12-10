@@ -1,5 +1,90 @@
 # @lazysh/client
 
+## 2.39.0
+
+### Minor Changes
+
+- feat(agents): open Claude Code memory files from the Agent view ([#4381](https://github.com/mihazs/lazysh/pull/4381))
+
+  <details><summary>Details</summary>
+
+  The file list uses the live Enter-to-select footer to distinguish its focus from the Auto-memory toggle, which stays in the terminal.
+
+  </details>
+
+### Patch Changes
+
+- test(native): verify OpenCode's two-Escape Stop without a resend ([#4411](https://github.com/mihazs/lazysh/pull/4411))
+
+  <details><summary>Details</summary>
+
+  The owned OpenCode fixture now matches the documented two-Escape interrupt; other agents still take one. Switching views must never resend either.
+
+  </details>
+- fix(terminal): do not open a URL while a secondary mouse button is held ([#4413](https://github.com/mihazs/lazysh/pull/4413))
+
+  <details><summary>Details</summary>
+
+  On WebKitGTK, a right-click opens the link menu but may emit a synthetic button-0 mouseup. The opener now rejects that event and leaves the menu as the only action.
+
+  </details>
+- test(native): use the visible Agent setup and Herdr conversation chooser ([#4410](https://github.com/mihazs/lazysh/pull/4410))
+
+  <details><summary>Details</summary>
+
+  Keep the native acceptance tests aligned with the actual entry points without dropping the companion-source or conversation assertions.
+
+  </details>
+- test(windows): use the owned SSH server in refusal diagnostics ([#4416](https://github.com/mihazs/lazysh/pull/4416))
+
+  <details><summary>Details</summary>
+
+  Restore compilation of the Windows native SSH acceptance fixture without changing its refusal assertions.
+
+  </details>
+- fix(native): restore missing permissions for native terminal, agent and notification actions ([#4383](https://github.com/mihazs/lazysh/pull/4383))
+
+  <details><summary>Details</summary>
+
+  Allow the five already registered commands from the local main window so native selection reflow, Codex child threads, desktop push enrollment and foreground proof can invoke their existing guarded handlers. Remote pages remain denied.
+
+  </details>
+- test(native): exercise the current theme picker, board, and terminal pane ([#4420](https://github.com/mihazs/lazysh/pull/4420))
+
+  <details><summary>Details</summary>
+
+  Keep native acceptance aligned with the public controls while preserving the original behavior checks.
+
+  </details>
+- test(android): open Jump To and jump windows on an owned rmux 0.11.0 display through the real Android UI ([#4282](https://github.com/mihazs/lazysh/pull/4282))
+
+  <details><summary>Details</summary>
+
+  The `native-android-terminal-rmux` job now installs the pinned rmux 0.11.0 release, and its Android case opens Jump To on the attached rmux session, checks that the displayed window carries the one Current marker, jumps to the other window and detaches and reattaches on it. The host checks that the original server and panes survived. Test-only; no behaviour changes.
+
+  </details>
+- fix(android): retire native terminal surfaces when their renderer sessions end ([#4424](https://github.com/mihazs/lazysh/pull/4424))
+
+  <details><summary>Details</summary>
+
+  A replaced WebView now releases the native surfaces of the retired cores as well as the cores themselves. Stopping and resuming the existing renderer still preserves its native session.
+
+  </details>
+- fix(agents): show Codex's queued follow-up questions in Agent View ([#4406](https://github.com/mihazs/lazysh/pull/4406))
+
+  <details><summary>Details</summary>
+
+  Open a queued question without interrupting Codex or hiding the composer, and answer supported choices and short text from the live screen on guarded backends. A question that cannot be answered safely still has **Show terminal**.
+
+  </details>
+- test(native): open published companion setup from the connected terminal ([#4429](https://github.com/mihazs/lazysh/pull/4429))
+
+  <details><summary>Details</summary>
+
+  Keep the actual public companion installation and exact-byte reuse check on visible Preferences navigation.
+
+  </details>
+
 ## 2.38.1
 
 ### Patch Changes
