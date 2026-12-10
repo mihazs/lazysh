@@ -707,6 +707,18 @@ impl TerminalRuntime {
             .collect()
     }
 
+    /// The ink of absolute rows (`Terminal::screen_row_ink`): per column `f` faint text, `t` other text, a space blank,
+    /// trimmed on the right. The adapter's `readFaintRows` reads it, so a program's faint suggestion is not typed text.
+    /// Bounded like [`read_rows`](Self::read_rows); a row past `u32` is empty.
+    pub fn read_ink(&self, first: usize, count: usize) -> Result<Vec<String>, Error> {
+        (first..first.saturating_add(count.min(MAX_READ_ROWS)))
+            .map(|row| match u32::try_from(row) {
+                Ok(row) => Ok(self.terminal.screen_row_ink(row)?),
+                Err(_) => Ok(String::new()),
+            })
+            .collect()
+    }
+
     pub fn viewport(&self) -> Result<Viewport, Error> {
         let bar = self.terminal.scrollbar()?;
         Ok(Viewport {

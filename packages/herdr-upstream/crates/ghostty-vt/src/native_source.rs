@@ -5,6 +5,8 @@
 // created); upstream license retained. See ../../PROVENANCE.md.
 //
 // Modified by lazysh: load the default cursor style and blink bindings (#2218).
+//
+// Modified by lazysh: `Terminal::screen_row_ink` below (which cells of a row hold faint text, #4121).
 #[path = "cursor_defaults.rs"]
 mod cursor_defaults;
 
@@ -186,5 +188,36 @@ impl super::Terminal {
         }
         self.max_scrollback = bytes;
         Ok(())
+    }
+}
+
+impl super::Terminal {
+    /// What a screen row holds, one character per column: `f` for text drawn faint (SGR 2), `t` for any other
+    /// text, a space for a blank cell; trailing blanks are trimmed. A row past the end is empty (#4121).
+    pub fn screen_row_ink(&self, row: u32) -> Result<String, Error> {
+        if row as usize >= self.total_rows()? {
+            return Ok(String::new());
+        }
+        let mut grid_ref = self.grid_ref(super::ghostty_screen_point(0, row))?;
+        let (mut graphemes, mut ink) = (Vec::new(), String::new());
+        for x in 0..self.cols()? {
+            grid_ref.x = x;
+            super::grid_ref_graphemes_into(&grid_ref, &mut graphemes)?;
+            if !graphemes
+                .iter()
+                .any(|&code| char::from_u32(code).is_some_and(|c| !c.is_whitespace()))
+            {
+                ink.push(' ');
+                continue;
+            }
+            let mut style = ffi::GhosttyStyle {
+                size: std::mem::size_of::<ffi::GhosttyStyle>(),
+                ..Default::default()
+            };
+            unsafe { ffi::ghostty_grid_ref_style(&grid_ref, &mut style).into_result()? };
+            ink.push(if style.faint { 'f' } else { 't' });
+        }
+        ink.truncate(ink.trim_end().len());
+        Ok(ink)
     }
 }
