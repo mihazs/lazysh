@@ -33,6 +33,7 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
   // A tap that landed as the dialog appeared, or as it changed under the finger, must not answer.
   useEffect(() => {setReadyFor(undefined); setPhase('idle'); const timer = setTimeout(() => setReadyFor(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
   const live = !!control?.ready && !control.busy && answerable;
+  const checklist=kind==='multi', canToggle=control?.pickSpace!==false;
   const busy = readyFor !== signature || phase === 'sending' || !live;
   const latest = useRef({control, dialog});
   latest.current = {control, dialog};
@@ -49,7 +50,7 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
     for (const answer of step(now)) if (!await bound.answer(answer)) {setPhase(same(shown, await read()) ? 'failed' : 'stale'); return;}
     setPhase(await settles() ? 'idle' : failed);
   }
-  const toggle = (index: number) => act(now => [{kind: 'pick', rows: index - now.selected, enter: false, space: true, seen: now.rows}], now => now?.options[index]?.checked !== dialog.options[index]?.checked, 'notTicked');
+  const toggle = (index: number) => {if(!canToggle)return;return act(now => [{kind: 'pick', rows: index - now.selected, enter: false, space: true, seen: now.rows}], now => now?.options[index]?.checked !== dialog.options[index]?.checked, 'notTicked');};
   const submit = async () => {
     // The highlight goes to the confirming row first and is read back; Enter is pressed only once the screen shows it there.
     const last = dialog.options.length;
@@ -61,15 +62,17 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
   const cancel = () => act(now => [{kind: 'dismiss', seen: now.rows}], now => !now || now.kind !== kind);
   const field = dialog.input;
   return <DialogDock sessionId={sessionId} dialog={{
-    id: 'form', title: dialog.title, body: dialog.body, fresh, multiple: kind === 'multi',
-    options: dialog.options.map((option, index) => ({label: option.label, checked: option.checked, current: index === dialog.selected, ...live ? {disabled: busy, onSelect: () => void toggle(index)} : {}})),
+    id: 'form', title: dialog.title, body: dialog.body, fresh, multiple: checklist,
+    options: dialog.options.map((option, index) => ({label: option.label, checked: option.checked, current: index === dialog.selected, ...live || checklist ? {disabled: busy || (checklist&&!canToggle), onSelect: () => void toggle(index)} : {}})),
     other: field && !field.secret && live ? {label: field.label, submit: t('agentFormSend'), disabled: busy, onSubmit: text => void send(text)} : undefined,
-    hints: dialog.hint, note: field?.secret ? t('agentFormSecret') : !live ? t('agentPickerTerminalOnly') : undefined,
+    hints: dialog.hint, note: field?.secret ? t('agentFormSecret') : checklist ?
+      (!answerable ? t('agentAsyncQuestionUnavailable') : control?.ready&&!canToggle ? t('agentFormChecklistUnavailable') : control?.failed ? t('agentAsyncQuestionDisconnected') : !control?.ready ? t('agentAsyncQuestionBinding') : undefined)
+      : !live ? t('agentPickerTerminalOnly') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined,
     actions: [
-      ...dialog.submit && live ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy, onClick: () => void submit()}] : [],
-      ...live && dialog.cancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
-      {id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal},
+      ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy, onClick: () => void submit()}] : [],
+      ...(live||checklist) && dialog.cancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
+      ...checklist ? control?.failed&&control.rebind?[{id:'reconnect',label:t('agentAsyncQuestionReconnect'),disabled:control.busy,onClick:control.rebind}]:[] : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
     ],
   }}/>;
 }

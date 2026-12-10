@@ -6,9 +6,9 @@ import {invoke} from '@tauri-apps/api/core';
 import {applyAccessStatus,bindProtectedInvoke,captureAccess} from './access';
 import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {t,uiI18n} from './i18n/core';
-import ChatTerminalInput,{type TerminalControl,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
+import ChatTerminalInput,{type TerminalControl,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
 
-import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrChatReply} from './test/herdrChat';
+import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrChatReply} from './test/herdrChat';
 import {confirmChatTerminal as confirm} from './test/confirmChatTerminal';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
 import {tmuxChatSource as source,tmuxChatTarget as target,tmuxChatReceipt as receipt,tmuxChatSnapshot as snapshot,tmuxChatBound as bound,tmuxChatReply as nativeReply,tmuxChatReaderSource} from './test/tmuxChat';
@@ -194,14 +194,40 @@ function herdrFixture(overrides:Partial<ComponentProps<typeof ChatTerminalInput>
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   return fixture({labels:herdrLabels,...overrides});
 }
+it.each(['old','malformed','current'] as const)('uses only the exact running Herdr feature proof (%s)',async mode=>{
+  let control:TerminalControl|undefined;
+  const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
+  herdrFixture({source:reader,onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    if((args as {action:{kind:string}}).action.kind==='capabilities') {
+      if(mode==='old')return Promise.reject({kind:'herdr_chat_unavailable'});
+      return Promise.resolve(mode==='malformed'?{...herdrCapabilities,unexpected:true}:herdrCapabilities);
+    }
+    return herdrChatReply(command,args);
+  });
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  const advertised=mode==='current';
+  expect(control).toMatchObject({pickSpace:advertised,asyncQuestions:advertised,advancedAsyncQuestions:advertised});
+  const seen=['Pick one','1. Yes','Enter to confirm'];
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:false,space:true,seen})).toBe(advertised);});
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
+  expect(actions().filter(a=>a.kind==='input').map(a=>a.operation)).toEqual(advertised?[1,2]:[1]);
+  expect(actions().filter(a=>a.kind==='release')).toEqual([]);
+  expect(control?.ready).toBe(true);
+});
+it('rejects inconsistent or extra running-guard feature fields',()=>{
+  expect(parseHerdrCapabilities(herdrCapabilities)).toEqual({pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true});
+  for(const value of [{...herdrCapabilities,unexpected:true},{...herdrCapabilities,asyncQuestions:false},{}])expect(()=>parseHerdrCapabilities(value)).toThrow();
+});
+
 it('requires explicit guarded Herdr preparation and confirmation on the original child session',async()=>{
   const {sent}=herdrFixture({source:tmuxChatReaderSource('hermes','original-db-session'),draft:'- first\n\t世界'});
   expect(invoke).not.toHaveBeenCalled();expect(screen.queryByText(t('chatTerminalPasteNote'))).toBeNull();await confirm();
-  expect(actions()).toEqual([{kind:'status'},{kind:'prepare',source:tmuxChatReaderSource('hermes','original-db-session')},{kind:'confirm',candidate:herdrCandidate,source:tmuxChatReaderSource('hermes','original-db-session')}]);
+  expect(actions()).toEqual([{kind:'status'},{kind:'prepare',source:tmuxChatReaderSource('hermes','original-db-session')},{kind:'confirm',candidate:herdrCandidate,source:tmuxChatReaderSource('hermes','original-db-session')},{kind:'capabilities'}]);
   for(const value of [herdrTarget.workspace,herdrTarget.tab,herdrTarget.pane,herdrTarget.terminal])expect(screen.getByText(value)).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalSend')}));await screen.findByText(t('chatHerdrSent'));
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalStop')}));await screen.findByText(t('chatHerdrStopRequested'));
-  expect(actions().slice(3)).toEqual([{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:1,input:{kind:'send',text:'- first\n\t世界'}},{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:2,input:{kind:'request_stop'}}]);
+  expect(actions().slice(4)).toEqual([{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:1,input:{kind:'send',text:'- first\n\t世界'}},{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:2,input:{kind:'request_stop'}}]);
   expect(sent).toHaveBeenCalledExactlyOnceWith('- first\n\t世界',7);
   expect(vi.mocked(invoke).mock.calls.every(([command,args])=>command==='herdr_chat' && (args as {sessionId:string}).sessionId==='ssh-display')).toBe(true);
   expect(invoke).toHaveBeenLastCalledWith('herdr_chat',expect.anything(),{headers:{'X-Lazysh-Access':'a'.repeat(64)}});
@@ -223,12 +249,12 @@ it('validates exact public Herdr destinations without losing u64 precision',()=>
   expect(parseTerminalBinding({...herdrBound,destination:{...herdrTarget,viewport:{height:24,width:80,y:1,x:0}}},herdrTarget).receipt).toBe(herdrReceipt);
   expect(()=>parseTerminalBinding({...herdrBound,destination:{...herdrTarget,terminal:'other'}},herdrTarget)).toThrow();
 });
-const herdrStaleCases=(['status','prepare','confirm','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
+const herdrStaleCases=(['status','prepare','confirm','capabilities','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
 it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without replay',async({stage,change,outcome})=>{
   const {props,sent,view}=herdrFixture();let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
   vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind===stage?new Promise((yes,no)=>{finish=yes;reject=no;}):herdrChatReply(command,args));
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));
-  if(stage==='confirm'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
+  if(stage==='confirm'||stage==='capabilities'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
   if(stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalSend')}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
   if(change==='session')view.rerender(<ChatTerminalInput {...props} sessionId="replacement"/>);
@@ -236,10 +262,10 @@ it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without re
   else if(change==='backend')view.rerender(<ChatTerminalInput {...props} labels={{...herdrLabels,backend:'tmux'}}/>);
   else if(change==='lease')await act(async()=>{access(true);access();});
   else view.unmount();
-  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:{kind:'delivered',nextOperation:2});});
+  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:stage==='capabilities'?herdrCapabilities:{kind:'delivered',nextOperation:2});});
   expect(sent).not.toHaveBeenCalled();expect(screen.queryByRole('alert')).toBeNull();
   if(stage==='status')expect(actions().filter(action=>action.kind==='prepare')).toHaveLength(0);
-  if(outcome==='success' && ['prepare','confirm'].includes(stage) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
+  if((stage==='capabilities'||(outcome==='success' && ['prepare','confirm'].includes(stage))) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
   expect(actions().filter(action=>action.kind==='input')).toHaveLength(stage==='input'?1:0);
 });
 it.each(['en','pt-BR','es'])('keeps Herdr confirmation and raw target labels through %s locale changes',async locale=>{

@@ -54,7 +54,7 @@ for(const mode of ['single','multiline','uncertain','herdr','herdr-uncertain','h
   for(const value of Object.values(snapshot.destination))await expect(region.getByText(value,{exact:true})).toHaveCount(0);
   await region.getByRole('button',{name:'Confirm this destination',exact:true}).click();
   expect(await region.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-  expect((await page.evaluate(()=>window.terminalInputFixture.actions)).map(action=>action.kind)).toEqual(herdr?['status','prepare','confirm']:['snapshot','bind']);
+  expect((await page.evaluate(()=>window.terminalInputFixture.actions)).map(action=>action.kind)).toEqual(herdr?['status','prepare','confirm','capabilities']:['snapshot','bind']);
   await region.getByRole('button',{name:'Send to terminal',exact:true}).click();
   if(uncertain) {
     await expect(region.getByRole('alert')).toHaveText('Synthetic lost input acknowledgement');
@@ -68,7 +68,7 @@ for(const mode of ['single','multiline','uncertain','herdr','herdr-uncertain','h
   }
   const actions=await page.evaluate(()=>window.terminalInputFixture.actions);
   const receipt=herdr?herdrBound.receipt:tmuxChatBound.receipt;
-  expect(actions).toEqual([...(herdr?[{kind:'status'},{kind:'prepare',source:tmuxChatSource},{kind:'confirm',candidate:herdrPrepared.candidate,source:tmuxChatSource}]:[{kind:'snapshot'},{kind:'bind',destination:snapshot.destination,source:tmuxChatSource}]),{kind:'input',receipt,source:tmuxChatSource,operation:1,input:{kind:'send',text:draft}},uncertain?{kind:'release',receipt}:{kind:'input',receipt,source:tmuxChatSource,operation:2,input:{kind:'request_stop'}}]);
+  expect(actions).toEqual([...(herdr?[{kind:'status'},{kind:'prepare',source:tmuxChatSource},{kind:'confirm',candidate:herdrPrepared.candidate,source:tmuxChatSource},{kind:'capabilities'}]:[{kind:'snapshot'},{kind:'bind',destination:snapshot.destination,source:tmuxChatSource}]),{kind:'input',receipt,source:tmuxChatSource,operation:1,input:{kind:'send',text:draft}},uncertain?{kind:'release',receipt}:{kind:'input',receipt,source:tmuxChatSource,operation:2,input:{kind:'request_stop'}}]);
   await page.getByLabel('Transcript path',{exact:true}).fill('/different-source.jsonl');await expect(region).toHaveCount(0);
   await expect.poll(()=>page.evaluate(()=>window.terminalInputFixture.actions.at(-1))).toEqual({kind:'release',receipt});expect(await page.evaluate(()=>window.terminalInputFixture.writes)).toBe(0);
 });

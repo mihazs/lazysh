@@ -10,7 +10,7 @@ const queue = dialogScreen('codex-0.175.0-async-queued');
 const choice = dialogScreen('codex-0.175.0-async-choice');
 const text = dialogScreen('codex-0.175.0-async-text');
 const control = (answer: TerminalControl['answer'], asyncQuestions=true):TerminalControl => ({
-  ready:true,busy:false,failed:false,asyncQuestions,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:vi.fn(async()=>undefined),
+  ready:true,busy:false,failed:false,asyncQuestions,advancedAsyncQuestions:asyncQuestions,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:vi.fn(async()=>undefined),
 });
 const dockSlot=(node:HTMLDivElement|null)=>{publishDockSlot('s',node??undefined);};
 function HoldProbe(){const docked=useDocked('s'),open=useDialogOpen('s');return <><div ref={dockSlot}/><span>{open||docked?'Composer held':'Composer available'}</span></>;}
@@ -66,6 +66,17 @@ it('never opens a replaced queue or an unsupported backend',async()=>{
   mounted.guard.mockImplementation(async()=>{mounted.screenOf.set(['› different prompt']);return true;});
   fireEvent.click(button('Answer questions'));
   await waitFor(()=>expect(mounted.guard).toHaveBeenCalled());
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('keeps ordinary choices native when the running guard lacks advanced question actions',async()=>{
+  mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',{...control(answer),advancedAsyncQuestions:false}));
+  await waitFor(()=>expect(button('Green').disabled).toBe(false));
+  expect((screen.getByRole('textbox',{name:'Custom answer'}) as HTMLInputElement).disabled).toBe(true);
+  for(const name of ['Back to main prompt','Next question','Skip question'])expect(button(name).disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   expect(answer).not.toHaveBeenCalled();
 });
 

@@ -2309,6 +2309,9 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "space": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -5254,6 +5257,22 @@
         {
           "properties": {
             "method": {
+              "const": "lazysh.guard.capabilities",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
               "const": "lazysh.guard.observe",
               "type": "string"
             },
@@ -8135,6 +8154,27 @@
           ],
           "type": "string"
         },
+        "GuardCapabilities": {
+          "additionalProperties": false,
+          "description": "Features of this running guarded server, proven through the attachment owner.",
+          "properties": {
+            "advanced_async_questions": {
+              "type": "boolean"
+            },
+            "async_questions": {
+              "type": "boolean"
+            },
+            "pick_space": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pick_space",
+            "async_questions",
+            "advanced_async_questions"
+          ],
+          "type": "object"
+        },
         "InstalledPluginInfo": {
           "properties": {
             "actions": {
@@ -9894,6 +9934,22 @@
               "required": [
                 "type",
                 "owner"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "capabilities": {
+                  "$ref": "#/schemas/success_response/$defs/GuardCapabilities"
+                },
+                "type": {
+                  "const": "guard_capabilities",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "capabilities"
               ],
               "type": "object"
             },

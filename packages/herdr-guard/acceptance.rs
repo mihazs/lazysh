@@ -1031,6 +1031,13 @@ fn owned_observation_and_history_keep_input_binding_and_reject_foreign_targets()
     let binding = owner.prepare(&fixture, "history");
     let credentials =
         json!({"boot":owner.ownership["boot"],"ownership":owner.ownership["ownership"]});
+    let advertised = fixture.api("history", "lazysh.guard.capabilities", credentials.clone());
+    assert_eq!(
+        advertised["result"],
+        json!({"type":"guard_capabilities","capabilities":{
+            "pick_space":true,"async_questions":true,"advanced_async_questions":true
+        }})
+    );
     let observed = fixture.api("history", "lazysh.guard.observe", credentials.clone());
     assert!(observed.get("error").is_none());
     let target = observed["result"]["guard"]["target"].clone();
@@ -1058,14 +1065,16 @@ fn owned_observation_and_history_keep_input_binding_and_reject_foreign_targets()
         .get("error")
         .is_some());
     let forged = json!({"boot":owner.ownership["boot"],"ownership":"00".repeat(32)});
-    assert!(fixture
-        .api("history", "lazysh.guard.observe", forged.clone())
-        .get("error")
-        .is_some());
-    assert!(fixture
-        .api("history", "lazysh.guard.observe", foreign.ownership.clone())
-        .get("error")
-        .is_some());
+    for method in ["lazysh.guard.observe", "lazysh.guard.capabilities"] {
+        assert!(fixture
+            .api("history", method, forged.clone())
+            .get("error")
+            .is_some());
+        assert!(fixture
+            .api("history", method, foreign.ownership.clone())
+            .get("error")
+            .is_some());
+    }
     assert!(scroll(&forged, &target, x, y, -4).get("error").is_some());
     assert!(scroll(&foreign.ownership, &target, x, y, -4)
         .get("error")
@@ -1300,10 +1309,17 @@ fn a_dialog_answer_writes_its_keys_once_and_only_while_the_screen_still_shows_th
         .get("error")
         .is_none());
     wait_bytes(&fixture, "left", b"2\x1b[B\r\x1b[B\x1b[B\r\x1b");
+    assert!(send(
+        &mut original,
+        json!({"kind":"pick","rows":0,"enter":false,"space":true,"seen":seen})
+    )
+    .get("error")
+    .is_none());
+    wait_bytes(&fixture, "left", b"2\x1b[B\r\x1b[B\x1b[B\r\x1b ");
     // A dialog that changed since the card was read gets nothing, and the failure ends the binding.
     let changed = json!({"kind":"pick","rows":1,"enter":true,"seen":["Pick one","1. Yes","2. Maybe","Enter to confirm"]});
     assert!(send(&mut original, changed).get("error").is_some());
-    assert_eq!(fixture.bytes("left"), b"2\x1b[B\r\x1b[B\x1b[B\r\x1b");
+    assert_eq!(fixture.bytes("left"), b"2\x1b[B\r\x1b[B\x1b[B\r\x1b ");
 }
 
 #[derive(Default)]

@@ -294,6 +294,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         },
         route: Route::Ssh(fixture.session.handle.clone()),
         preparation: 1,
+        capabilities: GuardCapabilities::default(),
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -305,6 +306,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         }),
     };
     assert!(!control.affects_binding(&Action::Observe {}));
+    assert!(!control.affects_binding(&Action::Capabilities));
     assert!(!control.affects_binding(&Action::ScrollHistory {
         destination: target().public(),
         x: 0,
@@ -833,8 +835,42 @@ fn ordinary_picker_matches_the_managed_herdr_wire_shape_without_unsupported_flag
     .unwrap();
     assert!(space.validate().is_ok());
     assert_eq!(serde_json::to_value(&space).unwrap()["space"], true);
-    assert_eq!(
-        guarded_input(&space, &source("records")),
-        Err(Fault::Invalid)
-    );
+    assert!(guarded_input(&space, &source("records")).is_ok());
+    assert!(!GuardCapabilities::default().supports(&space));
+}
+
+#[test]
+fn guarded_features_are_positive_exact_and_do_not_authorize_unknown_server_actions() {
+    let value = json!({"id":"guard","result":{"type":"guard_capabilities","capabilities":{
+        "pick_space":true,"async_questions":true,"advanced_async_questions":true
+    }}});
+    let WireResult::GuardCapabilities { capabilities } =
+        response(Some(0), &serde_json::to_vec(&value).unwrap(), b"").unwrap()
+    else {
+        panic!("expected feature proof")
+    };
+    assert!(capabilities.valid());
+    let ordinary = Input::pick_for_test(1, false);
+    let space: Input = serde_json::from_value(
+        json!({"kind":"pick","rows":0,"enter":false,"space":true,"seen":Input::seen_for_test()}),
+    )
+    .unwrap();
+    let advanced: Input =
+        serde_json::from_value(json!({"kind":"skip_async_question","seen":["question"]})).unwrap();
+    for input in [&space, &advanced] {
+        assert!(!GuardCapabilities::default().supports(input));
+        assert!(capabilities.supports(input));
+    }
+    assert!(GuardCapabilities::default().supports(&ordinary));
+    let mut malformed = value.clone();
+    malformed["result"]["capabilities"]["unexpected"] = json!(true);
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&malformed).unwrap(), b""),
+        Err(Fault::Protocol)
+    ));
+    assert!(!GuardCapabilities {
+        advanced_async_questions: true,
+        ..GuardCapabilities::default()
+    }
+    .valid());
 }

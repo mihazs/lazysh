@@ -83,6 +83,22 @@ impl Target {
     }
 }
 
+/// Features of this running guarded server, proven through the attachment owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuardCapabilities {
+    pub pick_space: bool,
+    pub async_questions: bool,
+    pub advanced_async_questions: bool,
+}
+impl GuardCapabilities {
+    pub(crate) const CURRENT: Self = Self {
+        pick_space: true,
+        async_questions: true,
+        advanced_async_questions: true,
+    };
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
@@ -106,6 +122,8 @@ pub enum Input {
     Pick {
         rows: i8,
         enter: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        space: bool,
         seen: Vec<String>,
     },
     /// One modified arrow in Codex's collapsed asynchronous question stack.
@@ -143,6 +161,7 @@ pub(crate) enum DialogKey {
     Up,
     Down,
     Enter,
+    Space,
     ShiftLeft,
     ShiftRight,
     SkipQuestion,
@@ -188,9 +207,15 @@ impl Input {
             // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
             Self::Select { option, of } => (1..=9).contains(of) && (1..=*of).contains(option),
             Self::Submit { of } => (1..=8).contains(of),
-            Self::Pick { rows, enter, seen } => {
+            Self::Pick {
+                rows,
+                enter,
+                space,
+                seen,
+            } => {
                 (-PICK_ROWS..=PICK_ROWS).contains(rows)
-                    && (*rows != 0 || *enter)
+                    && (*rows != 0 || *enter || *space)
+                    && !(*enter && *space)
                     && seen_valid(seen)
             }
             Self::OpenAsyncQuestion { seen } => seen_valid(seen) && async_queue_seen(seen),
@@ -236,6 +261,9 @@ impl Input {
         };
         let mut keys = vec![key; count];
         keys.extend(enter.then_some(DialogKey::Enter));
+        if matches!(self, Self::Pick { space: true, .. }) {
+            keys.push(DialogKey::Space);
+        }
         keys
     }
 
@@ -408,6 +436,7 @@ mod tests {
         let pick = |rows, enter| Input::Pick {
             rows,
             enter,
+            space: false,
             seen: block(),
         };
         assert_eq!(
@@ -415,6 +444,25 @@ mod tests {
             [DialogKey::Up, DialogKey::Up, DialogKey::Enter]
         );
         assert_eq!(pick(1, false).dialog_keys(), [DialogKey::Down]);
+        let toggle = Input::Pick {
+            rows: 1,
+            enter: false,
+            space: true,
+            seen: block(),
+        };
+        assert!(toggle.valid());
+        assert_eq!(toggle.dialog_keys(), [DialogKey::Down, DialogKey::Space]);
+        assert!(!Input::Pick {
+            rows: 0,
+            enter: true,
+            space: true,
+            seen: block()
+        }
+        .valid());
+        assert!(serde_json::to_value(pick(1, false))
+            .unwrap()
+            .get("space")
+            .is_none());
         assert!(
             Input::Dismiss { seen: block() }.valid()
                 && Input::Dismiss { seen: block() }.dialog_keys().is_empty()
@@ -431,6 +479,7 @@ mod tests {
             Input::Pick {
                 rows: 1,
                 enter: true,
+                space: false,
                 seen: vec!["a".into(), "b".into()],
             },
             Input::Dismiss { seen: vec![] },
@@ -694,6 +743,7 @@ pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
             | Method::GuardCancelPreparation(_)
             | Method::GuardRevoke(_)
             | Method::GuardObserve(_)
+            | Method::GuardCapabilities(_)
             | Method::GuardScrollHistory(_)
     )
 }

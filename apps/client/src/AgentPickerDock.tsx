@@ -123,7 +123,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const live = !!control?.ready && !control.busy && answerable && (!asyncQuestion || control.asyncQuestions === true);
   const asyncStatus = !answerable || (control?.ready && !control.asyncQuestions) ? t('agentAsyncQuestionUnavailable') :
     (control?.busy || phase === 'sending') ? t('agentAsyncQuestionBusy') : control?.failed ? t('agentAsyncQuestionDisconnected') :
-    !control?.ready ? t('agentAsyncQuestionBinding') : undefined;
+    !control?.ready ? t('agentAsyncQuestionBinding') : (asyncForm?.kind==='text'||dialog?.asyncQuestion)&&!control.advancedAsyncQuestions ? t('agentAsyncQuestionAdvancedUnavailable') : undefined;
   const reconnect = control?.failed && control.rebind ? [{id: 'reconnect', label: t('agentAsyncQuestionReconnect'), disabled: control.busy || otherFlight.current, onClick: control.rebind}] : [];
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
   const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
@@ -180,7 +180,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const rows=before?.asyncQuestion?before.rows:form?.kind==='text'?form.rows:undefined;
     if(!rows || !screen || !bound?.ready || !bound.asyncQuestions || !answerable || busy || otherFlight.current) return;
     const navigation=codexAsyncNavigation(rows);
-    if(!navigation || (action==='next'&&!navigation.next) ||
+    if(!navigation || (action!=='submit'&&!bound.advancedAsyncQuestions) || (action==='next'&&!navigation.next) ||
        ((action==='clear'||action==='submit')&&(form?.kind!=='text'||form.value===undefined))) return;
     const sequence=++answerSequence.current;
     const current=()=>answerSequence.current===sequence && latest.current.shown && latest.current.terminal===screen &&
@@ -213,7 +213,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const {dialog: before, terminal: screen, control: bound} = latest.current;
     if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
     const custom = customText !== undefined;
-    if (custom && (!before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
+    if (custom && (!bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
     if (customText === 'Other') {setPhase('failed');return;}
     const sequence = ++answerSequence.current;
     const current = () => answerSequence.current === sequence && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.dialog?.signature === before.signature;
@@ -248,7 +248,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       // The expected echo changes the option label and signature; hold the dock and require the exact new row instead.
       otherFlight.current=true;
       const scope=()=>latest.current.shown && latest.current.terminal===screen && latest.current.guard===guard &&
-        latest.current.sessionId===sessionId && latest.current.control?.ready && latest.current.control.asyncQuestions;
+        latest.current.sessionId===sessionId && latest.current.control?.ready && latest.current.control.asyncQuestions && latest.current.control.advancedAsyncQuestions;
       const raw=()=>{const {length,rows}=screen.viewport();return screen.readRows?.(length-rows,rows)??[];};
       const complete=async():Promise<Phase>=>{
         await screen.readAgain?.();
@@ -294,9 +294,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const consequence = picked?.remember ? undefined : picked?.installs ? 'agentPickerInstall' : consequenceKey(dialog?.id, picked?.danger, picked?.label);
   const nav=codexAsyncNavigation(dialog?.asyncQuestion?dialog.rows:asyncForm?.kind==='text'?asyncForm.rows:[]);
   const navigation=nav?[
-    {id:'previous',label:t(nav.previous?'agentAsyncQuestionPrevious':'agentAsyncQuestionMain'),disabled:busy,onClick:()=>void navigateAsync('previous')},
-    ...nav.next?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:busy,onClick:()=>void navigateAsync('next')}]:[],
-    {id:'skip',label:t('agentAsyncQuestionSkip'),disabled:busy,onClick:()=>void navigateAsync('skip')},
+    {id:'previous',label:t(nav.previous?'agentAsyncQuestionPrevious':'agentAsyncQuestionMain'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('previous')},
+    ...nav.next?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('next')}]:[],
+    {id:'skip',label:t('agentAsyncQuestionSkip'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('skip')},
   ]:[];
   const actions = [
     ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
@@ -314,7 +314,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [
         ...asyncForm.value!==undefined?[
           {id:'submit-existing',label:t('agentAsyncQuestionSubmit'),disabled:busy,onClick:()=>void navigateAsync('submit')},
-          {id:'clear-existing',label:t('agentAsyncQuestionClear'),disabled:busy,onClick:()=>void navigateAsync('clear')},
+          {id:'clear-existing',label:t('agentAsyncQuestionClear'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('clear')},
         ]:[],...navigation,...reconnect],
     }}/>;
   }
@@ -323,7 +323,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}};}),
-    other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
+    other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!control?.advancedAsyncQuestions,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
     hints: [...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t(folderTrust ? 'agentTrustUnavailable' : 'agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>

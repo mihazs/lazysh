@@ -46,6 +46,9 @@ pub enum ResponseResult {
     GuardClaimed {
         owner: crate::guarded_input::protocol::OwnershipReply,
     },
+    GuardCapabilities {
+        capabilities: crate::guarded_input::protocol::GuardCapabilities,
+    },
     GuardObserved {
         guard: crate::guarded_input::protocol::ObservedReply,
     },

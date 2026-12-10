@@ -40,7 +40,7 @@ pub fn async_text_seen(seen: &[String]) -> bool {
 }
 
 /// The selected last choice is Codex's otherwise empty custom-answer editor.
-fn async_other_seen(seen: &[String]) -> bool {
+pub fn async_other_seen(seen: &[String]) -> bool {
     if seen
         .first()
         .is_none_or(|row| row != "• Queued follow-up inputs")

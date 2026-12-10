@@ -242,6 +242,16 @@ impl HeadlessServer {
                     })
                     .map(|owner| ResponseResult::GuardClaimed { owner })
             }
+            Method::GuardCapabilities(params) => self
+                .guarded_input
+                .as_mut()
+                .ok_or("guard_unavailable")
+                .and_then(|registry| {
+                    registry.observed_client(&params.boot, &params.ownership, Instant::now())
+                })
+                .map(|_| ResponseResult::GuardCapabilities {
+                    capabilities: crate::guarded_input::protocol::GuardCapabilities::CURRENT,
+                }),
             Method::GuardObserve(params) => self
                 .guarded_input
                 .as_mut()
@@ -537,6 +547,7 @@ fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) 
         DialogKey::Up => KeyCode::Up,
         DialogKey::Down => KeyCode::Down,
         DialogKey::Enter => KeyCode::Enter,
+        DialogKey::Space => KeyCode::Char(' '),
         DialogKey::ShiftLeft | DialogKey::ShiftRight => {
             let code = if key == DialogKey::ShiftLeft {
                 KeyCode::Left

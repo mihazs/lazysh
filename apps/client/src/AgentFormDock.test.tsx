@@ -18,9 +18,9 @@ const mcp = (ticked: boolean[], at: number) => dialogScreen('claude-2.1.326-firs
 const answers: DialogAnswer[] = [];
 let mounted: ReturnType<typeof mountPicker>;
 /** Binds an input that, like the TUI, moves the highlight, ticks with Space, and closes the dialog on Enter or the typed line. */
-function bind(react: (body: DialogAnswer) => void) {
+function bind(react: (body: DialogAnswer) => void,pickSpace?:boolean) {
   answers.length = 0;
-  const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
+  const control: TerminalControl = {ready: true, busy: false, failed: false,pickSpace, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
     answer: vi.fn(async body => {answers.push(body); react(body); return true;})};
   act(() => publishComposerControl('s', control));
 }
@@ -83,14 +83,27 @@ it('says so when a tick did not change the row, and sends nothing more', async (
   expect(answers).toHaveLength(1);
 });
 
-it('leaves a list read-only, with the way to the terminal, when the composer is not bound to this pane', async () => {
+it('keeps a native list disabled without terminal fallback when the composer is not bound to this pane', async () => {
   bind(() => undefined);
   const {onShowTerminal} = mount(mcp([true, true], 0), {answerable: false});
-  await screen.findByRole('region');
-  expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(screen.queryByRole('button', {name: 'Enable selected'})).toBeNull();
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+  expect((await box('demo')).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'Enable selected'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  expect(screen.getByText(t('agentAsyncQuestionUnavailable'))).toBeTruthy();
+  expect(answers).toEqual([]);expect(onShowTerminal).not.toHaveBeenCalled();
+});
+
+it('refuses unadvertised Space while keeping the old guard ordinary native submit available',async()=>{
+  bind(()=>undefined,false);
+  mount(mcp([true,true],0));
+  const first=await box('demo');
+  expect(first.disabled).toBe(true);
+  expect(screen.getByText(t('agentFormChecklistUnavailable'))).toBeTruthy();
+  const submit=screen.getByRole('button',{name:'Enable selected'}) as HTMLButtonElement;
+  await ready(submit);
+  fireEvent.click(first);
+  expect(answers).toEqual([]);
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
 });
 
 it('types a line into a plain text box only when it is sent, and shows the box as closed once the agent takes it', async () => {

@@ -941,6 +941,7 @@ impl App {
         let response = match request.method {
             Method::GuardClaim(_)
             | Method::GuardObserve(_)
+            | Method::GuardCapabilities(_)
             | Method::GuardScrollHistory(_)
             | Method::GuardPrepare(_)
             | Method::GuardInput(_)

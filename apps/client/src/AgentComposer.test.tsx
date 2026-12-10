@@ -230,7 +230,7 @@ it('binds a guarded Herdr terminal only when it is the pane of the proven agent'
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   const herdr={kind:'herdr' as const,pane:herdrTarget.pane,terminal:herdrTarget.terminal};
   const {view,access}=mount({labels:{backend:'herdr',hostLabel:'host',terminalLabel:'work'},proof:herdr});
-  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prepare','confirm']));
+  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prepare','confirm','capabilities']));
   type('to herdr');await waitFor(()=>expect(sendButton().disabled).toBe(false));fireEvent.click(sendButton());
   await waitFor(()=>expect(inputs()).toHaveLength(1));
   view.unmount();vi.mocked(invoke).mockClear();
@@ -838,7 +838,7 @@ it('explains unsupported draft characters without claiming it is too long or dis
 it('keeps a Herdr pane at the 4 KiB it can take and says so',async()=>{
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   mount({labels:{backend:'herdr',hostLabel:'host',terminalLabel:'work'},proof:{kind:'herdr',pane:herdrTarget.pane,terminal:herdrTarget.terminal}});
-  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prepare','confirm']));
+  await waitFor(()=>expect(actions().map(action=>action.kind)).toEqual(['status','prepare','confirm','capabilities']));
   type('y'.repeat(5000));
   expect(await screen.findByText(t('agentComposerTooLong',{limit:'4,096'}))).toBeTruthy();
   expect(sendButton().disabled).toBe(true);

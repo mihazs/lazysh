@@ -117,6 +117,40 @@ struct Prepared {
     preparation: u64,
     source: String,
 }
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+struct GuardCapabilities {
+    pick_space: bool,
+    async_questions: bool,
+    advanced_async_questions: bool,
+}
+impl GuardCapabilities {
+    fn valid(self) -> bool {
+        !self.advanced_async_questions || self.async_questions
+    }
+    fn supports(self, input: &Input) -> bool {
+        match input {
+            Input::Pick { space: true, .. } => self.pick_space,
+            Input::OpenAsyncQuestion { .. } => self.async_questions,
+            Input::TypeAsyncQuestion { seen, .. } => {
+                self.async_questions
+                    && (!lazysh_common::codex_async_question::async_other_seen(seen)
+                        || self.advanced_async_questions)
+            }
+            Input::NavigateAsyncQuestion { .. }
+            | Input::SkipAsyncQuestion { .. }
+            | Input::ClearAsyncQuestion { .. } => self.advanced_async_questions,
+            _ => true,
+        }
+    }
+    fn reply(self) -> Reply {
+        Reply::Capabilities {
+            pick_space: self.pick_space,
+            async_questions: self.async_questions,
+            advanced_async_questions: self.advanced_async_questions,
+        }
+    }
+}
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum WireResult {
@@ -124,6 +158,7 @@ enum WireResult {
     GuardClaimed { owner: Owner },
     GuardPrepared { guard: Prepared },
     GuardObserved { guard: Observed },
+    GuardCapabilities { capabilities: GuardCapabilities },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -783,6 +818,7 @@ impl<R: io::Read> io::Read for StartupReader<R> {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Status,
+    Capabilities,
     Observe {},
     ScrollHistory {
         destination: Destination,
@@ -813,10 +849,8 @@ pub enum Action {
 /// itself, and `pick` and `dismiss` only while the pane still shows the dialog they were read from.
 fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
     match input {
-        // This guard has ordinary vertical picker keys, not side-by-side arrows or checklist Space.
-        Input::Pick { across: true, .. } | Input::Pick { space: true, .. } => {
-            return Err(Fault::Invalid)
-        }
+        // Side-by-side arrows are not part of this guarded protocol. Space needs running-server feature proof.
+        Input::Pick { across: true, .. } => return Err(Fault::Invalid),
         Input::Send { .. }
         | Input::RequestStop
         | Input::Select { .. }
@@ -837,7 +871,7 @@ impl Action {
     fn validate(&self) -> WireOutcome<()> {
         let token = |value: &str| value.len() == 36 && uuid::Uuid::parse_str(value).is_ok();
         match self {
-            Self::Status | Self::Observe {} | Self::RetireForView => Ok(()),
+            Self::Status | Self::Capabilities | Self::Observe {} | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
                 destination,
                 x,
@@ -896,6 +930,11 @@ pub enum Reply {
     Status {
         available: bool,
     },
+    Capabilities {
+        pick_space: bool,
+        async_questions: bool,
+        advanced_async_questions: bool,
+    },
     Prepared {
         candidate: String,
         destination: Destination,
@@ -924,6 +963,7 @@ struct Control {
     route: Route,
     preparation: u64,
     bound: Option<Bound>,
+    capabilities: GuardCapabilities,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -1002,7 +1042,10 @@ impl Control {
                 .bound
                 .as_ref()
                 .is_some_and(|bound| &bound.token == token),
-            Action::Status | Action::Observe {} | Action::ScrollHistory { .. } => false,
+            Action::Status
+            | Action::Capabilities
+            | Action::Observe {}
+            | Action::ScrollHistory { .. } => false,
         }
     }
     async fn prepare(
@@ -1099,6 +1142,31 @@ impl Control {
     ) -> WireOutcome<Reply> {
         match action {
             Action::Status => Ok(Reply::Status { available: true }),
+            Action::Capabilities => {
+                let params = Observe {
+                    boot: &self.startup.boot,
+                    ownership: &self.startup.ownership,
+                };
+                // Only this read-only feature probe tolerates an older or malformed protocol response.
+                // It grants no authority and never retires or downgrades the existing ordinary guard.
+                self.capabilities = match rpc(
+                    &self.route,
+                    &self.startup.name,
+                    lease,
+                    cancel,
+                    "lazysh.guard.capabilities",
+                    &params,
+                    reply,
+                )
+                .await
+                {
+                    Ok(WireResult::GuardCapabilities { capabilities }) if capabilities.valid() => {
+                        capabilities
+                    }
+                    _ => GuardCapabilities::default(),
+                };
+                Ok(self.capabilities.reply())
+            }
             Action::Observe {} => {
                 let params = Observe {
                     boot: &self.startup.boot,
@@ -1201,6 +1269,9 @@ impl Control {
                 {
                     return Err(Fault::Stale);
                 }
+                if !self.capabilities.supports(&input) {
+                    return Err(Fault::Invalid);
+                }
                 let mut bound = self.bound.take().ok_or(Fault::Stale)?;
                 bound.owner.check().map_err(|_| Fault::Stale)?;
                 source.validate().map_err(|_| Fault::Invalid)?;
@@ -1267,6 +1338,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             route,
             preparation: 0,
             bound: None,
+            capabilities: GuardCapabilities::default(),
         };
         loop {
             if *cancel.borrow() {

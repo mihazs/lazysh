@@ -614,6 +614,7 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
         Method::GuardCancelPreparation(_) => "lazysh.guard.cancel_preparation",
         Method::GuardRevoke(_) => "lazysh.guard.revoke",
         Method::GuardObserve(_) => "lazysh.guard.observe",
+        Method::GuardCapabilities(_) => "lazysh.guard.capabilities",
         Method::GuardScrollHistory(_) => "lazysh.guard.scroll_history",
         Method::GuardPrepare(_) => "lazysh.guard.prepare",
         Method::GuardInput(_) => "lazysh.guard.input",
