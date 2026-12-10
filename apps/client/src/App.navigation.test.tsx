@@ -65,6 +65,52 @@ it('opens AI account usage for the exact connected terminal and returns without 
   expect(mocks.api.disconnect).not.toHaveBeenCalled();expect(mocks.api.write).not.toHaveBeenCalled();
 });
 
+describe('inbox account usage',()=>{
+  afterEach(()=>act(()=>savePreferences(defaults)));
+it('shows the connected account usage in the inbox even with the toolbar meter hidden',async()=>{
+  const user=await connectForNavigation('inbox-usage-owner');
+  const owner=mocks.terminalPaneProps.mock.lastCall?.[0].session;
+  act(()=>savePreferences({...defaults,usageItem:'hidden'}));
+  expect(mocks.accountUsageActive).toHaveBeenLastCalledWith(false);
+  const trigger=screen.getByRole('button',{name:'Notification inbox'});
+  await user.click(trigger);
+  await screen.findByRole('dialog',{name:'Notification inbox'});
+  const inbox=()=>within(screen.getByRole('dialog',{name:'Notification inbox'}));
+  expect(inbox().getByRole('button',{name:'Agent inbox'}).getAttribute('aria-pressed')).toBe('true');
+  await user.click(inbox().getByRole('button',{name:'Usage'}));
+  expect(await inbox().findByRole('region',{name:'AI account usage'})).toBeTruthy();
+  expect(inbox().getByRole('button',{name:'Use latest report for Watch'})).toBeTruthy();
+  expect(mocks.accountUsageSession).toHaveBeenLastCalledWith('inbox-usage-owner');
+  expect(mocks.accountUsageActive).toHaveBeenLastCalledWith(true);
+  await user.click(inbox().getByRole('button',{name:'Agent inbox'}));
+  expect(inbox().queryByRole('region',{name:'AI account usage'})).toBeNull();
+  expect(mocks.accountUsageActive).toHaveBeenLastCalledWith(false);
+  await user.click(inbox().getByRole('button',{name:'Usage'}));
+  await user.click(inbox().getByRole('button',{name:'Close Notification inbox'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(mocks.terminalPaneProps.mock.lastCall?.[0]).toMatchObject({session:owner,active:true});
+  await user.click(trigger);
+  expect(within(await screen.findByRole('dialog',{name:'Notification inbox'})).getByRole('button',{name:'Agent inbox'}).getAttribute('aria-pressed')).toBe('true');
+  expect(mocks.api.connect).toHaveBeenCalledTimes(1);
+  expect(mocks.api.disconnect).not.toHaveBeenCalled();expect(mocks.api.write).not.toHaveBeenCalled();
+});
+
+it('keeps one usage content owner when the inbox opens from the existing Usage view',async()=>{
+  const user=await connectForNavigation('usage-inbox-origin');
+  await user.click(screen.getByRole('button',{name:'Open AI account usage'}));
+  await user.click(screen.getByRole('button',{name:'Notification inbox'}));
+  const dialog=within(await screen.findByRole('dialog',{name:'Notification inbox'}));
+  await user.click(dialog.getByRole('button',{name:'Usage'}));
+  expect(document.querySelectorAll('[aria-label="AI account usage"]')).toHaveLength(1);
+  expect(screen.getAllByText('Use latest report for Watch')).toHaveLength(1);
+  await user.click(dialog.getByRole('button',{name:'Close Notification inbox'}));
+  expect(screen.getByRole('region',{name:'AI account usage'})).toBeTruthy();
+  await user.click(screen.getByRole('button',{name:'Back'}));
+  expect(await screen.findByText('Live SSH terminal')).toBeTruthy();
+});
+
+});
+
 it('restores the actual Agents origin when returning from usage',async()=>{
   const user=await connectForNavigation('agent-origin');
   await user.click(screen.getByRole('button',{name:t('navigationAgents')}));

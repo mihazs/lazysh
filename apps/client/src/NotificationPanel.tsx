@@ -120,7 +120,7 @@ export function NotificationMonitor({ sessions }: { sessions: InboxSession[] }) 
 }
 
 /** `embedded` shows just the events (Agents Activity); monitoring and system-notification settings stay in Settings. */
-export default function NotificationPanel({ sessions, embedded = false }: { sessions: InboxSession[]; embedded?: boolean }) {
+export default function NotificationPanel({ sessions, embedded = false, hidden = false }: { sessions: InboxSession[]; embedded?: boolean; hidden?: boolean }) {
   const invoke = useProtectedInvoke();
   useUi();
   const idPrefix = useId();
@@ -149,7 +149,7 @@ export default function NotificationPanel({ sessions, embedded = false }: { sess
   const listed = showRead ? state.rows : state.rows.filter(isUnread);
   const groups = inboxGroups.map(([group, label]) => [group, label, listed.filter(row => row.state === group)] as const).filter(([, , rows]) => rows.length);
   if (embedded && state.rows.length === 0) return null;
-  return <section className="tool-panel notification-panel" data-embedded={embedded || undefined} aria-label={t("inboxTitle")}>
+  return <section hidden={hidden} className="tool-panel notification-panel" data-embedded={embedded || undefined} aria-label={t("inboxTitle")}>
     <div className="inbox-header">
       <h3>{t("inboxTitle")}</h3>
       <label className="inbox-show-read"><input type="checkbox" checked={showRead} onChange={event => setShowRead(event.target.checked)} />{t("inboxShowRead")}</label>

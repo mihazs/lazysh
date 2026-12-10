@@ -7,13 +7,14 @@ async function connectQuotaHost(page:Page,reports:QuotaReport[]=[]){
   await installNativeBridge(page);
   await page.addInitScript((served)=>{
     let reads=0;Object.defineProperty(window,'accountQuotaReads',{get:()=>reads});
-    window.nativeFixtureInvoke=async(command)=>{
+    window.nativeFixtureInvoke=async(command,args)=>{
       if(command==='list_hosts')return [{id:'quota-host',name:'Quota host',hostname:'long-hostname-for-owned-responsive-fixture.example.invalid',username:'long-user-name',port:22}];
       if(command==='local_capability')return {available:false,reason:'Owned browser fixture'};
       if(command==='transport_capabilities')return {mosh:false,et:false};
       if(command==='has_credentials')return false;
       if(command==='credential_protection')return {available:false,reason:'Owned browser fixture'};
       if(command==='connect')return {sessionId:'quota-session'};
+      if(command==='account_usage'&&args?.sessionId!=='quota-session')throw new Error('Wrong account usage session');
       if(command==='account_usage'&&served.length){return served[Math.min(reads++,served.length-1)];}
       if(command==='account_usage'){reads++;return {schemaVersion:1,source:'builtin',state:'ready',report:{primary:'codex',entries:[{id:'codex',name:'Codex account',shortName:'LONG-PROVIDER-ACCOUNT',plan:'Pro',status:'ready',stale:false,fetchedAt:new Date().toISOString(),resetCredits:null,rows:[{type:'metric',label:'Weekly',percent:12345.67,value:'12345.67%',detail:'Owned quota fixture',headline:'percent',reading:'used',resetAt:null,windowSeconds:null,regen:null,modelPool:false}]}]}};}
       if(command==='usage_collector_status')return {state:'ready',status:{schemaVersion:1,observedAt:'2026-11-14T12:05:00Z',policyRevision:2,accountQuotaEnabled:true,collector:{enabled:true,intervalMinutes:30,timer:{state:'installed',linger:true}},lastRun:{at:'2026-11-14T12:00:00Z',outcome:'recorded',reason:null},samples:{state:'ok',count:1,oldest:'2026-11-14T12:00:00Z',newest:'2026-11-14T12:00:00Z',bytes:300},recent:[{recordedAt:'2026-11-14T12:00:00Z',source:'builtin',truncated:false,entries:[{id:'codex',name:'Codex account',status:'ready',stale:false,fetchedAt:'2026-11-14T11:59:00Z',rows:[{label:'Weekly',percent:61,reading:'used',resetAt:null,windowSeconds:null}]}]}]}};
@@ -49,6 +50,41 @@ test('account quota uses one accessible footer row at 393px and localizes withou
   await expect(page.getByRole('region',{name:'Coleta em segundo plano',exact:true})).toContainText('Ativada');
   expect(await page.evaluate(()=>Reflect.get(window,'accountQuotaReads'))).toBe(reads);
 });
+test('inbox Usage reuses the current quota and collector with the footer meter hidden',async({page},info)=>{
+  const chip=await connectQuotaHost(page);
+  await expect(chip).toContainText('12,345.67% used');
+  await page.setViewportSize(info.project.name==='phone'?{width:360,height:852}:{width:1100,height:852});
+  const canvas=page.locator('.terminal-canvas').first();const original=await canvas.elementHandle();
+  await page.evaluate(async()=>{const {getPreferences,savePreferences}=await import('/src/preferences.ts');savePreferences({...getPreferences(),usageItem:'hidden'});});
+  await expect(chip).toHaveCount(0);
+  const reads=()=>page.evaluate(()=>Reflect.get(window,'accountQuotaReads') as number);
+  const before=await reads();
+  const trigger=page.getByRole('button',{name:'Notification inbox',exact:true});
+  await trigger.click();
+  const dialog=page.getByRole('dialog',{name:'Notification inbox',exact:true});
+  const inbox=dialog.getByRole('button',{name:'Agent inbox',exact:true});
+  const usage=dialog.getByRole('button',{name:'Usage',exact:true});
+  await expect(inbox).toHaveAttribute('aria-pressed','true');
+  for(const button of [inbox,usage]){
+    await expect(button).toBeInViewport({ratio:1});
+    expect(await button.evaluate(node=>Math.min(node.getBoundingClientRect().width,node.getBoundingClientRect().height))).toBeGreaterThanOrEqual(44);
+  }
+  await usage.click();
+  await expect(dialog.getByRole('meter',{name:'Weekly used'})).toHaveAttribute('value','100');
+  await expect(dialog.getByRole('region',{name:'Background collection'})).toContainText('Codex account: Weekly 61% used');
+  await expect(dialog.getByLabel('Usage transcript path')).toBeVisible();
+  expect(await reads()).toBe(before+1);
+  expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+  await inbox.click();
+  await expect(dialog.getByRole('region',{name:'AI account usage'})).toHaveCount(0);
+  await expect(dialog.getByRole('region',{name:'Agent inbox'})).toBeVisible();
+  await dialog.getByRole('button',{name:'Close Notification inbox'}).click();
+  await expect(trigger).toBeFocused();
+  expect(await canvas.evaluate((node,prior)=>node===prior,original)).toBe(true);
+  await trigger.click();
+  await expect(inbox).toHaveAttribute('aria-pressed','true');
+});
+
 test('the Usage view stacks both panels and keeps each intro behind a disclosure until asked for',async({page})=>{
   await (await connectQuotaHost(page)).click();
   const accountIntro=page.getByText('The status bar follows the agent'),transcriptIntro=page.getByText('Inspect counters and available context');

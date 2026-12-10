@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   installMoshResize: vi.fn(),
   invoke: vi.fn(),
   accountUsageSession: vi.fn(),
+  accountUsageActive: vi.fn(),
   accountUsageRefresh: vi.fn(),
   accountUsageDisconnected: false,
   accountUsageCompanionRequired: false,
@@ -89,7 +90,7 @@ vi.mock('@tauri-apps/api/app',async original=>({...await original<typeof import(
 
 vi.mock("../bridge", () => ({ native: true, api: mocks.api }));
 
-vi.mock('../useAccountUsage',()=>({useAccountUsage:(sessionId:string|null)=>{mocks.accountUsageSession(sessionId);return {response:{schemaVersion:1,state:mocks.accountUsageCompanionRequired?'companion_required':mocks.accountUsageDisconnected?'disconnected':'ready',source:'builtin',report:{primary:null,entries:[]}},refreshing:false,refresh:mocks.accountUsageRefresh,entry:null,select:()=>{}};}}));
+vi.mock('../useAccountUsage',()=>({useAccountUsage:(sessionId:string|null, active:boolean)=>{mocks.accountUsageSession(sessionId);mocks.accountUsageActive(active);return {response:{schemaVersion:1,state:mocks.accountUsageCompanionRequired?'companion_required':mocks.accountUsageDisconnected?'disconnected':'ready',source:'builtin',report:{primary:null,entries:[]}},refreshing:false,refresh:mocks.accountUsageRefresh,entry:null,select:()=>{}};}}));
 
 // The status bar's pane-agent read has its own tests; here it would share the mocked Herdr snapshots the Agent view tests count.
 vi.mock('../useCurrentPaneAgent',()=>({useCurrentPaneAgent:()=>null}));

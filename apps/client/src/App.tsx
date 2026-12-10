@@ -1379,7 +1379,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const [sharing, setSharing] = useState(false);
   const [mobileTools, setMobileTools] = useState(false);
   const [about, setAbout] = useState(false);
-  const [inbox, setInbox] = useState(false);
+  const [inbox, setInbox] = useState<"inbox"|"usage"|false>(false);
   const [previousWorkspace, setPreviousWorkspace] = useState(() => registry.sessions.length ? [] : readWorkspace());
   const [restoring, setRestoring] = useState(false);
   /** Saved rmux sessions that are gone from their host, each waiting for the person to recreate it or let it go. */
@@ -1615,7 +1615,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const saveFirstRun=useCallback((next:"active"|"done")=>{setFirstRun(next);try {localStorage.setItem("lazysh:first-run",next);} catch { /* Keep progress for this session. */ }},[]);
   useEffect(()=>{if(native && loaded && firstRun==="new" && hosts.length===0)saveFirstRun("active");},[native,loaded,hosts.length,firstRun,saveFirstRun]);
   const finishFirstRun=useCallback(()=>saveFirstRun("done"),[saveFirstRun]);
-  const firstRunCard=firstRun==="active" && <FirstRunGate hosts={hosts} companionHostId={firstRunHost} connected={!!active?.connected && !active.local} native={native} done={finishFirstRun} addHost={()=>setEditor("new")} connectHost={()=>setPalette(true)} openCompanion={()=>{if(active)showAgentSetup(active);}} openInbox={()=>setInbox(true)}/>;
+  const firstRunCard=firstRun==="active" && <FirstRunGate hosts={hosts} companionHostId={firstRunHost} connected={!!active?.connected && !active.local} native={native} done={finishFirstRun} addHost={()=>setEditor("new")} connectHost={()=>setPalette(true)} openCompanion={()=>{if(active)showAgentSetup(active);}} openInbox={()=>setInbox("inbox")}/>;
   /** Sessions, Jump To and the multiplexer tools: every connected SSH session, and a local one whose target reports a multiplexer. */
   const hostMultiplexers=!!active?.connected && (!active.local || localMultiplexers(localCapability,active.target) || (view==='sessions' && muxLaunch?.sessionId===active.id));
   useEffect(()=>{
@@ -1645,7 +1645,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   // The status bar's usage item follows the agent in the current pane unless Preferences pin an account or hide it; the pane is read only while the item has a box on screen.
   const [usageBarShown,setUsageBarShown]=useState(false);
   const paneAgent=useCurrentPaneAgent(active?.id??null,native&&!active?.local?active?.attached:undefined,usageBarShown&&usageItem==='follow');
-  const accountUsage=useAccountUsage(active?.connected ? active.id : null,usageItem!=='hidden'||view==='usage',usageTarget(usageItem,usageProvider,paneAgent));
+  const accountUsage=useAccountUsage(active?.connected ? active.id : null,usageItem!=='hidden'||view==='usage'||inbox==='usage',usageTarget(usageItem,usageProvider,paneAgent));
   const navigationState=useRef(navigation);navigationState.current=navigation;
   const remoteActive=!!active?.connected && !active.local;
   const localHerdr=!!active?.connected && !!active.local && (active.target??'default')==='default' && localTool(localCapability,'herdr',active.target)===true;
@@ -1686,7 +1686,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   const mobileToolButton=toolButton();
 
   const sidebarShown=wideSidebar || sidebar;
-  const otherDialogOpen=!!fileRecovery || !!editor || !!connectingHost || !!deleting || palette || switcher || pushSettings || preferences || sync || sharing || mobileTools || about || inbox;
+  const otherDialogOpen=!!fileRecovery || !!editor || !!connectingHost || !!deleting || palette || switcher || pushSettings || preferences || sync || sharing || mobileTools || about || !!inbox;
   // The first-run tour opens over the first connected phone session only (remote, like the Agent view swipe): never on desktop, the connection list, over another dialog or with every gesture off.
   const touchScreen=useTouchScreen(),gesturePhone=!wideSidebar && touchScreen;
   const tourNotes=gestureTourNotes(preferencesState,useShowTopBar());
@@ -1921,7 +1921,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
   },[]);
   useEffect(()=>{if(active?.local && !pendingMuxRequest && !localView(localCapability,view,active.target))setView('terminal');},[active?.id,active?.local,active?.target,view,localCapability,pendingMuxRequest]);
   const launchBusy=!!fileRecovery || openingLocal || !!connectingHost || !!editor || !!deleting || palette || switcher || pickerInFlight || (!wideSidebar && sidebar)
-    || pushSettings || preferences || sync || sharing || mobileTools || about || inbox || restoring
+    || pushSettings || preferences || sync || sharing || mobileTools || about || !!inbox || restoring
     || (view==='sessions' && muxLaunch?.sessionId===activeId);
   useDesktopLaunch(native,localCapability.available,launchBusy,
     (receipt,mux)=>openLocalTerminal(receipt,mux),setError,async launch=>{
@@ -2509,7 +2509,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
           disabled={!native}
           onClick={() => {
             closeTools();
-            setInbox(true);
+            setInbox("inbox");
           }}
         >{t("appOpenNotificationInbox")}</button>
         <button
@@ -2540,6 +2540,11 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               <button type="button" className="danger-button workspace-tools-end" disabled={closingIds.includes(active.id)} onClick={()=>{closeTools();void closeSession(active);}}>{t('appEndValue1Connection',{value1:active.name})}</button>
             </div>;
   const renderHerdrNavigation=(reports?:ReportedSessionSource)=>active && <div ref={liveAgentContent} id={`${agentContentId}-live`} hidden={navigationEntry.mode==='agents'&&agentSection!=='live'} role="group" aria-label={t(navigationEntry.mode==='agents'?'herdrAgentsTitle':'herdrNavigationSpaces')} tabIndex={-1}><HerdrNavigation statusGroups={herdrStatusGroups} statusHostId={active.hostId} key={active.id} navigationOnly={!muxTools[active.id]?.some(tool=>tool.kind==='herdr' && tool.support==='full')} sessionId={active.id} hostLabel={active.destination} herdrSession={active.attached?.kind==='herdr'?active.attached.name:undefined} reports={reports} mode={navigationEntry.mode==='agents'?'agents':'spaces'} visible={herdrNavigationVisible} onOpenCompanion={()=>showAgentSetup(active)} onContentSettled={agentContentSettled} onServerChange={()=>{herdrNavigationIntent.current=null;agentDrawerOffset.current=undefined;agentDrawerReceipt.current=undefined;}} onClose={()=>{herdrNavigationIntent.current=null;setSidebar(false);setView('terminal');}} onNavigate={(name,target,owner,current)=>openHerdrTarget(active,name,target,owner,current)} onAttach={(name,owner,current)=>openHerdrTarget(active,name,undefined,owner,current)}/></div>;
+  const usageContent=active?.connected && <div className="usage-view">
+    <AccountUsageDetails model={accountUsage} onOpenCompanion={companionActive ? ()=>{setInbox(false);showAgentSetup(active);}:undefined}/>
+    {!active.local && <UsageCollectorPanel key={`collector-${active.id}`} sessionId={active.id} />}
+    {companionActive && <UsagePanel key={active.id} sessionId={active.id} onShareAppleUsage={report=>setAppleUsage(previous=>({...previous,[active.id]:report}))} />}
+  </div>;
   return (
     <div className="app-shell" ref={shell}>
       <aside
@@ -2763,7 +2768,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
             >
               <Share2 size={16} />
             </button>
-            <InboxHeaderButton open={()=>setInbox(true)} />
+            <InboxHeaderButton open={()=>setInbox("inbox")} />
             <button
               className="icon-button"
               aria-label={t("appEncryptedSync")}
@@ -2903,13 +2908,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
                     onEnterHerdr={(name,target,owner,current)=>openHerdrTarget(session,name,target,owner,current,true)} onOpenCompanion={()=>showAgentSetup(session)} onOpenCompanionUpdate={session.local?undefined:()=>showAgentSetup(session,true)} onOpenTerminal={request=>openAgentTerminal(session,request)} />
                   </Suspense>
                 ))}
-                {active.connected && view === "usage" && (
-                  <div className="usage-view">
-                  <AccountUsageDetails model={accountUsage} onOpenCompanion={companionActive ? ()=>showAgentSetup(active):undefined}/>
-                  {!active.local && <UsageCollectorPanel key={`collector-${active.id}`} sessionId={active.id} />}
-                  {companionActive && <UsagePanel key={active.id} sessionId={active.id} onShareAppleUsage={report=>setAppleUsage(previous=>({...previous,[active.id]:report}))} />}
-                  </div>
-                )}
+                {view === "usage" && inbox !== "usage" && usageContent}
                 {companionActive && (view === "chat" || keptChat?.sessionId === active.id) && (
                   <ChatPanel
                     key={`${active.id}:${keptChat?.sessionId === active.id ? keptChat.generation : (keptChat?.generation ?? 0) + 1}`}
@@ -3072,7 +3071,7 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
               run: {host: chooseHost, local: () => void openLocalTerminal(), addHost: () => setEditor("new"), session: chooseLiveSession,
                 tool: id => id === "agents" ? showNavigation("agents") : visitView(id as View), workspaces: () => showNavigation("workspaces"),
                 switcher: () => setSwitcher(true), closeActive: () => { if (active) void closeSession(active); },
-                preferences: () => setPreferences(true), push: () => setPushSettings(true), inbox: () => setInbox(true),
+                preferences: () => setPreferences(true), push: () => setPushSettings(true), inbox: () => setInbox("inbox"),
                 sync: () => setSync(true), sharing: () => setSharing(true), about: () => setAbout(true)}})}/>
         </Dialog>
       )}
@@ -3128,13 +3127,18 @@ function WorkspaceApp({ registry }: { registry: SessionRegistry }) {
         <NotificationMonitor sessions={inboxSessions} />
         <RemoteTapMonitor sessions={inboxSessions} ready={!restoring} onOpen={openNotificationTarget} onFallback={async () => {
           if (!mounted.current || !lease.current()) return false;
-          setInbox(true);
+          setInbox("inbox");
           return true;
         }} />
       </>}
       {inbox && (
         <Dialog mobilePresentation="page" title={t("appNotificationInbox")} close={() => setInbox(false)}>
-          <NotificationPanel sessions={inboxSessions} />
+          <div className="segmented inbox-segments" role="group" aria-label={t("appNotificationInbox")}>
+            <button type="button" aria-pressed={inbox==="inbox"} onClick={()=>setInbox("inbox")}>{t("inboxTitle")}</button>
+            <button type="button" aria-pressed={inbox==="usage"} onClick={()=>setInbox("usage")}>{t("appUsage")}</button>
+          </div>
+          <NotificationPanel sessions={inboxSessions} hidden={inbox==="usage"}/>
+          {inbox==="usage" && (usageContent || <p className="inbox-usage-empty" role="status">{t("accountUsageDisconnected")}</p>)}
         </Dialog>
       )}
       {gestureTour.open && <Dialog title={t("gestureTourTitle")} close={gestureTour.dismiss} initialFocus={()=>document.querySelector<HTMLElement>('.gt .primary-button')}>
