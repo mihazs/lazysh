@@ -380,6 +380,9 @@ pub struct SessionSummary {
     /// What the session still runs in the background after its turn ended; the row then reads `working`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<background::Background>,
+    /// Present only when this report's hook-time process still revalidates on this host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_process: Option<bool>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1464,6 +1467,7 @@ impl Store {
                 updated_at,
                 waiting_since,
                 background: None,
+                live_process: None,
                 event_count: u64::try_from(row.get::<_, i64>(7)?)
                     .map_err(|_| Error::InvalidEvent)?,
             });
