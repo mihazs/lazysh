@@ -1613,24 +1613,29 @@ mod tests {
         focus_by_number(second).unwrap();
         assert_eq!(attached_pane(second), second);
         run(command(&name, &ZellijAction::ZoomPane).unwrap().render());
-        let tabs = run(format!(
-            "zellij --session={} action list-tabs --json",
-            quote(&name)
-        ));
-        assert!(tabs.contains("literal'$(touch nope)"));
-        // The strip's reader accepts the CLI's real output: two tabs, the first (left active by `previous-tab`) selected.
-        let listed = parse_tabs(&tabs).unwrap();
-        assert_eq!(
-            listed
-                .iter()
-                .map(|tab| (tab.position, tab.active))
-                .collect::<Vec<_>>(),
-            vec![(0, true), (1, false)]
-        );
-        assert_eq!(listed[1].name, "literal'$(touch nope)");
-        // Real Zellij reports the stable id that rename and close address, so the strip can offer both.
-        let second = listed[1].id.expect("Zellij lists a stable tab_id");
-        assert_ne!(listed[0].id, listed[1].id);
+        let listed_tabs = || {
+            let tabs = run(format!(
+                "zellij --session={} action list-tabs --json",
+                quote(&name)
+            ));
+            // The strip's reader accepts the real response; a successful parse is needed for the assertions.
+            let listed = parse_tabs(&tabs).map_err(|error| error.message().to_owned())?;
+            assert!(tabs.contains("literal'$(touch nope)"));
+            assert_eq!(
+                listed
+                    .iter()
+                    .map(|tab| (tab.position, tab.active))
+                    .collect::<Vec<_>>(),
+                vec![(0, true), (1, false)]
+            );
+            assert_eq!(listed[1].name, "literal'$(touch nope)");
+            // The stable ids are the ones rename and close address.
+            assert_ne!(listed[0].id, listed[1].id);
+            Ok(u64::from(
+                listed[1].id.expect("Zellij lists a stable tab_id"),
+            ))
+        };
+        let second = u32::try_from(wait("readable tab strip", &listed_tabs, &|_| true)).unwrap();
         run(command(
             &name,
             &ZellijAction::RenameTab {
@@ -1782,7 +1787,10 @@ mod tests {
             .render(),
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
-        assert_eq!(remaining().unwrap(), 1);
+        assert_eq!(
+            wait("readable pane count after no-op", &remaining, &|_| true),
+            1
+        );
         assert!(!temp.path().join("nope").exists());
         // Rename the session, then close it, each read back from the session list the product parses.
         let sessions = |session_list: &str| -> Vec<String> {
@@ -1832,7 +1840,14 @@ mod tests {
         assert!(names.iter().any(|session| session == renamed), "{names:?}");
         assert!(!names.contains(&name), "{names:?}");
         // The renamed session answers to its new name, and the old one is refused.
-        assert_eq!(read_panes(renamed).unwrap().len(), 1);
+        assert_eq!(
+            wait(
+                "renamed session pane count",
+                &|| Ok(read_panes(renamed)?.len() as u64),
+                &|_| true
+            ),
+            1
+        );
         assert!(read_panes(&name).is_err());
         run(command(renamed, &ZellijAction::CloseSession)
             .unwrap()
