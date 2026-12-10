@@ -55,6 +55,12 @@ pub enum ResponseResult {
     GuardBlockingQuestionPagesCapability {
         supported: bool,
     },
+    GuardAsyncOtherCapability {
+        supported: bool,
+    },
+    GuardAsyncOtherObserved {
+        editor: Option<crate::guarded_input::protocol::AsyncOtherEditor>,
+    },
     GuardObserved {
         guard: crate::guarded_input::protocol::ObservedReply,
     },

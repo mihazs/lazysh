@@ -52,11 +52,11 @@ test('Herdr exclusions preserve upstream bytes and one native-generated schema',
   expect(checked.size).toBeGreaterThan(1000);
 });
 
-test('managed remote build guard rejects changed anchors in the actual pinned source', async () => {
+for(const name of ['remote_build','caret_build']) test(`Herdr ${name} rejects changed build anchors`, async () => {
   const fixture = await mkdtemp(join(tmpdir(), 'lazysh-herdr-remote-build-'));
   try {
     const binary = join(fixture, 'remote-build-test');
-    const compiled = await execute(['rustc', '--edition=2021', '--test', join(root, 'packages/herdr-guard/remote_build.rs'), '-o', binary], root);
+    const compiled = await execute(['rustc', '--edition=2021', '--test', join(root, `packages/herdr-guard/${name}.rs`), '-o', binary], root);
     expect(compiled.exit, compiled.stderr).toBe(0);
     const checked = await execute([binary], root);
     expect(checked.exit, checked.stderr).toBe(0);

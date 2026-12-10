@@ -1054,6 +1054,32 @@ fn owned_observation_and_history_keep_input_binding_and_reject_foreign_targets()
         )["result"],
         json!({"type":"guard_blocking_question_pages_capability","supported":true})
     );
+    assert_eq!(
+        fixture.api(
+            "history",
+            "lazysh.guard.async_other_capability",
+            credentials.clone()
+        )["result"],
+        json!({"type":"guard_async_other_capability","supported":true})
+    );
+    let wrong_screen = json!({
+        "boot":binding["boot"],"receipt":binding["receipt"],"source":binding["source"],
+        "seen":["• Queued follow-up inputs","","  Which color?","","    1. Red","  › 2. Mosaic","","  enter submit   ^] skip   shift+→ main prompt"]
+    });
+    assert_eq!(
+        fixture.api(
+            "history",
+            "lazysh.guard.observe_async_other",
+            wrong_screen.clone()
+        )["result"],
+        json!({"type":"guard_async_other_observed","editor":null})
+    );
+    let mut wrong_owner = wrong_screen;
+    wrong_owner["boot"] = foreign.ownership["boot"].clone();
+    assert!(fixture
+        .api("history", "lazysh.guard.observe_async_other", wrong_owner)
+        .get("error")
+        .is_some());
     let observed = fixture.api("history", "lazysh.guard.observe", credentials.clone());
     assert!(observed.get("error").is_none());
     let target = observed["result"]["guard"]["target"].clone();

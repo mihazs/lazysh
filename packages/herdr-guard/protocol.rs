@@ -3,7 +3,8 @@
 //! use redacted Debug; errors contain finite codes only.
 
 use super::codex_async_question::{
-    async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
+    async_edited_other, async_navigation_seen, async_other_editor, async_queue_seen,
+    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
 };
 use super::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -104,6 +105,14 @@ impl GuardCapabilities {
     };
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherEditKey {
+    End,
+    Clear,
+    Submit,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
@@ -153,6 +162,10 @@ pub enum Input {
     ClearAsyncQuestion {
         seen: Vec<String>,
     },
+    EditAsyncOther {
+        key: OtherEditKey,
+        seen: Vec<String>,
+    },
     /// A bounded move or submit of a single blocking Codex question.
     PickBlockingQuestion {
         rows: i8,
@@ -194,6 +207,7 @@ pub(crate) enum DialogKey {
     ShiftRight,
     SkipQuestion,
     ClearQuestion,
+    EndOther,
 }
 
 const PICK_ROWS: i8 = 30;
@@ -269,6 +283,9 @@ impl Input {
                 seen_valid(seen) && async_navigation_seen(seen, false)
             }
             Self::ClearAsyncQuestion { seen } => seen_valid(seen) && async_text_draft_seen(seen),
+            Self::EditAsyncOther { seen, .. } => {
+                seen_valid(seen) && async_edited_other(seen).is_some()
+            }
             Self::PickBlockingQuestion { rows, enter, seen } => {
                 seen_valid(seen)
                     && if *enter {
@@ -296,6 +313,13 @@ impl Input {
             Self::NavigateAsyncQuestion { next: false, .. } => return vec![DialogKey::ShiftRight],
             Self::SkipAsyncQuestion { .. } => return vec![DialogKey::SkipQuestion],
             Self::ClearAsyncQuestion { .. } => return vec![DialogKey::ClearQuestion],
+            Self::EditAsyncOther { key, .. } => {
+                return vec![match key {
+                    OtherEditKey::End => DialogKey::EndOther,
+                    OtherEditKey::Clear => DialogKey::ClearQuestion,
+                    OtherEditKey::Submit => DialogKey::Enter,
+                }]
+            }
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
             Self::NavigateBlockingQuestion { next, .. } => {
@@ -334,6 +358,7 @@ impl Input {
             | Self::NavigateAsyncQuestion { seen, .. }
             | Self::SkipAsyncQuestion { seen }
             | Self::ClearAsyncQuestion { seen }
+            | Self::EditAsyncOther { seen, .. }
             | Self::PickBlockingQuestion { seen, .. }
             | Self::NavigateBlockingQuestion { seen, .. }
             | Self::ToggleBlockingNotes { seen }
@@ -517,6 +542,58 @@ mod tests {
         };
         assert!(input.valid());
         assert_eq!(input.dialog_keys(), [DialogKey::ShiftLeft]);
+    }
+
+    #[test]
+    fn edited_other_requires_the_raw_visible_caret_and_only_fixed_editor_keys() {
+        let seen="• Queued follow-up inputs\n\n  1 of 2\n  Which color?\n\n    1. Red\n    2. Green\n  › 3. Mosaic\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question"
+            .lines().map(str::to_owned).collect::<Vec<_>>();
+        let snapshot = |x, y, visible| crate::pane::VisibleCaretSnapshot {
+            text: format!("noise\n{}", seen.join("\n")),
+            cursor: crate::pane::TerminalCursorState {
+                x,
+                y,
+                visible,
+                shape: 0,
+            },
+            width: 100,
+            height: 24,
+        };
+        assert_eq!(
+            observed_async_other(snapshot(13, 8, true), &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: true
+            })
+        );
+        assert_eq!(
+            observed_async_other(snapshot(12, 8, true), &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: false
+            })
+        );
+        assert!(observed_async_other(snapshot(13, 8, false), &seen).is_none());
+        assert!(observed_async_other(snapshot(13, 7, true), &seen).is_none());
+        for (key, expected) in [
+            (OtherEditKey::End, DialogKey::EndOther),
+            (OtherEditKey::Clear, DialogKey::ClearQuestion),
+            (OtherEditKey::Submit, DialogKey::Enter),
+        ] {
+            let input = Input::EditAsyncOther {
+                key,
+                seen: seen.clone(),
+            };
+            assert!(input.valid());
+            assert_eq!(input.dialog_keys(), [expected]);
+        }
+        let mut wrapped = seen.clone();
+        wrapped.insert(8, "       suffix".into());
+        assert!(!Input::EditAsyncOther {
+            key: OtherEditKey::Clear,
+            seen: wrapped
+        }
+        .valid());
     }
 
     #[test]
@@ -738,6 +815,52 @@ guard_parameters! { ObserveParams {
     pub(crate) ownership: Secret,
 }}
 
+guard_parameters! { ObserveAsyncOtherParams {
+    pub(crate) boot: Secret,
+    pub(crate) receipt: Secret,
+    pub(crate) source: String,
+    pub(crate) seen: Vec<String>,
+}}
+
+impl ObserveAsyncOtherParams {
+    pub(crate) fn valid(&self) -> bool {
+        seen_valid(&self.seen) && async_edited_other(&self.seen).is_some()
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AsyncOtherEditor {
+    pub(crate) value: String,
+    pub(crate) at_end: bool,
+}
+pub(crate) fn observed_async_other(
+    snapshot: crate::pane::VisibleCaretSnapshot,
+    seen: &[String],
+) -> Option<AsyncOtherEditor> {
+    let height = usize::from(snapshot.height);
+    let mut rows = snapshot.text.lines().map(str::to_owned).collect::<Vec<_>>();
+    if rows.len() > height {
+        return None;
+    }
+    rows.resize(height, String::new());
+    let (value, at_end) = async_other_editor(
+        &rows,
+        seen,
+        AsyncOtherCaret {
+            x: usize::from(snapshot.cursor.x),
+            y: usize::from(snapshot.cursor.y),
+            width: usize::from(snapshot.width),
+            height,
+            visible: snapshot.cursor.visible,
+        },
+    )?;
+    Some(AsyncOtherEditor {
+        value: value.to_owned(),
+        at_end,
+    })
+}
+
 guard_parameters! { ScrollHistoryParams {
     pub(crate) boot: Secret,
     pub(crate) ownership: Secret,
@@ -865,6 +988,8 @@ macro_rules! redacted_debug {
 redacted_debug!(
     PrepareParams,
     ObserveParams,
+    ObserveAsyncOtherParams,
+    AsyncOtherEditor,
     ScrollHistoryParams,
     ObservedReply,
     InputParams,
@@ -876,10 +1001,8 @@ redacted_debug!(
     RevokeParams
 );
 
-pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
-    use crate::api::schema::Method;
-    matches!(
-        method,
+macro_rules! guard_methods {
+    () => {
         Method::GuardClaim(_)
             | Method::GuardPrepare(_)
             | Method::GuardInput(_)
@@ -890,6 +1013,14 @@ pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
             | Method::GuardCapabilities(_)
             | Method::GuardBlockingQuestionCapability(_)
             | Method::GuardBlockingQuestionPagesCapability(_)
+            | Method::GuardAsyncOtherCapability(_)
+            | Method::GuardObserveAsyncOther(_)
             | Method::GuardScrollHistory(_)
-    )
+    };
+}
+pub(crate) use guard_methods;
+
+pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
+    use crate::api::schema::Method;
+    matches!(method, guard_methods!())
 }

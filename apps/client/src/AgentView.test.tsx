@@ -742,7 +742,7 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'codex',paneId:'herdr:owned:w2E:pF',agentSessionId:'session-one'}]);
   // The guarded terminal is the pane Herdr links the conversation to, so no destination step is shown and nothing is sent until Send.
   const guarded=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string}}).action.kind);
-  expect(guarded()).toEqual(['status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability']);
+  expect(guarded()).toEqual(['status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability','async_other_capability']);
   expect(screen.queryByRole('button',{name:'Choose terminal destination'})).toBeNull();
   fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});
   fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);

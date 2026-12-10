@@ -26,7 +26,7 @@ type Destination=Readonly<{generation:string;sessionId:string;windowId:string;pa
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination}>;
-type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean}>;
+type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean}>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;managedFeatures?:ManagedFeatures;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
@@ -98,7 +98,7 @@ export function parseHerdrCapabilities(value:unknown):ManagedFeatures {
      (row.advancedAsyncQuestions&&!row.asyncQuestions))throw invalid();
   return Object.freeze({pickSpace:row.pickSpace,asyncQuestions:row.asyncQuestions,advancedAsyncQuestions:row.advancedAsyncQuestions});
 }
-export function parseHerdrBlockingQuestionCapability(value:unknown,kind:'blocking_question_capability'|'blocking_question_pages_capability'='blocking_question_capability'):boolean {
+export function parseHerdrBlockingQuestionCapability(value:unknown,kind:'blocking_question_capability'|'blocking_question_pages_capability'|'async_other_capability'='blocking_question_capability'):boolean {
   const row=record(value,['kind','supported']);
   if(row.kind!==kind||typeof row.supported!=='boolean')throw invalid();
   return row.supported;
@@ -296,11 +296,13 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         if(!current(original)){release(value.receipt);return;}
         if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
           // The new optional proof leaves the original three strict fields wire-compatible.
-          let blockingNotes=false,blockingPages=false;
+          let blockingNotes=false,blockingPages=false,asyncOther=false;
           try {blockingNotes=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_capability'}));}catch {/* An older guard retains its ordinary capabilities. */}
           if(!current(original)){release(value.receipt);return;}
           if(blockingNotes)try{blockingPages=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_pages_capability'}),'blocking_question_pages_capability');}catch{/* Single-question guards remain usable. */}
-          managedFeatures=Object.freeze({...managedFeatures,blockingNotes,blockingPages});
+          if(!current(original)){release(value.receipt);return;}
+          if(managedFeatures.advancedAsyncQuestions&&source.view==='conversation')try{asyncOther=parseHerdrBlockingQuestionCapability(await call({kind:'async_other_capability'}),'async_other_capability');}catch{/* Older guards retain ordinary async actions. */}
+          managedFeatures=Object.freeze({...managedFeatures,blockingNotes,blockingPages,asyncOther});
         }
       }
       if(!current(original)){release(value.receipt);return;}
@@ -326,7 +328,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const asyncQuestions=ready && source.view!=='dialog' && source.agent==='codex' && !binding?.stock &&
     (labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true));
   const advancedAsyncQuestions=asyncQuestions&&(labels.backend==='tmux'||binding?.managedFeatures?.advancedAsyncQuestions===true);
-  const asyncOther=asyncQuestions&&labels.backend==='tmux'&&source.view==='conversation';
+  const asyncOther=asyncQuestions&&source.view==='conversation'&&(labels.backend==='tmux'||binding?.managedFeatures?.asyncOther===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
@@ -356,7 +358,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
     if((body.kind==='navigate_async_question'||body.kind==='skip_async_question'||body.kind==='clear_async_question')&&
        labels.backend==='herdr'&&!permission.managedFeatures?.advancedAsyncQuestions)return false;
-    if(body.kind==='edit_async_other'&&(labels.backend!=='tmux'||source.agent!=='codex'||source.view!=='conversation'||permission.stock))return false;
+    if(body.kind==='edit_async_other'&&(source.agent!=='codex'||source.view!=='conversation'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.asyncOther))))return false;
     if(body.kind==='pick'&&body.space&&labels.backend==='herdr'&&!permission.stock&&!permission.managedFeatures?.pickSpace)return false;
     if(body.kind==='pick_blocking_question'||body.kind==='navigate_blocking_question'||body.kind==='toggle_blocking_notes'||body.kind==='type_blocking_notes'){
       if(source.view==='dialog'||source.agent!=='codex'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.blockingNotes)))return false;

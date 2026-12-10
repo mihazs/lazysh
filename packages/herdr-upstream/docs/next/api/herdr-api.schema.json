@@ -2437,6 +2437,30 @@
             },
             {
               "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "$ref": "#/schemas/request/$defs/OtherEditKey"
+                },
+                "kind": {
+                  "const": "edit_async_other",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "A bounded move or submit of a single blocking Codex question.",
               "properties": {
                 "enter": {
@@ -2832,6 +2856,33 @@
           ],
           "type": "string"
         },
+        "ObserveAsyncOtherParams": {
+          "additionalProperties": false,
+          "properties": {
+            "boot": {
+              "$ref": "#/schemas/request/$defs/Secret"
+            },
+            "receipt": {
+              "$ref": "#/schemas/request/$defs/Secret"
+            },
+            "seen": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "boot",
+            "receipt",
+            "source",
+            "seen"
+          ],
+          "type": "object"
+        },
         "ObserveParams": {
           "additionalProperties": false,
           "properties": {
@@ -2847,6 +2898,14 @@
             "ownership"
           ],
           "type": "object"
+        },
+        "OtherEditKey": {
+          "enum": [
+            "end",
+            "clear",
+            "submit"
+          ],
+          "type": "string"
         },
         "OutputMatch": {
           "oneOf": [
@@ -5408,6 +5467,38 @@
         {
           "properties": {
             "method": {
+              "const": "lazysh.guard.async_other_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.observe_async_other",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveAsyncOtherParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
               "const": "lazysh.guard.observe",
               "type": "string"
             },
@@ -7579,6 +7670,22 @@
             "unknown"
           ],
           "type": "string"
+        },
+        "AsyncOtherEditor": {
+          "additionalProperties": false,
+          "properties": {
+            "atEnd": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "atEnd"
+          ],
+          "type": "object"
         },
         "ClientWindowTitleReason": {
           "enum": [
@@ -10117,6 +10224,44 @@
               "required": [
                 "type",
                 "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_async_other_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "editor": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/schemas/success_response/$defs/AsyncOtherEditor"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "guard_async_other_observed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
               ],
               "type": "object"
             },

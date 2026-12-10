@@ -49,7 +49,9 @@ pub(super) fn serve(
             Method::GuardObserve(_)
             | Method::GuardCapabilities(_)
             | Method::GuardBlockingQuestionCapability(_)
-            | Method::GuardBlockingQuestionPagesCapability(_) => true,
+            | Method::GuardBlockingQuestionPagesCapability(_)
+            | Method::GuardAsyncOtherCapability(_) => true,
+            Method::GuardObserveAsyncOther(params) => params.valid(),
             Method::GuardScrollHistory(params) => params.valid(),
             Method::GuardPrepare(params) => params.valid(),
             Method::GuardInput(params) => params.valid(),

@@ -8,7 +8,7 @@ import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {t,uiI18n} from './i18n/core';
 import ChatTerminalInput,{type TerminalControl,parseAsyncOtherEditor,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
 
-import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrBlockingQuestionCapability,herdrBlockingQuestionPagesCapability,herdrChatReply} from './test/herdrChat';
+import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrBlockingQuestionCapability,herdrBlockingQuestionPagesCapability,herdrAsyncOtherCapability,herdrChatReply} from './test/herdrChat';
 import {confirmChatTerminal as confirm} from './test/confirmChatTerminal';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
 import {tmuxChatSource as source,tmuxChatTarget as target,tmuxChatReceipt as receipt,tmuxChatSnapshot as snapshot,tmuxChatBound as bound,tmuxChatReply as nativeReply,tmuxChatReaderSource} from './test/tmuxChat';
@@ -257,6 +257,24 @@ it.each([true,false])('requires a separate page proof but keeps single-question 
   expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2,3]:[1]);
   expect(actions().filter(action=>action.kind==='release')).toEqual([]);
 });
+it.each([true,false])('requires the edited Other capability without consuming an ordinary operation (%s)',async supported=>{
+  let control:TerminalControl|undefined;
+  herdrFixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const kind=(args as {action:{kind:string}}).action.kind;
+    if(kind==='async_other_capability'&&!supported)return Promise.reject({kind:'herdr_chat_unavailable'});
+    if(kind==='observe_async_other')return Promise.resolve({kind:'async_other',editor:{value:'Mosaic',atEnd:true}});
+    return herdrChatReply(command,args);
+  });
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  const seen=['• Queued follow-up inputs','  Which color?','    1. Red','  › 2. Mosaic','  enter submit   ^] skip   shift+→ main prompt'];
+  expect(Boolean(control?.inspectAsyncOther)).toBe(supported);
+  if(supported)await act(async()=>expect(await control!.inspectAsyncOther!(seen)).toEqual({value:'Mosaic',atEnd:true}));
+  await act(async()=>expect(await control!.answer({kind:'edit_async_other',key:'clear',seen})).toBe(supported));
+  await act(async()=>expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true));
+  expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2]:[1]);
+  expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
 it('rejects inconsistent or extra running-guard feature fields',()=>{
   expect(parseHerdrCapabilities(herdrCapabilities)).toEqual({pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true});
   for(const value of [{...herdrCapabilities,unexpected:true},{...herdrCapabilities,asyncQuestions:false},{}])expect(()=>parseHerdrCapabilities(value)).toThrow();
@@ -291,12 +309,12 @@ it('validates exact public Herdr destinations without losing u64 precision',()=>
   expect(parseTerminalBinding({...herdrBound,destination:{...herdrTarget,viewport:{height:24,width:80,y:1,x:0}}},herdrTarget).receipt).toBe(herdrReceipt);
   expect(()=>parseTerminalBinding({...herdrBound,destination:{...herdrTarget,terminal:'other'}},herdrTarget)).toThrow();
 });
-const herdrStaleCases=(['status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
+const herdrStaleCases=(['status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability','async_other_capability','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
 it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without replay',async({stage,change,outcome})=>{
-  const {props,sent,view}=herdrFixture(stage.startsWith('blocking_question_')?{source:{...tmuxChatReaderSource('codex'),view:'conversation'}}:{});let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
+  const {props,sent,view}=herdrFixture((stage.startsWith('blocking_question_')||stage==='async_other_capability')?{source:{...tmuxChatReaderSource('codex'),view:'conversation'}}:{});let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
   vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind===stage?new Promise((yes,no)=>{finish=yes;reject=no;}):herdrChatReply(command,args));
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));
-  if(stage==='confirm'||stage==='capabilities'||stage==='blocking_question_capability'||stage==='blocking_question_pages_capability'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
+  if(stage==='confirm'||stage==='capabilities'||stage==='blocking_question_capability'||stage==='blocking_question_pages_capability'||stage==='async_other_capability'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
   if(stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalSend')}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
   if(change==='session')view.rerender(<ChatTerminalInput {...props} sessionId="replacement"/>);
@@ -304,10 +322,10 @@ it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without re
   else if(change==='backend')view.rerender(<ChatTerminalInput {...props} labels={{...herdrLabels,backend:'tmux'}}/>);
   else if(change==='lease')await act(async()=>{access(true);access();});
   else view.unmount();
-  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:stage==='capabilities'?herdrCapabilities:stage==='blocking_question_capability'?herdrBlockingQuestionCapability:stage==='blocking_question_pages_capability'?herdrBlockingQuestionPagesCapability:{kind:'delivered',nextOperation:2});});
+  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:stage==='capabilities'?herdrCapabilities:stage==='blocking_question_capability'?herdrBlockingQuestionCapability:stage==='blocking_question_pages_capability'?herdrBlockingQuestionPagesCapability:stage==='async_other_capability'?herdrAsyncOtherCapability:{kind:'delivered',nextOperation:2});});
   expect(sent).not.toHaveBeenCalled();expect(screen.queryByRole('alert')).toBeNull();
   if(stage==='status')expect(actions().filter(action=>action.kind==='prepare')).toHaveLength(0);
-  if((stage==='capabilities'||stage.startsWith('blocking_question_')||(outcome==='success' && ['prepare','confirm'].includes(stage))) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
+  if((stage==='capabilities'||stage.startsWith('blocking_question_')||stage==='async_other_capability'||(outcome==='success' && ['prepare','confirm'].includes(stage))) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
   expect(actions().filter(action=>action.kind==='input')).toHaveLength(stage==='input'?1:0);
 });
 it.each(['en','pt-BR','es'])('keeps Herdr confirmation and raw target labels through %s locale changes',async locale=>{

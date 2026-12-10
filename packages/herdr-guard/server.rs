@@ -152,8 +152,8 @@ impl HeadlessServer {
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::protocol::{
-    shows_once, Cancellation, ClientChallenge, Commit, DialogKey, Input, PreparedReply,
-    CHALLENGE_KIND, CHALLENGE_TTL,
+    observed_async_other, shows_once, Cancellation, ClientChallenge, Commit, DialogKey, Input,
+    OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -226,6 +226,10 @@ impl HeadlessServer {
         self.guard_expire();
         let mut publication: Option<Cancellation> = None;
         let scroll = matches!(&message.request.method, Method::GuardScrollHistory(_));
+        let async_other_probe = matches!(
+            &message.request.method,
+            Method::GuardAsyncOtherCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -252,7 +256,8 @@ impl HeadlessServer {
             }
             Method::GuardCapabilities(params)
             | Method::GuardBlockingQuestionCapability(params)
-            | Method::GuardBlockingQuestionPagesCapability(params) => self
+            | Method::GuardBlockingQuestionPagesCapability(params)
+            | Method::GuardAsyncOtherCapability(params) => self
                 .guarded_input
                 .as_mut()
                 .ok_or("guard_unavailable")
@@ -260,7 +265,9 @@ impl HeadlessServer {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
                 .map(|_| {
-                    if blocking_pages_probe {
+                    if async_other_probe {
+                        ResponseResult::GuardAsyncOtherCapability { supported: true }
+                    } else if blocking_pages_probe {
                         ResponseResult::GuardBlockingQuestionPagesCapability { supported: true }
                     } else if blocking_question_probe {
                         ResponseResult::GuardBlockingQuestionCapability { supported: true }
@@ -282,6 +289,43 @@ impl HeadlessServer {
                 .map(|target| ResponseResult::GuardObserved {
                     guard: crate::guarded_input::protocol::ObservedReply { target },
                 }),
+            Method::GuardObserveAsyncOther(params) => {
+                if !params.valid() {
+                    Err("guard_invalid")
+                } else {
+                    self.guarded_input
+                        .as_mut()
+                        .ok_or("guard_unavailable")
+                        .and_then(|registry| {
+                            registry.observe_binding(
+                                &params.boot,
+                                &params.receipt,
+                                &params.source,
+                                Instant::now(),
+                            )
+                        })
+                        .and_then(|(client, target)| {
+                            if self.guard_display_target(client, true).as_ref() != Some(&target) {
+                                return Err("guard_stale");
+                            }
+                            let (workspace, pane) =
+                                self.app.parse_pane_id(&target.pane).ok_or("guard_stale")?;
+                            let runtime = self
+                                .app
+                                .state
+                                .runtime_for_pane_in_workspace(
+                                    &self.app.terminal_runtimes,
+                                    workspace,
+                                    pane,
+                                )
+                                .ok_or("guard_stale")?;
+                            let editor = runtime
+                                .visible_caret_snapshot()
+                                .and_then(|snapshot| observed_async_other(snapshot, &params.seen));
+                            Ok(ResponseResult::GuardAsyncOtherObserved { editor })
+                        })
+                }
+            }
             Method::GuardScrollHistory(params) => {
                 if !params.valid() || params.cancellation.cancelled() {
                     Err("guard_invalid")
@@ -516,7 +560,15 @@ impl HeadlessServer {
                 .runtime_for_pane_in_workspace(&self.app.terminal_runtimes, workspace, pane)
                 .ok_or("guard_stale")?;
             // A dialog the screen no longer shows exactly once is not the one the answer was read from: nothing is written.
-            if input
+            if let Input::EditAsyncOther { key, seen } = &input {
+                let editor = runtime
+                    .visible_caret_snapshot()
+                    .and_then(|snapshot| observed_async_other(snapshot, seen))
+                    .ok_or("guard_stale")?;
+                if *key != OtherEditKey::End && !editor.at_end {
+                    return Err("guard_stale");
+                }
+            } else if input
                 .seen()
                 .is_some_and(|seen| !shows_once(&runtime.visible_text(), seen))
             {
@@ -540,19 +592,11 @@ impl HeadlessServer {
                     text.into_bytes()
                 }
                 Input::RequestStop | Input::Dismiss { .. } => vec![0x1b],
-                Input::Select { .. }
-                | Input::Submit { .. }
-                | Input::Pick { .. }
-                | Input::OpenAsyncQuestion { .. }
-                | Input::NavigateAsyncQuestion { .. }
-                | Input::SkipAsyncQuestion { .. }
-                | Input::ClearAsyncQuestion { .. }
-                | Input::PickBlockingQuestion { .. }
-                | Input::NavigateBlockingQuestion { .. }
-                | Input::ToggleBlockingNotes { .. } => keys
+                _ if !keys.is_empty() => keys
                     .into_iter()
                     .flat_map(|key| dialog_key_bytes(runtime, key))
                     .collect(),
+                _ => return Err("guard_invalid"),
             };
             runtime
                 .try_send_bytes(bytes::Bytes::from(bytes))
@@ -582,11 +626,11 @@ fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) 
             };
             return runtime.encode_terminal_key(KeyEvent::new(code, KeyModifiers::SHIFT).into());
         }
-        DialogKey::SkipQuestion | DialogKey::ClearQuestion => {
-            let code = if key == DialogKey::SkipQuestion {
-                ']'
-            } else {
-                'u'
+        DialogKey::SkipQuestion | DialogKey::ClearQuestion | DialogKey::EndOther => {
+            let code = match key {
+                DialogKey::SkipQuestion => ']',
+                DialogKey::ClearQuestion => 'u',
+                _ => 'e',
             };
             return runtime.encode_terminal_key(
                 KeyEvent::new(KeyCode::Char(code), KeyModifiers::CONTROL).into(),

@@ -1,9 +1,12 @@
 // Modified by lazysh: generate the managed-only remote install refusal.
+#[path = "../herdr-guard/caret_build.rs"]
+mod caret_build;
 #[path = "../herdr-guard/remote_build.rs"]
 mod remote_build;
 
 fn main() {
     remote_build::generate();
+    caret_build::generate();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=HERDR_BUILD_CHANNEL");
     println!("cargo:rerun-if-env-changed=HERDR_BUILD_ID");

@@ -2,7 +2,7 @@
 use crate::{
     app_lock::AccessLease,
     ssh::{self, AccessResult, AppState, OwnedChannel, Result, SshError, SshHandle},
-    tmux_jump::chat::{Input, Source},
+    tmux_jump::chat::{validate_async_other_observation, AsyncOtherEditor, Input, Source},
 };
 use russh::ChannelMsg;
 use serde::{Deserialize, Serialize};
@@ -162,6 +162,8 @@ enum WireResult {
     GuardCapabilities { capabilities: GuardCapabilities },
     GuardBlockingQuestionCapability { supported: bool },
     GuardBlockingQuestionPagesCapability { supported: bool },
+    GuardAsyncOtherCapability { supported: bool },
+    GuardAsyncOtherObserved { editor: Option<AsyncOtherEditor> },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -824,6 +826,12 @@ pub enum Action {
     Capabilities,
     BlockingQuestionCapability,
     BlockingQuestionPagesCapability,
+    AsyncOtherCapability,
+    ObserveAsyncOther {
+        receipt: String,
+        source: Source,
+        seen: Vec<String>,
+    },
     Observe {},
     ScrollHistory {
         destination: Destination,
@@ -866,6 +874,7 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::NavigateAsyncQuestion { .. }
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
+        | Input::EditAsyncOther { .. }
         | Input::Dismiss { .. } => {}
         _ if input.is_blocking_question() => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
@@ -881,6 +890,7 @@ impl Action {
             | Self::Capabilities
             | Self::BlockingQuestionCapability
             | Self::BlockingQuestionPagesCapability
+            | Self::AsyncOtherCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -908,6 +918,13 @@ impl Action {
                 source.validate().map_err(|_| Fault::Invalid)
             }
             Self::Release { receipt } if token(receipt) => Ok(()),
+            Self::ObserveAsyncOther {
+                receipt,
+                source,
+                seen,
+            } if token(receipt) => {
+                validate_async_other_observation(source, seen).map_err(|_| Fault::Invalid)
+            }
             Self::Input {
                 receipt,
                 source,
@@ -952,6 +969,12 @@ pub enum Reply {
     BlockingQuestionPagesCapability {
         supported: bool,
     },
+    AsyncOtherCapability {
+        supported: bool,
+    },
+    AsyncOther {
+        editor: Option<AsyncOtherEditor>,
+    },
     Prepared {
         candidate: String,
         destination: Destination,
@@ -983,6 +1006,7 @@ struct Control {
     capabilities: GuardCapabilities,
     blocking_notes: bool,
     blocking_pages: bool,
+    async_other: bool,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -995,6 +1019,13 @@ struct Prepare<'a> {
 struct Observe<'a> {
     boot: &'a Secret,
     ownership: &'a Secret,
+}
+#[derive(Serialize)]
+struct ObserveOther<'a> {
+    boot: &'a Secret,
+    receipt: &'a Secret,
+    source: &'a str,
+    seen: &'a [String],
 }
 #[derive(Serialize)]
 struct ScrollHistory<'a> {
@@ -1051,6 +1082,9 @@ fn source_hash(source: &Source) -> WireOutcome<String> {
 }
 impl Control {
     fn supports_input(&self, input: &Input) -> bool {
+        if matches!(input, Input::EditAsyncOther { .. }) {
+            return self.async_other && self.capabilities.advanced_async_questions;
+        }
         self.capabilities.supports(input)
             && (self.blocking_notes || !input.is_blocking_question())
             && (self.blocking_pages || !input.requires_blocking_pages())
@@ -1070,6 +1104,8 @@ impl Control {
             | Action::Capabilities
             | Action::BlockingQuestionCapability
             | Action::BlockingQuestionPagesCapability
+            | Action::AsyncOtherCapability
+            | Action::ObserveAsyncOther { .. }
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
         }
@@ -1170,7 +1206,8 @@ impl Control {
             Action::Status => Ok(Reply::Status { available: true }),
             Action::Capabilities
             | Action::BlockingQuestionCapability
-            | Action::BlockingQuestionPagesCapability => {
+            | Action::BlockingQuestionPagesCapability
+            | Action::AsyncOtherCapability => {
                 let method = match action {
                     Action::BlockingQuestionCapability => {
                         "lazysh.guard.blocking_question_capability"
@@ -1178,6 +1215,7 @@ impl Control {
                     Action::BlockingQuestionPagesCapability => {
                         "lazysh.guard.blocking_question_pages_capability"
                     }
+                    Action::AsyncOtherCapability => "lazysh.guard.async_other_capability",
                     _ => "lazysh.guard.capabilities",
                 };
                 let params = Observe {
@@ -1196,6 +1234,16 @@ impl Control {
                     reply,
                 )
                 .await;
+                if matches!(action, Action::AsyncOtherCapability) {
+                    self.async_other = self.capabilities.advanced_async_questions
+                        && matches!(
+                            result,
+                            Ok(WireResult::GuardAsyncOtherCapability { supported: true })
+                        );
+                    return Ok(Reply::AsyncOtherCapability {
+                        supported: self.async_other,
+                    });
+                }
                 if matches!(action, Action::BlockingQuestionPagesCapability) {
                     self.blocking_pages = self.blocking_notes
                         && matches!(
@@ -1219,6 +1267,7 @@ impl Control {
                     });
                 }
                 self.blocking_notes = false;
+                self.async_other = false;
                 self.capabilities = match result {
                     Ok(WireResult::GuardCapabilities { capabilities }) if capabilities.valid() => {
                         capabilities
@@ -1226,6 +1275,48 @@ impl Control {
                     _ => GuardCapabilities::default(),
                 };
                 Ok(self.capabilities.reply())
+            }
+            Action::ObserveAsyncOther {
+                receipt,
+                source,
+                seen,
+            } => {
+                if !self.async_other {
+                    return Err(Fault::Invalid);
+                }
+                let bound = self
+                    .bound
+                    .as_ref()
+                    .filter(|bound| {
+                        bound.token == receipt && bound.source == source && bound.confirmed
+                    })
+                    .ok_or(Fault::Stale)?;
+                bound.owner.check().map_err(|_| Fault::Stale)?;
+                let digest = source_hash(&source)?;
+                let params = ObserveOther {
+                    boot: &self.startup.boot,
+                    receipt: &bound.remote,
+                    source: &digest,
+                    seen: &seen,
+                };
+                let result = rpc(
+                    &self.route,
+                    &self.startup.name,
+                    &bound.owner,
+                    cancel,
+                    "lazysh.guard.observe_async_other",
+                    &params,
+                    reply,
+                )
+                .await?;
+                bound.owner.check().map_err(|_| Fault::Stale)?;
+                lease.check().map_err(|_| Fault::Stale)?;
+                match result {
+                    WireResult::GuardAsyncOtherObserved { editor } => {
+                        Ok(Reply::AsyncOther { editor })
+                    }
+                    _ => Err(Fault::Protocol),
+                }
             }
             Action::Observe {} => {
                 let params = Observe {
@@ -1401,6 +1492,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             capabilities: GuardCapabilities::default(),
             blocking_notes: false,
             blocking_pages: false,
+            async_other: false,
         };
         loop {
             if *cancel.borrow() {

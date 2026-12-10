@@ -1,8 +1,8 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
 use lazysh_common::codex_async_question::{
-    async_navigation_seen, async_other_row, async_queue_seen, async_text_draft_seen,
-    async_text_seen,
+    async_edited_other, async_navigation_seen, async_other_editor, async_queue_seen,
+    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
 };
 use lazysh_common::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -245,15 +245,7 @@ impl Action {
             }
             Self::Release { .. } => Ok(()),
             Self::ObserveAsyncOther { source, seen, .. } => {
-                source.validate()?;
-                if source.agent == Agent::Codex
-                    && source.view == View::Conversation
-                    && edited_other(seen).is_some()
-                {
-                    Ok(())
-                } else {
-                    Err(invalid())
-                }
+                validate_async_other_observation(source, seen)
             }
             Self::Input { source, input, .. } => {
                 source.validate()?;
@@ -485,12 +477,22 @@ fn seen_valid(seen: &[String]) -> bool {
         && seen.iter().filter(|row| text(row)).count() >= SEEN_TEXT_ROWS
 }
 
+pub(crate) fn validate_async_other_observation(source: &Source, seen: &[String]) -> Result<()> {
+    source.validate()?;
+    if source.agent == Agent::Codex
+        && source.view == View::Conversation
+        && edited_other(seen).is_some()
+    {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
+}
 fn edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
     if !seen_valid(seen) {
         return None;
     }
-    async_other_row(seen)
-        .filter(|(_, _, value)| *value != "Other" && *value != "Other (write an answer)")
+    async_edited_other(seen)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,22 +525,29 @@ impl EditorCursor {
         })
     }
     fn editor(self, rows: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
-        let start = shown_start(rows, seen)?;
-        let (row, prefix, value) = edited_other(seen)?;
-        let end = prefix + value.len();
-        (rows.len() == self.height
-            && start + row == self.y
-            && end < self.width
-            && (prefix..=end).contains(&self.x))
-        .then_some(AsyncOtherEditor {
+        if !seen_valid(seen) {
+            return None;
+        }
+        let (value, at_end) = async_other_editor(
+            rows,
+            seen,
+            AsyncOtherCaret {
+                x: self.x,
+                y: self.y,
+                width: self.width,
+                height: self.height,
+                visible: true,
+            },
+        )?;
+        Some(AsyncOtherEditor {
             value: value.to_owned(),
-            at_end: self.x == end,
+            at_end,
         })
     }
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AsyncOtherEditor {
     value: String,
     at_end: bool,
@@ -547,9 +556,6 @@ pub struct AsyncOtherEditor {
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
 /// changed, or drawn twice is not the one the card was read from.
 fn shows_once(screen: &[String], seen: &[String]) -> bool {
-    shown_start(screen, seen).is_some()
-}
-fn shown_start(screen: &[String], seen: &[String]) -> Option<usize> {
     let rows = |rows: &[String]| {
         rows.iter()
             .map(|row| row.trim_end().to_owned())
@@ -557,19 +563,20 @@ fn shown_start(screen: &[String], seen: &[String]) -> Option<usize> {
     };
     let (screen, seen) = (rows(screen), rows(seen));
     if seen.is_empty() {
-        return None;
+        return false;
     }
     let mut matches = screen
         .windows(seen.len())
         .enumerate()
         .filter(|(_, run)| *run == seen);
-    let (start, _) = matches.next()?;
-    (matches.next().is_none()
+    let Some((start, _)) = matches.next() else {
+        return false;
+    };
+    matches.next().is_none()
         && blocking_question_tail_complete(
             &seen,
             screen[start + seen.len()..].iter().map(String::as_str),
-        ))
-    .then_some(start)
+        )
 }
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";

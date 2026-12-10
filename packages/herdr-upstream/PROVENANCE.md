@@ -104,6 +104,8 @@ The local Ghostty Rust binding also exposes the existing default cursor style an
 
 The managed build refuses remote installation or upgrade before either the Unix or Windows install prompt; it still tries an already compatible remote binary first. `build.rs` calls the owned `herdr-guard/remote_build.rs`, which checks unique insertion anchors in the unchanged upstream `src/remote/attach.rs` and generates the guarded copy in Cargo's `OUT_DIR`; an upstream change to either anchor fails the build. The thin modified `build.rs` and `src/remote.rs` remain in the duplication scan. The original source manifest and the Apache-2.0 upstream file remain unchanged. The unmodified stock build uses the original module directly.
 
+The native Codex edited-Other caret proof (#4524) uses the same explicit owned build integration: `caret_build.rs` resolves the original child module declarations at unique anchors and includes the small owned caret extensions in Cargo's generated modules. The pinned `src/pane.rs`, `src/pane/terminal.rs`, `src/terminal/mod.rs` and `src/terminal/runtime.rs` stay byte-identical and covered by the original manifest; the generator, handwritten extensions, and modified root/build wiring stay in the duplicate scan and the source notice inventory. Generated files retain the upstream content and licensing. The guard returns a coherent raw cursor and text only outside synchronized output.
+
 ## Optional build and verification
 
 This nested workspace is explicitly excluded from lazysh's root Cargo workspace and has no Bun package. Default lazysh builds/tests do not build or install it. Use a private target; never point it at another active worktree's mutable target.

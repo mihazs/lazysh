@@ -101,6 +101,48 @@ pub fn async_other_seen(seen: &[String]) -> bool {
     async_other_row(seen).is_some_and(|(_, _, value)| value == "Other")
 }
 
+/// A complete, unambiguous edited value; not the literal/placeholder collision.
+pub fn async_edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
+    async_other_row(seen)
+        .filter(|(_, _, value)| *value != "Other" && *value != "Other (write an answer)")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsyncOtherCaret {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+    pub visible: bool,
+}
+
+/// Both guarded hosts use the same exact visible row and terminal-cell proof.
+/// The value is ASCII and one line, so its byte length is also its cell width.
+pub fn async_other_editor<'a>(
+    screen: &[String],
+    seen: &'a [String],
+    caret: AsyncOtherCaret,
+) -> Option<(&'a str, bool)> {
+    let (row, prefix, value) = async_edited_other(seen)?;
+    let end = prefix + value.len();
+    if !caret.visible
+        || caret.x >= caret.width
+        || caret.y >= caret.height
+        || screen.len() != caret.height
+        || end >= caret.width
+        || !(prefix..=end).contains(&caret.x)
+    {
+        return None;
+    }
+    let mut matches = screen.windows(seen.len()).enumerate().filter(|(_, run)| {
+        run.iter()
+            .zip(seen)
+            .all(|(actual, expected)| actual.trim_end() == expected.trim_end())
+    });
+    let (start, _) = matches.next()?;
+    (matches.next().is_none() && start + row == caret.y).then_some((value, caret.x == end))
+}
+
 fn normalized_footer(rows: &[String]) -> String {
     rows.iter()
         .flat_map(|row| row.split_whitespace())

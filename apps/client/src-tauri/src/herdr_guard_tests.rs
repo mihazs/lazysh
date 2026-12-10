@@ -297,6 +297,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         capabilities: GuardCapabilities::default(),
         blocking_notes: false,
         blocking_pages: false,
+        async_other: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -311,6 +312,24 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
     assert!(!control.affects_binding(&Action::Capabilities));
     assert!(!control.affects_binding(&Action::BlockingQuestionCapability));
     assert!(!control.affects_binding(&Action::BlockingQuestionPagesCapability));
+    assert!(!control.affects_binding(&Action::AsyncOtherCapability));
+    let edit = Input::EditAsyncOther {
+        key: crate::tmux_jump::chat::OtherEditKey::End,
+        seen: vec![],
+    };
+    assert!(!control.supports_input(&edit));
+    control.capabilities.advanced_async_questions = true;
+    control.capabilities.async_questions = true;
+    assert!(!control.supports_input(&edit));
+    control.async_other = true;
+    assert!(control.supports_input(&edit));
+    assert!(!control.affects_binding(&Action::ObserveAsyncOther {
+        receipt: token.clone(),
+        source: source.clone(),
+        seen: vec![],
+    }));
+    control.capabilities = GuardCapabilities::default();
+    control.async_other = false;
     let notes = Input::ToggleBlockingNotes {
         seen: include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
             .lines()
@@ -921,4 +940,21 @@ fn blocking_question_capability_is_an_independent_exact_wire_result() {
     )
     .unwrap();
     assert!(guarded_input(&notes, &codex).is_ok());
+}
+
+#[test]
+fn edited_other_observation_is_an_exact_wire_result() {
+    let capability =
+        json!({"id":"guard","result":{"type":"guard_async_other_capability","supported":true}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&capability).unwrap(), b""),
+        Ok(WireResult::GuardAsyncOtherCapability { supported: true })
+    ));
+    let mut observed = json!({"id":"guard","result":{"type":"guard_async_other_observed","editor":{"value":"Mosaic","atEnd":true}}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&observed).unwrap(), b""),
+        Ok(WireResult::GuardAsyncOtherObserved { editor: Some(_) })
+    ));
+    observed["result"]["editor"]["extra"] = json!(true);
+    assert!(response(Some(0), &serde_json::to_vec(&observed).unwrap(), b"").is_err());
 }
