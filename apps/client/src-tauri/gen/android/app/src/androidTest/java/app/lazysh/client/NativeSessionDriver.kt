@@ -288,9 +288,11 @@ internal class NativeSessionDriver {
         val mux = "tmux -L lazysh-native-$nonce"
         val shellReady = nonce.take(12)
         try {
-            // The server and a second pane, through tmux's own commands: the answers are text the core parsed.
-            typeIntoTheSurface("echo term=\$TERM; $mux -f /dev/null new-session -d -s native-mux -n check && $mux set-option -t native-mux status-left '[mux] ' && $mux set-option -t native-mux status-right '' && $mux split-window -d -h -t native-mux && echo panes=\$($mux list-panes -t native-mux | wc -l)")
+            // Keep both owned panes on the same fixture shell rather than the runner's login shell.
+            typeIntoTheSurface("echo term=\$TERM; SHELL=/bin/sh $mux -f /dev/null new-session -d -s native-mux -n check && $mux set-option -t native-mux status-left '[mux] ' && $mux set-option -t native-mux status-right '' && $mux split-window -d -h -t native-mux && echo pane-shell=\$($mux show-options -gv default-shell) && echo panes=\$($mux list-panes -t native-mux | wc -l)")
             val answered = awaitRow(id, "tmux's answer for two panes", { it == "panes=2" })
+            assertEquals("the owned tmux server uses the fixture shell", true, answered.lines().any { it.trim() == "pane-shell=/bin/sh" })
+            evidence.put("tmuxPaneShell", "/bin/sh")
             evidence.put("tmuxTerm", answered.lines().firstOrNull { it.trim().startsWith("term=") }?.trim() ?: "")
             // The client attached: tmux draws its two panes with a border and its status line on the last row, as the core's text holds them.
             // The compact status keeps the window number visible on a narrow grid.
