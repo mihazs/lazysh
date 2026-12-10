@@ -5,7 +5,7 @@ import {OwnedProcess} from '../../../../tests/support/ownedProcess';
 import {SshFixture, listening} from '../../../../tests/support/sshFixture';
 import {adbFor} from './device';
 import {createFakeAdb} from './fakeAdb';
-import {defaultHostKinds, hostKinds, hostName, readEndpoint, startHosts, type Fixture} from './hosts';
+import {defaultHostKinds, failedHerdrHistory, hostKinds, hostName, prepareHerdrHistory, readEndpoint, startHosts, type Fixture} from './hosts';
 
 const SERIAL = 'fake:5555';
 const LIVE: Record<string, string> = {HERDR_SOCKET_PATH: '/live/herdr.sock', HERDR_ENV: '1', HERDR_PANE_ID: 'p-live', HERDR_TAB_ID: 't-live', HERDR_WORKSPACE_ID: 'w-live', TMUX: '/live/tmux,1,0'};
@@ -33,6 +33,64 @@ test('the endpoint file is private, the real sshd is forwarded through adb and e
   expect(await listening(endpoint.port)).toBe(false);
   expect(await exists(hosts.directory)).toBe(false);
   expect(await reverses()).toEqual([]);
+});
+
+test('only a failed Herdr scroll worker reads bounded owned host history, even if one read fails', async () => {
+  const events: string[] = [];
+  const hosts = await startHosts({adb: adbFor(SERIAL, fake.binary), kinds: ['herdr-guarded', 'herdr-agents'], fixtures: {
+    'herdr-guarded': async () => ({...stub(4111, events, 'guarded'), historyDiagnostic: async () => {
+      events.push('guarded:observe'); return {scope: 'pane', state: 'unavailable', stage: 'focus-read'};
+    }}),
+    'herdr-agents': async () => ({...stub(4112, events, 'stock'), historyDiagnostic: async () => { throw new Error('private fixture error'); }}),
+  }});
+  try {
+    const file = '/owned/specs/1402-herdr-finger-history.e2e.ts';
+    expect(await failedHerdrHistory(hosts, 0, [file])).toBeUndefined();
+    expect(await failedHerdrHistory(hosts, 1, ['/owned/other.e2e.ts'])).toBeUndefined();
+    expect(events).toEqual([]);
+    expect(await failedHerdrHistory(hosts, 1, [file])).toEqual([
+      {kind: 'herdr-guarded', receipt: {scope: 'pane', state: 'unavailable', stage: 'focus-read'}},
+      {kind: 'herdr-agents', receipt: {state: 'unavailable', stage: 'post-worker'}},
+    ]);
+    expect(events).toEqual(['guarded:observe']);
+  } finally { await hosts.stop(); }
+});
+
+test('each owned history worker starts at the newest tail, including retries on the same hosts', async () => {
+  const events: string[] = [];
+  const offsets = {guarded: 0, stock: 0};
+  let refusesReset = false;
+  function fixture(port: number, name: keyof typeof offsets): Fixture {
+    return {...stub(port, events, name), history: async offset => {
+      if (offset !== undefined) {
+        events.push(name + ':' + offset);
+        if (!refusesReset) offsets[name] = offset;
+      }
+      const current = offsets[name];
+      return {offset: current, max: 512, rows: 22, oldRows: 20, newTail: current === 0,
+        synthetic: {oldMin: 480, oldMax: 501, newestRow: current === 0 ? 20 : -1}};
+    }};
+  }
+  const hosts = await startHosts({adb: adbFor(SERIAL, fake.binary), kinds: ['herdr-guarded', 'herdr-agents'], fixtures: {
+    'herdr-guarded': async () => fixture(4111, 'guarded'),
+    'herdr-agents': async () => fixture(4112, 'stock'),
+  }});
+  try {
+    const spec = ['/owned/specs/1402-herdr-finger-history.e2e.ts'];
+    expect(await prepareHerdrHistory(hosts, spec)).toHaveLength(2);
+    expect(events).toEqual([]);
+    offsets.guarded = offsets.stock = 12;
+    expect(await prepareHerdrHistory(hosts, ['/owned/other.e2e.ts'])).toBeUndefined();
+    expect(events).toEqual([]);
+    expect(await prepareHerdrHistory(hosts, spec)).toEqual([
+      {kind: 'herdr-guarded', previousOffset: 12, previousTail: false, offset: 0, newTail: true},
+      {kind: 'herdr-agents', previousOffset: 12, previousTail: false, offset: 0, newTail: true},
+    ]);
+    expect(events).toEqual(['guarded:0', 'stock:0']);
+    offsets.guarded = 12;
+    refusesReset = true;
+    await expect(prepareHerdrHistory(hosts, spec)).rejects.toThrow('did not return to its newest tail');
+  } finally { await hosts.stop(); }
 });
 
 test('no live Herdr or tmux variable reaches a fixture child, and the caller gets them back', async () => {
