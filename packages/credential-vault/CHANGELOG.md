@@ -1,5 +1,9 @@
 # @lazysh/credential-vault
 
+## 2.39.1
+
+No changes in this release.
+
 ## 2.39.0
 
 No changes in this release.

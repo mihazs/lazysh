@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.39.1] - 2026-12-10
+
+### Under the hood
+
+- **release:** verify the version planner fails closed when the remote main ref is missing ([#4447](https://github.com/mihazs/lazysh/pull/4447))
+
 ## [2.39.0] - 2026-12-10
 
 ### New
