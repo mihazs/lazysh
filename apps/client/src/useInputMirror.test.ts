@@ -18,18 +18,18 @@ it.each([
 const writes=(calls:string[],cleared=true)=>({clear:async(lines:number,end?:true)=>{calls.push(`clear ${lines}${end?' end':''}`);return cleared;},insert:async(value:string)=>{calls.push(`insert ${value}`);return true;}});
 const idle=async()=>undefined;
 it.each([
-  ['clears one line for each line of the box, then inserts',[text('a\nb\nc'),{kind:'empty'}],'a\nb\nc','new',['clear 3','insert new'],'synced'],
+  ['clears one line for each line of the box, then inserts',[text('a\nb\nc'),{kind:'empty'}],'a\nb\nc','new',['clear 3 end','insert new'],'synced'],
   ['inserts into an empty box without clearing',[{kind:'empty'}],'','new',['insert new'],'synced'],
-  ['only clears for an emptied composer',[text('old'),{kind:'empty'}],'old','',['clear 1'],'synced'],
+  ['only clears for an emptied composer',[text('old'),{kind:'empty'}],'old','',['clear 1 end'],'synced'],
   ['writes nothing when the box already shows the text',[text('same')],'x','same',[],'synced'],
   ['writes nothing into a box typed in since the last sync',[text('theirs')],'mine','new',[],'skipped'],
   ['writes nothing into a box it cannot read',[{kind:'unknown'}],'','new',[],'unreadable'],
-  ['inserts nothing when the box does not empty',[text('old'),text('old left')],'old','new',['clear 1'],'stuck'],
+  ['pastes over text that does not move, and says stuck when it does not show',[text('old'),text('other')],'old','new',['clear 1 end','clear 1 end','insert new'],'stuck'],
   ['pastes only what the composer added when the box holds the start of it',[text('hello wor'),text('hello world')],'hello wor','hello world',['insert ld'],'synced'],
   ['pastes only the added line after a multi-line box',[text('a\nb'),text('a\nb\nc')],'a\nb','a\nb\nc',['insert \nc'],'synced'],
   ['pastes after a caret known to be at the end',[{kind:'text',text:'hello',caret:5},text('hello there')],'hello','hello there',['insert  there'],'synced'],
   ['clears, from the end of its line, a box whose caret is in the middle',[{kind:'text',text:'hello wXYor',caret:8},{kind:'empty'}],'hello wXYor','hello wXYorld',['clear 1 end','insert hello wXYorld'],'synced'],
-  ['clears and pastes again for text deleted in the composer',[text('hello world'),{kind:'empty'}],'hello world','hello','clear 1,insert hello'.split(','),'synced'],
+  ['clears and pastes again for text deleted in the composer',[text('hello world'),{kind:'empty'}],'hello world','hello','clear 1 end,insert hello'.split(','),'synced'],
   ['writes nothing while the box shows a recalled history entry',[{kind:'text',text:'old',history:true}],'old','old more',[],'unreadable'],
   ['leaves text typed in the terminal while the suffix was pasted alone',[text('hello wor'),text('hello wor!')],'hello wor','hello world',['insert ld'],'skipped'],
 ] as const)('replaceBox %s',async(_,screens,last,draft,expected,outcome)=>{
@@ -41,32 +41,79 @@ it.each([
 it('replaceBox fails without inserting when the guarded clear is refused',async()=>{
   const calls:string[]=[];
   expect(await replaceBox({read:()=>text('old'),writer:writes(calls,false),text:'new',last:'old',wait:idle})).toBe('failed');
-  expect(calls).toEqual(['clear 1']);
+  expect(calls).toEqual(['clear 1 end']);
 });
 
 // A box that answers each key the way the agent would: `on` gives the box after a clear or an insert.
 const live=(box:InputBox,on:{clear?:(lines:number,end?:true)=>InputBox;insert?:(value:string)=>InputBox}) => {
   const calls:string[]=[];
   const writer={clear:async(lines:number,end?:true)=>{calls.push(`clear ${lines}${end?' end':''}`);box=on.clear?.(lines,end)??box;return true;},insert:async(value:string)=>{calls.push(`insert ${value}`);box=on.insert?.(value)??box;return true;}};
-  return {calls,run:(text:string,last:string)=>replaceBox({read:()=>box,writer,text,last,wait:idle})};
+  return {calls,run:(text:string,last:string,onBox?:(value:string)=>void)=>replaceBox({read:()=>box,writer,text,last,wait:idle,onBox})};
 };
 it('replaceBox clears what a caret in a middle line left, once more from the end of its line',async()=>{
   const box=live({kind:'text',text:'a\nb\nc',caret:3},{clear:(lines,end)=>end&&lines===3?text('c'):{kind:'empty'}});
   expect(await box.run('new','a\nb\nc')).toBe('synced');
   expect(box.calls).toEqual(['clear 3 end','clear 1 end','insert new']);
 });
-it('replaceBox gives up on text a clear left that is not a part of the box',async()=>{
+it('replaceBox gives up on other text that stays after the clear rounds and the paste over it',async()=>{
   const box=live(text('old'),{clear:()=>text('other')});
   expect(await box.run('new','old')).toBe('stuck');
-  expect(box.calls).toEqual(['clear 1']);
+  expect(box.calls).toEqual(['clear 1 end','clear 1 end','insert new']);
 });
 it('replaceBox clears and pastes the whole text when the pasted suffix did not show',async()=>{
   const box=live(text('hello wor'),{clear:()=>({kind:'empty'})});
   expect(await box.run('hello world','hello wor')).toBe('synced');
-  expect(box.calls).toEqual(['insert ld','clear 1','insert hello world']);
+  expect(box.calls).toEqual(['insert ld','clear 1 end','insert hello world']);
 });
 it('replaceBox does not paste the suffix again into a box that shows part of it',async()=>{
   const box=live(text('hello wor'),{insert:()=>text('hello worl'),clear:()=>({kind:'empty'})});
   expect(await box.run('hello world','hello wor')).toBe('synced');
-  expect(box.calls).toEqual(['insert ld','clear 1','insert hello world']);
+  expect(box.calls).toEqual(['insert ld','clear 1 end','insert hello world']);
+});
+
+it('replaceBox clears again and again while each round removes lines, then pastes',async()=>{
+  const rows=['a\nb\nc\nd','c\nd','d'];let round=0;
+  const box=live(text(rows[0]),{clear:()=>round<rows.length-1?text(rows[++round]):{kind:'empty'}});
+  expect(await box.run('new',rows[0])).toBe('synced');
+  expect(box.calls).toEqual(['clear 4 end','clear 2 end','clear 1 end','insert new']);
+});
+// Claude Code draws its suggested next prompt back into an emptied box, and a screen without faint cells reads it as text.
+const suggestion=()=>{
+  let box:InputBox=text('is it done yet?');
+  const calls:string[]=[];
+  const writer={clear:async(lines:number,end?:true)=>{calls.push(`clear ${lines}${end?' end':''}`);return true;},insert:async(value:string)=>{calls.push(`insert ${value}`);box=text(value);return true;}};
+  return {calls,run:(draft:string,onBox?:(value:string)=>void)=>replaceBox({read:()=>box,writer,text:draft,last:'is it done yet?',wait:idle,onBox})};
+};
+it('replaceBox types over the suggestion an emptied box draws again, and reads the text back',async()=>{
+  const box=suggestion();
+  expect(await box.run('is it')).toBe('synced');
+  expect(box.calls).toEqual(['clear 1 end','clear 1 end','insert is it']);
+});
+it('replaceBox types over a suggestion that comes back in place of the text it cleared',async()=>{
+  const box=live(text('is it'),{clear:()=>text('is it done yet?'),insert:value=>text(value)});
+  expect(await box.run('hello','is it')).toBe('synced');
+  expect(box.calls).toEqual(['clear 1 end','clear 1 end','insert hello']);
+});
+it('replaceBox leaves the suggestion in the box for an emptied draft, and records that the box holds it',async()=>{
+  const box=suggestion(),kept:string[]=[];
+  expect(await box.run('',value=>kept.push(value))).toBe('synced');
+  expect(box.calls).toEqual(['clear 1 end','clear 1 end']);
+  expect(kept).toEqual(['is it done yet?']);
+});
+it('replaceBox says stuck when the paste over unmoved text does not read back',async()=>{
+  const box=live(text('old'),{});
+  expect(await box.run('new','old')).toBe('stuck');
+  expect(box.calls).toEqual(['clear 1 end','clear 1 end','insert new']);
+});
+it('replaceBox gives up after the clear rounds when each one leaves a little',async()=>{
+  let left=9;
+  const box=live(text('a\n'.repeat(9)+'z'),{clear:()=>text('a\n'.repeat(--left)+'z')});
+  expect(await box.run('new','a\n'.repeat(9)+'z')).toBe('stuck');
+  expect(box.calls).toHaveLength(4);
+});
+it('replaceBox tells what each round left in the box, so a later write is not refused as typed-in text',async()=>{
+  const kept:string[]=[];
+  const box=live(text('a\nb\nc'),{clear:lines=>lines===3?text('c'):{kind:'empty'}});
+  expect(await box.run('new','a\nb\nc',value=>kept.push(value))).toBe('synced');
+  expect(kept).toEqual(['c','']);
 });
