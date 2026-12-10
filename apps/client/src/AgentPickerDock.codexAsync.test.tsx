@@ -18,7 +18,7 @@ const button = (name:string)=>screen.getByRole('button',{name}) as HTMLButtonEle
 afterEach(()=>{act(()=>publishComposerControl('s',undefined));cleanup();});
 
 it('shows the pending queue without holding the composer, opens it once and answers the expanded choice and text',async()=>{
-  const mounted=mountPicker(queue,{agent:'Codex'});
+  const mounted=mountPicker(queue,{agent:'Codex',asyncOnly:true});
   render(<HoldProbe/>);
   const answers:DialogAnswer[]=[];
   const answer=async(body:DialogAnswer)=>{
@@ -52,7 +52,8 @@ it('never opens a replaced queue or an unsupported backend',async()=>{
   const mounted=mountPicker(queue,{agent:'Codex'});
   const answer=vi.fn(async()=>true);
   act(()=>publishComposerControl('s',control(answer,false)));
-  expect(screen.queryByRole('button',{name:'Answer questions'})).toBeNull();
+  expect(button('Answer questions').disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   act(()=>publishComposerControl('s',control(answer)));
   await waitFor(()=>expect(button('Answer questions').disabled).toBe(false));
   mounted.guard.mockImplementation(async()=>{mounted.screenOf.set(['› different prompt']);return true;});
@@ -72,7 +73,57 @@ it('does not submit when the typed response differs from what the pane shows',as
   await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
   fireEvent.click(button('Submit answer'));
   await screen.findByText('Different text');
-  await waitFor(()=>expect(screen.getByText('The dialog is still open. Check the terminal.')).toBeTruthy(), {timeout:6000});
+  await waitFor(()=>expect(screen.getByText('The dialog is still open. Wait for a live update.')).toBeTruthy(), {timeout:6000});
   expect(answer).toHaveBeenCalledTimes(1);
   expect(answer.mock.calls[0][0].kind).toBe('type_async_question');
+});
+
+it('keeps the recognized choice in the working-agent view before a guarded binding exists',async()=>{
+  mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  expect(await screen.findByText('Which color should we choose?')).toBeTruthy();
+  expect(button('Green').disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Green').disabled).toBe(false));
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('preserves the native text field and draft while a live question binding is busy',async()=>{
+  mountPicker(text,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  const input=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
+  await waitFor(()=>expect(input.disabled).toBe(false));
+  fireEvent.change(input,{target:{value:'Mosaic'}});
+  act(()=>publishComposerControl('s',{...control(answer),busy:true}));
+  expect(screen.getByRole('textbox',{name:'Your answer'})).toBe(input);
+  expect(input.value).toBe('Mosaic');
+  expect(input.disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
+  expect(input.value).toBe('Mosaic');
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('reconnects the input binding in the question card without sending or retrying a draft',()=>{
+  mountPicker(queue,{agent:'Codex'});
+  const answer=vi.fn(async()=>true), rebind=vi.fn(),retry=vi.fn();
+  act(()=>publishComposerControl('s',{...control(answer),ready:false,failed:true,rebind,retry}));
+  expect(button('Answer questions').disabled).toBe(true);
+  fireEvent.click(button('Reconnect question controls'));
+  expect(rebind).toHaveBeenCalledOnce();
+  expect(retry).not.toHaveBeenCalled();
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('keeps an unrecognized async screen read-only instead of sending guessed input or directing the user away',()=>{
+  mountPicker(choice.map(row=>row.replace('enter submit','unknown footer')),{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  expect(screen.getByText('The question is not recognized yet. Waiting for a live update.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Red'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  expect(answer).not.toHaveBeenCalled();
 });
