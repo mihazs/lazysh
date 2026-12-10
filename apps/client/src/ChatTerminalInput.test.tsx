@@ -6,7 +6,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {applyAccessStatus,bindProtectedInvoke,captureAccess} from './access';
 import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {t,uiI18n} from './i18n/core';
-import ChatTerminalInput,{type TerminalControl,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
+import ChatTerminalInput,{type TerminalControl,parseAsyncOtherEditor,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
 
 import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrBlockingQuestionCapability,herdrBlockingQuestionPagesCapability,herdrChatReply} from './test/herdrChat';
 import {confirmChatTerminal as confirm} from './test/confirmChatTerminal';
@@ -314,4 +314,35 @@ it.each(['en','pt-BR','es'])('keeps Herdr confirmation and raw target labels thr
   const {view}=herdrFixture();await confirm();const count=vi.mocked(invoke).mock.calls.length;
   try {await act(async()=>{await uiI18n.changeLanguage(locale);});expect(screen.getByText(herdrTarget.tab)).toBeTruthy();expect(screen.getByRole('button',{name:t('chatTerminalSend')})).toBeTruthy();expect(invoke).toHaveBeenCalledTimes(count);}
   finally {view.unmount();await act(async()=>{await uiI18n.changeLanguage('en');});}
+});
+
+it('inspects the current tmux Other editor without consuming an operation, then admits only the closed editor key',async()=>{
+  let control:TerminalControl|undefined;
+  const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
+  fixture({source:reader,proves:()=>true,onControl:value=>{control=value;}});
+  await waitFor(()=>expect(control?.inspectAsyncOther).toBeTypeOf('function'));
+  const seen=['• Queued follow-up inputs','  Which color?','    1. Red','  › 2. Mosaic','  enter submit   ^] skip   shift+→ main prompt'];
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='observe_async_other'
+    ?Promise.resolve({kind:'async_other',editor:{value:'Mosaic',atEnd:true}}):nativeReply(command,args));
+  await act(async()=>expect(await control!.inspectAsyncOther!(seen)).toEqual({value:'Mosaic',atEnd:true}));
+  expect(actions().at(-1)).toEqual({kind:'observe_async_other',receipt,source:reader,seen});
+  await act(async()=>expect(await control!.answer({kind:'edit_async_other',key:'clear',seen})).toBe(true));
+  expect(actions().filter(action=>action.kind==='input')).toEqual([{kind:'input',receipt,source:reader,operation:1,input:{kind:'edit_async_other',key:'clear',seen}}]);
+});
+
+it('rejects malformed editor observations and a delayed proof after a fresh binding',async()=>{
+  for(const value of [{kind:'async_other',editor:{value:'Other',atEnd:false}},{kind:'async_other',editor:{value:'Mosaic ',atEnd:true}},{kind:'async_other',editor:{value:'Mosaic',atEnd:true,extra:true}}])expect(()=>parseAsyncOtherEditor(value)).toThrow();
+  expect(parseAsyncOtherEditor({kind:'async_other',editor:null})).toBeUndefined();
+  let control:TerminalControl|undefined;
+  fixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},proves:()=>true,onControl:value=>{control=value;}});
+  await waitFor(()=>expect(control?.inspectAsyncOther).toBeTypeOf('function'));
+  let complete:(value:unknown)=>void=()=>undefined;
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='observe_async_other'
+    ?new Promise(resolve=>{complete=resolve;}):nativeReply(command,args));
+  const pending=control!.inspectAsyncOther!(['owned']);
+  await waitFor(()=>expect(actions().at(-1)?.kind).toBe('observe_async_other'));
+  act(()=>control!.rebind!());
+  await waitFor(()=>expect(actions().filter(action=>action.kind==='bind')).toHaveLength(2));
+  complete({kind:'async_other',editor:{value:'Mosaic',atEnd:true}});
+  expect(await pending).toBeUndefined();expect(actions().filter(action=>action.kind==='input')).toEqual([]);
 });

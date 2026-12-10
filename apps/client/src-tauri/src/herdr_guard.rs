@@ -130,6 +130,7 @@ impl GuardCapabilities {
     }
     fn supports(self, input: &Input) -> bool {
         match input {
+            Input::EditAsyncOther { .. } => false,
             Input::Pick { space: true, .. } => self.pick_space,
             Input::OpenAsyncQuestion { .. } => self.async_questions,
             Input::TypeAsyncQuestion { seen, .. } => {

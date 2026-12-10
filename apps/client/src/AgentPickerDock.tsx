@@ -4,7 +4,7 @@ import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftFolderTrust} from './agentDialogLiftTrust';
 import {codexNotesVisible,readCodexBlockingNotes} from './agentDialogLiftCodexBlocking';
 import CodexBlockingNotesDock from './CodexBlockingNotesDock';
-import {codexAsyncNavigation, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
+import {codexAsyncNavigation, codexEditedOtherValue, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
@@ -12,7 +12,7 @@ import {publishDialogOpen, useComposerControl, useQuestionCard, useBlockingQuest
 import {t} from './i18n/core';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
-import type {DialogAnswer} from './ChatTerminalInput';
+import type {AsyncOtherEditor,DialogAnswer} from './ChatTerminalInput';
 import AgentFormDock, {nativeDialogStatus, phaseNote, readForm, reconnectDialog, type Phase} from './AgentFormDock';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
@@ -132,6 +132,70 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
   const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
   latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown};
+
+  const editedOther=!!dialog?.asyncQuestion&&!['Other','Other (write an answer)'].includes(dialog.options.at(-1)?.label??'');
+  const editedValue=editedOther&&dialog?codexEditedOtherValue(dialog):undefined;
+  const editedRows=editedValue&&dialog?JSON.stringify(dialog.rows):undefined;
+  const [otherProof,setOtherProof]=useState<{rows:string;screen:ScreenSource;sessionId:string;editor:AsyncOtherEditor}>();
+  useEffect(()=>{
+    const inspect=control?.inspectAsyncOther,rows=dialog?.rows;
+    if(!editedRows||!terminal){setOtherProof(undefined);return;}
+    if(!editedValue||!inspect||!rows||!shown||!answerable||!control?.ready||control.busy||otherFlight.current)return;
+    let gone=false;
+    void (async()=>{
+      try {
+        if(!await guard()){if(!gone)setOtherProof(undefined);return;}
+        if(gone)return;
+        const editor=await inspect(rows);
+        if(!gone)setOtherProof(editor?.value===editedValue?{rows:editedRows,screen:terminal,sessionId,editor}:undefined);
+      }catch{if(!gone)setOtherProof(undefined);}
+    })();
+    return ()=>{gone=true;};
+  },[editedRows,editedValue,terminal,control?.inspectAsyncOther,control?.ready,control?.busy,phase,guard,shown,answerable,sessionId]);
+  const confirmedOther=otherProof&&editedRows===otherProof.rows&&otherProof.screen===terminal&&otherProof.sessionId===sessionId?otherProof.editor:undefined;
+
+  async function editOther(key:'clear'|'submit') {
+    const {dialog:shownDialog,terminal:source,control:bound}=latest.current;
+    if(!shownDialog||!source||!bound?.inspectAsyncOther||!confirmedOther||busy||otherFlight.current)return;
+    otherFlight.current=true;setPhase('sending');
+    const scope=()=>latest.current.shown&&latest.current.terminal===source&&latest.current.sessionId===sessionId&&latest.current.guard===guard&&latest.current.dialog?.signature===shownDialog.signature;
+    const read=async()=>{
+      await source.readAgain?.();
+      const {length,rows}=source.viewport();
+      return readCodexAsyncScreen(source.readRows?.(length-rows,rows)??[]);
+    };
+    const exact=async()=>{
+      const now=await read();
+      return scope()&&now?.kind==='choice'&&JSON.stringify(now.dialog.rows)===JSON.stringify(shownDialog.rows);
+    };
+    const inspect=async()=>{
+      if(!await exact()||!await guard()||!scope())return undefined;
+      const editor=await bound.inspectAsyncOther!(shownDialog.rows);
+      return scope()&&editor?.value===confirmedOther.value?editor:undefined;
+    };
+    let outcome:Phase='failed';
+    try {
+      let editor=await inspect();
+      if(!editor){outcome='stale';return;}
+      if(!editor.atEnd){
+        if(!await bound.answer({kind:'edit_async_other',key:'end',seen:shownDialog.rows}))return;
+        for(let attempt=0;attempt<20&&!editor.atEnd;attempt++){
+          await pause(150);editor=await inspect();
+          if(!editor){outcome='stale';return;}
+        }
+        if(!editor.atEnd){outcome='still';return;}
+      }
+      if(!scope()||!await bound.answer({kind:'edit_async_other',key,seen:shownDialog.rows}))return;
+      for(let attempt=0;attempt<20;attempt++){
+        await pause(150);const now=await read();
+        if(now?.kind==='choice'&&JSON.stringify(now.dialog.rows)===JSON.stringify(shownDialog.rows))continue;
+        if(key==='clear'&&(now?.kind!=='choice'||readCodexOtherEcho(now.dialog,confirmedOther.value,shownDialog.rows).kind!=='ready')){outcome='stale';return;}
+        outcome='idle';return;
+      }
+      outcome='still';
+    }catch{/* Never repeat a key on a lost read or acknowledgement. */}
+    finally {otherFlight.current=false;setPhase(scope()?outcome:'idle');}
+  }
 
   async function asyncAnswer(text?: string) {
     const {asyncForm: form, terminal: screen, control: bound} = latest.current;
@@ -327,6 +391,16 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         ]:[],...navigation,...reconnect],
     }}/>;
   }
+  if(dialog&&editedOther)return <DialogDock sessionId={sessionId} dialog={{
+    id:'codex-async-edited:'+dialog.signature,title:dialog.title,label:t('agentAsyncQuestions'),body:dialog.body,
+    options:dialog.options.map((option,index)=>({...option,current:index===dialog.highlighted,disabled:true})),
+    note:confirmedOther?t('agentAsyncQuestionExistingText'):undefined,status:confirmedOther&&control?.inspectAsyncOther?asyncStatus:t('agentAsyncQuestionCustomUnavailable'),
+    alert:phase!=='idle'&&phase!=='sending'?phaseNote(phase):undefined,
+    actions:[
+      ...(confirmedOther?[{id:'submit-existing',label:t('agentAsyncQuestionSubmit'),disabled:busy||!control?.inspectAsyncOther,onClick:()=>void editOther('submit')},
+        {id:'clear-existing',label:t('agentAsyncQuestionClear'),disabled:busy||!control?.inspectAsyncOther,onClick:()=>void editOther('clear')}]:[]),
+      ...navigation,...reconnect],
+  }}/>;
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,

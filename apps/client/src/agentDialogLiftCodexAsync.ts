@@ -77,6 +77,15 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
     noCancel: true, asyncQuestion: true, signature: JSON.stringify([prompt, details, items.map(item => item.label), rows.slice(foot)]), rows}};
 }
 
+/** A possible single-line edited Other. Only the host's visible-caret proof makes it editable. */
+export function codexEditedOtherValue(dialog:LiftedDialog):string|undefined {
+  const index=dialog.options.length-1,value=dialog.options[index]?.label;
+  if(!dialog.asyncQuestion||dialog.highlighted!==index||!value||value==='Other'||value==='Other (write an answer)'||/[^ -~]/.test(value)||value.trim()!==value)return undefined;
+  const row=dialog.rows.indexOf(`  › ${index+1}. ${value}`),foot=dialog.rows.findIndex(line=>/^ {2}enter submit\b/.test(line));
+  if(row<0||foot<=row||dialog.rows.slice(row+1,foot).some(Boolean))return undefined;
+  return value;
+}
+
 /** A custom choice changes only the selected final Other row. An unrelated or wrapped screen is never a submit target. */
 export function readCodexOtherEcho(before: LiftedDialog, text: string, rows: readonly string[]): {kind:'waiting'} | {kind:'changed'} | {kind:'ready';rows:readonly string[]} {
   const index=before.options.length-1, prefix=`  › ${index+1}. `, marker=prefix+'Other';

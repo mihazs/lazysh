@@ -1100,6 +1100,32 @@ test('answers the live Codex follow-up queue entirely inside Agent view',async({
   expect((await fixture(page)).stdin).toEqual([]);
 });
 
+test('clears an existing Codex Other answer only after native caret readback',async({page})=>{
+  await open(page);const agent=await showAgent(page);
+  await page.evaluate(()=>{
+    const state=window as unknown as {ownedOtherEnd:boolean};state.ownedOtherEnd=false;
+    const base=window.nativeFixtureInvoke;
+    window.nativeFixtureInvoke=async(command,args,options)=>{
+      if(command==='tmux_chat'&&(args.action as {kind:string}).kind==='observe_async_other')return {kind:'async_other',editor:{value:'Mosaic',atEnd:state.ownedOtherEnd}};
+      return base(command,args,options);
+    };
+  });
+  await drawForm(page,codexAsyncCapture('other-typed'),`
+    if(input.kind==='edit_async_other'&&input.key==='end')window.ownedOtherEnd=true;
+    if(input.kind==='edit_async_other'&&input.key==='clear')draw(${JSON.stringify(codexAsyncCapture('other'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))}.map(row=>row.replace('Mosaic',input.text)));
+    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(codexAsyncCapture('text'))});
+  `);
+  await expect(agent.getByRole('button',{name:'Mosaic',exact:true})).toHaveCount(0);
+  await agent.getByRole('button',{name:'Clear answer',exact:true}).click();
+  const custom=agent.getByRole('textbox',{name:'Custom answer'});
+  await expect(custom).toBeEnabled();await custom.fill('Violet');
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[{kind:'edit_async_other',key:'end',seen:expect.any(Array)},{kind:'edit_async_other',key:'clear',seen:expect.any(Array)},
+    {kind:'type_async_question',text:'Violet',seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+});
+
 test('writes a custom Codex Other answer and confirms the exact echoed choice without Terminal',async({page})=>{
   await open(page);
   const agent=await showAgent(page);

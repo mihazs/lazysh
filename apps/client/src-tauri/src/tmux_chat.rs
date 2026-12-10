@@ -1,7 +1,8 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
 use lazysh_common::codex_async_question::{
-    async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
+    async_navigation_seen, async_other_row, async_queue_seen, async_text_draft_seen,
+    async_text_seen,
 };
 use lazysh_common::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -129,6 +130,7 @@ pub(crate) fn input_guard(
     window: &str,
     pane: &str,
     bracketed: bool,
+    editor_cursor: Option<EditorCursor>,
 ) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
@@ -147,6 +149,15 @@ pub(crate) fn input_guard(
     ];
     if bracketed {
         pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
+    }
+    if let Some(cursor) = editor_cursor {
+        pane_checks.extend([
+            "#{==:#{cursor_flag},1}".into(),
+            format!("#{{==:#{{cursor_x}},{}}}", cursor.x),
+            format!("#{{==:#{{cursor_y}},{}}}", cursor.y),
+            format!("#{{==:#{{pane_width}},{}}}", cursor.width),
+            format!("#{{==:#{{pane_height}},{}}}", cursor.height),
+        ]);
     }
     let all = |checks: Vec<String>| {
         checks
@@ -190,6 +201,11 @@ pub enum Action {
     Release {
         receipt: String,
     },
+    ObserveAsyncOther {
+        receipt: String,
+        source: Source,
+        seen: Vec<String>,
+    },
     Input {
         receipt: String,
         source: Source,
@@ -220,12 +236,25 @@ impl Action {
                 destination.validate()?;
                 source.validate()
             }
-            Self::Release { receipt } | Self::Input { receipt, .. }
+            Self::Release { receipt }
+            | Self::ObserveAsyncOther { receipt, .. }
+            | Self::Input { receipt, .. }
                 if receipt.len() != 36 || uuid::Uuid::parse_str(receipt).is_err() =>
             {
                 Err(invalid())
             }
             Self::Release { .. } => Ok(()),
+            Self::ObserveAsyncOther { source, seen, .. } => {
+                source.validate()?;
+                if source.agent == Agent::Codex
+                    && source.view == View::Conversation
+                    && edited_other(seen).is_some()
+                {
+                    Ok(())
+                } else {
+                    Err(invalid())
+                }
+            }
             Self::Input { source, input, .. } => {
                 source.validate()?;
                 input.validate_for(source)
@@ -233,6 +262,14 @@ impl Action {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherEditKey {
+    End,
+    Clear,
+    Submit,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
@@ -313,6 +350,11 @@ pub enum Input {
     },
     /// Ctrl+U clears a single visible draft in the exact Codex async text field.
     ClearAsyncQuestion {
+        seen: Vec<String>,
+    },
+    /// A fixed editor-only key on an exact, currently focused edited Other row.
+    EditAsyncOther {
+        key: OtherEditKey,
         seen: Vec<String>,
     },
     /// One guarded move or Enter on the exact blocking question or confirmation (never both).
@@ -443,9 +485,71 @@ fn seen_valid(seen: &[String]) -> bool {
         && seen.iter().filter(|row| text(row)).count() >= SEEN_TEXT_ROWS
 }
 
+fn edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
+    if !seen_valid(seen) {
+        return None;
+    }
+    async_other_row(seen)
+        .filter(|(_, _, value)| *value != "Other" && *value != "Other (write an answer)")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EditorCursor {
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+impl EditorCursor {
+    fn parse(rows: &[String]) -> Option<Self> {
+        let [row] = rows else {
+            return None;
+        };
+        let fields = row.split('|').collect::<Vec<_>>();
+        let [flag, x, y, width, height] = fields.as_slice() else {
+            return None;
+        };
+        if *flag != "1" {
+            return None;
+        }
+        let [x, y, width, height] =
+            [*x, *y, *width, *height].map(|v| v.parse::<u16>().ok().map(usize::from));
+        let (x, y, width, height) = (x?, y?, width?, height?);
+        (x < width && y < height).then_some(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+    fn editor(self, rows: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
+        let start = shown_start(rows, seen)?;
+        let (row, prefix, value) = edited_other(seen)?;
+        let end = prefix + value.len();
+        (rows.len() == self.height
+            && start + row == self.y
+            && end < self.width
+            && (prefix..=end).contains(&self.x))
+        .then_some(AsyncOtherEditor {
+            value: value.to_owned(),
+            at_end: self.x == end,
+        })
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AsyncOtherEditor {
+    value: String,
+    at_end: bool,
+}
+
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
 /// changed, or drawn twice is not the one the card was read from.
 fn shows_once(screen: &[String], seen: &[String]) -> bool {
+    shown_start(screen, seen).is_some()
+}
+fn shown_start(screen: &[String], seen: &[String]) -> Option<usize> {
     let rows = |rows: &[String]| {
         rows.iter()
             .map(|row| row.trim_end().to_owned())
@@ -453,20 +557,19 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
     };
     let (screen, seen) = (rows(screen), rows(seen));
     if seen.is_empty() {
-        return false;
+        return None;
     }
     let mut matches = screen
         .windows(seen.len())
         .enumerate()
         .filter(|(_, run)| *run == seen);
-    let Some((start, _)) = matches.next() else {
-        return false;
-    };
-    matches.next().is_none()
+    let (start, _) = matches.next()?;
+    (matches.next().is_none()
         && blocking_question_tail_complete(
             &seen,
             screen[start + seen.len()..].iter().map(String::as_str),
-        )
+        ))
+    .then_some(start)
 }
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";
@@ -554,6 +657,9 @@ impl Input {
             {
                 return Err(invalid())
             }
+            Self::EditAsyncOther { seen, .. } if edited_other(seen).is_none() => {
+                return Err(invalid())
+            }
             Self::PickBlockingQuestion { rows, enter, seen }
                 if !seen_valid(seen)
                     || !(-9..=9).contains(rows)
@@ -611,12 +717,16 @@ impl Input {
                 | Self::NavigateAsyncQuestion { .. }
                 | Self::SkipAsyncQuestion { .. }
                 | Self::ClearAsyncQuestion { .. }
+                | Self::EditAsyncOther { .. }
                 | Self::PickBlockingQuestion { .. }
                 | Self::NavigateBlockingQuestion { .. }
                 | Self::ToggleBlockingNotes { .. }
                 | Self::TypeBlockingNotes { .. }
         ) && source.agent != Agent::Codex
         {
+            return Err(invalid());
+        }
+        if matches!(self, Self::EditAsyncOther { .. }) && source.view != View::Conversation {
             return Err(invalid());
         }
         if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
@@ -706,6 +816,14 @@ impl Input {
             }
             Self::SkipAsyncQuestion { .. } => format!("send-keys -t {pane} C-]"),
             Self::ClearAsyncQuestion { .. } => format!("send-keys -t {pane} C-u"),
+            Self::EditAsyncOther { key, .. } => format!(
+                "send-keys -t {pane} {}",
+                match key {
+                    OtherEditKey::End => "C-e",
+                    OtherEditKey::Clear => "C-u",
+                    OtherEditKey::Submit => "Enter",
+                }
+            ),
             Self::PickBlockingQuestion { rows, enter, .. } => {
                 let keys = if *enter {
                     "Enter".to_owned()
@@ -902,6 +1020,9 @@ pub enum Reply {
         next_operation: u32,
     },
     Released,
+    AsyncOther {
+        editor: Option<AsyncOtherEditor>,
+    },
     /// `None` when the platform or the live process cannot prove the identity.
     ServerInstance {
         instance: Option<String>,
@@ -993,7 +1114,7 @@ impl Control {
             Action::Gate { .. } => false,
             Action::Input { .. } | Action::Bind { .. } => true,
             Action::Release { receipt } => self.chat.as_ref().is_some_and(|r| r.token == *receipt),
-            Action::Snapshot | Action::ServerInstance => false,
+            Action::Snapshot | Action::ObserveAsyncOther { .. } | Action::ServerInstance => false,
         };
         if retire {
             self.chat = None;
@@ -1111,6 +1232,7 @@ impl Control {
         target: &Destination,
         agent: &Agent,
         input: &Input,
+        editor_cursor: Option<EditorCursor>,
         budget: &mut usize,
     ) -> Result<()> {
         let guard = input_guard(
@@ -1119,6 +1241,7 @@ impl Control {
             &target.window_id,
             &target.pane_id,
             matches!(input, Input::Insert { .. }),
+            editor_cursor,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
@@ -1197,6 +1320,32 @@ impl Control {
             .await?;
         Ok(shows_once(&rows, seen))
     }
+    // Same exact bound pane, with the visible caret sampled on both sides of the screen read.
+    async fn observe_async_other(
+        &mut self,
+        pane: &str,
+        seen: &[String],
+        budget: &mut usize,
+    ) -> Result<Option<(EditorCursor, AsyncOtherEditor)>> {
+        let metadata = format!("display-message -p -t {pane} '#{{cursor_flag}}|#{{cursor_x}}|#{{cursor_y}}|#{{pane_width}}|#{{pane_height}}'");
+        let Some(before) = EditorCursor::parse(&self.command(&metadata, budget).await?) else {
+            return Ok(None);
+        };
+        let rows = self
+            .command(&format!("capture-pane -p -t {pane}"), budget)
+            .await?;
+        let Some(editor) = before.editor(&rows, seen) else {
+            return Ok(None);
+        };
+        let after = EditorCursor::parse(&self.command(&metadata, budget).await?);
+        if after != Some(before) {
+            return Ok(None);
+        }
+        let again = self
+            .command(&format!("capture-pane -p -t {pane}"), budget)
+            .await?;
+        Ok((before.editor(&again, seen).as_ref() == Some(&editor)).then_some((before, editor)))
+    }
     pub(super) async fn chat_action(
         &mut self,
         lease: &AccessLease,
@@ -1249,6 +1398,27 @@ impl Control {
                 }
                 Ok(Reply::Released)
             }
+            Action::ObserveAsyncOther {
+                receipt,
+                source,
+                seen,
+            } => {
+                let bound = self
+                    .chat
+                    .as_ref()
+                    .filter(|bound| bound.token == receipt && bound.source == source)
+                    .ok_or_else(stale)?;
+                let (destination, owner) = (bound.destination.clone(), bound.owner.clone());
+                owner.check()?;
+                self.chat_ready(&destination, budget).await?;
+                let editor = self
+                    .observe_async_other(&destination.pane_id, &seen, budget)
+                    .await?
+                    .map(|(_, editor)| editor);
+                owner.check()?;
+                lease.check()?;
+                Ok(Reply::AsyncOther { editor })
+            }
             Action::Input {
                 receipt,
                 source,
@@ -1267,7 +1437,19 @@ impl Control {
                 self.chat_ready(&bound.destination, budget).await?;
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
-                if let Input::Pick { seen, .. }
+                let mut editor_cursor = None;
+                if let Input::EditAsyncOther { key, seen } = &input {
+                    let observed = self
+                        .observe_async_other(&bound.destination.pane_id, seen, budget)
+                        .await?;
+                    let Some((cursor, _)) =
+                        observed.filter(|(_, editor)| *key == OtherEditKey::End || editor.at_end)
+                    else {
+                        self.chat = Some(bound);
+                        return Err(screen());
+                    };
+                    editor_cursor = Some(cursor);
+                } else if let Input::Pick { seen, .. }
                 | Input::Dismiss { seen }
                 | Input::Rewind { seen, .. }
                 | Input::OpenAsyncQuestion { seen }
@@ -1313,8 +1495,14 @@ impl Control {
                 }
                 // Dispatch cutoff: after this write begins, cancellation cannot
                 // recall bytes. A failed/partial response retires the actor.
-                self.chat_dispatch(&bound.destination, &bound.source.agent, &input, budget)
-                    .await?;
+                self.chat_dispatch(
+                    &bound.destination,
+                    &bound.source.agent,
+                    &input,
+                    editor_cursor,
+                    budget,
+                )
+                .await?;
                 // The key has no echo of its own: the status line is the only proof of where the cycle landed.
                 let mode = match input {
                     Input::CycleMode {} => {
@@ -2281,6 +2469,90 @@ mod tests {
         }
         if let Some(bytes) = bytes_received_by_a_real_pane(typed, 6) {
             assert_eq!(bytes, "56 69 6f 6c 65 74");
+        }
+    }
+
+    #[test]
+    fn edited_codex_other_requires_the_visible_caret_on_the_complete_final_row() {
+        let seen = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other-typed.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let mut screen = vec![String::new(); 18];
+        screen.extend(seen.clone());
+        screen.resize(30, String::new());
+        let parse = |sample: &str| EditorCursor::parse(&[sample.to_owned()]);
+        let end = parse("1|13|26|100|30").unwrap();
+        let middle = parse("1|12|26|100|30").unwrap();
+        assert_eq!(
+            end.editor(&screen, &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: true
+            })
+        );
+        assert_eq!(
+            middle.editor(&screen, &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: false
+            })
+        );
+        for sample in [
+            "0|13|26|100|30",
+            "1|13|25|100|30",
+            "1|6|26|100|30",
+            "1|14|26|100|30",
+            "1|12|26|13|30",
+            "1|13|26|100|29",
+            "1|13|26|100|30|extra",
+        ] {
+            assert!(
+                parse(sample)
+                    .and_then(|cursor| cursor.editor(&screen, &seen))
+                    .is_none(),
+                "{sample}"
+            );
+        }
+        let broken = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Mosaic "))
+            .collect::<Vec<_>>();
+        assert!(edited_other(&broken).is_none());
+        let mut wrapped = seen.clone();
+        wrapped.insert(9, "       suffix".into());
+        assert!(edited_other(&wrapped).is_none());
+        let blank = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Other"))
+            .collect::<Vec<_>>();
+        assert!(edited_other(&blank).is_none());
+        let changed = screen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Violet"))
+            .collect::<Vec<_>>();
+        assert!(end.editor(&changed, &seen).is_none());
+        for (key, expected) in [
+            (OtherEditKey::End, "C-e"),
+            (OtherEditKey::Clear, "C-u"),
+            (OtherEditKey::Submit, "Enter"),
+        ] {
+            let input = Input::EditAsyncOther {
+                key,
+                seen: seen.clone(),
+            };
+            let mut source = ordinary_source_for(Agent::Codex);
+            assert!(input.validate_for(&source).is_err());
+            source.view = View::Conversation;
+            assert!(input.validate_for(&source).is_ok());
+            source.agent = Agent::Claude;
+            assert!(input.validate_for(&source).is_err());
+            assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+            assert!(!input.is_key_answer());
+            assert_eq!(
+                input.keys("%1").unwrap(),
+                format!("send-keys -t %1 {expected}")
+            );
         }
     }
 

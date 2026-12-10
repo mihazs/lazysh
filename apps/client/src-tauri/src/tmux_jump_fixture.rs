@@ -1002,7 +1002,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
         run(&[
             "display-message",
             "-p",
-            &input_guard(&identity, session, window, pane, false)
+            &input_guard(&identity, session, window, pane, false, None)
         ]),
         "1"
     );
@@ -1017,7 +1017,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
             run(&[
                 "display-message",
                 "-p",
-                &input_guard(&other, session, window, pane, false)
+                &input_guard(&other, session, window, pane, false, None)
             ]),
             "0"
         );

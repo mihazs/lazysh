@@ -292,3 +292,47 @@ it('recovers native controls if an acknowledged text submit leaves the exact que
   expect(button('Submit answer').disabled).toBe(false);
   expect(answer.mock.calls.map(([input])=>input.kind)).toEqual(['type_async_question','pick']);
 },9000);
+
+it('never treats an unverified edited final Other row as an ordinary selectable option',async()=>{
+  mountPicker(dialogScreen('codex-0.175.0-async-other-typed'),{agent:'Codex'});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,500));});
+  expect(screen.getByText('Mosaic')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Mosaic'})).toBeNull();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it.each(['clear','submit'] as const)('uses only the verified edited Other keys to %s after reaching the exact end',async key=>{
+  const edited=dialogScreen('codex-0.175.0-async-other-typed'),blank=dialogScreen('codex-0.175.0-async-other');
+  const mounted=mountPicker(edited,{agent:'Codex'});
+  let atEnd=false;
+  const inspect=vi.fn(async()=>({value:'Mosaic',atEnd}));
+  const answers:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    answers.push(body);
+    if(body.kind==='edit_async_other'){
+      if(body.key==='end')atEnd=true;
+      else mounted.screenOf.set(body.key==='clear'?blank:text);
+    }
+    return true;
+  };
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspect}));
+  const action=key==='clear'?'Clear answer':'Submit answer';
+  await waitFor(()=>expect(button(action).disabled).toBe(false));
+  fireEvent.click(button(action));
+  await waitFor(()=>expect(answers).toHaveLength(2));
+  expect(answers).toEqual([{kind:'edit_async_other',key:'end',seen:expect.any(Array)},{kind:'edit_async_other',key,seen:expect.any(Array)}]);
+  await screen.findByRole('textbox',{name:key==='clear'?'Custom answer':'Your answer'});
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('does not clear an edited Other whose caret or value cannot be verified after End',async()=>{
+  mountPicker(dialogScreen('codex-0.175.0-async-other-typed'),{agent:'Codex'});
+  let moved=false;
+  const answer=vi.fn(async()=>{moved=true;return true;});
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:async()=>moved?undefined:{value:'Mosaic',atEnd:false}}));
+  await waitFor(()=>expect(button('Clear answer').disabled).toBe(false));fireEvent.click(button('Clear answer'));
+  await screen.findByRole('alert');
+  expect(answer).toHaveBeenCalledExactlyOnceWith({kind:'edit_async_other',key:'end',seen:expect.any(Array)});
+});

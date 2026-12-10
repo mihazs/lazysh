@@ -39,38 +39,33 @@ pub fn async_text_seen(seen: &[String]) -> bool {
     async_footer(&seen[placeholder + 1..])
 }
 
-/// The selected last choice is Codex's otherwise empty custom-answer editor.
-pub fn async_other_seen(seen: &[String]) -> bool {
+/// Exact selected final numbered row; without a live visible caret this is not proof of an edited Other.
+pub fn async_other_row(seen: &[String]) -> Option<(usize, usize, &str)> {
     if seen
         .first()
         .is_none_or(|row| row != "• Queued follow-up inputs")
     {
-        return false;
+        return None;
     }
-    let Some((selected, row)) = seen
+    let (selected, row) = seen
         .iter()
         .enumerate()
-        .find(|(_, row)| row.starts_with("  › "))
-    else {
-        return false;
-    };
-    let Some(ordinal) = row
-        .strip_prefix("  › ")
-        .and_then(|row| row.strip_suffix(". Other"))
-        .and_then(|number| number.parse::<usize>().ok())
-    else {
-        return false;
-    };
-    if !(2..=12).contains(&ordinal) || row != &format!("  › {ordinal}. Other") {
-        return false;
+        .find(|(_, row)| row.starts_with("  › "))?;
+    let (number, value) = row.strip_prefix("  › ")?.split_once(". ")?;
+    let ordinal = number.parse::<usize>().ok()?;
+    if !(2..=12).contains(&ordinal)
+        || number != ordinal.to_string()
+        || value.is_empty()
+        || value.trim() != value
+        || !value.is_ascii()
+        || value.chars().any(char::is_control)
+    {
+        return None;
     }
-    let Some(start) = seen[..selected]
+    let start = seen[..selected]
         .iter()
-        .position(|row| row.starts_with("    1. "))
-    else {
-        return false;
-    };
-    start > 2
+        .position(|row| row.starts_with("    1. "))?;
+    (start > 2
         && seen[start - 1].trim().is_empty()
         && seen[1..start - 1].iter().any(|row| !row.trim().is_empty())
         && seen
@@ -98,7 +93,12 @@ pub fn async_other_seen(seen: &[String]) -> bool {
                 }
             }) && next == ordinal
         }
-        && async_footer(&seen[selected + 1..])
+        && async_footer(&seen[selected + 1..]))
+    .then_some((selected, format!("  › {ordinal}. ").chars().count(), value))
+}
+
+pub fn async_other_seen(seen: &[String]) -> bool {
+    async_other_row(seen).is_some_and(|(_, _, value)| value == "Other")
 }
 
 fn normalized_footer(rows: &[String]) -> String {
