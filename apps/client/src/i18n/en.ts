@@ -2874,6 +2874,7 @@ export const english = {
   agentBlockingNotesChoose: "Choose an option to add a note, or choose None of the above for a custom answer.",
   agentBlockingNotesText: "Your notes",
   agentBlockingNotesClear: "Clear notes",
+  agentBlockingNotesUnavailable: "Notes and custom answers are not available through this connection yet.",
   agentAsyncQuestionCustomUnavailable: "Writing a custom answer for this choice is not available yet.",
   agentAsyncQuestionUnreadable: "The question is not recognized yet. Waiting for a live update.",
   agentPickerTitle: "Dialog in the terminal",

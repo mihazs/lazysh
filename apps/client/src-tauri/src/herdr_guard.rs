@@ -159,6 +159,7 @@ enum WireResult {
     GuardPrepared { guard: Prepared },
     GuardObserved { guard: Observed },
     GuardCapabilities { capabilities: GuardCapabilities },
+    GuardBlockingQuestionCapability { supported: bool },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -819,6 +820,7 @@ impl<R: io::Read> io::Read for StartupReader<R> {
 pub enum Action {
     Status,
     Capabilities,
+    BlockingQuestionCapability,
     Observe {},
     ScrollHistory {
         destination: Destination,
@@ -861,6 +863,9 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::NavigateAsyncQuestion { .. }
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
+        | Input::PickBlockingQuestion { .. }
+        | Input::ToggleBlockingNotes { .. }
+        | Input::TypeBlockingNotes { .. }
         | Input::Dismiss { .. } => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
         _ => return Err(Fault::Invalid),
@@ -871,7 +876,11 @@ impl Action {
     fn validate(&self) -> WireOutcome<()> {
         let token = |value: &str| value.len() == 36 && uuid::Uuid::parse_str(value).is_ok();
         match self {
-            Self::Status | Self::Capabilities | Self::Observe {} | Self::RetireForView => Ok(()),
+            Self::Status
+            | Self::Capabilities
+            | Self::BlockingQuestionCapability
+            | Self::Observe {}
+            | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
                 destination,
                 x,
@@ -935,6 +944,9 @@ pub enum Reply {
         async_questions: bool,
         advanced_async_questions: bool,
     },
+    BlockingQuestionCapability {
+        supported: bool,
+    },
     Prepared {
         candidate: String,
         destination: Destination,
@@ -964,6 +976,7 @@ struct Control {
     preparation: u64,
     bound: Option<Bound>,
     capabilities: GuardCapabilities,
+    blocking_notes: bool,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -1031,6 +1044,16 @@ fn source_hash(source: &Source) -> WireOutcome<String> {
     ))
 }
 impl Control {
+    fn supports_input(&self, input: &Input) -> bool {
+        self.capabilities.supports(input)
+            && (self.blocking_notes
+                || !matches!(
+                    input,
+                    Input::PickBlockingQuestion { .. }
+                        | Input::ToggleBlockingNotes { .. }
+                        | Input::TypeBlockingNotes { .. }
+                ))
+    }
     fn affects_binding(&self, action: &Action) -> bool {
         match action {
             Action::Prepare { .. } | Action::RetireForView => true,
@@ -1044,6 +1067,7 @@ impl Control {
                 .is_some_and(|bound| &bound.token == token),
             Action::Status
             | Action::Capabilities
+            | Action::BlockingQuestionCapability
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
         }
@@ -1142,24 +1166,39 @@ impl Control {
     ) -> WireOutcome<Reply> {
         match action {
             Action::Status => Ok(Reply::Status { available: true }),
-            Action::Capabilities => {
+            Action::Capabilities | Action::BlockingQuestionCapability => {
+                let blocking = matches!(action, Action::BlockingQuestionCapability);
                 let params = Observe {
                     boot: &self.startup.boot,
                     ownership: &self.startup.ownership,
                 };
                 // Only this read-only feature probe tolerates an older or malformed protocol response.
                 // It grants no authority and never retires or downgrades the existing ordinary guard.
-                self.capabilities = match rpc(
+                let result = rpc(
                     &self.route,
                     &self.startup.name,
                     lease,
                     cancel,
-                    "lazysh.guard.capabilities",
+                    if blocking {
+                        "lazysh.guard.blocking_question_capability"
+                    } else {
+                        "lazysh.guard.capabilities"
+                    },
                     &params,
                     reply,
                 )
-                .await
-                {
+                .await;
+                if blocking {
+                    self.blocking_notes = matches!(
+                        result,
+                        Ok(WireResult::GuardBlockingQuestionCapability { supported: true })
+                    );
+                    return Ok(Reply::BlockingQuestionCapability {
+                        supported: self.blocking_notes,
+                    });
+                }
+                self.blocking_notes = false;
+                self.capabilities = match result {
                     Ok(WireResult::GuardCapabilities { capabilities }) if capabilities.valid() => {
                         capabilities
                     }
@@ -1269,7 +1308,7 @@ impl Control {
                 {
                     return Err(Fault::Stale);
                 }
-                if !self.capabilities.supports(&input) {
+                if !self.supports_input(&input) {
                     return Err(Fault::Invalid);
                 }
                 let mut bound = self.bound.take().ok_or(Fault::Stale)?;
@@ -1339,6 +1378,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             preparation: 0,
             bound: None,
             capabilities: GuardCapabilities::default(),
+            blocking_notes: false,
         };
         loop {
             if *cancel.borrow() {

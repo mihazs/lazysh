@@ -2873,6 +2873,7 @@ const translations = {
   agentBlockingNotesChoose: ["Escolha uma opção para adicionar uma nota ou escolha Nenhuma das anteriores para uma resposta personalizada.", "Elige una opción para añadir una nota o elige Ninguna de las anteriores para una respuesta personalizada."],
   agentBlockingNotesText: ["Suas notas", "Tus notas"],
   agentBlockingNotesClear: ["Limpar notas", "Borrar notas"],
+  agentBlockingNotesUnavailable: ["Notas e respostas personalizadas ainda não estão disponíveis nesta conexão.", "Las notas y respuestas personalizadas aún no están disponibles en esta conexión."],
   agentAsyncQuestionCustomUnavailable: ["A escrita de uma resposta personalizada para esta opção ainda não está disponível.", "Aún no se puede escribir una respuesta personalizada para esta opción."],
   agentAsyncQuestionUnreadable: ["A pergunta ainda não foi reconhecida. Aguardando uma atualização ao vivo.", "La pregunta aún no se reconoce. Esperando una actualización en directo."],
   agentPickerTitle: ["Diálogo no terminal", "Diálogo en el terminal"],

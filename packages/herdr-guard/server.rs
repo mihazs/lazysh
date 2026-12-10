@@ -226,6 +226,10 @@ impl HeadlessServer {
         self.guard_expire();
         let mut publication: Option<Cancellation> = None;
         let scroll = matches!(&message.request.method, Method::GuardScrollHistory(_));
+        let blocking_question_probe = matches!(
+            &message.request.method,
+            Method::GuardBlockingQuestionCapability(_)
+        );
         let outcome = match message.request.method {
             Method::GuardClaim(params) => {
                 publication = Some(params.cancellation.clone());
@@ -242,16 +246,24 @@ impl HeadlessServer {
                     })
                     .map(|owner| ResponseResult::GuardClaimed { owner })
             }
-            Method::GuardCapabilities(params) => self
-                .guarded_input
-                .as_mut()
-                .ok_or("guard_unavailable")
-                .and_then(|registry| {
-                    registry.observed_client(&params.boot, &params.ownership, Instant::now())
-                })
-                .map(|_| ResponseResult::GuardCapabilities {
-                    capabilities: crate::guarded_input::protocol::GuardCapabilities::CURRENT,
-                }),
+            Method::GuardCapabilities(params) | Method::GuardBlockingQuestionCapability(params) => {
+                self.guarded_input
+                    .as_mut()
+                    .ok_or("guard_unavailable")
+                    .and_then(|registry| {
+                        registry.observed_client(&params.boot, &params.ownership, Instant::now())
+                    })
+                    .map(|_| {
+                        if blocking_question_probe {
+                            ResponseResult::GuardBlockingQuestionCapability { supported: true }
+                        } else {
+                            ResponseResult::GuardCapabilities {
+                                capabilities:
+                                    crate::guarded_input::protocol::GuardCapabilities::CURRENT,
+                            }
+                        }
+                    })
+            }
             Method::GuardObserve(params) => self
                 .guarded_input
                 .as_mut()
@@ -508,7 +520,8 @@ impl HeadlessServer {
             let bytes = match input {
                 Input::Send { text }
                 | Input::Insert { text }
-                | Input::TypeAsyncQuestion { text, .. } => {
+                | Input::TypeAsyncQuestion { text, .. }
+                | Input::TypeBlockingNotes { text, .. } => {
                     let mut text = if text.contains(['\n', '\t']) {
                         crate::server::terminal_attach::paste_payload_for_runtime(runtime, &text)
                     } else {
@@ -526,7 +539,9 @@ impl HeadlessServer {
                 | Input::OpenAsyncQuestion { .. }
                 | Input::NavigateAsyncQuestion { .. }
                 | Input::SkipAsyncQuestion { .. }
-                | Input::ClearAsyncQuestion { .. } => keys
+                | Input::ClearAsyncQuestion { .. }
+                | Input::PickBlockingQuestion { .. }
+                | Input::ToggleBlockingNotes { .. } => keys
                     .into_iter()
                     .flat_map(|key| dialog_key_bytes(runtime, key))
                     .collect(),
@@ -548,6 +563,7 @@ fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) 
         DialogKey::Down => KeyCode::Down,
         DialogKey::Enter => KeyCode::Enter,
         DialogKey::Space => KeyCode::Char(' '),
+        DialogKey::Tab => KeyCode::Tab,
         DialogKey::ShiftLeft | DialogKey::ShiftRight => {
             let code = if key == DialogKey::ShiftLeft {
                 KeyCode::Left

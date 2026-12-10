@@ -394,12 +394,15 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const askGuard = childOpen ? undefined : answerable ? answerGuard : herdrClaude ? herdrGuard : zellijAgent?.agent === 'claude' ? zellijAsks : undefined;
   useEffect(() => {publishAnswerGuard(sessionId, askGuard); return () => publishAnswerGuard(sessionId, undefined);}, [sessionId, askGuard]);
   // Codex reports a blocking request_user_input as working; only the closed, screen-checked blocking keys may use this exact reported pane.
-  const blockingGuard=useCallback(async()=>await reportedState()!==undefined,[reportedState]);
-  const canBlock=tmux&&!selected&&row?.agent==='Codex'&&!!row.paneId;
+  const blockingGuard=useCallback(async()=>herdrAgent?.agent==='codex'?herdrStillHere():await reportedState()!==undefined,[herdrAgent?.agent,herdrStillHere,reportedState]);
+  const canBlock=!childOpen&&(tmux&&!selected&&row?.agent==='Codex'&&!!row.paneId ||
+    herdrAgent?.agent==='codex'&&!!composerControl?.blockingNotes&&(herdrReadable||herdrAsyncReadable));
   useEffect(()=>{publishBlockingQuestionGuard(sessionId,canBlock?blockingGuard:undefined);return()=>publishBlockingQuestionGuard(sessionId,undefined);},[sessionId,canBlock,blockingGuard]);
   // The screen of the pane the composer and the question card read: the followed agent's own pane, or the session's terminal.
   const paneScreen = herdrAgent ? herdrReadable ? herdrView : undefined : zellijAgent ? zellijReadable ? zellijView : undefined : !selected ? terminal : undefined;
-  useEffect(() => {publishAnswerScreen(sessionId, childOpen?undefined:paneScreen); return () => publishAnswerScreen(sessionId, undefined);}, [sessionId, paneScreen, childOpen]);
+  // A working Codex can show a blocking or async question. Only the question card reads these rows; never mirror the composer through this extra path.
+  const answerScreen=childOpen?undefined:herdrAsyncReadable?herdrView:paneScreen;
+  useEffect(() => {publishAnswerScreen(sessionId, answerScreen); return () => publishAnswerScreen(sessionId, undefined);}, [sessionId, answerScreen]);
   const back = ()=>{request.current++;setPicked(undefined);setChoosing(!herdrSession);setUnavailable(false);setMenu(false);};
   const onChoose = (live:Parameters<NonNullable<Parameters<typeof HerdrAgentsPanel>[0]['onChooseSession']>>[0],server:string)=>{
     request.current++;setSelecting(false);setUnavailable(false);

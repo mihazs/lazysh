@@ -173,10 +173,10 @@ pub fn async_text_draft_seen(seen: &[String]) -> bool {
         && seen[1..field - 1].iter().any(|row| !row.trim().is_empty())
         && seen[1..field].iter().all(|row| {
             !row.trim_start().starts_with("› ")
-                && !row
+                && row
                     .strip_prefix("    ")
                     .and_then(|tail| tail.split_once(". "))
-                    .is_some_and(|(number, _)| number.parse::<u8>().is_ok())
+                    .is_none_or(|(number, _)| number.parse::<u8>().is_err())
         })
 }
 

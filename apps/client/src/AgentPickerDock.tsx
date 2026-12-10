@@ -101,7 +101,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
 }) {
   const {lift: screenLift, rows: screenRows} = useScreenLift(terminal, shown, agent);
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
-  const blockingScreen=shown&&agent==='Codex'&&!asyncOnly?readCodexBlockingNotes(screenRows):undefined;
+  const blockingScreen=shown&&agent==='Codex'?readCodexBlockingNotes(screenRows):undefined;
   const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion)) ? none : screenLift;
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
   // records do not have it yet, or are not read) is still shown here, as drawn, with a path to the terminal.
@@ -114,7 +114,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
   const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
   // A queue is an asynchronous prompt, not a dialog consuming the main composer.
-  const open = shown && lift.kind !== 'none' && asyncForm?.kind !== 'queue';
+  const open = shown && (lift.kind !== 'none' || !!blockingScreen) && asyncForm?.kind !== 'queue';
   useEffect(() => {publishDialogOpen(sessionId, open); return () => publishDialogOpen(sessionId, false);}, [sessionId, open]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [readySignature, setReadySignature] = useState<string>();
@@ -302,11 +302,13 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...nav.next?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('next')}]:[],
     {id:'skip',label:t('agentAsyncQuestionSkip'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('skip')},
   ]:[];
+  const unavailableNotes=!!blockingScreen&&!control?.blockingNotes&&!blockingScreen.notes;
   const actions = [
+    ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}}]:[],
     ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
-  if(blockingScreen&&terminal&&!ownCard&&(control?.blockingNotes===true||blockingScreen.notes))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||!!blockingAnswerer),false)} reconnect={reconnect}/>;
+  if(blockingScreen&&terminal&&!ownCard&&(control?.blockingNotes===true||blockingScreen.notes||asyncOnly))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||!!blockingAnswerer),false)} reconnect={reconnect}/>;
   if(shown&&agent==='Codex'&&!ownCard&&codexNotesVisible(screenRows)&&!blockingScreen)return <DialogDock sessionId={sessionId} dialog={{id:'codex-blocking-unknown',title:t('chatQuestionTitle'),status:t('agentAsyncQuestionUnreadable'),children:<pre className="agent-dialog-screen">{questionScreen(agent,screenRows)}</pre>,actions:reconnect}}/>;
   if (asyncForm) {
     const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;
@@ -330,7 +332,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!control?.advancedAsyncQuestions,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
-    hints: [...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
+    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>

@@ -8,7 +8,7 @@ import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {t,uiI18n} from './i18n/core';
 import ChatTerminalInput,{type TerminalControl,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
 
-import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrChatReply} from './test/herdrChat';
+import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrBlockingQuestionCapability,herdrChatReply} from './test/herdrChat';
 import {confirmChatTerminal as confirm} from './test/confirmChatTerminal';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
 import {tmuxChatSource as source,tmuxChatTarget as target,tmuxChatReceipt as receipt,tmuxChatSnapshot as snapshot,tmuxChatBound as bound,tmuxChatReply as nativeReply,tmuxChatReaderSource} from './test/tmuxChat';
@@ -225,6 +225,25 @@ it.each(['old','malformed','current'] as const)('uses only the exact running Her
   expect(actions().filter(a=>a.kind==='release')).toEqual([]);
   expect(control?.ready).toBe(true);
 });
+it.each(['old','false','malformed','current'] as const)('negotiate blocking notes separately without revoking ordinary Herdr input (%s)',async mode=>{
+  let control:TerminalControl|undefined;
+  herdrFixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    if((args as {action:{kind:string}}).action.kind==='blocking_question_capability'){
+      if(mode==='old')return Promise.reject({kind:'herdr_chat_unavailable'});
+      if(mode==='malformed')return Promise.resolve({...herdrBlockingQuestionCapability,extra:true});
+      return Promise.resolve({...herdrBlockingQuestionCapability,supported:mode==='current'});
+    }
+    return herdrChatReply(command,args);
+  });
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  const supported=mode==='current',seen=['Question','1. Yes','Enter to confirm'];
+  expect(control).toMatchObject({pickSpace:true,asyncQuestions:true,blockingNotes:supported});
+  await act(async()=>{expect(await control!.answer({kind:'toggle_blocking_notes',seen})).toBe(supported);});
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
+  expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2]:[1]);
+  expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
 it('rejects inconsistent or extra running-guard feature fields',()=>{
   expect(parseHerdrCapabilities(herdrCapabilities)).toEqual({pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true});
   for(const value of [{...herdrCapabilities,unexpected:true},{...herdrCapabilities,asyncQuestions:false},{}])expect(()=>parseHerdrCapabilities(value)).toThrow();
@@ -259,12 +278,12 @@ it('validates exact public Herdr destinations without losing u64 precision',()=>
   expect(parseTerminalBinding({...herdrBound,destination:{...herdrTarget,viewport:{height:24,width:80,y:1,x:0}}},herdrTarget).receipt).toBe(herdrReceipt);
   expect(()=>parseTerminalBinding({...herdrBound,destination:{...herdrTarget,terminal:'other'}},herdrTarget)).toThrow();
 });
-const herdrStaleCases=(['status','prepare','confirm','capabilities','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
+const herdrStaleCases=(['status','prepare','confirm','capabilities','blocking_question_capability','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
 it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without replay',async({stage,change,outcome})=>{
-  const {props,sent,view}=herdrFixture();let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
+  const {props,sent,view}=herdrFixture(stage==='blocking_question_capability'?{source:{...tmuxChatReaderSource('codex'),view:'conversation'}}:{});let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
   vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind===stage?new Promise((yes,no)=>{finish=yes;reject=no;}):herdrChatReply(command,args));
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));
-  if(stage==='confirm'||stage==='capabilities'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
+  if(stage==='confirm'||stage==='capabilities'||stage==='blocking_question_capability'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
   if(stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalSend')}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
   if(change==='session')view.rerender(<ChatTerminalInput {...props} sessionId="replacement"/>);
@@ -272,10 +291,10 @@ it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without re
   else if(change==='backend')view.rerender(<ChatTerminalInput {...props} labels={{...herdrLabels,backend:'tmux'}}/>);
   else if(change==='lease')await act(async()=>{access(true);access();});
   else view.unmount();
-  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:stage==='capabilities'?herdrCapabilities:{kind:'delivered',nextOperation:2});});
+  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:stage==='capabilities'?herdrCapabilities:stage==='blocking_question_capability'?herdrBlockingQuestionCapability:{kind:'delivered',nextOperation:2});});
   expect(sent).not.toHaveBeenCalled();expect(screen.queryByRole('alert')).toBeNull();
   if(stage==='status')expect(actions().filter(action=>action.kind==='prepare')).toHaveLength(0);
-  if((stage==='capabilities'||(outcome==='success' && ['prepare','confirm'].includes(stage))) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
+  if((stage==='capabilities'||stage==='blocking_question_capability'||(outcome==='success' && ['prepare','confirm'].includes(stage))) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
   expect(actions().filter(action=>action.kind==='input')).toHaveLength(stage==='input'?1:0);
 });
 it.each(['en','pt-BR','es'])('keeps Herdr confirmation and raw target labels through %s locale changes',async locale=>{

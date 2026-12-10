@@ -24,7 +24,7 @@ type Destination=Readonly<{generation:string;sessionId:string;windowId:string;pa
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination}>;
-type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean}>;
+type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean}>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;managedFeatures?:ManagedFeatures;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
@@ -87,6 +87,11 @@ export function parseHerdrCapabilities(value:unknown):ManagedFeatures {
   if(row.kind!=='capabilities'||typeof row.pickSpace!=='boolean'||typeof row.asyncQuestions!=='boolean'||typeof row.advancedAsyncQuestions!=='boolean'||
      (row.advancedAsyncQuestions&&!row.asyncQuestions))throw invalid();
   return Object.freeze({pickSpace:row.pickSpace,asyncQuestions:row.asyncQuestions,advancedAsyncQuestions:row.advancedAsyncQuestions});
+}
+export function parseHerdrBlockingQuestionCapability(value:unknown):boolean {
+  const row=record(value,['kind','supported']);
+  if(row.kind!=='blocking_question_capability'||typeof row.supported!=='boolean')throw invalid();
+  return row.supported;
 }
 const noManagedFeatures:ManagedFeatures=Object.freeze({pickSpace:false,asyncQuestions:false,advancedAsyncQuestions:false});
 export function validTerminalSource(value:unknown):value is TerminalSource {
@@ -278,6 +283,13 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         // The exact running guard, not the installed binary, advertises supported input.
         try {managedFeatures=parseHerdrCapabilities(await call({kind:'capabilities'}));}
         catch {managedFeatures=noManagedFeatures;}
+        if(!current(original)){release(value.receipt);return;}
+        if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
+          // The new optional proof leaves the original three strict fields wire-compatible.
+          let blockingNotes=false;
+          try {blockingNotes=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_capability'}));}catch {/* An older guard retains its ordinary capabilities. */}
+          managedFeatures=Object.freeze({...managedFeatures,blockingNotes});
+        }
       }
       if(!current(original)){release(value.receipt);return;}
       const bound=managedFeatures?Object.freeze({...value,managedFeatures}):value;
@@ -302,7 +314,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     (labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.asyncQuestions===true));
   const advancedAsyncQuestions=asyncQuestions&&(labels.backend==='tmux'||binding?.managedFeatures?.advancedAsyncQuestions===true);
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
-  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,pickSpace,dialogText:source.view!=='dialog',blockingNotes:source.view!=='dialog'&&source.agent==='codex'&&labels.backend==='tmux'&&!binding?.stock,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,pickSpace]);
+  const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
+  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,pickSpace,dialogText:source.view!=='dialog',blockingNotes,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,pickSpace,blockingNotes]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});
@@ -321,7 +334,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if((body.kind==='navigate_async_question'||body.kind==='skip_async_question'||body.kind==='clear_async_question')&&
        labels.backend==='herdr'&&!permission.managedFeatures?.advancedAsyncQuestions)return false;
     if(body.kind==='pick'&&body.space&&labels.backend==='herdr'&&!permission.stock&&!permission.managedFeatures?.pickSpace)return false;
-    if((body.kind==='pick_blocking_question'||body.kind==='toggle_blocking_notes'||body.kind==='type_blocking_notes')&&(source.view==='dialog'||source.agent!=='codex'||labels.backend!=='tmux'||permission.stock))return false;
+    if((body.kind==='pick_blocking_question'||body.kind==='toggle_blocking_notes'||body.kind==='type_blocking_notes')&&(source.view==='dialog'||source.agent!=='codex'||permission.stock||!(labels.backend==='tmux'||(labels.backend==='herdr'&&permission.managedFeatures?.blockingNotes))))return false;
     if(body.kind==='type_blocking_notes'&&!validTerminalDraft(body.text,1000))return false;
     if(body.kind==='type'&&source.view==='dialog')return false;
     if(body.kind==='type_async_question' && !validTerminalDraft(body.text,1000))return false;

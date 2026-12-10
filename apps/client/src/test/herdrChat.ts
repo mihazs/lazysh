@@ -5,7 +5,8 @@ export const herdrTarget={workspace:'workspace 世界',tab:'tab $(literal)',pane
 export const herdrPrepared={kind:'prepared',candidate:herdrCandidate,destination:herdrTarget};
 export const herdrBound={kind:'bound',receipt:herdrReceipt,destination:herdrTarget,nextOperation:1};
 export const herdrCapabilities={kind:"capabilities",pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true};
+export const herdrBlockingQuestionCapability={kind:"blocking_question_capability",supported:true};
 export function herdrChatReply(_command:string,args:unknown) {
   const action=(args as {action:{kind:string;operation?:number}}).action;
-  return Promise.resolve(action.kind==='status'?{kind:'status',available:true}:action.kind==='prepare'?herdrPrepared:action.kind==='confirm'?herdrBound:action.kind==='capabilities'?herdrCapabilities:action.kind==='release'?{kind:'released'}:{kind:'delivered',nextOperation:action.operation!+1});
+  return Promise.resolve(action.kind==='status'?{kind:'status',available:true}:action.kind==='prepare'?herdrPrepared:action.kind==='confirm'?herdrBound:action.kind==='capabilities'?herdrCapabilities:action.kind==='blocking_question_capability'?herdrBlockingQuestionCapability:action.kind==='release'?{kind:'released'}:{kind:'delivered',nextOperation:action.operation!+1});
 }

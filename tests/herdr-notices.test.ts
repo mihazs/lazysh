@@ -46,6 +46,7 @@ async function generate(change: (fixture: Fixture) => void = () => {}) {
       [`${herdr}/generated.json`]: '{"changed":true}\n',
       'packages/herdr-guard/mod.rs': '// Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0\n',
       'packages/common/src/hex_digest.rs': '// Copyright 2026 lazysh contributors. SPDX-License-Identifier: GPL-3.0-or-later\n',
+      'packages/common/src/codex_blocking_question.rs': '// Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0\n',
       'packages/common/src/codex_async_question.rs': '// Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0\n',
       'packages/common/src/guarded_target.rs': '// Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0\n',
     },
@@ -114,7 +115,7 @@ test('the inventory lists what is linked and what only builds, with versions, so
     { path: 'src/a.rs', sha256: digest('// Modified by lazysh: test.\nfn a() {}\n'), originalSha256: digest('fn a() {}\n'), notice: 'in-file' },
   ]);
   expect(inventory.owned.map((item: any) => [item.path, item.license])).toEqual([
-    ['packages/common/src/codex_async_question.rs', 'Apache-2.0'], ['packages/common/src/guarded_target.rs', 'Apache-2.0'], ['packages/common/src/hex_digest.rs', 'GPL-3.0-or-later'], ['packages/herdr-guard/mod.rs', 'Apache-2.0'],
+    ['packages/common/src/codex_async_question.rs', 'Apache-2.0'], ['packages/common/src/codex_blocking_question.rs', 'Apache-2.0'], ['packages/common/src/guarded_target.rs', 'Apache-2.0'], ['packages/common/src/hex_digest.rs', 'GPL-3.0-or-later'], ['packages/herdr-guard/mod.rs', 'Apache-2.0'],
   ]);
   expect(inventory.ghostty).toMatchObject({ commit: '44f2a44df7e8c4a0c6df3f7d872ef3d7ead88e51', license: 'MIT' });
   expect(inventory.upstream).toMatchObject({ version: '0.9.5', sourceFiles: 4 });

@@ -2437,6 +2437,84 @@
             },
             {
               "additionalProperties": false,
+              "description": "A bounded move or submit of a single blocking Codex question.",
+              "properties": {
+                "enter": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "pick_blocking_question",
+                  "type": "string"
+                },
+                "rows": {
+                  "format": "int8",
+                  "maximum": 127,
+                  "minimum": -128,
+                  "type": "integer"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "rows",
+                "enter",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Open or clear the blocking question's own notes field.",
+              "properties": {
+                "kind": {
+                  "const": "toggle_blocking_notes",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Literal text in an empty blocking notes field, never Enter.",
+              "properties": {
+                "kind": {
+                  "const": "type_blocking_notes",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "Escape, written only while the screen shows `seen` once.",
               "properties": {
                 "kind": {
@@ -5258,6 +5336,22 @@
           "properties": {
             "method": {
               "const": "lazysh.guard.capabilities",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.blocking_question_capability",
               "type": "string"
             },
             "params": {
@@ -9950,6 +10044,22 @@
               "required": [
                 "type",
                 "capabilities"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_blocking_question_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
               ],
               "type": "object"
             },

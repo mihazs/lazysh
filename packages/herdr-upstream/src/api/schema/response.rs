@@ -49,6 +49,9 @@ pub enum ResponseResult {
     GuardCapabilities {
         capabilities: crate::guarded_input::protocol::GuardCapabilities,
     },
+    GuardBlockingQuestionCapability {
+        supported: bool,
+    },
     GuardObserved {
         guard: crate::guarded_input::protocol::ObservedReply,
     },

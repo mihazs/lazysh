@@ -363,11 +363,12 @@ it('does not send a second answer while the first answer is still pending', asyn
   await closedByOneEnter();
 });
 
-it('keeps an unrecognized Codex notes box read-only in Agent View and sends nothing', async () => {
+it('keeps a recognized Codex notes box read-only on an unsupported binding and sends nothing', async () => {
   mount(onTmux(fixture('codex-question-notes')), {agent: 'Codex'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentAsyncQuestionUnreadable'));
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnavailable'));
   expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
-  expect(screen.queryAllByRole('button').map(button => button.textContent)).not.toContain('Green');
+  expect(option('Green').disabled).toBe(true);fireEvent.click(option('Green'));
+  expect(screen.getByRole('textbox',{name:'Your notes'})).toHaveProperty('disabled',true);
   expect(keys()).toEqual([]);
 });
 
@@ -376,11 +377,12 @@ it.each([
   ['Claude Code', 'ask-single', /Which color do you want to pick\?/, 'Type something'],
 ])('shows the live %s question and the terminal affordance when no answer card is available', async (agent, file, question, input) => {
   const {onShowTerminal} = mount(onTmux(fixture(file)), {agent, waiting: 'question'});
-  expect((await screen.findByRole('status')).textContent).toBe(t(agent==='Codex'?'agentAsyncQuestionUnreadable':'agentWaitingInTerminal'));
-  expect(screen.getByText(question).textContent).toContain(input);
+  expect((await screen.findByRole('status')).textContent).toBe(t(agent==='Codex'?'agentDialogUnavailable':'agentWaitingInTerminal'));
   if(agent==='Codex'){
+    expect(screen.getByRole('heading',{name:question})).toBeTruthy();expect(screen.getByRole('textbox',{name:'Your notes'})).toHaveProperty('disabled',true);
     expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();expect(onShowTerminal).not.toHaveBeenCalled();
   }else{
+    expect(screen.getByText(question).textContent).toContain(input);
     fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
     expect(onShowTerminal).toHaveBeenCalledOnce();
   }

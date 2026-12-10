@@ -742,7 +742,7 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   expect(calls('agent_models_list')).toEqual([{sessionId:'ssh',agent:'codex',paneId:'herdr:owned:w2E:pF',agentSessionId:'session-one'}]);
   // The guarded terminal is the pane Herdr links the conversation to, so no destination step is shown and nothing is sent until Send.
   const guarded=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string}}).action.kind);
-  expect(guarded()).toEqual(['status','prepare','confirm','capabilities']);
+  expect(guarded()).toEqual(['status','prepare','confirm','capabilities','blocking_question_capability']);
   expect(screen.queryByRole('button',{name:'Choose terminal destination'})).toBeNull();
   fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});
   fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
@@ -759,6 +759,40 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   available=false;await advance(2000);expect(calls('agent_herdr_conversation')).toHaveLength(2);
   expect(screen.getAllByRole('alert').map(alert=>alert.textContent).join(' ')).toContain('Session unavailable');
   expect(transcriptReads()).toEqual([]);
+});
+
+it.each([{supported:true,blocked:false},{supported:false,blocked:false},{supported:false,blocked:true}])('shows the native blocking notes controls for a live managed Herdr Codex ($supported/$blocked)',async({supported,blocked})=>{
+  const pane=herdrNavigationTree.agents[0],sessionId='session-one';
+  const tree={...herdrNavigationTree,panes:herdrNavigationTree.panes.map(value=>({...value,agent_status:blocked?'blocked':'working'})),agents:[{...pane,agent_status:blocked?'blocked':'working',agent_session:{source:'herdr:codex',agent:'codex',kind:'id',value:sessionId}}]};
+  let rows=dialogScreen('codex-0.175.0-blocking-choices');
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    switch(command){
+      case 'multiplexer_sessions':return [{name:'owned'}];
+      case 'herdr_tree':return tree;
+      case 'agent_snapshot':return {schemaVersion:1,sessions:[{...row('Codex','herdr:owned:'+pane.pane_id,'working'),sessionId}]};
+      case 'agent_herdr_conversation':return page('codex',turn('Prompt','Verified answer'));
+      case 'herdr_agent_screen':return rows;
+      case 'herdr_chat':{
+        const action=(args as {action:{kind:string;input?:{kind:string}}}).action;
+        if(action.kind==='blocking_question_capability')return {kind:action.kind,supported};
+        if(action.input?.kind==='toggle_blocking_notes')rows=dialogScreen('codex-0.175.0-blocking-empty').map(line=>line.replace('  › 2.','    2.').replace('    1.','  › 1.'));
+        if(action.input?.kind==='pick')rows=['› Ask Codex to do anything'];
+        return guardedHerdrChat(args,()=>({...herdrTarget,pane:pane.pane_id,terminal:pane.terminal_id}));
+      }
+      default:throw new Error('unavailable');
+    }
+  });
+  render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+  await advance(0);await advance(1000);await advance(500);
+  expect(calls('herdr_agent_screen').length).toBeGreaterThan(0);
+  const card=screen.getByRole('region',{name:blocked?'Dialog in the terminal':'Question'});
+  const add=within(card).getByRole('button',{name:'Add notes or custom answer'});
+  expect(add).toHaveProperty('disabled',!supported);
+  expect(within(card).queryByRole('button',{name:'Show terminal'})).toBeNull();
+  fireEvent.click(add);await advance(500);
+  if(supported||blocked){fireEvent.click(within(card).getByRole('button',{name:'Red'}));await advance(1000);if(supported)expect(within(card).getByRole('textbox',{name:'Your notes'})).toBeTruthy();}
+  const expected=supported?{kind:'toggle_blocking_notes',seen:expect.any(Array)}:blocked?{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}:undefined;
+  expect(calls('herdr_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual(expected?[expect.objectContaining({action:expect.objectContaining({kind:'input',operation:1,input:expected})})]:[]);
 });
 
 it('hides Herdr metadata and prevents selection when access is revoked',async()=>{

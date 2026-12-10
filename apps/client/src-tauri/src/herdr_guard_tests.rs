@@ -295,6 +295,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         route: Route::Ssh(fixture.session.handle.clone()),
         preparation: 1,
         capabilities: GuardCapabilities::default(),
+        blocking_notes: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -307,6 +308,13 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
     };
     assert!(!control.affects_binding(&Action::Observe {}));
     assert!(!control.affects_binding(&Action::Capabilities));
+    assert!(!control.affects_binding(&Action::BlockingQuestionCapability));
+    let notes = Input::ToggleBlockingNotes { seen: vec![] };
+    assert!(!control.supports_input(&notes));
+    assert!(control.supports_input(&Input::pick_for_test(0, true)));
+    control.blocking_notes = true;
+    assert!(control.supports_input(&notes));
+    control.blocking_notes = false;
     assert!(!control.affects_binding(&Action::ScrollHistory {
         destination: target().public(),
         x: 0,
@@ -873,4 +881,29 @@ fn guarded_features_are_positive_exact_and_do_not_authorize_unknown_server_actio
         ..GuardCapabilities::default()
     }
     .valid());
+}
+
+#[test]
+fn blocking_question_capability_is_an_independent_exact_wire_result() {
+    for supported in [true, false] {
+        let result = json!({"id":"guard","result":{"type":"guard_blocking_question_capability","supported":supported}});
+        assert!(matches!(
+            response(Some(0), &serde_json::to_vec(&result).unwrap(), b""),
+            Ok(WireResult::GuardBlockingQuestionCapability { supported: actual }) if actual == supported
+        ));
+        let mut extra = result.clone();
+        extra["result"]["unexpected"] = json!(true);
+        assert!(response(Some(0), &serde_json::to_vec(&extra).unwrap(), b"").is_err());
+    }
+    let seen = include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let notes = Input::ToggleBlockingNotes { seen };
+    assert!(guarded_input(&notes, &source("records")).is_err());
+    let codex: Source = serde_json::from_value(
+        json!({"agent":"codex","path":"/owned","view":"records","inlineImages":false}),
+    )
+    .unwrap();
+    assert!(guarded_input(&notes, &codex).is_ok());
 }

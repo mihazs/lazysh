@@ -5,6 +5,9 @@
 use super::codex_async_question::{
     async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
 };
+use super::codex_blocking_question::{
+    blocking_question_move_seen, blocking_question_seen, BlockingQuestion,
+};
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -148,6 +151,21 @@ pub enum Input {
     ClearAsyncQuestion {
         seen: Vec<String>,
     },
+    /// A bounded move or submit of a single blocking Codex question.
+    PickBlockingQuestion {
+        rows: i8,
+        enter: bool,
+        seen: Vec<String>,
+    },
+    /// Open or clear the blocking question's own notes field.
+    ToggleBlockingNotes {
+        seen: Vec<String>,
+    },
+    /// Literal text in an empty blocking notes field, never Enter.
+    TypeBlockingNotes {
+        text: String,
+        seen: Vec<String>,
+    },
     /// Escape, written only while the screen shows `seen` once.
     Dismiss {
         seen: Vec<String>,
@@ -162,6 +180,7 @@ pub(crate) enum DialogKey {
     Down,
     Enter,
     Space,
+    Tab,
     ShiftLeft,
     ShiftRight,
     SkipQuestion,
@@ -219,13 +238,20 @@ impl Input {
                     && seen_valid(seen)
             }
             Self::OpenAsyncQuestion { seen } => seen_valid(seen) && async_queue_seen(seen),
-            Self::TypeAsyncQuestion { text, seen } => {
+            Self::TypeAsyncQuestion { text, seen } | Self::TypeBlockingNotes { text, seen } => {
                 (1..=1000).contains(&text.len())
                     && !text
                         .chars()
                         .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
                     && seen_valid(seen)
-                    && async_text_seen(seen)
+                    && match self {
+                        Self::TypeBlockingNotes { .. } => {
+                            text != "Add notes"
+                                && blocking_question_seen(seen)
+                                    == Some(BlockingQuestion::EmptyNotes)
+                        }
+                        _ => async_text_seen(seen),
+                    }
             }
             Self::NavigateAsyncQuestion { next, seen } => {
                 seen_valid(seen) && async_navigation_seen(seen, *next)
@@ -234,6 +260,21 @@ impl Input {
                 seen_valid(seen) && async_navigation_seen(seen, false)
             }
             Self::ClearAsyncQuestion { seen } => seen_valid(seen) && async_text_draft_seen(seen),
+            Self::PickBlockingQuestion { rows, enter, seen } => {
+                seen_valid(seen)
+                    && if *enter {
+                        *rows == 0
+                            && matches!(
+                                blocking_question_seen(seen),
+                                Some(BlockingQuestion::Choices | BlockingQuestion::WrittenNotes)
+                            )
+                    } else {
+                        blocking_question_move_seen(seen, *rows)
+                    }
+            }
+            Self::ToggleBlockingNotes { seen } => {
+                seen_valid(seen) && blocking_question_seen(seen).is_some()
+            }
             Self::Dismiss { seen } => seen_valid(seen),
         }
     }
@@ -249,7 +290,8 @@ impl Input {
             Self::ClearAsyncQuestion { .. } => return vec![DialogKey::ClearQuestion],
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
-            Self::Pick { rows, enter, .. } => {
+            Self::ToggleBlockingNotes { .. } => return vec![DialogKey::Tab],
+            Self::Pick { rows, enter, .. } | Self::PickBlockingQuestion { rows, enter, .. } => {
                 let key = if *rows < 0 {
                     DialogKey::Up
                 } else {
@@ -276,7 +318,10 @@ impl Input {
             | Self::TypeAsyncQuestion { seen, .. }
             | Self::NavigateAsyncQuestion { seen, .. }
             | Self::SkipAsyncQuestion { seen }
-            | Self::ClearAsyncQuestion { seen } => Some(seen),
+            | Self::ClearAsyncQuestion { seen }
+            | Self::PickBlockingQuestion { seen, .. }
+            | Self::ToggleBlockingNotes { seen }
+            | Self::TypeBlockingNotes { seen, .. } => Some(seen),
             _ => None,
         }
     }
@@ -308,6 +353,60 @@ pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocking_question_notes_have_only_exact_guarded_moves_and_tab() {
+        let choices = [
+            "  Question 1/1 (1 unanswered)",
+            "  Which shade?",
+            "  › 1. Blue",
+            "    2. Gold",
+            "    3. None of the above  Optionally, add details in notes (tab)",
+            "  tab to add notes | enter to submit answer | esc to interrupt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let toggle = Input::ToggleBlockingNotes {
+            seen: choices.clone(),
+        };
+        assert!(toggle.valid());
+        assert_eq!(toggle.dialog_keys(), [DialogKey::Tab]);
+        let pick = |rows| Input::PickBlockingQuestion {
+            rows,
+            enter: false,
+            seen: choices.clone(),
+        };
+        assert!(pick(2).valid());
+        assert_eq!(pick(2).dialog_keys(), [DialogKey::Down, DialogKey::Down]);
+        assert!(!pick(3).valid());
+        let notes = choices[..choices.len() - 1]
+            .iter()
+            .cloned()
+            .chain(
+                [
+                    "",
+                    "  › Add notes",
+                    "",
+                    "  tab or esc to clear notes | enter to submit answer",
+                ]
+                .map(str::to_owned),
+            )
+            .collect::<Vec<_>>();
+        let type_note = |text: &str| Input::TypeBlockingNotes {
+            text: text.into(),
+            seen: notes.clone(),
+        };
+        assert!(type_note("Violet").valid());
+        assert!(!type_note("Add notes").valid());
+        assert!(!type_note("bad\nnext").valid());
+        assert!(type_note("Violet").dialog_keys().is_empty());
+        assert!(!Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: notes
+        }
+        .valid());
+    }
 
     #[test]
     fn async_question_stack_accepts_only_its_guarded_keys() {
@@ -744,6 +843,7 @@ pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
             | Method::GuardRevoke(_)
             | Method::GuardObserve(_)
             | Method::GuardCapabilities(_)
+            | Method::GuardBlockingQuestionCapability(_)
             | Method::GuardScrollHistory(_)
     )
 }

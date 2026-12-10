@@ -161,6 +161,7 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
   if(exactBlocking)lastBlocking.current=exactBlocking;
   if(keys==='codex'&&screen&&lastBlocking.current&&matchesBlocking(lastBlocking.current)&&(control?.blockingNotes===true||exactBlocking?.notes))return <CodexBlockingNotesDock block={exactBlocking} last={lastBlocking.current} screen={screen} dock={dock} answerer={blockingAnswerer} available={!!blockingAnswerer&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={blockingAnswerer?(control?.busy?t('agentAsyncQuestionBusy'):undefined):connectionStatus} reconnect={reconnect}/>;
   if(keys==='codex'&&codexNotesVisible(codexRows))return <QuestionReadOnly questions={questions} dock={dock}/>;
+  const unavailableNotes=!!exactBlocking&&!control?.blockingNotes&&!exactBlocking.notes;
   if (review) return <DialogDock sessionId={dock} dialog={{
     id: 'question', title: t('agentQuestionReview'), label: t('chatQuestionTitle'), progress: pages > 1 ? {page: pages, pages} : undefined,
     // The answers the terminal lists, not only the lines this card sent (an answer given or changed in the terminal shows too).
@@ -175,12 +176,12 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
       try {if (await answerer({kind: 'select', option: 1, of: 2})) {setSubmitted(true); setReviewing('idle');} else setReviewing('failed');} finally {flying.current = false;}
     }}, ...nav,...reconnect],
   }}/>;
-  return <QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} available={available} connectionStatus={connectionStatus} review={hasReview && last} typed={keys === 'claude'}
+  return <QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} available={available} connectionStatus={connectionStatus??(unavailableNotes?t('agentBlockingNotesUnavailable'):undefined)} review={hasReview && last} typed={keys === 'claude'}
     before={() => onPage(index)} fly={on => {flying.current = on;}}
     after={async () => last ? true : await reached(index + 1, index)}
     reviewReady={() => reached('review', index)}
     onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
-    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={[...nav,...reconnect]} note={moved} cancelled={moving === 'cancelled'} blocked={blocked}/>;
+    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={[...nav,...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}}]:[],...reconnect]} note={moved} cancelled={moving === 'cancelled'} blocked={blocked}/>;
 }
 
 function QuestionAnswer({question, answerer, available, connectionStatus, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock, nav, note, cancelled, blocked}: {question: Question; answerer?: DialogAnswerer; available:boolean; connectionStatus?:string; review: boolean; typed: boolean;

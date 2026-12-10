@@ -1,6 +1,8 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0
 #[path = "../common/src/codex_async_question.rs"]
 mod codex_async_question;
+#[path = "../common/src/codex_blocking_question.rs"]
+mod codex_blocking_question;
 pub(crate) mod deadline;
 pub(crate) mod protocol;
 pub(crate) mod startup;
