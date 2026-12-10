@@ -16,6 +16,8 @@ export type LiftedDialog = Readonly<{
   hint: readonly string[];
   /** Esc does nothing useful here (it interrupts the agent's turn in a Codex question, and a first-run page has nowhere to go back to), so the card offers no Cancel. */
   noCancel?: true;
+  /** A Codex async queue question: only a host with exact screen-guarded keys may answer it. */
+  asyncQuestion?: true;
   /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */

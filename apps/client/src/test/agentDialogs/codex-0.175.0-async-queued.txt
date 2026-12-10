@@ -1,0 +1,8 @@
+• Queued follow-up inputs
+  ? 2 questions
+    shift+← to answer
+
+› Ask Codex to do anything
+
+  GPT-6.2-Sol default · /owned/test
+  ← for agents · ? for shortcuts

@@ -90,7 +90,11 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
             .join(" ")
         ),
         // Stock input has no long-paste path and no mode key profile: those stay in the terminal.
-        Input::SendLong { .. } | Input::Insert { .. } | Input::CycleMode {} => return None,
+        Input::SendLong { .. }
+        | Input::Insert { .. }
+        | Input::CycleMode {}
+        | Input::OpenAsyncQuestion { .. }
+        | Input::TypeAsyncQuestion { .. } => return None,
     };
     Some(format!(
         "herdr --session {} {rest}",
