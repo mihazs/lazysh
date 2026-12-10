@@ -475,7 +475,7 @@ test('answers the open Claude question with the digit of the chosen option and t
 test('answers the open Codex question card with the digit of the chosen option, which Codex takes as select and submit',async({page})=>{
   const agent=await answersOpenQuestion(page,'request_user_input',{name:'Codex',agent:'codex',session:'codex-thread'});
   // The terminal handoff is not offered next to a card that answers.
-  await expect(agent.getByText('The agent is waiting for you in the terminal')).toHaveCount(0);
+  await expect(agent.getByText('This dialog is not recognized yet.')).toHaveCount(0);
 });
 
 const colorQuestion={question:'Pick a color',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]};
@@ -847,15 +847,16 @@ test('picks an option of the open dialog with its digit on a desktop keyboard',a
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input)).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
 
-test('says the agent waits in the terminal for a dialog it cannot read exactly, offers the terminal and sends no key',async({page})=>{
+test('keeps an unknown dialog native without a terminal handoff or key',async({page})=>{
   await open(page);await asClaude(page);
   const agent=await showAgent(page);
   const before=(await fixture(page)).inputs.filter(action=>action.kind==='input').length;
   await showDialog(page,undefined);
   const notice=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
-  await expect(notice.getByRole('status')).toHaveText('The agent is waiting for you in the terminal.',{timeout:8000});
-  expect(await notice.getByRole('button').allTextContents()).toEqual(['Show terminal','Request stop']);
-  await notice.getByRole('button',{name:'Show terminal',exact:true}).click();
+  await expect(notice.getByRole('status')).toHaveText('This dialog is not recognized yet. Waiting for a live update.',{timeout:8000});
+  expect(await notice.getByRole('button').allTextContents()).toEqual(['Request stop']);
+  await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toHaveLength(before);
 });
@@ -1179,14 +1180,14 @@ test('types the answer of a plain text box only when it is sent',async({page})=>
   expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([{kind:'send',text:'/srv/app'}]);
 });
 
-test('a box that takes an API key has no field, says to use the terminal and sends nothing',async({page})=>{
+test('a secret prompt stays native read-only and sends nothing',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
   await drawForm(page,['  Welcome to Codex','','> Use your own OpenAI API key','','  Paste or type your API key below.','','╭API key'+'─'.repeat(30)+'╮','│Paste or type your API key    │','╰'+'─'.repeat(37)+'╯','  Press enter to save','  Press esc to go back']);
   const card=formCard(agent,'Welcome to Codex');
-  await expect(card.getByRole('note')).toHaveText(/Type it in the terminal: it is never entered here/,{timeout:8000});
+  await expect(card.getByRole('note')).toHaveText(/Secure native entry is not supported yet/,{timeout:8000});
   await expect(card.getByRole('textbox')).toHaveCount(0);
-  await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
   expect(await typedInputs(page)).toEqual([]);
 });
 
@@ -1353,7 +1354,8 @@ test('remembers the chosen view per terminal across reopening, keeps new termina
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const other=agentView(page);
   await expect(other.getByText('No agent conversation for this terminal.',{exact:true})).toBeVisible();
-  await other.getByRole('button',{name:'Show terminal',exact:true}).click();
+  await expect(other.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   await expect(other.getByRole('button',{name:'Choose transcript',exact:true})).toHaveCount(0);
@@ -1901,7 +1903,7 @@ test('Herdr: with no agent running the Agent view offers to start one through th
   await expect(agent.getByText('No agent is running in this session.',{exact:true})).toBeVisible();
   await expect(agent.locator('article.agent-card')).toHaveCount(0);
   await expect(agent.getByRole('button',{name:'Start Claude Code',exact:true})).toBeVisible();
-  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await agent.getByRole('button',{name:'Start an agent',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'New Herdr workspace'});
   await expect(dialog.getByRole('radio',{name:'Yes, start an agent'})).toBeChecked();
@@ -2073,16 +2075,16 @@ test('OpenCode: Update available offers Skip and Update, never shows Update as c
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input))
     .toEqual([{kind:'pick',rows:-1,enter:false,across:true,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
-/** A view that only names or reads: Show terminal, no composer, nothing typed into the terminal, and Show terminal goes back to it. */
-async function expectShowTerminalOnly(page:Page,agent:Locator) {
-  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+/** A native read-only view has no handoff or composer and sends nothing; the explicit view switch still works. */
+async function expectNativeReadOnly(page:Page,agent:Locator) {
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await expect(agent.getByRole('textbox')).toHaveCount(0);
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
-  await agent.getByRole('button',{name:'Show terminal',exact:true}).click();
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
 }
 for(const records of [copilotRecords,kimiRecords,droidRecords]) {
-  test(`${records.agent}: the records of the pane's session show read-only under the partial label, with the state, Show terminal and no composer`,async({page})=>{
+  test(`${records.agent}: the records of the pane's session show read-only under the partial label, with native state and no composer`,async({page})=>{
     await page.addInitScript(fixture=>{(window as unknown as {recordsFixture:unknown}).recordsFixture=fixture;},records);
     await open(page);
     await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
@@ -2096,18 +2098,18 @@ for(const records of [copilotRecords,kimiRecords,droidRecords]) {
     await expect(agent.getByText(`Partial: these are the records ${records.agent} wrote for this pane`,{exact:false})).toBeVisible();
     await expect(agent.getByRole('button',{name:'Send to the agent',exact:true})).toHaveCount(0);
     await expectInViewport(page,agent.getByText(`Partial: these are the records ${records.agent} wrote for this pane`,{exact:false}));
-    await expectShowTerminalOnly(page,agent);
+    await expectNativeReadOnly(page,agent);
   });
 }
 
-test('an agent the view cannot read yet is named with Show terminal and no composer, never a guessed conversation',async({page})=>{
+test('an agent the view cannot read yet is named in the read-only Agent view without a composer, never a guessed conversation',async({page})=>{
   await page.addInitScript(()=>{(window as unknown as {reportedAgent:string}).reportedAgent='Amp';});
   await open(page);
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const agent=agentView(page);
   await expect(agent.locator('header')).toContainText('Amp');
-  await expect(agent.getByText('This view shows only the last reported state of Amp. Its conversation stays in the terminal.',{exact:true})).toBeVisible();
-  await expectShowTerminalOnly(page,agent);
+  await expect(agent.getByText('This view shows only the last reported state of Amp. Its native conversation is not available yet.',{exact:true})).toBeVisible();
+  await expectNativeReadOnly(page,agent);
 });
 
 test('Enter sends from a hardware keyboard and stays a line break on a touch keyboard; Stop reaches the terminal once',async({page},testInfo)=>{

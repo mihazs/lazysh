@@ -27,9 +27,7 @@ async function mount(first: string, after: Record<string, string>, props: Partia
   });
   const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined)};
   act(() => publishComposerControl('s', control));
-  const onShowTerminal = vi.fn();
-  render(<AgentPickerDock sessionId="s" shown terminal={terminal} agent="OpenCode" answerable guard={async () => true} onShowTerminal={onShowTerminal} {...props}/>);
-  return {onShowTerminal};
+  render(<AgentPickerDock sessionId="s" shown terminal={terminal} agent="OpenCode" answerable guard={async () => true} {...props}/>);
 }
 const mountUpdate = () => mount('opencode-2.3.2-update.ansi', {moved: 'opencode-2.3.2-update-skip.ansi', closed: 'opencode-2.3.2-idle.ansi'});
 const models = {moved: 'opencode-2.3.2-models-moved.ansi', closed: 'opencode-2.3.2-idle.ansi'};
@@ -81,11 +79,9 @@ it('picks a model of the list with Down, reads the highlighted row back, then pr
   expect(answers[0].kind === 'pick' && answers[0].seen[0]).toContain('Select model');
 });
 
-it('says the modal waits in the terminal, and sends nothing, when the backend reads no styles', async () => {
-  const {onShowTerminal} = await mount('opencode-2.3.2-models.ansi', models, {}, false);
-  await screen.findByText(t('agentWaitingInTerminal'));
-  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([t('agentViewShowTerminal')]);
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledTimes(1);
+it('keeps the modal read-only in Agent view, and sends nothing, when the backend reads no styles', async () => {
+  await mount('opencode-2.3.2-models.ansi', models, {}, false);
+  await screen.findByText(t('agentDialogUnrecognized'));
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
   expect(answers).toEqual([]);
 });

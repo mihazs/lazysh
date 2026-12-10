@@ -85,12 +85,12 @@ it('says so when a tick did not change the row, and sends nothing more', async (
 
 it('keeps a native list disabled without terminal fallback when the composer is not bound to this pane', async () => {
   bind(() => undefined);
-  const {onShowTerminal} = mount(mcp([true, true], 0), {answerable: false});
+  mount(mcp([true, true], 0), {answerable: false});
   expect((await box('demo')).disabled).toBe(true);
   expect((screen.getByRole('button',{name:'Enable selected'}) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
   expect(screen.getByText(t('agentAsyncQuestionUnavailable'))).toBeTruthy();
-  expect(answers).toEqual([]);expect(onShowTerminal).not.toHaveBeenCalled();
+  expect(answers).toEqual([]);
 });
 
 it('refuses unadvertised Space while keeping the old guard ordinary native submit available',async()=>{
@@ -135,14 +135,14 @@ it('keeps the same native text field and its draft while the guarded connection 
   act(()=>publishComposerControl('s',control));await ready(field);expect(field.value).toBe('/srv/project');
 });
 
-it('offers no field for a box that takes an API key, says to use the terminal, and sends nothing', async () => {
+it('keeps an API key prompt native and does not collect secrets or offer a terminal handoff', async () => {
   bind(() => undefined);
-  const {onShowTerminal} = mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Codex'});
+  mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Codex'});
   await screen.findByRole('region');
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(screen.getByRole('note').textContent).toBe(t('agentFormSecret'));
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+  expect(screen.getByRole('note').textContent).toBe('This asks for a secret, such as an API key or a login code. Secure native entry is not supported yet.');
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+
   expect(answers).toEqual([]);
 });
 

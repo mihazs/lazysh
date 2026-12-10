@@ -29,10 +29,10 @@ export const readForm = (terminal: ScreenSource, agent: DialogAgent): AgentDialo
 
 /** A check list (Claude Code's project MCP approval) or a text box (/add-dir) the agent has open, in the dialog dock. A row is ticked with the arrows that reach it and Space,
  * the list is confirmed on its own row with Enter, and a line is typed only when it is sent; each key is sent only while the screen still shows this dialog, and what a key
- * did is read back from the screen. A box that takes a key, a token or a code has no field here: that is typed in the terminal and never passes through this view. */
-export default function AgentFormDock({sessionId, terminal, agent, dialog, answerable, guard, fresh, onShowTerminal}: {
+ * did is read back from the screen. A box that takes a key, token or code stays read-only until a secure native entry path exists. */
+export default function AgentFormDock({sessionId, terminal, agent, dialog, answerable, guard, fresh}: {
   sessionId: string; terminal: ScreenSource; agent: DialogAgent; dialog: AgentDialog; answerable: boolean; fresh?: boolean;
-  /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>; onShowTerminal: () => void;
+  /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
 }) {
   const control = useComposerControl(sessionId);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -81,7 +81,7 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
     actions: [
       ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy, onClick: () => void submit()}] : [],
       ...(live||checklist||!field?.secret) && dialog.cancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
-      ...!field?.secret ? reconnectDialog(control) : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
+      ...!field?.secret ? reconnectDialog(control) : [],
     ],
   }}/>;
 }

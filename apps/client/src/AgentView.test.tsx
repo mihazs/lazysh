@@ -461,7 +461,7 @@ it('shows the fallback without a transcript picker when no hook report names thi
   await advance(0);
   expect(screen.getByText('No agent conversation for this terminal.')).toBeTruthy();
   expect(calls('agent_reported_history_reference')).toEqual([]);expect(transcriptReads()).toEqual([]);
-  fireEvent.click(screen.getByRole('button',{name:'Show terminal'}));expect(showTerminal).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();expect(showTerminal).not.toHaveBeenCalled();
   expect(screen.queryByRole('button',{name:'Choose transcript'})).toBeNull();
   // No agent in this pane: starting one stages its command in the terminal composer for review; nothing is sent from here.
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged);
@@ -541,14 +541,14 @@ it('shows the model an Antigravity hook reported on a read-only badge with the h
 
 // An agent the view has no reader for: turning on reported history cannot help, so the label says it shows state only.
 // Pi has no hooks, Cursor CLI and Amp keep records the report cannot be tied to (no session id in the path): none is claimed.
-it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose records are not tied to the report, as state only with Show terminal and no composer',async agent=>{
+it.each(['Pi','Cursor CLI','Amp'])('labels %s, a records-only adapter whose records are not tied to the report, as native state only with no composer',async agent=>{
   host('codex',[row(agent,'%3','needs_attention')],'missing',[[]]);
   render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
   await advance(0);
-  expect(screen.getByText(`This view shows only the last reported state of ${agent}. Its conversation stays in the terminal.`)).toBeTruthy();
+  expect(screen.getByText(`This view shows only the last reported state of ${agent}. Its native conversation is not available yet.`)).toBeTruthy();
   expect(screen.queryByText(/Turn on reported history/)).toBeNull();
   expect(screen.getByTitle('Last reported: Waiting for you')).toBeTruthy();
-  expect(screen.getByRole('button',{name:'Show terminal'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
   expect(calls('agent_transcript')).toEqual([]);expect(calls('agent_reported_history')).toEqual([]);expect(calls('agent_transcripts')).toEqual([]);
 });
@@ -581,15 +581,15 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
   const mount=async(rows:unknown[],discovered:unknown=records.discovery,pages:unknown[]=[records.page])=>{discoveryHost(rows,discovered,pages);await mountTmux();};
   const texts=(page:{messages:{blocks:{type:string;text?:string}[]}[]})=>page.messages.flatMap(message=>message.blocks).filter(block=>block.type==='text').map(block=>block.text!);
 
-  it('shows the records of the reported session read-only under the partial label, with Show terminal and no composer',async()=>{
+  it('shows the records of the reported session read-only under the partial label, with no terminal handoff or composer',async()=>{
     await mount([reported()]);
-    expect(screen.getByText(`Partial: these are the records ${records.agent} wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Answer in the terminal.`)).toBeTruthy();
+    expect(screen.getByText(`Partial: these are the records ${records.agent} wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Native actions require a verified live conversation.`)).toBeTruthy();
     // The turn the adapter's records hold, and the state the hook reported, which the records do not carry.
     await openFolds();
     const turn=screen.getByRole('region',{name:'Turn'});
     for(const text of texts(records.page as never))expect(within(turn).getByText(text)).toBeTruthy();
     expect(screen.getByTitle('Last reported: Waiting for you')).toBeTruthy();
-    expect(screen.getByRole('button',{name:'Show terminal'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
     expect(screen.queryByRole('button',{name:'Send to the agent'})).toBeNull();
     // Records are found by the session id the discovery names, never through reported history, and are read as records of this adapter, not as a conversation.
@@ -612,8 +612,8 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
 
   it('keeps the state-only label when the records do not name the reported session',async()=>{
     await mount([reported('another-session')]);
-    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
-    expect(screen.getByRole('button',{name:'Show terminal'})).toBeTruthy();
+    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its native conversation is not available yet.`)).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(calls('agent_transcript')).toEqual([]);
     expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
   });
@@ -621,7 +621,7 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
   it('shows none of two records that claim the same session',async()=>{
     const discovery=records.discovery as {sessions:{path:string}[]};
     await mount([reported()],{...discovery,sessions:[...discovery.sessions,{...discovery.sessions[0],path:`${discovery.sessions[0].path}.copy`}]});
-    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
+    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its native conversation is not available yet.`)).toBeTruthy();
     expect(calls('agent_transcript')).toEqual([]);
   });
 
@@ -641,7 +641,7 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
     const fallback=vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation((command,args,options)=>command==='agent_transcripts'?Promise.reject(new Error('unsupported adapter')):fallback(command,args,options));
     await mountTmux();
-    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
+    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its native conversation is not available yet.`)).toBeTruthy();
     expect(calls('agent_transcript')).toEqual([]);
   });
 
@@ -650,7 +650,7 @@ describe.each([copilotRecords,kimiRecords,kimiCodeRecords,droidRecords])('$agent
     expect(screen.getByText(texts(records.page as never)[0])).toBeTruthy();
     discoveryHost([reported()],{...(records.discovery as object),sessions:[]},[records.page]);
     await advance(5000);
-    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its conversation stays in the terminal.`)).toBeTruthy();
+    expect(screen.getByText(`This view shows only the last reported state of ${records.agent}. Its native conversation is not available yet.`)).toBeTruthy();
     expect(screen.queryByText(texts(records.page as never)[0])).toBeNull();
   });
 });
@@ -1147,7 +1147,7 @@ it('offers to start an agent when none runs, staging the command for review inst
   fireEvent.click(screen.getByRole('button',{name:'Start an agent'}));
   const dialog=screen.getByRole('dialog',{name:'New Herdr workspace'});
   expect((within(dialog).getByRole('radio',{name:'Yes, start an agent'}) as HTMLInputElement).checked).toBe(true);
-  expect(within(screen.getByRole('region',{name:'Agent view'})).getByRole('button',{name:'Show terminal'})).toBeTruthy();
+  expect(within(screen.getByRole('region',{name:'Agent view'})).queryByRole('button',{name:'Show terminal'})).toBeNull();
 });
 
 it('keeps the linked reader and its draft while the view is hidden, without showing it until the pane is read again',async()=>{
@@ -1197,7 +1197,7 @@ function unreportedPane(unreported:{on:boolean}){
 it('shows an empty chat, not the agents, while the agent of the focused pane has not reported a session, and opens the conversation once it does',async()=>{
   const unreported={on:true};unreportedPane(unreported);
   render(view());await advance(0);
-  expect(screen.getByText('No messages yet')).toBeTruthy();expect(screen.getByText(/^Waiting for Claude Code to start its session/)).toBeTruthy();
+  expect(screen.getByText('No messages yet')).toBeTruthy();expect(screen.getByText(/^Waiting for Claude Code to start its live session/)).toBeTruthy();
   expect(calls('agent_herdr_conversation')).toEqual([]);expect(screen.queryByRole('region',{name:'Live Herdr agents'})).toBeNull();
   unreported.on=false;await advance(3000);
   expect(calls('agent_herdr_conversation').length).toBeGreaterThan(0);expect(screen.queryByText(/^Waiting for Claude Code/)).toBeNull();
@@ -1516,10 +1516,10 @@ describe('OpenCode pane',()=>{
     expect(inputs().map(action=>action.input?.kind)).toEqual(['send','request_stop','request_stop']);
   });
 
-  it('keeps the pane in the partial state with Show terminal when its session is not in the database',async()=>{
+  it('keeps the pane in its native partial state when its session is not in the database',async()=>{
     await mount([opencodeRow()],{...opencodeDiscovery,sessions:[]});
     expect(screen.getByText(/conversation/i)).toBeTruthy();
-    expect(screen.getByRole('button',{name:'Show terminal'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
     expect(transcriptReads()).toEqual([]);
   });
@@ -1536,7 +1536,7 @@ describe('OpenCode pane',()=>{
     await advance(5000);
     // Another session in the same database is not this conversation: nothing of it is offered, and the pane says so.
     expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
-    expect(screen.getByRole('button',{name:'Show terminal'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
 
   it('answers its permission request through the OpenCode service, with nothing typed into the terminal',async()=>{
@@ -1820,7 +1820,7 @@ describe('answering the open question of the agent',()=>{
     render(<AgentView sessionId="ssh" shown tmux terminal={asked.terminal} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
     await bind();await advance(400);
     expect(within(card()).getByRole('button',{name:'Blue'})).toBeTruthy();
-    expect(screen.queryByText('The agent is waiting for you in the terminal.')).toBeNull();
+    expect(screen.queryByText('This dialog is not recognized yet. Waiting for a live update.')).toBeNull();
     expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
   it('shows no answer controls for a question the agent already got an answer to',async()=>{
@@ -1993,9 +1993,9 @@ describe('a freshly started agent with a dialog open',()=>{
     await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:/^Auto/}));await vi.advanceTimersByTimeAsync(2000);});
     expect(sent()).toEqual([]);
   });
-  it('says the agent waits in the terminal for a first-run page it cannot read exactly, such as a login link',async()=>{
+  it('keeps a native read-only state for a first-run page it cannot read exactly, such as a login link',async()=>{
     await fresh(onTmux(dialogScreen('codex-0.174.0-signin-url')),'codex');
-    expect(within(card()).getByRole('status').textContent).toBe('The agent is waiting for you in the terminal.');
+    expect(within(card()).getByRole('status').textContent).toBe('This dialog is not recognized yet. Waiting for a live update.');
     expect(within(card()).queryByRole('button',{name:/Sign in/})).toBeNull();
     expect(sent()).toEqual([]);
   });
@@ -2049,8 +2049,8 @@ describe('a list dialog open on the terminal',()=>{
   it('offers only the dialogs of the agent in the pane: a Claude Code screen under another agent is not read, and no key is sent',async()=>{
     await open(modelScreen(5),'working','codex','Codex');
     await advance(250);
-    // Not read as Codex's: the card says the agent waits in the terminal and offers no option.
-    expect(within(dialog()).getByRole('status').textContent).toBe('The agent is waiting for you in the terminal.');
+    // Not read as Codex's: the native card reports an unknown dialog and offers no option.
+    expect(within(dialog()).getByRole('status').textContent).toBe('This dialog is not recognized yet. Waiting for a live update.');
     expect(within(dialog()).queryByRole('button',{name:/^Sonnet/})).toBeNull();
     expect(keys()).toEqual([]);
   });
@@ -2062,7 +2062,7 @@ describe('a list dialog open on the terminal',()=>{
   });
   it('shows the agent is waiting in the terminal for a dialog it cannot read, and sends nothing',async()=>{
     await open(dialogScreen('permissions-tabs'));
-    expect(within(screen.getByRole('region',{name:'Dialog in the terminal'})).getByRole('status').textContent).toBe('The agent is waiting for you in the terminal.');
+    expect(within(screen.getByRole('region',{name:'Dialog in the terminal'})).getByRole('status').textContent).toBe('This dialog is not recognized yet. Waiting for a live update.');
     expect(keys()).toEqual([]);
   });
   it('holds the message box while the dialog is open, so Enter cannot choose a row of it, and releases the kept draft when it closes',async()=>{

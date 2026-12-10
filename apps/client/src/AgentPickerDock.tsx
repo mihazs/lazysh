@@ -90,21 +90,21 @@ const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' 
 
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
- * A dialog it cannot read exactly, or one the composer is not bound to answer, says so and offers the terminal. */
-export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable, guard, waiting, fresh, asyncOnly, onShowTerminal}: {
+ * A dialog it cannot read exactly stays visible as a native read-only card; no guessed keys. */
+export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable, guard, waiting, fresh, asyncOnly}: {
   sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
   /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
   /** The type of interaction reported by the agent, when available. */
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
-  /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean; onShowTerminal: () => void;
+  /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean;
 }) {
   const {lift: screenLift, rows: screenRows} = useScreenLift(terminal, shown, agent);
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
   const blockingScreen=shown&&agent==='Codex'?readCodexBlockingNotes(screenRows):undefined;
   const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion)) ? none : screenLift;
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
-  // records do not have it yet, or are not read) is still shown here, as drawn, with a path to the terminal.
+  // records do not have it yet, or are not read) is still shown here, as drawn, without guessing its keys.
   const questionCard = useQuestionCard(sessionId);
   const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!blockingScreen || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
@@ -345,9 +345,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }}/>;
   // A check list or a text box of the typed model is a form of its own; a box that takes a secret says so and sends nothing.
   const form = shown && !ownCard && !incompleteTrust && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
-  if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh} onShowTerminal={onShowTerminal}/>;
+  if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
-  // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): the terminal has it.
+  // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): show its native read-only state.
   const unreadable = !complete.includes(agent) && (waiting === 'approval' || waiting === 'plan');
   // A question is shown as it is drawn; any other dialog the profile cannot read exactly shows its own rows, read-only.
   const question = asyncScreen?.kind === 'unknown' ? asyncScreen.rows.join('\n') : questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
@@ -356,8 +356,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     children: <pre className="agent-dialog-screen">{question}</pre>, actions: reconnect,
   }}/>;
   if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <DialogDock sessionId={sessionId} dialog={{
-    id: incompleteTrust ? 'folder-trust-incomplete' : 'terminal', title: t('agentPickerTitle'), fresh, status: t(incompleteTrust ? 'agentTrustIncomplete' : 'agentWaitingInTerminal'),
-    children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: incompleteTrust ? [] : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onShowTerminal}],
+    id: incompleteTrust ? 'folder-trust-incomplete' : 'unknown', title: t('agentPickerTitle'), fresh, status: t(incompleteTrust ? 'agentTrustIncomplete' : 'agentDialogUnrecognized'),
+    children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: incompleteTrust ? [] : reconnect,
   }}/>;
   return null;
 }
