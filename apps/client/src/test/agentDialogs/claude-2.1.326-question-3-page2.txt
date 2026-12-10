@@ -1,0 +1,8 @@
+←  ☒ Color  ☐ Size  ☐ Finish  ✔ Submit  →
+
+Pick a size.
+
+❯ 1. Small
+     Compact.
+  2. Large
+     Roomy.
