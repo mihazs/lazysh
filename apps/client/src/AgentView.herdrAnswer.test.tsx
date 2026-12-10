@@ -185,6 +185,15 @@ describe('a dialog open on the pane of the agent followed in Herdr',()=>{
     expect(within(dialog()).getByText(/Which color\?/)).toBeTruthy();
     expect(pressed()).toEqual([]);
   });
+  it('reads the async queue only from the exact working Codex session',async()=>{
+    const host=herdr({agent:'codex',status:'working',waiting:false,screen:onTmux(dialogScreen('codex-0.175.0-async-queued'))});
+    await settle();
+    expect(screen.getByText('Pending questions: 2')).toBeTruthy();
+    expect(pressed()).toEqual([]);
+    host.screen=onTmux(dialogScreen('codex-question-notes'));
+    await advance(3000);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+  });
   it.each([{reportSession:'another-session'}, {duplicateReport:true}])('does not read a working pane for a mismatched or ambiguous question report',async report=>{
     herdr({agent:'codex',status:'working',screen:onTmux(dialogScreen('codex-question-notes')),...report});
     await settle();

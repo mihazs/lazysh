@@ -496,7 +496,9 @@ impl HeadlessServer {
             let keys = input.dialog_keys();
             let submit = matches!(&input, Input::Send { .. });
             let bytes = match input {
-                Input::Send { text } | Input::Insert { text } => {
+                Input::Send { text }
+                | Input::Insert { text }
+                | Input::TypeAsyncQuestion { text, .. } => {
                     let mut text = if text.contains(['\n', '\t']) {
                         crate::server::terminal_attach::paste_payload_for_runtime(runtime, &text)
                     } else {
@@ -508,7 +510,10 @@ impl HeadlessServer {
                     text.into_bytes()
                 }
                 Input::RequestStop | Input::Dismiss { .. } => vec![0x1b],
-                Input::Select { .. } | Input::Submit { .. } | Input::Pick { .. } => keys
+                Input::Select { .. }
+                | Input::Submit { .. }
+                | Input::Pick { .. }
+                | Input::OpenAsyncQuestion { .. } => keys
                     .into_iter()
                     .flat_map(|key| dialog_key_bytes(runtime, key))
                     .collect(),
@@ -529,6 +534,10 @@ fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) 
         DialogKey::Up => KeyCode::Up,
         DialogKey::Down => KeyCode::Down,
         DialogKey::Enter => KeyCode::Enter,
+        DialogKey::ShiftLeft => {
+            return runtime
+                .encode_terminal_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT).into())
+        }
     };
     runtime.encode_terminal_key(KeyEvent::new(code, KeyModifiers::NONE).into())
 }
