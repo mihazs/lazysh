@@ -2271,6 +2271,30 @@ describe('soft keyboard on a touch screen', () => {
       <TerminalPane key={id} session={{id, name: id, connected: true, terminal: mock, adapter: adapterOf(mock)} as unknown as LiveSession} active={shown === id} typingActivation={typing === id} reportError={vi.fn()} />)}</>,
   });
 
+  it.each(['open', 'closed', 'focus moved'] as const)('restores the held link editor only for its own previously open keyboard (%s)', async state => {
+    touchScreen(); vi.stubGlobal('isTauri', true); vi.useFakeTimers();
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const mock = editableTerminal(), adapter = adapterOf(mock);
+    vi.spyOn(adapter, 'cellAt').mockReturnValue({x: 0, y: 0});
+    vi.spyOn(adapter, 'urlAt').mockResolvedValue('https://example.com/');
+    let open = state !== 'closed';
+    mocks.invoke.mockImplementation(async (command, args) => command === 'soft_keyboard' && args?.action === 'status' ? open : undefined);
+    try {
+      await act(async () => {render(<TerminalPane session={{id: 'held', name: 'Held', connected: true, adapter} as unknown as LiveSession} active reportError={vi.fn()} />);});
+      await act(async () => {mock.textarea.focus(); fireEvent.resize(window);});
+      expect(document.activeElement).toBe(mock.textarea);
+      expect(document.hidden).toBe(false);
+      expect(mocks.invoke.mock.calls.some(([command,args]) => command === 'soft_keyboard' && args?.action === 'status')).toBe(true);
+      const canvas = screen.getByLabelText('Terminal for Held');
+      fireEvent.touchStart(canvas, {touches: [{identifier: 1, clientX: 8, clientY: 8}]});
+      await act(async () => {await vi.advanceTimersByTimeAsync(700); open = false; fireEvent.resize(window);});
+      if (state === 'focus moved') act(() => mock.textarea.blur());
+      fireEvent.touchEnd(canvas, {touches: []});
+      expect(screen.getByRole('menu', {name: 'https://example.com/'})).toBeTruthy();
+      expect(mocks.invoke.mock.calls.filter(([command, args]) => command === 'soft_keyboard' && args?.action === 'show')).toHaveLength(state === 'open' ? 1 : 0);
+    } finally {focus.mockRestore();}
+  });
+
   it('never focuses a terminal that navigation activates, and keeps the keyboard it already holds', () => {
     touchScreen();
     const {first, second, panes} = pair();
