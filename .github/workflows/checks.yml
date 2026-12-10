@@ -2006,9 +2006,9 @@ jobs:
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'tmux'
         timeout-minutes: 10
         run: *pinned-tmux-build
-      - name: Install the pinned official rmux 0.10.0 release outside the checkout
+      - name: Install the pinned official rmux release outside the checkout (0.10.0, or the job's LAZYSH_RMUX_FIXTURE_RELEASE)
         if: env.LAZYSH_ANDROID_RUNTIME_OWNER == 'tmux' || env.LAZYSH_ANDROID_RUNTIME_OWNER == 'rmux'
-        # Release asset digest: https://github.com/Helvesec/rmux/releases/download/v0.10.0/SHA256SUMS
+        # Release asset digests: https://github.com/Helvesec/rmux/releases/download/v0.10.0/SHA256SUMS and v0.11.0/SHA256SUMS
         run: *pinned-rmux-install
       - *android-cache-identity
       # Emulator jobs on one runner image build the same x86_64 APK and host companion, so
@@ -2487,6 +2487,8 @@ jobs:
       ANDROID_SERIAL: emulator-5580
       LAZYSH_ANDROID_RUNTIME_OWNER: rmux
       LAZYSH_ANDROID_RUNTIME_ARTIFACT: lazysh-android-native-rmux-results
+      # rmux 0.11.0 (wire 9) is the first release lazysh offers Jump To on over SSH; the tmux job's rmux host cases stay on 0.10.0.
+      LAZYSH_RMUX_FIXTURE_RELEASE: 0.11.0
     steps: *android-owned-runtime-steps
 
   # Owned pinned Zellij 0.45.1 on the emulator (#1645); separate so its verdict is attributable. It needs no companion

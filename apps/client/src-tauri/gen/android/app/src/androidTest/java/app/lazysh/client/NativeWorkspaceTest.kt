@@ -4012,6 +4012,8 @@ class NativeWorkspaceTest {
         require(rmux || binary == "tmux")
         val server = tmux.getString("name")
         val sessionTitle = if (rmux) "rmux: $server" else server
+        // lazysh offers Jump To over SSH on rmux 0.11.0 (wire 9); 0.10.0 shows it as unavailable.
+        require(!rmux || tmux.getString("version") == "rmux 0.11.0") { "Owned rmux 0.11.0 fixture required" }
         require(server == "owned-$binary") { "Owned tmux fixture required" }
         val windows = tmux.getJSONArray("windows")
         require(windows.length() == 2) { "Owned tmux topology required" }
@@ -4025,7 +4027,8 @@ class NativeWorkspaceTest {
         val labels = JSONArray(listOf(parent, child))
         val observer = InstrumentationRegistry.getInstrumentation().context.assets.open("owned-visible-herdr.js").use { it.reader().readText() }
         require(observer.length <= 4096)
-        val jumpPanel = "section[aria-label='tmux Jump To']"
+        val jumpLabel = if (rmux) "RMUX Jump To" else "tmux Jump To"
+        val jumpPanel = "section[aria-label='$jumpLabel']"
         fun title(window: JSONObject) = "${window.getInt("index")}: ${window.getString("name")}"
         fun click(xpath: String) = onWebView().withElement(findElement(Locator.XPATH, xpath)).perform(webScrollIntoView()).perform(webClick())
         // Jump To lists each window's panes under it, and its one Current marker sits on the pane row of the displayed window.
@@ -4077,7 +4080,7 @@ class NativeWorkspaceTest {
                 awaitDocument(scenario, "rmux discovery", "Boolean($browse) || document.querySelector('.multiplexer-panel .mux-list summary')?.textContent.includes('rmux: ')")
                 if (evaluate(scenario, "Boolean($browse)") == "true") click("//section[contains(@class,'multiplexer-panel')]//button[normalize-space(.)='Browse rmux sessions']")
             }
-            val status = if (rmux) "(panel.querySelector('p.muted')?.textContent??'').includes('rmux 0.10.0 (Limited)')"
+            val status = if (rmux) "(panel.querySelector('p.muted')?.textContent??'').includes('${tmux.getString("version")} (Limited)')"
                          else """/^tmux \S+ \((?:Supported|Limited)\)/.test(panel.querySelector('p.muted')?.textContent??'')"""
             awaitDocument(scenario, "live tmux sessions discovered $stage", panelWindows(listOf(alpha, beta).map { title(it) + if (it === active) " · active" else "" }, """
                 $status &&
@@ -4089,23 +4092,41 @@ class NativeWorkspaceTest {
                   return tabs.length===2 && tabs[1].textContent.trim()===${JSONObject.quote(child)} && tabs[1].getAttribute('aria-selected')==='true';})()
             """)
         }
+        val observeJump = { remaining: Long ->
+            evaluate(scenario, """(()=>{const panel=document.querySelector(${JSONObject.quote(jumpPanel)});
+              return JSON.stringify({present:!!panel,marker:panel?$jumpMarker(panel):null,
+                text:panel?.innerText.replace(/\s+/g,' ').slice(0,300),
+                navigation:Array.from(document.querySelectorAll('.workspace-navigation-modes button')).map(x=>({mode:x.dataset.workspaceMode,active:x.getAttribute('aria-current'),disabled:x.disabled,visible:!!x.getClientRects().length})),
+                content:document.querySelector('.workspace-navigation-content')?.innerText.replace(/\s+/g,' ').slice(0,240)});})()""", remaining)
+        }
         fun jump(target: JSONObject, current: JSONObject) {
-            openOwnedWorkspaces(scenario)
+            if (rmux) {
+                // The public Jump To tool is shown only after this display reports the capability.
+                // Prove that the user action is present and actually selected Workspaces before reading its panel.
+                sessionView(scenario, "Terminal")
+                keepTopBar(scenario)
+                // The previous native window control can leave the IME covering the final Connections-page action.
+                awaitKeyboardSettled(scenario, "owned rmux Jump To")
+                workspaceMenuAction(scenario, "Jump To")
+                val workspaces = ".workspace-navigation-modes button[data-workspace-mode=workspaces]"
+                awaitDocument(scenario, "owned rmux Workspaces selected", "document.querySelector('$workspaces')?.getAttribute('aria-current')==='page' && document.querySelector('$workspaces')?.disabled===false && " +
+                    workspaceButtonVisible(".workspace-navigation-modes", "Workspaces"), observe = observeJump)
+            } else openOwnedWorkspaces(scenario)
             // The current marker must come from the live tmux binding, including a switch made by the numbered control.
-            awaitDocument(scenario, "live tmux Jump To marks ${title(current)} current", """
+            awaitDocument(scenario, "live $binary Jump To marks ${title(current)} current", """
                 (()=>{const panels=document.querySelectorAll(${JSONObject.quote(jumpPanel)});
                   if(panels.length!==1 || panels[0].querySelector('[role=status],[role=alert]'))return false;
                   const found=$jumpMarker(panels[0]);
                   return found.windows.length===2 && found.panes===2 && found.marked===1 && found.onPane && found.owner===${JSONObject.quote(title(current))} &&
                     found.windows.includes(${JSONObject.quote(title(target))});})()
-            """)
-            click("//section[@aria-label='tmux Jump To']//button[normalize-space(.)='${title(target)}']")
-            awaitDocument(scenario, "tmux Jump To reached ${title(target)}", """
+            """, observe = observeJump)
+            click("//section[@aria-label='$jumpLabel']//button[normalize-space(.)='${title(target)}']")
+            awaitDocument(scenario, "$binary Jump To reached ${title(target)}", """
                 (()=>{const panel=document.querySelector(${JSONObject.quote(jumpPanel)});
                   if(!panel)return true;
                   const found=$jumpMarker(panel);
                   return !panel.querySelector('[role=status],[role=alert]') && found.marked===1 && found.onPane && found.owner===${JSONObject.quote(title(target))};})()
-            """)
+            """, observe = observeJump)
         }
         fun numbered(target: JSONObject) {
             sessionView(scenario, "Sessions")
@@ -4305,8 +4326,9 @@ class NativeWorkspaceTest {
                 visible(beta, alpha, "rmux numbered Window 1 shows beta")
                 numbered(alpha)
                 visible(alpha, beta, "rmux numbered Window 0 shows alpha")
-                numbered(beta)
-                visible(beta, alpha, "rmux returns to beta before detach")
+                // Jump To marks the displayed window current, lists the other one and moves the display there.
+                jump(beta, alpha)
+                visible(beta, alpha, "rmux Jump To shows beta before detach")
                 detach("by closing its tab")
                 attach(beta, "after detach")
                 visible(beta, alpha, "reattached rmux shows the original beta pane")
