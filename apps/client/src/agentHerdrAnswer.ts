@@ -2,6 +2,7 @@ import {parseSnapshot} from './AgentPanel';
 import {parseHerdrAgents} from './useHerdrNavigation';
 import type {bindProtectedInvoke} from './access';
 import type {ScreenSource} from './AgentPickerDock';
+import {faintInInk} from './faintInk';
 
 /** The followed Claude Code or Codex agent of a Herdr pane: the pane and terminal Herdr reports for this one conversation. */
 export type HerdrAgentTarget = Readonly<{server: string; pane: string; terminal: string; agent: 'claude' | 'codex'; agentSessionId: string}>;
@@ -28,18 +29,27 @@ export async function herdrStillWaits(invoke: Invoke, sessionId: string, target:
   } catch {return false;}
 }
 
-/** The visible rows of the followed agent's pane, as the host read them (`herdr_agent_screen`); anything else is no screen. */
-export const screenRows = (value: unknown): readonly string[] => Array.isArray(value) && value.length <= 200 && value.every(row => typeof row === 'string' && row.length <= 400) ? value : [];
+/** What the host read of the followed agent's pane: its visible rows, and per row where the text is faint (`ink`, see `faintInk.ts`; empty when the host could not tell). */
+export type HostRead = {rows: readonly string[]; ink: readonly string[]};
+const textRows = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 200 && value.every(row => typeof row === 'string' && row.length <= 400);
+/** The host's answer (`herdr_agent_screen`, `zellij_agent_screen`), or a bare list of rows; anything else is no screen. */
+export function hostRead(value: unknown): HostRead {
+  if (textRows(value)) return {rows: value, ink: []};
+  const {rows, ink} = (value ?? {}) as Partial<Record<keyof HostRead, unknown>>;
+  return textRows(rows) ? {rows, ink: textRows(ink) ? ink : []} : {rows: [], ink: []};
+}
 
 /** What the dialog card reads on a Herdr or Zellij pane, whose own terminal shows the multiplexer's screen rather than the agent's: the agent pane's visible rows, read from the
  * host every `interval` ms while something listens and whenever a caller asks (`readAgain`, before the card decides from the screen). A failed read is a blank screen. */
-export function hostScreen(read: () => Promise<readonly string[]>, interval = 3000): ScreenSource & {readAgain: () => Promise<void>} {
-  let lines: readonly string[] = [];
+export function hostScreen(read: () => Promise<HostRead>, interval = 3000): ScreenSource & {readAgain: () => Promise<void>} {
+  let lines: readonly string[] = [], ink: readonly string[] = [];
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setInterval> | undefined, flight: Promise<void> | undefined;
-  const refresh = () => flight ??= read().catch(() => []).then(rows => {lines = rows; listeners.forEach(listener => listener());}).finally(() => {flight = undefined;});
+  const refresh = () => flight ??= read().catch(() => hostRead(undefined)).then(screen => {lines = screen.rows; ink = screen.ink; listeners.forEach(listener => listener());}).finally(() => {flight = undefined;});
   return {
     readRows: (first, count) => Array.from({length: count}, (_, row) => lines[first + row] ?? ''),
+    // A host that sent no styles has nothing faint: a suggestion is then read as typed text, as it was before.
+    readFaintRows: (first, count, columns) => Array.from({length: count}, (_, row) => faintInInk(ink[first + row], columns)),
     viewport: () => ({top: 0, rows: lines.length, length: lines.length, following: true}),
     subscribe(listener) {
       const notify = () => listener({type: 'output'});

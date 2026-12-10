@@ -23,7 +23,7 @@ import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
-import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, type HerdrAgentTarget} from './agentHerdrAnswer';
+import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {listsOnOpen, modelAgent, openCodexThread, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
@@ -268,7 +268,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const herdrClaude = herdrAgent?.agent === 'claude' ? herdrAgent : undefined;
   const herdrGuard = useCallback(async () => !!herdrClaude && shown && access.current() && await herdrStillWaits(invoke, sessionId, herdrClaude) && access.current(), [herdrClaude, shown, access, invoke, sessionId]);
   // The dialog card reads the followed agent's screen when idle or its exact companion report names a question.
-  const herdrView = useMemo(() => herdrAgent && hostScreen(async () => screenRows(await invoke('herdr_agent_screen', {sessionId, target: {herdrSession: herdrAgent.server, pane: herdrAgent.pane, terminal: herdrAgent.terminal, agent: herdrAgent.agent, agentSessionId: herdrAgent.agentSessionId}}))), [herdrAgent, invoke, sessionId]);
+  const herdrView = useMemo(() => herdrAgent && hostScreen(async () => hostRead(await invoke('herdr_agent_screen', {sessionId, target: {herdrSession: herdrAgent.server, pane: herdrAgent.pane, terminal: herdrAgent.terminal, agent: herdrAgent.agent, agentSessionId: herdrAgent.agentSessionId}}))), [herdrAgent, invoke, sessionId]);
   const herdrStillHere = useCallback(async () => !!herdrAgent && shown && access.current() && await herdrStillRuns(invoke, sessionId, herdrAgent) && access.current(), [herdrAgent, shown, access, invoke, sessionId]);
   // What the companion's report of the followed agent says it waits for: Herdr's own status has the wait but not its kind.
   // The same read names every live agent in the switcher: a report carries the session's title.
@@ -390,7 +390,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const askRewind = () => {setMenu(false); void rewind.run().then(result => {if (result?.ok) onShowTerminal();});};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
-  const zellijView = useMemo(() => zellijAgent && hostScreen(async () => screenRows(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
+  const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
   const askGuard = answerable ? answerGuard : herdrClaude ? herdrGuard : zellijAgent?.agent === 'claude' ? zellijAsks : undefined;
   useEffect(() => {publishAnswerGuard(sessionId, askGuard); return () => publishAnswerGuard(sessionId, undefined);}, [sessionId, askGuard]);
   // The screen of the pane the composer and the question card read: the followed agent's own pane, or the session's terminal.
