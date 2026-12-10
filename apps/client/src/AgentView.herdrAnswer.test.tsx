@@ -194,6 +194,24 @@ describe('a dialog open on the pane of the agent followed in Herdr',()=>{
     await advance(3000);
     expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
   });
+  it('opens and answers a queued follow-up while the guarded Codex report still says working',async()=>{
+    const queue=dialogScreen('codex-0.175.0-async-queued'),choice=dialogScreen('codex-0.175.0-async-choice');
+    const host=herdr({agent:'codex',guard:true,status:'working',waiting:false,screen:onTmux(queue)});
+    host.press=input=>{if(input.kind==='open_async_question')host.screen=onTmux(choice);else if(input.enter)host.screen=onTmux([]);};
+    await settle();
+    const open=screen.getByRole('button',{name:'Answer questions'}) as HTMLButtonElement;
+    expect(open.disabled).toBe(false);
+    await act(async()=>{fireEvent.click(open);await vi.advanceTimersByTimeAsync(3400);});
+    await advance(400);
+    const question=screen.getByRole('region',{name:'Codex follow-up questions'});
+    const answer=within(question).getByRole('button',{name:'Red'}) as HTMLButtonElement;
+    expect(answer.disabled).toBe(false);
+    expect(within(question).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    await act(async()=>{fireEvent.click(answer);await vi.advanceTimersByTimeAsync(3400);});
+    const sent=calls('herdr_chat').map(args=>(args as {action:{kind:string;input?:object}}).action).filter(action=>action.kind==='input').map(action=>action.input);
+    expect(sent).toEqual([{kind:'open_async_question',seen:queue.slice(0,3)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+    expect(calls('herdr_agent_input')).toEqual([]);
+  });
   it.each([{reportSession:'another-session'}, {duplicateReport:true}])('does not read a working pane for a mismatched or ambiguous question report',async report=>{
     herdr({agent:'codex',status:'working',screen:onTmux(dialogScreen('codex-question-notes')),...report});
     await settle();
