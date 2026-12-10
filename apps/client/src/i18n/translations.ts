@@ -2892,6 +2892,8 @@ const translations = {
   agentPickerModelAbove: ["Mais modelos acima", "Más modelos arriba"],
   agentPickerModelBelow: ["Mais modelos abaixo", "Más modelos abajo"],
   agentPickerMore: ["Somente as opções visíveis podem ser selecionadas aqui.", "Solo se pueden seleccionar aquí las opciones visibles."],
+  agentPickerMemoryOn: ["Ativar memória automática", "Activar memoria automática"],
+  agentPickerMemoryOff: ["Desativar memória automática", "Desactivar memoria automática"],
   agentPickerCancel: ["Cancelar o diálogo", "Cancelar el diálogo"],
   agentPickerRememberTitle: ["Confirme uma escolha que fica guardada", "Confirma una elección que se guarda"],
   agentPickerRemember: ["Esta escolha fica guardada: o agente não vai perguntar de novo. Será escolhido:", "Esta elección se guarda: el agente no volverá a preguntar. Se elegirá:"],

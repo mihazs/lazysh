@@ -323,6 +323,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     tapped = dialogNow();
     if (!current() || latest.current.control !== bound || !tapped) {finish('stale'); return;}
     confirmed = tapped;
+    if (before.toggle && target !== undefined) {
+      if (!await bound.answer({kind: 'pick', rows: 0, enter: false, space: true, seen: tapped.rows})) {refused(); return;}
+      finish(await settles(() => {const now = readLift(screen, agent); return now.kind === 'dialog' && now.dialog.toggle !== undefined && now.dialog.toggle !== before.toggle;}) ? 'idle' : 'still');
+      return;
+    }
     if (page && JSON.stringify(tapped.rows) !== JSON.stringify(before.rows)) {finish('stale'); return;}
     // Paging stops at the first unseen row; choosing a model is a separate action.
     const rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
@@ -431,7 +436,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
+    options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : option.label, detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
     hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more && !dialog.modelScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,

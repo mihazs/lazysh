@@ -227,7 +227,12 @@ describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => 
     const moved = dialog('claude-2.1.326-memory-project');
     expect(moved.highlighted).toBe(1);
     expect(moved.options[1]).toEqual({label: 'Project instructions', detail: 'Saved in ./CLAUDE.md'});
-    expect(liftDialog(memoryToggleScreen()).kind).toBe('unliftable');
+    for (const enabled of [true, false]) {
+      const shown = liftDialog(memoryToggleScreen(enabled));
+      expect(shown).toMatchObject({kind: 'dialog', dialog: {toggle: enabled ? 'off' : 'on', highlighted: 0, options: [{label: enabled ? 'Turn Auto-memory off' : 'Turn Auto-memory on'}]}});
+    }
+    expect(lift('claude-2.1.326-memory-toggle-narrow').kind).toBe('unliftable');
+    expect(liftDialog(memoryToggleScreen().map(row => row.replace('   ❯ User instructions', '     User instructions'))).kind).toBe('unliftable');
     expect(liftDialog(screen('claude-2.1.326-memory').filter(row => !row.includes('Auto-memory'))).kind).toBe('unliftable');
     expect(liftDialog(screen('claude-2.1.326-memory').map(row => row.replace('❯ User instructions', '  User instructions'))).kind).toBe('unliftable');
     expect(runsOn(onTmux(screen('claude-2.1.326-memory-project')), moved.rows)).toBe(1);

@@ -2893,6 +2893,8 @@ export const english = {
   agentPickerModelAbove: "More models above",
   agentPickerModelBelow: "More models below",
   agentPickerMore: "Only the visible options can be selected here.",
+  agentPickerMemoryOn: "Turn Auto-memory on",
+  agentPickerMemoryOff: "Turn Auto-memory off",
   agentPickerCancel: "Cancel the dialog",
   agentPickerRememberTitle: "Confirm a choice that is kept",
   agentPickerRemember: "This choice is kept: the agent will not ask about it again. It will choose:",

@@ -22,6 +22,8 @@ export type LiftedDialog = Readonly<{
   asyncQuestion?: true;
   /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
+  /** A focused memory switch: Space requests this new value, never Enter. */
+  toggle?: 'on' | 'off';
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
   more?: true;
   /** The recognized Codex model picker advertises additional rows in either direction. */
@@ -157,7 +159,7 @@ function liftFirstRun(lines: readonly string[]): Lift | undefined {
 
 /** Claude Code's read-only list panes (`/hooks`, `/release-notes`) whose footer says `Enter to view`: a title under the top rule, text, then rows of which exactly one carries `❯`.
  * Rows that are not options are headings (`/hooks` names the event over its hooks), kept as the detail of the options under them. Fail closed like `liftDialog`: any other row is `unliftable`.
- * `/memory` draws two pointers; its footer distinguishes the file list (Enter) from the toggle (Space). Only the file list is answerable. Tabbed panes keep the terminal text. */
+ * `/memory` draws two pointers; its footer distinguishes the file list (Enter) from the toggle (Space). The focus footer determines which action is answerable. Tabbed panes keep the terminal text. */
 type Pane = Readonly<{title: RegExp; option: RegExp}>;
 const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/},
   {title: /^Memory$/, option: /^(?:(?:User|Project) instructions {2,}Saved in \S.*|(?:\/|~\/|\.\/)\S.*\/CLAUDE\.md|Open auto-memory folder)$/}];
@@ -175,7 +177,9 @@ function liftPane(screen: readonly string[]): Lift | undefined {
   const pane = panes.find(candidate => candidate.title.test(lines[titleRow]?.trim() ?? ''));
   if (!pane) return undefined;
   const memory = lines[titleRow].trim() === 'Memory';
-  if (memory ? memoryFooter.exec(lines[end])?.[1] !== 'Enter to select' : !paneFooter.test(lines[end])) return unliftable;
+  const memoryKey = memory ? memoryFooter.exec(lines[end])?.[1] : undefined;
+  if (memory ? !memoryKey : !paneFooter.test(lines[end])) return unliftable;
+  let toggleTarget: 'on' | 'off' | undefined;
   const body: string[] = [], options: {label: string; detail?: string}[] = [];
   let list = lines.slice(titleRow + 1, end);
   if (memory) {
@@ -185,6 +189,7 @@ function liftPane(screen: readonly string[]): Lift | undefined {
     const link = rest.pop();
     if (column < 2 || column > 3 || !/^  ❯ Auto-memory {2,}(?:on|off)$/.test(toggle ?? '') || link !== '  Learn more: https://code.claude.com/docs/en/memory') return unliftable;
     body.push(toggle.trim().slice(2), link.trim());
+    if (memoryKey === 'Space to toggle') toggleTarget = toggle.endsWith(' on') ? 'off' : 'on';
     list = rest;
   }
   let heading = '', highlighted = -1, more = false;
@@ -207,6 +212,8 @@ function liftPane(screen: readonly string[]): Lift | undefined {
   }
   if (options.length < 2 || options.length > paneLimits.options || body.length > paneLimits.body || highlighted < 0) return unliftable;
   const title = clip(lines[titleRow].trim()), hint = [lines[end].trim()];
-  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint, ...(more ? {more: true as const} : {}),
-    signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, end + 1))})};
+  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip),
+    options: Object.freeze(toggleTarget ? [{label: `Turn Auto-memory ${toggleTarget}`}] : options), highlighted: toggleTarget ? 0 : highlighted, hint,
+    ...(toggleTarget ? {toggle: toggleTarget} : {}), ...(more ? {more: true as const} : {}),
+    signature: JSON.stringify([title, body, options, hint, ...(toggleTarget ? [highlighted] : [])]), rows: Object.freeze(lines.slice(titleRow, end + 1))})};
 }

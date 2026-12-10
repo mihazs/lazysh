@@ -77,13 +77,34 @@ it('moves the highlight, reads it back, and only then presses Enter, once', asyn
   expect(modelRows(model(5))).not.toEqual(modelRows(model(4)));
 });
 
+const expectStalePick = async (name: string) => {
+  fireEvent.click(option(name));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
+  expect(keys()).toEqual([]);
+};
+
 it('does not select a memory file if focus moves onto the Auto-memory toggle after the card was drawn', async () => {
   mount(onTmux(fixture('claude-2.1.326-memory-project')));
   await waitFor(() => expect(option('Project instructions').disabled).toBe(false));
   screenOf.set(onTmux(memoryToggleScreen()), false);
-  fireEvent.click(option('Project instructions'));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
-  expect(keys()).toEqual([]);
+  await expectStalePick('Project instructions');
+});
+
+it.each([true, false])('sends one guarded Space on the focused memory toggle (initially on: %s)', async enabled => {
+  mount(onTmux(memoryToggleScreen(enabled)));
+  bindTo(async body => {answers.push(body); screenOf.set(onTmux(memoryToggleScreen(!enabled))); return true;});
+  const action = enabled ? 'Turn Auto-memory off' : 'Turn Auto-memory on';
+  await waitFor(() => expect(option(action).disabled).toBe(false));
+  fireEvent.click(option(action));
+  await waitFor(() => expect(option(enabled ? 'Turn Auto-memory on' : 'Turn Auto-memory off')).toBeTruthy());
+  expect(answers).toEqual([{kind: 'pick', rows: 0, enter: false, space: true, seen: expect.arrayContaining([`   ❯ Auto-memory  ${enabled ? 'on' : 'off'}`, '   ↑/↓ to navigate · Space to toggle · Esc to close'])}]);
+});
+
+it.each([false, true])('refuses a stale memory toggle (file focus: %s)', async fileFocus => {
+  mount(onTmux(memoryToggleScreen()));
+  await waitFor(() => expect(option('Turn Auto-memory off').disabled).toBe(false));
+  screenOf.set(onTmux(fileFocus ? fixture('claude-2.1.326-memory') : memoryToggleScreen(false)), false);
+  await expectStalePick('Turn Auto-memory off');
 });
 
 it('presses Enter alone for the option that is already highlighted, and picks with a digit on a desktop keyboard', async () => {
@@ -117,9 +138,7 @@ it.each([
   await waitFor(() => expect(option('Sonnet').disabled).toBe(false));
   // The change reaches the screen without the output signal reaching the card, as when the agent redraws under a finger.
   change(screenOf, guard);
-  fireEvent.click(option('Sonnet'));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
-  expect(keys()).toEqual([]);
+  await expectStalePick('Sonnet');
 });
 
 it.each([
