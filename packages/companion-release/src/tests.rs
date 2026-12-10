@@ -420,8 +420,8 @@ fn a_configured_token_reaches_every_publisher_request_and_none_is_sent_without_o
 }
 
 #[cfg(feature = "test-support")]
-#[test]
-fn the_release_download_url_serves_a_listed_file_with_the_same_faults_as_the_asset_api() {
+#[tokio::test]
+async fn the_release_download_url_serves_a_listed_file_with_the_same_faults_as_the_asset_api() {
     use crate::fake::{Fault, Release, Server};
 
     let server = Server::start(vec![
@@ -431,25 +431,25 @@ fn the_release_download_url_serves_a_listed_file_with_the_same_faults_as_the_ass
         .add_root_certificate(reqwest::Certificate::from_pem(server.ca_pem.as_bytes()).unwrap())
         .build()
         .unwrap();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
     let fetch = |path: &str| {
-        let response = runtime
-            .block_on(client.get(format!("{}/{path}", server.download)).send())
-            .unwrap();
-        let status = response.status().as_u16();
-        (status, runtime.block_on(response.bytes()).unwrap().to_vec())
+        let request = client.get(format!("{}/{path}", server.download));
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status().as_u16();
+            (status, response.bytes().await.unwrap().to_vec())
+        }
     };
     let file = "v1.0.0/lazysh-1.0.0-windows-agent-x64.exe";
-    assert_eq!(fetch(file), (200, b"windows companion".to_vec()));
+    assert_eq!(fetch(file).await, (200, b"windows companion".to_vec()));
     assert_eq!(server.companion_downloads(), 1);
     for missing in [
         "v1.0.0/lazysh-1.0.0-linux-agent-x64.bin",
         "v2.0.0/lazysh-1.0.0-windows-agent-x64.exe",
     ] {
-        assert_eq!(fetch(missing).0, 404, "{missing}");
+        assert_eq!(fetch(missing).await.0, 404, "{missing}");
     }
     server.fault(Some(Fault::TamperedAsset));
-    let (status, bytes) = fetch(file);
+    let (status, bytes) = fetch(file).await;
     assert_eq!(status, 200);
     assert_ne!(bytes, b"windows companion");
     assert_eq!(bytes.len(), b"windows companion".len());

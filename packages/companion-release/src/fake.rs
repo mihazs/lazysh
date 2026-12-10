@@ -433,7 +433,13 @@ impl Server {
         .with_single_cert(vec![generated.cert.der().clone()], key.into())
         .unwrap();
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
-        let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        // The caller may already be on a Tokio runtime (for example the Windows SSH fixture).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let listener = {
+            let _entered = runtime.enter();
+            TcpListener::from_std(listener).unwrap()
+        };
         let port = listener.local_addr().unwrap().port();
         runtime.spawn(async move {
             loop {
