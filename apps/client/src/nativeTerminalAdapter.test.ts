@@ -40,10 +40,13 @@ function inspected(core: HeadlessCore, answers: NativeCoreSnapshot[] = []): Head
 function assertNoCells(answer: NativeCoreSnapshot, window: number) {
   expect(Object.keys(answer).sort()).toEqual(['state', 'window']);
   expect(Object.keys(answer.state).sort()).toEqual(['columns', 'cursor', 'modes', 'rows', 'scrollbackLines', 'viewport']);
-  expect(Object.keys(answer.window).sort()).toEqual(['first', 'rows']);
+  expect(Object.keys(answer.window).sort()).toEqual(['first', 'ink', 'rows']);
   expect(answer.window.rows.length).toBeLessThanOrEqual(window);
   // A row is its text: a string, never an array of cells or an object with attributes.
   expect(answer.window.rows.every(row => typeof row === 'string')).toBe(true);
+  // The one style that leaves the core: per row, where its text is faint, as characters.
+  expect(answer.window.ink).toHaveLength(answer.window.rows.length);
+  expect(answer.window.ink.every(row => /^[ft ]*$/.test(row))).toBe(true);
 }
 
 runTerminalAdapterContract('native (control plane over a headless core)', {
@@ -227,6 +230,21 @@ describe('native backend specifics', () => {
     await adapter.write!(text(''));
     expect(adapter.viewport().top).toBeLessThan(top);
     expect(adapter.readRows!(0, 3)).toEqual(['row 0', 'row 1', 'row 2']);
+    await adapter.dispose();
+  });
+
+  it('reads the cells drawn faint from the window, as the xterm.js backend does, for the columns asked and only for rows the viewport shows', async () => {
+    const {adapter} = await open({window: 8});
+    await adapter.write!(text(Array.from({length: 40}, (_, i) => `\x1b[2mold ${i}\x1b[0m`).join('\r\n') + '\r\n❯\u00a0\x1b[2mcommit this\x1b[0m\r\n\x1b[2mfaint\x1b[0m plain \x1b[2mfaint'));
+    const {top, rows} = adapter.viewport(), mark = top + rows - 2, mixed = top + rows - 1;
+    expect(adapter.readRows!(mark, 1)).toEqual(['❯\u00a0commit this']);
+    expect(adapter.readFaintRows!(mark, 1)).toEqual([false]);
+    expect(adapter.readFaintRows!(mark, 1, {start: 2, end: 1 << 20})).toEqual([true]);
+    expect(adapter.readFaintRows!(mark, 1, {start: 0, end: 1})).toEqual([false]);
+    expect(adapter.readFaintRows!(mixed, 1, {start: 0, end: 5})).toEqual([true]);
+    expect(adapter.readFaintRows!(mixed, 1, {start: 0, end: 10})).toEqual([false]);
+    expect(adapter.readFaintRows!(mixed, 3, {start: 12, end: 17})).toEqual([true, false, false]);
+    expect(adapter.readFaintRows!(0, 2)).toEqual([false, false]);
     await adapter.dispose();
   });
 

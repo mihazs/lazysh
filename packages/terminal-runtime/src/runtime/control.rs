@@ -87,11 +87,14 @@ pub struct ControlState {
     pub viewport: Viewport,
 }
 
-/// The text of `rows.len()` absolute rows from `first`, trimmed on the right.
+/// The text of `rows.len()` absolute rows from `first`, trimmed on the right, and the ink of the rows in the viewport
+/// ([`TerminalRuntime::read_ink`]: where the text is faint); a row outside the viewport has none, so `ink` is as long as `rows`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowWindow {
     pub first: usize,
     pub rows: Vec<String>,
+    #[serde(default)]
+    pub ink: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,7 +221,17 @@ impl TerminalRuntime {
         let viewport = self.viewport()?;
         let count = window.clamp(viewport.rows.max(1), MAX_READ_ROWS);
         let first = viewport.top.min(viewport.length.saturating_sub(count));
-        let rows = self.read_rows(first, count.min(viewport.length - first), None)?;
+        let count = count.min(viewport.length - first);
+        let rows = self.read_rows(first, count, None)?;
+        // Cell styles cost a lookup per cell: only the rows a reader sees, which is where a program draws its prompt.
+        let seen = viewport.top.max(first)..(viewport.top + viewport.rows).min(first + count);
+        let mut ink = vec![String::new(); count];
+        if !seen.is_empty() {
+            ink.splice(
+                seen.start - first..seen.end - first,
+                self.read_ink(seen.start, seen.len())?,
+            );
+        }
         let modes = self.modes()?;
         let (x, y) = self.live_cursor(viewport)?;
         Ok(ControlSnapshot {
@@ -234,7 +247,7 @@ impl TerminalRuntime {
                 },
                 viewport,
             },
-            window: RowWindow { first, rows },
+            window: RowWindow { first, rows, ink },
         })
     }
 

@@ -49,7 +49,7 @@ const blank = ({columns, rows, scrollbackLines}: NativeTerminalOptions): NativeC
     modes: {bracketedPaste: false, mouseTracking: 'none', alternateScreen: false, applicationCursorKeys: false},
     viewport: {top: 0, rows, length: rows, following: true},
   },
-  window: {first: 0, rows: []},
+  window: {first: 0, rows: [], ink: []},
 });
 
 type ProbeAnswer = {available?: boolean; reason?: string} | null;
