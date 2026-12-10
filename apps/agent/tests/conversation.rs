@@ -344,6 +344,77 @@ fn codex_text(page: &lazysh_agent::transcript::TranscriptPage) -> String {
         .join("|")
 }
 #[test]
+fn codex_recorded_async_questions_are_history_with_stable_ids_in_both_modes() {
+    const THREAD: &str = "11111111-1111-4111-8111-111111111111";
+    let async_item = |turn: &str, id: &str| {
+        // Actual Codex 0.175.0 item_completed AgentMessage shape; synthetic owned question values.
+        codex_event(
+            "item_completed",
+            json!({"turn_id":turn,"item":{
+                "type":"AgentMessage","id":id,"delivery":"async","phase":"final_answer",
+                "content":[{"type":"Text","text":"Which color?\n- Red\n- Green\n\nWhich color?"}],
+                "questions":[{"title":"Which color?","options":["Red","Green"]},{"title":"Which color?","options":null}]
+            }}),
+        )
+    };
+    for mode in ["legacy", "paginated"] {
+        let records = vec![
+            codex_meta(THREAD, mode),
+            codex_turn("first"),
+            codex_event(
+                "agent_message",
+                json!({"turn_id":"first","message":"ordinary assistant text"}),
+            ),
+            codex_item(
+                "first",
+                "AgentMessage",
+                "ordinary",
+                "ordinary assistant text",
+            ),
+            async_item("first", "call-one"),
+            codex_record(
+                "response_item",
+                json!({"type":"function_call_output","call_id":"call-one","output":"{\"accepted\":true}"}),
+            ),
+            codex_turn("removed"),
+            async_item("removed", "call-removed"),
+            codex_event("thread_rolled_back", json!({"num_turns":1})),
+        ];
+        let (_directory, path) = if mode == "paginated" {
+            codex_ordered(records)
+        } else {
+            codex_file(&records)
+        };
+        let page = conversation(&path, TranscriptAgent::Codex, 50).unwrap();
+        let messages = page
+            .messages
+            .iter()
+            .filter(|message| message["blocks"][0]["recordedAsyncQuestions"].is_array())
+            .collect::<Vec<_>>();
+        assert_eq!(messages.len(), 1, "{mode}");
+        assert_eq!(
+            codex_text(&page).matches("ordinary assistant text").count(),
+            1,
+            "{mode}"
+        );
+        let block = &messages[0]["blocks"][0];
+        assert_eq!(
+            block["text"],
+            "Which color?\n- Red\n- Green\n\nWhich color?"
+        );
+        assert!(block.get("card").is_none());
+        assert_eq!(
+            block["recordedAsyncQuestions"],
+            json!([
+                {"id":"[\"request_user_input_async\",\"call-one\",0]","title":"Which color?","options":["Red","Green"]},
+                {"id":"[\"request_user_input_async\",\"call-one\",1]","title":"Which color?","options":[]}
+            ])
+        );
+        assert_ne!(page.activity, Some("waiting"));
+    }
+}
+
+#[test]
 fn codex_legacy_rollbacks_remove_turns_without_replaying_model_context_or_private_reasoning() {
     let (_directory, path) = codex_file(&[
         codex_meta("11111111-1111-4111-8111-111111111111", "legacy"),

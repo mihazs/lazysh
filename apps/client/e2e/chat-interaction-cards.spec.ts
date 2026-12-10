@@ -1,13 +1,13 @@
 import {expect,test,type Page} from '@playwright/test';
 import {openFollowTranscript} from './fixtures/chatTranscript';
 import type {mountChatFollowHarness} from './fixtures/ChatFollowHarness';
-import {interactionPages as pages} from './fixtures/interactionPages';
+import {interactionPages as pages,recordedCodexQuestionsPage} from './fixtures/interactionPages';
 declare global {interface Window {
   chatFollow:ReturnType<typeof mountChatFollowHarness>;
   interactionFixture:{responses:unknown[];calls:number};
 }}
 
-async function fixture(page:Page,responses:unknown[],agent:'claude'|'opencode') {
+async function fixture(page:Page,responses:unknown[],agent:'claude'|'codex'|'opencode') {
   await page.goto('/');
   await page.evaluate(responses=>{
     window.interactionFixture={responses,calls:0};
@@ -64,4 +64,15 @@ test('recorded Claude API failures read as error cards with the next step and fi
   await expect(cards.nth(1)).toContainText("Check the host's network");
   for(let index=0;index<4;index++)await fitsViewport(page,cards.nth(index));
   await expect(page.getByText('API Error: 529 Synthetic overload',{exact:true})).toBeVisible();
+});
+
+test('recorded Codex follow-up questions are native historical cards with no terminal action',async({page})=>{
+  await fixture(page,[recordedCodexQuestionsPage],'codex');
+  const card=page.getByRole('region',{name:'Recorded follow-up questions'});
+  await expect(card.getByRole('group',{name:'Which color?'})).toHaveCount(2);
+  await expect(card.getByRole('listitem')).toHaveText(['Red','Green']);
+  await expect(card.getByRole('note')).toContainText('live status is unknown');
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('region',{name:'Question',exact:true})).toHaveCount(0);
+  await fitsViewport(page,card);
 });

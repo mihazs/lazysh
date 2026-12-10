@@ -18,6 +18,32 @@ export type Card=Readonly<
   | {kind:'question';questions:readonly Question[]}
   | {kind:'error';cause:ErrorCause}
 >;
+/** Optional metadata on an existing assistant text block; older clients still render its text. */
+export type RecordedAsyncQuestion=Readonly<{id:string;title:string;options:readonly string[]}>;
+export function parseRecordedAsyncQuestions(value:unknown):readonly RecordedAsyncQuestion[]|undefined {
+  if(!Array.isArray(value)||value.length<1||value.length>32)return undefined;
+  const encoder=new TextEncoder(),ids=new Set<string>(),result:RecordedAsyncQuestion[]=[];
+  const boundedText=(text:unknown,max:number):text is string=>typeof text==='string'&&!!text.trim()&&encoder.encode(text).length<=max;
+  for(const raw of value){
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==3||!['id','title','options'].every(key=>Object.hasOwn(raw,key))||
+       !boundedText(raw.id,1024)||ids.has(raw.id)||!boundedText(raw.title,4096)||
+       !Array.isArray(raw.options)||raw.options.length>12||!Array.from(raw.options).every((option:unknown)=>boundedText(option,4096)))return undefined;
+    ids.add(raw.id);result.push({id:raw.id,title:raw.title,options:[...raw.options]});
+  }
+  return encoder.encode(JSON.stringify(result)).length<=16*1024?result:undefined;
+}
+
+export function RecordedAsyncQuestionCard({questions}:{questions:readonly RecordedAsyncQuestion[]}) {
+  return <section className="chat-card chat-question-card" aria-label={t('chatRecordedAsyncQuestionTitle')}>
+    <h5>{t('chatRecordedAsyncQuestionTitle')}</h5>
+    {questions.map(question=><fieldset key={question.id} disabled>
+      <legend>{question.title}</legend>
+      {question.options.length?<ul className="chat-question-options">{question.options.map((option,index)=><li key={index}>{option}</li>)}</ul>:<p>{t('chatQuestionFreeform')}</p>}
+    </fieldset>)}
+    <p role="note">{t('chatRecordedAsyncQuestionNote')}</p>
+  </section>;
+}
+
 export type ErrorCause='rate_limit'|'server_error'|'invalid_request'|'unknown';
 const errorCauses:readonly string[]=['rate_limit','server_error','invalid_request','unknown'];
 export type Activity='working'|'waiting'|'idle'|'stopped';

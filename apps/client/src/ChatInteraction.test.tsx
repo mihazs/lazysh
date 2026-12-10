@@ -4,7 +4,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import ChatPanel from './ChatPanel';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
-import {interactionPages as pages} from '../e2e/fixtures/interactionPages';
+import {interactionPages as pages,recordedCodexQuestionsPage} from '../e2e/fixtures/interactionPages';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 beforeEach(()=>{vi.mocked(invoke).mockReset();access();});
@@ -125,4 +125,15 @@ it('rejects an error card on another agent or on a tool block',async()=>{
   fireEvent.change(screen.getByLabelText('View'),{target:{value:'conversation'}});
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Open transcript'}));});
   expect(screen.queryByRole('heading',{name:'The agent could not continue'})).toBeNull();
+});
+
+it('shows structured recorded Codex follow-ups without treating history as a pending live question',async()=>{
+  const openTerminal=await open(clone(recordedCodexQuestionsPage),'codex');
+  const card=screen.getByRole('region',{name:'Recorded follow-up questions'});
+  expect(within(card).getAllByRole('group',{name:'Which color?'})).toHaveLength(2);
+  expect(entries(card)).toEqual(['Red','Green']);
+  expect(within(card).getByRole('note').textContent).toContain('live status is unknown');
+  expect(within(card).queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('region',{name:'Question'})).toBeNull();
+  expect(openTerminal).not.toHaveBeenCalled();
 });

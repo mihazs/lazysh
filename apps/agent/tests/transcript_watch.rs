@@ -203,18 +203,66 @@ fn a_child_workflow_reaches_the_real_stream_without_a_parent_write() {
     assert!(watch.child.wait().unwrap().success());
 }
 
-#[test]
-fn codex_watch_crosses_the_size_limit_without_admitting_a_partial_record() {
+fn codex_legacy_watch_file(turn: &str, prompt: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollout.jsonl");
     jsonl::write(
         &path,
         &[
             json!({"type":"session_meta","payload":{"id":ID,"history_mode":"legacy"}}),
-            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"one"}}),
-            json!({"type":"event_msg","payload":{"type":"user_message","message":"before crossing"}}),
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":turn}}),
+            json!({"type":"event_msg","payload":{"type":"user_message","message":prompt}}),
         ],
     );
+    (directory, path)
+}
+
+#[test]
+fn codex_watch_publishes_recorded_async_questions_without_pending_activity() {
+    let (_directory, path) = codex_legacy_watch_file("turn", "initial prompt");
+    let mut watch = Watch::start(
+        &[
+            "--agent",
+            "codex",
+            "--path",
+            path.to_str().unwrap(),
+            "--interval-ms",
+            "50",
+        ],
+        &[],
+    );
+    watch.next_of("hello");
+    watch.next_of("snapshot");
+    append(
+        &path,
+        &json!({"type":"event_msg","payload":{"type":"item_completed","turn_id":"turn","item":{
+            "type":"AgentMessage","id":"owned-call","delivery":"async","content":[{"type":"Text","text":"Which color?\n- Red"}],
+            "questions":[{"title":"Which color?","options":["Red"]}]
+        }}}),
+    );
+    let delta = watch.next_of("delta");
+    let message = delta["upserts"]
+        .as_array()
+        .and_then(|messages| {
+            messages
+                .iter()
+                .map(|entry| &entry["message"])
+                .find(|m| m["blocks"][0]["recordedAsyncQuestions"].is_array())
+        })
+        .unwrap_or_else(|| panic!("Missing recorded question in synthetic delta: {delta}"));
+    assert_eq!(
+        message["blocks"][0]["recordedAsyncQuestions"][0]["title"],
+        "Which color?"
+    );
+    assert_ne!(delta["activity"], "waiting");
+    assert!(message["blocks"][0].get("card").is_none());
+    drop(watch.stdin.take());
+    assert!(watch.child.wait().unwrap().success());
+}
+
+#[test]
+fn codex_watch_crosses_the_size_limit_without_admitting_a_partial_record() {
+    let (_directory, path) = codex_legacy_watch_file("one", "before crossing");
     let mut watch = Watch::start(
         &[
             "--agent",

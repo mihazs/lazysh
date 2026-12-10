@@ -1603,6 +1603,8 @@ const translations = {
   chatErrorRequest: ["A API recusou esta solicitação. Encurte ou altere o prompt e envie de novo.", "La API rechazó esta solicitud. Acorta o cambia el prompt y vuelve a enviarlo."],
   chatErrorUnknown: ["A API retornou um erro. Confira o terminal para saber o que fazer.", "La API devolvió un error. Revisa el terminal para saber qué hacer."],
   chatQuestionTitle: ["Pergunta", "Pregunta"],
+  chatRecordedAsyncQuestionTitle: ["Perguntas de acompanhamento registradas", "Preguntas de seguimiento registradas"],
+  chatRecordedAsyncQuestionNote: ["Estas perguntas foram registradas na conversa. O estado atual é desconhecido.", "Estas preguntas se registraron en la conversación. No se conoce su estado actual."],
   chatQuestionFreeform: ["Sem opções: o agente espera uma resposta digitada.", "Sin opciones: el agente espera una respuesta escrita."],
   chatQuestionMultiple: ["É possível escolher mais de uma opção.", "Se puede elegir más de una opción."],
   chatQuestionAnswered: ["Há uma resposta registrada.", "Hay una respuesta registrada."],
