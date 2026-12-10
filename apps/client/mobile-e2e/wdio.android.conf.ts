@@ -2,7 +2,7 @@ import {join} from 'node:path';
 import {appendFile} from 'node:fs/promises';
 import {SevereServiceError} from 'webdriverio';
 import {acquireDevice, adbFor, ensurePhoneScreen, ensureThreeButtonNavigation, restoreFromJournal, type DeviceSession} from './support/device';
-import {ENDPOINTS_ENV, failedHerdrHistory, hostKinds, prepareHerdrHistory, startHosts, type OwnedHosts} from './support/hosts';
+import {ENDPOINTS_ENV, HERDR_HISTORY_READY_ENV, failedHerdrHistory, hostKinds, prepareHerdrHistory, requireHerdrHistoryBaseline, startHosts, type OwnedHosts} from './support/hosts';
 import {config as shared, here, reports} from './wdio.conf';
 import {failClosedBeforeSession, prepareSyncDevice} from './support/owned-sync-emulator';
 
@@ -85,6 +85,7 @@ export const config: WebdriverIO.Config = {
   },
   // Before the session starts the app, so it never sees the tablet-shaped window a Waydroid guest has or a gestural overlay left behind.
   beforeSession: async (_config, _capabilities, specs) => failClosedBeforeSession(async () => {
+    requireHerdrHistoryBaseline(specs ?? []);
     const admitted = await prepareSyncDevice(process.env, specs ?? [], [], async () => undefined);
     workerEmulator = admitted.emulator;
     await workerEmulator?.check();
@@ -97,9 +98,14 @@ export const config: WebdriverIO.Config = {
   // Every worker runs one spec file: put the device back to the recorded baseline between files, even after a failure.
   after: async () => { await workerEmulator?.check(); await restoreFromJournal(serial); },
   onWorkerStart: async (cid, caps, specs, args, execArgv) => {
+    // WDIO logs onWorkerStart failures but still spawns the worker; bind positive preflight to this exact worker ID.
+    delete process.env[HERDR_HISTORY_READY_ENV];
     if (typeof shared.onWorkerStart === 'function') await shared.onWorkerStart(cid, caps, specs, args, execArgv);
     const evidence = await prepareHerdrHistory(hosts, specs);
-    if (evidence) console.info(`Owned Herdr pre-worker history baseline: ${JSON.stringify(evidence)}`);
+    if (evidence) {
+      process.env[HERDR_HISTORY_READY_ENV] = cid;
+      console.info(`Owned Herdr pre-worker history baseline: ${JSON.stringify(evidence)}`);
+    }
   },
   onWorkerEnd: async (cid, exitCode, specs, retries) => {
     if (typeof shared.onWorkerEnd === 'function') await shared.onWorkerEnd(cid, exitCode, specs, retries);

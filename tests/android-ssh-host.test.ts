@@ -476,6 +476,15 @@ test.skipIf(!process.env.LAZYSH_TEST_HERDR || !process.env.LAZYSH_TEST_AGENT_BIN
     expect(await owned.history()).toMatchObject({offset:8,newTail:false});
     await owned.run(['tab','focus',agent.tabId]);await owned.expectHistoryScrolled();
     await expect(owned.history(513)).rejects.toThrow('Owned history request invalid');
+    // The Appium history case intentionally uses a toolbar key. A later worker must preserve those owned bytes, not expect an empty ledger.
+    await owned.run(['pane','send-text',history!.paneId,'owned-prior-key']);
+    const ledger=join(owned.ssh.directory,'scroll','received-bytes');
+    const prior=Buffer.from('owned-prior-key');
+    const until=performance.now()+3000;
+    while(!(await readFile(ledger)).equals(prior)){expect(performance.now()).toBeLessThan(until);await Bun.sleep(10);}
+    await expect(owned.history()).rejects.toThrow('Owned receiver bytes differ');
+    expect(await owned.history(0,true)).toMatchObject({offset:0,newTail:true});
+    expect(await readFile(ledger)).toEqual(prior);
     await owned.expectBytes(Buffer.alloc(0));
   } catch(error){primary=true;throw error;}
   finally {

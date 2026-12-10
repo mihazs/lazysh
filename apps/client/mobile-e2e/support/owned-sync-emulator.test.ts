@@ -88,13 +88,17 @@ test('a real WDIO worker sends no session request when pre-session admission fai
     const spec = join(dir, 'gate.e2e.js'), config = join(dir, 'wdio.conf.ts');
     await writeFile(spec, "describe('gate', () => { it('would create a session', () => {}); });\n");
     const helper = pathToFileURL(join(import.meta.dir, 'owned-sync-emulator.ts')).href;
-    const run = async (selected: string, fail: boolean) => {
-      await writeFile(config, `import {failClosedBeforeSession, prepareSyncDevice} from ${JSON.stringify(helper)};\nexport const config = {
+    const hosts = pathToFileURL(join(import.meta.dir, 'hosts.ts')).href;
+    const historySpec = join(dir, '1402-herdr-finger-history.e2e.ts');
+    await writeFile(historySpec, "describe('history gate', () => { it('would create a session', () => {}); });\n");
+    const run = async (selected: string, fail: boolean, historyReady?: boolean) => {
+      await writeFile(config, `import {failClosedBeforeSession, prepareSyncDevice} from ${JSON.stringify(helper)};\nimport {HERDR_HISTORY_READY_ENV, requireHerdrHistoryBaseline} from ${JSON.stringify(hosts)};\nexport const config = {
         runner: 'local', framework: 'mocha', reporters: [], logLevel: 'error', hostname: '127.0.0.1', port: ${port}, path: '/',
         connectionRetryCount: 0, connectionRetryTimeout: 1000, specs: [${JSON.stringify(spec)}],
         capabilities: [{browserName: 'chrome'}], maxInstances: 1,
+        onWorkerStart: cid => {delete process.env[HERDR_HISTORY_READY_ENV]; ${historyReady === true ? 'process.env[HERDR_HISTORY_READY_ENV] = cid;' : historyReady === false ? "throw new Error('owned reset failed');" : ''}},
         beforeSession: (_config, _caps, specs) => failClosedBeforeSession(async () => {
-          await prepareSyncDevice({}, specs, [], async () => {}); ${fail ? "throw new Error('lost');" : ''} }) };\n`);
+          requireHerdrHistoryBaseline(specs); await prepareSyncDevice({}, specs, [], async () => {}); ${fail ? "throw new Error('lost');" : ''} }) };\n`);
       const child = spawn(join(root, 'node_modules/.bin/wdio'), ['run', config, '--spec', selected], {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
       let output = '';
       child.stdout.on('data', data => { output += String(data); });
@@ -115,6 +119,13 @@ test('a real WDIO worker sends no session request when pre-session admission fai
     expect(requests).toEqual([]);
     expect((await run(spec, true)).code).toBe(1);
     expect(requests).toEqual([]);
+    const historyRefused = await run(historySpec, false, false);
+    expect(historyRefused.code).toBe(1);
+    expect(historyRefused.output).toContain('owned reset failed');
+    expect(historyRefused.output).toContain('refusing to start the session');
+    expect(requests).toEqual([]);
+    expect((await run(historySpec, false, true)).code).toBe(1);
+    expect(requests).toContain('POST /session');
   } finally {
     await new Promise<void>(done => server.close(() => done()));
     await rm(dir, {recursive: true, force: true});

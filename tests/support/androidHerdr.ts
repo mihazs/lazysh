@@ -416,10 +416,22 @@ export class HerdrFixture {
     });
   }
   // Offset writes are for the real host contract owner only, never the Android swipe action.
-  async history(offset?:number) {
+  async history(offset?:number, allowExistingBytes=false) {
     const pane=this.historyPane;
     if(!pane || (offset!==undefined && (!Number.isSafeInteger(offset) || offset<0 || offset>512)))
       throw new Error('Owned history request invalid');
+    const ledger=join(this.ssh.directory,'scroll','received-bytes');
+    let expected=Buffer.alloc(0);
+    if(allowExistingBytes) {
+      // A previous Appium worker may have intentionally delivered a toolbar key. Preserve its ledger, including across a reset.
+      const file=await open(ledger,'r');
+      try {
+        const buffer=Buffer.alloc(65537),{bytesRead}=await file.read(buffer,0,buffer.length,0);
+        if(bytesRead>65536)throw new Error('Owned receiver bytes differ');
+        expected=buffer.subarray(0,bytesRead);
+      } finally {await file.close();}
+      await this.expectBytes(expected,ledger,this.historyReceiver);
+    }
     if(offset!==undefined)await this.historyRead(offset);
     const info=JSON.parse(await this.run(['pane','get',pane.paneId])).result?.pane;
     const read=(await this.historyRead()).read;
@@ -431,20 +443,21 @@ export class HerdrFixture {
         .every(value=>Number.isSafeInteger(value) && value>=0 && value<=65536)
       || info.scroll.viewport_rows===0 || info.scroll.offset_from_bottom>info.scroll.max_offset_from_bottom)
       throw new Error('Owned history observation invalid');
-    await this.expectBytes(Buffer.alloc(0),join(this.ssh.directory,'scroll','received-bytes'),this.historyReceiver);
+    await this.expectBytes(expected,ledger,this.historyReceiver);
     const rows=read.text.split('\n').map((line:string)=>line.trim());
     const old=rows.flatMap((line:string)=>{const match=/^OLD([0-9]{3})$/.exec(line);return match && Number(match[1])<=511?[Number(match[1])]:[];});
     return {offset:info.scroll.offset_from_bottom,max:info.scroll.max_offset_from_bottom,rows:info.scroll.viewport_rows,
       oldRows:rows.filter((line:string)=>/^OLD[0-9]{3}$/.test(line)).length,newTail:rows.includes('NEW512'),synthetic:{oldMin:old.length?Math.min(...old):null,oldMax:old.length?Math.max(...old):null,newestRow:rows.indexOf('NEW512')}};
   }
-  async historyDiagnostic() {
+  async historyDiagnostic(allowExistingBytes=false) {
     const scope='post-instrumentation-pre-host-stop';
     let stage:'history-read'|'focus-read'='history-read';
     try {
-      const {offset,max,rows,oldRows,newTail,synthetic}=await this.history();
+      const read=()=>allowExistingBytes?this.history(undefined,true):this.history();
+      const {offset,max,rows,oldRows,newTail,synthetic}=await read();
       // Each sample obtains pane.get before pane.read. The second get brackets
       // the first read, but matching offsets alone do not prove quiescence.
-      const after=await this.history();
+      const after=await read();
       const offsetStability=after.offset===offset && after.max===max && after.rows===rows?'same':'changed';
       const markerSummaryStability=after.oldRows===oldRows && after.newTail===newTail && JSON.stringify(after.synthetic)===JSON.stringify(synthetic)?'same':'changed';
       stage='focus-read';

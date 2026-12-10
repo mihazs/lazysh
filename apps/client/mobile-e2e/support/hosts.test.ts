@@ -5,7 +5,7 @@ import {OwnedProcess} from '../../../../tests/support/ownedProcess';
 import {SshFixture, listening} from '../../../../tests/support/sshFixture';
 import {adbFor} from './device';
 import {createFakeAdb} from './fakeAdb';
-import {defaultHostKinds, failedHerdrHistory, hostKinds, hostName, prepareHerdrHistory, readEndpoint, startHosts, type Fixture} from './hosts';
+import {defaultHostKinds, failedHerdrHistory, hostKinds, hostName, HERDR_HISTORY_READY_ENV, prepareHerdrHistory, requireHerdrHistoryBaseline, readEndpoint, startHosts, type Fixture} from './hosts';
 
 const SERIAL = 'fake:5555';
 const LIVE: Record<string, string> = {HERDR_SOCKET_PATH: '/live/herdr.sock', HERDR_ENV: '1', HERDR_PANE_ID: 'p-live', HERDR_TAB_ID: 't-live', HERDR_WORKSPACE_ID: 'w-live', TMUX: '/live/tmux,1,0'};
@@ -77,7 +77,12 @@ test('each owned history worker starts at the newest tail, including retries on 
   }});
   try {
     const spec = ['/owned/specs/1402-herdr-finger-history.e2e.ts'];
+    const env = {WDIO_WORKER_ID: '0-1'};
+    expect(() => requireHerdrHistoryBaseline(spec, env)).toThrow('baseline unavailable');
+    expect(() => requireHerdrHistoryBaseline(spec, {...env, [HERDR_HISTORY_READY_ENV]: '0-0'})).toThrow('baseline unavailable');
+    expect(() => requireHerdrHistoryBaseline(['/owned/other.e2e.ts'], env)).not.toThrow();
     expect(await prepareHerdrHistory(hosts, spec)).toHaveLength(2);
+    expect(() => requireHerdrHistoryBaseline(spec, {...env, [HERDR_HISTORY_READY_ENV]: '0-1'})).not.toThrow();
     expect(events).toEqual([]);
     offsets.guarded = offsets.stock = 12;
     expect(await prepareHerdrHistory(hosts, ['/owned/other.e2e.ts'])).toBeUndefined();

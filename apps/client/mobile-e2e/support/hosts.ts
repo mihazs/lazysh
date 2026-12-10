@@ -21,7 +21,7 @@ export type FixtureFactories = Partial<Record<HostKind, () => Promise<Fixture>>>
 const LIVE_VARIABLES = ['HERDR_SOCKET_PATH', 'HERDR_ENV', 'HERDR_PANE_ID', 'HERDR_TAB_ID', 'HERDR_WORKSPACE_ID', 'TMUX', 'TMUX_PANE'] as const;
 
 const herdrFixture = (herdr: HerdrFixture): Fixture => ({
-  ssh: herdr.ssh, stop: () => herdr.stop(), history: offset => herdr.history(offset), historyDiagnostic: () => herdr.historyDiagnostic(),
+  ssh: herdr.ssh, stop: () => herdr.stop(), history: offset => herdr.history(offset, true), historyDiagnostic: () => herdr.historyDiagnostic(true),
 });
 
 async function startHerdr(binaryVariable?: 'LAZYSH_TEST_HERDR_GUARDED'): Promise<Fixture> {
@@ -56,6 +56,11 @@ export interface OwnedHosts {
 
 const historyKinds = ['herdr-guarded', 'herdr-agents'] as const;
 const isHistorySpec = (specs: readonly string[]) => specs.some(path => basename(path) === '1402-herdr-finger-history.e2e.ts');
+export const HERDR_HISTORY_READY_ENV = 'LAZYSH_E2E_HERDR_HISTORY_READY';
+export function requireHerdrHistoryBaseline(specs: readonly string[], env: NodeJS.ProcessEnv = process.env) {
+  if (isHistorySpec(specs) && (!env.WDIO_WORKER_ID || env[HERDR_HISTORY_READY_ENV] !== env.WDIO_WORKER_ID))
+    throw new Error('Owned Herdr history baseline unavailable');
+}
 
 /** A retry shares the host, not the worker. Reset only the owned fixture before a new reader attaches. */
 export async function prepareHerdrHistory(hosts: OwnedHosts | undefined, specs: readonly string[]) {
@@ -63,8 +68,7 @@ export async function prepareHerdrHistory(hosts: OwnedHosts | undefined, specs: 
   const receipts = [];
   for (const kind of historyKinds) {
     const fixture = hosts?.fixtures[kind];
-    if (!fixture) continue;
-    if (!fixture.history) throw new Error('Owned Herdr history baseline unavailable');
+    if (!fixture?.history) throw new Error('Owned Herdr history baseline unavailable');
     const before = await fixture.history();
     const after = before.offset === 0 && before.newTail ? before : await fixture.history(0);
     if (after.offset !== 0 || !after.newTail) throw new Error('Owned Herdr history did not return to its newest tail');
