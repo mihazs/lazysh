@@ -97,13 +97,12 @@ it('requests a stop from an open composition on the second press, once',async()=
   expect(inputs()[0]).toMatchObject({input:{kind:'request_stop'}});
 });
 
-it('stages the draft from an open composition when the session takes no confirmed input',async()=>{
+it('keeps an open composition native when the session takes no confirmed input',async()=>{
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged as EventListener);
   mount({labels:undefined,proof:undefined});
   box().focus();fireEvent.compositionStart(box());type('stage me');
-  fireEvent.click(screen.getByRole('button',{name:t('chatStage')}));
-  await waitFor(()=>expect(staged).toHaveBeenCalledTimes(1));
-  expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:'stage me'});
+  expect(sendButton().disabled).toBe(true);fireEvent.click(sendButton());
+  expect(staged).not.toHaveBeenCalled();expect(box().value).toBe('stage me');
   window.removeEventListener('lazysh-prompt-draft',staged as EventListener);
 });
 
@@ -172,14 +171,14 @@ it('moves the focus to the message box when the focused Stop goes away',async()=
   } finally {vi.useRealTimers();}
 });
 
-it('refuses to send when the pane the agent runs in is not the terminal, and offers Stage with the reason',async()=>{
+it('refuses to send when the pane the agent runs in is not the terminal, and offers native reconnect with the reason',async()=>{
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged as EventListener);
   mount({proof:{kind:'tmux',paneId:'%9'}});
   expect(await screen.findByText(t('agentComposerWrongPane'))).toBeTruthy();
   expect(actions().map(action=>action.kind)).toEqual(['snapshot']);
-  type('hello');fireEvent.click(within(await screen.findByRole('alert')).getByRole('button',{name:t('chatStage')}));
-  expect(inputs()).toHaveLength(0);expect(staged).toHaveBeenCalledTimes(1);
-  expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:'hello'});
+  type('hello');fireEvent.click(within(await screen.findByRole('alert')).getByRole('button',{name:t('agentReceiptInputReconnect')}));
+  await waitFor(()=>expect(actions().filter(a=>a.kind==='snapshot')).toHaveLength(2));
+  expect(inputs()).toHaveLength(0);expect(staged).not.toHaveBeenCalled();expect(box().value).toBe('hello');
   window.removeEventListener('lazysh-prompt-draft',staged as EventListener);
 });
 
@@ -194,13 +193,13 @@ it('keeps the explicit destination confirmation for a conversation no evidence t
   await waitFor(()=>expect(inputs()).toHaveLength(1));
 });
 
-it('stages a draft when the session takes no confirmed input',async()=>{
+it('retains a native draft when the session takes no confirmed input',async()=>{
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged as EventListener);
   mount({labels:undefined,proof:undefined});
   expect(screen.getByText(t('agentViewStageOnly'))).toBeTruthy();
   type('stage me');fireEvent.keyDown(box(),{key:'Enter'});
-  expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:'stage me'});
-  expect(screen.getByText(t('chatDraftStaged'))).toBeTruthy();expect(invoke).not.toHaveBeenCalled();
+  expect(staged).not.toHaveBeenCalled();expect(box().value).toBe('stage me');
+  expect(sendButton().disabled).toBe(true);expect(invoke).not.toHaveBeenCalled();
   window.removeEventListener('lazysh-prompt-draft',staged as EventListener);
 });
 
@@ -294,7 +293,7 @@ it('never targets the stock pane when the conversation does not belong to the pr
 });
 
 // Keys of strings without parameters, so each reads the same through `t`.
-type Plain=Parameters<typeof t>[0] & ('agentNoticeNotSentTitle'|'agentNoticeOfflineTitle'|'agentNoticeUnconfirmedTitle'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeUnconfirmed'|'chatOpenTerminal'|'chatStage'|'agentReceiptRetry');
+type Plain=Parameters<typeof t>[0] & ('agentNoticeNotSentTitle'|'agentNoticeOfflineTitle'|'agentNoticeUnconfirmedTitle'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeUnconfirmed'|'chatOpenTerminal'|'chatStage'|'agentReceiptRetry'|'agentReceiptInputReconnect');
 type NoticeCase=readonly [name:string,rejection:{kind:string;message:string},title:Plain,reason:Plain,offered:readonly Plain[],absent:readonly Plain[]];
 /** One failed send says one thing in one notice, keeps the draft, and offers exactly the actions that cannot send twice. */
 async function expectOneNotice([,,title,reason,offered,absent]:NoticeCase,sends:()=>unknown[]) {
@@ -308,18 +307,18 @@ async function expectOneNotice([,,title,reason,offered,absent]:NoticeCase,sends:
   return alert;
 }
 it.each([
-  ['the agent waits for an answer',{kind:'herdr_chat_blocked',message:'blocked'},'agentNoticeNotSentTitle','agentNoticeBlocked',['chatOpenTerminal'],['agentReceiptRetry']],
-  ['the pane changed',{kind:'herdr_chat_stale',message:'changed'},'agentNoticeNotSentTitle','agentNoticeChanged',['agentReceiptRetry','chatOpenTerminal'],[]],
-  ['the host is not reachable',{kind:'disconnected',message:'Session closed'},'agentNoticeOfflineTitle','agentNoticeOffline',['agentReceiptRetry','chatStage'],[]],
-  ['Herdr refuses the message',{kind:'herdr_chat_rejected',message:'agent_prompt_failed: pty closed'},'agentNoticeNotSentTitle','agentNoticeRejected',['agentReceiptRetry','chatStage'],[]],
-  ['delivery cannot be confirmed',{kind:'herdr_chat_uncertain',message:'unknown'},'agentNoticeUnconfirmedTitle','agentNoticeUnconfirmed',['chatOpenTerminal','chatStage'],['agentReceiptRetry']],
+  ['the agent waits for an answer',{kind:'herdr_chat_blocked',message:'blocked'},'agentNoticeNotSentTitle','agentNoticeBlocked',['agentReceiptInputReconnect'],['agentReceiptRetry','chatOpenTerminal','chatStage']],
+  ['the pane changed',{kind:'herdr_chat_stale',message:'changed'},'agentNoticeNotSentTitle','agentNoticeChanged',['agentReceiptRetry','agentReceiptInputReconnect'],['chatOpenTerminal','chatStage']],
+  ['the host is not reachable',{kind:'disconnected',message:'Session closed'},'agentNoticeOfflineTitle','agentNoticeOffline',['agentReceiptRetry'],['chatOpenTerminal','chatStage']],
+  ['Herdr refuses the message',{kind:'herdr_chat_rejected',message:'agent_prompt_failed: pty closed'},'agentNoticeNotSentTitle','agentNoticeRejected',['agentReceiptRetry'],['chatOpenTerminal','chatStage']],
+  ['delivery cannot be confirmed',{kind:'herdr_chat_uncertain',message:'unknown'},'agentNoticeUnconfirmedTitle','agentNoticeUnconfirmed',['agentReceiptInputReconnect'],['agentReceiptRetry','chatOpenTerminal','chatStage']],
 ] as const satisfies readonly NoticeCase[])('says one thing in one notice when %s, keeps the draft and never offers a blind resend',async(...row)=>{
   const [,rejection]=row;
   stockHerdr(()=>{throw rejection;});const open=vi.fn();mountStock({onOpenTerminal:open});
   const alert=await expectOneNotice(row,agentInputs);
   // The two long paragraphs of the old error area are gone.
   expect(screen.queryByText(t('chatTerminalFallback'))).toBeNull();
-  if(rejection.kind==='herdr_chat_uncertain'){expect(alert.querySelector('details')?.textContent).toContain(t('chatTerminalUncertain'));fireEvent.click(within(alert).getByRole('button',{name:t('chatOpenTerminal')}));expect(open).toHaveBeenCalledTimes(1);}
+  if(rejection.kind==='herdr_chat_uncertain'){expect(alert.querySelector('details')?.textContent).toContain(t('agentNoticeUnconfirmedDetail'));fireEvent.click(within(alert).getByRole('button',{name:t('agentReceiptInputReconnect')}));await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull());expect(open).not.toHaveBeenCalled();expect(agentInputs()).toHaveLength(1);expect(box().value).toBe('keep this');expect(sendButton().disabled).toBe(true);}
   if(rejection.kind==='herdr_chat_rejected'){
     expect(within(alert).getByText(t('agentNoticeDetails'))).toBeTruthy();expect(within(alert).getByText(rejection.message)).toBeTruthy();
   }
@@ -343,13 +342,13 @@ it('dismisses the notice without losing the draft, and the receipt line takes ov
   expect(screen.getByText(t('agentReceiptNotSent'))).toBeTruthy();
 });
 
-it('explains a terminal that takes no guarded input in one notice with Stage first',async()=>{
+it('explains a terminal that takes no guarded input in one notice with native reconnect',async()=>{
   vi.mocked(invoke).mockImplementation(async(command,args)=>{if((args as {action:{kind:string}}).action.kind==='status')return {kind:'status',available:false};throw new Error(command);});
   const open=vi.fn();mountStock({conversation:{agent:'claude',path:stockConversation.path},onOpenTerminal:open});
   const alert=await screen.findByRole('alert');
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(within(alert).getByText(t('agentNoticeGuard'))).toBeTruthy();
-  expect(within(alert).getAllByRole('button').map(button=>button.textContent)).toContain(t('chatOpenTerminal'));
+  expect(within(alert).getByRole('button',{name:t('agentReceiptInputReconnect')})).toBeTruthy();expect(within(alert).queryByRole('button',{name:t('chatOpenTerminal')})).toBeNull();
   expect(screen.queryByText(t('chatHerdrUnavailable'))).toBeNull();expect(screen.queryByText(t('chatTerminalFallback'))).toBeNull();
   expect(screen.queryByRole('button',{name:'Reconnect to the terminal'})).toBeNull();
 });
@@ -385,18 +384,18 @@ it('keeps a Zellij pane at the 4 KiB its host can type and says so',async()=>{
 });
 
 it.each([
-  ['the pane no longer runs the agent',{kind:'zellij_chat_stale',message:'The Zellij pane no longer runs this agent'},'agentNoticeNotSentTitle','agentNoticeChanged',['agentReceiptRetry','chatOpenTerminal'],[]],
-  ['Zellij refuses the first write',{kind:'zellij_chat_rejected',message:'zellij: no such pane'},'agentNoticeNotSentTitle','agentNoticeRejected',['agentReceiptRetry','chatStage'],[]],
-  ['the host is not reachable',{kind:'disconnected',message:'Session closed'},'agentNoticeOfflineTitle','agentNoticeOffline',['agentReceiptRetry','chatStage'],[]],
-  ['Enter is not confirmed after the text was typed',{kind:'zellij_chat_uncertain',message:'unknown'},'agentNoticeUnconfirmedTitle','agentNoticeUnconfirmed',['chatOpenTerminal','chatStage'],['agentReceiptRetry']],
+  ['the pane no longer runs the agent',{kind:'zellij_chat_stale',message:'The Zellij pane no longer runs this agent'},'agentNoticeNotSentTitle','agentNoticeChanged',['agentReceiptRetry','agentReceiptInputReconnect'],['chatOpenTerminal','chatStage']],
+  ['Zellij refuses the first write',{kind:'zellij_chat_rejected',message:'zellij: no such pane'},'agentNoticeNotSentTitle','agentNoticeRejected',['agentReceiptRetry'],['chatOpenTerminal','chatStage']],
+  ['the host is not reachable',{kind:'disconnected',message:'Session closed'},'agentNoticeOfflineTitle','agentNoticeOffline',['agentReceiptRetry'],['chatOpenTerminal','chatStage']],
+  ['Enter is not confirmed after the text was typed',{kind:'zellij_chat_uncertain',message:'unknown'},'agentNoticeUnconfirmedTitle','agentNoticeUnconfirmed',['agentReceiptInputReconnect'],['agentReceiptRetry','chatOpenTerminal','chatStage']],
 ] as const satisfies readonly NoticeCase[])('says one thing, keeps the draft and never resends blindly when %s on Zellij',async(...row)=>{
   zellij(()=>{throw row[1];});mountZellij({onOpenTerminal:vi.fn()});
   await expectOneNotice(row,zellijInputs);
 });
 
-it('offers no Zellij send without a proof of the pane, only Stage',async()=>{
+it('offers no Zellij send without a proof of the pane, retains the draft',async()=>{
   zellij();mountZellij({proof:undefined});
-  type('hello');await waitFor(()=>expect(screen.getByRole('button',{name:t('chatStage')})).toBeTruthy());
+  type('hello');expect(sendButton().disabled).toBe(true);expect(box().value).toBe('hello');
   expect(zellijInputs()).toEqual([]);
 });
 
@@ -912,12 +911,12 @@ it('offers no file chip without a folder to read',async()=>{
   expect(within(group).queryByRole('button',{name:/Files/})).toBeNull();
 });
 
-it.each(['session','hidden','proof'] as const)('does not stage a composing draft after %s changes',async(change)=>{
+it.each(['session','hidden','proof'] as const)('does not hand off a composing draft after %s changes',async(change)=>{
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged as EventListener);
   const {view,access}=mount({labels:undefined,proof:undefined});
   box().focus();fireEvent.compositionStart(box());type('private draft');
   act(()=>{
-    screen.getByRole('button',{name:t('chatStage')}).click();
+    fireEvent.click(sendButton());
     view.rerender(<AgentComposer hostId="host-a" sessionId={change==='session'?'other':'ssh'} conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown={change!=='hidden'} proof={change==='proof'?{kind:'tmux',paneId:'%4'}:undefined} stage/>);
   });
   expect(staged).not.toHaveBeenCalled();
@@ -1324,4 +1323,35 @@ it('sends from the editor, clears the draft and closes the layer',async()=>{
   await waitFor(()=>expect(box().value).toBe(''));
   expect(inputs()).toEqual([expect.objectContaining({input:{kind:'send',text:'Add a test'}})]);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps an unverified conversation draft native and reconnects without staging, mirroring or sending',async()=>{
+  const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged as EventListener);
+  let wrong=true;
+  vi.mocked(invoke).mockImplementation((command,args)=>((args as {action:{kind:string}}).action.kind==='snapshot'&&wrong)
+    ?Promise.resolve({...tmuxChatSnapshot,destination:{...tmuxChatTarget,paneId:'%9'}}):tmuxChatReply(command,args));
+  try{
+    mount({screen:paneScreen(claudeBox('')).source,conversation:mirrorOf('/mirror/reconnect.jsonl')});
+    const notice=await screen.findByRole('alert');type('keep here');
+    expect(within(notice).queryByRole('button',{name:t('chatStage')})).toBeNull();
+    expect(within(notice).queryByRole('button',{name:t('chatOpenTerminal')})).toBeNull();
+    wrong=false;
+    fireEvent.click(within(notice).getByRole('button',{name:t('agentReceiptInputReconnect')}));
+    await waitFor(()=>expect(sendButton().disabled).toBe(false));await afterSettle();
+    expect(actions().filter(action=>action.kind==='snapshot')).toHaveLength(2);
+    expect(box().value).toBe('keep here');expect(inputs()).toEqual([]);expect(staged).not.toHaveBeenCalled();
+    fireEvent.click(sendButton());await waitFor(()=>expect(box().value).toBe(''));
+    expect(inputs()).toEqual([expect.objectContaining({input:{kind:'send',text:'keep here'}})]);
+  }finally{window.removeEventListener('lazysh-prompt-draft',staged as EventListener);}
+});
+
+it('keeps manual destination errors native without a terminal handoff',async()=>{
+  vi.mocked(invoke).mockRejectedValue({kind:'tmux_chat_stale',message:'changed'});
+  mount({proof:undefined,stage:false});
+  type('manual draft');fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));
+  const notice=await screen.findByRole('alert');
+  expect(within(notice).getByText(t('agentNoticeChanged'))).toBeTruthy();
+  expect(screen.queryByText(t('chatTerminalFallback'))).toBeNull();
+  expect(within(notice).getByRole('button',{name:t('agentReceiptInputReconnect')})).toBeTruthy();
+  expect(box().value).toBe('manual draft');expect(inputs()).toEqual([]);
 });

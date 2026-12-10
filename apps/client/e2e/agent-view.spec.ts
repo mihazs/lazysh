@@ -1634,13 +1634,15 @@ test('stock Herdr: the composer sends through Herdr\'s own agent input, and a re
   // The agent waits for an approval: one notice, the draft is kept, and nothing else is shown under the composer.
   const notice=await sendRefused(page,agent,'herdrFixture',{kind:'herdr_chat_blocked',message:'blocked'});
   await expect(notice).toContainText('waiting for an answer or approval');
-  await expect(notice.getByRole('button',{name:'Open terminal',exact:true})).toBeVisible();
+  await expect(notice.getByRole('button',{name:'Open terminal',exact:true})).toHaveCount(0);
+  await expect(notice.getByRole('button',{name:'Reconnect input',exact:true})).toBeEnabled();
   await expect(agent.getByText('Reconnect to the terminal')).toHaveCount(0);
   await expect(field).toHaveValue('Next step');
   await expectInViewport(page,notice);
-  await notice.getByRole('button',{name:'Dismiss',exact:true}).click();
+  await notice.getByRole('button',{name:'Reconnect input',exact:true}).click();
   await expect(agent.getByRole('alert')).toHaveCount(0);await expect(field).toHaveValue('Next step');
   expect((await herdrFixture(page)).inputs).toHaveLength(1);
+  await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('stock Herdr: a permission request of the followed Claude Code agent is answered through the hook, with no key',async({page})=>{

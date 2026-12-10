@@ -3,6 +3,7 @@ import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './acc
 import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
+import AgentComposerNotice from './AgentComposerNotice';
 
 export type TerminalSource=Readonly<{path:string;view:'records'|'conversation';inlineImages:boolean} & (
   {agent:Exclude<TranscriptAgentId,'hermes'|'opencode'>;transcriptSessionId?:never}
@@ -398,13 +399,13 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       <button type="button" disabled={busy || !access.current()} onClick={()=>manualInput('request_stop')}>{t('chatTerminalStop')}</button>
       <button type="button" disabled={busy} onClick={()=>{retire();setBinding(undefined);setSnapshot(undefined);setStatus('');}}>{t('chatTerminalClear')}</button>
     </div>}
-    {!sourceValid && <p>{t('chatTerminalInvalid')}</p>}
-    {binding && !auto && !validTerminalDraft(draft) && <p>{t('chatTerminalInvalidDraft')}</p>}
+    {!sourceValid && <p>{t(notes?'chatTerminalInvalid':'agentNoticeInvalid')}</p>}
+    {binding && !auto && !validTerminalDraft(draft) && <p>{t(notes?'chatTerminalInvalidDraft':'agentNoticeInvalid')}</p>}
     {busy && (!auto || binding) && <p role="status">{t('chatTerminalPending')}</p>}
     {status && !(auto && (status==='chatTerminalSent' || status==='chatHerdrSent')) && <p role="status">{t(status)}</p>}
     {!auto && mismatch && !error && <p role="alert">{t('agentComposerWrongPane')}</p>}
-    {!auto && error && <div><p role="alert">{'key' in error?t(error.key):error.raw}</p><p>{t(uncertain==='paste'?'chatTerminalPasteUncertain':uncertain?'chatTerminalUncertain':'chatTerminalFallback')}</p>
-      {onStockPane && 'key' in error && error.key==='chatHerdrUnavailable' && <button type="button" onClick={onStockPane}>{t('chatPaneChoose')}</button>}</div>}
+    {!auto && error && (!notes&&problem?<AgentComposerNotice problem={problem} busy={busy} onReconnect={()=>void choose()} onDismiss={()=>setError(undefined)}/>:<div><p role="alert">{'key' in error?t(error.key):error.raw}</p><p>{t(uncertain==='paste'?'chatTerminalPasteUncertain':uncertain?'chatTerminalUncertain':'chatTerminalFallback')}</p>
+      {onStockPane && 'key' in error && error.key==='chatHerdrUnavailable' && <button type="button" onClick={onStockPane}>{t('chatPaneChoose')}</button>}</div>)}
     <p hidden={!notes}>{t('chatTerminalCloseHint')}</p>
   </section>;
 }

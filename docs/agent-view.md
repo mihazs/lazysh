@@ -433,14 +433,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - Android back from the Agent view returns to the terminal view of the same session.
   The keyboard, IME composition and attachments follow the existing composer rules.
   A touch keyboard can keep the last word as an open composition with no `compositionend`
-  (seen on an Android 13 WebView, #1840): Send, Stage in terminal and Stop stay enabled and
+  (seen on an Android 13 WebView, #1840): Send and Stop stay enabled and
   first leave the field, which ends the composition, then act once on the committed draft.
   Enter on a hardware keyboard is still ignored while composing.
 - The composer is always under a followed conversation (`AgentComposer`). On tmux it
   binds itself to the pane a hook report names: the destination returned by the guarded
   `snapshot` must carry that exact pane ID before the guarded `bind` is sent, so no
   Choose or Confirm step is shown. A mismatch is never confirmed; the composer says the
-  agent does not run in this pane and offers Stage. Under a guarded Herdr terminal the
+  agent does not run in this pane and offers native **Reconnect input** without replay or draft mirroring. Under a guarded Herdr terminal the
   same rule applies to the conversation Herdr links to the focused pane: the prepared
   destination must carry that pane and terminal. A conversation picked by hand keeps
   the explicit confirmation (tmux) or has no composer (Herdr). Enter sends on a hardware keyboard, Shift+Enter inserts a
@@ -503,7 +503,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   that settles from the conversation itself: **Sending**, then nothing once the transcript
   holds one more identical prompt than before the send (no "Sent" line), **Not in the conversation yet**
   after 8 s, **Not sent** with **Retry** (bind again, send once) when nothing was written,
-  and **Delivery is unknown** with no Retry once writing began. **Request stop** needs a
+  and **Delivery is unknown** with no Retry once writing began. The draft remains native; reconnect does not submit or mirror it, and an unchanged uncertain draft cannot be resent. **Request stop** needs a
   second press within 4 s, because Escape interrupts a running turn.
 - The status block (model chip, background counters, the workflow badge and the **Working** row)
   sits below the message field, so the field stays next to the timeline.
@@ -546,7 +546,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - A message may be longer than a screen. Up to 4,096 bytes it is sent as before; on tmux a
   longer one (up to 65,536 bytes) goes as one guarded paste and one Enter, so it is one
   message and never several turns. Past the bound, or on a guarded Herdr pane (4,096
-  bytes), Send is disabled and the note names the limit; **Stage in terminal** remains.
+  bytes), Send is disabled and the note names the limit; edit the native draft here.
 
 ### HTML in messages
 
@@ -614,7 +614,7 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 | Agent detected, no reader in this view (Grok Build, every other records-only adapter, hook-only agents) | The agent's name and last reported hook state, labelled as state only ("This view shows only the last reported state of Pi. Its native conversation is not available yet."), with no composer and no transcript read. An agent the view can read whose history is not reported says to turn on reported history in the companion instead. Records of an adapter not named above stay in the Chat tool view. |
 | A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) with native reconnect when a binding is lost, scrolling inside the card, so none sits under a keyboard. A recognized secret field or unknown list remains a native read-only card: the former does not collect a credential, the latter shows its current bounded rows. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
 | A TUI dialog is open that no source can lift | A native read-only dialog shows the bounded recognized screen context, an explicit unrecognized status and reconnect when available. It never asks the user to switch views. |
-| Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, rmux until #1675, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | Read-only Agent view; the composer offers **Stage in terminal**. |
+| Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, rmux until #1675, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | The composer keeps the native draft and disables Send with an explicit unsupported status until input can be proven. |
 | Zellij 0.45.1 or newer, the agent's pane named by its own hook report | One report of the attached session binds by itself; with several, the list asks which, and the pick takes input to its own pane. See [Zellij input](#zellij-input). |
 | A session longer than the page the view holds | Scrolling reads it: an invisible sentinel at each end of the loaded messages starts the next page when it comes within about a screen and a half (an `IntersectionObserver` with a `150%` margin), so a page lands before its edge is reached. At most one page is read at a time; a small spinner shows at the end being read, **Start of the session** marks the first message and **End of the session so far** the newest one after reading down to it. A failed page stops that end with the error and **Retry** instead of trying again, and nothing is read while text in the list is selected. The loaded window stays at 400 messages: reading on at one end releases the other, and the page above the first loaded message is exact by message id, so the line being read stays put (to the pixel) when a page arrives above or below it, also while live updates land. **Jump to start** and **Jump to latest** stay beside each other while the reader is away from the newest message. **Load earlier messages** and **Load later messages** are only the fallback: visible where the web view has no `IntersectionObserver`, and otherwise reachable by screen readers and the keyboard (visible while focused), not drawn. |
 | Watch stream unavailable | Polling, with a "delayed" hint. |
@@ -932,7 +932,7 @@ the PTY directly.
 
 | Action | Answer path, first available |
 | --- | --- |
-| Send prompt | Guarded `send` (exists), held while the agent has a dialog open (the report says it waits for an approval, a question, a plan or a menu, or the screen lift shows a dialog): the text and its Enter would go into the dialog, so the draft waits. Else Stage in terminal. |
+| Send prompt | Guarded `send` (exists), held while the agent has a dialog open (the report says it waits for an approval, a question, a plan or a menu, or the screen lift shows a dialog): the text and its Enter would go into the dialog, so the draft waits. Without confirmed input, the native draft stays unsent. |
 | Send while the agent works | Per-agent profile: queue (shown as a queued card until the transcript shows it) or steer. |
 | Interrupt | Live protocol interrupt. Else guarded `request_stop`. Two taps on phone. |
 | Approval | Agent's own decision channel (Claude hook decision, Codex/OpenCode protocol reply). Else keys. |
@@ -1515,7 +1515,7 @@ only when its pane is named exactly (see [approvals](approvals.md#in-the-agent-v
 of the pane's command line. A
 stale report of an agent that has since exited leaves a shell in its pane, which the foreground check
 refuses. rmux (Limited until its confirmed input is verified, #1675) and plain PTY or local sessions (no proof that the
-agent is the foreground process of the session's PTY, #1133) keep Stage in terminal.
+agent is the foreground process of the session's PTY, #1133) keep the native draft without enabling Send until foreground identity can be proven.
 
 ## Terminals lazysh starts
 

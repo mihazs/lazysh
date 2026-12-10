@@ -2,40 +2,39 @@ import {AlertTriangle,WifiOff,X} from 'lucide-react';
 import {t} from './i18n/core';
 import type {TerminalProblem} from './ChatTerminalInput';
 
-type Action='retry'|'stage'|'terminal';
+type Action='retry'|'reconnect';
 type Title='agentNoticeNotSentTitle'|'agentNoticeOfflineTitle'|'agentNoticeUnconfirmedTitle';
 type Reason='agentNoticeGuard'|'agentComposerWrongPane'|'agentNoticeBlocked'|'agentNoticeChanged'|'agentNoticeBusy'|'agentNoticeOffline'|'agentNoticeRejected'|'agentNoticeInvalid'|'agentNoticeUnconfirmed'|'agentNoticeOther';
 type Copy=Readonly<{title?:Title;reason:Reason;actions:readonly Action[]}>;
-const notSent:Copy={reason:'agentNoticeOther',actions:['retry','stage']};
+const notSent:Copy={reason:'agentNoticeOther',actions:['retry']};
 /** One plain-language entry per way a send can fail; the first action is the one that gets the person unstuck. */
 const copies:Partial<Record<TerminalProblem['key'],Copy>>={
-  chatHerdrUnavailable:{reason:'agentNoticeGuard',actions:['stage','terminal']},
-  agentComposerWrongPane:{reason:'agentComposerWrongPane',actions:['stage','terminal']},
-  chatHerdrBlocked:{reason:'agentNoticeBlocked',actions:['terminal']},
-  chatTerminalStale:{reason:'agentNoticeChanged',actions:['retry','terminal']},
+  chatHerdrUnavailable:{reason:'agentNoticeGuard',actions:['reconnect']},
+  agentComposerWrongPane:{reason:'agentComposerWrongPane',actions:['reconnect']},
+  chatHerdrBlocked:{reason:'agentNoticeBlocked',actions:['reconnect']},
+  chatTerminalStale:{reason:'agentNoticeChanged',actions:['retry','reconnect']},
   chatTerminalBusy:{reason:'agentNoticeBusy',actions:['retry']},
-  chatHerdrOffline:{title:'agentNoticeOfflineTitle',reason:'agentNoticeOffline',actions:['retry','stage']},
-  chatHerdrRejected:{reason:'agentNoticeRejected',actions:['retry','stage']},
-  chatTerminalInvalid:{reason:'agentNoticeInvalid',actions:['stage']},
-  chatTerminalInvalidDraft:{reason:'agentNoticeInvalid',actions:['stage']},
+  chatHerdrOffline:{title:'agentNoticeOfflineTitle',reason:'agentNoticeOffline',actions:['retry']},
+  chatHerdrRejected:{reason:'agentNoticeRejected',actions:['retry']},
+  chatTerminalInvalid:{reason:'agentNoticeInvalid',actions:[]},
+  chatTerminalInvalidDraft:{reason:'agentNoticeInvalid',actions:[]},
 };
-const unconfirmed:Copy={title:'agentNoticeUnconfirmedTitle',reason:'agentNoticeUnconfirmed',actions:['terminal','stage']};
+const unconfirmed:Copy={title:'agentNoticeUnconfirmedTitle',reason:'agentNoticeUnconfirmed',actions:['reconnect']};
 
 /** The single inline notice of the composer for a refused or unconfirmed send. The draft stays in the field. */
-export default function AgentComposerNotice({problem,busy,canStage,onRetry,onStage,onOpenTerminal,onDismiss}:{
-  problem:TerminalProblem;busy:boolean;canStage:boolean;onRetry:()=>void;onStage:()=>void;onOpenTerminal?:()=>void;onDismiss:()=>void;
+export default function AgentComposerNotice({problem,busy,onRetry,onReconnect,onDismiss}:{
+  problem:TerminalProblem;busy:boolean;onRetry?:()=>void;onReconnect?:()=>void;onDismiss:()=>void;
 }) {
   // After a failure while writing, delivery is unknown, so nothing here resends on its own.
   const unknown=!!problem.uncertain || problem.key==='chatHerdrUncertain';
   const copy=unknown?unconfirmed:copies[problem.key] ?? notSent;
   const offline=copy.title==='agentNoticeOfflineTitle';
-  const run:Record<Action,{label:'agentReceiptRetry'|'chatStage'|'chatOpenTerminal';onClick:()=>void;disabled?:boolean}|undefined>={
-    retry:{label:'agentReceiptRetry',onClick:onRetry,disabled:busy},
-    stage:canStage?{label:'chatStage',onClick:onStage}:undefined,
-    terminal:onOpenTerminal?{label:'chatOpenTerminal',onClick:onOpenTerminal}:undefined,
+  const run:Record<Action,{label:'agentReceiptRetry'|'agentReceiptInputReconnect';onClick:()=>void;disabled?:boolean}|undefined>={
+    retry:onRetry?{label:'agentReceiptRetry',onClick:onRetry,disabled:busy}:undefined,
+    reconnect:onReconnect?{label:'agentReceiptInputReconnect',onClick:onReconnect,disabled:busy}:undefined,
   };
   const actions=copy.actions.map(name=>run[name]).filter(action=>!!action);
-  const details=[problem.uncertain==='paste'?t('chatTerminalPasteUncertain'):problem.uncertain?t('chatTerminalUncertain'):'',problem.raw ?? ''].filter(Boolean);
+  const details=[problem.uncertain==='paste'?t('agentNoticePasteUnconfirmedDetail'):problem.uncertain?t('agentNoticeUnconfirmedDetail'):'',problem.raw ?? ''].filter(Boolean);
   const Icon=offline?WifiOff:AlertTriangle;
   return <div role="alert" className="agent-composer-notice" data-tone={unknown?'danger':'warning'}>
     <Icon size={18} aria-hidden="true"/>

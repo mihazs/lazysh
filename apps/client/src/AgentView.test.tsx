@@ -747,15 +747,16 @@ it('opens the conversation of the focused Herdr pane by itself through the reval
   fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});
   fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
   expect(calls('herdr_chat').at(-1)).toMatchObject({action:{kind:'input',input:{kind:'send',text:'Run the tests'},source:{agent:'codex',path:'session-one',view:'conversation',inlineImages:false}}});
-  // The same conversation with the guarded terminal on another pane sends nothing and says why; Stage stays the way out.
+  // The same conversation with the guarded terminal on another pane sends nothing and says why; Native reconnect keeps the draft in place.
   view.unmount();guardPane='other-pane';vi.mocked(invoke).mockClear();
   render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
   await advance(0);
   expect(screen.getByText(/does not run in this terminal pane/)).toBeTruthy();
   expect(guarded()).toEqual(['status','prepare']);
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged);
-  fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});fireEvent.click(within(screen.getByRole('alert')).getByRole('button',{name:'Stage in terminal'}));
-  expect(staged).toHaveBeenCalledTimes(1);window.removeEventListener('lazysh-prompt-draft',staged);
+  fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:'Run the tests'}});expect(within(screen.getByRole('alert')).queryByRole('button',{name:'Stage in terminal'})).toBeNull();
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button',{name:'Reconnect input'}));await advance(0);
+  expect(staged).not.toHaveBeenCalled();expect((screen.getByRole('textbox',{name:'Draft for this terminal'}) as HTMLTextAreaElement).value).toBe('Run the tests');window.removeEventListener('lazysh-prompt-draft',staged);
   available=false;await advance(2000);expect(calls('agent_herdr_conversation')).toHaveLength(2);
   expect(screen.getAllByRole('alert').map(alert=>alert.textContent).join(' ')).toContain('Session unavailable');
   expect(transcriptReads()).toEqual([]);
