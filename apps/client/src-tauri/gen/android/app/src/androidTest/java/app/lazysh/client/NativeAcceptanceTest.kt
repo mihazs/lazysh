@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,6 +94,16 @@ class NativeAcceptanceTest {
         device.click(at.first, at.second)
     }
 
+    private fun fingerTapToolbarPaste() {
+        // Android's clipboard preview can cover the toolbar and consume a physical tap after Copy.
+        val preview = By.res("com.android.systemui", "clipboard_preview")
+        device.waitForIdle()
+        if (device.hasObject(preview)) Log.i("lazysh-acceptance", "waiting for the system clipboard preview")
+        check("the system clipboard preview has left the screen", device.wait(Until.gone(preview), 15_000))
+        check("the app still owns the foreground", device.currentPackageName == "app.lazysh.client")
+        fingerTap(".terminal-keys button", "paste")
+    }
+
     /** The surface's bounds on the screen. */
     private fun surfaceBounds(): IntArray {
         val view = checkNotNull(driver.surfaceView()) { "the placed surface" }
@@ -171,7 +182,7 @@ class NativeAcceptanceTest {
         awaitPrompt()
         driver.typeIntoTheSurface("saved=\$(stty -g); stty raw -echo; printf '\\033[?2004${if (bracketed) "h" else "l"}$tag-READY\\r\\n'; head -c ${expected.size} > $tag.bin; stty \"\$saved\"; printf '\\033[?2004l$tag='; sha256sum $tag.bin")
         awaitRow("the shell ready to read the paste", { it == "$tag-READY" })
-        fingerTap(".terminal-keys button", "paste")
+        fingerTapToolbarPaste()
         PageDriver.poll("the exact bytes the program read after Paste", 35) { core().replace("\n", "").takeIf { it.contains("$tag=${sha256Hex(expected)}") } }
     }
 
@@ -369,7 +380,7 @@ class NativeAcceptanceTest {
             }
             case("paste-from-toolbar", "Paste puts the clipboard into the command line", "P0") {
                 val copied = clipboardText() ?: throw AssertionError("nothing on the clipboard to paste")
-                fingerTap(".terminal-keys button", "paste")
+                fingerTapToolbarPaste()
                 val prompt = driver.fixture.getString("prompt").trim()
                 PageDriver.poll("the pasted text on the current command line", 30) {
                     core().substringAfterLast(prompt, "").trim().takeIf { it == copied.trim() }
