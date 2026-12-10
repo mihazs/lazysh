@@ -10,10 +10,17 @@ export async function showAgent(agent:ReportingAgent,expected:string) {
   const {browser}=agent;
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
   const view=await browser.$('section.agent-view:not([hidden])');await view.waitForDisplayed({timeout:20_000});
-  try {await browser.waitUntil(async()=>(await view.getText()).includes(expected),{timeout:30_000});}
+  let lastText:string|undefined;
+  try {await browser.waitUntil(async()=>{lastText=await view.getText();return lastText.includes(expected);},{timeout:30_000});}
   catch(error) {
-    const steps=(await agent.log()).filter(row=>/^OPENCODE_(DATABASE|MESSAGE|REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop) )?\d{1,3}$/.test(row)).slice(-8);
-    throw new Error(`The Agent view did not follow the reporting pane (${expected}): ${await view.getText()}${steps.length ? `; owned OpenCode steps ${JSON.stringify(steps)}` : ''}`,{cause:error});
+    // The driver may already be gone: never let a diagnostic read replace the original wait failure.
+    agent.gui.stage='owned Agent view follow';
+    const rows=await agent.log().then(rows=>rows.length?rows:undefined).catch(()=>undefined);
+    const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
+      expectedSubmitted:rows?.includes(`SUBMIT ${expected}`)??null,
+      steps:rows?.filter(row=>/^OPENCODE_(DATABASE|MESSAGE|REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop) )?\d{1,3}$/.test(row)).slice(-8)??null};
+    const reason=error instanceof Error?error.message:String(error);
+    throw new Error(`The Agent view did not follow the reporting pane (${expected}); original wait: ${JSON.stringify(reason.slice(0,512))}; owned observation: ${JSON.stringify(observation)}`,{cause:error});
   }
   return view;
 }
