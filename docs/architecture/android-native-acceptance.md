@@ -23,6 +23,8 @@ For a supplemental run on an owned Android emulator with SwiftShader, set the in
 
 Five runs on a locally built API 36 x86_64 debug emulator based on main `32e86596` passed on 2026-12-03. The grid changed from 15 to 11 rows and the viewport moved from 988 to 984 before the resize and to 980 afterward. The [histograms](benchmarks/android-native-resize-scroll-emulator-2026-12-03.json) contain 28–30 frames per run; the p50, p95 and p99 buckets ranged 1–5 ms, 2–15 ms and 2–20 ms respectively. These are coarse, whole-display compositor durations during the gesture, not app-specific rendering costs or evidence of performance on a physical phone. The small samples make tail percentiles especially uncertain. App-specific frame cost and physical-device evidence remain open in [#1792](https://github.com/mihazs/lazysh/issues/1792).
 
+Five further exact packaged v2.39.0 app runs on an owned API 36 AOSP emulator with SwiftShader passed: 32 → 24 rows and viewport 971 → 963 → 955 in each. The [native SurfaceView layer histograms](benchmarks/android-native-resize-scroll-emulator-2026-12-10.json) contain 29–32 submitted frames, no dropped frames in the retained layer interval, post-to-present p50 13 ms, p95 14–17 ms and p99 14–23 ms buckets. These are Android SurfaceFlinger buffer submission-to-display latencies, not app CPU/GPU render duration. The present-to-present p95/p99 are 250/650–700 ms during the test’s injected gesture and read/resize synchronization; they cannot establish smooth continuous user scrolling. Physical-device and direct renderer-cost evidence remain open.
+
 ## The cases
 
 | Id | What a user does | Observed through |

@@ -1,0 +1,579 @@
+{
+  "scope": "owned AOSP API36 x86_64 SwiftShader; SurfaceFlinger native app SurfaceView post-to-present and presentation intervals, not app CPU/GPU render duration",
+  "source": "main c1dd81a5, exact v2.39.0 packaged app artifact 16397848636, unchanged non-signature payload; same NativeScrollFrameTest source",
+  "runs": [
+    {
+      "run": 1,
+      "wholeDisplay": {
+        "scope": "whole-display-compositor-frame-duration",
+        "samples": 33,
+        "p50MsBucket": 0,
+        "p95MsBucket": 1,
+        "p99MsBucket": 1,
+        "beforeRows": 32,
+        "afterRows": 24,
+        "beforeTop": 971,
+        "topBeforeResize": 963,
+        "topAfterResize": 963,
+        "afterTop": 955,
+        "histogram": [
+          [
+            0,
+            24
+          ],
+          [
+            1,
+            9
+          ]
+        ],
+        "runId": "owned1792-scroll-frames"
+      },
+      "nativeSurface": {
+        "totalFrames": 30,
+        "droppedFrames": 0,
+        "present2present": {
+          "samples": 30,
+          "p50MsBucket": 33,
+          "p95MsBucket": 250,
+          "p99MsBucket": 700,
+          "histogram": [
+            [
+              14,
+              1
+            ],
+            [
+              16,
+              12
+            ],
+            [
+              33,
+              6
+            ],
+            [
+              66,
+              2
+            ],
+            [
+              102,
+              7
+            ],
+            [
+              250,
+              1
+            ],
+            [
+              700,
+              1
+            ]
+          ]
+        },
+        "post2present": {
+          "samples": 30,
+          "p50MsBucket": 13,
+          "p95MsBucket": 16,
+          "p99MsBucket": 16,
+          "histogram": [
+            [
+              7,
+              2
+            ],
+            [
+              8,
+              1
+            ],
+            [
+              9,
+              1
+            ],
+            [
+              10,
+              3
+            ],
+            [
+              11,
+              5
+            ],
+            [
+              13,
+              10
+            ],
+            [
+              14,
+              6
+            ],
+            [
+              16,
+              2
+            ]
+          ]
+        }
+      },
+      "scrollEvidenceSha256": "0d3ef632df86675bbe6e804eef9346b676112e2c62413bc942529b14d7def627",
+      "surfaceDumpSha256": "4164a3c7089109a44427204a187d8e83ffe2601536b73b1de6fa18ed0caad3a7"
+    },
+    {
+      "run": 2,
+      "wholeDisplay": {
+        "scope": "whole-display-compositor-frame-duration",
+        "samples": 34,
+        "p50MsBucket": 0,
+        "p95MsBucket": 1,
+        "p99MsBucket": 1,
+        "beforeRows": 32,
+        "afterRows": 24,
+        "beforeTop": 971,
+        "topBeforeResize": 963,
+        "topAfterResize": 963,
+        "afterTop": 955,
+        "histogram": [
+          [
+            0,
+            29
+          ],
+          [
+            1,
+            5
+          ]
+        ],
+        "runId": "owned1792-scroll-frames-2"
+      },
+      "nativeSurface": {
+        "totalFrames": 29,
+        "droppedFrames": 0,
+        "present2present": {
+          "samples": 29,
+          "p50MsBucket": 33,
+          "p95MsBucket": 250,
+          "p99MsBucket": 700,
+          "histogram": [
+            [
+              16,
+              13
+            ],
+            [
+              33,
+              5
+            ],
+            [
+              66,
+              2
+            ],
+            [
+              86,
+              1
+            ],
+            [
+              102,
+              5
+            ],
+            [
+              118,
+              1
+            ],
+            [
+              250,
+              1
+            ],
+            [
+              700,
+              1
+            ]
+          ]
+        },
+        "post2present": {
+          "samples": 29,
+          "p50MsBucket": 13,
+          "p95MsBucket": 14,
+          "p99MsBucket": 14,
+          "histogram": [
+            [
+              7,
+              1
+            ],
+            [
+              8,
+              1
+            ],
+            [
+              10,
+              3
+            ],
+            [
+              11,
+              5
+            ],
+            [
+              12,
+              1
+            ],
+            [
+              13,
+              11
+            ],
+            [
+              14,
+              7
+            ]
+          ]
+        }
+      },
+      "scrollEvidenceSha256": "2f7acfa8154bdb7f3d0f5adc04b34bc130501bdc823d4551540ff3a704a4a3e9",
+      "surfaceDumpSha256": "982713a5b43bbbab063fcf178a6f5486e7e9bba849b05e40c2e0cf4e584da5fe"
+    },
+    {
+      "run": 3,
+      "wholeDisplay": {
+        "scope": "whole-display-compositor-frame-duration",
+        "samples": 35,
+        "p50MsBucket": 0,
+        "p95MsBucket": 2,
+        "p99MsBucket": 2,
+        "beforeRows": 32,
+        "afterRows": 24,
+        "beforeTop": 971,
+        "topBeforeResize": 963,
+        "topAfterResize": 963,
+        "afterTop": 955,
+        "histogram": [
+          [
+            0,
+            22
+          ],
+          [
+            1,
+            11
+          ],
+          [
+            2,
+            2
+          ]
+        ],
+        "runId": "owned1792-scroll-frames-3"
+      },
+      "nativeSurface": {
+        "totalFrames": 32,
+        "droppedFrames": 0,
+        "present2present": {
+          "samples": 32,
+          "p50MsBucket": 33,
+          "p95MsBucket": 250,
+          "p99MsBucket": 650,
+          "histogram": [
+            [
+              12,
+              1
+            ],
+            [
+              16,
+              13
+            ],
+            [
+              32,
+              1
+            ],
+            [
+              33,
+              6
+            ],
+            [
+              50,
+              1
+            ],
+            [
+              66,
+              2
+            ],
+            [
+              102,
+              5
+            ],
+            [
+              106,
+              1
+            ],
+            [
+              250,
+              1
+            ],
+            [
+              650,
+              1
+            ]
+          ]
+        },
+        "post2present": {
+          "samples": 32,
+          "p50MsBucket": 13,
+          "p95MsBucket": 17,
+          "p99MsBucket": 23,
+          "histogram": [
+            [
+              9,
+              1
+            ],
+            [
+              10,
+              5
+            ],
+            [
+              11,
+              2
+            ],
+            [
+              12,
+              5
+            ],
+            [
+              13,
+              9
+            ],
+            [
+              14,
+              8
+            ],
+            [
+              17,
+              1
+            ],
+            [
+              23,
+              1
+            ]
+          ]
+        }
+      },
+      "scrollEvidenceSha256": "9d3b989126338be0065291710cf2c9c3e0d580276572c30c0e11a4e0f7ab0ed3",
+      "surfaceDumpSha256": "c9ea847ed366da6f7fbbc17e4380c8778ebfe45b7d43e49f682486146a6d973f"
+    },
+    {
+      "run": 4,
+      "wholeDisplay": {
+        "scope": "whole-display-compositor-frame-duration",
+        "samples": 33,
+        "p50MsBucket": 0,
+        "p95MsBucket": 1,
+        "p99MsBucket": 1,
+        "beforeRows": 32,
+        "afterRows": 24,
+        "beforeTop": 971,
+        "topBeforeResize": 963,
+        "topAfterResize": 963,
+        "afterTop": 955,
+        "histogram": [
+          [
+            0,
+            27
+          ],
+          [
+            1,
+            6
+          ]
+        ],
+        "runId": "owned1792-scroll-frames-4"
+      },
+      "nativeSurface": {
+        "totalFrames": 30,
+        "droppedFrames": 0,
+        "present2present": {
+          "samples": 30,
+          "p50MsBucket": 16,
+          "p95MsBucket": 250,
+          "p99MsBucket": 700,
+          "histogram": [
+            [
+              16,
+              16
+            ],
+            [
+              33,
+              3
+            ],
+            [
+              50,
+              1
+            ],
+            [
+              86,
+              1
+            ],
+            [
+              102,
+              5
+            ],
+            [
+              118,
+              2
+            ],
+            [
+              250,
+              1
+            ],
+            [
+              700,
+              1
+            ]
+          ]
+        },
+        "post2present": {
+          "samples": 30,
+          "p50MsBucket": 13,
+          "p95MsBucket": 14,
+          "p99MsBucket": 14,
+          "histogram": [
+            [
+              7,
+              1
+            ],
+            [
+              9,
+              2
+            ],
+            [
+              10,
+              2
+            ],
+            [
+              11,
+              5
+            ],
+            [
+              12,
+              3
+            ],
+            [
+              13,
+              5
+            ],
+            [
+              14,
+              12
+            ]
+          ]
+        }
+      },
+      "scrollEvidenceSha256": "d1a828b35a62893dcb77d4e337b301400423be4dc402f21ed23dab136cc3f211",
+      "surfaceDumpSha256": "2966a93c07d4132fbf65498e7b5ec7f934621be209f86e1b1a5a7d6e3359b9f7"
+    },
+    {
+      "run": 5,
+      "wholeDisplay": {
+        "scope": "whole-display-compositor-frame-duration",
+        "samples": 33,
+        "p50MsBucket": 0,
+        "p95MsBucket": 1,
+        "p99MsBucket": 1,
+        "beforeRows": 32,
+        "afterRows": 24,
+        "beforeTop": 971,
+        "topBeforeResize": 963,
+        "topAfterResize": 963,
+        "afterTop": 955,
+        "histogram": [
+          [
+            0,
+            18
+          ],
+          [
+            1,
+            15
+          ]
+        ],
+        "runId": "owned1792-scroll-frames-5"
+      },
+      "nativeSurface": {
+        "totalFrames": 30,
+        "droppedFrames": 0,
+        "present2present": {
+          "samples": 30,
+          "p50MsBucket": 33,
+          "p95MsBucket": 250,
+          "p99MsBucket": 650,
+          "histogram": [
+            [
+              16,
+              9
+            ],
+            [
+              17,
+              1
+            ],
+            [
+              32,
+              2
+            ],
+            [
+              33,
+              7
+            ],
+            [
+              66,
+              1
+            ],
+            [
+              70,
+              1
+            ],
+            [
+              86,
+              3
+            ],
+            [
+              102,
+              3
+            ],
+            [
+              118,
+              1
+            ],
+            [
+              250,
+              1
+            ],
+            [
+              650,
+              1
+            ]
+          ]
+        },
+        "post2present": {
+          "samples": 30,
+          "p50MsBucket": 13,
+          "p95MsBucket": 14,
+          "p99MsBucket": 14,
+          "histogram": [
+            [
+              6,
+              1
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              10,
+              3
+            ],
+            [
+              11,
+              6
+            ],
+            [
+              12,
+              3
+            ],
+            [
+              13,
+              2
+            ],
+            [
+              14,
+              14
+            ]
+          ]
+        }
+      },
+      "scrollEvidenceSha256": "a3749cd7c898ff566024e89fa2cb73fd873195a32d55357fa882e633e3356286",
+      "surfaceDumpSha256": "c671b7c4c44737d80a03a66726c98b653108511eb6a5f290b51280ae8b7b8db8"
+    }
+  ]
+}
