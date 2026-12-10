@@ -1,9 +1,10 @@
 import {expect,type Locator,type Page} from '@playwright/test';
 import {installNativeBridge} from './nativeBridge';
 import {tmuxChatBound,tmuxChatSnapshot} from '../../src/test/tmuxChat';
+import {opencodeDiscovery,opencodePage,opencodeSession} from '../../src/test/opencodeRecorded';
 
 export type AgentViewOptions={
-  agent?:'claude'|'codex';
+  agent?:'claude'|'codex'|'opencode';
   messages:unknown[];
   state?:'working'|'needs_attention'|'done';
   /** The `session` object of the page: model, mode, context and where the agent works. */
@@ -20,7 +21,7 @@ export type AgentViewOptions={
   queued?:{text:string;timestamp?:string}[];
   /** What the terminal shows once attached (as the pane's output); the shell prompt by default. */
   terminal?:string;
-  /** Claude Code's input box starts with this text, and the terminal then behaves as that box: `clear_input` empties it and `insert` pastes at its end, each redrawing the pane. */
+  /** The agent's input box starts with this text, and the terminal then behaves as that box: `clear_input` empties it and `insert` pastes at its end, each redrawing the pane. */
   box?:string;
   /** The box draws this text back whenever it is emptied, as Claude Code draws its suggested next prompt (here plain text, as a screen with no faint cells reads it). */
   suggestion?:string;
@@ -33,10 +34,10 @@ const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
 export async function openAgentView(page:Page,options:AgentViewOptions):Promise<Locator> {
   await installNativeBridge(page);
-  await page.addInitScript(({snapshot,bound,reference,options})=>{
-    const claude=(options.agent??'claude')==='claude';
+  await page.addInitScript(({snapshot,bound,reference,options,opencodeDiscovery,opencodePage,opencodeSession})=>{
+    const agent=options.agent??'claude',opencode=agent==='opencode';
     const rule='─'.repeat(30);
-    const draw=(text:string)=>`\x1b[2J\x1b[H${['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on'].join('\r\n')}`;
+    const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
     const design=window.agentViewDesign={inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
     let connections=0;
@@ -72,9 +73,11 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           if(action.kind==='release')return {kind:'released'};
           return {kind:'delivered',nextOperation:action.operation!+1};
         }
-        case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:'design-thread',agent:claude?'Claude Code':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
+        case 'agent_snapshot':return {schemaVersion:1,sessions:[{sessionId:opencode?opencodeSession:'design-thread',agent:agent==='claude'?'Claude Code':opencode?'OpenCode':'Codex',project:'/work/lazysh',...(options.title?{title:options.title}:{}),state:options.state??'working',updatedAt:new Date().toISOString(),summary:'Working on your prompt',paneId:'%3',eventCount:4}]};
         case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'design-thread',status:'available',reference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'};
-        case 'agent_reported_conversation':return {schemaVersion:1,agent:claude?'claude':'codex',view:'active_branch',nextOffset:0,hasMore:false,session:options.session,...(options.activity?{activity:options.activity}:{}),...(options.work?{work:options.work}:{}),...(options.queued?.length?{queued:options.queued}:{}),messages:options.messages};
+        case 'agent_transcripts':if(opencode)return opencodeDiscovery;throw new Error('Unexpected transcript discovery');
+        case 'agent_transcript':if(opencode)return {...opencodePage,messages:options.messages};throw new Error('Unexpected transcript read');
+        case 'agent_reported_conversation':return {schemaVersion:1,agent,view:'active_branch',nextOffset:0,hasMore:false,session:options.session,...(options.activity?{activity:options.activity}:{}),...(options.work?{work:options.work}:{}),...(options.queued?.length?{queued:options.queued}:{}),messages:options.messages};
         case 'repository_status':return {path:'/work',changes:[{path:'src/app.ts',index:' ',worktree:'M',originalPath:null}]};
         case 'repository_history':return [];
         case 'repository_diff':return {binary:false,patch:'@@ -1 +1 @@\n-a\n+b'};
@@ -87,7 +90,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           // The companion's live stream: it opens, then carries the whole recorded conversation.
           const events=args.events as {onmessage:(event:unknown)=>void},emit=(frame:unknown)=>events.onmessage({type:'frame',frame});
           window.agentViewDesign.emit=emit;
-          setTimeout(()=>{emit({type:'hello',protocol:1,agent:claude?'claude':'codex'});emit({type:'snapshot',gen:1,seq:1,entries:options.messages.map(message=>({id:(message as {id:string}).id,rev:1,message})),...(options.work?{work:options.work}:{}),...(options.activity?{activity:options.activity}:{}),session:options.session});});
+          setTimeout(()=>{emit({type:'hello',protocol:1,agent});emit({type:'snapshot',gen:1,seq:1,entries:options.messages.map(message=>({id:(message as {id:string}).id,rev:1,message})),...(options.work?{work:options.work}:{}),...(options.activity?{activity:options.activity}:{}),session:options.session});});
           return 'watch-1';
         }
         case 'multiplexer_tree':return {tmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'tmux',version:'3.4',support:'full',missing:[]}],sessions:[]};
@@ -95,7 +98,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
         default:if(command.startsWith('plugin:event|'))return undefined;throw new Error(`Unexpected Agent view fixture command: ${command}`);
       }
     };
-  },{snapshot:tmuxChatSnapshot,bound:tmuxChatBound,reference,options});
+  },{snapshot:tmuxChatSnapshot,bound:tmuxChatBound,reference,options,opencodeDiscovery,opencodePage,opencodeSession});
   await page.goto('/');
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   // A phone has no tab strip: the restored session is the one shown.
