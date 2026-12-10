@@ -100,6 +100,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::ClearAsyncQuestion { .. }
         | Input::TypeAsyncQuestion { .. }
         | Input::PickBlockingQuestion { .. }
+        | Input::NavigateBlockingQuestion { .. }
         | Input::ToggleBlockingNotes { .. }
         | Input::TypeBlockingNotes { .. } => return None,
     };

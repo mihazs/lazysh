@@ -6,7 +6,9 @@ use super::codex_async_question::{
     async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
 };
 use super::codex_blocking_question::{
-    blocking_question_move_seen, blocking_question_seen, BlockingQuestion,
+    blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
+    blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
+    BlockingQuestion,
 };
 use std::io;
 
@@ -157,6 +159,11 @@ pub enum Input {
         enter: bool,
         seen: Vec<String>,
     },
+    /// One unmodified arrow to the exact advertised neighboring question.
+    NavigateBlockingQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
     /// Open or clear the blocking question's own notes field.
     ToggleBlockingNotes {
         seen: Vec<String>,
@@ -181,6 +188,8 @@ pub(crate) enum DialogKey {
     Enter,
     Space,
     Tab,
+    Left,
+    Right,
     ShiftLeft,
     ShiftRight,
     SkipQuestion,
@@ -263,17 +272,16 @@ impl Input {
             Self::PickBlockingQuestion { rows, enter, seen } => {
                 seen_valid(seen)
                     && if *enter {
-                        *rows == 0
-                            && matches!(
-                                blocking_question_seen(seen),
-                                Some(BlockingQuestion::Choices | BlockingQuestion::WrittenNotes)
-                            )
+                        *rows == 0 && blocking_question_submit_seen(seen)
                     } else {
                         blocking_question_move_seen(seen, *rows)
                     }
             }
+            Self::NavigateBlockingQuestion { next, seen } => {
+                seen_valid(seen) && blocking_question_navigate_seen(seen, *next)
+            }
             Self::ToggleBlockingNotes { seen } => {
-                seen_valid(seen) && blocking_question_seen(seen).is_some()
+                seen_valid(seen) && blocking_question_toggle_seen(seen)
             }
             Self::Dismiss { seen } => seen_valid(seen),
         }
@@ -290,6 +298,13 @@ impl Input {
             Self::ClearAsyncQuestion { .. } => return vec![DialogKey::ClearQuestion],
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
+            Self::NavigateBlockingQuestion { next, .. } => {
+                return vec![if *next {
+                    DialogKey::Right
+                } else {
+                    DialogKey::Left
+                }]
+            }
             Self::ToggleBlockingNotes { .. } => return vec![DialogKey::Tab],
             Self::Pick { rows, enter, .. } | Self::PickBlockingQuestion { rows, enter, .. } => {
                 let key = if *rows < 0 {
@@ -320,6 +335,7 @@ impl Input {
             | Self::SkipAsyncQuestion { seen }
             | Self::ClearAsyncQuestion { seen }
             | Self::PickBlockingQuestion { seen, .. }
+            | Self::NavigateBlockingQuestion { seen, .. }
             | Self::ToggleBlockingNotes { seen }
             | Self::TypeBlockingNotes { seen, .. } => Some(seen),
             _ => None,
@@ -331,16 +347,19 @@ impl Input {
 /// changed or drawn twice is not the one the card was read from.
 pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
     let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
-    !seen.is_empty()
-        && rows
-            .windows(seen.len())
-            .filter(|run| {
-                run.iter()
-                    .zip(seen)
-                    .all(|(row, want)| *row == want.trim_end())
-            })
-            .count()
-            == 1
+    if seen.is_empty() {
+        return false;
+    }
+    let mut matches = rows.windows(seen.len()).enumerate().filter(|(_, run)| {
+        run.iter()
+            .zip(seen)
+            .all(|(row, want)| *row == want.trim_end())
+    });
+    let Some((start, _)) = matches.next() else {
+        return false;
+    };
+    matches.next().is_none()
+        && blocking_question_tail_complete(seen, rows[start + seen.len()..].iter().copied())
 }
 
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, &'static str> {
@@ -366,6 +385,32 @@ mod tests {
         ]
         .map(str::to_owned)
         .to_vec();
+        let multi = choices
+            .iter()
+            .map(|row| {
+                row.replace("1/1 (1 unanswered)", "1/2 (2 unanswered)")
+                    .replace(
+                        " | esc to interrupt",
+                        " | ←/→ to navigate questions | esc to interrupt",
+                    )
+            })
+            .collect::<Vec<_>>();
+        let next = Input::NavigateBlockingQuestion {
+            next: true,
+            seen: multi.clone(),
+        };
+        assert!(next.valid());
+        assert_eq!(next.dialog_keys(), [DialogKey::Right]);
+        assert!(!Input::NavigateBlockingQuestion {
+            next: false,
+            seen: multi
+        }
+        .valid());
+        assert!(!Input::NavigateBlockingQuestion {
+            next: true,
+            seen: choices.clone()
+        }
+        .valid());
         let toggle = Input::ToggleBlockingNotes {
             seen: choices.clone(),
         };
@@ -844,6 +889,7 @@ pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
             | Method::GuardObserve(_)
             | Method::GuardCapabilities(_)
             | Method::GuardBlockingQuestionCapability(_)
+            | Method::GuardBlockingQuestionPagesCapability(_)
             | Method::GuardScrollHistory(_)
     )
 }

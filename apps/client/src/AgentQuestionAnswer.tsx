@@ -154,14 +154,20 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
   ] : [];
   const moved = moving === 'stale' ? t('agentPickerStale') : moving === 'failed' ? t('agentAnswerFailed') : moving === 'stalled' ? t('agentQuestionStalled') : undefined;
   const sentLines = questions.flatMap((question, page) => sent[page] && (review || page < index) ? [sent[page]] : []);
-  const matchesBlocking=(block:BlockingNotesScreen)=>questions.length===1&&block.dialog.title===questions[0].question&&
-    block.dialog.options.length===questions[0].options.length+1&&questions[0].options.every((option,index)=>block.dialog.options[index].label===option.label&&(!option.description||block.dialog.options[index].detail===option.description.trim().replace(/\s+/g,' ')));
+  const matchesBlocking=(block:BlockingNotesScreen)=>{
+    if(block.confirmation!==undefined)return questions.length>1&&block.confirmation<questions.length;
+    const page=block.page,question=page&&questions[page.number-1];
+    return !!question&&page!.total===questions.length&&block.dialog.title===question.question&&
+      block.dialog.options.length===question.options.length+1&&question.options.every((option,index)=>block.dialog.options[index].label===option.label&&(!option.description||block.dialog.options[index].detail===option.description.trim().replace(/\s+/g,' ')));
+  };
   const blocking=keys==='codex'&&screen?readCodexBlockingNotes(codexRows):undefined;
   const exactBlocking=blocking&&matchesBlocking(blocking)?blocking:undefined;
   if(exactBlocking)lastBlocking.current=exactBlocking;
-  if(keys==='codex'&&screen&&lastBlocking.current&&matchesBlocking(lastBlocking.current)&&(control?.blockingNotes===true||exactBlocking?.notes))return <CodexBlockingNotesDock block={exactBlocking} last={lastBlocking.current} screen={screen} dock={dock} answerer={blockingAnswerer} available={!!blockingAnswerer&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={blockingAnswerer?(control?.busy?t('agentAsyncQuestionBusy'):undefined):connectionStatus} reconnect={reconnect}/>;
+  const lastBlock=lastBlocking.current;
+  const blockingSupported=!!lastBlock&&control?.blockingNotes===true&&(lastBlock.page?.total===1||control.blockingPages===true);
+  if(keys==='codex'&&screen&&lastBlock&&matchesBlocking(lastBlock)&&(blockingSupported||exactBlocking?.notes||exactBlocking?.confirmation!==undefined))return <CodexBlockingNotesDock block={exactBlocking} last={lastBlock} screen={screen} dock={dock} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&!control?.busy} noteSupported={blockingSupported} connectionStatus={blockingAnswerer?(control?.busy?t('agentAsyncQuestionBusy'):undefined):connectionStatus} reconnect={reconnect}/>;
   if(keys==='codex'&&codexNotesVisible(codexRows))return <QuestionReadOnly questions={questions} dock={dock}/>;
-  const unavailableNotes=!!exactBlocking&&!control?.blockingNotes&&!exactBlocking.notes;
+  const unavailableNotes=!!exactBlocking&&!blockingSupported&&!exactBlocking.notes;
   if (review) return <DialogDock sessionId={dock} dialog={{
     id: 'question', title: t('agentQuestionReview'), label: t('chatQuestionTitle'), progress: pages > 1 ? {page: pages, pages} : undefined,
     // The answers the terminal lists, not only the lines this card sent (an answer given or changed in the terminal shows too).

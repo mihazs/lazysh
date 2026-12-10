@@ -48,7 +48,8 @@ pub(super) fn serve(
             Method::GuardCancelPreparation(params) => valid_operation(params.preparation),
             Method::GuardObserve(_)
             | Method::GuardCapabilities(_)
-            | Method::GuardBlockingQuestionCapability(_) => true,
+            | Method::GuardBlockingQuestionCapability(_)
+            | Method::GuardBlockingQuestionPagesCapability(_) => true,
             Method::GuardScrollHistory(params) => params.valid(),
             Method::GuardPrepare(params) => params.valid(),
             Method::GuardInput(params) => params.valid(),

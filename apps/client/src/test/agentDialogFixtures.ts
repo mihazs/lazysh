@@ -84,6 +84,7 @@ export const fixtures: readonly Fixture[] = [
   unknown('codex-0.175.0-async-text-draft', 'Codex', '0.175.0'),
   choice('codex-0.175.0-blocking-choices', 'Codex', '0.175.0', 'list', 'none', 3, 0),
   unknown('codex-0.175.0-blocking-empty', 'Codex', '0.175.0'),
+  unknown('codex-0.175.0-blocking-confirm', 'Codex', '0.175.0'),
   choice('codex-0.175.0-trust-repository', 'Codex', '0.175.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-0.175.0-trust-repository-narrow', 'Codex', '0.175.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-approval', 'Codex', 'unrecorded', 'approval', 'caution', 3, 0),

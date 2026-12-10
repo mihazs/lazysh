@@ -1046,6 +1046,14 @@ fn owned_observation_and_history_keep_input_binding_and_reject_foreign_targets()
         )["result"],
         json!({"type":"guard_blocking_question_capability","supported":true})
     );
+    assert_eq!(
+        fixture.api(
+            "history",
+            "lazysh.guard.blocking_question_pages_capability",
+            credentials.clone()
+        )["result"],
+        json!({"type":"guard_blocking_question_pages_capability","supported":true})
+    );
     let observed = fixture.api("history", "lazysh.guard.observe", credentials.clone());
     assert!(observed.get("error").is_none());
     let target = observed["result"]["guard"]["target"].clone();
@@ -1077,6 +1085,7 @@ fn owned_observation_and_history_keep_input_binding_and_reject_foreign_targets()
         "lazysh.guard.observe",
         "lazysh.guard.capabilities",
         "lazysh.guard.blocking_question_capability",
+        "lazysh.guard.blocking_question_pages_capability",
     ] {
         assert!(fixture
             .api("history", method, forged.clone())

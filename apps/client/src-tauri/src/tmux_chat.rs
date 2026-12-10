@@ -4,7 +4,9 @@ use lazysh_common::codex_async_question::{
     async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
 };
 use lazysh_common::codex_blocking_question::{
-    blocking_question_move_seen, blocking_question_seen, BlockingQuestion,
+    blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
+    blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
+    BlockingQuestion,
 };
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -313,13 +315,18 @@ pub enum Input {
     ClearAsyncQuestion {
         seen: Vec<String>,
     },
-    /// One guarded move or Enter on the exact single blocking question (never both in one command).
+    /// One guarded move or Enter on the exact blocking question or confirmation (never both).
     PickBlockingQuestion {
         rows: i8,
         enter: bool,
         seen: Vec<String>,
     },
-    /// Tab toggles the exact single blocking Codex question notes editor.
+    /// One unmodified horizontal arrow only where the exact blocking question advertises a neighboring page.
+    NavigateBlockingQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Tab toggles the exact blocking Codex question notes editor.
     ToggleBlockingNotes {
         seen: Vec<String>,
     },
@@ -445,12 +452,21 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
             .collect::<Vec<_>>()
     };
     let (screen, seen) = (rows(screen), rows(seen));
-    !seen.is_empty()
-        && screen
-            .windows(seen.len())
-            .filter(|run| *run == seen)
-            .count()
-            == 1
+    if seen.is_empty() {
+        return false;
+    }
+    let mut matches = screen
+        .windows(seen.len())
+        .enumerate()
+        .filter(|(_, run)| *run == seen);
+    let Some((start, _)) = matches.next() else {
+        return false;
+    };
+    matches.next().is_none()
+        && blocking_question_tail_complete(
+            &seen,
+            screen[start + seen.len()..].iter().map(String::as_str),
+        )
 }
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";
@@ -544,18 +560,20 @@ impl Input {
                     || (*rows == 0 && !enter)
                     || (*rows != 0 && *enter)
                     || if *enter {
-                        !matches!(
-                            blocking_question_seen(seen),
-                            Some(BlockingQuestion::Choices | BlockingQuestion::WrittenNotes)
-                        )
+                        !blocking_question_submit_seen(seen)
                     } else {
                         !blocking_question_move_seen(seen, *rows)
                     } =>
             {
                 return Err(invalid())
             }
+            Self::NavigateBlockingQuestion { next, seen }
+                if !seen_valid(seen) || !blocking_question_navigate_seen(seen, *next) =>
+            {
+                return Err(invalid())
+            }
             Self::ToggleBlockingNotes { seen }
-                if !seen_valid(seen) || blocking_question_seen(seen).is_none() =>
+                if !seen_valid(seen) || !blocking_question_toggle_seen(seen) =>
             {
                 return Err(invalid())
             }
@@ -594,6 +612,7 @@ impl Input {
                 | Self::SkipAsyncQuestion { .. }
                 | Self::ClearAsyncQuestion { .. }
                 | Self::PickBlockingQuestion { .. }
+                | Self::NavigateBlockingQuestion { .. }
                 | Self::ToggleBlockingNotes { .. }
                 | Self::TypeBlockingNotes { .. }
         ) && source.agent != Agent::Codex
@@ -610,6 +629,26 @@ impl Input {
             return Err(invalid());
         }
         Ok(())
+    }
+    pub(crate) fn is_blocking_question(&self) -> bool {
+        matches!(
+            self,
+            Self::PickBlockingQuestion { .. }
+                | Self::NavigateBlockingQuestion { .. }
+                | Self::ToggleBlockingNotes { .. }
+                | Self::TypeBlockingNotes { .. }
+        )
+    }
+    pub(crate) fn requires_blocking_pages(&self) -> bool {
+        match self {
+            Self::NavigateBlockingQuestion { .. } => true,
+            Self::PickBlockingQuestion { seen, .. }
+            | Self::ToggleBlockingNotes { seen }
+            | Self::TypeBlockingNotes { seen, .. } => seen
+                .first()
+                .is_none_or(|row| row != "  Question 1/1 (1 unanswered)"),
+            _ => false,
+        }
     }
     /// How many times Ctrl+U clears the box: once for the text of each line and once for each break, and once more for the line the caret is on.
     pub(crate) fn clear_presses(&self) -> Option<usize> {
@@ -680,6 +719,10 @@ impl Input {
                 };
                 format!("send-keys -t {pane} {keys}")
             }
+            Self::NavigateBlockingQuestion { next, .. } => format!(
+                "send-keys -t {pane} {}",
+                if *next { "Right" } else { "Left" }
+            ),
             Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
             Self::RequestStop
             | Self::Dismiss { .. }
@@ -1233,6 +1276,7 @@ impl Control {
                 | Input::SkipAsyncQuestion { seen }
                 | Input::ClearAsyncQuestion { seen }
                 | Input::PickBlockingQuestion { seen, .. }
+                | Input::NavigateBlockingQuestion { seen, .. }
                 | Input::ToggleBlockingNotes { seen }
                 | Input::TypeBlockingNotes { seen, .. }
                 | Input::Back { seen }
@@ -2238,6 +2282,65 @@ mod tests {
         if let Some(bytes) = bytes_received_by_a_real_pane(typed, 6) {
             assert_eq!(bytes, "56 69 6f 6c 65 74");
         }
+    }
+
+    #[test]
+    fn codex_blocking_pages_use_only_the_advertised_neighbor_and_complete_note_footer() {
+        let choices =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt");
+        let first = choices
+            .replace("1/1 (1 unanswered)", "1/2 (2 unanswered)")
+            .replace(
+                "  esc to interrupt",
+                "  ←/→ to navigate questions\n  esc to interrupt",
+            )
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let next = Input::NavigateBlockingQuestion {
+            next: true,
+            seen: first.clone(),
+        };
+        assert_codex_question_source(&next);
+        assert_eq!(next.keys("%1").unwrap(), "send-keys -t %1 Right");
+        assert!(!next.is_key_answer());
+        assert!(next.requires_blocking_pages());
+        assert!(Input::NavigateBlockingQuestion {
+            next: false,
+            seen: first
+        }
+        .validate()
+        .is_err());
+        if let Some(bytes) = bytes_received_by_a_real_pane(next, 3) {
+            assert_eq!(bytes, "1b 5b 43");
+        }
+        let stored = include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-empty.txt")
+            .replace("1/1 (1 unanswered)", "2/2")
+            .replace("Add notes", "Violet")
+            .replace(
+                "enter to submit answer",
+                "enter to submit all\n  ←/→ to navigate questions",
+            )
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let editing = stored[..stored.len() - 1].to_vec();
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: editing.clone()
+        }
+        .validate()
+        .is_ok());
+        assert!(!shows_once(&stored, &editing));
+        assert!(shows_once(&stored, &stored));
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: stored
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]

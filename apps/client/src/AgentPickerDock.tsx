@@ -302,13 +302,14 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...nav.next?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('next')}]:[],
     {id:'skip',label:t('agentAsyncQuestionSkip'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('skip')},
   ]:[];
-  const unavailableNotes=!!blockingScreen&&!control?.blockingNotes&&!blockingScreen.notes;
+  const blockingSupported=!!blockingScreen&&control?.blockingNotes===true&&(blockingScreen.page?.total===1||control.blockingPages===true);
+  const unavailableNotes=!!blockingScreen&&!blockingSupported&&!blockingScreen.notes&&blockingScreen.confirmation===undefined;
   const actions = [
-    ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}}]:[],
+    ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
     ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
-  if(blockingScreen&&terminal&&!ownCard&&(control?.blockingNotes===true||blockingScreen.notes||asyncOnly))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||!!blockingAnswerer),false)} reconnect={reconnect}/>;
+  if(blockingScreen&&terminal&&!ownCard&&(blockingSupported||blockingScreen.notes||blockingScreen.confirmation!==undefined||asyncOnly||!dialog))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={blockingSupported} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||blockingSupported&&!!blockingAnswerer),false)} reconnect={reconnect}/>;
   if(shown&&agent==='Codex'&&!ownCard&&codexNotesVisible(screenRows)&&!blockingScreen)return <DialogDock sessionId={sessionId} dialog={{id:'codex-blocking-unknown',title:t('chatQuestionTitle'),status:t('agentAsyncQuestionUnreadable'),children:<pre className="agent-dialog-screen">{questionScreen(agent,screenRows)}</pre>,actions:reconnect}}/>;
   if (asyncForm) {
     const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;

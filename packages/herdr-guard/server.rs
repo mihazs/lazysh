@@ -226,6 +226,10 @@ impl HeadlessServer {
         self.guard_expire();
         let mut publication: Option<Cancellation> = None;
         let scroll = matches!(&message.request.method, Method::GuardScrollHistory(_));
+        let blocking_pages_probe = matches!(
+            &message.request.method,
+            Method::GuardBlockingQuestionPagesCapability(_)
+        );
         let blocking_question_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionCapability(_)
@@ -246,24 +250,27 @@ impl HeadlessServer {
                     })
                     .map(|owner| ResponseResult::GuardClaimed { owner })
             }
-            Method::GuardCapabilities(params) | Method::GuardBlockingQuestionCapability(params) => {
-                self.guarded_input
-                    .as_mut()
-                    .ok_or("guard_unavailable")
-                    .and_then(|registry| {
-                        registry.observed_client(&params.boot, &params.ownership, Instant::now())
-                    })
-                    .map(|_| {
-                        if blocking_question_probe {
-                            ResponseResult::GuardBlockingQuestionCapability { supported: true }
-                        } else {
-                            ResponseResult::GuardCapabilities {
-                                capabilities:
-                                    crate::guarded_input::protocol::GuardCapabilities::CURRENT,
-                            }
+            Method::GuardCapabilities(params)
+            | Method::GuardBlockingQuestionCapability(params)
+            | Method::GuardBlockingQuestionPagesCapability(params) => self
+                .guarded_input
+                .as_mut()
+                .ok_or("guard_unavailable")
+                .and_then(|registry| {
+                    registry.observed_client(&params.boot, &params.ownership, Instant::now())
+                })
+                .map(|_| {
+                    if blocking_pages_probe {
+                        ResponseResult::GuardBlockingQuestionPagesCapability { supported: true }
+                    } else if blocking_question_probe {
+                        ResponseResult::GuardBlockingQuestionCapability { supported: true }
+                    } else {
+                        ResponseResult::GuardCapabilities {
+                            capabilities:
+                                crate::guarded_input::protocol::GuardCapabilities::CURRENT,
                         }
-                    })
-            }
+                    }
+                }),
             Method::GuardObserve(params) => self
                 .guarded_input
                 .as_mut()
@@ -541,6 +548,7 @@ impl HeadlessServer {
                 | Input::SkipAsyncQuestion { .. }
                 | Input::ClearAsyncQuestion { .. }
                 | Input::PickBlockingQuestion { .. }
+                | Input::NavigateBlockingQuestion { .. }
                 | Input::ToggleBlockingNotes { .. } => keys
                     .into_iter()
                     .flat_map(|key| dialog_key_bytes(runtime, key))
@@ -564,6 +572,8 @@ fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) 
         DialogKey::Enter => KeyCode::Enter,
         DialogKey::Space => KeyCode::Char(' '),
         DialogKey::Tab => KeyCode::Tab,
+        DialogKey::Left => KeyCode::Left,
+        DialogKey::Right => KeyCode::Right,
         DialogKey::ShiftLeft | DialogKey::ShiftRight => {
             let code = if key == DialogKey::ShiftLeft {
                 KeyCode::Left

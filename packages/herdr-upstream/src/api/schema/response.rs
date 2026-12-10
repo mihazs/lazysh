@@ -52,6 +52,9 @@ pub enum ResponseResult {
     GuardBlockingQuestionCapability {
         supported: bool,
     },
+    GuardBlockingQuestionPagesCapability {
+        supported: bool,
+    },
     GuardObserved {
         guard: crate::guarded_input::protocol::ObservedReply,
     },

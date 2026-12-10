@@ -17,7 +17,7 @@ function update(sessionId: string, change: Partial<Entry>) {
   // A new answerer only when its inputs change, so subscribers do not re-render for nothing.
   if ('control' in change || 'guard' in change || 'blockingGuard' in change || 'taskGuard' in change || 'rewindGuard' in change || !('answerer' in entry)) {
     entry.answerer = control?.ready && guard ? async answer => await guard() && control.answer(answer) : undefined;
-    entry.blockingAnswerer=control?.ready&&control.blockingNotes&&blockingGuard?async answer=>(answer.kind==='pick_blocking_question'||answer.kind==='toggle_blocking_notes'||answer.kind==='type_blocking_notes')&&await blockingGuard()&&control.answer(answer):undefined;
+    entry.blockingAnswerer=control?.ready&&control.blockingNotes&&blockingGuard?async answer=>(answer.kind==='pick_blocking_question'||answer.kind==='navigate_blocking_question'||answer.kind==='toggle_blocking_notes'||answer.kind==='type_blocking_notes')&&await blockingGuard()&&control.answer(answer):undefined;
     entry.stopper = control?.ready && taskGuard ? async text => await taskGuard() && control.answer({kind: 'send', text}) : undefined;
     entry.rewinder = control?.ready && rewindGuard ? async answer => await rewindGuard() && control.answer(answer) : undefined;
   }

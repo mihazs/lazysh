@@ -2469,6 +2469,31 @@
             },
             {
               "additionalProperties": false,
+              "description": "One unmodified arrow to the exact advertised neighboring question.",
+              "properties": {
+                "kind": {
+                  "const": "navigate_blocking_question",
+                  "type": "string"
+                },
+                "next": {
+                  "type": "boolean"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "next",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "Open or clear the blocking question's own notes field.",
               "properties": {
                 "kind": {
@@ -5352,6 +5377,22 @@
           "properties": {
             "method": {
               "const": "lazysh.guard.blocking_question_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.blocking_question_pages_capability",
               "type": "string"
             },
             "params": {
@@ -10054,6 +10095,22 @@
                 },
                 "type": {
                   "const": "guard_blocking_question_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_blocking_question_pages_capability",
                   "type": "string"
                 }
               },

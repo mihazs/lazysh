@@ -943,6 +943,7 @@ impl App {
             | Method::GuardObserve(_)
             | Method::GuardCapabilities(_)
             | Method::GuardBlockingQuestionCapability(_)
+            | Method::GuardBlockingQuestionPagesCapability(_)
             | Method::GuardScrollHistory(_)
             | Method::GuardPrepare(_)
             | Method::GuardInput(_)

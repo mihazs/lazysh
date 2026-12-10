@@ -1,3 +1,4 @@
+import {blockingPage,blockingPageNotes,blockingConfirmation,markBlockingOption} from '../src/test/codexBlockingScreens';
 import {readFileSync} from 'node:fs';
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
@@ -1033,6 +1034,42 @@ for(const recorded of [true,false])test(`answers the live Codex blocking questio
   await card.getByRole('button',{name:'Submit answer',exact:true}).click();
   await expect.poll(async()=>(await typedInputs(page)).length).toBe(4);
   await expectNativeAsyncInputs(page,agent,[{kind:'pick_blocking_question',rows:2,enter:false,seen:expect.any(Array)},{kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Violet',seen:expect.any(Array)},{kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
+});
+
+test('navigates and answers native Codex blocking pages including the explicit unanswered confirmation',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page),card=agent.getByRole('region',{name:'Question',exact:true});
+  const first=blockingPage(1,2),second=blockingPage(2,2),returnFirst=blockingPage(1,1),last=blockingPage(2,0);
+  const green=markBlockingOption(returnFirst,2),none=markBlockingOption(last,3);
+  await drawForm(page,first,`
+    const at=input.seen?.[0]??'',review=at.includes('Submit with unanswered'),firstPage=at.startsWith('  Question 1/');
+    if(input.kind==='navigate_blocking_question')draw(input.next?${JSON.stringify(second)}:${JSON.stringify(first)});
+    if(input.kind==='pick_blocking_question'&&!input.enter)draw(review?${JSON.stringify(markBlockingOption(blockingConfirmation,2))}:firstPage?${JSON.stringify(green)}:${JSON.stringify(none)});
+    if(input.kind==='toggle_blocking_notes')draw(firstPage?${JSON.stringify(blockingPageNotes(green,'Add notes'))}:${JSON.stringify(blockingPageNotes(none,'Add notes'))});
+    if(input.kind==='type_blocking_notes')draw(input.seen.map(row=>row.replace('Add notes',input.text)));
+    if(input.kind==='pick_blocking_question'&&input.enter)draw(review?${JSON.stringify(returnFirst)}:firstPage?${JSON.stringify(last)}:at.includes('(2 unanswered)')?${JSON.stringify(blockingConfirmation)}:['› Ask Codex to do anything']);
+  `);
+  await card.getByRole('button',{name:'Next question',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Which fruit should we choose?'})).toBeVisible();
+  await card.getByRole('button',{name:'Apple',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Submit with unanswered questions?'})).toBeVisible();
+  expect((await typedInputs(page)).length).toBe(2);
+  await card.getByRole('button',{name:'Go back',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Which color should we choose?'})).toBeVisible();
+  const add=card.getByRole('button',{name:'Add notes or custom answer'});
+  await add.click();await card.getByRole('button',{name:'Green',exact:true}).click();
+  await card.getByRole('textbox',{name:'Your notes'}).fill('Mosaic');await card.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Which fruit should we choose?'})).toBeVisible();
+  await add.click();await card.getByRole('button',{name:'None of the above',exact:true}).click();
+  await card.getByRole('textbox',{name:'Custom answer'}).fill('Violet');await card.getByRole('button',{name:'Submit answers',exact:true}).click();
+  await expect.poll(async()=>(await typedInputs(page)).length).toBe(12);
+  const pick=(rows:number,enter:boolean)=>({kind:'pick_blocking_question',rows,enter,seen:expect.any(Array)});
+  await expectNativeAsyncInputs(page,agent,[{kind:'navigate_blocking_question',next:true,seen:expect.any(Array)},pick(0,true),pick(1,false),
+    {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  Submit with unanswered questions?'])},
+    pick(1,false),{kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Mosaic',seen:expect.any(Array)},
+    {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Mosaic'])},pick(2,false),
+    {kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Violet',seen:expect.any(Array)},
+    {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
 });
 
 test('answers the live Codex follow-up queue entirely inside Agent view',async({page})=>{

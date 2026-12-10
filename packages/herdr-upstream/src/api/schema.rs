@@ -56,6 +56,8 @@ pub enum Method {
     GuardCapabilities(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.blocking_question_capability")]
     GuardBlockingQuestionCapability(crate::guarded_input::protocol::ObserveParams),
+    #[serde(rename = "lazysh.guard.blocking_question_pages_capability")]
+    GuardBlockingQuestionPagesCapability(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.observe")]
     GuardObserve(crate::guarded_input::protocol::ObserveParams),
     #[serde(rename = "lazysh.guard.scroll_history")]

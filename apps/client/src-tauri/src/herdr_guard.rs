@@ -160,6 +160,7 @@ enum WireResult {
     GuardObserved { guard: Observed },
     GuardCapabilities { capabilities: GuardCapabilities },
     GuardBlockingQuestionCapability { supported: bool },
+    GuardBlockingQuestionPagesCapability { supported: bool },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -821,6 +822,7 @@ pub enum Action {
     Status,
     Capabilities,
     BlockingQuestionCapability,
+    BlockingQuestionPagesCapability,
     Observe {},
     ScrollHistory {
         destination: Destination,
@@ -863,10 +865,8 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::NavigateAsyncQuestion { .. }
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
-        | Input::PickBlockingQuestion { .. }
-        | Input::ToggleBlockingNotes { .. }
-        | Input::TypeBlockingNotes { .. }
         | Input::Dismiss { .. } => {}
+        _ if input.is_blocking_question() => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
         _ => return Err(Fault::Invalid),
     }
@@ -879,6 +879,7 @@ impl Action {
             Self::Status
             | Self::Capabilities
             | Self::BlockingQuestionCapability
+            | Self::BlockingQuestionPagesCapability
             | Self::Observe {}
             | Self::RetireForView => Ok(()),
             Self::ScrollHistory {
@@ -947,6 +948,9 @@ pub enum Reply {
     BlockingQuestionCapability {
         supported: bool,
     },
+    BlockingQuestionPagesCapability {
+        supported: bool,
+    },
     Prepared {
         candidate: String,
         destination: Destination,
@@ -977,6 +981,7 @@ struct Control {
     bound: Option<Bound>,
     capabilities: GuardCapabilities,
     blocking_notes: bool,
+    blocking_pages: bool,
 }
 #[derive(Serialize)]
 struct Prepare<'a> {
@@ -1046,13 +1051,8 @@ fn source_hash(source: &Source) -> WireOutcome<String> {
 impl Control {
     fn supports_input(&self, input: &Input) -> bool {
         self.capabilities.supports(input)
-            && (self.blocking_notes
-                || !matches!(
-                    input,
-                    Input::PickBlockingQuestion { .. }
-                        | Input::ToggleBlockingNotes { .. }
-                        | Input::TypeBlockingNotes { .. }
-                ))
+            && (self.blocking_notes || !input.is_blocking_question())
+            && (self.blocking_pages || !input.requires_blocking_pages())
     }
     fn affects_binding(&self, action: &Action) -> bool {
         match action {
@@ -1068,6 +1068,7 @@ impl Control {
             Action::Status
             | Action::Capabilities
             | Action::BlockingQuestionCapability
+            | Action::BlockingQuestionPagesCapability
             | Action::Observe {}
             | Action::ScrollHistory { .. } => false,
         }
@@ -1166,8 +1167,18 @@ impl Control {
     ) -> WireOutcome<Reply> {
         match action {
             Action::Status => Ok(Reply::Status { available: true }),
-            Action::Capabilities | Action::BlockingQuestionCapability => {
-                let blocking = matches!(action, Action::BlockingQuestionCapability);
+            Action::Capabilities
+            | Action::BlockingQuestionCapability
+            | Action::BlockingQuestionPagesCapability => {
+                let method = match action {
+                    Action::BlockingQuestionCapability => {
+                        "lazysh.guard.blocking_question_capability"
+                    }
+                    Action::BlockingQuestionPagesCapability => {
+                        "lazysh.guard.blocking_question_pages_capability"
+                    }
+                    _ => "lazysh.guard.capabilities",
+                };
                 let params = Observe {
                     boot: &self.startup.boot,
                     ownership: &self.startup.ownership,
@@ -1179,16 +1190,25 @@ impl Control {
                     &self.startup.name,
                     lease,
                     cancel,
-                    if blocking {
-                        "lazysh.guard.blocking_question_capability"
-                    } else {
-                        "lazysh.guard.capabilities"
-                    },
+                    method,
                     &params,
                     reply,
                 )
                 .await;
-                if blocking {
+                if matches!(action, Action::BlockingQuestionPagesCapability) {
+                    self.blocking_pages = self.blocking_notes
+                        && matches!(
+                            result,
+                            Ok(WireResult::GuardBlockingQuestionPagesCapability {
+                                supported: true
+                            })
+                        );
+                    return Ok(Reply::BlockingQuestionPagesCapability {
+                        supported: self.blocking_pages,
+                    });
+                }
+                self.blocking_pages = false;
+                if matches!(action, Action::BlockingQuestionCapability) {
                     self.blocking_notes = matches!(
                         result,
                         Ok(WireResult::GuardBlockingQuestionCapability { supported: true })
@@ -1379,6 +1399,7 @@ pub(crate) fn start(startup: Startup, route: Route, mut cancel: watch::Receiver<
             bound: None,
             capabilities: GuardCapabilities::default(),
             blocking_notes: false,
+            blocking_pages: false,
         };
         loop {
             if *cancel.borrow() {

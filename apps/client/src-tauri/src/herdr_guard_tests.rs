@@ -296,6 +296,7 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         preparation: 1,
         capabilities: GuardCapabilities::default(),
         blocking_notes: false,
+        blocking_pages: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -309,11 +310,25 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
     assert!(!control.affects_binding(&Action::Observe {}));
     assert!(!control.affects_binding(&Action::Capabilities));
     assert!(!control.affects_binding(&Action::BlockingQuestionCapability));
-    let notes = Input::ToggleBlockingNotes { seen: vec![] };
+    assert!(!control.affects_binding(&Action::BlockingQuestionPagesCapability));
+    let notes = Input::ToggleBlockingNotes {
+        seen: include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    };
     assert!(!control.supports_input(&notes));
     assert!(control.supports_input(&Input::pick_for_test(0, true)));
     control.blocking_notes = true;
     assert!(control.supports_input(&notes));
+    let nav = Input::NavigateBlockingQuestion {
+        next: true,
+        seen: vec![],
+    };
+    assert!(!control.supports_input(&nav));
+    control.blocking_pages = true;
+    assert!(control.supports_input(&nav));
+    control.blocking_pages = false;
     control.blocking_notes = false;
     assert!(!control.affects_binding(&Action::ScrollHistory {
         destination: target().public(),
