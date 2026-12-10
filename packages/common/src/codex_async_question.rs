@@ -24,7 +24,7 @@ pub fn async_queue_seen(seen: &[String]) -> bool {
 }
 pub fn async_text_seen(seen: &[String]) -> bool {
     let Some(placeholder) = seen.iter().position(|row| row.trim() == "Type your answer") else {
-        return false;
+        return async_other_seen(seen);
     };
     if placeholder < 2
         || seen
@@ -36,7 +36,60 @@ pub fn async_text_seen(seen: &[String]) -> bool {
     {
         return false;
     }
-    let footer = seen[placeholder + 1..]
+    async_footer(&seen[placeholder + 1..])
+}
+
+/// The selected last choice is Codex's otherwise empty custom-answer editor.
+fn async_other_seen(seen: &[String]) -> bool {
+    if seen
+        .first()
+        .is_none_or(|row| row != "• Queued follow-up inputs")
+    {
+        return false;
+    }
+    let Some((selected, row)) = seen
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.starts_with("  › "))
+    else {
+        return false;
+    };
+    let Some(ordinal) = row
+        .strip_prefix("  › ")
+        .and_then(|row| row.strip_suffix(". Other"))
+        .and_then(|number| number.parse::<usize>().ok())
+    else {
+        return false;
+    };
+    if !(2..=12).contains(&ordinal) || row != &format!("  › {ordinal}. Other") {
+        return false;
+    }
+    let Some(start) = selected.checked_sub(ordinal - 1) else {
+        return false;
+    };
+    start > 2
+        && seen[start - 1].trim().is_empty()
+        && seen[1..start - 1].iter().any(|row| !row.trim().is_empty())
+        && seen
+            .iter()
+            .filter(|row| row.trim() == "• Queued follow-up inputs")
+            .count()
+            == 1
+        && seen[..selected]
+            .iter()
+            .all(|row| !row.trim_start().starts_with("› "))
+        && seen[start..selected]
+            .iter()
+            .enumerate()
+            .all(|(index, row)| {
+                row.strip_prefix(&format!("    {}. ", index + 1))
+                    .is_some_and(|label| !label.trim().is_empty())
+            })
+        && async_footer(&seen[selected + 1..])
+}
+
+fn async_footer(rows: &[String]) -> bool {
+    let footer = rows
         .iter()
         .flat_map(|row| row.split_whitespace())
         .collect::<Vec<_>>()
@@ -79,6 +132,24 @@ mod tests {
             format!("{queue}\nextra"),
         ] {
             assert!(!async_queue_seen(&rows(&invalid)));
+        }
+    }
+
+    #[test]
+    fn custom_text_only_on_the_exact_empty_selected_other_row() {
+        let form = "• Queued follow-up inputs\n\n  1 of 2\n  Which color?\n\n    1. Red\n    2. Green\n  › 3. Other\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question";
+        assert!(async_text_seen(&rows(form)));
+        for invalid in [
+            form.replace("  › 3. Other", "  › 3. Mosaic"),
+            form.replace("  › 3. Other", "    3. Other")
+                .replace("    2. Green", "  › 2. Green"),
+            form.replace("    2. Green", "    4. Green"),
+            form.replace("    1. Red", "  › 1. Red"),
+            form.replace("  › 3. Other", "  › 3. Other\n    4. Later"),
+            form.replace("^] skip", "esc to interrupt"),
+            form.replace("• Queued follow-up inputs", "Question 1/2"),
+        ] {
+            assert!(!async_text_seen(&rows(&invalid)));
         }
     }
 

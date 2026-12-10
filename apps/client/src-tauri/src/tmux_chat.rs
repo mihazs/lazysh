@@ -2028,23 +2028,35 @@ mod tests {
             &screen.lines().map(str::to_owned).collect::<Vec<_>>(),
             &seen
         ));
-        let form = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt");
-        let seen = form.lines().map(str::to_owned).collect::<Vec<_>>();
-        let typed = Input::TypeAsyncQuestion {
-            text: "Mosaic".into(),
-            seen: seen.clone(),
-        };
-        assert!(typed
-            .validate_for(&ordinary_source_for(Agent::Codex))
-            .is_ok());
-        assert_eq!(
-            typed.keys("%1").unwrap(),
-            "send-keys -t %1 -H 4d 6f 73 61 69 63"
-        );
-        assert!(!typed.is_key_answer());
+        for form in [
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt"),
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt"),
+        ] {
+            let seen = form.lines().map(str::to_owned).collect::<Vec<_>>();
+            let typed = Input::TypeAsyncQuestion {
+                text: "Mosaic".into(),
+                seen: seen.clone(),
+            };
+            assert!(typed
+                .validate_for(&ordinary_source_for(Agent::Codex))
+                .is_ok());
+            assert_eq!(
+                typed.keys("%1").unwrap(),
+                "send-keys -t %1 -H 4d 6f 73 61 69 63"
+            );
+            assert!(!typed.is_key_answer());
+            assert!(Input::TypeAsyncQuestion {
+                text: "Mosaic\n".into(),
+                seen
+            }
+            .validate()
+            .is_err());
+        }
+        let edited =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other-typed.txt");
         assert!(Input::TypeAsyncQuestion {
-            text: "Mosaic\n".into(),
-            seen
+            text: "Another".into(),
+            seen: edited.lines().map(str::to_owned).collect(),
         }
         .validate()
         .is_err());
