@@ -285,7 +285,8 @@ export class TmuxFixture {
       owned.version=await muxVersion(kind,(args,server)=>owned.run(args,server));
       if(kind==='tmux' && !tmuxPassthroughSupported(owned.version))throw new Error('Owned tmux 3.3 or later required for escape passthrough');
       console.log(`Owned Android ${kind} fixture ${owned.version}`);
-      owned.server=kind==='rmux'?ssh.rmuxServer([...flavour.server]):ssh.tmuxServer(['-v',...flavour.server]);
+      // RMUX must resolve the display's TTY through /proc in the same SSH user namespace.
+      owned.server=kind==='rmux'?await ssh.client(true,`exec rmux ${flavour.server.join(' ')}`):ssh.tmuxServer(['-v',...flavour.server]);
       const socket=join(ssh.environment![flavour.temporary]!,flavour.socketDirectory(process.getuid!()),'default');
       const until=performance.now()+3000;
       // list-sessions never starts a server, so readiness cannot admit an unowned daemon.
@@ -312,7 +313,13 @@ export class TmuxFixture {
       owned.sessionId=tmuxSessionRows(await owned.sessions()).find(row=>row.name===owned.name)?.sessionId??'';
       if(!owned.sessionId)throw new Error('Owned tmux topology changed');
       let ancestor=owned.serverPid,admitted=false;
-      for(let depth=0;ancestor && depth<4 && !admitted;depth++) {admitted=ancestor.parent===owned.server.child.pid;ancestor=await identity(ancestor.parent);}
+      if(kind==='rmux') {
+        const root=await ssh.daemon.liveIdentity();
+        const server=owned.serverPid;
+        admitted=!!root && !!server && (await descendants(root)).some(item=>item.pid===server.pid && item.start===server.start);
+      } else {
+        for(let depth=0;ancestor && depth<4 && !admitted;depth++) {admitted=ancestor.parent===owned.server.child.pid;ancestor=await identity(ancestor.parent);}
+      }
       if(!admitted)throw new Error('Owned tmux server is not the namespaced fixture server');
       const rows=tmuxPaneRows(await owned.panes());
       for(const window of owned.windows) {
@@ -697,11 +704,12 @@ time.sleep(3600)
     } catch {/* Detach evidence is advisory; SSH retirement below still owns every remote client. */}
     // Remote clients belong to the SSH tree. tmux's clean exit waits for every client
     // connection, so retire that tree before asking the server to shut down.
-    try{await this.ssh.retire();}catch(error){failure=error;}
+    // RMUX's foreground daemon belongs to the SSH tree; shut it down before retiring that tree.
+    if(this.binary==='tmux')try{await this.ssh.retire();}catch(error){failure=error;}
     try {
       if(server && serverAtStop==='live') {
-        // SSH retirement ended every remote client in its tree. An owned client still live now
-        // runs outside it and would hold the server's clean exit; retire it by its identity.
+        // Retire any remaining owned client that would hold the server's clean exit.
+        // The private executable and PID/start check exclude other processes.
         observation.straysRetired=0;
         for(const item of await this.clientProcesses()) {
           if((await identity(item.pid))?.start!==item.start)continue;
@@ -718,8 +726,9 @@ time.sleep(3600)
         if(code==='deadline')await stopOwnedTree(server,'tmux',true);
         else if(code!==0)throw new Error('Owned tmux server exited uncleanly');
       }
-      await this.retireSurvivors();
     } catch(error){failure??=error;}
+    if(this.binary==='rmux')try{await this.ssh.retire();}catch(error){failure??=error;}
+    try{await this.retireSurvivors();}catch(error){failure??=error;}
     try{await this.ssh.stop();}catch(error){failure??=error;}
     if(failure) {
       try{console.error('Owned tmux teardown '+JSON.stringify(tmuxTeardownObservation(observation,failure,server)));}catch{/* Keep the original failure. */}
