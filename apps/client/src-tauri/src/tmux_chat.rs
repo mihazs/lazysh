@@ -1,5 +1,6 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
+use lazysh_common::codex_async_question::{async_queue_seen, async_text_seen};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -285,6 +286,15 @@ pub enum Input {
     Dismiss {
         seen: Vec<String>,
     },
+    /// Opens Codex's collapsed async question stack with Shift+Left, after exact screen readback.
+    OpenAsyncQuestion {
+        seen: Vec<String>,
+    },
+    /// One line into an empty Codex async free-text question, without Enter, only while its screen still matches.
+    TypeAsyncQuestion {
+        text: String,
+        seen: Vec<String>,
+    },
     /// One Left arrow, which Claude Code's question dialog reads as the previous page, only if the pane still shows the page `seen` once.
     Back {
         seen: Vec<String>,
@@ -392,6 +402,7 @@ fn seen_valid(seen: &[String]) -> bool {
         && seen.last().is_some_and(text)
         && seen.iter().filter(|row| text(row)).count() >= SEEN_TEXT_ROWS
 }
+
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
 /// changed, or drawn twice is not the one the card was read from.
 fn shows_once(screen: &[String], seen: &[String]) -> bool {
@@ -439,7 +450,7 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if let Self::Type { text } = self {
+        if let Self::Type { text } | Self::TypeAsyncQuestion { text, .. } = self {
             if !(1..=TYPE_MAX).contains(&text.len())
                 || text
                     .chars()
@@ -470,6 +481,12 @@ impl Input {
             {
                 return Err(invalid())
             }
+            Self::OpenAsyncQuestion { seen } if !seen_valid(seen) || !async_queue_seen(seen) => {
+                return Err(invalid())
+            }
+            Self::TypeAsyncQuestion { seen, .. } if !seen_valid(seen) || !async_text_seen(seen) => {
+                return Err(invalid())
+            }
             Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
                 if !seen_valid(seen) =>
             {
@@ -489,7 +506,11 @@ impl Input {
             return Err(invalid());
         }
         // Rewind is Codex's: its keys are never sent to another program.
-        if matches!(self, Self::Rewind { .. }) && source.agent != Agent::Codex {
+        if matches!(
+            self,
+            Self::Rewind { .. } | Self::OpenAsyncQuestion { .. } | Self::TypeAsyncQuestion { .. }
+        ) && source.agent != Agent::Codex
+        {
             return Err(invalid());
         }
         if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
@@ -530,7 +551,7 @@ impl Input {
     fn keys(&self, pane: &str) -> Result<String> {
         self.validate()?;
         let command = match self {
-            Self::Send { text } => {
+            Self::Send { text } | Self::TypeAsyncQuestion { text, .. } => {
                 // Only generated ASCII hex enters tmux's newline-framed parser.
                 let bytes = text
                     .as_bytes()
@@ -540,8 +561,16 @@ impl Input {
                     .join(" ");
                 // A literal CR is the terminal's Enter byte. Keep the text and
                 // Enter in one bounded send-keys command.
-                format!("send-keys -t {pane} -H {bytes} 0d")
+                format!(
+                    "send-keys -t {pane} -H {bytes}{}",
+                    if matches!(self, Self::Send { .. }) {
+                        " 0d"
+                    } else {
+                        ""
+                    }
+                )
             }
+            Self::OpenAsyncQuestion { .. } => format!("send-keys -t {pane} S-Left"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -1088,6 +1117,8 @@ impl Control {
                 if let Input::Pick { seen, .. }
                 | Input::Dismiss { seen }
                 | Input::Rewind { seen, .. }
+                | Input::OpenAsyncQuestion { seen }
+                | Input::TypeAsyncQuestion { seen, .. }
                 | Input::Back { seen }
                 | Input::Next { seen } = &input
                 {
@@ -1968,6 +1999,50 @@ mod tests {
             key,
             seen: recorded_tail(screen, count),
         }
+    }
+
+    #[test]
+    fn codex_async_queue_opens_with_shift_left_and_types_without_enter() {
+        let screen = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-queued.txt");
+        let seen = screen
+            .lines()
+            .take(3)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let open = Input::OpenAsyncQuestion { seen: seen.clone() };
+        assert!(open
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert!(open
+            .validate_for(&ordinary_source_for(Agent::Claude))
+            .is_err());
+        assert!(open.validate_for(&dialog_source(Agent::Codex)).is_err());
+        assert_eq!(open.keys("%1").unwrap(), "send-keys -t %1 S-Left");
+        assert!(!open.is_key_answer());
+        assert!(shows_once(
+            &screen.lines().map(str::to_owned).collect::<Vec<_>>(),
+            &seen
+        ));
+        let form = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt");
+        let seen = form.lines().map(str::to_owned).collect::<Vec<_>>();
+        let typed = Input::TypeAsyncQuestion {
+            text: "Mosaic".into(),
+            seen: seen.clone(),
+        };
+        assert!(typed
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert_eq!(
+            typed.keys("%1").unwrap(),
+            "send-keys -t %1 -H 4d 6f 73 61 69 63"
+        );
+        assert!(!typed.is_key_answer());
+        assert!(Input::TypeAsyncQuestion {
+            text: "Mosaic\n".into(),
+            seen
+        }
+        .validate()
+        .is_err());
     }
 
     /// Rewind has three keys and no other: Escape, Left and Enter, each for the screen it was read from, and only for Codex.

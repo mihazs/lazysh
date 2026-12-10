@@ -567,8 +567,8 @@ fn a_long_prompt_is_a_tmux_paste_and_a_herdr_pane_refuses_it() {
         text: "x".repeat(5000),
     };
     assert!(long.validate().is_ok());
-    assert!(guarded_input(&long).is_err());
-    assert!(guarded_input(&Input::Send { text: "ok".into() }).is_ok());
+    assert!(guarded_input(&long, &source("records")).is_err());
+    assert!(guarded_input(&Input::Send { text: "ok".into() }, &source("records")).is_ok());
     let action: Action = serde_json::from_value(json!({"kind":"input","receipt":"22345678-1234-4234-8234-123456789abc",
         "source":{"agent":"claude","path":"/records/a.jsonl","view":"conversation","inlineImages":false},"operation":1,
         "input":{"kind":"send_long","text":"y".repeat(5000)}}))
@@ -581,12 +581,15 @@ fn the_managed_guard_admits_a_draft_insert_up_to_the_send_limit_only() {
     let insert = |len| Input::Insert {
         text: "x".repeat(len),
     };
-    assert!(guarded_input(&insert(1)).is_ok());
-    assert!(guarded_input(&insert(4096)).is_ok());
-    assert!(guarded_input(&insert(4097)).is_err());
-    assert!(guarded_input(&Input::Insert {
-        text: "a\rb".into()
-    })
+    assert!(guarded_input(&insert(1), &source("records")).is_ok());
+    assert!(guarded_input(&insert(4096), &source("records")).is_ok());
+    assert!(guarded_input(&insert(4097), &source("records")).is_err());
+    assert!(guarded_input(
+        &Input::Insert {
+            text: "a\rb".into()
+        },
+        &source("records")
+    )
     .is_err());
 }
 
