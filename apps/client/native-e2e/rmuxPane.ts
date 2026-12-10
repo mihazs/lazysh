@@ -20,7 +20,8 @@ export async function ownedRmux() {
   const binary=process.env.LAZYSH_TEST_RMUX;
   if(!binary?.startsWith('/'))throw new Error('The pinned rmux binary (LAZYSH_TEST_RMUX) is required');
   const ssh=await SshFixture.start(undefined,{privateTtyGroup:true,rmuxBinary:binary});
-  const server=ssh.rmuxServer(['-u','-L','default','-f','/dev/null','-D']);
+  // rmux resolves the display TTY via /proc; a sibling user namespace cannot see it.
+  const server=await ssh.client(true,'exec rmux -u -L default -f /dev/null -D').catch(async error=>{await ssh.stop();throw error;});
   const stop=async()=>{
     try {
       if(await rmuxSocketExists(ssh)) {
