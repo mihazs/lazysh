@@ -237,7 +237,7 @@ pub enum Input {
         text: String,
     },
     /// Clears the agent's own input box without submitting: `lines` lines of it, Ctrl+U once for each line's text and once for each break
-    /// (checked on Claude Code 2.1.326 and Codex 0.174.0; on an empty box it does nothing). A caret that was not at the end leaves
+    /// (checked on Claude Code 2.1.326, Codex 0.174.0 and OpenCode 2.3.2; on an empty box it does nothing). A caret that was not at the end leaves
     /// text behind, which the caller reads off the screen before it inserts anything. `end` first moves the caret to the end of its line
     /// (Ctrl+E), so a caret in the middle of a line no longer leaves the text after it.
     #[serde(rename = "clear_input")]
@@ -518,7 +518,7 @@ impl Input {
             return Err(invalid());
         }
         if matches!(self, Self::Clear { .. })
-            && !matches!(source.agent, Agent::Claude | Agent::Codex)
+            && !matches!(source.agent, Agent::Claude | Agent::Codex | Agent::Opencode)
         {
             return Err(invalid());
         }
@@ -1658,7 +1658,7 @@ mod tests {
         assert!(Input::RequestStop.validate_for(&codex).is_ok());
     }
     #[test]
-    fn clearing_the_input_box_is_one_ctrl_u_per_line_and_break_for_claude_and_codex_only() {
+    fn clearing_the_input_box_is_one_ctrl_u_per_line_and_break_for_recorded_agents_only() {
         let clear = |lines| Input::Clear { lines, end: false };
         assert_eq!(clear(1).keys("%3").unwrap(), "send-keys -t %3 C-u C-u C-u");
         assert_eq!(
@@ -1694,6 +1694,11 @@ mod tests {
         source.agent = Agent::Codex;
         assert!(clear(1).validate_for(&source).is_ok());
         source.agent = Agent::Opencode;
+        source.transcript_session_id = Some("ses_owned".into());
+        assert!(source.validate().is_ok());
+        assert!(clear(1).validate_for(&source).is_ok());
+        source.agent = Agent::Gemini;
+        source.transcript_session_id = None;
         assert!(clear(1).validate_for(&source).is_err());
     }
     #[test]
