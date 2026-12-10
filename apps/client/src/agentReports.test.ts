@@ -11,3 +11,12 @@ describe('a reported model', () => {
     expect(row.model).toBeUndefined();
   });
 });
+
+it('keeps a live-process marker only for a literal true and remains compatible with older peers', () => {
+  expect(parseSnapshot(report({liveProcess:true}))[0].liveProcess).toBe(true);
+  for (const value of [undefined, false, null, 'true', 1, {pid:1}]) {
+    const [row] = parseSnapshot(report({liveProcess:value}));
+    expect(row).not.toHaveProperty('liveProcess');
+    expect(row.sessionId).toBe('s1');
+  }
+});
