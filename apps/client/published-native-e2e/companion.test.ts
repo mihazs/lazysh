@@ -2,8 +2,7 @@ import {expect,it} from 'vitest';
 import {lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {NativeGui} from '../native-e2e/fixture';
-import {openAgentsPreferences} from '../native-e2e/agentBoardUi';
-import {openOwnedSsh,challengeOwnedSsh,disconnectOwnedSsh,ownedSshGui} from '../native-e2e/sshUi';
+import {openOwnedSsh,challengeOwnedSsh,disconnectOwnedSsh,ownedSshGui,workspaceAction} from '../native-e2e/sshUi';
 import {SshFixture} from '../../../tests/support/sshFixture';
 import {installedCompanion,publishedCompanion} from './release';
 import {companionInstallFailure,companionInstallStage} from '../src/CompanionInstallPanel';
@@ -30,9 +29,10 @@ it('installs the published verified companion through the actual native GUI and 
   const {browser,terminal,owner}=await openOwnedSsh(gui,ssh);fixture.captureSafe=true;
   await challengeOwnedSsh(gui,ssh,terminal,owner);
   gui.stage='published companion Agents navigation';
-  await (await browser.$('button[aria-label="Agents navigation"]')).click();
-  await (await browser.$('button[aria-label="Reported agent activity"]')).click();
-  await openAgentsPreferences(browser);
+  // The reported activity board covers Workspace tools; setup is available from the connected terminal.
+  await workspaceAction(gui,'Preferences');
+  const agents=await browser.$('.settings-navigation button[data-settings-target="agents"]');
+  await agents.waitForClickable();await agents.click();
   const panel=await browser.$('[data-settings-page="agents"]:not([hidden]) details[aria-label="Host companion installation"]');
   await panel.waitForDisplayed({timeout:20_000});
   let firstIdentity:number[]|undefined;
@@ -81,7 +81,6 @@ it('installs the published verified companion through the actual native GUI and 
   console.info(`Published native GUI companion install/reuse verified version=${evidence.version} sha256=${evidence.sha256}; staging cleanup complete`);
   // Return through ordinary UI before the second terminal proof.
   await (await browser.$('button[aria-label="Close Preferences"]')).click();
-  await (await browser.$('button=Connections')).click();
   await challengeOwnedSsh(gui,ssh,terminal,owner,true);
   await disconnectOwnedSsh(gui,terminal);
 });
