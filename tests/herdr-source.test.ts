@@ -52,15 +52,16 @@ test('Herdr exclusions preserve upstream bytes and one native-generated schema',
   expect(checked.size).toBeGreaterThan(1000);
 });
 
-for(const name of ['remote_build','caret_build']) test(`Herdr ${name} rejects changed build anchors`, async () => {
+test('Herdr remote and caret build anchors reject changed source', async () => {
   const fixture = await mkdtemp(join(tmpdir(), 'lazysh-herdr-remote-build-'));
   try {
     const binary = join(fixture, 'remote-build-test');
-    const compiled = await execute(['rustc', '--edition=2021', '--test', join(root, `packages/herdr-guard/${name}.rs`), '-o', binary], root);
+    const compiled = await execute(['rustc', '--edition=2021', '--test', join(root, 'packages/herdr-guard/build_anchor_tests.rs'), '-o', binary], root);
     expect(compiled.exit, compiled.stderr).toBe(0);
     const checked = await execute([binary], root);
     expect(checked.exit, checked.stderr).toBe(0);
-    expect(checked.stdout).toContain('2 passed');
+    expect(checked.stdout).toContain('4 passed');
+    for(const owner of ['caret_build::tests::','remote_build::tests::'])expect(checked.stdout.match(new RegExp(owner,'g'))).toHaveLength(2);
   } finally { await rm(fixture, { recursive: true, force: true }); }
 }, 60_000);
 
