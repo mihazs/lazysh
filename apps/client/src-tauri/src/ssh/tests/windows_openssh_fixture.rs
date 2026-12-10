@@ -589,7 +589,7 @@ async fn verify(shell: Shell) {
     let discovery = discovery.err().unwrap_or_else(|| {
         panic!(
             "{name}: port discovery ran on a Windows host\n{}",
-            sshd.log()
+            owned.sshd.log()
         )
     });
     let discovery = discovery.into_inner().unwrap();
@@ -605,7 +605,7 @@ async fn verify(shell: Shell) {
     let review = review.err().unwrap_or_else(|| {
         panic!(
             "{name}: repository review ran on a Windows host\n{}",
-            sshd.log()
+            owned.sshd.log()
         )
     });
     let review = review.into_inner().unwrap();
