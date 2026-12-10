@@ -153,9 +153,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // Agent to TUI goes through the guarded keys and paste of tmux, or the pane-checked commands of Zellij and of Herdr's own agent input, for the text the agent
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
-  const boxWriter=useMemo(()=>answer && control?.ready && guarded && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
+  const boxWriter=useMemo(()=>answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
-    [answer,control?.ready,backend,zellij,stock,guarded,text,draft,queuedPrompts?.length]);
+    [answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.

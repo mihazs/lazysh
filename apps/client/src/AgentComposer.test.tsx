@@ -1021,6 +1021,24 @@ const emptiesOnClear=(pane:ReturnType<typeof paneScreen>)=>vi.mocked(invoke).moc
   return tmuxChatReply(command,args);
 });
 
+it('writes the OpenCode draft through tmux without sending and reads the result back',async()=>{
+  const rows=dialogScreen('opencode-input-typed-h');
+  const pane=paneScreen(rows);
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
+    if(input?.kind==='clear_input')pane.show(dialogScreen('opencode-input-empty-h'));
+    if(input?.kind==='insert')pane.show(rows.map(row=>row.replace('hello wor',input.text!)));
+    return tmuxChatReply(command,args);
+  });
+  mount({screen:pane.source,conversation:{agent:'opencode',path:'/owned/opencode.db',transcriptSessionId:'ses_mirror',report:{sessionId:'ses_mirror',agent:'OpenCode',paneId:'%3'}}});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hello');
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([expect.objectContaining({kind:'clear_input',lines:1}),{kind:'insert',text:'hello'}]));
+  // The clear may move to End first; both key sequences were verified on OpenCode.
+  expect([undefined,true]).toContain((inputs()[0].input as {end?:true}).end);
+  await afterSettle();expect(box().value).toBe('hello');expect(inputs()).toHaveLength(2);
+});
+
 it('empties the input box and pastes the composer text into it, once, when the text is cut short',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));emptiesOnClear(pane);
   mount({screen:pane.source,conversation:mirrorOf('/mirror/e.jsonl')});
