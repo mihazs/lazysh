@@ -234,7 +234,7 @@ for(const [title,mutations,failure] of uploadRecoveryScenarios)test.skipIf(proce
     await until(()=>present(join(fixture.directory,'upload-control-ack')),'host closure acknowledged');
     // Only the app's SSH stream closed: its client ends, the listeners stay, and the Mosh shell prints on.
     await expect(control.finish('closed SSH control',3000)).rejects.toThrow('Owned fixture failed: closed SSH control');clients.shift();
-    expect(await listening(relayPort)).toBe(true);expect(await listening(fixture.port)).toBe(true);expect(relay.active).toBe(0);
+    expect(relay.listening).toBe(true);expect(await listening(fixture.port)).toBe(true);expect(relay.active).toBe(0);
     await until(()=>terminal.stdout.includes(`CONTROL_${fixture.nonce}_CLOSED`),'Mosh terminal after the SSH closure');
     if(mutations.closed)await writeFile(destination,image,{flag:'wx'});
     else {
