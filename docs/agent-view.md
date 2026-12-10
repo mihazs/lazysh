@@ -138,23 +138,25 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
    (`insert`), then the box is read back. A box that does not show the whole text after about
    1.2 s is cleared and pasted whole as below, unless it shows something that is not a part
    of the text (typed in the terminal): then nothing more is written.
-3. Any other change (text deleted or edited) empties the box with `clear_input` (Ctrl+U once
-   for each line's text and once for each break, checked on Claude Code 2.1.326 and Codex
-   0.174.0), and the screen must show it empty before anything is pasted. When the box
-   caret is known and is not at the end, `clear_input` carries `end` and starts with Ctrl+E,
-   which moves the caret to the end of its line, so the text after the caret is not left.
-   In a multi-line box a caret in a middle line leaves the lines after it: what is left is
-   cleared once more, and a box that still does not empty is not pasted into ("Not mirrored:
-   the terminal's message box could not be emptied").
+3. Any other change (text deleted or edited) empties the box with `clear_input`: Ctrl+E (the caret to the end of its line, so the text after it is not left), then Ctrl+U once
+   for each line's text and once for each break (checked on Claude Code 2.1.326 and Codex 0.174.0). The box is read back after each round and **a round that leaves text is
+   repeated** for what is left, up to 4 rounds, and the screen must show it empty before anything is pasted. Text that two rounds do not move, or that comes back whole after a round, is
+   the agent's own suggestion drawn back into the emptied box (Claude Code draws its suggested next prompt again after every Ctrl+U; only the tmux terminal reads it as faint, so the
+   native engine, Herdr and Zellij read it as text, [#4371](https://github.com/mihazs/lazysh/issues/4371)): it is typed over by the paste of step 4, which is read back, and an emptied draft
+   leaves it in the box and is not given it back as a draft. A box that still holds other text after 4 rounds, or whose paste does not read back, is not written to further ("Not mirrored:
+   the terminal's message box could not be emptied"). The record of the last sync follows what each round left in the box, so a stuck write does not turn the next one into "other text".
 4. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
    line and nothing is submitted, with the caret at its end.
 
 A line under the field says "Syncing…" while a write runs. A failed write says "Not mirrored:
 <reason>" (other text in the box, the terminal did not take the text, the box could not be
 emptied) with a **Retry** button that writes again at once; the line stays until the box and
-the draft agree again, and a draft that failed is not tried again until it changes or Retry. The keys of steps 2 and 3 were not run against a real Claude Code or
-Codex in this change: the guarded keys are covered by `cargo test` and the flow by Vitest and
-Playwright with a recorded pane.
+the draft agree again. A write that the host failed is tried again twice, 1.5 s apart, before the line says
+so (it shows "Syncing…" meanwhile); one that was refused (other text in the box, a box that did not empty) is not repeated until the draft changes or Retry,
+and the next draft typed starts a write again, which clears the line. Writes run one at a time: text typed while one runs is written
+after it, as one write of the latest draft. The clear rounds of #4371 were run against a real Claude Code 2.1.326 in tmux (a suggestion drawn back after Ctrl+U, a wrapped one-line box, a two-line box, a box while a turn runs): Ctrl+E then Ctrl+U
+empties them, and the suggestion is typed over by a paste. Not run against a real Codex, Herdr or Zellij. The guarded keys are covered by `cargo test` and the flow by Vitest and
+Playwright with a recorded pane. Claude Code shows a paste of more than 3 lines or 800 characters as a `[Pasted text #1 +N lines]` token, which the reader does not read (fails closed): such a draft is written but not read back (follow-up).
 
 Herdr and Zellij take the same three steps, each as a separate host call that first checks
 the pane again, so a pane that is gone, exited, or no longer running the agent (Zellij), or
@@ -189,7 +191,7 @@ box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 (`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in
 file and the trust of an empty work folder. The box was read by the app's own `readInputBox`
 from `capture-pane` and the terminal cursor, and written with the keys the host sends: Ctrl+U
-`2 * lines + 1` times, and one bracketed paste (`paste-buffer -p -r`). Nothing was submitted
+`2 * lines + 1` times (the first runs of this table did not start with Ctrl+E), and one bracketed paste (`paste-buffer -p -r`). Nothing was submitted
 except one short turn (`reply with the single word ok`) to see the box after a turn.
 
 | Agent and version | TUI to Agent view (read) | Agent view to TUI (clear, then paste) |
