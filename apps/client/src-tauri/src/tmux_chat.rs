@@ -1,8 +1,9 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
 use lazysh_common::codex_async_question::{
-    async_edited_other, async_navigation_seen, async_other_editor, async_queue_seen,
-    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
+    async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
+    async_other_text_fits, async_queue_seen, async_text_draft_seen, async_text_seen,
+    AsyncOtherCaret,
 };
 use lazysh_common::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -524,12 +525,23 @@ impl EditorCursor {
             height,
         })
     }
-    fn editor(self, rows: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
+    fn editor(self, styled: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
+        if styled.len() != self.height {
+            return None;
+        }
+        let screen = lazysh_common::terminal_ink::HostScreen::parse(&styled.join("\n"));
+        let mut rows = screen.rows;
+        // capture-pane may end in a blank row; only pad explicit trailing rows.
+        if rows.len() > self.height {
+            return None;
+        }
+        rows.resize(self.height, String::new());
         if !seen_valid(seen) {
             return None;
         }
         let (value, at_end) = async_other_editor(
-            rows,
+            &rows,
+            &screen.ink,
             seen,
             AsyncOtherCaret {
                 x: self.x,
@@ -1339,7 +1351,7 @@ impl Control {
             return Ok(None);
         };
         let rows = self
-            .command(&format!("capture-pane -p -t {pane}"), budget)
+            .command(&format!("capture-pane -ep -t {pane}"), budget)
             .await?;
         let Some(editor) = before.editor(&rows, seen) else {
             return Ok(None);
@@ -1349,7 +1361,7 @@ impl Control {
             return Ok(None);
         }
         let again = self
-            .command(&format!("capture-pane -p -t {pane}"), budget)
+            .command(&format!("capture-pane -ep -t {pane}"), budget)
             .await?;
         Ok((before.editor(&again, seen).as_ref() == Some(&editor)).then_some((before, editor)))
     }
@@ -1445,13 +1457,30 @@ impl Control {
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
                 let mut editor_cursor = None;
+                let other_text = match &input {
+                    Input::TypeAsyncQuestion { seen, text } if async_other_seen(seen) => {
+                        Some((seen, text))
+                    }
+                    _ => None,
+                };
                 if let Input::EditAsyncOther { key, seen } = &input {
                     let observed = self
                         .observe_async_other(&bound.destination.pane_id, seen, budget)
                         .await?;
-                    let Some((cursor, _)) =
-                        observed.filter(|(_, editor)| *key == OtherEditKey::End || editor.at_end)
-                    else {
+                    let Some((cursor, _)) = observed.filter(|(_, editor)| {
+                        !editor.value.is_empty() && (*key == OtherEditKey::End || editor.at_end)
+                    }) else {
+                        self.chat = Some(bound);
+                        return Err(screen());
+                    };
+                    editor_cursor = Some(cursor);
+                } else if let Some((seen, text)) = other_text {
+                    let observed = self
+                        .observe_async_other(&bound.destination.pane_id, seen, budget)
+                        .await?;
+                    let Some((cursor, _)) = observed.filter(|(cursor, editor)| {
+                        editor.value.is_empty() && async_other_text_fits(seen, text, cursor.width)
+                    }) else {
                         self.chat = Some(bound);
                         return Err(screen());
                     };
@@ -2533,7 +2562,28 @@ mod tests {
             .iter()
             .map(|row| row.replace("Mosaic", "Other"))
             .collect::<Vec<_>>();
-        assert!(edited_other(&blank).is_none());
+        assert!(edited_other(&blank).is_some());
+        let mut literal_screen = screen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Other"))
+            .collect::<Vec<_>>();
+        let start = parse("1|7|26|100|30").unwrap();
+        assert_eq!(
+            start.editor(&literal_screen, &blank),
+            Some(AsyncOtherEditor {
+                value: "Other".into(),
+                at_end: false
+            })
+        );
+        literal_screen[26] = literal_screen[26].replace("Other", "\x1b[2mOther\x1b[0m");
+        assert_eq!(
+            start.editor(&literal_screen, &blank),
+            Some(AsyncOtherEditor {
+                value: String::new(),
+                at_end: true
+            })
+        );
+
         let changed = screen
             .iter()
             .map(|row| row.replace("Mosaic", "Violet"))

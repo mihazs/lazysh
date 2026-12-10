@@ -20,7 +20,7 @@ impl GhosttyPaneTerminal {
         let width = core.terminal.cols().ok()?;
         let height = core.terminal.rows().ok()?;
         let cursor = current_cursor_state(&mut core)?;
-        let text = ghostty_visible_text(&mut core).ok()?;
+        let text = ghostty_visible_ansi(&core).ok()?;
         Some(VisibleCaretSnapshot {
             text,
             cursor,

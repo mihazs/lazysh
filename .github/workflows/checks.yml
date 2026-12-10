@@ -299,7 +299,7 @@ jobs:
           cp -a packages/herdr-guard "$HERDR_CI_ROOT/herdr-guard"
           cp -a packages/terminal-runtime "$HERDR_CI_ROOT/terminal-runtime"
           cp -a packages/terminal-renderer-wgpu "$HERDR_CI_ROOT/terminal-renderer-wgpu"
-          cp packages/common/src/{hex_digest,guarded_target,codex_async_question,codex_blocking_question}.rs "$HERDR_CI_ROOT/common/src/"
+          cp packages/common/src/{hex_digest,guarded_target,codex_async_question,codex_blocking_question,terminal_ink}.rs "$HERDR_CI_ROOT/common/src/"
           # The core replays the Mosh frames the client's e2e suite also uses; one file, two readers.
           cp apps/client/e2e/fixtures/mosh-resize-frames.json "$HERDR_CI_ROOT/mosh-resize-frames.json"
           # Likewise the platform key cases: the client suite checks xterm.js and the key mapping against them, the core replays them.
@@ -310,6 +310,7 @@ jobs:
           diff --recursive --brief --no-dereference packages/terminal-renderer-wgpu "$HERDR_CI_ROOT/terminal-renderer-wgpu"
           diff packages/common/src/hex_digest.rs "$HERDR_CI_ROOT/common/src/hex_digest.rs"
           diff packages/common/src/guarded_target.rs "$HERDR_CI_ROOT/common/src/guarded_target.rs"
+          diff packages/common/src/terminal_ink.rs "$HERDR_CI_ROOT/common/src/terminal_ink.rs"
           diff packages/common/src/codex_async_question.rs "$HERDR_CI_ROOT/common/src/codex_async_question.rs"
           diff packages/common/src/codex_blocking_question.rs "$HERDR_CI_ROOT/common/src/codex_blocking_question.rs"
       - &rust-release-manifest

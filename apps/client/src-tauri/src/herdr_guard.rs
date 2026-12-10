@@ -1082,7 +1082,9 @@ fn source_hash(source: &Source) -> WireOutcome<String> {
 }
 impl Control {
     fn supports_input(&self, input: &Input) -> bool {
-        if matches!(input, Input::EditAsyncOther { .. }) {
+        if matches!(input, Input::EditAsyncOther { .. })
+            || matches!(input, Input::TypeAsyncQuestion { seen, .. } if lazysh_common::codex_async_question::async_other_seen(seen))
+        {
             return self.async_other && self.capabilities.advanced_async_questions;
         }
         self.capabilities.supports(input)

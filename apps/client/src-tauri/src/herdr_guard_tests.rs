@@ -317,12 +317,21 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         key: crate::tmux_jump::chat::OtherEditKey::End,
         seen: vec![],
     };
+    let custom = Input::TypeAsyncQuestion {
+        text: "Other".into(),
+        seen: include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    };
     assert!(!control.supports_input(&edit));
     control.capabilities.advanced_async_questions = true;
     control.capabilities.async_questions = true;
     assert!(!control.supports_input(&edit));
+    assert!(!control.supports_input(&custom));
     control.async_other = true;
     assert!(control.supports_input(&edit));
+    assert!(control.supports_input(&custom));
     assert!(!control.affects_binding(&Action::ObserveAsyncOther {
         receipt: token.clone(),
         source: source.clone(),

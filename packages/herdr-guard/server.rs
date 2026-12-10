@@ -152,8 +152,8 @@ impl HeadlessServer {
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::protocol::{
-    observed_async_other, shows_once, Cancellation, ClientChallenge, Commit, DialogKey, Input,
-    OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
+    observed_async_other, observed_empty_other_for_text, shows_once, Cancellation, ClientChallenge,
+    Commit, DialogKey, Input, OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -565,7 +565,14 @@ impl HeadlessServer {
                     .visible_caret_snapshot()
                     .and_then(|snapshot| observed_async_other(snapshot, seen))
                     .ok_or("guard_stale")?;
-                if *key != OtherEditKey::End && !editor.at_end {
+                if editor.value.is_empty() || (*key != OtherEditKey::End && !editor.at_end) {
+                    return Err("guard_stale");
+                }
+            } else if let Some((seen, text)) = input.other_text() {
+                if !runtime
+                    .visible_caret_snapshot()
+                    .is_some_and(|snapshot| observed_empty_other_for_text(snapshot, seen, text))
+                {
                     return Err("guard_stale");
                 }
             } else if input

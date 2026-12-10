@@ -3,8 +3,8 @@
 //! use redacted Debug; errors contain finite codes only.
 
 use super::codex_async_question::{
-    async_edited_other, async_navigation_seen, async_other_editor, async_queue_seen,
-    async_text_draft_seen, async_text_seen, AsyncOtherCaret,
+    async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
+    async_queue_seen, async_text_draft_seen, async_text_seen, AsyncOtherCaret,
 };
 use super::codex_blocking_question::{
     blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
@@ -348,6 +348,14 @@ impl Input {
         keys
     }
 
+    /// Selected Other needs a fresh styled empty-editor proof before any text.
+    pub(crate) fn other_text(&self) -> Option<(&[String], &str)> {
+        match self {
+            Self::TypeAsyncQuestion { seen, text } if async_other_seen(seen) => Some((seen, text)),
+            _ => None,
+        }
+    }
+
     /// The dialog block this input was read from, which the screen must still show exactly once before anything is written.
     pub(crate) fn seen(&self) -> Option<&[String]> {
         match self {
@@ -573,6 +581,18 @@ mod tests {
                 at_end: false
             })
         );
+        let literal = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Other"))
+            .collect::<Vec<_>>();
+        let mut same = snapshot(7, 8, true);
+        same.text = same.text.replace("Mosaic", "Other");
+        assert!(observed_async_other(same, &literal)
+            .is_some_and(|editor| editor.value == "Other" && !editor.at_end));
+        let mut blank = snapshot(7, 8, true);
+        blank.text = blank.text.replace("Mosaic", "\x1b[2mOther\x1b[0m");
+        assert!(observed_async_other(blank, &literal)
+            .is_some_and(|editor| editor.value.is_empty() && editor.at_end));
         assert!(observed_async_other(snapshot(13, 8, false), &seen).is_none());
         assert!(observed_async_other(snapshot(13, 7, true), &seen).is_none());
         for (key, expected) in [
@@ -834,18 +854,30 @@ pub struct AsyncOtherEditor {
     pub(crate) value: String,
     pub(crate) at_end: bool,
 }
+pub(crate) fn observed_empty_other_for_text(
+    snapshot: crate::pane::VisibleCaretSnapshot,
+    seen: &[String],
+    text: &str,
+) -> bool {
+    let width = usize::from(snapshot.width);
+    super::codex_async_question::async_other_text_fits(seen, text, width)
+        && observed_async_other(snapshot, seen).is_some_and(|editor| editor.value.is_empty())
+}
+
 pub(crate) fn observed_async_other(
     snapshot: crate::pane::VisibleCaretSnapshot,
     seen: &[String],
 ) -> Option<AsyncOtherEditor> {
     let height = usize::from(snapshot.height);
-    let mut rows = snapshot.text.lines().map(str::to_owned).collect::<Vec<_>>();
+    let screen = super::terminal_ink::HostScreen::parse(&snapshot.text);
+    let mut rows = screen.rows;
     if rows.len() > height {
         return None;
     }
     rows.resize(height, String::new());
     let (value, at_end) = async_other_editor(
         &rows,
+        &screen.ink,
         seen,
         AsyncOtherCaret {
             x: usize::from(snapshot.cursor.x),

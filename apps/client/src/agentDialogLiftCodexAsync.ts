@@ -80,7 +80,7 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
 /** A possible single-line edited Other. Only the host's visible-caret proof makes it editable. */
 export function codexEditedOtherValue(dialog:LiftedDialog):string|undefined {
   const index=dialog.options.length-1,value=dialog.options[index]?.label;
-  if(!dialog.asyncQuestion||dialog.highlighted!==index||!value||value==='Other'||value==='Other (write an answer)'||/[^ -~]/.test(value)||value.trim()!==value)return undefined;
+  if(!dialog.asyncQuestion||dialog.highlighted!==index||!value||value==='Other (write an answer)'||/[^ -~]/.test(value)||value.trim()!==value)return undefined;
   const row=dialog.rows.indexOf(`  › ${index+1}. ${value}`),foot=dialog.rows.findIndex(line=>/^ {2}enter submit\b/.test(line));
   if(row<0||foot<=row||dialog.rows.slice(row+1,foot).some(Boolean))return undefined;
   return value;
@@ -90,7 +90,7 @@ export function codexEditedOtherValue(dialog:LiftedDialog):string|undefined {
 export function readCodexOtherEcho(before: LiftedDialog, text: string, rows: readonly string[]): {kind:'waiting'} | {kind:'changed'} | {kind:'ready';rows:readonly string[]} {
   const index=before.options.length-1, prefix=`  › ${index+1}. `, marker=prefix+'Other';
   const at=before.rows.indexOf(marker), now=readCodexAsyncScreen(rows);
-  if (!before.asyncQuestion || before.highlighted!==index || before.options[index]?.label!=='Other' || text==='Other' ||
+  if (!before.asyncQuestion || before.highlighted!==index || before.options[index]?.label!=='Other' ||
       at<0 || before.rows.lastIndexOf(marker)!==at || now?.kind!=='choice' || now.dialog.highlighted!==index ||
       now.dialog.rows.length!==before.rows.length || !now.dialog.rows.every((row,i)=>i===at || row===before.rows[i])) return {kind:'changed'};
   const value=now.dialog.rows[at];

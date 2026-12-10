@@ -62,10 +62,11 @@ describe('a dialog open in the pane of the agent followed in Zellij',()=>{
     host.state='done';await advance(5000);await advance(3000);
     expect(within(dialog()).getByRole('heading',{name:'Select model'})).toBeTruthy();
   });
-  it('says the agent waits in the terminal for a dialog it cannot read exactly, and sends no key',async()=>{
+  it('keeps an unrecognized dialog native without a terminal handoff and sends no key',async()=>{
     zellij({state:'done',screen:dialogScreen('permissions-tabs')});
     await settle();
-    expect(within(dialog()).getByRole('status').textContent).toBe('The agent is waiting for you in the terminal.');
+    expect(within(dialog()).getByRole('status').textContent).toBe('This dialog is not recognized yet. Waiting for a live update.');
+    expect(within(dialog()).queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(keys()).toEqual([]);
   });
   it('sends nothing when the report no longer names this pane, though the screen still shows the dialog',async()=>{

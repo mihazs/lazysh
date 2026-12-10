@@ -349,8 +349,9 @@ it('inspects the current tmux Other editor without consuming an operation, then 
 });
 
 it('rejects malformed editor observations and a delayed proof after a fresh binding',async()=>{
-  for(const value of [{kind:'async_other',editor:{value:'Other',atEnd:false}},{kind:'async_other',editor:{value:'Mosaic ',atEnd:true}},{kind:'async_other',editor:{value:'Mosaic',atEnd:true,extra:true}}])expect(()=>parseAsyncOtherEditor(value)).toThrow();
+  for(const value of [{kind:'async_other',editor:{value:'',atEnd:false}},{kind:'async_other',editor:{value:'Mosaic ',atEnd:true}},{kind:'async_other',editor:{value:'Mosaic',atEnd:true,extra:true}}])expect(()=>parseAsyncOtherEditor(value)).toThrow();
   expect(parseAsyncOtherEditor({kind:'async_other',editor:null})).toBeUndefined();
+  expect(parseAsyncOtherEditor({kind:'async_other',editor:{value:'Other',atEnd:false}})).toEqual({value:'Other',atEnd:false});
   let control:TerminalControl|undefined;
   fixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},proves:()=>true,onControl:value=>{control=value;}});
   await waitFor(()=>expect(control?.inspectAsyncOther).toBeTypeOf('function'));

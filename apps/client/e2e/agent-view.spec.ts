@@ -1100,21 +1100,30 @@ test('answers the live Codex follow-up queue entirely inside Agent view',async({
   expect((await fixture(page)).stdin).toEqual([]);
 });
 
-test('clears an existing Codex Other answer only after native caret readback',async({page})=>{
-  await open(page);const agent=await showAgent(page);
-  await page.evaluate(()=>{
-    const state=window as unknown as {ownedOtherEnd:boolean};state.ownedOtherEnd=false;
+async function mockOtherProof(page:Page,atEnd=true) {
+  await page.evaluate(atEnd=>{
+    const state=window as unknown as {ownedOtherEnd:boolean;ownedOtherLiteral:boolean};state.ownedOtherEnd=atEnd;state.ownedOtherLiteral=false;
     const base=window.nativeFixtureInvoke;
     window.nativeFixtureInvoke=async(command,args,options)=>{
-      if(command==='tmux_chat'&&(args.action as {kind:string}).kind==='observe_async_other')return {kind:'async_other',editor:{value:'Mosaic',atEnd:state.ownedOtherEnd}};
+      const action=args.action as {kind:string;seen?:string[]};
+      if(command==='tmux_chat'&&action.kind==='observe_async_other'){
+        const row=action.seen?.find(row=>row.startsWith('  › '));
+        const value=row?.split('. ')[1];
+        return {kind:'async_other',editor:value?{value:value==='Other'&&!state.ownedOtherLiteral?'':value,atEnd:state.ownedOtherEnd}:null};
+      }
       return base(command,args,options);
     };
-  });
+  },atEnd);
+}
+
+test('clears an existing Codex Other answer only after native caret readback',async({page})=>{
+  await open(page);const agent=await showAgent(page);
+  await mockOtherProof(page,false);
   await drawForm(page,codexAsyncCapture('other-typed'),`
     if(input.kind==='edit_async_other'&&input.key==='end')window.ownedOtherEnd=true;
     if(input.kind==='edit_async_other'&&input.key==='clear')draw(${JSON.stringify(codexAsyncCapture('other'))});
     if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))}.map(row=>row.replace('Mosaic',input.text)));
-    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(codexAsyncCapture('text'))});
+    if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
   `);
   await expect(agent.getByRole('button',{name:'Mosaic',exact:true})).toHaveCount(0);
   await agent.getByRole('button',{name:'Clear answer',exact:true}).click();
@@ -1123,16 +1132,17 @@ test('clears an existing Codex Other answer only after native caret readback',as
   await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
   await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
   await expectNativeAsyncInputs(page,agent,[{kind:'edit_async_other',key:'end',seen:expect.any(Array)},{kind:'edit_async_other',key:'clear',seen:expect.any(Array)},
-    {kind:'type_async_question',text:'Violet',seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
+    {kind:'type_async_question',text:'Violet',seen:expect.any(Array)},{kind:'edit_async_other',key:'submit',seen:expect.any(Array)}]);
 });
 
 test('writes a custom Codex Other answer and confirms the exact echoed choice without Terminal',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
+  await mockOtherProof(page);
   await drawForm(page,codexAsyncCapture('choice'),`
     if(input.kind==='pick'&&!input.enter)draw(${JSON.stringify(codexAsyncCapture('other'))});
     if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))});
-    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(codexAsyncCapture('text'))});
+    if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
   `);
   const custom=agent.getByRole('textbox',{name:'Custom answer'});
   await expect(custom).toBeEnabled({timeout:10_000});
@@ -1141,7 +1151,24 @@ test('writes a custom Codex Other answer and confirms the exact echoed choice wi
   await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
   await expectNativeAsyncInputs(page,agent,[
     {kind:'pick',rows:2,enter:false,seen:expect.any(Array)},
-    ...typedMosaicAndSubmit(),
+    {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
+    {kind:'edit_async_other',key:'submit',seen:expect.any(Array)},
+  ]);
+});
+
+test('submits literal Other only when the native style proof changes',async({page})=>{
+  await open(page);const agent=await showAgent(page);
+  await mockOtherProof(page);
+  await drawForm(page,codexAsyncCapture('other'),`
+    if(input.kind==='type_async_question')window.ownedOtherLiteral=true;
+    if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
+  `);
+  const field=agent.getByRole('textbox',{name:'Custom answer'});await expect(field).toBeEnabled();
+  await field.fill('Other');await agent.getByRole('button',{name:'Submit answer'}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'type_async_question',text:'Other',seen:expect.any(Array)},
+    {kind:'edit_async_other',key:'submit',seen:expect.any(Array)},
   ]);
 });
 

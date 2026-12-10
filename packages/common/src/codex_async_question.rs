@@ -101,10 +101,22 @@ pub fn async_other_seen(seen: &[String]) -> bool {
     async_other_row(seen).is_some_and(|(_, _, value)| value == "Other")
 }
 
-/// A complete, unambiguous edited value; not the literal/placeholder collision.
+/// Never start a custom choice that could leave an unobservable wrapped or non-ASCII draft.
+pub fn async_other_text_fits(seen: &[String], value: &str, width: usize) -> bool {
+    async_other_row(seen).is_some_and(|(_, prefix, label)| {
+        label == "Other"
+            && !value.is_empty()
+            && value != "Other (write an answer)"
+            && value.trim() == value
+            && value.is_ascii()
+            && !value.chars().any(char::is_control)
+            && prefix + value.len() < width
+    })
+}
+
+/// A complete candidate. Only live style and caret distinguish literal Other from its placeholder.
 pub fn async_edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
-    async_other_row(seen)
-        .filter(|(_, _, value)| *value != "Other" && *value != "Other (write an answer)")
+    async_other_row(seen).filter(|(_, _, value)| *value != "Other (write an answer)")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +132,7 @@ pub struct AsyncOtherCaret {
 /// The value is ASCII and one line, so its byte length is also its cell width.
 pub fn async_other_editor<'a>(
     screen: &[String],
+    ink: &[String],
     seen: &'a [String],
     caret: AsyncOtherCaret,
 ) -> Option<(&'a str, bool)> {
@@ -140,7 +153,18 @@ pub fn async_other_editor<'a>(
             .all(|(actual, expected)| actual.trim_end() == expected.trim_end())
     });
     let (start, _) = matches.next()?;
-    (matches.next().is_none() && start + row == caret.y).then_some((value, caret.x == end))
+    if matches.next().is_some() || start + row != caret.y {
+        return None;
+    }
+    let style = ink.get(caret.y)?.as_bytes().get(prefix..end)?;
+    if value == "Other" && style.iter().all(|&cell| cell == b'f') {
+        return (caret.x == prefix).then_some(("", true));
+    }
+    style
+        .iter()
+        .zip(value.bytes())
+        .all(|(&cell, byte)| cell == if byte == b' ' { b' ' } else { b't' })
+        .then_some((value, caret.x == end))
 }
 
 fn normalized_footer(rows: &[String]) -> String {
@@ -244,6 +268,56 @@ mod tests {
         ] {
             assert!(!async_queue_seen(&rows(&invalid)));
         }
+    }
+
+    #[test]
+    fn literal_other_is_distinct_from_the_faint_empty_placeholder_even_at_the_same_caret() {
+        let form = [
+            "• Queued follow-up inputs",
+            "",
+            "  1 of 2",
+            "  Which color?",
+            "",
+            "    1. Red",
+            "    2. Green",
+            "  › 3. Other",
+            "",
+            "  enter submit   ^] skip   shift+→ main prompt",
+        ]
+        .map(str::to_owned);
+        let classify = |style: &str, x| {
+            let mut styled = form.clone();
+            styled[7] = format!("  › 3. {style}");
+            let screen = super::super::terminal_ink::HostScreen::parse(&styled.join("\n"));
+            async_other_editor(
+                &screen.rows,
+                &screen.ink,
+                &form,
+                AsyncOtherCaret {
+                    x,
+                    y: 7,
+                    width: 100,
+                    height: 10,
+                    visible: true,
+                },
+            )
+        };
+        assert_eq!(classify("\x1b[2mOther\x1b[0m", 7), Some(("", true)));
+        assert!(async_other_text_fits(&form, "Other", 13));
+        for (value, width) in [
+            ("Other", 12),
+            ("界", 100),
+            (" Other", 100),
+            ("Other ", 100),
+            ("Other (write an answer)", 100),
+        ] {
+            assert!(!async_other_text_fits(&form, value, width));
+        }
+        for x in [7, 11, 12] {
+            assert_eq!(classify("\x1b[0mOther", x), Some(("Other", x == 12)));
+        }
+        assert_eq!(classify("\x1b[2mOther", 12), None);
+        assert_eq!(classify("\x1b[2mO\x1b[0mther", 7), None);
     }
 
     #[test]

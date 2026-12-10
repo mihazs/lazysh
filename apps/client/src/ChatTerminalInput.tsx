@@ -56,7 +56,7 @@ export function parseAsyncOtherEditor(value:unknown):AsyncOtherEditor|undefined 
   if(reply.kind!=='async_other')throw invalid();
   if(reply.editor===null)return undefined;
   const editor=record(reply.editor,['value','atEnd']);
-  if(typeof editor.value!=='string'||!editor.value||editor.value==='Other'||editor.value==='Other (write an answer)'||editor.value.trim()!==editor.value||/[^ -~]/.test(editor.value)||utf8(editor.value)>2000||typeof editor.atEnd!=='boolean')throw invalid();
+  if(typeof editor.value!=='string'||editor.value==='Other (write an answer)'||(!editor.value&&editor.atEnd!==true)||editor.value.trim()!==editor.value||/[^ -~]/.test(editor.value)||utf8(editor.value)>2000||typeof editor.atEnd!=='boolean')throw invalid();
   return {value:editor.value,atEnd:editor.atEnd};
 }
 function destination(value:unknown):Destination {

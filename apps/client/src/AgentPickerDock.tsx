@@ -133,30 +133,37 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
   latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown};
 
-  const editedOther=!!dialog?.asyncQuestion&&!['Other','Other (write an answer)'].includes(dialog.options.at(-1)?.label??'');
-  const editedValue=editedOther&&dialog?codexEditedOtherValue(dialog):undefined;
+  const editedValue=dialog?codexEditedOtherValue(dialog):undefined;
   const editedRows=editedValue&&dialog?JSON.stringify(dialog.rows):undefined;
   const [otherProof,setOtherProof]=useState<{rows:string;screen:ScreenSource;sessionId:string;editor:AsyncOtherEditor}>();
   useEffect(()=>{
     const inspect=control?.inspectAsyncOther,rows=dialog?.rows;
     if(!editedRows||!terminal){setOtherProof(undefined);return;}
     if(!editedValue||!inspect||!rows||!shown||!answerable||!control?.ready||control.busy||otherFlight.current)return;
-    let gone=false;
-    void (async()=>{
+    let gone=false,checking=false;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const refresh=async()=>{
+      if(gone||checking||otherFlight.current||latest.current.control?.busy)return;
+      checking=true;
       try {
         if(!await guard()){if(!gone)setOtherProof(undefined);return;}
         if(gone)return;
         const editor=await inspect(rows);
-        if(!gone)setOtherProof(editor?.value===editedValue?{rows:editedRows,screen:terminal,sessionId,editor}:undefined);
+        if(!gone&&!otherFlight.current)setOtherProof(editor&&(editor.value===editedValue||(editedValue==='Other'&&editor.value===''))?{rows:editedRows,screen:terminal,sessionId,editor}:undefined);
       }catch{if(!gone)setOtherProof(undefined);}
-    })();
-    return ()=>{gone=true;};
+      finally{checking=false;}
+    };
+    void refresh();
+    const subscription=terminal.subscribe(()=>{timer??=setTimeout(()=>{timer=undefined;void refresh();},150);},['output']);
+    return ()=>{gone=true;clearTimeout(timer);subscription.dispose();};
   },[editedRows,editedValue,terminal,control?.inspectAsyncOther,control?.ready,control?.busy,phase,guard,shown,answerable,sessionId]);
   const confirmedOther=otherProof&&editedRows===otherProof.rows&&otherProof.screen===terminal&&otherProof.sessionId===sessionId?otherProof.editor:undefined;
 
+  const editedOther=!!dialog?.asyncQuestion&&(!['Other','Other (write an answer)'].includes(dialog.options.at(-1)?.label??'')||!!(editedValue==='Other'&&confirmedOther?.value));
+
   async function editOther(key:'clear'|'submit') {
     const {dialog:shownDialog,terminal:source,control:bound}=latest.current;
-    if(!shownDialog||!source||!bound?.inspectAsyncOther||!confirmedOther||busy||otherFlight.current)return;
+    if(!shownDialog||!source||!bound?.inspectAsyncOther||!confirmedOther?.value||busy||otherFlight.current)return;
     otherFlight.current=true;setPhase('sending');
     const scope=()=>latest.current.shown&&latest.current.terminal===source&&latest.current.sessionId===sessionId&&latest.current.guard===guard&&latest.current.dialog?.signature===shownDialog.signature;
     const read=async()=>{
@@ -177,19 +184,24 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     try {
       let editor=await inspect();
       if(!editor){outcome='stale';return;}
-      if(!editor.atEnd){
-        if(!await bound.answer({kind:'edit_async_other',key:'end',seen:shownDialog.rows}))return;
-        for(let attempt=0;attempt<20&&!editor.atEnd;attempt++){
-          await pause(150);editor=await inspect();
-          if(!editor){outcome='stale';return;}
-        }
-        if(!editor.atEnd){outcome='still';return;}
+      // Even a caret at the visible end may have unrendered trailing blanks after it.
+      if(!await bound.answer({kind:'edit_async_other',key:'end',seen:shownDialog.rows}))return;
+      for(let attempt=0;attempt<20;attempt++){
+        await pause(150);editor=await inspect();
+        if(!editor){outcome='stale';return;}
+        if(editor.atEnd)break;
       }
+      if(!editor.atEnd){outcome='still';return;}
       if(!scope()||!await bound.answer({kind:'edit_async_other',key,seen:shownDialog.rows}))return;
       for(let attempt=0;attempt<20;attempt++){
         await pause(150);const now=await read();
-        if(now?.kind==='choice'&&JSON.stringify(now.dialog.rows)===JSON.stringify(shownDialog.rows))continue;
-        if(key==='clear'&&(now?.kind!=='choice'||readCodexOtherEcho(now.dialog,confirmedOther.value,shownDialog.rows).kind!=='ready')){outcome='stale';return;}
+        if(key==='clear'){
+          if(confirmedOther.value!=='Other'&&now?.kind==='choice'&&JSON.stringify(now.dialog.rows)===JSON.stringify(shownDialog.rows))continue;
+          if(now?.kind!=='choice'||readCodexOtherEcho(now.dialog,confirmedOther.value,shownDialog.rows).kind!=='ready'){outcome='stale';return;}
+          const blank=await bound.inspectAsyncOther(now.dialog.rows);
+          if(blank?.value!==''||!blank.atEnd)continue;
+          setOtherProof({rows:JSON.stringify(now.dialog.rows),screen:source,sessionId,editor:blank});
+        } else if(now?.kind==='choice'&&JSON.stringify(now.dialog.rows)===JSON.stringify(shownDialog.rows))continue;
         outcome='idle';return;
       }
       outcome='still';
@@ -281,8 +293,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const {dialog: before, terminal: screen, control: bound} = latest.current;
     if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
     const custom = customText !== undefined;
-    if (custom && (!bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
-    if (customText === 'Other') {setPhase('failed');return;}
+    if (custom && (!bound.inspectAsyncOther || !bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
+    if(customText!==undefined&&(/[^ -~]/.test(customText)||customText.trim()!==customText)){setPhase('failed');return;}
     const sequence = ++answerSequence.current;
     const current = () => answerSequence.current === sequence && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.dialog?.signature === before.signature;
     const finish = (next: Phase) => {if (current()) setPhase(next);};
@@ -322,6 +334,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         await screen.readAgain?.();
         if (!current() || !await guard() || !current() || !highlightsChosen()) return 'stale';
         const selected=confirmed;
+        const blank=await bound.inspectAsyncOther!(selected.rows);
+        if(!scope()||blank?.value!==''||!blank.atEnd)return 'stale';
         if (!await bound.answer({kind:'type_async_question',text:customText,seen:selected.rows})) return 'failed';
         await pause(1000);
         for (let attempt=0;attempt<20;attempt++) {
@@ -333,7 +347,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
           if (!await guard() || !scope()) return 'stale';
           const verified=readCodexOtherEcho(selected,customText,raw());
           if (verified.kind!=='ready' || JSON.stringify(verified.rows)!==JSON.stringify(echo.rows)) return 'stale';
-          if (!await bound.answer({kind:'pick',rows:0,enter:true,seen:verified.rows})) return 'failed';
+          const edited=await bound.inspectAsyncOther!(verified.rows);
+          if(!scope()||edited?.value!==customText||!edited.atEnd)continue;
+          if (!await bound.answer({kind:'edit_async_other',key:'submit',seen:verified.rows})) return 'failed';
           return await settles(()=>readCodexOtherEcho(selected,customText,raw()).kind!=='ready') ? 'idle' : 'still';
         }
         return 'still';
@@ -402,12 +418,13 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       ...navigation,...reconnect],
   }}/>;
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
+  const customReady=!!control?.inspectAsyncOther&&(!editedValue||confirmedOther?.value==='');
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
-    other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!control?.advancedAsyncQuestions,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
-    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
+    other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
+    hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>

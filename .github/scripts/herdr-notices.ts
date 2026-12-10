@@ -156,7 +156,7 @@ for (const [path, original] of [...manifest].sort(byKey(([path]) => path))) {
 // lazysh's own files compiled into the executable.
 const owned = [];
 const ownedPaths = [...(await Array.fromAsync(new Bun.Glob('**/*.rs').scan({ cwd: guard }))).map(path => join('packages/herdr-guard', path)),
-  'packages/common/src/hex_digest.rs', 'packages/common/src/guarded_target.rs', 'packages/common/src/codex_async_question.rs', 'packages/common/src/codex_blocking_question.rs'].sort();
+  'packages/common/src/hex_digest.rs', 'packages/common/src/guarded_target.rs', 'packages/common/src/codex_async_question.rs', 'packages/common/src/codex_blocking_question.rs', 'packages/common/src/terminal_ink.rs'].sort();
 for (const path of ownedPaths) {
   const bytes = Bun.file(join(repo, path)), id = /SPDX-License-Identifier:\s*([\w.+-]+)/.exec(await bytes.text())?.[1];
   if (!need(id, `${path}: no SPDX-License-Identifier`)) continue;
