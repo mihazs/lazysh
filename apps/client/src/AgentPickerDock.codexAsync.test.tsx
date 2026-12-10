@@ -229,6 +229,13 @@ it('does not navigate an async question whose guarded readback changed',async()=
   expect(answer).not.toHaveBeenCalled();
 });
 
+async function submitText(){
+  const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
+  await waitFor(()=>expect(field.disabled).toBe(false));
+  fireEvent.change(field,{target:{value:'Mosaic'}});
+  fireEvent.click(button('Submit answer'));
+}
+
 it('clears an existing exact text draft in place and accepts a replacement only after readback',async()=>{
   const draft=dialogScreen('codex-0.175.0-async-text-draft');
   const mounted=mountPicker(draft,{agent:'Codex',asyncOnly:true});
@@ -244,10 +251,7 @@ it('clears an existing exact text draft in place and accepts a replacement only 
   expect(await screen.findByText('Lime')).toBeTruthy();
   await waitFor(()=>expect(button('Clear answer').disabled).toBe(false));
   fireEvent.click(button('Clear answer'));
-  const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
-  await waitFor(()=>expect(field.disabled).toBe(false));
-  fireEvent.change(field,{target:{value:'Mosaic'}});
-  fireEvent.click(button('Submit answer'));
+  await submitText();
   await waitFor(()=>expect(sequence.map(input=>input.kind)).toEqual(['clear_async_question','type_async_question','pick']),{timeout:4000});
   await waitFor(()=>expect(screen.queryByText('What name should we use?')).toBeNull());
 });
@@ -263,3 +267,17 @@ it('submits the existing visible draft without retyping or clearing it',async()=
   expect(answer).toHaveBeenCalledWith({kind:'pick',rows:0,enter:true,seen:draft.slice(0,-1)});
   expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
 });
+
+it('recovers native controls if an acknowledged text submit leaves the exact question open without replay',async()=>{
+  const mounted=mountPicker(text,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question') mounted.screenOf.set(text.map(row=>row.replace('Type your answer',body.text)));
+    return true;
+  });
+  act(()=>publishComposerControl('s',control(answer)));
+  await submitText();
+  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('The dialog is still open'),{timeout:6500});
+  expect(button('Clear answer').disabled).toBe(false);
+  expect(button('Submit answer').disabled).toBe(false);
+  expect(answer.mock.calls.map(([input])=>input.kind)).toEqual(['type_async_question','pick']);
+},9000);

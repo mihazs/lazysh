@@ -133,7 +133,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const {asyncForm: form, terminal: screen, control: bound} = latest.current;
     if (!form || !screen || !bound?.ready || !bound.asyncQuestions || busy || (form.kind === 'text' && (form.value !== undefined || !text?.trim()))) return;
     const sequence = ++answerSequence.current;
-    const current = () => answerSequence.current === sequence && latest.current.terminal === screen &&
+    const current = () => answerSequence.current === sequence && latest.current.shown && latest.current.terminal === screen &&
       latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.asyncForm?.signature === form.signature;
     const read = () => {const {length, rows} = screen.viewport(); return readCodexAsyncScreen(screen.readRows?.(length - rows, rows) ?? []);};
     const unchanged = () => {const next = read(); return next?.kind === form.kind && next.signature === form.signature && JSON.stringify(next.rows) === JSON.stringify(form.rows);};
@@ -160,7 +160,15 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
         const confirmed = read();
         if (confirmed?.kind !== 'text' || confirmed.signature !== now.signature || confirmed.value !== text ||
             JSON.stringify(confirmed.rows) !== JSON.stringify(now.rows)) {setPhase('stale'); return;}
-        if (!await bound.answer({kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) setPhase('failed');
+        if (!await bound.answer({kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) {if(current())setPhase('failed');return;}
+        // A delivery acknowledgement is not a screen transition. Never resend Enter automatically.
+        for (let after=0;after<20;after++) {
+          await pause(150);await screen.readAgain?.();
+          if(!current())return;
+          const shown=read();
+          if(shown?.kind!=='text'||JSON.stringify(shown.rows)!==JSON.stringify(confirmed.rows)){setPhase('idle');return;}
+        }
+        if(current())setPhase('still');
         return;
       }
     }
