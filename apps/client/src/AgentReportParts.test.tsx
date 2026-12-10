@@ -14,3 +14,9 @@ it('lists what still runs under the summary of a board row, and nothing for a ro
   expect(text(row)).toBe(text({...row, background: undefined}));
   expect(text(row)).not.toContain('sub-agent');
 });
+
+it('marks a correlated report without changing the status or showing the mark for an older report', () => {
+  expect(text({...row, liveProcess:true})).toContain('Live process');
+  cleanup();
+  expect(text(row)).not.toContain('Live process');
+});
