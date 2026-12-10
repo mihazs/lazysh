@@ -1524,27 +1524,31 @@ mod tests {
         .unwrap()
         .render());
         let titled = || {
-            Ok(u64::from(read_panes(&name)?.iter().any(|pane| {
-                pane.id == first_pane && pane.title == "-build';$(touch nope)"
-            })))
+            let panes = read_panes(&name)?;
+            if !panes
+                .iter()
+                .any(|pane| pane.id == first_pane && pane.title == "-build';$(touch nope)")
+            {
+                return Ok(0);
+            }
+            // The successful rename snapshot must also prove that the second pane retained focus and its title.
+            let focused: Vec<_> = panes
+                .iter()
+                .filter(|pane| pane.focused && [first_pane, second_pane].contains(&pane.id))
+                .map(|pane| pane.id)
+                .collect();
+            assert_eq!(focused, [second_pane]);
+            assert_ne!(
+                panes
+                    .iter()
+                    .find(|pane| pane.id == second_pane)
+                    .unwrap()
+                    .title,
+                "-build';$(touch nope)"
+            );
+            Ok(1)
         };
         wait("renamed pane by id", &titled, &|found| found == 1);
-        // Rename acts on the pane it names, not the focused one: of the two panes the second keeps its focus and its title.
-        let panes = read_panes(&name).unwrap();
-        let focused: Vec<_> = panes
-            .iter()
-            .filter(|pane| pane.focused && [first_pane, second_pane].contains(&pane.id))
-            .map(|pane| pane.id)
-            .collect();
-        assert_eq!(focused, [second_pane]);
-        assert_ne!(
-            panes
-                .iter()
-                .find(|pane| pane.id == second_pane)
-                .unwrap()
-                .title,
-            "-build';$(touch nope)"
-        );
         // One step moves the divider toward the direction: the first pane widens by what the second loses.
         run(command(
             &name,
@@ -1647,18 +1651,21 @@ mod tests {
         // Rename and close act on the tab they name, not the focused one: the first tab is still active.
         assert_eq!(wait("first tab still focused", &active_tab, &|_| true), 0);
         // A pane in another tab is focused too: its tab comes forward with it.
-        let other_tab_pane = query("list-panes")
-            .unwrap()
-            .as_array()
-            .and_then(|panes| {
-                panes.iter().find(|pane| {
-                    pane["is_plugin"] == false
-                        && pane["tab_position"] == 1
-                        && pane["is_suppressed"] != true
+        let other_tab_target = || {
+            let panes = query("list-panes")?;
+            Ok(panes
+                .as_array()
+                .and_then(|panes| {
+                    panes.iter().find(|pane| {
+                        pane["is_plugin"] == false
+                            && pane["tab_position"] == 1
+                            && pane["is_suppressed"] != true
+                    })
                 })
-            })
-            .and_then(|pane| pane["id"].as_u64())
-            .expect("the second tab has a terminal pane");
+                .and_then(|pane| pane["id"].as_u64())
+                .expect("the second tab has a terminal pane"))
+        };
+        let other_tab_pane = wait("other tab target", &other_tab_target, &|_| true);
         focus_by_number(other_tab_pane).unwrap();
         assert_eq!(attached_pane(other_tab_pane), other_tab_pane);
         assert_eq!(wait("focus in another tab", &active_tab, &|_| true), 1);
@@ -1685,8 +1692,17 @@ mod tests {
                 .render(),
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
-        assert_eq!(tab_count().unwrap(), 1);
-        assert_eq!(active_tab().unwrap(), 0);
+        let remaining_tab = || {
+            let tabs = query("list-tabs")?;
+            let tabs = tabs.as_array().expect("readable tab list");
+            assert_eq!(tabs.len(), 1);
+            assert_eq!(tabs[0]["active"], true);
+            assert_eq!(tabs[0]["position"].as_u64(), Some(0));
+            Ok(1)
+        };
+        wait("remaining active tab after no-op", &remaining_tab, &|_| {
+            true
+        });
         assert!(!temp.path().join("nope").exists());
         // History: the focused pane's scrollback comes from Zellij, so line 1 survives 5000 lines.
         for input in ["write-chars 'seq 1 5000'", "write 10"] {
