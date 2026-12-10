@@ -1501,6 +1501,10 @@ test('shared Herdr result rejects stale, duplicate, oversized and symlink report
     expect(await sharedHerdrReportIdentity(directory)).toBeUndefined();
     await writeFile(path,report);
     expect((await verifySharedHerdrResult(directory)).passed).toBe(1);
+    await expect(verifySharedHerdrResult(directory,undefined,false,true)).rejects.toThrow('did not pass exactly once');
+    await writeFile(path,report.replace('ownedSharedHerdrNavigationThroughRealUi','ownedStockHerdrChatThroughRealUi'));
+    expect((await verifySharedHerdrResult(directory,undefined,false,true)).nativeCase).toBe('ownedStockHerdrChatThroughRealUi');
+    await writeFile(path,report);
     await expect(verifySharedHerdrResult(directory,await sharedHerdrReportIdentity(directory))).rejects.toThrow('not refreshed');
     await writeFile(join(directory,'TEST-extra.xml'),report);
     await expect(verifySharedHerdrResult(directory)).rejects.toThrow('Expected one');
@@ -2902,6 +2906,7 @@ test('the general Android suite leaves owned tmux and Zellij cases to their fixt
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedZellijThroughRealUi');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedZellijTabsWithNativeEngine');
   expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedSharedHerdrNavigationWithNativeEngine');
+  expect(excluded).toContain('app.lazysh.client.NativeWorkspaceTest#ownedStockHerdrChatThroughRealUi');
   expect((await moonTask('client:test-android-native-herdr-navigation')).env?.LAZYSH_ANDROID_UI_NATIVE_HERDR).toBe('1');
   for (const restore of ['Tmux', 'Herdr', 'Zellij']) for (const phase of ['Before', 'After']) expect(excluded).toContain(`app.lazysh.client.NativeWorkspaceTest#owned${restore}Restore${phase}ForceStop`);
   expect((await moonTask('client:test-android-native-zellij')).env?.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ).toBe('1');

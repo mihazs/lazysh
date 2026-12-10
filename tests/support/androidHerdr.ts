@@ -347,14 +347,14 @@ export class HerdrFixture {
    * two receivers nobody types into hold nothing, and the source receiver holds what was typed or a leading part of it (the app's
    * paste arrives in pieces), never anything else. Returns the attached display clients and whether all of it has arrived. Never waits.
    */
-  async observeRestore(typed:string) {
+  async observeRestore(typed:string, suffix='') {
     if(!this.navigation)throw new Error('Owned navigation topology required');
     if(!await this.server?.liveIdentity())throw new Error('Owned Herdr server identity changed');
     for(const receiver of [this.receiver,...this.navigationReceivers.map(item=>item.receiver)])
       if(!await this.receiverAlive(receiver))throw new Error('Owned receiver identity changed');
     for(const {directory} of this.navigationReceivers)
       if((await this.bytesNow(join(directory,'received-bytes'))).length)throw new Error('Owned receiver bytes differ');
-    const received=await this.bytesNow(this.bytes),expected=Buffer.from(typed+'\r');
+    const received=await this.bytesNow(this.bytes),expected=Buffer.from(typed+'\r'+suffix);
     if(received.length>expected.length || !expected.subarray(0,received.length).equals(received))throw new Error('Owned receiver bytes differ');
     return {clients:await this.displayClients(),typed:received.length===expected.length};
   }
