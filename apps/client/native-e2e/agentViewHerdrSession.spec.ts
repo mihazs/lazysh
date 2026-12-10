@@ -30,7 +30,14 @@ it('opens an explicitly selected owned Herdr agent session through the native re
   gui.stage='owned Herdr session selection';
   await (await browser.$('div[role="group"][aria-label="Session view"] button[aria-label="Agent"]')).click();
   const agentView=await browser.$('section.agent-view:not([hidden])');await agentView.waitForDisplayed({timeout:20_000});
-  const open=await agentView.$('button*=Open conversation');await open.waitForDisplayed({timeout:20_000});await open.click();
+  const open=await agentView.$('button*=Open conversation');
+  await browser.waitUntil(async()=>await open.isDisplayed() || (await agentView.getText()).includes('Waiting for Codex'),{timeout:20_000,timeoutMsg:'Owned Herdr agent chooser did not become available'});
+  if(!await open.isDisplayed()) {
+    // The focused fixture agent has no conversation yet. Choose another agent through the real menu.
+    await (await agentView.$('button[aria-label="Agent view options"]')).click();
+    await (await agentView.$('button=Choose another agent')).click();
+  }
+  await open.waitForDisplayed({timeout:20_000});await open.click();
   try {await browser.waitUntil(async()=>(await agentView.getText()).includes('Owned resolver prompt'),{timeout:20_000});}
   catch {throw new Error('Owned Herdr conversation did not resolve: '+await agentView.getText());}
   // Choosing the agent focuses its pane, so the view is linked to it; the no-input caveat is not a standing paragraph; it waits behind the options button.
