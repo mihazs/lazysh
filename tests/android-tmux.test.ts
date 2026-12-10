@@ -315,6 +315,10 @@ for(const kind of ['tmux','rmux'] as const) {
       const clients=async(count:number)=>wait(async()=>{await owned.observe();return owned.diagnostic().history.at(-1)===count;});
       const attach=(marker:string)=>attachDisplay(owned,owned.name,marker);
       client=await attach(alpha.marker);await clients(1);
+      if(owned.version==='rmux 0.11.0') {
+        const rows=await owned.ssh.rmuxServer(['-u','-L','default','-N','list-clients','-F','#{client_control_mode}:#{client_tty}']).finish('owned rmux display identity',5000);
+        expect(rows.split('\n')).toEqual(expect.arrayContaining([expect.stringMatching(/^0:\/dev\/pts\/\d+$/)]));
+      }
       // The host reads a window's original pane: its own marker is there, anything else is not.
       expect(await owned.paneHolds(0,alpha.marker)).toBe(true);
       expect(await owned.paneHolds(0,'NOT_IN_THE_PANE')).toBe(false);
@@ -544,6 +548,29 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     await owned.stop();
   }
 },60_000);
+
+// The Android Jump To case attaches a control-mode client beside the display; its window change must not count as a second display.
+for(const kind of ['tmux','rmux'] as const) {
+  test.skipIf(process.platform!=='linux' || !process.env[muxVariable[kind]])(`owned ${kind} reads one display client and the displayed window after a control-mode client jumps`,async()=>{
+    const owned=await TmuxFixture.start(undefined,undefined,kind);
+    const [alpha,beta]=owned.metadata().windows;
+    let display:OwnedProcess|undefined,control:OwnedProcess|undefined;
+    try {
+      display=await attachDisplay(owned,owned.name,alpha.marker);
+      control=await owned.ssh.client(true,`${kind} -u -L default -C attach-session -t '=${owned.name}'`);
+      await wait(()=>control!.stdout.includes('%session-changed'));
+      control.child.stdin!.write(`select-window -t '=${owned.name}:1'\n`);
+      await wait(()=>display!.stdout.includes(beta.marker));
+      await wait(async()=>{await owned.observe();return owned.diagnostic().views.join()==='alpha,beta';});
+      expect(owned.diagnostic().history.at(-1)).toBe(1);
+      expect(await owned.paneHolds(1,beta.marker)).toBe(true);
+    } finally {
+      await control?.stop();
+      await display?.stop();
+      await owned.stop();
+    }
+  },60_000);
+}
 
 for(const kind of ['tmux','rmux'] as const) {
   test.skipIf(process.platform!=='linux' || !process.env[muxVariable[kind]])(`owned ${kind} teardown detaches a running control-mode client through the server before retiring SSH`,async()=>{
