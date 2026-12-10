@@ -1,0 +1,6 @@
+- open Claude Code memory files from the Agent view
+- do not open a URL while a secondary mouse button is held
+- restore missing permissions for native terminal, agent and notification actions
+- retire native terminal surfaces when their renderer sessions end
+- show Codex's queued follow-up questions in Agent View
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.39.0

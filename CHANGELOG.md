@@ -10,6 +10,29 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.39.0] - 2026-12-10
+
+### New
+
+- **agents:** open Claude Code memory files from the Agent view ([#4381](https://github.com/mihazs/lazysh/pull/4381))
+
+### Fixed
+
+- **terminal:** do not open a URL while a secondary mouse button is held ([#4413](https://github.com/mihazs/lazysh/pull/4413))
+- **native:** restore missing permissions for native terminal, agent and notification actions ([#4383](https://github.com/mihazs/lazysh/pull/4383))
+- **android:** retire native terminal surfaces when their renderer sessions end ([#4424](https://github.com/mihazs/lazysh/pull/4424))
+- **agents:** show Codex's queued follow-up questions in Agent View ([#4406](https://github.com/mihazs/lazysh/pull/4406))
+
+### Under the hood
+
+- **native:** verify OpenCode's two-Escape Stop without a resend ([#4411](https://github.com/mihazs/lazysh/pull/4411))
+- **native:** use the visible Agent setup and Herdr conversation chooser ([#4410](https://github.com/mihazs/lazysh/pull/4410))
+- **windows:** use the owned SSH server in refusal diagnostics ([#4416](https://github.com/mihazs/lazysh/pull/4416))
+- **native:** exercise the current theme picker, board, and terminal pane ([#4420](https://github.com/mihazs/lazysh/pull/4420))
+- **android:** open Jump To and jump windows on an owned rmux 0.11.0 display through the real Android UI ([#4282](https://github.com/mihazs/lazysh/pull/4282))
+- **native:** open published companion setup from the connected terminal ([#4429](https://github.com/mihazs/lazysh/pull/4429))
+- **agent:** retry an owned setup executable only when exec reports busy ([#4423](https://github.com/mihazs/lazysh/pull/4423))
+
 ## [2.38.1] - 2026-12-09
 
 ### Fixed

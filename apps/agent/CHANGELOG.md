@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.39.0
+
+### Patch Changes
+
+- test(agent): retry an owned setup executable only when exec reports busy ([#4423](https://github.com/mihazs/lazysh/pull/4423))
+
+  <details><summary>Details</summary>
+
+  Keep native Linux acceptance deterministic without repeating a command that has started.
+
+  </details>
+
 ## 2.38.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@lazysh/credential-vault",
-  "version": "2.38.1",
+  "version": "2.39.0",
   "private": true,
   "license": "GPL-3.0-or-later"
 }
