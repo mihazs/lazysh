@@ -1,0 +1,8 @@
+←  ☒ Color  ☒ Size  ☐ Finish  ✔ Submit  →
+
+Pick a finish.
+
+❯ 1. Matte
+     No gloss.
+  2. Gloss
+     Shiny.

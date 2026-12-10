@@ -1,0 +1,8 @@
+←  ☐ Color  ☐ Size  ☐ Finish  ✔ Submit  →
+
+Pick a color.
+
+❯ 1. Red
+     Warm.
+  2. Blue
+     Cool.
