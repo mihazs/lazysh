@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
+import {readCodexAsyncScreen} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
@@ -84,33 +85,75 @@ const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' 
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
  * A dialog it cannot read exactly, or one the composer is not bound to answer, says so and offers the terminal. */
-export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable, guard, waiting, fresh, onShowTerminal}: {
-  sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean;
+export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable, guard, waiting, fresh, asyncOnly, onShowTerminal}: {
+  sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
   /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
   /** The type of interaction reported by the agent, when available. */
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
   /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean; onShowTerminal: () => void;
 }) {
-  const {lift, rows: screenRows} = useScreenLift(terminal, shown, agent);
+  const {lift: screenLift, rows: screenRows} = useScreenLift(terminal, shown, agent);
+  const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
+  const lift = asyncOnly && !asyncScreen ? none : screenLift;
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
   // records do not have it yet, or are not read) is still shown here, as drawn, with a path to the terminal.
   const questionCard = useQuestionCard(sessionId);
   const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
   const dialog = lift.kind === 'dialog' ? lift.dialog : undefined;
-  const open = shown && lift.kind !== 'none';
+  const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
+  // A queue is an asynchronous prompt, not a dialog consuming the main composer.
+  const open = shown && lift.kind !== 'none' && asyncForm?.kind !== 'queue';
   useEffect(() => {publishDialogOpen(sessionId, open); return () => publishDialogOpen(sessionId, false);}, [sessionId, open]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [readySignature, setReadySignature] = useState<string>();
   const answerSequence = useRef(0);
-  const signature = dialog?.signature;
+  const signature = dialog?.signature ?? asyncForm?.signature;
   // A tap that landed as the card appeared, or as the dialog changed under the finger, must not answer.
   useEffect(() => {answerSequence.current++; setReadySignature(undefined); setPhase('idle'); if (!signature) return; const timer = setTimeout(() => setReadySignature(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
-  const live = !!control?.ready && !control.busy && answerable;
+  const live = !!control?.ready && !control.busy && answerable && (!(asyncForm || dialog?.asyncQuestion) || control.asyncQuestions === true);
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
-  const latest = useRef({dialog, terminal, control, guard, sessionId});
-  latest.current = {dialog, terminal, control, guard, sessionId};
+  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId});
+  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId};
+
+  async function asyncAnswer(text?: string) {
+    const {asyncForm: form, terminal: screen, control: bound} = latest.current;
+    if (!form || !screen || !bound?.ready || !bound.asyncQuestions || busy || (form.kind === 'text' && (form.value !== undefined || !text?.trim()))) return;
+    const sequence = ++answerSequence.current;
+    const current = () => answerSequence.current === sequence && latest.current.terminal === screen &&
+      latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.asyncForm?.signature === form.signature;
+    const read = () => {const {length, rows} = screen.viewport(); return readCodexAsyncScreen(screen.readRows?.(length - rows, rows) ?? []);};
+    const unchanged = () => {const next = read(); return next?.kind === form.kind && next.signature === form.signature && JSON.stringify(next.rows) === JSON.stringify(form.rows);};
+    setPhase('sending');
+    await screen.readAgain?.();
+    if (!unchanged() || !await guard() || !current() || latest.current.control !== bound || !unchanged()) {
+      if (current()) setPhase('stale');
+      return;
+    }
+    const sent = await bound.answer(form.kind === 'queue' ? {kind: 'open_async_question', seen: form.rows} :
+      {kind: 'type_async_question', text: text!, seen: form.rows});
+    if (!sent) {if (current()) setPhase('failed'); return;}
+    // Allow Codex's paste-burst handling to settle before trying to submit a typed answer.
+    if (form.kind === 'text') await pause(1000);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await pause(150); await screen.readAgain?.();
+      if (!current()) return;
+      const now = read();
+      if (form.kind === 'queue') {
+        if (!unchanged()) return; // The next screen belongs to the next user action.
+      } else if (now?.kind === 'text' && now.signature === form.signature && now.value === text) {
+        // Codex can treat a burst of text plus Enter as a paste. Submit only after the exact answer is visible.
+        if (!await guard() || !current()) return;
+        const confirmed = read();
+        if (confirmed?.kind !== 'text' || confirmed.signature !== now.signature || confirmed.value !== text ||
+            JSON.stringify(confirmed.rows) !== JSON.stringify(now.rows)) {setPhase('stale'); return;}
+        if (!await bound.answer({kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) setPhase('failed');
+        return;
+      }
+    }
+    if (current()) setPhase('still');
+  }
 
   /** Chooses one option, or cancels the dialog (no target), only while the screen still shows the dialog the person chose from. Moving the highlight
    * comes first and is read back: Enter is pressed only once the dialog shows the chosen option highlighted. Each key carries the rows of the dialog
@@ -161,11 +204,24 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     {id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal},
   ];
+  if (asyncForm) {
+    const terminalAction = {id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal};
+    const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;
+    if (asyncForm.kind === 'queue') return <DialogDock key="async-queue" sessionId={sessionId} pending={false} dialog={{
+      id: 'codex-async-queue', title: t('agentAsyncQuestions'), body: [t('agentAsyncQuestionCount', {count: asyncForm.count})],
+      alert, actions: [...live ? [{id: 'open', label: t('agentAsyncQuestionOpen'), disabled: busy, onClick: () => void asyncAnswer()}] : [], terminalAction],
+    }}/>;
+    return <DialogDock key="async-text" sessionId={sessionId} dialog={{
+      id: 'codex-async-text', title: asyncForm.title, body: [...asyncForm.body, ...(asyncForm.value !== undefined ? [asyncForm.value] : [])], label: t('agentAsyncQuestions'),
+      other: live && asyncForm.value === undefined ? {label: t('agentAsyncQuestionText'), submit: t('agentAsyncQuestionSubmit'), disabled: busy, onSubmit: text => void asyncAnswer(text)} : undefined,
+      note: !live || asyncForm.value !== undefined ? t('agentPickerTerminalOnly') : undefined, alert, actions: [terminalAction],
+    }}/>;
+  }
   if (dialog) return <DialogDock sessionId={sessionId} dialog={{
     id: 'list', title: dialog.title, label: t('agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...live ? {disabled: busy, onSelect: () => choose(index)} : {}})),
-    hints: [...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !live ? t('agentPickerTerminalOnly') : undefined,
+    options: dialog.options.map((option, index) => ({label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...live && !(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)) ? {disabled: busy, onSelect: () => choose(index)} : {}})),
+    hints: [...dialog.asyncQuestion && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentPickerTerminalOnly')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !live ? t('agentPickerTerminalOnly') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
@@ -183,7 +239,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): the terminal has it.
   const unreadable = !complete.includes(agent) && (waiting === 'approval' || waiting === 'plan');
   // A question is shown as it is drawn; any other dialog the profile cannot read exactly shows its own rows, read-only.
-  const question = questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
+  const question = asyncScreen?.kind === 'unknown' ? asyncScreen.rows.join('\n') : questionScreen(agent, screenRows) || dialogCopy(agent, screenRows);
   if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <DialogDock sessionId={sessionId} dialog={{
     id: 'terminal', title: t('agentPickerTitle'), fresh, status: t('agentWaitingInTerminal'),
     children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onShowTerminal}],

@@ -42,8 +42,9 @@ export function DockPortal({sessionId, id, pending = true, children}: {sessionId
 
 /** Draws a dialog in the dock of the Agent view `sessionId`, where the message box is (the box is hidden while the dialog is up and comes back with its draft).
  * Without a session or a dock, as in a conversation shown on its own, it draws where it is. Number keys choose the first nine rows. */
-export default function DialogDock({sessionId, dialog}: {sessionId?: string; dialog: DockDialog}) {
-  const docked = !!sessionId && !!useDockSlot(sessionId);
+export default function DialogDock({sessionId, dialog, pending = true}: {sessionId?: string; dialog: DockDialog; pending?: boolean}) {
+  const slot = useDockSlot(sessionId ?? '');
+  const docked = pending && !!sessionId && !!slot;
   const {id, options = []} = dialog;
   const name = useId();
   const section = useRef<HTMLElement>(null);
@@ -108,5 +109,5 @@ export default function DialogDock({sessionId, dialog}: {sessionId?: string; dia
         onClick={() => {if (armed) {setArmed(false); control.stop();} else setArmed(true);}}><Square size={16} aria-hidden="true"/>{t(armed ? 'agentComposerStopConfirm' : 'chatTerminalStop')}</button>}
     </footer>
   </section>;
-  return <DockPortal sessionId={sessionId} id={id}>{card}</DockPortal>;
+  return <DockPortal sessionId={sessionId} id={id} pending={pending}>{card}</DockPortal>;
 }
