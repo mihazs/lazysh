@@ -45,7 +45,7 @@ export async function waitWorking(agent:ReportingAgent,view:Awaited<ReturnType<t
   await agent.browser.waitUntil(async()=>String(await header.getProperty('textContent')).includes('Working'),{timeout:20_000,timeoutMsg:`The Agent view does not show the held turn as working: ${await header.getText()}`});
 }
 
-/** Stops the held turn with the Agent view's two-step Stop and waits until the view shows it interrupted: the first press only arms the button and sends nothing, the second delivers one bare Escape. Returns how many keys the pane had received before. */
+/** Stops the held turn with the Agent view's two-step Stop and waits until the view shows it interrupted: the first press only arms the button and sends nothing, the second delivers the agent's interrupt key profile. Returns how many keys the pane had received before. */
 export async function stopFromView(agent:ReportingAgent,view:Awaited<ReturnType<typeof showAgent>>) {
   const {browser}=agent;
   const keysBefore=(await agent.keys()).length,interrupts=async()=>(await agent.log()).filter(row=>row==='INTERRUPT').length;
@@ -73,8 +73,8 @@ async function openWithFirstPrompt(agent:ReportingAgent) {
   return showAgent(agent,'Answered: first question');
 }
 
-/** The co-existence cases 1 to 3 of `docs/agent-view.md` over the real GUI, for a reporting agent that `start` runs in a pane of one multiplexer. `pasted` is for an agent whose prompt box takes a prompt as one bracketed paste (OpenCode). */
-export function reportingAgentCases(multiplexer:string,start:()=>Promise<ReportingAgent>,pasted=false) {
+/** The co-existence cases 1 to 3 of `docs/agent-view.md` over the real GUI, for a reporting agent that `start` runs in a pane of one multiplexer. `opencode` selects its paste and two-Escape key profile. */
+export function reportingAgentCases(multiplexer:string,start:()=>Promise<ReportingAgent>,opencode=false) {
   describe(multiplexer,()=>{
     it('keeps one connection, one PTY and its scrollback, and writes nothing to the pane, when Terminal, Agent and Terminal are switched mid-turn',async()=>{
       const agent=await start(),{browser,terminal}=agent;
@@ -110,7 +110,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
 
     /** The codes the pane receives for a prompt sent as text and Enter, as the agent's key log records them; a paste's start and end markers each log their Escape. */
     const keyCodes=(text:string)=>Array.from(text,character=>String(character.codePointAt(0)));
-    const sentKeys=(text:string)=>pasted?['27',...keyCodes(text),'27']:keyCodes(text);
+    const sentKeys=(text:string)=>opencode?['27',...keyCodes(text),'27']:keyCodes(text);
 
     it('shows a prompt sent from the Agent view once in the pane and as a turn of the conversation',async()=>{
       const agent=await start(),{browser,terminal}=agent;
@@ -147,7 +147,7 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
     },180_000);
 
     // OpenCode keeps no `queue-operation` records: only Claude Code's transcript format carries the queue.
-    it.skipIf(pasted)('shows a prompt sent while the turn runs as one queued card and in the pane, and clears the card when the agent takes it',async()=>{
+    it.skipIf(opencode)('shows a prompt sent while the turn runs as one queued card and in the pane, and clears the card when the agent takes it',async()=>{
       const agent=await start(),{browser,terminal}=agent;
       await agent.typePrompt('hold the build and queue');
       await browser.waitUntil(async()=>(await agent.log()).includes('HOLD'),{timeout:20_000,timeoutMsg:'The held turn did not start'});
@@ -190,12 +190,12 @@ export function reportingAgentCases(multiplexer:string,start:()=>Promise<Reporti
       await waitWorking(agent,view);
       const keysBefore=await stopFromView(agent,view);
 
-      // A bare Escape is the whole interrupt; switching views must not send it again.
+      // OpenCode takes two separate Escapes; other agents take one. Switching views must not resend either.
       await showTerminal(agent);
       await browser.waitUntil(async()=>(await agent.terminal.getText()).includes('Interrupted by the user.'),{timeout:20_000,timeoutMsg:'The pane does not show the stopped agent'});
       await showAgent(agent,'Interrupted by the user.');
       await showTerminal(agent);
-      expect((await agent.keys()).slice(keysBefore)).toEqual(['27']);
+      expect((await agent.keys()).slice(keysBefore)).toEqual(opencode?['27','27']:['27']);
       expect((await agent.log()).filter(row=>row==='INTERRUPT')).toHaveLength(1);
       await agent.expectSubmitted(['hold the build']);
     },180_000);
