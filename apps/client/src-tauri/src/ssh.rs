@@ -742,6 +742,7 @@ impl client::Handler for HostVerifier {
 pub(crate) struct SshHandle {
     handle: Arc<client::Handle<HostVerifier>>,
     open_slots: Arc<Semaphore>,
+    open_wait_slots: Arc<Semaphore>,
     pub(crate) herdr_unix: std::sync::atomic::AtomicU8,
     /// The Herdr this connection runs, fixed on its first Herdr use.
     pub(crate) herdr_backend: crate::herdr_backend::Capture,
@@ -1220,6 +1221,7 @@ where
     Ok(SshHandle {
         handle: Arc::new(handle),
         open_slots: Arc::new(Semaphore::new(4)),
+        open_wait_slots: Arc::new(Semaphore::new(4)),
         herdr_unix: crate::herdr_path::new_cache(),
         herdr_backend: Default::default(),
         host_probe: Default::default(),
@@ -1813,7 +1815,31 @@ async fn open_owned_retained(
     if tokio::time::Instant::now() >= deadline {
         return Err(SshError::new("timeout", "Opening SSH channel timed out"));
     }
-    let permit=handle.open_slots.clone().try_acquire_owned().map_err(|_|SshError::new("ssh_open_busy","SSH channel openings await peer confirmation; reconnect if the peer remains unresponsive"))?;
+    let busy = || {
+        SshError::new(
+        "ssh_open_busy",
+        "SSH channel openings await peer confirmation; reconnect if the peer remains unresponsive",
+    )
+    };
+    let permit = match handle.open_slots.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => {
+            // Absorb a brief burst without releasing quarantined opens or queuing without bound.
+            let _waiting = handle.open_wait_slots.try_acquire().map_err(|_| busy())?;
+            let admission_deadline =
+                deadline.min(tokio::time::Instant::now() + Duration::from_secs(1));
+            tokio::select! {biased;
+                _ = lease.cancelled() => return Err(SshError::new("cancelled", "SSH channel opening cancelled")),
+                result = tokio::time::timeout_at(admission_deadline, handle.open_slots.clone().acquire_owned()) => {
+                    result.map_err(|_| busy())?.map_err(|_| busy())?
+                }
+            }
+        }
+    };
+    lease.check()?;
+    if tokio::time::Instant::now() >= deadline {
+        return Err(SshError::new("timeout", "Opening SSH channel timed out"));
+    }
     let transport = handle.handle.clone();
     let mut owner_gone = handle.open_owner_gone.subscribe();
     let original = lease.clone();
@@ -7207,13 +7233,32 @@ mod tests {
     async fn ready_confirmation_cannot_win_a_caller_poll_after_deadline() {
         delayed_open_poll(false).await;
     }
+    async fn held_open_fixture() -> (
+        (tempfile::TempDir, AppState),
+        Arc<SshHandle>,
+        TestServer,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let (host, server, task) = server(false).await;
+        let fixture = fixture_state();
+        let handle = password_handle(&fixture.1, &host).await;
+        server.hold_opens.store(true, Ordering::SeqCst);
+        (fixture, handle, server, task)
+    }
+
+    async fn wait_for_held_opens(server: &TestServer) {
+        timeout(Duration::from_secs(3), async {
+            while server.held_opens.lock().unwrap().len() != 4 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("all four opens must be admitted");
+    }
     async fn delayed_open_poll(late_confirmation: bool) {
         use std::{future::Future, task::Poll};
-        let (host, server, task) = server(false).await;
-        let (_dir, state) = fixture_state();
-        let handle = password_handle(&state, &host).await;
+        let (_fixture, handle, server, task) = held_open_fixture().await;
         let lease = access_lease();
-        server.hold_opens.store(true, Ordering::SeqCst);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         let mut opening = Box::pin(open_owned(
             &handle,
@@ -7295,14 +7340,80 @@ mod tests {
         assert!(server.opening_channel.lock().unwrap().is_none());
         task.abort();
     }
-    #[tokio::test]
-    async fn unconfirmed_channel_capacity_is_quarantined_until_last_owner_drops() {
-        let (host, server, task) = server(false).await;
-        let (_dir, state) = fixture_state();
-        let handle = password_handle(&state, &host).await;
+    async fn waiting_open_admission(cancel: bool) {
+        use std::{future::Future, task::Poll};
+        let (_fixture, handle, server, task) = held_open_fixture().await;
         let access = unlocked_access();
         let lease = ready_lease(&access);
-        server.hold_opens.store(true, Ordering::SeqCst);
+        let mut callers = tokio::task::JoinSet::new();
+        for _ in 0..4 {
+            let handle = handle.clone();
+            let lease = lease.clone();
+            callers.spawn(async move {
+                open_owned_channel(&handle, &lease, tokio::time::Instant::now() + OP_TIMEOUT).await
+            });
+        }
+        wait_for_held_opens(&server).await;
+        let mut fifth = Box::pin(open_owned_channel(
+            &handle,
+            &lease,
+            tokio::time::Instant::now() + OP_TIMEOUT,
+        ));
+        std::future::poll_fn(|cx| {
+            assert!(
+                fifth.as_mut().poll(cx).is_pending(),
+                "transient channel contention must wait before sending another open"
+            );
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(server.held_opens.lock().unwrap().len(), 4);
+        // The fifth caller already holds one waiting slot; fill the remaining three.
+        let waiting = handle.open_wait_slots.try_acquire_many(3).unwrap();
+        let overflow =
+            open_owned_channel(&handle, &lease, tokio::time::Instant::now() + OP_TIMEOUT).await;
+        assert!(matches!(overflow, Err(error) if error.kind == "ssh_open_busy"));
+        assert_eq!(server.held_opens.lock().unwrap().len(), 4);
+        drop(waiting);
+        if cancel {
+            access.lock().unwrap();
+            assert!(fifth.await.is_err());
+            assert_eq!(server.held_opens.lock().unwrap().len(), 4);
+            release_held_opens(&server).await;
+        } else {
+            let (_, first) = server.held_opens.lock().unwrap().pop().unwrap();
+            first.accept().await;
+            let confirm = async {
+                wait_for_held_opens(&server).await;
+                release_held_opens(&server).await;
+            };
+            let (result, ()) = tokio::join!(fifth, confirm);
+            assert!(
+                result.is_ok(),
+                "a released slot must admit the waiting caller"
+            );
+        }
+        while let Some(result) = callers.join_next().await {
+            assert_eq!(result.unwrap().is_ok(), !cancel);
+        }
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_transient_channel_open_waits_for_a_peer_confirmed_slot() {
+        waiting_open_admission(false).await;
+    }
+
+    #[tokio::test]
+    async fn revoked_channel_open_waiter_never_reaches_the_peer() {
+        waiting_open_admission(true).await;
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_channel_capacity_is_quarantined_until_last_owner_drops() {
+        let (_fixture, handle, server, task) = held_open_fixture().await;
+        let access = unlocked_access();
+        let lease = ready_lease(&access);
         let slots = handle.open_slots.clone();
         let core = Arc::downgrade(&handle.handle);
         let mut callers = tokio::task::JoinSet::new();
@@ -7332,13 +7443,7 @@ mod tests {
                 .await
             });
         }
-        timeout(Duration::from_secs(3), async {
-            while server.held_opens.lock().unwrap().len() != 4 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("all opens must be admitted before fixture revokes them");
+        wait_for_held_opens(&server).await;
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(4)).await;
         let expired = callers.join_next().await.unwrap().unwrap();
