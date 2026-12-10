@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftFolderTrust} from './agentDialogLiftTrust';
-import {readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
+import {codexAsyncNavigation, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
@@ -10,6 +10,7 @@ import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDia
 import {t} from './i18n/core';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
+import type {DialogAnswer} from './ChatTerminalInput';
 import AgentFormDock, {phaseNote, readForm, type Phase} from './AgentFormDock';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
@@ -166,6 +167,35 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (current()) setPhase('still');
   }
 
+  async function navigateAsync(action:'previous'|'next'|'skip') {
+    const {dialog:before, asyncForm:form, terminal:screen, control:bound}=latest.current;
+    const rows=before?.asyncQuestion?before.rows:form?.kind==='text'?form.rows:undefined;
+    if(!rows || !screen || !bound?.ready || !bound.asyncQuestions || !answerable || busy || otherFlight.current) return;
+    const navigation=codexAsyncNavigation(rows);
+    if(!navigation || (action==='next'&&!navigation.next)) return;
+    const sequence=++answerSequence.current;
+    const current=()=>answerSequence.current===sequence && latest.current.shown && latest.current.terminal===screen &&
+      latest.current.guard===guard && latest.current.sessionId===sessionId;
+    const unchanged=()=>{
+      const {length,rows:height}=screen.viewport();
+      const now=readCodexAsyncScreen(screen.readRows?.(length-height,height)??[]);
+      const seen=now?.kind==='choice'?now.dialog.rows:now?.kind==='text'?now.rows:undefined;
+      return JSON.stringify(seen)===JSON.stringify(rows);
+    };
+    const finish=(next:Phase)=>{if(current())setPhase(next);};
+    setPhase('sending');
+    await screen.readAgain?.();
+    if(!current() || !unchanged() || !await guard() || !current() || latest.current.control!==bound || !unchanged()){finish('stale');return;}
+    const input:DialogAnswer=action==='skip'?{kind:'skip_async_question',seen:rows}:{kind:'navigate_async_question',next:action==='next',seen:rows};
+    if(!await bound.answer(input)){finish('failed');return;}
+    for(let attempt=0;attempt<20;attempt++){
+      await pause(150);await screen.readAgain?.();
+      if(!current())return;
+      if(!unchanged()){finish('idle');return;}
+    }
+    finish('still');
+  }
+
   /** Chooses one option, or cancels the dialog (no target), only while the screen still shows the dialog the person chose from. Moving the highlight
    * comes first and is read back: Enter is pressed only once the dialog shows the chosen option highlighted. Each key carries the rows of the dialog
    * as just read, and the host reads the pane again right before pressing it: a pane that no longer shows exactly that dialog gets nothing. */
@@ -252,9 +282,15 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }
   const picked = confirm === undefined ? undefined : dialog?.options[confirm];
   const consequence = picked?.remember ? undefined : picked?.installs ? 'agentPickerInstall' : consequenceKey(dialog?.id, picked?.danger, picked?.label);
+  const nav=codexAsyncNavigation(dialog?.asyncQuestion?dialog.rows:asyncForm?.kind==='text'?asyncForm.rows:[]);
+  const navigation=nav?[
+    {id:'previous',label:t(nav.previous?'agentAsyncQuestionPrevious':'agentAsyncQuestionMain'),disabled:busy,onClick:()=>void navigateAsync('previous')},
+    ...nav.next?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:busy,onClick:()=>void navigateAsync('next')}]:[],
+    {id:'skip',label:t('agentAsyncQuestionSkip'),disabled:busy,onClick:()=>void navigateAsync('skip')},
+  ]:[];
   const actions = [
     ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
-    ...(asyncQuestion || folderTrust) ? reconnect : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
+    ...asyncQuestion ? [...navigation,...reconnect] : folderTrust ? reconnect : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
   ];
   if (asyncForm) {
     const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;
@@ -265,7 +301,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     return <DialogDock key="async-text" sessionId={sessionId} dialog={{
       id: 'codex-async-text', title: asyncForm.title, body: [...asyncForm.body, ...(asyncForm.value !== undefined ? [asyncForm.value] : [])], label: t('agentAsyncQuestions'),
       other: asyncForm.value === undefined ? {label: t('agentAsyncQuestionText'), submit: t('agentAsyncQuestionSubmit'), disabled: busy, onSubmit: text => void asyncAnswer(text)} : undefined,
-      status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: reconnect,
+      status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [...navigation,...reconnect],
     }}/>;
   }
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';

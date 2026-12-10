@@ -995,14 +995,21 @@ async function drawForm(page:Page,rows:string[],onKeys?:string) {
 }
 const formCard=(agent:Locator,name:string|RegExp)=>agent.getByRole('region',{name});
 
+const codexAsyncCapture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
+
+async function expectNativeAsyncInputs(page:Page,agent:Locator,expected:readonly object[]) {
+  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual(expected);
+  expect((await fixture(page)).stdin).toEqual([]);
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+}
+
 test('answers the live Codex follow-up queue entirely inside Agent view',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
-  const captured=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
-  await drawForm(page,captured('queued'),`
-    if(input.kind==='open_async_question')draw(${JSON.stringify(captured('choice'))});
-    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(captured('text'))});
-    if(input.kind==='type_async_question')draw(${JSON.stringify(captured('text'))}.map(row=>row.replace('Type your answer',input.text)));
+  await drawForm(page,codexAsyncCapture('queued'),`
+    if(input.kind==='open_async_question')draw(${JSON.stringify(codexAsyncCapture('choice'))});
+    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(codexAsyncCapture('text'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))}.map(row=>row.replace('Type your answer',input.text)));
   `);
   const openQuestion=agent.getByRole('button',{name:'Answer questions',exact:true});
   await expect(openQuestion).toBeEnabled({timeout:10_000});
@@ -1027,24 +1034,52 @@ test('answers the live Codex follow-up queue entirely inside Agent view',async({
 test('writes a custom Codex Other answer and confirms the exact echoed choice without Terminal',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
-  const capture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
-  await drawForm(page,capture('choice'),`
-    if(input.kind==='pick'&&!input.enter)draw(${JSON.stringify(capture('other'))});
-    if(input.kind==='type_async_question')draw(${JSON.stringify(capture('other-typed'))});
-    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(capture('text'))});
+  await drawForm(page,codexAsyncCapture('choice'),`
+    if(input.kind==='pick'&&!input.enter)draw(${JSON.stringify(codexAsyncCapture('other'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))});
+    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(codexAsyncCapture('text'))});
   `);
   const custom=agent.getByRole('textbox',{name:'Custom answer'});
   await expect(custom).toBeEnabled({timeout:10_000});
   await custom.fill('Mosaic');
   await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
   await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
-  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([
+  await expectNativeAsyncInputs(page,agent,[
     {kind:'pick',rows:2,enter:false,seen:expect.any(Array)},
     {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
     {kind:'pick',rows:0,enter:true,seen:expect.any(Array)},
   ]);
-  expect((await fixture(page)).stdin).toEqual([]);
-  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+});
+
+test('navigates and skips live Codex follow-up questions entirely inside Agent view',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  await drawForm(page,codexAsyncCapture('choice'),`
+    if(input.kind==='open_async_question')draw(${JSON.stringify(codexAsyncCapture('choice'))});
+    if(input.kind==='navigate_async_question')draw(input.next?${JSON.stringify(codexAsyncCapture('next-unanswered'))}:input.seen.some(row=>row.includes('prev question'))?${JSON.stringify(codexAsyncCapture('choice'))}:${JSON.stringify(codexAsyncCapture('queued'))});
+    if(input.kind==='skip_async_question')draw(input.seen.some(row=>row.includes('Which color'))?${JSON.stringify(codexAsyncCapture('text'))}:['› Ask Codex to do anything']);
+  `);
+  await agent.getByRole('button',{name:'Back to main prompt',exact:true}).click();
+  await expect(draftOf(page)).toBeVisible();
+  await agent.getByRole('button',{name:'Answer questions'}).click();
+  const next=agent.getByRole('button',{name:'Next question',exact:true});
+  await expect(next).toBeEnabled({timeout:10_000});await next.click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible();
+  await expect(next).toHaveCount(0);
+  await agent.getByRole('button',{name:'Previous question',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'Which color should we choose?'})).toBeVisible();
+  await agent.getByRole('button',{name:'Skip question',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible();
+  await agent.getByRole('button',{name:'Skip question',exact:true}).click();
+  await expect(draftOf(page)).toBeVisible();
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'open_async_question',seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:true,seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+  ]);
 });
 
 test('ticks the project MCP servers of a check list with the arrows and Space, reads each back, and confirms with Enable selected',async({page})=>{

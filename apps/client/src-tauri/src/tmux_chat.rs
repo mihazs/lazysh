@@ -1,6 +1,8 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
-use lazysh_common::codex_async_question::{async_queue_seen, async_text_seen};
+use lazysh_common::codex_async_question::{
+    async_navigation_seen, async_queue_seen, async_text_seen,
+};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -295,6 +297,15 @@ pub enum Input {
         text: String,
         seen: Vec<String>,
     },
+    /// A modified horizontal arrow in an expanded Codex question.
+    NavigateAsyncQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Ctrl+] skips the exact expanded Codex question.
+    SkipAsyncQuestion {
+        seen: Vec<String>,
+    },
     /// One Left arrow, which Claude Code's question dialog reads as the previous page, only if the pane still shows the page `seen` once.
     Back {
         seen: Vec<String>,
@@ -487,6 +498,16 @@ impl Input {
             Self::TypeAsyncQuestion { seen, .. } if !seen_valid(seen) || !async_text_seen(seen) => {
                 return Err(invalid())
             }
+            Self::NavigateAsyncQuestion { next, seen }
+                if !seen_valid(seen) || !async_navigation_seen(seen, *next) =>
+            {
+                return Err(invalid())
+            }
+            Self::SkipAsyncQuestion { seen }
+                if !seen_valid(seen) || !async_navigation_seen(seen, false) =>
+            {
+                return Err(invalid())
+            }
             Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
                 if !seen_valid(seen) =>
             {
@@ -508,7 +529,11 @@ impl Input {
         // Rewind is Codex's: its keys are never sent to another program.
         if matches!(
             self,
-            Self::Rewind { .. } | Self::OpenAsyncQuestion { .. } | Self::TypeAsyncQuestion { .. }
+            Self::Rewind { .. }
+                | Self::OpenAsyncQuestion { .. }
+                | Self::TypeAsyncQuestion { .. }
+                | Self::NavigateAsyncQuestion { .. }
+                | Self::SkipAsyncQuestion { .. }
         ) && source.agent != Agent::Codex
         {
             return Err(invalid());
@@ -570,7 +595,13 @@ impl Input {
                     }
                 )
             }
-            Self::OpenAsyncQuestion { .. } => format!("send-keys -t {pane} S-Left"),
+            Self::OpenAsyncQuestion { .. } | Self::NavigateAsyncQuestion { next: true, .. } => {
+                format!("send-keys -t {pane} S-Left")
+            }
+            Self::NavigateAsyncQuestion { next: false, .. } => {
+                format!("send-keys -t {pane} S-Right")
+            }
+            Self::SkipAsyncQuestion { .. } => format!("send-keys -t {pane} C-]"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -1119,6 +1150,8 @@ impl Control {
                 | Input::Rewind { seen, .. }
                 | Input::OpenAsyncQuestion { seen }
                 | Input::TypeAsyncQuestion { seen, .. }
+                | Input::NavigateAsyncQuestion { seen, .. }
+                | Input::SkipAsyncQuestion { seen }
                 | Input::Back { seen }
                 | Input::Next { seen } = &input
                 {
@@ -2004,6 +2037,57 @@ mod tests {
             key,
             seen: recorded_tail(screen, count),
         }
+    }
+
+    #[test]
+    fn codex_async_navigation_has_only_the_advertised_keys() {
+        let choice = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let text =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-next-unanswered.txt")
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+        for (input, key) in [
+            (
+                Input::NavigateAsyncQuestion {
+                    next: true,
+                    seen: choice.clone(),
+                },
+                "S-Left",
+            ),
+            (
+                Input::NavigateAsyncQuestion {
+                    next: false,
+                    seen: text.clone(),
+                },
+                "S-Right",
+            ),
+            (Input::SkipAsyncQuestion { seen: text.clone() }, "C-]"),
+        ] {
+            assert!(input
+                .validate_for(&ordinary_source_for(Agent::Codex))
+                .is_ok());
+            assert!(input
+                .validate_for(&ordinary_source_for(Agent::Claude))
+                .is_err());
+            assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+            assert_eq!(input.keys("%1").unwrap(), format!("send-keys -t %1 {key}"));
+            assert!(!input.is_key_answer());
+        }
+        assert!(Input::NavigateAsyncQuestion {
+            next: true,
+            seen: text
+        }
+        .validate()
+        .is_err());
+        assert!(Input::SkipAsyncQuestion {
+            seen: vec!["wrong".into()]
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! Proposed optional protocol, not a stock Herdr API. Secret-bearing values
 //! use redacted Debug; errors contain finite codes only.
 
-use super::codex_async_question::{async_queue_seen, async_text_seen};
+use super::codex_async_question::{async_navigation_seen, async_queue_seen, async_text_seen};
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,15 @@ pub enum Input {
         text: String,
         seen: Vec<String>,
     },
+    /// Modified arrow in an expanded Codex question.
+    NavigateAsyncQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Skip an expanded Codex question.
+    SkipAsyncQuestion {
+        seen: Vec<String>,
+    },
     /// Escape, written only while the screen shows `seen` once.
     Dismiss {
         seen: Vec<String>,
@@ -129,6 +138,8 @@ pub(crate) enum DialogKey {
     Down,
     Enter,
     ShiftLeft,
+    ShiftRight,
+    SkipQuestion,
 }
 
 const PICK_ROWS: i8 = 30;
@@ -184,6 +195,12 @@ impl Input {
                     && seen_valid(seen)
                     && async_text_seen(seen)
             }
+            Self::NavigateAsyncQuestion { next, seen } => {
+                seen_valid(seen) && async_navigation_seen(seen, *next)
+            }
+            Self::SkipAsyncQuestion { seen } => {
+                seen_valid(seen) && async_navigation_seen(seen, false)
+            }
             Self::Dismiss { seen } => seen_valid(seen),
         }
     }
@@ -191,7 +208,11 @@ impl Input {
     /// The keys of a dialog answer, as a person presses them. Empty for any other input.
     pub(crate) fn dialog_keys(&self) -> Vec<DialogKey> {
         let (key, count, enter) = match self {
-            Self::OpenAsyncQuestion { .. } => return vec![DialogKey::ShiftLeft],
+            Self::OpenAsyncQuestion { .. } | Self::NavigateAsyncQuestion { next: true, .. } => {
+                return vec![DialogKey::ShiftLeft]
+            }
+            Self::NavigateAsyncQuestion { next: false, .. } => return vec![DialogKey::ShiftRight],
+            Self::SkipAsyncQuestion { .. } => return vec![DialogKey::SkipQuestion],
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
             Self::Pick { rows, enter, .. } => {
@@ -215,7 +236,9 @@ impl Input {
             Self::Pick { seen, .. }
             | Self::Dismiss { seen }
             | Self::OpenAsyncQuestion { seen }
-            | Self::TypeAsyncQuestion { seen, .. } => Some(seen),
+            | Self::TypeAsyncQuestion { seen, .. }
+            | Self::NavigateAsyncQuestion { seen, .. }
+            | Self::SkipAsyncQuestion { seen } => Some(seen),
             _ => None,
         }
     }
@@ -267,6 +290,51 @@ mod tests {
         let mut wrong = seen;
         wrong[2] = "← to answer".into();
         assert!(!Input::OpenAsyncQuestion { seen: wrong }.valid());
+    }
+
+    #[test]
+    fn expanded_async_question_only_takes_the_observed_navigation_keys() {
+        let seen = [
+            "• Queued follow-up inputs",
+            "",
+            "  What name should we use?",
+            "",
+            "  Type your answer",
+            "",
+            "  enter submit   ^] skip   shift+→ main prompt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        for (input, key) in [
+            (
+                Input::NavigateAsyncQuestion {
+                    next: false,
+                    seen: seen.clone(),
+                },
+                DialogKey::ShiftRight,
+            ),
+            (
+                Input::SkipAsyncQuestion { seen: seen.clone() },
+                DialogKey::SkipQuestion,
+            ),
+        ] {
+            assert!(input.valid());
+            assert_eq!(input.dialog_keys(), [key]);
+            assert_eq!(input.seen(), Some(seen.as_slice()));
+        }
+        assert!(!Input::NavigateAsyncQuestion {
+            next: true,
+            seen: seen.clone()
+        }
+        .valid());
+        let mut next = seen;
+        next.push("  shift+← next question".into());
+        let input = Input::NavigateAsyncQuestion {
+            next: true,
+            seen: next,
+        };
+        assert!(input.valid());
+        assert_eq!(input.dialog_keys(), [DialogKey::ShiftLeft]);
     }
 
     #[test]

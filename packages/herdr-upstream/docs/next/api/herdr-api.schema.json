@@ -2367,6 +2367,52 @@
             },
             {
               "additionalProperties": false,
+              "description": "Modified arrow in an expanded Codex question.",
+              "properties": {
+                "kind": {
+                  "const": "navigate_async_question",
+                  "type": "string"
+                },
+                "next": {
+                  "type": "boolean"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "next",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Skip an expanded Codex question.",
+              "properties": {
+                "kind": {
+                  "const": "skip_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "Escape, written only while the screen shows `seen` once.",
               "properties": {
                 "kind": {

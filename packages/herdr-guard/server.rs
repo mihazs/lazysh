@@ -513,7 +513,9 @@ impl HeadlessServer {
                 Input::Select { .. }
                 | Input::Submit { .. }
                 | Input::Pick { .. }
-                | Input::OpenAsyncQuestion { .. } => keys
+                | Input::OpenAsyncQuestion { .. }
+                | Input::NavigateAsyncQuestion { .. }
+                | Input::SkipAsyncQuestion { .. } => keys
                     .into_iter()
                     .flat_map(|key| dialog_key_bytes(runtime, key))
                     .collect(),
@@ -534,9 +536,18 @@ fn dialog_key_bytes(runtime: &crate::terminal::TerminalRuntime, key: DialogKey) 
         DialogKey::Up => KeyCode::Up,
         DialogKey::Down => KeyCode::Down,
         DialogKey::Enter => KeyCode::Enter,
-        DialogKey::ShiftLeft => {
-            return runtime
-                .encode_terminal_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT).into())
+        DialogKey::ShiftLeft | DialogKey::ShiftRight => {
+            let code = if key == DialogKey::ShiftLeft {
+                KeyCode::Left
+            } else {
+                KeyCode::Right
+            };
+            return runtime.encode_terminal_key(KeyEvent::new(code, KeyModifiers::SHIFT).into());
+        }
+        DialogKey::SkipQuestion => {
+            return runtime.encode_terminal_key(
+                KeyEvent::new(KeyCode::Char(']'), KeyModifiers::CONTROL).into(),
+            )
         }
     };
     runtime.encode_terminal_key(KeyEvent::new(code, KeyModifiers::NONE).into())

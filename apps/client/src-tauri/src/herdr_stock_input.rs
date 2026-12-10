@@ -95,6 +95,8 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::Insert { .. }
         | Input::CycleMode {}
         | Input::OpenAsyncQuestion { .. }
+        | Input::NavigateAsyncQuestion { .. }
+        | Input::SkipAsyncQuestion { .. }
         | Input::TypeAsyncQuestion { .. } => return None,
     };
     Some(format!(

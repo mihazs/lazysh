@@ -42,6 +42,7 @@ it('shows the pending queue without holding the composer, opens it once and answ
   });
   fireEvent.click(button('Green'));
   const input=await screen.findByRole('textbox',{name:'Your answer'});
+  await waitFor(()=>expect((input as HTMLInputElement).disabled).toBe(false));
   fireEvent.change(input,{target:{value:'Mosaic'}});
   await waitFor(()=>{
     expect(screen.getByText('Composer held')).toBeTruthy();
@@ -174,4 +175,56 @@ it('does not submit the custom choice when the echoed row differs or its questio
   await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('The dialog changed'),{timeout:4000});
   expect(answer).toHaveBeenCalledTimes(1);
   expect(answer.mock.calls[0][0].kind).toBe('type_async_question');
+});
+
+it('navigates only actions advertised by the expanded live question and never switches views',async()=>{
+  const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const next=dialogScreen('codex-0.175.0-async-next-unanswered');
+  const sequence:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    sequence.push(body);
+    if(body.kind==='open_async_question')mounted.screenOf.set(choice);
+    else if(body.kind==='navigate_async_question')mounted.screenOf.set(body.next?next:body.seen.some(row=>row.includes('prev question'))?choice:queue);
+    else if(body.kind==='skip_async_question')mounted.screenOf.set(body.seen.some(row=>row.includes('Which color'))?text:['› Ask Codex to do anything']);
+    return true;
+  };
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Back to main prompt').disabled).toBe(false));
+  fireEvent.click(button('Back to main prompt'));
+  await screen.findByText('Pending questions: 2');
+  await waitFor(()=>expect(button('Answer questions').disabled).toBe(false));
+  fireEvent.click(button('Answer questions'));
+  await waitFor(()=>expect(button('Next question').disabled).toBe(false));
+  fireEvent.click(button('Next question'));
+  await screen.findByText('What name should we use?');
+  expect(screen.queryByRole('button',{name:'Next question'})).toBeNull();
+  await waitFor(()=>expect(button('Previous question').disabled).toBe(false));
+  fireEvent.click(button('Previous question'));
+  await screen.findByText('Which color should we choose?');
+  await waitFor(()=>expect(button('Skip question').disabled).toBe(false));
+  fireEvent.click(button('Skip question'));
+  await screen.findByText('What name should we use?');
+  await waitFor(()=>expect(button('Skip question').disabled).toBe(false));
+  fireEvent.click(button('Skip question'));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Skip question'})).toBeNull());
+  expect(sequence).toEqual([
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'open_async_question',seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:true,seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+  ]);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('does not navigate an async question whose guarded readback changed',async()=>{
+  const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Back to main prompt').disabled).toBe(false));
+  mounted.guard.mockImplementation(async()=>{mounted.screenOf.set(text);return true;});
+  fireEvent.click(button('Back to main prompt'));
+  await screen.findByText('What name should we use?');
+  expect(answer).not.toHaveBeenCalled();
 });

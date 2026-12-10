@@ -89,3 +89,11 @@ export function readCodexOtherEcho(before: LiftedDialog, text: string, rows: rea
   const edited=value.slice(prefix.length);
   return edited===text ? {kind:'ready',rows:now.dialog.rows} : edited==='Other' || (edited && text.startsWith(edited)) ? {kind:'waiting'} : {kind:'changed'};
 }
+
+/** Navigation is offered solely for the actions printed by the recognized expanded form. */
+export function codexAsyncNavigation(rows:readonly string[]) {
+  const foot=rows.findIndex(row=>/^ {2}enter submit\b/.test(row));
+  const hint=rows.slice(foot).map(row=>row.trim()).join(' ').replace(/\s+/g,' ');
+  if(foot<0 || !footer.test(hint)) return undefined;
+  return {previous:hint.includes('prev question'),next:hint.endsWith('next question')};
+}

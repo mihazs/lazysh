@@ -101,16 +101,19 @@ fn async_other_seen(seen: &[String]) -> bool {
         && async_footer(&seen[selected + 1..])
 }
 
-fn async_footer(rows: &[String]) -> bool {
-    let footer = rows
-        .iter()
+fn normalized_footer(rows: &[String]) -> String {
+    rows.iter()
         .flat_map(|row| row.split_whitespace())
         .collect::<Vec<_>>()
         .join(" ")
         .replace("⌃]", "^]")
         .replace("ctrl+]", "^]")
         .replace("⇧→", "shift+→")
-        .replace("⇧←", "shift+←");
+        .replace("⇧←", "shift+←")
+}
+
+fn async_footer(rows: &[String]) -> bool {
+    let footer = normalized_footer(rows);
     let Some(rest) = footer.strip_prefix("enter submit ^] skip shift+→ ") else {
         return false;
     };
@@ -122,6 +125,28 @@ fn async_footer(rows: &[String]) -> bool {
             )
         })
     })
+}
+
+/// Only an expanded question with the complete observed footer accepts navigation or skip.
+pub fn async_navigation_seen(seen: &[String], next: bool) -> bool {
+    let Some(foot) = seen
+        .iter()
+        .position(|row| row.starts_with("  enter submit"))
+    else {
+        return false;
+    };
+    foot >= 5
+        && seen
+            .first()
+            .is_some_and(|row| row == "• Queued follow-up inputs")
+        && seen
+            .iter()
+            .filter(|row| row.trim() == "• Queued follow-up inputs")
+            .count()
+            == 1
+        && seen[1..foot].iter().any(|row| !row.trim().is_empty())
+        && async_footer(&seen[foot..])
+        && (!next || normalized_footer(&seen[foot..]).ends_with("shift+← next question"))
 }
 
 #[cfg(test)]
@@ -174,6 +199,27 @@ mod tests {
         ] {
             assert!(!async_text_seen(&rows(&invalid)));
         }
+    }
+
+    #[test]
+    fn navigation_requires_the_expanded_question_and_advertised_next_action() {
+        let expanded = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt";
+        assert!(async_navigation_seen(&rows(expanded), false));
+        assert!(!async_navigation_seen(&rows(expanded), true));
+        let expanded = format!("{expanded}\n  shift+← next question");
+        assert!(async_navigation_seen(&rows(&expanded), true));
+        for invalid in [
+            expanded.replace("next question", "queued messages"),
+            expanded.replace("^] skip", "esc to interrupt"),
+            expanded.replace("• Queued follow-up inputs", "Question 1/2"),
+            format!("{expanded}\nextra"),
+        ] {
+            assert!(!async_navigation_seen(&rows(&invalid), true));
+        }
+        assert!(!async_navigation_seen(
+            &rows("• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer"),
+            false
+        ));
     }
 
     #[test]

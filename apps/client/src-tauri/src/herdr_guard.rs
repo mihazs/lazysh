@@ -824,6 +824,8 @@ fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
         | Input::Pick { .. }
         | Input::OpenAsyncQuestion { .. }
         | Input::TypeAsyncQuestion { .. }
+        | Input::NavigateAsyncQuestion { .. }
+        | Input::SkipAsyncQuestion { .. }
         | Input::Dismiss { .. } => {}
         Input::Insert { text } if text.len() <= crate::tmux_jump::chat::SEND_MAX => {}
         _ => return Err(Fault::Invalid),
