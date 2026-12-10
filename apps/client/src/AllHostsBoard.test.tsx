@@ -89,6 +89,20 @@ describe('board that merges connected hosts', () => {
     expect(screen.getByText('Showing 2 of 6 reported sessions')).toBeTruthy();
   });
 
+  it('marks only the report whose own host verified the process, even for the same agent and session ID', async () => {
+    hostsAnswer({
+      'ssh-build': [report('same', '/srv/app', 'Build report', {liveProcess:true})],
+      'ssh-staging': [report('same', '/srv/app', 'Staging report')],
+    });
+    render(<AgentPanel sessionId="ssh-build" hostKey="host-build" hostLabel="Build box" hosts={[build, staging]} showHerdr={false}/>);
+    const local=await screen.findByText('Build report');
+    expect(local.closest('button')?.getAttribute('aria-description')).toBe('Live process');
+    fireEvent.click(screen.getByRole('button', {name: 'All hosts'}));
+    const other=await screen.findByText('Staging report');
+    expect(other.closest('button')?.hasAttribute('aria-description')).toBe(false);
+    expect(screen.getByText('Live process').closest('button')?.getAttribute('aria-description')).toBe('Live process');
+  });
+
   it('shows a failing host its own error row, keeps the others and recovers on a later read', async () => {
     vi.useFakeTimers();
     const failing = new Set(['ssh-staging']);

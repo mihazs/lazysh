@@ -327,6 +327,10 @@ to a relay, and an older companion ignores it.
 
 It is a claim, not proof of a session: one process can report several sessions (the OpenCode plugin does), and a
 nearer agent of another provider in the chain makes the owner ambiguous, so none is recorded.
+For each displayed snapshot row, the companion revalidates the exact recorded process against the local
+owner, start time and agent type. Only successful checks add `liveProcess: true` and a Live process label on
+the existing Agent activity row; the identity itself remains private. Unprovable or exited processes leave
+the report intact without a label. This is informational and never authorizes input or transcript access.
 
 `correlate::correlate` attaches a live process to a stored session only when the claim revalidates at use: the PID is
 a live (not exited) process owned by the same user, its `/proc` start time equals the recorded one and it is still that

@@ -92,9 +92,56 @@ fn a_recorded_process_is_correlated_while_it_lives_and_not_after_it_exits() {
         [("Claude Code", "s1", agent.id())]
     );
 
+    let snapshot = || {
+        let output = process::run(
+            Command::new(env!("CARGO_BIN_EXE_lazysh-agent"))
+                .env("LAZYSH_STATE_DIR", state.path())
+                .args(["snapshot", "--limit", "5"]),
+            b"",
+        );
+        assert!(output.status.success());
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    // An independently reported session has no correlated process and must remain unmarked.
+    ingest_under(
+        directory.path(),
+        state.path(),
+        "codex",
+        &PAYLOAD.replace("s1", "s2"),
+    );
+    let rows = |value: serde_json::Value| {
+        value["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                assert!(row.get("process").is_none());
+                assert!(row.get("pid").is_none());
+                assert!(row.get("startTime").is_none());
+                assert!(row.get("uid").is_none());
+                (
+                    row["sessionId"].as_str().unwrap().to_owned(),
+                    row.get("liveProcess").cloned(),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        rows(snapshot()),
+        [
+            ("s1".into(), Some(serde_json::json!(true))),
+            ("s2".into(), None)
+        ]
+        .into()
+    );
+
     agent.kill().unwrap();
     agent.wait().unwrap();
     assert_eq!(correlate(&store).unwrap(), []);
+    assert_eq!(
+        rows(snapshot()),
+        [("s1".into(), None), ("s2".into(), None)].into()
+    );
     // The report itself is kept: only the process claim stopped being provable.
     assert!(store
         .session_process("Claude Code", "s1")
