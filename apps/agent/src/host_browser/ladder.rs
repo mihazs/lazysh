@@ -16,9 +16,9 @@ const WINDOW: Duration = Duration::from_millis(800);
 /// A window with fewer produced frames than this is an idle page, which costs nothing and proves nothing.
 const MIN_FRAMES: u32 = 4;
 /// The rate at which a stream is useful to look at; a page that produces less is only held to what it produces.
-const USEFUL_FPS: f32 = 15.0;
+const USEFUL_FPS: u128 = 15;
 /// The share of the wanted rate the device must acknowledge for a rung to fit.
-const FIT: f32 = 0.8;
+const FIT_PERCENT: u128 = 80;
 /// A rung that kept fitting this long is left for the next one up; if that one does not fit, it is left again
 /// within a window.
 // shortcut: a link that cannot hold the next rung retries it every ten seconds, at the cost of one bad window;
@@ -198,15 +198,17 @@ impl Ladder {
     }
 
     fn judge(&mut self, now: Instant) {
-        let seconds = now.duration_since(self.window).as_secs_f32();
+        let elapsed = now.duration_since(self.window).as_nanos();
         if self.produced < MIN_FRAMES {
             // Silence cannot demonstrate link recovery or count towards a measured fitting interval.
             self.settled = now;
             self.restart(now);
             return;
         }
-        let wanted = (self.produced as f32 / seconds).min(USEFUL_FPS);
-        let fits = self.delivered as f32 / seconds >= FIT * wanted;
+        // Compare frame counts scaled by one second, not independently rounded frame rates.
+        let second = Duration::from_secs(1).as_nanos();
+        let wanted = (u128::from(self.produced) * second).min(USEFUL_FPS * elapsed);
+        let fits = 100 * u128::from(self.delivered) * second >= FIT_PERCENT * wanted;
         self.restart(now);
         if !fits {
             self.settled = now;
@@ -291,6 +293,31 @@ mod tests {
         // 30 of 60 acknowledged is more than the 15 a second that is useful.
         assert!(sim.run(9, 60, 30).is_empty());
         assert_eq!(sim.rung(), (Rung::High, false));
+    }
+
+    #[test]
+    fn fit_accepts_exact_equality_at_the_produced_ratio_and_useful_rate_cap() {
+        let start = Instant::now();
+        // Real sparse Firefox window: five frames produced, four acknowledged.
+        let irregular = Duration::from_nanos(802_543_300);
+        for (elapsed, produced, delivered, expected) in [
+            (irregular, 5, 4, Rung::High),
+            (irregular, 5, 3, Rung::Balanced),
+            (SECOND, 60, 12, Rung::High),
+            (SECOND, 60, 11, Rung::Balanced),
+            (SECOND + Duration::from_nanos(1), 60, 12, Rung::Balanced),
+            (SECOND - Duration::from_nanos(1), 60, 12, Rung::High),
+        ] {
+            let mut ladder = Ladder::new(start);
+            (0..produced).for_each(|_| ladder.produced());
+            (0..delivered).for_each(|_| ladder.delivered());
+            ladder.tick(start + elapsed);
+            assert_eq!(
+                ladder.rung(),
+                (expected, false),
+                "{elapsed:?}, {produced}/{delivered}"
+            );
+        }
     }
 
     #[test]
