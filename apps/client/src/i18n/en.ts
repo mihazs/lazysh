@@ -2946,6 +2946,7 @@ export const english = {
   agentMirrorSyncing: "Syncing…",
   agentMirrorFailed: "Not mirrored: the terminal did not take the text.",
   agentMirrorStuck: "Not mirrored: the terminal's message box could not be emptied.",
+  agentMirrorUnverified: "Draft kept: the complete agent input could not be verified.",
   agentMirrorRetry: "Retry",
   agentMirrorSkipped: "Not mirrored: the terminal's message box holds other text than this draft.",
   agentComposerInsert: "Insert",

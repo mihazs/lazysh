@@ -172,7 +172,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
   const blocked=problem?.key==='chatHerdrBlocked';
-  const sendable=ready && !holdSend && !uncertainDraft && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && mirror?.note!=='syncing' && !holdSend && !uncertainDraft && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
@@ -380,7 +380,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
     {clipboardError && <p role="alert" className="agent-composer-note">{uiErrorText(clipboardError)}</p>}
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
-    {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck'} as const)[mirror.note])}
+    {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck',unverified:'agentMirrorUnverified'} as const)[mirror.note])}
       {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
     {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}

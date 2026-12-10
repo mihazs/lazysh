@@ -1,0 +1,13 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Line 1: this is the owned draft.
+  Line 2: this is the owned draft.
+  Line 3: this is the owned draft.
+  Line 4: this is the owned draft.
+  Line 5: this is the owned draft.
+  Line 6: this is the owned draft.
+  Line 7: this is the owned draft.
+  Line 8: this is the owned draft.
+  Line 9: this is the owned draft.
+  Line 10: this is the owned draft.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

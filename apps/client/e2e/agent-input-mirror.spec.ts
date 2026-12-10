@@ -150,3 +150,15 @@ test('writes an edited draft into a box that draws the agent\'s suggestion back 
   await expect(field).toHaveValue('');
   await expect(agent.getByText(/Not mirrored/)).toHaveCount(0);
 });
+
+test('keeps a long Claude draft native when the complete visible box cannot be verified',async({page})=>{
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=composer(agent);
+  const draft=Array.from({length:60},(_,i)=>`Owned sentence ${i+1}, keep this draft.`).join(' ').slice(0,2000);
+  await field.fill(draft);
+  await expect(agent.getByText('Draft kept: the complete agent input could not be verified.')).toBeVisible();
+  await expect(field).toHaveValue(draft);
+  expect(await box(page)).toBe('');
+  expect(await writes(page)).toEqual([]);
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+});

@@ -88,7 +88,8 @@ export function readInputBox(agent: string, screen: readonly string[], faint?: r
   const reading = (text: string, caret?: number): BoxReading => profile.suggests && faint && rows.every((_, index) => faint[first + index]) ? {box: {kind: 'empty'}, suggestion: text} : {box: {kind: 'text', text, ...caret !== undefined && {caret}, ...history && {history: true as const}}};
   if (parts.length === 1 && (!parts[0] || profile.placeholder.test(parts[0]))) return {box: {kind: 'empty'}};
   if (parts.length > 1 && (!parts.every(part => narrow.test(part)) || !width)) return {box: unknown};
-  const {text, starts} = joinRows(parts, rows.map(row => row.length), width ?? 0);
+  // Claude wraps at or before the last two columns of its full-width rule (measured on 2.1.326).
+  const {text, starts} = joinRows(parts, rows.map(row => row.length), Math.max(0,(width ?? 0)-(agent==='Claude Code'?3:0)));
   return reading(text, cursor && caretAt(parts, starts, cursor.y - first, cursor.x - 2));
 }
 
@@ -116,4 +117,12 @@ function bareBox(lines: readonly string[], mark: string, columns?: number): Foun
 export function readScreenBox(screen: ScreenSource, agent: string): BoxReading {
   const {length, rows} = screen.viewport(), first = length - rows;
   return readInputBox(agent, screen.readRows?.(first, rows) ?? [], screen.readFaintRows?.(first, rows, {start: profiles[agent]?.mark.length ?? 0, end: 1 << 20}), screen.cursor?.(), screen.size?.().columns);
+}
+
+
+// Claude shows at most twenty rows of its editor; a taller draft is clipped behind the ↑ more rule.
+export function claudeBoxViewport(screen:ScreenSource):{columns:number;rows:number}|undefined {
+  const {length,rows}=screen.viewport();
+  const found=ruledBox((screen.readRows?.(length-rows,rows)??[]).map(row=>row.trimEnd()));
+  return found?.width?{columns:found.width,rows:Math.min(20,Math.max(0,rows-4))}:undefined;
 }
