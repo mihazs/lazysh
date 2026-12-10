@@ -15,7 +15,29 @@ WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 apps/client/bench/waydr
 
 The class works through one native session of the real app: it chooses Native in Settings, connects to the owned OpenSSH of this host, and runs the cases in order; a case that fails is recorded and the next one runs. Fingers are `UiDevice` taps and swipes on screen coordinates read from the page and the surface, the test taps the guest's installed software keyboard, and the observations are the core's text, `PixelCopy` of the surface, the clipboard and the logcat. The result is `native-acceptance.json` (run id, device, the native probe's answer including the adapter, and one entry per case with `pass`, `fail` or `not-testable`, its priority when failing, what it observed and why it failed), copied beside the lane's evidence.
 
-For a supplemental run on an owned Android emulator with SwiftShader, set the instrumentation argument `lazyshSoftwareGpu=true` using the debug build. The report includes the adapter returned by the native probe.
+For a supplemental run on an explicitly owned AOSP Android emulator with SwiftShader, set the instrumentation argument `lazyshSoftwareGpu=true` using the debug build. Use the existing [owned software keyboard helper](../../tests/support/androidSsh.ts) for the duration of the run: Android can report visible IME insets while the hardware-keyboard preference suppresses the actual software keys. The helper validates the emulator and LatinIME, sets the preference only when needed, and restores the prior value. The native acceptance requires accessible guest keys as well as the inset. The report includes the adapter returned by the native probe.
+
+For an already installed app/test pair and an existing owned SSH fixture on the emulator, the following runs the real class with that helper. Use only the explicit isolated emulator serial and the fixture path created by the owned SSH setup:
+
+```sh
+ANDROID_SERIAL=emulator-5554 LAZYSH_SSH_FIXTURE='/data/local/tmp/lazysh-ui-ssh-<nonce>/fixture.json' bun -e '
+import { ownedSoftwareKeyboard } from "./tests/support/androidSsh";
+const adb = process.env.ADB || "adb", serial = process.env.ANDROID_SERIAL;
+const path = process.env.LAZYSH_SSH_FIXTURE;
+if (!serial || !path) throw new Error("Explicit owned emulator and fixture are required");
+const owner = await ownedSoftwareKeyboard(adb, serial);
+try {
+  const child = Bun.spawn([adb,"-s",serial,"shell","am","instrument","-w","-r",
+    "-e","waitForActivitiesToComplete","false","-e","lazyshSoftwareGpu","true",
+    "-e","lazyshSshFixture",path,"-e","class","app.lazysh.client.NativeAcceptanceTest",
+    "app.lazysh.client.test/androidx.test.runner.AndroidJUnitRunner"], {stdout:"pipe",stderr:"inherit"});
+  const output = await new Response(child.stdout).text();
+  console.log(output);
+  if (await child.exited !== 0 || !/^OK \(1 test\)$/m.test(output)) process.exitCode = 1;
+} finally { await owner.restore(); }'
+```
+
+The owned API 36 AOSP comparison with the helper restored the original disabled hardware-keyboard preference after the run. The unchanged packaged v2.39.0 app and the independent clipboard-preview acceptance correction ([#4462](https://github.com/mihazs/lazysh/issues/4462)) passed all 22 runnable native cases (five explicitly not testable), in 162.688 s; both terminal and composer keyboard cases used real visible guest keys. Finite receipt SHA-256 `90017f1837954d427af17ccce3b77e8ee5161ff7c158a58e9ebc6994121cc943`. This is emulator, not Waydroid, physical-device or vendor-keyboard qualification.
 
 ## Resize-spanning touch observation
 

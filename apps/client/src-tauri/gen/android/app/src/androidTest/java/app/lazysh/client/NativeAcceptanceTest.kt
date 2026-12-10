@@ -275,8 +275,11 @@ class NativeAcceptanceTest {
                 if (softKeyboardShown()) device.pressBack()
                 PageDriver.poll("the soft keyboard to finish hiding", 20) { (!softKeyboardShown()).takeIf { it } }
                 surfaceTap(0.5, 0.3)
-                PageDriver.poll("the soft keyboard", 20) { softKeyboardShown().takeIf { it } }
-                put("keyboardShown", true).put("imePackage", inputMethodPackage())
+                // An IME window can report visible insets while hardware input suppresses the actual keyboard.
+                val keys = PageDriver.poll("the visible guest keyboard keys", 20) {
+                    keyboardKeys().takeIf { softKeyboardShown() && it.isNotEmpty() }
+                }
+                put("keyboardShown", true).put("imePackage", inputMethodPackage()).put("keys", JSONArray(keys))
             }
             case("type-with-the-guest-keyboard", "Typing with the guest's input method reaches the shell and is echoed", "P0") {
                 put("keys", JSONArray(keyboardKeys()))
