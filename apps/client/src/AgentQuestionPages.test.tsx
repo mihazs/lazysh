@@ -69,7 +69,7 @@ it('stops with a message, sending nothing more, when a key leaves the terminal o
   expect(screen.getByRole('button', {name: 'Blue'})).toHaveProperty('disabled', true);
 }, 10000);
 
-/** A three-question dialog drawn like the recorded two-question one (the tab row grows by one tab). */
+/** Three actual Claude Code 2.1.326 pages, captured with local fixture responses. */
 /** Red is answered and the card is on page 2 of 3. */
 async function answerRed() {
   await ready('Red');
@@ -77,13 +77,8 @@ async function answerRed() {
   await waitFor(() => expect(screen.getByText('2 of 3')).toBeTruthy());
 }
 const tap = (name: string, page: string) => {fireEvent.click(screen.getByRole('button', {name})); return waitFor(() => expect(screen.getByText(page)).toBeTruthy());};
-const three = [...questions, {question: 'Pick a shape.', multiple: false, options: [{label: 'Round'}, {label: 'Square'}]}];
-const tab = (done: string) => `←  ${done}  ✔ Submit  →`;
-const third = {
-  first: pages.first.map(row => row.replace(/^←.*/, tab('☐ Color  ☐ Size  ☐ Shape'))),
-  second: pages.second.map(row => row.replace(/^←.*/, tab('☒ Color  ☐ Size  ☐ Shape'))),
-  third: ['─'.repeat(100), tab('☒ Color  ☒ Size  ☐ Shape'), 'Pick a shape.', '❯ 1. Round', '  2. Square'],
-};
+const three = [...questions, {question: 'Pick a finish.', multiple: false, options: [{label: 'Matte'}, {label: 'Gloss'}]}];
+const third = {first: dialogScreen('claude-2.1.326-question-3-page1'), second: dialogScreen('claude-2.1.326-question-3-page2'), third: dialogScreen('claude-2.1.326-question-3-page3')};
 
 it('goes back to the page before, sending the left arrow only with the page block the terminal shows', async () => {
   const {terminal, sent} = card(arrowReply);
@@ -161,4 +156,30 @@ it('steps back through a three-question dialog page by page', async () => {
   await waitFor(() => expect(screen.getByText('1 of 4')).toBeTruthy());
   expect(sent.map(key => key.kind)).toEqual(['back', 'back']);
   expect(screen.queryByRole('button', {name: 'Back'})).toBeNull();
+});
+
+
+it('cancels a recorded single-question dialog with its exact guarded Escape and no Back or Next', async () => {
+  const rows=dialogScreen('ask-single'), terminal=fakeTerminal(rows), sent:DialogAnswer[]=[];
+  const answerer=vi.fn(async (answer:DialogAnswer)=>{sent.push(answer);return true;});
+  render(<QuestionAnswers questions={[{...questions[0],question:'Which color do you want to pick?',header:'Color'}]} answerer={answerer} screen={terminal.terminal}/>);
+  expect(screen.queryByRole('button',{name:'Back'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Next'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Cancel the question'}));
+  await waitFor(()=>expect(sent).toHaveLength(1));
+  expect(sent[0].kind).toBe('dismiss');
+  expect(runsOn(rows,(sent[0] as Extract<DialogAnswer,{kind:'dismiss'}>).seen)).toBe(1);
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Cancel the question'})).toHaveProperty('disabled',true));
+  expect(screen.getByRole('button',{name:'Red'})).toHaveProperty('disabled',true);
+  fireEvent.click(screen.getByRole('button',{name:'Red'}));expect(sent).toHaveLength(1);
+});
+
+it('sends no single-page cancel when the live question changed after the card was drawn', async () => {
+  const rows=dialogScreen('ask-single'), terminal=fakeTerminal(rows);
+  const answerer=vi.fn(async (_answer:DialogAnswer)=>true);
+  render(<QuestionAnswers questions={[{...questions[0],question:'Which color do you want to pick?',header:'Color'}]} answerer={answerer} screen={terminal.terminal}/>);
+  terminal.set(rows.map(row=>row.replace('Which color do you want to pick?','A different question?')),false);
+  fireEvent.click(screen.getByRole('button',{name:'Cancel the question'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('Nothing was sent');
+  expect(answerer).not.toHaveBeenCalled();
 });
