@@ -24,7 +24,7 @@ import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishBlockingQuestionGuard, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
-import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
+import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
