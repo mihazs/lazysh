@@ -2,13 +2,13 @@ import {expect,it} from 'vitest';
 import {copyFile,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {ReportingAgent,TmuxReportingAgent} from './reportingAgent';
+import {HerdrReportingAgent,ReportingAgent,TmuxReportingAgent} from './reportingAgent';
 import {ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
 
-it('uploads an image and sends its host path once to the bound tmux agent',async()=>{
-  const agent=await TmuxReportingAgent.start(fixture),{browser,gui}=agent;
+it.each(['tmux','guarded Herdr'] as const)('uploads an image and sends its host path once to the bound %s agent',async kind=>{
+  const agent=await (kind==='tmux'?TmuxReportingAgent.start(fixture):HerdrReportingAgent.start(fixture)),{browser,gui}=agent;
   await agent.type('first question');
   await browser.waitUntil(async()=>(await agent.submitted()).length===1,{timeout:20_000});
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Agent"]`)).click();
@@ -17,10 +17,24 @@ it('uploads an image and sends its host path once to the bound tmux agent',async
   const draft=await view.$('textarea[aria-label="Draft for this terminal"]');
   await draft.setValue('Describe ');
   await (await view.$('button[aria-label="Add attachment"]')).click();
+  await (await browser.$('button=Choose file')).waitForDisplayed({timeout:5000});
   const image=join(gui.directory,'theme-qr.png');
   await copyFile(fileURLToPath(new URL('../src-tauri/fixtures/theme-qr.png',import.meta.url)),image);
-  // WebDriver supplies the chosen file; upload and delivery use the real app and owned SSH server.
-  await (await view.$('input[aria-label="Choose attachment"]')).setValue(image);
+  // The hidden picker is intentionally inert to pointer input. Expose just its control for WebDriver's
+  // interactability check; WebDriver still supplies the file, and the real upload/delivery handle it.
+  const picker='section.agent-view:not([hidden]) input[aria-label="Choose attachment"]';
+  const originalStyle=await browser.execute((selector:string)=>{
+    const input=document.querySelector<HTMLInputElement>(selector);
+    if(!input || input.type!=='file' || input.disabled)throw new Error('Owned attachment picker unavailable');
+    const style=input.getAttribute('style');
+    Object.assign(input.style,{position:'fixed',top:'10px',left:'10px',width:'10px',height:'10px',opacity:'1',pointerEvents:'auto',zIndex:'1000'});
+    return style;
+  },picker);
+  try {await (await browser.$(picker)).setValue(image);}
+  finally {await browser.execute((selector:string,style:string|null)=>{
+    const input=document.querySelector(selector);
+    if(input)style===null?input.removeAttribute('style'):input.setAttribute('style',style);
+  },picker,originalStyle);}
   await browser.waitUntil(async()=>(await draft.getValue()).includes('[Image #1]'),{timeout:30_000,timeoutMsg:'The uploaded image did not appear in the draft'});
   const send=await view.$('button[aria-label="Send to the agent"]');
   await browser.waitUntil(()=>send.isEnabled(),{timeout:20_000});await send.click();
@@ -29,10 +43,12 @@ it('uploads an image and sends its host path once to the bound tmux agent',async
   const match=/^Describe '([^']+)'\s*$/.exec(submitted[1]);
   expect(match?.[1]).toMatch(/^\/tmp\/lazysh-[a-f0-9]+-theme-qr\.png$/);
   expect(await readFile(join(agent.ssh.directory,'namespace-root',match![1]))).toEqual(await readFile(image));
+  await browser.waitUntil(async()=>await draft.getValue()==='' && (await view.getText()).includes('Answered: Describe') && !await (await view.$('.agent-composer-receipt')).isDisplayed(),{timeout:30_000,timeoutMsg:'The delivered image prompt did not settle from the agent transcript'});
   await (await browser.$(`${ReportingAgent.switcher} button[aria-label="Terminal"]`)).click();
   await agent.terminal.waitForDisplayed({timeout:20_000});
   const painted=`> ${submitted[1].trimEnd()}`;
   await browser.waitUntil(async()=>(await agent.terminal.getText()).includes(painted),{timeout:20_000,timeoutMsg:'The image prompt did not appear in the terminal'});
   expect((await agent.terminal.getText()).split(painted)).toHaveLength(2);
   await agent.expectSubmitted(['first question',submitted[1]]);
+  if(kind==='guarded Herdr')await agent.pane(); // The other owned receiver must have received no bytes.
 },180_000);
