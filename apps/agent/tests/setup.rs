@@ -9,6 +9,7 @@ use std::{
     os::unix::fs::{symlink, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Output},
+    time::{Duration, Instant},
 };
 
 struct Host {
@@ -44,14 +45,28 @@ impl Host {
         self.run_as(&self.binary, args)
     }
     fn run_as(&self, binary: &Path, args: &[&str]) -> Output {
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(args)
             .env_clear()
             .env("HOME", &self.home)
             .env("LAZYSH_STATE_DIR", self.home.join("state"))
-            .env("PATH", "/usr/bin:/bin")
-            .output()
-            .unwrap()
+            .env("PATH", "/usr/bin:/bin");
+        // A parallel test can briefly inherit a freshly copied executable's
+        // writable descriptor. ETXTBSY means exec refused before the child ran.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match command.output() {
+                Ok(output) => return output,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(error) => panic!("could not start owned setup executable: {error}"),
+            }
+        }
     }
     fn json(&self, args: &[&str]) -> (bool, Value) {
         let output = self.run(args);
@@ -74,6 +89,24 @@ impl Host {
 }
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
+}
+
+#[test]
+fn a_busy_private_executable_is_started_once_after_the_writer_closes() {
+    let host = Host::new();
+    let script = host.write(
+        "busy-script",
+        "#!/bin/sh\nprintf 'started\\n' >> \"$HOME/starts\"\n",
+    );
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let writer = fs::OpenOptions::new().write(true).open(&script).unwrap();
+    // Hold the exact inode writable while the first exec is attempted.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(writer);
+    });
+    assert!(host.run_as(&script, &[]).status.success());
+    assert_eq!(read(&host.home.join("starts")), "started\n");
 }
 
 #[test]
