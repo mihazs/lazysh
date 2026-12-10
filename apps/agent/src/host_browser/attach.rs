@@ -341,12 +341,17 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let directory = directory_with(&format!("{port}\n/devtools/browser/x\n"));
-        let found = chrome(directory.path(), "Chromium").unwrap();
-        assert_eq!(found.id, format!("chrome-{port}"));
-        assert_eq!(
-            found.summary(),
-            json!({"id": found.id, "browser": "chrome", "name": "Chromium"})
-        );
+        let found = chrome(directory.path(), "Chromium");
+        if cfg!(unix) {
+            let found = found.unwrap();
+            assert_eq!(found.id, format!("chrome-{port}"));
+            assert_eq!(
+                found.summary(),
+                json!({"id": found.id, "browser": "chrome", "name": "Chromium"})
+            );
+        } else {
+            assert_eq!(found, None, "no owner attestation on this platform");
+        }
         drop(listener);
         assert_eq!(
             chrome(directory.path(), "Chromium"),

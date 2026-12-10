@@ -212,19 +212,57 @@ mod tests {
         frame["params"]["mode"] = json!("url");
         assert!(Forms::default().request(&frame, "owned", 3).is_none());
     }
+    #[test]
+    #[ignore = "owned child process for the ACP stdio test"]
+    fn owned_stdio_child() {
+        if std::env::var_os("LAZYSH_OWNED_ACP_STDIO").is_none() {
+            return;
+        }
+        use std::io::Write;
+        let frame = request(
+            json!({"type":"object","properties":{"choice":{"type":"string","enum":["a","b"]}},"required":["choice"]}),
+        );
+        println!("{frame}");
+        std::io::stdout().flush().unwrap();
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&answer).unwrap(),
+            json!({"jsonrpc":"2.0","id":"q1","result":{"action":"accept","content":{"choice":"b"}}})
+        );
+    }
+
     #[tokio::test]
     async fn owned_stdio_fixture_receives_only_explicit_correlated_response() {
-        let mut child = Command::new("/bin/sh").arg("-c").arg(r#"
-            printf '%s\n' '{"jsonrpc":"2.0","id":"q1","method":"elicitation/create","params":{"sessionId":"owned","mode":"form","message":"Choose","requestedSchema":{"type":"object","properties":{"choice":{"type":"string","enum":["a","b"]}},"required":["choice"]}}}'
-            IFS= read -r answer
-            case "$answer" in *'"id":"q1"'*'"action":"accept"'*'"choice":"b"'*) exit 0 ;; *) exit 2 ;; esac
-        "#).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        timeout(Duration::from_secs(2), reader.read_line(&mut line))
-            .await
-            .unwrap()
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "--nocapture",
+                "--quiet",
+                "antigravity_acp_forms::tests::owned_stdio_child",
+            ])
+            .env("LAZYSH_OWNED_ACP_STDIO", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
             .unwrap();
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let line = timeout(Duration::from_secs(2), async {
+            let mut line = String::new();
+            // The Rust test runner prints its own short preamble before the child frame.
+            for _ in 0..4 {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                if line.starts_with('{') {
+                    return line;
+                }
+            }
+            panic!("owned ACP child did not send its JSON frame");
+        })
+        .await
+        .unwrap();
         let mut engine = Forms::default();
         let display = engine
             .request(&serde_json::from_str::<Value>(&line).unwrap(), "owned", 3)
