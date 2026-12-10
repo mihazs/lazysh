@@ -365,8 +365,15 @@ test('the real pending-plan gate ignores empty fragments and skips a superseded 
   expect(await Bun.file(output).text()).toBe('count=0\n');
   expect(await Bun.file(join(directory, 'release-plan.json')).exists()).toBe(false);
 
+  // A reachable origin without a main ref is an error, not an empty plan or a stale checkout.
+  await successful(directory, ['git', 'branch', '-m', 'main', 'missing-main-ref']);
+  await writeFile(output, '');
+  expect((await command(directory, args, options)).code).not.toBe(0);
+  expect(await Bun.file(output).text()).toBe('');
+  expect(await Bun.file(join(directory, 'release-plan.json')).exists()).toBe(false);
   await successful(directory, ['git', 'remote', 'remove', 'origin']);
   expect((await command(directory, args, options)).code).not.toBe(0);
+  expect(await Bun.file(output).text()).toBe('');
   expect(workflow.jobs['version-pr'].steps.find((step: any) => step.id === 'version').if).toBe("steps.pending.outputs.count != '0'");
 }, 60_000);
 
