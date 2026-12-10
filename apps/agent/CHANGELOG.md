@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.39.2
+
+### Patch Changes
+
+- fix(test): make desktop companion acceptance fixtures platform-aware ([#4455](https://github.com/mihazs/lazysh/pull/4455))
+
+  <details><summary>Details</summary>
+
+  Run the same owned ACP JSON exchange on all supported desktop hosts, assert the existing browser ownership refusal where attestation is unsupported, and update the native discovery and Windows companion probe checks. No runtime defaults or guards change.
+
+  </details>
+
 ## 2.39.1
 
 No changes in this release.
