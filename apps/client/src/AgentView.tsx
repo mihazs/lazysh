@@ -23,8 +23,8 @@ import AgentFreshInput from './AgentFreshInput';
 import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
-import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
-import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
+import {publishAnswerGuard, publishAnswerScreen, publishBlockingQuestionGuard, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
+import {hostScreen, herdrStillRuns, herdrStillWaits, screenRows, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
 import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
@@ -393,6 +393,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
   const askGuard = childOpen ? undefined : answerable ? answerGuard : herdrClaude ? herdrGuard : zellijAgent?.agent === 'claude' ? zellijAsks : undefined;
   useEffect(() => {publishAnswerGuard(sessionId, askGuard); return () => publishAnswerGuard(sessionId, undefined);}, [sessionId, askGuard]);
+  // Codex reports a blocking request_user_input as working; only the closed, screen-checked blocking keys may use this exact reported pane.
+  const blockingGuard=useCallback(async()=>await reportedState()!==undefined,[reportedState]);
+  const canBlock=tmux&&!selected&&row?.agent==='Codex'&&!!row.paneId;
+  useEffect(()=>{publishBlockingQuestionGuard(sessionId,canBlock?blockingGuard:undefined);return()=>publishBlockingQuestionGuard(sessionId,undefined);},[sessionId,canBlock,blockingGuard]);
   // The screen of the pane the composer and the question card read: the followed agent's own pane, or the session's terminal.
   const paneScreen = herdrAgent ? herdrReadable ? herdrView : undefined : zellijAgent ? zellijReadable ? zellijView : undefined : !selected ? terminal : undefined;
   useEffect(() => {publishAnswerScreen(sessionId, childOpen?undefined:paneScreen); return () => publishAnswerScreen(sessionId, undefined);}, [sessionId, paneScreen, childOpen]);

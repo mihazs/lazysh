@@ -363,9 +363,10 @@ it('does not send a second answer while the first answer is still pending', asyn
   await closedByOneEnter();
 });
 
-it('says the notes box of a Codex question waits in the terminal and sends nothing', async () => {
+it('keeps an unrecognized Codex notes box read-only in Agent View and sends nothing', async () => {
   mount(onTmux(fixture('codex-question-notes')), {agent: 'Codex'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentAsyncQuestionUnreadable'));
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
   expect(screen.queryAllByRole('button').map(button => button.textContent)).not.toContain('Green');
   expect(keys()).toEqual([]);
 });
@@ -375,10 +376,14 @@ it.each([
   ['Claude Code', 'ask-single', /Which color do you want to pick\?/, 'Type something'],
 ])('shows the live %s question and the terminal affordance when no answer card is available', async (agent, file, question, input) => {
   const {onShowTerminal} = mount(onTmux(fixture(file)), {agent, waiting: 'question'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
+  expect((await screen.findByRole('status')).textContent).toBe(t(agent==='Codex'?'agentAsyncQuestionUnreadable':'agentWaitingInTerminal'));
   expect(screen.getByText(question).textContent).toContain(input);
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+  if(agent==='Codex'){
+    expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();expect(onShowTerminal).not.toHaveBeenCalled();
+  }else{
+    fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
+    expect(onShowTerminal).toHaveBeenCalledOnce();
+  }
   expect(keys()).toEqual([]);
 });
 

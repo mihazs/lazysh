@@ -1010,6 +1010,30 @@ async function expectNativeAsyncInputs(page:Page,agent:Locator,expected:readonly
   await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
 }
 
+for(const recorded of [true,false])test(`answers the live Codex blocking question with native custom notes (recorded=${recorded})`,async({page})=>{
+  await open(page);
+  await claudeHere(page,{as:{name:'Codex',agent:'codex',session:'codex-thread'},state:'working',transcript:{activity:'waiting',messages:[
+    {id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]},
+    ...recorded?[{id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'request_user_input',text:'{}',card:{kind:'question',questions:[{question:'Which color should we choose?',multiple:false,options:[{label:'Red',description:'Choose red.'},{label:'Green',description:'Choose green.'}]}]}}]}]:[]]}});
+  const capture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-blocking-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
+  const marked=(rows:string[])=>rows.map(row=>row.replace(/^ {2}[› ] (\d)\. /,(_,n:string)=>`  ${n==='3'?'›':' '} ${n}. `));
+  const notes=marked(capture('empty')).map(row=>!recorded&&/^ {2}─+$/.test(row)?'':row);
+  await drawForm(page,capture('choices'),`
+    if(input.kind==='pick_blocking_question'&&!input.enter)draw(${JSON.stringify(marked(capture('choices')))});
+    if(input.kind==='toggle_blocking_notes')draw(${JSON.stringify(notes)});
+    if(input.kind==='type_blocking_notes')draw(${JSON.stringify(notes.map(row=>row.replace('Add notes','Violet')))}.map(row=>row.replace('Violet',input.text)));
+    if(input.kind==='pick_blocking_question'&&input.enter)draw(['› Ask Codex to do anything']);
+  `);
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const agent=agentView(page),card=agent.getByRole('region',{name:'Question',exact:true});
+  const note=card.getByRole('button',{name:'Add notes or custom answer'});await expect(note).toBeEnabled();await note.click();
+  await card.getByRole('button',{name:'None of the above',exact:true}).click();
+  const field=card.getByRole('textbox',{name:'Custom answer'});await expect(field).toBeEnabled();await field.fill('Violet');
+  await card.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect.poll(async()=>(await typedInputs(page)).length).toBe(4);
+  await expectNativeAsyncInputs(page,agent,[{kind:'pick_blocking_question',rows:2,enter:false,seen:expect.any(Array)},{kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Violet',seen:expect.any(Array)},{kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
+});
+
 test('answers the live Codex follow-up queue entirely inside Agent view',async({page})=>{
   await open(page);
   const agent=await showAgent(page);

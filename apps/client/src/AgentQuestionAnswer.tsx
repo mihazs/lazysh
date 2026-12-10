@@ -6,6 +6,8 @@ import DialogDock, {type DockAction} from './AgentDialogDock';
 import {t} from './i18n/core';
 import {useComposerControl} from './agentDialogAnswer';
 import {nativeDialogStatus,reconnectDialog} from './AgentFormDock';
+import CodexBlockingNotesDock from './CodexBlockingNotesDock';
+import {codexNotesVisible,readCodexBlockingNotes,type BlockingNotesScreen} from './agentDialogLiftCodexBlocking';
 
 type Question = Readonly<{question: string; header?: string; multiple: boolean; options: readonly Readonly<{label: string; description?: string}>[]}>;
 // Claude Code numbers its options with digits and adds "Type something" after them: at most 8 options leave it a digit.
@@ -62,11 +64,13 @@ export function QuestionReadOnly({questions, dock}: {questions: readonly Questio
  * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it.
  * With the pane's `screen` the card follows the page the terminal shows (also one the person moved in the terminal), sends nothing to a page it is not on,
  * and stops with a message when a key leaves the terminal on the same page. Without one it counts the pages itself. */
-export default function QuestionAnswers({questions, answerer, keys = 'claude', screen, dock}: {questions: readonly Question[]; answerer?: DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string}) {
+export default function QuestionAnswers({questions, answerer, blockingAnswerer, keys = 'claude', screen, dock}: {questions: readonly Question[]; answerer?: DialogAnswerer; blockingAnswerer?:DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string}) {
   const control=useComposerControl(dock??'');
   const available=!!answerer&&!control?.busy;
   const connectionStatus=!answerer?nativeDialogStatus(control,!control?.ready,false):control?.busy?t('agentAsyncQuestionBusy'):undefined;
   const reconnect=reconnectDialog(control);
+  const [codexRows,setCodexRows]=useState<readonly string[]>([]);
+  const lastBlocking=useRef<BlockingNotesScreen|undefined>(undefined);
   const [index, setIndex] = useState(0);
   const [sent, setSent] = useState<Readonly<Record<number, string>>>({});
   const [review, setReview] = useState(false);
@@ -82,16 +86,17 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
     setReview(page === 'review');
     if (page === 'review') {const next = reviewAnswers(rows); setListed(now => now.join('\n') === next.join('\n') ? now : next);} else setIndex(page);
   };
-  const pageNow = () => screen ? questionPage(keys, rowsNow(screen), questions) : undefined;
   useEffect(() => {
     if (!screen) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = () => {
       timer = undefined;
-      const page = pageNow();
+      const rows=rowsNow(screen);
+      if(keys==='codex')setCodexRows(rows);
+      const page = questionPage(keys,rows,questions);
       setKnown(page !== undefined);
       if (page === undefined || flying.current) return;
-      show(page, rowsNow(screen));
+      show(page, rows);
     };
     follow();
     const subscription = screen.subscribe(() => {timer ??= setTimeout(follow, 150);}, ['output']);
@@ -100,7 +105,9 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
   /** Before a key: false (and the card moves to the page the terminal shows) when the terminal is not on `expected`. */
   const onPage = async (expected: QuestionPage) => {
     if (!screen) return true;
-    const page = questionPage(keys, await readScreen(screen), questions);
+    const rows=await readScreen(screen);
+    if(keys==='codex'&&codexNotesVisible(rows))return false;
+    const page = questionPage(keys, rows, questions);
     if (page === undefined || page === expected) return true;
     show(page, rowsNow(screen));
     return false;
@@ -147,6 +154,13 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
   ] : [];
   const moved = moving === 'stale' ? t('agentPickerStale') : moving === 'failed' ? t('agentAnswerFailed') : moving === 'stalled' ? t('agentQuestionStalled') : undefined;
   const sentLines = questions.flatMap((question, page) => sent[page] && (review || page < index) ? [sent[page]] : []);
+  const matchesBlocking=(block:BlockingNotesScreen)=>questions.length===1&&block.dialog.title===questions[0].question&&
+    block.dialog.options.length===questions[0].options.length+1&&questions[0].options.every((option,index)=>block.dialog.options[index].label===option.label&&(!option.description||block.dialog.options[index].detail===option.description.trim().replace(/\s+/g,' ')));
+  const blocking=keys==='codex'&&screen?readCodexBlockingNotes(codexRows):undefined;
+  const exactBlocking=blocking&&matchesBlocking(blocking)?blocking:undefined;
+  if(exactBlocking)lastBlocking.current=exactBlocking;
+  if(keys==='codex'&&screen&&lastBlocking.current&&matchesBlocking(lastBlocking.current)&&(control?.blockingNotes===true||exactBlocking?.notes))return <CodexBlockingNotesDock block={exactBlocking} last={lastBlocking.current} screen={screen} dock={dock} answerer={blockingAnswerer} available={!!blockingAnswerer&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={blockingAnswerer?(control?.busy?t('agentAsyncQuestionBusy'):undefined):connectionStatus} reconnect={reconnect}/>;
+  if(keys==='codex'&&codexNotesVisible(codexRows))return <QuestionReadOnly questions={questions} dock={dock}/>;
   if (review) return <DialogDock sessionId={dock} dialog={{
     id: 'question', title: t('agentQuestionReview'), label: t('chatQuestionTitle'), progress: pages > 1 ? {page: pages, pages} : undefined,
     // The answers the terminal lists, not only the lines this card sent (an answer given or changed in the terminal shows too).

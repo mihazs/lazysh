@@ -98,7 +98,10 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::NavigateAsyncQuestion { .. }
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
-        | Input::TypeAsyncQuestion { .. } => return None,
+        | Input::TypeAsyncQuestion { .. }
+        | Input::PickBlockingQuestion { .. }
+        | Input::ToggleBlockingNotes { .. }
+        | Input::TypeBlockingNotes { .. } => return None,
     };
     Some(format!(
         "herdr --session {} {rest}",

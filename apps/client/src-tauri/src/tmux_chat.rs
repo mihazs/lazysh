@@ -3,6 +3,9 @@ use super::*;
 use lazysh_common::codex_async_question::{
     async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
 };
+use lazysh_common::codex_blocking_question::{
+    blocking_question_move_seen, blocking_question_seen, BlockingQuestion,
+};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -310,6 +313,21 @@ pub enum Input {
     ClearAsyncQuestion {
         seen: Vec<String>,
     },
+    /// One guarded move or Enter on the exact single blocking question (never both in one command).
+    PickBlockingQuestion {
+        rows: i8,
+        enter: bool,
+        seen: Vec<String>,
+    },
+    /// Tab toggles the exact single blocking Codex question notes editor.
+    ToggleBlockingNotes {
+        seen: Vec<String>,
+    },
+    /// Literal short text only into an exact empty blocking Codex notes editor, without Enter.
+    TypeBlockingNotes {
+        text: String,
+        seen: Vec<String>,
+    },
     /// One Left arrow, which Claude Code's question dialog reads as the previous page, only if the pane still shows the page `seen` once.
     Back {
         seen: Vec<String>,
@@ -465,7 +483,10 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if let Self::Type { text } | Self::TypeAsyncQuestion { text, .. } = self {
+        if let Self::Type { text }
+        | Self::TypeAsyncQuestion { text, .. }
+        | Self::TypeBlockingNotes { text, .. } = self
+        {
             if !(1..=TYPE_MAX).contains(&text.len())
                 || text
                     .chars()
@@ -517,6 +538,34 @@ impl Input {
             {
                 return Err(invalid())
             }
+            Self::PickBlockingQuestion { rows, enter, seen }
+                if !seen_valid(seen)
+                    || !(-9..=9).contains(rows)
+                    || (*rows == 0 && !enter)
+                    || (*rows != 0 && *enter)
+                    || if *enter {
+                        !matches!(
+                            blocking_question_seen(seen),
+                            Some(BlockingQuestion::Choices | BlockingQuestion::WrittenNotes)
+                        )
+                    } else {
+                        !blocking_question_move_seen(seen, *rows)
+                    } =>
+            {
+                return Err(invalid())
+            }
+            Self::ToggleBlockingNotes { seen }
+                if !seen_valid(seen) || blocking_question_seen(seen).is_none() =>
+            {
+                return Err(invalid())
+            }
+            Self::TypeBlockingNotes { text, seen }
+                if text == "Add notes"
+                    || !seen_valid(seen)
+                    || blocking_question_seen(seen) != Some(BlockingQuestion::EmptyNotes) =>
+            {
+                return Err(invalid())
+            }
             Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
                 if !seen_valid(seen) =>
             {
@@ -544,6 +593,9 @@ impl Input {
                 | Self::NavigateAsyncQuestion { .. }
                 | Self::SkipAsyncQuestion { .. }
                 | Self::ClearAsyncQuestion { .. }
+                | Self::PickBlockingQuestion { .. }
+                | Self::ToggleBlockingNotes { .. }
+                | Self::TypeBlockingNotes { .. }
         ) && source.agent != Agent::Codex
         {
             return Err(invalid());
@@ -586,7 +638,9 @@ impl Input {
     fn keys(&self, pane: &str) -> Result<String> {
         self.validate()?;
         let command = match self {
-            Self::Send { text } | Self::TypeAsyncQuestion { text, .. } => {
+            Self::Send { text }
+            | Self::TypeAsyncQuestion { text, .. }
+            | Self::TypeBlockingNotes { text, .. } => {
                 // Only generated ASCII hex enters tmux's newline-framed parser.
                 let bytes = text
                     .as_bytes()
@@ -613,6 +667,20 @@ impl Input {
             }
             Self::SkipAsyncQuestion { .. } => format!("send-keys -t {pane} C-]"),
             Self::ClearAsyncQuestion { .. } => format!("send-keys -t {pane} C-u"),
+            Self::PickBlockingQuestion { rows, enter, .. } => {
+                let keys = if *enter {
+                    "Enter".to_owned()
+                } else {
+                    std::iter::repeat_n(
+                        if *rows < 0 { "Up" } else { "Down" },
+                        usize::from(rows.unsigned_abs()),
+                    )
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                };
+                format!("send-keys -t {pane} {keys}")
+            }
+            Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -1164,6 +1232,9 @@ impl Control {
                 | Input::NavigateAsyncQuestion { seen, .. }
                 | Input::SkipAsyncQuestion { seen }
                 | Input::ClearAsyncQuestion { seen }
+                | Input::PickBlockingQuestion { seen, .. }
+                | Input::ToggleBlockingNotes { seen }
+                | Input::TypeBlockingNotes { seen, .. }
                 | Input::Back { seen }
                 | Input::Next { seen } = &input
                 {
@@ -2051,6 +2122,124 @@ mod tests {
         }
     }
 
+    fn assert_codex_question_source(input: &Input) {
+        assert!(input
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert!(input
+            .validate_for(&ordinary_source_for(Agent::Claude))
+            .is_err());
+        assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+    }
+
+    #[test]
+    fn codex_blocking_notes_have_only_the_exact_tab_and_literal_text_keys() {
+        let choices =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+        let empty = include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-empty.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let written: Vec<_> = empty
+            .iter()
+            .map(|row| {
+                row.replace("  › 2.", "    2.")
+                    .replace("    3.", "  › 3.")
+                    .replace("Add notes", "Violet")
+            })
+            .collect();
+        let toggle = Input::ToggleBlockingNotes {
+            seen: choices.clone(),
+        };
+        let moved = Input::PickBlockingQuestion {
+            rows: 2,
+            enter: false,
+            seen: choices.clone(),
+        };
+        assert!(moved
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert_eq!(moved.keys("%1").unwrap(), "send-keys -t %1 Down Down");
+        for rows in [-1, 3] {
+            assert!(Input::PickBlockingQuestion {
+                rows,
+                enter: false,
+                seen: choices.clone()
+            }
+            .validate()
+            .is_err());
+        }
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: written.clone()
+        }
+        .validate()
+        .is_ok());
+        assert!(Input::PickBlockingQuestion {
+            rows: 1,
+            enter: true,
+            seen: choices.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(Input::PickBlockingQuestion {
+            rows: 1,
+            enter: false,
+            seen: written.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: empty.clone()
+        }
+        .validate()
+        .is_err());
+        let typed = Input::TypeBlockingNotes {
+            text: "Violet".into(),
+            seen: empty.clone(),
+        };
+        for input in [&toggle, &typed] {
+            assert_codex_question_source(input);
+            assert!(!input.is_key_answer());
+        }
+        assert_eq!(toggle.keys("%1").unwrap(), "send-keys -t %1 Tab");
+        assert_eq!(
+            typed.keys("%1").unwrap(),
+            "send-keys -t %1 -H 56 69 6f 6c 65 74"
+        );
+        assert!(Input::ToggleBlockingNotes {
+            seen: written.clone()
+        }
+        .validate()
+        .is_ok());
+        for seen in [choices, written] {
+            assert!(Input::TypeBlockingNotes {
+                text: "x".into(),
+                seen
+            }
+            .validate()
+            .is_err());
+        }
+        assert!(Input::TypeBlockingNotes {
+            text: "Add notes".into(),
+            seen: empty
+        }
+        .validate()
+        .is_err());
+        if let Some(bytes) = bytes_received_by_a_real_pane(toggle, 1) {
+            assert_eq!(bytes, "09");
+        }
+        if let Some(bytes) = bytes_received_by_a_real_pane(typed, 6) {
+            assert_eq!(bytes, "56 69 6f 6c 65 74");
+        }
+    }
+
     #[test]
     fn codex_async_clear_only_accepts_the_exact_existing_text() {
         let draft = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text-draft.txt");
@@ -2104,13 +2293,7 @@ mod tests {
             ),
             (Input::SkipAsyncQuestion { seen: text.clone() }, "C-]"),
         ] {
-            assert!(input
-                .validate_for(&ordinary_source_for(Agent::Codex))
-                .is_ok());
-            assert!(input
-                .validate_for(&ordinary_source_for(Agent::Claude))
-                .is_err());
-            assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+            assert_codex_question_source(&input);
             assert_eq!(input.keys("%1").unwrap(), format!("send-keys -t %1 {key}"));
             assert!(!input.is_key_answer());
         }

@@ -2,11 +2,13 @@ import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftFolderTrust} from './agentDialogLiftTrust';
+import {codexNotesVisible,readCodexBlockingNotes} from './agentDialogLiftCodexBlocking';
+import CodexBlockingNotesDock from './CodexBlockingNotesDock';
 import {codexAsyncNavigation, readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
-import {publishDialogOpen, useComposerControl, useQuestionCard} from './agentDialogAnswer';
+import {publishDialogOpen, useComposerControl, useQuestionCard, useBlockingQuestionAnswerer} from './agentDialogAnswer';
 import {t} from './i18n/core';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
@@ -51,7 +53,7 @@ function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agen
     if (!terminal || !active) {setState({lift: none, rows: []}); return;}
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {timer = undefined; const lift = readLift(terminal, agent); const {length, rows} = terminal.viewport();
-      const screen = lift.kind === 'unliftable' ? terminal.readRows?.(length - rows, rows) ?? [] : [];
+      const screen = lift.kind === 'unliftable' || (agent==='Codex'&&lift.kind==='dialog'&&lift.dialog.body[0]?.startsWith('Question ')) ? terminal.readRows?.(length - rows, rows) ?? [] : [];
       setState(previous => same(previous.lift, lift) && JSON.stringify(previous.rows) === JSON.stringify(screen) ? previous : {lift, rows: screen});};
     read();
     const subscription = terminal.subscribe(() => {timer ??= setTimeout(read, 150);}, ['output']);
@@ -99,12 +101,14 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
 }) {
   const {lift: screenLift, rows: screenRows} = useScreenLift(terminal, shown, agent);
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
+  const blockingScreen=shown&&agent==='Codex'&&!asyncOnly?readCodexBlockingNotes(screenRows):undefined;
   const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion)) ? none : screenLift;
   // A Claude approval has its own card, and so has a question the conversation shows as a card. A question with no card (the
   // records do not have it yet, or are not read) is still shown here, as drawn, with a path to the terminal.
   const questionCard = useQuestionCard(sessionId);
-  const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!questionScreen(agent, screenRows)));
+  const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!blockingScreen || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
+  const blockingAnswerer=useBlockingQuestionAnswerer(sessionId);
   const dialog = lift.kind === 'dialog' ? lift.dialog : undefined;
   const folderTrust = dialog?.id === 'folder-trust';
   const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
@@ -302,6 +306,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
+  if(blockingScreen&&terminal&&!ownCard&&(control?.blockingNotes===true||blockingScreen.notes))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={control?.blockingNotes===true} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||!!blockingAnswerer),false)} reconnect={reconnect}/>;
+  if(shown&&agent==='Codex'&&!ownCard&&codexNotesVisible(screenRows)&&!blockingScreen)return <DialogDock sessionId={sessionId} dialog={{id:'codex-blocking-unknown',title:t('chatQuestionTitle'),status:t('agentAsyncQuestionUnreadable'),children:<pre className="agent-dialog-screen">{questionScreen(agent,screenRows)}</pre>,actions:reconnect}}/>;
   if (asyncForm) {
     const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;
     if (asyncForm.kind === 'queue') return <DialogDock key="async-queue" sessionId={sessionId} pending={false} dialog={{
@@ -319,7 +325,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     }}/>;
   }
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
-  if (dialog) return <DialogDock sessionId={sessionId} dialog={{
+  if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
