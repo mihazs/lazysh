@@ -54,8 +54,8 @@ it('returns from Agent view and Transcript to the same tmux pane and scroll posi
   expect(await tmuxClients(ssh)).toBe(1);
   await ssh.tmux(['send-keys','-X','-t',name,'cancel']);
   expect(await probePane(browser,terminal,'CHAT','Pane identity after Transcript was not observed')).toBe(pane);
-  const other=(await ssh.tmux(['split-window','-d','-P','-F','#{pane_id}','-t',name])).trim();
-  await ssh.tmux(['send-keys','-t',other,"printf 'EXTERNAL_PANE_READY\\n'",'Enter']);
+  // Launch the marker in the new owned pane rather than typing before its shell is ready.
+  const other=(await ssh.tmux(['split-window','-d','-P','-F','#{pane_id}','-t',name,"printf 'EXTERNAL_PANE_READY\\n'; exec /bin/sh -i"])).trim();
   await browser.waitUntil(async()=> (await ssh.tmux(['capture-pane','-p','-t',other])).split('\n').some(line=>line.trim()==='EXTERNAL_PANE_READY'),{timeout:20_000});
   gui.stage='external tmux pane change while Transcript is open';
   await workspaceAction(gui,'Transcript');

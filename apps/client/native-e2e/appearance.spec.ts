@@ -97,15 +97,19 @@ async function returnToOriginalTerminal(state:Awaited<ReturnType<typeof enterApp
 it('changes native appearance through public settings and restores keyboard context without replacing its terminal',async()=>{
   const gui=fixture.gui=await NativeGui.start();
   const state=await enterAppearance(gui),{browser,dialog,page}=state;
-  const theme=await page.$('//label[normalize-space(text())="App theme"]/select');
   expect(await page.$('legend=App icon').isExisting()).toBe(false);
   expect(await page.$('button=Refresh app icon').isDisplayed()).toBe(true);
   await captureAppearance(gui,'brand');
   const samples:Record<string,{foreground:string;background:string;scheme:string;glass:boolean;alpha:number;opacity:string;blurred:boolean}>={};
   for(const value of ['paper','midnight']) {
     gui.stage=`appearance ${value} rendered`;
-    await theme.selectByAttribute('value',value);
+    await (await page.$('button*=App theme:')).click();
+    const sheet=await browser.$('[role="dialog"][aria-label="App theme"]');
+    await sheet.waitForDisplayed();
+    await (await sheet.$(`label=${value}`)).click();
     await browser.waitUntil(async()=>await browser.execute(()=>document.documentElement.dataset.appTheme)===value,{timeout:3000,timeoutMsg:'Public app theme selection did not reach the native renderer'});
+    await browser.keys('\uE00C');
+    await sheet.waitForDisplayed({reverse:true});
     samples[value]=await browser.execute(()=>{
       const style=getComputedStyle(document.querySelector('[role="dialog"][aria-label="Preferences"]')!);
       const canvas=document.createElement('canvas').getContext('2d')!;
