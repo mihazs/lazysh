@@ -1581,6 +1581,8 @@ export const english = {
   chatErrorRequest: "The API refused this request. Shorten or change the prompt and send it again.",
   chatErrorUnknown: "The API returned an error. Check the terminal for what to do next.",
   chatQuestionTitle: "Question",
+  chatRecordedAsyncQuestionTitle: "Recorded follow-up questions",
+  chatRecordedAsyncQuestionNote: "These questions were recorded in the conversation. Their live status is unknown.",
   chatQuestionFreeform: "No options: the agent expects a typed answer.",
   chatQuestionMultiple: "More than one option can be chosen.",
   chatQuestionAnswered: "An answer is recorded.",

@@ -14,6 +14,7 @@ import {copilotRecords,droidRecords,kimiRecords} from './test/recordsOnlyRecorde
 import {openFolds} from './test/openFolds';
 import {saveName} from './agentSessionNames';
 import {attachmentFile} from './test/attachmentData';
+import {recordedCodexQuestionsPage} from '../e2e/fixtures/interactionPages';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
 
 // The companion's opaque references: the host path of a conversation never reaches the app.
@@ -102,6 +103,19 @@ describe.each([['Claude Code','claude'],['Codex','codex']] as const)('%s pane',(
     // Binding is not sending: no input reaches the terminal until the person sends.
     expect(calls('tmux_chat').some(args=>(args as {action:{kind:string}}).action.kind==='input')).toBe(false);
   });
+});
+
+it('preserves the live Agent view composer beside recorded Codex questions of unknown live status',async()=>{
+  host('codex',[row('Codex','%3')],'available',[[{id:'prompt',role:'user',blocks:[{type:'text',text:'Initial prompt'}]},...recordedCodexQuestionsPage.messages]]);
+  const showTerminal=vi.fn();
+  render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={showTerminal}/>);
+  await advance(0);
+  const card=screen.getByRole('region',{name:'Recorded follow-up questions'});
+  expect(within(card).getAllByRole('group',{name:'Which color?'})).toHaveLength(2);
+  expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+  expect(within(card).queryByRole('button')).toBeNull();
+  expect(calls('tmux_chat').some(args=>(args as {action:{kind:string}}).action.kind==='input')).toBe(false);
+  expect(showTerminal).not.toHaveBeenCalled();
 });
 
 describe.each<'claude'|'codex'>(['claude','codex'])('%s conversation reference',agent=>{

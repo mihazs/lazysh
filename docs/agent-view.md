@@ -932,6 +932,8 @@ usable for the same answer at all times; the first answer wins.
 
 ### Questions
 
+Codex 0.175 records completed asynchronous message items with structured question titles and options. These appear in the conversation as **Recorded follow-up questions**, with no answer or Terminal action: history cannot prove whether the client-local question is still pending. This historical card is separate from the live guarded question dock, and older clients display the original assistant text.
+
 A question the agent asks (Claude Code `AskUserQuestion`, Codex `request_user_input`, OpenCode `question`) is one card in the
 timeline, and the card is where it is answered:
 
