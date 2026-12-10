@@ -946,6 +946,35 @@ async function drawForm(page:Page,rows:string[],onKeys?:string) {
 }
 const formCard=(agent:Locator,name:string|RegExp)=>agent.getByRole('region',{name});
 
+test('answers the live Codex follow-up queue entirely inside Agent view',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  const captured=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
+  await drawForm(page,captured('queued'),`
+    if(input.kind==='open_async_question')draw(${JSON.stringify(captured('choice'))});
+    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(captured('text'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(captured('text'))}.map(row=>row.replace('Type your answer',input.text)));
+  `);
+  const openQuestion=agent.getByRole('button',{name:'Answer questions',exact:true});
+  await expect(openQuestion).toBeEnabled({timeout:10_000});
+  await expect(draftOf(page)).toBeVisible();
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await openQuestion.click();
+  const choice=agent.getByRole('button',{name:'Red',exact:true});
+  await expect(choice).toBeEnabled({timeout:10_000});
+  await expect(draftOf(page)).toBeHidden();
+  await choice.click();
+  const field=agent.getByRole('textbox',{name:'Your answer'});
+  await expect(field).toBeEnabled({timeout:10_000});
+  await field.fill('Mosaic');
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  const prior=(await typedInputs(page)).length;
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect.poll(async()=>((await typedInputs(page)).slice(prior).map(action=>(action as {input:{kind:string}}).input.kind)),{timeout:10_000}).toEqual(['type_async_question','pick']);
+  expect((await typedInputs(page)).map(action=>(action as {input:{kind:string}}).input.kind)).toEqual(['open_async_question','pick','type_async_question','pick']);
+  expect((await fixture(page)).stdin).toEqual([]);
+});
+
 test('ticks the project MCP servers of a check list with the arrows and Space, reads each back, and confirms with Enable selected',async({page})=>{
   await open(page);await asClaude(page);
   const agent=await showAgent(page);

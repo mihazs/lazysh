@@ -67,6 +67,17 @@ it('keeps the binding and shows no failure when the host refuses a pick because 
   expect(actions().filter(action=>action.kind==='input').map(action=>[action.operation,(action.input as {seen:string[]}).seen])).toEqual([[1,seen],[1,seen]]);
   expect(actions().filter(action=>action.kind==='release')).toEqual([]);
 });
+it('reconnects Codex question controls without replaying the composer draft or an answer',async()=>{
+  let control:TerminalControl|undefined;
+  const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
+  vi.mocked(invoke).mockRejectedValueOnce({kind:'tmux_chat_stale',message:'Binding was lost'});
+  const {sent}=fixture({source:reader,proves:()=>true,onControl:value=>{control=value;}});
+  await waitFor(()=>expect(control?.failed).toBe(true));
+  act(()=>control!.rebind!());
+  await waitFor(()=>expect(control?.asyncQuestions).toBe(true));
+  expect(actions().filter(action=>action.kind==='input')).toEqual([]);
+  expect(sent).not.toHaveBeenCalled();
+});
 it('keeps old-companion and key-shaped raw errors literal with manual fallback',async()=>{
   vi.mocked(invoke).mockRejectedValueOnce({message:'old companion: tmux_chat unavailable'});fixture();
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));expect(await screen.findByRole('alert')).toHaveProperty('textContent','old companion: tmux_chat unavailable');
