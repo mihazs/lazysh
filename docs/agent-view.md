@@ -958,15 +958,19 @@ timeline, and the card is where it is answered:
   appear; when the terminal stays on the same page it stops with a message and sends nothing more. A pane whose screen the
   view cannot read (or shows no dialog it knows) falls back to counting the pages itself.
 - **Back, Next and Cancel.** Once the screen shows Claude Code's tabbed dialog, the card draws **Back** (from the second page and
-  from the review page), **Next** (over a page already answered) and **Cancel the question**. They send the TUI's own keys: the
+  from the review page), **Next** (over a page already answered) and **Cancel the question**. The single-question layout, too, offers Cancel
+  once its exact checkbox header, question and Escape footer are read. They send the TUI's own keys: the
   left arrow, the right arrow and Escape, as the guarded `back`, `next` and `dismiss` inputs. Each carries the rows of the page
-  block the screen showed (from the tab row down to the footer) and is delivered only while the pane still shows that block exactly
+  block the screen showed (from the tab or single-question header down to the footer) and is delivered only while the pane still shows that block exactly
   once: tmux reads the pane again right before the key, Herdr and Zellij have the card read the screen right before it. A terminal
   on another page gets nothing, and the card moves to the page it shows and says so. After an arrow the card waits for the page to
   change, and stops with a message when it did not. The review page lists the answers it reads from the screen (`question → answer`),
-  so an answer given or changed in the terminal shows too. Codex has no tabs and no review page, so it shows none of the three; a
-  question with a single page has no tab row to check, so it shows no Cancel either (Stop stays). Gemini CLI and Grok Build have no
-  recorded question dialog yet. The host refuses `back` and `next` for a pane with no transcript (a first-run dialog), as it does
+  so an answer given or changed in the terminal shows too. Cancel on a proved single Claude question sends one guarded Escape, disables all answer controls and never sends Stop.
+  Codex has no tabs and no review page, so it shows none of the three. Gemini CLI and Grok Build have no recorded question dialog yet; no
+  unverified navigation keys are offered (tracked in #4119). Claude Code 2.1.326 was run in a private real tmux with local fixture responses:
+  the three-question Color/Size/Finish review listed Red/Large/Matte, Left returned to the earlier page, and Escape declined the questions.
+  The one-question Escape was also verified at 100 and 42 columns, where its exact footer wraps. The three-page and review captures are under `src/test/agentDialogs/claude-2.1.326-question-3-*`.
+  The host refuses `back` and `next` for a pane with no transcript (a first-run dialog), as it does
   `select` and `submit`.
 - **The answer the agent recorded.** When the call has its result, the card shows each question with its answer, marks an
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the

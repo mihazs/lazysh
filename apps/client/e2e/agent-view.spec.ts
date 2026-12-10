@@ -506,12 +506,13 @@ test('walks a two-question dialog one page at a time and keeps the page already 
 });
 /** Claude Code's tabbed question dialog on the terminal, drawn at a phone's width, that plays the TUI's reaction to the guarded keys: a digit answers
  * and moves on, Left goes back, Right forward, Escape cancels. Every guarded key must carry the page block the screen shows right then, once. */
-async function showQuestionDialog(page:Page,titles:string[],options:string[][]) {
-  await page.evaluate(({titles,options})=>{
+async function showQuestionDialog(page:Page,titles:string[],options:string[][],singleHeader?:string) {
+  await page.evaluate(({titles,options,singleHeader})=>{
     const rule='─'.repeat(32);
     const given:string[]=[];
     let at=0,cancelled=false;
     const rows=():string[]=>{
+      if(singleHeader && titles.length===1)return [rule,` ☐ ${singleHeader}`,titles[0],...options[0].map((label,index)=>`${index===0?'❯ ':'  '}${index+1}. ${label}`),'  3. Type something.',rule,'  4. Chat about this','Enter to select · ↑/↓ to','navigate · Esc to cancel'];
       const tabs=`←  ${titles.map((title,index)=>`${index<given.length?'☒':'☐'} ${title.slice(0,5)}`).join('  ')}  ✔ Submit  →`;
       if(at===titles.length)return [rule,tabs,'Review your answers',...titles.flatMap((title,index)=>[` ● ${title}`,`   → ${given[index]}`]),'Ready to submit your answers?','❯ 1. Submit answers','  2. Cancel'];
       return [rule,tabs,title(at),...options[at].map((label,index)=>`${index===0?'❯ ':'  '}${index+1}. ${label}`),'','Enter to select · Esc to cancel'];
@@ -531,9 +532,22 @@ async function showQuestionDialog(page:Page,titles:string[],options:string[][]) 
     };
     (window as unknown as {dialogGo:(page:number,answers:string[])=>void}).dialogGo=(to,answers)=>{at=to;given.splice(0,given.length,...answers);draw(rows());};
     draw(rows());
-  },{titles,options});
+  },{titles,options,singleHeader});
 }
 const shapeQuestion={question:'Pick a shape',multiple:false,options:[{label:'Round'},{label:'Square'}]};
+test('cancels the single Claude question with one guarded Escape without exposing Back or Next',async({page})=>{
+  const card=await askCard(page,askMessages([colorQuestion]));
+  await showQuestionDialog(page,[colorQuestion.question],[['Red','Blue']],colorQuestion.header);
+  const cancel=card.getByRole('button',{name:'Cancel the question',exact:true});
+  await expect(cancel).toBeVisible();
+  await expect(card.getByRole('button',{name:'Back',exact:true})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Next',exact:true})).toHaveCount(0);
+  await cancel.click();
+  await expect(card.getByText(/Cancel sent to the terminal/)).toBeVisible();
+  await expect(card.getByRole('button',{name:'Red',exact:true})).toBeDisabled();
+  const inputs=await page.evaluate(()=>window.agentView.inputs.filter(action=>action.kind==='input').map(action=>(action as {input:{kind:string}}).input.kind));
+  expect(inputs).toEqual(['dismiss']);
+});
 test('steps back and forward through a three-question dialog and cancels it with a guarded Escape',async({page})=>{
   const questions=[colorQuestion,sizeQuestion,shapeQuestion];
   const card=await askCard(page,askMessages(questions));
