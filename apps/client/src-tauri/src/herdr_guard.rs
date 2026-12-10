@@ -802,8 +802,10 @@ pub enum Action {
 /// itself, and `pick` and `dismiss` only while the pane still shows the dialog they were read from.
 fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
     match input {
-        // Options side by side need Left and Right, which only tmux sends.
-        Input::Pick { across: true, .. } => return Err(Fault::Invalid),
+        // This guard has ordinary vertical picker keys, not side-by-side arrows or checklist Space.
+        Input::Pick { across: true, .. } | Input::Pick { space: true, .. } => {
+            return Err(Fault::Invalid)
+        }
         Input::Send { .. }
         | Input::RequestStop
         | Input::Select { .. }
