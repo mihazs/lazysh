@@ -269,7 +269,7 @@ pub enum Input {
     Pick {
         rows: i8,
         enter: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         space: bool,
         /// The options sit side by side (OpenCode's Skip and Update): `rows` moves the highlight with Left and Right. Only tmux sends it:
         /// an older host does not know the field and refuses the pick, and Herdr and Zellij refuse it as well.
