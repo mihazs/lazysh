@@ -2082,15 +2082,20 @@ class NativeWorkspaceTest {
               return [r.left,r.width,r.top+Math.min(r.height/2,60),innerWidth];})()
         """))
         val (from, to) = if (forward) 0.85 to 0.15 else 0.15 to 0.85
-        fun point(fraction: Double) = CoordinatesProvider { view ->
-            val origin = IntArray(2); view.getLocationOnScreen(origin)
-            val scale = view.width / geometry.getDouble(3)
-            floatArrayOf((origin[0] + (geometry.getDouble(0) + geometry.getDouble(1) * fraction) * scale).toFloat(),
-                (origin[1] + geometry.getDouble(2) * scale).toFloat())
-        }
         try {
-            onView(isAssignableFrom(WebView::class.java)).perform(GeneralSwipeAction(Swipe.SLOW, point(from), point(to), Press.FINGER))
-        } catch (failure: androidx.test.espresso.AppNotIdleException) {
+            val points = NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+                val view = checkNotNull(webView(activity.window.decorView))
+                val origin = IntArray(2); view.getLocationOnScreen(origin)
+                val scale = view.width / geometry.getDouble(3)
+                val y = geometry.getDouble(2) * scale
+                fun x(fraction: Double) = (geometry.getDouble(0) + geometry.getDouble(1) * fraction) * scale
+                val start = x(from); val end = x(to)
+                require(start > 0 && start < view.width && end > 0 && end < view.width && y > 0 && y < view.height) { "Owned swipe outside WebView" }
+                intArrayOf((origin[0] + start).roundToInt(), (origin[1] + y).roundToInt(), (origin[0] + end).roundToInt())
+            } ?: error("Native WebView location did not respond")
+            assertTrue("Android accepted the workspace finger swipe",
+                UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).swipe(points[0], points[1], points[2], points[1], 100))
+        } catch (failure: Throwable) {
             failure.addSuppressed(AssertionError("Workspace swipe WebView animations: ${workspaceIdleReceipt(scenario)}"))
             throw failure
         }
@@ -2136,11 +2141,11 @@ class NativeWorkspaceTest {
         keepTopBar(scenario)
         if (evaluate(scenario, workspaceElementVisible(workspaceToolsDialog)) != "true") {
             awaitDocument(scenario, "visible workspace More", workspaceElementVisible("button.mobile-tools"), deadline = deadline)
-            val trigger = onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button.mobile-tools"))
-            trigger.perform(webScrollIntoView())
+            val trigger = "document.querySelectorAll('button.mobile-tools')"
+            scrollOwnedMatch(scenario, trigger)
             awaitDocument(scenario, "touchable workspace More", workspaceElementVisible("button.mobile-tools", true), deadline = deadline,
                 observe = touchObservation(scenario, "button.mobile-tools"))
-            trigger.perform(webClick())
+            clickOwnedMatch(scenario, trigger)
         }
         awaitDocument(scenario, "workspace More opened", workspaceElementVisible(workspaceToolsDialog), deadline = deadline)
     }
@@ -2198,11 +2203,10 @@ class NativeWorkspaceTest {
                     "offset=$observedOffset; expected=$remaining; settled=${parts.getBoolean(1)}; indicated=${parts.getBoolean(2)}; geometry=${parts.optJSONObject(3)}"
                 })
         }
-        val target = onWebView().withElement(findElement(Locator.XPATH,
-            "//*[@role='dialog' and @aria-label='Workspace tools']//button[normalize-space(.)='$text']"))
-        target.perform(webScrollIntoView())
+        val target = "Array.from(document.querySelectorAll(${JSONObject.quote("$menu button")})).filter(b=>b.textContent.trim()===${JSONObject.quote(text)})"
+        scrollOwnedMatch(scenario, target)
         awaitDocument(scenario, "visible workspace menu action", workspaceButtonVisible(menu, text), deadline = deadline)
-        target.perform(webClick())
+        clickOwnedMatch(scenario, target)
         awaitDocument(scenario, "workspace More action dismissed", "!Boolean(document.querySelector(${JSONObject.quote(menu)}))", deadline = deadline)
     }
 
@@ -2211,15 +2215,13 @@ class NativeWorkspaceTest {
     private fun selectOwnedConnection(scenario: ActivityScenario<MainActivity>, name: String, requireMosh: Boolean = false) {
         val switcher = "[role=dialog][aria-label='Switch terminal session']"
         keepTopBar(scenario)
-        onWebView().withElement(findElement(Locator.CSS_SELECTOR, "button.session-switcher-trigger")).perform(webClick())
+        clickOwnedMatch(scenario, "document.querySelectorAll('button.session-switcher-trigger')")
         awaitDocument(scenario, "exact owned session choice", """
             (()=>{const choices=Array.from(document.querySelectorAll("$switcher .session-choice"));
               return choices.filter(choice=>choice.querySelector('.session-choice-name')?.textContent===${JSONObject.quote(name)}).length===1;})()
         """)
-        val choice = onWebView().withElement(findElement(Locator.XPATH,
-            "//*[@role='dialog' and @aria-label='Switch terminal session']//button[span[@class='session-choice-name' and text()='$name']]"))
-        choice.perform(webScrollIntoView())
-        choice.perform(webClick())
+        val choice = "Array.from(document.querySelectorAll(${JSONObject.quote("$switcher .session-choice")})).filter(b=>b.querySelector('.session-choice-name')?.textContent===${JSONObject.quote(name)})"
+        clickOwnedMatch(scenario, choice)
         awaitDocument(scenario, "exact owned session selected before End", """
             (()=>{const selected=document.querySelectorAll('.session-tabs [role=tab][aria-selected=true]');
               return !document.querySelector("$switcher") && selected.length===1 &&
@@ -2237,10 +2239,10 @@ class NativeWorkspaceTest {
             selectOwnedConnection(scenario, name, requireMosh)
             workspaceMenuAction(scenario, "End $name connection")
         } else if (evaluate(scenario, workspaceElementVisible(disconnect)) == "true") {
-            val close = onWebView().withElement(findElement(Locator.CSS_SELECTOR, disconnect))
-            close.perform(webScrollIntoView())
+            val close = "document.querySelectorAll(${JSONObject.quote(disconnect)})"
+            scrollOwnedMatch(scenario, close)
             awaitDocument(scenario, "touchable exact session disconnect", workspaceElementVisible(disconnect, true))
-            close.perform(webClick())
+            clickOwnedMatch(scenario, close)
         } else {
             workspaceMenuAction(scenario, "End $name connection")
         }
@@ -4630,7 +4632,7 @@ class NativeWorkspaceTest {
         }
     }
 
-    private fun pasteOwnedText(scenario: ActivityScenario<MainActivity>, selector: String, text: String, label: String) {
+    private fun pasteOwnedText(scenario: ActivityScenario<MainActivity>, selector: String, text: String, label: String, withoutEspresso: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val clipboard = instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val started = System.nanoTime()
@@ -4660,7 +4662,8 @@ class NativeWorkspaceTest {
         requireTime()
         focusMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
         mark("dom-click")
-        onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
+        if (withoutEspresso) tapOwnedControl(scenario, selector, true)
+        else onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
         requireTime()
         clickMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
         val inputConstraints = typeTextIntoFocusedView("readiness-only").constraints
@@ -4723,6 +4726,65 @@ class NativeWorkspaceTest {
     }
 
     // Dedicated, serialized Gradle invocation. The fixture contains only ephemeral owned data.
+    private fun verifyStockHerdrChat(scenario: ActivityScenario<MainActivity>, herdr: JSONObject, parent: String, nonce: String, label: String) {
+        val server = herdr.getString("name")
+        require(server == "owned-guard")
+        val child = "$parent / $server"
+        val pane = herdr.getJSONObject("navigation").getJSONObject("source").getString("paneId")
+        require(Regex("w[0-9]+:p[0-9]+").matches(pane))
+        fun click(text: String) = clickOwnedMatch(scenario,
+            "Array.from(document.querySelectorAll('button')).filter(b=>b.getClientRects().length>0 && (b.getAttribute('aria-label')===${JSONObject.quote(text)} || (!b.hasAttribute('aria-label') && b.textContent.trim()===${JSONObject.quote(text)})))")
+        fun hideKeyboard() {
+            check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
+                androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
+            } != null) { "Activity did not respond to the keyboard hide request" }
+        }
+        sessionView(scenario, "Sessions")
+        awaitDocument(scenario, "stock Herdr list ready", "Array.from(document.querySelectorAll('.multiplexer-panel button')).some(x=>x.textContent.trim()==='List herdr sessions' && !x.disabled)")
+        click("List herdr sessions")
+        awaitDocument(scenario, "stock Herdr discovered", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Attach herdr $server' && !x.disabled)")
+        click("Attach herdr $server")
+        awaitDocument(scenario, "stock Herdr attached",
+            "document.querySelectorAll('.session-tabs [role=tab]').length===2 && document.querySelector('.session-tabs [role=tab][aria-selected=true]')?.textContent.trim()===${JSONObject.quote(child)}")
+        sessionView(scenario, "Transcript")
+        val path = "input[placeholder='Absolute host path to session.jsonl']"
+        awaitDocument(scenario, "stock transcript path ready", "Boolean(document.querySelector(${JSONObject.quote(path)}))")
+        val provider = ".chat-panel select:has(option[value='claude'])"
+        val claudeSelected = "document.querySelector(${JSONObject.quote(provider)})?.value==='claude'"
+        if (evaluate(scenario, claudeSelected) != "true") selectNativeOption(scenario, nonce, provider, "claude")
+        awaitDocument(scenario, "Claude transcript provider selected", claudeSelected)
+        pasteOwnedText(scenario, path, herdr.getString("transcript"), label, withoutEspresso = true); hideKeyboard()
+        click("Open transcript")
+        awaitDocument(scenario, "owned transcript opened", "document.querySelector('.chat-messages')?.textContent.includes(${JSONObject.quote(herdr.getString("record"))})",
+            observe = { remaining -> evaluate(scenario, """JSON.stringify({
+                provider: $claudeSelected, path:document.querySelector(${JSONObject.quote(path)})?.value===${JSONObject.quote(herdr.getString("transcript"))},
+                rows:Math.min(5, document.querySelectorAll('.chat-panel .chat-message').length),
+                alert:!!document.querySelector('.chat-panel [role=alert]'),
+                openBusy:document.querySelector('.chat-panel form.tool-bar button[type=submit]')?.disabled===true
+            })""", remaining) })
+        val draft = "OWNED_STOCK_CHAT_$nonce"
+        pasteOwnedText(scenario, "form.chat-composer textarea", draft, label, withoutEspresso = true); hideKeyboard()
+        click("Choose terminal destination")
+        awaitDocument(scenario, "stock pane option offered", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Choose a named Herdr pane instead')")
+        click("Choose a named Herdr pane instead")
+        val option = "Array.from(document.querySelectorAll('.chat-pane-choice label')).filter(x=>x.textContent.includes(${JSONObject.quote(pane)}))"
+        awaitDocument(scenario, "stock pane listed", "$option.length===1")
+        clickOwnedMatch(scenario, option)
+        awaitDocument(scenario, "stock pane review enabled", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Review this pane' && !x.disabled)")
+        click("Review this pane")
+        awaitDocument(scenario, "stock pane confirmation", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Confirm this pane' && !x.disabled)")
+        assertEquals("The reviewed pane is the owned source", "true", evaluate(scenario, "document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes(${JSONObject.quote(pane)})===true"))
+        click("Confirm this pane")
+        awaitDocument(scenario, "stock pane input enabled", "Array.from(document.querySelectorAll('button')).some(x=>x.textContent.trim()==='Send to pane' && !x.disabled)")
+        click("Send to pane")
+        awaitDocument(scenario, "stock pane send completed", "document.querySelector('form.chat-composer textarea')?.value==='' && document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes('Text and Enter queued')")
+        click("Send Escape to pane")
+        awaitDocument(scenario, "stock pane Escape completed", "document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes('Escape queued')")
+        endOwnedConnection(scenario, child)
+        awaitDocument(scenario, "original parent remains after stock display detach",
+            "document.querySelectorAll('.session-tabs [role=tab]').length===1 && document.querySelector('.session-tabs [role=tab][aria-selected=true]')?.textContent.trim()===${JSONObject.quote(parent)}")
+    }
+
     @Test fun ownedRecordedConversationsThroughRealUi() = ownedSshUi(false, requireRecorded = true)
     @Test fun ownedOpenSshConnectsThroughRealUi() = ownedSshUi(false)
     @Test fun ownedSshSurvivesDeniedNotificationPermission() {
@@ -4737,6 +4799,7 @@ class NativeWorkspaceTest {
         Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
         ownedSshUi(true, requireSharedHerdr = true, nativeHerdr = true)
     }
+    @Test fun ownedStockHerdrChatThroughRealUi() = ownedSshUi(true, requireSharedHerdr = true, requireStockChat = true)
     @Test fun ownedMoshDefaultHerdrChatThroughRealUi() = ownedSshUi(true, requireHerdrMosh = true)
     @Test fun ownedCompanionInstallsThroughRealUi() = ownedSshUi(false, true)
     @Test fun ownedMoshSurvivesBusyBackgroundThroughRealUi() = ownedSshUi(false, false, true)
@@ -5033,6 +5096,22 @@ class NativeWorkspaceTest {
      * One real finger tap on the one enabled, hit-testable control. A WebView file chooser needs a trusted user activation,
      * which a scripted click does not give.
      */
+    private fun scrollOwnedMatch(scenario: ActivityScenario<MainActivity>, selection: String) {
+        evaluate(scenario, """(() => { const matches=$selection;
+            if(matches.length!==1)throw Error('Owned click target must be unique');
+            matches[0].scrollIntoView({block:'center',behavior:'instant'});return true; })()""")
+    }
+
+    private fun clickOwnedMatch(scenario: ActivityScenario<MainActivity>, selection: String) {
+        scrollOwnedMatch(scenario, selection)
+        assertEquals("Owned web click must target exactly one enabled hit-testable control", "true", evaluate(scenario, """
+            (()=>{const matches=$selection;if(matches.length!==1)return false;
+              const element=matches[0],rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+              if(element.disabled||element.closest('[inert],[hidden]')||!element.contains(document.elementFromPoint(x,y)))return false;
+              element.click();return true;})()
+        """))
+    }
+
     private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false) {
         // Centered, so a sticky bar or the navigation cannot cover the target.
         evaluate(scenario, "(()=>{document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'});return true;})()")
@@ -5888,8 +5967,9 @@ class NativeWorkspaceTest {
         closeSoftKeyboard()
     }
 
-    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false) {
+    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false, requireStockChat: Boolean = false) {
         require(!requireTmuxApprovals || (requireTmux && !nativeTmux && !requireTmuxAgent)) { "Owned tmux approvals mode requires the packaged tmux fixture" }
+        require(!requireStockChat || (requireSharedHerdr && !nativeHerdr)) { "Stock Chat requires the xterm shared Herdr fixture" }
         require(!requireTmuxAgent || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
         require(!requireZellij || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded && !requireTmux)) { "Owned Zellij mode must be isolated" }
         require(!requireTmux || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded)) { "Owned tmux mode must be isolated" }
@@ -6683,7 +6763,8 @@ class NativeWorkspaceTest {
                 if (!requireHerdr) verifyOwnedClipboardImages(scenario, label)
                 if (!requireHerdr) verifyNavigationToolbarKeys(scenario)
                 if (!requireSharedHerdr) verifyBoardKeepAwake(scenario, if (requireHerdr) fixture.getJSONObject("herdr") else null)
-                if (requireSharedHerdr) {
+                if (requireStockChat) verifyStockHerdrChat(scenario, fixture.getJSONObject("herdr"), name, nonce, label)
+                else if (requireSharedHerdr) {
                     try {
                         if (nativeHerdr) setEngine("native")
                         verifySharedHerdrNavigation(scenario, fixture.getJSONObject("herdr"), name, label, nativeHerdr)
