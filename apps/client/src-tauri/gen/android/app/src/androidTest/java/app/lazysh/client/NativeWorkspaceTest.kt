@@ -291,19 +291,13 @@ class NativeWorkspaceTest {
         return true
     }
 
-    private fun evaluateIfPresent(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000): String? {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        val result = AtomicReference<String>()
-        val completed = CountDownLatch(1)
-        val dispatched = NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
-            dispatchEvaluationIfPresent(activity.window.decorView, expression) { value ->
-                result.set(value); completed.countDown()
-            }
-        }
-        if (dispatched != true) return null
-        assertTrue("WebView evaluation timed out", completed.await(
-            (deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS))
-        return result.get()
+    private fun evaluateIfPresent(
+        scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000,
+        unavailableIfCallbackMissed: Boolean = false,
+    ): String? = awaitWebViewReadback(timeoutMillis, unavailableIfCallbackMissed) { receive ->
+        NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
+            dispatchEvaluationIfPresent(activity.window.decorView, expression, receive)
+        } == true
     }
 
     private fun evaluate(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000): String =
@@ -2852,6 +2846,7 @@ class NativeWorkspaceTest {
             // request; dismiss it only after the native IME stays visible.
             val shown = SettledPhase(500)
             var dismissals = 0
+            var unavailableReads = 0
             var last = "unavailable"
             while (true) {
                 val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
@@ -2866,7 +2861,16 @@ class NativeWorkspaceTest {
                     ready = current.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && web.isAttachedToWindow && web.isShown && web.hasWindowFocus() &&
                         imeVisible != null && (keyboard == null || imeVisible == keyboard)
                 }
-                val state = JSONObject(evaluate(scenario, observation, remaining.coerceAtMost(1000)))
+                val readback = evaluateIfPresent(scenario, observation, remaining.coerceAtMost(1000), unavailableIfCallbackMissed = true)
+                if (readback == null) {
+                    // An unavailable read cannot prove a settled phase or authorize a Back press.
+                    last = "WebView readback unavailable ime=$imeVisible ready=$ready"
+                    if (unavailableReads++ == 0) println("lazysh Mosh resize: stage=$stage $last")
+                    settled.reset()
+                    shown.reset()
+                    continue
+                }
+                val state = JSONObject(readback)
                 require(state.keys().asSequence().toSet() == setOf("valid", "rows", "historyRows", "owned", "cursorRow", "domRows", "composing", "painted", "editable", "centerOwned", "cursorShown", "newestShown", "panned"))
                 last = state.toString().also { require(it.length <= 256) } + " ime=$imeVisible ready=$ready dismissals=$dismissals"
                 val now = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
@@ -2881,7 +2885,7 @@ class NativeWorkspaceTest {
                 val matches = ready && state.getBoolean("owned") && state.getBoolean("painted") && state.getBoolean("composing") == covered &&
                     (covered || (state.getBoolean("valid") && (history < 0 || state.getInt("historyRows") == history))) && accept(state)
                 if (settled.admit(now, matches, "$state ime=$imeVisible") && System.nanoTime() < deadline) {
-                    println("lazysh Mosh resize: phase=$stage rows=${state.opt("rows")} domRows=${state.getInt("domRows")} cursor=${state.opt("cursorRow")} history=${state.opt("historyRows")} keyboard=$imeVisible cursorShown=${state.getBoolean("cursorShown")} newestShown=${state.getBoolean("newestShown")} panned=${state.getBoolean("panned")}")
+                    println("lazysh Mosh resize: phase=$stage rows=${state.opt("rows")} domRows=${state.getInt("domRows")} cursor=${state.opt("cursorRow")} history=${state.opt("historyRows")} keyboard=$imeVisible cursorShown=${state.getBoolean("cursorShown")} newestShown=${state.getBoolean("newestShown")} panned=${state.getBoolean("panned")} unavailableReads=$unavailableReads")
                     return state
                 }
                 val pause = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtMost(50)
