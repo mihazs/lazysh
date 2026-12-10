@@ -10,6 +10,15 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.39.2] - 2026-12-10
+
+### Fixed
+
+- **test:** wait for Android clipboard preview before real native Paste acceptance ([#4464](https://github.com/mihazs/lazysh/pull/4464))
+- **test:** make desktop companion acceptance fixtures platform-aware ([#4455](https://github.com/mihazs/lazysh/pull/4455))
+- **test:** keep the native Mosh rotation observation on its bounded readback window ([#4470](https://github.com/mihazs/lazysh/pull/4470))
+- **test:** start the owned companion release server from an async test ([#4453](https://github.com/mihazs/lazysh/pull/4453))
+
 ## [2.39.1] - 2026-12-10
 
 ### Under the hood

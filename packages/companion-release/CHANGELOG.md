@@ -1,5 +1,17 @@
 # @lazysh/companion-release
 
+## 2.39.2
+
+### Patch Changes
+
+- fix(test): start the owned companion release server from an async test ([#4453](https://github.com/mihazs/lazysh/pull/4453))
+
+  <details><summary>Details</summary>
+
+  The fake HTTPS server used by Windows installation acceptance can now start inside an existing Tokio runtime. No production transport or release defaults change.
+
+  </details>
+
 ## 2.39.1
 
 No changes in this release.

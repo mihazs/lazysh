@@ -1,0 +1,5 @@
+- wait for Android clipboard preview before real native Paste acceptance
+- make desktop companion acceptance fixtures platform-aware
+- keep the native Mosh rotation observation on its bounded readback window
+- start the owned companion release server from an async test
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.39.2

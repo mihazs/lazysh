@@ -1,5 +1,31 @@
 # @lazysh/client
 
+## 2.39.2
+
+### Patch Changes
+
+- fix(test): wait for Android clipboard preview before real native Paste acceptance ([#4464](https://github.com/mihazs/lazysh/pull/4464))
+
+  <details><summary>Details</summary>
+
+  The owned emulator now waits for the SystemUI copy preview to leave before physically tapping Paste, retaining exact wrapped and unwrapped shell-byte checks. No application clipboard behavior changes.
+
+  </details>
+- fix(test): make desktop companion acceptance fixtures platform-aware ([#4455](https://github.com/mihazs/lazysh/pull/4455))
+
+  <details><summary>Details</summary>
+
+  Run the same owned ACP JSON exchange on all supported desktop hosts, assert the existing browser ownership refusal where attestation is unsupported, and update the native discovery and Windows companion probe checks. No runtime defaults or guards change.
+
+  </details>
+- fix(test): keep the native Mosh rotation observation on its bounded readback window ([#4470](https://github.com/mihazs/lazysh/pull/4470))
+
+  <details><summary>Details</summary>
+
+  A transient missing read-only WebView callback during orientation is not a successful state observation. The test waits for the original terminal's exact settled state without repeating input or relaxing the deadline.
+
+  </details>
+
 ## 2.39.1
 
 ### Patch Changes
