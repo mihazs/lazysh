@@ -948,17 +948,18 @@ test('shows the first-run page of a freshly started agent as a card that fits th
   const actions=(await fixture(page)).inputs;
   expect(actions.find(action=>action.kind==='bind')).toMatchObject({source:{agent:'claude',path:'',view:'dialog',inlineImages:false}});
   expect(actions.filter(action=>action.kind==='input')).toEqual([]);
-  // The keyboard of a phone shrinks the screen: the card keeps inside it, and its exit is still within reach.
+  // The keyboard of a phone shrinks the screen: the card and its native choice stay within reach.
   const size=page.viewportSize()!;
   await page.setViewportSize({width:size.width,height:Math.round(size.height*0.5)});
-  const show=card.getByRole('button',{name:'Show terminal',exact:true});
-  await expect(show).toBeVisible();
-  const [cardBox,showBox]=await Promise.all([card.boundingBox(),show.boundingBox()]);
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  const choice=card.getByRole('button',{name:'Dark mode',exact:true});
+  await choice.scrollIntoViewIfNeeded();await expect(choice).toBeEnabled();
+  const [cardBox,choiceBox]=await Promise.all([card.boundingBox(),choice.boundingBox()]);
   expect(cardBox!.y+cardBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
-  expect(showBox!.y+showBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
-  expect(showBox!.height).toBeGreaterThanOrEqual(44);
+  expect(choiceBox!.y+choiceBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
+  expect(choiceBox!.height).toBeGreaterThanOrEqual(44);
   await page.setViewportSize(size);
-  await show.click();
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   // The card is not part of the terminal: its top edge is where it was.
   expect(await edge()).toBe(top);
@@ -1143,6 +1144,7 @@ test('types the answer of a plain text box only when it is sent',async({page})=>
   const field=card.getByRole('textbox',{name:'Enter the path'});
   await expect(field).toBeVisible({timeout:8000});
   await expect(field).toBeEnabled();
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await field.fill('/srv/app');
   expect(await typedInputs(page)).toEqual([]);
   await dockFits(page,card);
@@ -1184,7 +1186,7 @@ for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','
       expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
       await confirmation.getByRole('button',{name:'Back',exact:true}).click();
     }
-    await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+    await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
     const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
   });

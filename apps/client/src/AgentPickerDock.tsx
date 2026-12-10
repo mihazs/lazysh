@@ -11,7 +11,7 @@ import {t} from './i18n/core';
 import type {StyledRun, TerminalAdapter} from './terminalAdapter';
 import DialogDock from './AgentDialogDock';
 import type {DialogAnswer} from './ChatTerminalInput';
-import AgentFormDock, {phaseNote, readForm, type Phase} from './AgentFormDock';
+import AgentFormDock, {nativeDialogStatus, phaseNote, readForm, reconnectDialog, type Phase} from './AgentFormDock';
 
 /** What the lift reads from the session's terminal: the text of the live screen's rows and a signal that output was parsed. */
 export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 'readStyledRows' | 'viewport' | 'subscribe'> & Partial<Pick<TerminalAdapter, 'cursor' | 'size'>> & {
@@ -124,7 +124,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const asyncStatus = !answerable || (control?.ready && !control.asyncQuestions) ? t('agentAsyncQuestionUnavailable') :
     (control?.busy || phase === 'sending') ? t('agentAsyncQuestionBusy') : control?.failed ? t('agentAsyncQuestionDisconnected') :
     !control?.ready ? t('agentAsyncQuestionBinding') : (asyncForm?.kind==='text'||dialog?.asyncQuestion)&&!control.advancedAsyncQuestions ? t('agentAsyncQuestionAdvancedUnavailable') : undefined;
-  const reconnect = control?.failed && control.rebind ? [{id: 'reconnect', label: t('agentAsyncQuestionReconnect'), disabled: control.busy || otherFlight.current, onClick: control.rebind}] : [];
+  const reconnect = reconnectDialog(control,asyncQuestion || asyncScreen?.kind==='unknown').map(action=>({...action,disabled:action.disabled||otherFlight.current}));
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
   const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
   latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown};
@@ -299,8 +299,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     {id:'skip',label:t('agentAsyncQuestionSkip'),disabled:busy||!control?.advancedAsyncQuestions,onClick:()=>void navigateAsync('skip')},
   ]:[];
   const actions = [
-    ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
-    ...asyncQuestion ? [...navigation,...reconnect] : folderTrust ? reconnect : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
+    ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    ...asyncQuestion ? navigation : [], ...reconnect,
   ];
   if (asyncForm) {
     const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;
@@ -322,9 +322,9 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   if (dialog) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}};}),
+    options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!control?.advancedAsyncQuestions,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
-    hints: [...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t(folderTrust ? 'agentTrustUnavailable' : 'agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
+    hints: [...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>

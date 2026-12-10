@@ -118,6 +118,23 @@ it('types a line into a plain text box only when it is sent, and shows the box a
   expect(answers).toEqual([{kind: 'type', text: '/srv/project'}]);
 });
 
+it('keeps the same native text field and its draft while the guarded connection is busy or reconnecting',async()=>{
+  const answer=vi.fn(async()=>true),rebind=vi.fn(),retry=vi.fn();
+  const control:TerminalControl={ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)};
+  act(()=>publishComposerControl('s',control));
+  mount(dialogScreen('claude-2.1.326-add-dir'));
+  const field=await screen.findByRole('textbox') as HTMLInputElement;
+  await ready(field);fireEvent.change(field,{target:{value:'/srv/project'}});
+  act(()=>publishComposerControl('s',{...control,busy:true}));
+  expect(screen.getByRole('textbox')).toBe(field);expect(field.disabled).toBe(true);expect(field.value).toBe('/srv/project');
+  act(()=>publishComposerControl('s',{...control,ready:false,failed:true}));
+  expect(screen.getByRole('textbox')).toBe(field);expect(field.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:t('agentDialogReconnect')}));
+  expect(rebind).toHaveBeenCalledOnce();expect(retry).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  act(()=>publishComposerControl('s',control));await ready(field);expect(field.value).toBe('/srv/project');
+});
+
 it('offers no field for a box that takes an API key, says to use the terminal, and sends nothing', async () => {
   bind(() => undefined);
   const {onShowTerminal} = mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Codex'});

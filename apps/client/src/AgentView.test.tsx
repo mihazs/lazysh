@@ -1899,8 +1899,17 @@ describe('a freshly started agent with a dialog open',()=>{
     expect(within(card()).getByRole('heading',{name:title})).toBeTruthy();
     expect(within(card()).getAllByRole('button',{name:new RegExp(option)}).length).toBeGreaterThan(0);
     expect(within(card()).queryByRole('note')).toBeNull();
-    expect(within(card()).getByRole('button',{name:'Show terminal'})).toBeTruthy();
+    expect(within(card()).queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(screen.queryByText('No agent conversation for this terminal.')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+  it('keeps a plain text form visible but refuses typing through a pick-only startup binding',async()=>{
+    await fresh(onTmux(dialogScreen('claude-2.1.326-add-dir')),'claude');
+    const form=screen.getByRole('region',{name:'Add directory to workspace'});
+    const field=within(form).getByRole('textbox') as HTMLInputElement;
+    expect(field.disabled).toBe(true);
+    expect(within(form).getByRole('status').textContent).toBe('This connection cannot safely answer this dialog yet.');
+    expect(within(form).queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(sent()).toEqual([]);
   });
   it('answers the card through a dialog-only binding, with the rows it was read from, and offers nothing but a pick',async()=>{

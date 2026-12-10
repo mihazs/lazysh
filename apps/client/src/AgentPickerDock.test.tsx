@@ -169,14 +169,32 @@ it('cancels the dialog with Escape through the bound input', async () => {
   await waitFor(() => expect(answers).toEqual([{kind: 'dismiss', seen: expect.arrayContaining([expect.stringContaining('Accessing workspace:')])}]));
 });
 
-it('shows the options read-only when the composer is not bound to this terminal, and says to answer in the terminal', async () => {
+it('keeps recognized native options disabled for a pane without an answer binding', async () => {
   const {onShowTerminal} = mount(model(5), {answerable: false});
-  await screen.findByRole('region', {name: t('agentPickerTitle')});
-  expect(screen.queryByRole('button', {name: /Sonnet/})).toBeNull();
-  expect(screen.getByText('Sonnet')).toBeTruthy();
-  expect(screen.getByRole('note').textContent).toBe(t('agentPickerTerminalOnly'));
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+  expect(option('Sonnet').disabled).toBe(true);
+  expect(screen.queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe(t('agentDialogUnavailable'));
+  fireEvent.click(option('Sonnet'));
+  expect(keys()).toEqual([]);
+  expect(onShowTerminal).not.toHaveBeenCalled();
+});
+
+it('keeps the same native picker controls through busy and disconnected bindings and reconnects without input',async()=>{
+  const answer=vi.fn(async()=>true),rebind=vi.fn(),retry=vi.fn();
+  const control:TerminalControl={ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)};
+  act(()=>publishComposerControl('s',control));
+  mount(model(5));
+  await waitFor(()=>expect(option('Sonnet').disabled).toBe(false));
+  const row=option('Sonnet');
+  act(()=>publishComposerControl('s',{...control,busy:true}));
+  expect(option('Sonnet')).toBe(row);expect(row.disabled).toBe(true);
+  act(()=>publishComposerControl('s',{...control,ready:false,failed:true}));
+  expect(option('Sonnet')).toBe(row);expect(row.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:t('agentDialogReconnect')}));
+  expect(rebind).toHaveBeenCalledOnce();expect(retry).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  act(()=>publishComposerControl('s',control));
+  await waitFor(()=>expect(row.disabled).toBe(false));
 });
 
 it('says the agent waits in the terminal for a dialog it cannot read exactly, and sends nothing', async () => {
@@ -520,7 +538,7 @@ it('answers a first-run page of a fresh agent with one Enter on the highlighted 
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(card.getAttribute('data-fresh')).toBe('true');
   expect(within(card).queryByRole('button', {name: t('agentPickerCancel')})).toBeNull();
-  expect(within(card).getByRole('button', {name: t('agentViewShowTerminal')})).toBeTruthy();
+  expect(within(card).queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
   await waitFor(() => expect(option('Auto').disabled).toBe(false));
   fireEvent.click(option('Auto'));
   await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));

@@ -67,6 +67,16 @@ it('keeps the binding and shows no failure when the host refuses a pick because 
   expect(actions().filter(action=>action.kind==='input').map(action=>[action.operation,(action.input as {seen:string[]}).seen])).toEqual([[1,seen],[1,seen]]);
   expect(actions().filter(action=>action.kind==='release')).toEqual([]);
 });
+it('refuses plain text through a pick-only startup binding before spending an operation',async()=>{
+  let control:TerminalControl|undefined;
+  fixture({source:{agent:'claude',path:'',view:'dialog',inlineImages:false},onControl:value=>{control=value;}});
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  expect(control?.dialogText).toBe(false);
+  await act(async()=>{expect(await control!.answer({kind:'type',text:'/srv/project'})).toBe(false);});
+  const seen=['Select model','1. One','2. Two','Enter to select'];
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
+  expect(actions().filter(action=>action.kind==='input')).toEqual([expect.objectContaining({operation:1,input:{kind:'pick',rows:0,enter:true,seen}})]);
+});
 it('reconnects Codex question controls without replaying the composer draft or an answer',async()=>{
   let control:TerminalControl|undefined;
   const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
