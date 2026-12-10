@@ -661,11 +661,16 @@ async fn release_within(
 /// A renderer replacement ends every renderer-owned session; the cores they fed go with them,
 /// so a screen cannot outlive the lock that protected it. Unclaimed offers hold no core yet and are
 /// left to the cap above.
-pub(crate) fn close_all() {
+pub(crate) fn close_all() -> Vec<String> {
     #[cfg(test)]
     let _exclusive = tests_keeping_cores().write();
     let live = std::mem::take(&mut registry().live);
-    live.values().for_each(|attached| attached.core.close());
+    live.into_iter()
+        .map(|(id, attached)| {
+            attached.core.close();
+            id
+        })
+        .collect()
 }
 
 /// What every native terminal command says in a build made with `LAZYSH_NATIVE_TERMINAL=off` (the kill switch, see `build.rs`).
@@ -3358,7 +3363,7 @@ mod tests {
             Arc::new(|_| {}),
             Arc::new(|_, _| Ok(())),
         );
-        close_all();
+        assert!(close_all().contains(&"rebind-attached".to_string()));
         assert!(attached.closed.load(std::sync::atomic::Ordering::SeqCst));
         assert!(live("rebind-attached").is_err());
     }

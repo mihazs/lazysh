@@ -260,7 +260,7 @@ fn revoke_for(app: &AppHandle, replacement: bool, native: Option<u64>) {
             .cancel_for_lock()
             .await;
         if replacement {
-            handle
+            let cores = handle
                 .state::<crate::ssh::AppState>()
                 .cancel_for_renderer_rebind()
                 .await;
@@ -268,6 +268,20 @@ fn revoke_for(app: &AppHandle, replacement: bool, native: Option<u64>) {
                 .state::<crate::local::LocalState>()
                 .cancel_for_renderer_rebind()
                 .await;
+            // The old page cannot remove its surfaces after renderer replacement.
+            #[cfg(target_os = "android")]
+            for id in cores {
+                if let Err(error) = crate::native_terminal_surface::native_terminal_surface_remove(
+                    handle.clone(),
+                    id,
+                )
+                .await
+                {
+                    eprintln!("Native surface retirement failed: {error}");
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            let _ = cores;
         }
         let last = handle
             .state::<Runtime>()
