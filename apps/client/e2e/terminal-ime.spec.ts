@@ -85,6 +85,36 @@ test('hardware input preserves identical consecutive commands',{tag:'@shared-ime
     :window.ownedIme.writes.join(''),native)).toBe('owned\rowned\r');
 });
 
+test('a terminal query burst keeps the exact protocol replies and the next typed byte within the native queue',async({page})=>{
+  const result=await page.evaluate(async()=>{
+    const {adapter,writes}=window.ownedIme;
+    await adapter.write(new TextEncoder().encode('\x1b[6n'.repeat(520)),()=>adapter.sendInput('s','keyboard'));
+    return {bytes:writes.join(''),writes:writes.length};
+  });
+  expect(result.bytes).toBe('\x1b[1;1R'.repeat(520)+'s');
+  expect(result.writes).toBeLessThanOrEqual(32);
+});
+
+test('batched terminal replies stay within the native plain-input limit',async({page})=>{
+  const result=await page.evaluate(async()=>{
+    const {adapter,writes}=window.ownedIme,encoder=new TextEncoder();
+    await adapter.write(encoder.encode('\x1b[6n'.repeat(12_000)));
+    return {exact:writes.join('')==='\x1b[1;1R'.repeat(12_000),lengths:writes.map(write=>encoder.encode(write).byteLength)};
+  });
+  expect(result.exact).toBe(true);
+  expect(result.lengths.length).toBeGreaterThan(1);
+  expect(Math.max(...result.lengths)).toBeLessThanOrEqual(65536);
+});
+
+test('retiring the input observer discards pending parser replies',async({page})=>{
+  const writes=await page.evaluate(async()=>{
+    const {adapter,observation,writes}=window.ownedIme;
+    await adapter.write(new TextEncoder().encode('\x1b[6n'.repeat(20)),()=>observation.dispose());
+    return writes;
+  });
+  expect(writes).toEqual([]);
+});
+
 test('native composition canceled by blur cannot reappear when focus returns',{tag:'@native-ime'},async({page,context})=>{
   await page.evaluate(async()=>{
     const adapter=window.nativeSurface.session.adapter,area=adapter.inputElement()!;

@@ -11,9 +11,11 @@ import {tmuxClients} from './tmuxPane';
 type Browser=NonNullable<NativeGui['browser']>;
 type Fixture=ReturnType<typeof ownedSshGui>;
 type PromptKey={code:number;editor:boolean;trusted:boolean};
-type PromptWrite={containsSpace:boolean; route:'fetch'|'post'; outcome:'pending'|'unobserved'|'accepted'|'refused'|'fetch-failed'};
-type PromptTrace={keys:PromptKey[];writes:PromptWrite[];postObserved:boolean};
+type AdmissionFailure='backpressure'|'input_closed'|'other';
+type PromptWrite={code:number; route:'fetch'|'post'; outcome:'pending'|'unobserved'|'accepted'|'refused'|'fetch-failed'; cause?:AdmissionFailure};
+type PromptTrace={keys:PromptKey[];writes:PromptWrite[];postObserved:boolean;truncated:boolean;protocol:{writes:number;bytes:number;maxBytes:number;refused:number;queueFull:number}};
 type PromptTraceWindow=Window & {ownedPromptTrace?:{receipt:PromptTrace;stop:()=>void}};
+const emptyPromptTrace=():PromptTrace=>({keys:[],writes:[],postObserved:false,truncated:false,protocol:{writes:0,bytes:0,maxBytes:0,refused:0,queueFull:0}});
 const lines=(path:string)=>readFile(path,'utf8').then(text=>text.split('\n').filter(Boolean),()=>[] as string[]);
 /** The session id the stand-in writes in every record of its transcript. */
 const session='5f0c1d2e-0000-4000-8000-0000000000aa';
@@ -30,7 +32,7 @@ export type PaneObservation={pane:string;clients:string;count:number};
 export abstract class ReportingAgent {
   static readonly switcher='div[role="group"][aria-label="Session view"]';
   protected constructor(readonly gui:NativeGui,readonly ssh:SshFixture,readonly browser:Browser,readonly terminal:Awaited<ReturnType<Browser['$']>>) {}
-  private promptTrace:PromptTrace={keys:[],writes:[],postObserved:false};
+  private promptTrace=emptyPromptTrace();
   private path(name:string) {return join(this.ssh.directory,name);}
   /** What the agent logged: READY, SUBMIT <prompt>, HOLD, HOLD_ENDED and the other events of the stand-in. */
   log() {return lines(this.path('agent.log'));}
@@ -69,16 +71,23 @@ export abstract class ReportingAgent {
   async type(text:string) {await this.terminal.click();await typeText(this.browser,`${text}\n`);}
   /** Capture only the synthetic prompt, never shell setup or connection input. */
   async typePrompt(text:string) {
-    this.promptTrace={keys:[],writes:[],postObserved:false};
-    await this.browser.execute(()=>{
+    this.promptTrace=emptyPromptTrace();
+    await this.browser.execute((receipt:PromptTrace)=>{
       const trace=window as PromptTraceWindow,controller=new AbortController();
-      const receipt:PromptTrace={keys:[],writes:[],postObserved:false};
       const internals=Reflect.get(window,'__TAURI_INTERNALS__');
       const writeUrl=internals?.convertFileSrc('write_stdin','ipc');
       const remember=(payload:unknown,route:PromptWrite['route'])=>{
         const data=(payload as {data?:unknown}|null)?.data;
-        if(typeof data!=='string'||!data.length||data.length>64||receipt.writes.length>=64)return;
-        const write:PromptWrite={containsSpace:data.includes(' '),route,outcome:route==='fetch'?'pending':'unobserved'};
+        if(typeof data!=='string'||!data.length)return;
+        // Keep printable synthetic prompt bytes separate from automatic terminal replies;
+        // a reply burst must not consume the bounded prompt trace.
+        if(data.length!==1||!/^[ -~\r\n]$/.test(data)){
+          const bytes=new TextEncoder().encode(data).byteLength;
+          receipt.protocol.writes++;receipt.protocol.bytes+=bytes;receipt.protocol.maxBytes=Math.max(receipt.protocol.maxBytes,bytes);
+          return null;
+        }
+        if(receipt.writes.length>=64){receipt.truncated=true;return;}
+        const write:PromptWrite={code:data.charCodeAt(0),route,outcome:route==='fetch'?'pending':'unobserved'};
         receipt.writes.push(write);
         return write;
       };
@@ -88,9 +97,19 @@ export abstract class ReportingAgent {
         if(writeUrl&&resource===writeUrl&&typeof options?.body==='string'){
           try{
             const write=remember(JSON.parse(options.body),'fetch');
-            if(write)void pending.then(response=>{
-              write.outcome=response.headers.get('Tauri-Response')==='ok'?'accepted':'refused';
-            },()=>{write.outcome='fetch-failed';});
+            if(write!==undefined)void pending.then(async response=>{
+              const accepted=response.headers.get('Tauri-Response')==='ok';
+              if(write)write.outcome=accepted?'accepted':'refused';
+              if(!accepted){
+                let cause:AdmissionFailure='other';
+                try {
+                  const value=await response.clone().json();
+                  if(value?.kind==='backpressure'||value?.kind==='input_closed')cause=value.kind;
+                }catch{/* No raw response or error is retained. */}
+                if(write)write.cause=cause;
+                else {receipt.protocol.refused++;if(cause==='backpressure')receipt.protocol.queueFull++;}
+              }
+            },()=>{if(write)write.outcome='fetch-failed';});
           }catch{ /* Ignore an unreadable observation without changing IPC. */ }
         }
         return pending;
@@ -118,15 +137,15 @@ export abstract class ReportingAgent {
         if(code===undefined||receipt.keys.length>=64)return;
         receipt.keys.push({code,editor:event.target instanceof Element&&event.target.matches('.terminal-canvas .xterm-helper-textarea'),trusted:event.isTrusted});
       },{capture:true,signal:controller.signal});
-    });
+    },this.promptTrace);
     try {await this.type(text);}
     finally {
       this.promptTrace=await this.browser.execute(()=>{
         const windowWithTrace=window as PromptTraceWindow,trace=windowWithTrace.ownedPromptTrace;
         trace?.stop();
         delete windowWithTrace.ownedPromptTrace;
-        return trace?.receipt??{keys:[],writes:[],postObserved:false};
-      }).catch(()=>({keys:[],writes:[],postObserved:false}));
+        return trace?.receipt;
+      }).catch(()=>undefined)??emptyPromptTrace();
     }
   }
   /** Copies the stand-in into the owned root; the multiplexer's pane runs it from there. */
