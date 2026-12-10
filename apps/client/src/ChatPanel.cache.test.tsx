@@ -14,6 +14,9 @@ const pageOf=(...messages:unknown[])=>({schemaVersion:1,agent:'claude',view:'act
 const open=(path='/host/a.jsonl',sessionId='first')=>render(<ChatPanel sessionId={sessionId} bound={{agent:'claude',path}} timeline allowStage={false}/>);
 const settle=()=>act(async()=>{await vi.advanceTimersByTimeAsync(0);});
 const panel=()=>document.querySelector('section.chat-panel')!;
+const cachedTurns=()=>pageOf(...Array.from({length:5},(_,i)=>[
+  bubble(`prompt-${i}`,'user',`Cached prompt ${i}`),bubble(`answer-${i}`,'assistant',`Cached answer ${i}`),
+]).flat());
 let release: (() => void) | undefined;
 /** The host answers `pages` in order; with `hold` the next answer waits until `release()`. */
 function host(pages: unknown[], hold = false) {
@@ -54,6 +57,48 @@ describe('coming back to a conversation',()=>{
     release!();await settle();
     expect(screen.getByText('New answer')).toBeTruthy();expect(panel().hasAttribute('data-stale')).toBe(false);
     expect(screen.queryByText('Showing last known messages; they may be out of date.')).toBeNull();
+  });
+
+  it('paints the newest complete cached turn before the older cached turns, then reveals every turn before refresh',async()=>{
+    host([cachedTurns()]);open();await settle();cleanup();
+    host([pageOf(bubble('new','assistant','Refreshed answer'))],true);
+    open();await settle();
+    expect(panel().hasAttribute('data-stale')).toBe(true);
+    expect(screen.getByText('Cached prompt 4')).toBeTruthy();
+    expect(screen.getByText('Cached answer 4')).toBeTruthy();
+    expect(screen.queryByText('Cached prompt 3')).toBeNull();
+    expect(screen.queryByText('Cached prompt 0')).toBeNull();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(64);});
+    expect(screen.getByText('Cached prompt 0')).toBeTruthy();
+    expect(screen.getByText('Cached answer 4')).toBeTruthy();
+    expect(panel().hasAttribute('data-stale')).toBe(true);
+    release!();await settle();
+    expect(screen.getByText('Refreshed answer')).toBeTruthy();
+    expect(screen.queryByText('Cached answer 4')).toBeNull();
+  });
+
+  it('does not mount the deferred cached turns after an access epoch closes',async()=>{
+    host([cachedTurns()]);open();await settle();cleanup();
+    host([pageOf()],true);open();await settle();
+    expect(screen.queryByText('Cached prompt 0')).toBeNull();
+    chatFollowAccess(true);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(64);});
+    expect(screen.queryByText('Cached prompt 0')).toBeNull();
+    release!();await settle();
+    expect(screen.queryByText('Cached prompt 0')).toBeNull();
+  });
+
+  it('reveals older cached turns for an explicit search without staging them again on search close',async()=>{
+    host([cachedTurns()]);open();await settle();cleanup();
+    host([pageOf()],true);const view=open();await settle();
+    expect(screen.queryByText('Cached prompt 0')).toBeNull();
+    const reading=(search:boolean)=><ChatPanel sessionId="first" bound={{agent:'claude',path:'/host/a.jsonl'}} timeline allowStage={false}
+      reading={{full:true,search,query:''}} onReading={()=>{}}/>;
+    view.rerender(reading(true));await settle();
+    expect(screen.getByText('Cached prompt 0')).toBeTruthy();
+    view.rerender(reading(false));await settle();
+    expect(screen.getByText('Cached prompt 0')).toBeTruthy();
+    release!();await settle();
   });
 
   it('keeps the last known messages when the host cannot answer, with its error beside them',async()=>{
@@ -101,13 +146,15 @@ describe('coming back to a conversation',()=>{
   });
 
   it('removes the cached status when the bound conversation changes before refresh',async()=>{
-    host([pageOf(bubble('a','assistant','Old answer'))]);open();await settle();cleanup();
+    host([cachedTurns()]);open();await settle();cleanup();
     host([pageOf()],true);
     const view=open();await settle();
     expect(screen.getByText('Showing last known messages; they may be out of date.')).toBeTruthy();
+    expect(screen.getByText('Cached answer 4')).toBeTruthy();
     view.rerender(<ChatPanel sessionId="first" bound={{agent:'claude',path:'/host/other.jsonl'}} timeline allowStage={false}/>);
-    await settle();
-    expect(screen.queryByText('Old answer')).toBeNull();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(64);});
+    expect(screen.queryByText('Cached answer 4')).toBeNull();
+    expect(screen.queryByText('Cached prompt 0')).toBeNull();
     expect(screen.queryByText('Showing last known messages; they may be out of date.')).toBeNull();
     release!();await settle();
   });
