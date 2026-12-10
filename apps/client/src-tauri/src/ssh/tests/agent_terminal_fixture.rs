@@ -118,6 +118,33 @@ pub(super) async fn verify(app: &App, id: &str, directory: &Path) {
     let (_, output) = run(app, id, request()).await;
     assert!(output.contains("ID<unset>"), "{output:?}");
 
+    // Resume in a new child, with the original transcript ID and a distinct hook correlation ID.
+    let resume = "019a1b2c-3d4e-4f60-8a9b-0c1d2e3f4a5b";
+    let resumed_terminal = "fedcba9876543210fedcba9876543210";
+    let (resumed_child, output) = run(
+        app,
+        id,
+        serde_json::json!({
+            "target":{"type":"directory","label":"x","directory":directory_name},
+            "agent":{"kind":"claude","name":"claude-1a2b","resume":resume},
+            "terminalId":resumed_terminal,
+        }),
+    )
+    .await;
+    assert!(
+        output.contains(&format!(
+            "AGENT<{}><--resume><{resume}>END",
+            fs::canonicalize(&folder).unwrap().display()
+        )),
+        "{output:?}"
+    );
+    assert!(
+        output.contains(&format!("ID<{resumed_terminal}>")),
+        "{output:?}"
+    );
+    assert_ne!(resumed_child, child);
+    assert!(app.state::<AppState>().session(id).await.is_ok());
+
     // A folder that is not there stops the terminal with the shell's own error and no agent output.
     let missing = directory.join("missing");
     let (_, output) = run(

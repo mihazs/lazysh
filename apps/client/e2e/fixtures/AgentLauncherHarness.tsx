@@ -7,7 +7,7 @@ import {herdrNavigationTree} from '../../src/test/herdrNavigation';
 
 /** `terminal` is a session with no multiplexer: the launch opens a new terminal session. */
 export type Kind='tmux'|'zellij'|'herdr'|'terminal';
-type Request={target:Record<string,unknown>;placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;args?:string[]};terminalId?:string};
+type Request={target:Record<string,unknown>;placement?:{type:'tab';workspace:string};agent?:{kind:string;name:string;prompt?:string;resume?:string;args?:string[]};terminalId?:string};
 const quote=(value:string)=>`'${value.replaceAll("'","'\\''")}'`;
 const step=(stage:string,argv:string[])=>({stage,argv,command:argv.map(quote).join(' ')});
 const session={tmux:'work',zellij:'main',herdr:'default'} as const;
@@ -19,7 +19,7 @@ function plan(kind:Kind,{target,agent,placement,terminalId}:Request) {
   if(target.create)steps.push(step('folder',['mkdir','-p','--',directory]));
   else if(!worktree && kind!=='herdr')steps.push(step('folderCheck',['test','-d',directory]));
   if(worktree)steps.push(step('worktree',['git','-C',String(target.repository),'worktree','add','-b',String(target.branch),'--',directory,String(target.base)]));
-  const trailing=[...(agent!.args??[]),...(agent!.prompt?[agent.prompt]:[])];
+  const trailing=[...(agent!.args??[]),...(agent!.resume?[agent!.kind==='claude'?'--resume':'resume',agent!.resume]:agent!.prompt?[agent.prompt]:[])];
   const launch=[agent!.kind,...trailing];
   if(kind==='tmux')steps.push(step('window',['tmux','-u','-L','default','new-window','-P','-F','#{pane_id}','-t','=work:','-n',label,'-c',directory,'--',...launch]));
   else if(kind==='terminal')steps.push(step('terminal',['sh','-c','cd "$1" && shift && exec "$@"','sh',directory,...(terminalId?['env',`LAZYSH_TERMINAL=${terminalId}`]:[]),...launch]));
@@ -67,6 +67,8 @@ export function mountAgentLauncher(kind:Kind) {
       }
       case 'agent_reported_history_reference':return {schemaVersion:1,sessionId:'codex-new',status:'available',reference:'7f0d5c1e-8a4b-4e57-9c1a-2b6f3d9e0a11',reportedAt:'2026-11-14T10:00:00Z',paneId:pane};
       case 'agent_reported_conversation':case 'agent_herdr_conversation':return page;
+      case 'agent_history':return {schemaVersion:1,agent:args.agent,sessions:args.agent==='codex'?[{agent:'codex',sessionId:'019aaaaa-0000-7000-8000-000000000000',path:'/owned/prior.jsonl',title:'Earlier design',modifiedAt:new Date().toISOString(),bytes:100}]:[]};
+      case 'agent_transcript':return {...page,messages:[page.messages[0],{id:'older-a',role:'assistant',blocks:[{type:'text',text:'Earlier fixture answer'}]}]};
       case 'list_directory':return args.path==='/'?[{name:'srv',isDir:true,size:0}]:[];
       case 'herdr_repository':return {root:'/srv/app',main:'/srv/app',head:'main',detached:false,worktrees:['/srv/app']};
       case 'herdr_agent_kinds':return [{kind:'codex',label:'Codex',executable:'codex',prompt:true,installed:true},{kind:'claude',label:'Claude Code',executable:'claude',prompt:true,installed:false},{kind:'opencode',label:'OpenCode',executable:'opencode',prompt:false,installed:true}];
@@ -85,7 +87,7 @@ export function mountAgentLauncher(kind:Kind) {
   Object.assign(host.style,{position:'fixed',inset:'0',display:'grid',zIndex:'20',background:'var(--background)'});
   document.body.append(host);
   const root=createRoot(host);
-  const view=(launchedTerminal?:string)=><AgentView sessionId="launcher-host" shown tmux={kind==='tmux'} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
+  const view=(launchedTerminal?:string)=><AgentView key={launchedTerminal??"parent"} sessionId="launcher-host" shown tmux={kind==='tmux'} tmuxSession={kind==='tmux'?session.tmux:undefined} zellijSession={kind==='zellij'?session.zellij:undefined}
     herdrSession={kind==='herdr'?session.herdr:undefined} herdrLaunch={kind==='herdr'} onEnterHerdr={async()=>{}} onShowTerminal={()=>{terminal.shown++;}}
     launchedTerminal={launchedTerminal}
     onOpenTerminal={kind==='terminal'?async request=>{

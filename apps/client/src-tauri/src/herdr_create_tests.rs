@@ -1126,6 +1126,20 @@ fn a_resume_launch_runs_the_agents_own_resume_command_in_the_new_pane() {
                 ("agentCheck", args(&["command", "-v", "--", kind]))
             );
         }
+        let mut child = resumed(kind, none.clone());
+        let identity = "0123456789abcdef0123456789abcdef";
+        child.terminal_id = Some(identity.into());
+        let terminal = terminal_launch_plan(child).unwrap();
+        let launch = &terminal.steps.last().unwrap().argv;
+        assert_eq!(
+            launch[launch.len() - 4..],
+            [
+                format!("LAZYSH_TERMINAL={identity}"),
+                kind.to_owned(),
+                words[0].to_owned(),
+                words[1].to_owned()
+            ]
+        );
         // Herdr's `agent start` hands everything after `--` to the agent.
         let herdr = herdr_workspace_plan("default".into(), resumed(kind, none.clone())).unwrap();
         let start = &herdr.steps.last().unwrap().argv;

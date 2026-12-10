@@ -291,6 +291,24 @@ test('terminal: with no multiplexer the plan ends in a new terminal session, ope
   // The new terminal's Agent view binds the one report that names the identifier the launch exported, with no manual pick.
   await expect(page.getByText('Hello from the new agent')).toBeVisible({timeout:15_000});
   await expect(page.getByRole('region',{name:'Last-reported agent sessions'})).toHaveCount(0);
+  await openMenuRow(page,'Earlier sessions');
+  await page.getByRole('button',{name:/Codex · Earlier design/}).click();
+  await expect(page.getByText('Earlier fixture answer')).toBeVisible();
+  await openMenuRow(page,'Resume in a new session');
+  const resume=page.getByRole('dialog',{name:'Resume in a new session'});
+  const prior='019aaaaa-0000-7000-8000-000000000000';
+  await expect(resume.locator('ol code').last()).toContainText(`'codex' 'resume' '${prior}'`);
+  const reviewedResume=(await calls(page,'terminal_launch_plan')).at(-1)!.request as typeof request;
+  expect(reviewedResume).toMatchObject({target:{type:'directory',label:'api',directory:'/srv/api'},agent:{kind:'codex',resume:prior},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)});
+  expect(reviewedResume.terminalId).not.toBe(terminalId);
+  expect(await page.evaluate(()=>window.agentLauncher.terminals)).toEqual([reviewed]);
+  await resume.getByRole('button',{name:'Resume in a new session',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.agentLauncher.terminals)).toEqual([reviewed,reviewedResume]);
+  expect(await calls(page,'terminal_launch_prepare')).toEqual([{sessionId:'launcher-host',request:reviewed},{sessionId:'launcher-host',request:reviewedResume}]);
+  expect(await page.evaluate(()=>window.agentLauncher.terminal.shown)).toBe(0);
+  await expect(page.getByText('Hello from the new agent')).toBeVisible();
+
 });
 
 for(const kind of ['tmux','herdr'] as const)test(`${kind}: an oversized initial launch argument stays complete in the native editor`,async({page})=>{
