@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.39.1
+
+### Patch Changes
+
+- test(release): verify the version planner fails closed when the remote main ref is missing ([#4447](https://github.com/mihazs/lazysh/pull/4447))
+
+  <details><summary>Details</summary>
+
+  No runtime or file format changes.
+
+  </details>
+
 ## 2.39.0
 
 ### Minor Changes
