@@ -1,5 +1,5 @@
 ---
-"@lazysh/client": patch
+"@lazysh/client": minor
 ---
 
 feat(agents): answer Codex's asynchronous Other choice in Agent view

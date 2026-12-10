@@ -1,5 +1,5 @@
 ---
-"@lazysh/client": patch
+"@lazysh/client": minor
 ---
 
 feat(agents): navigate and skip Codex follow-up questions in Agent view
