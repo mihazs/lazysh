@@ -322,7 +322,7 @@ export async function androidSshParityAcceptance(root=resolve(import.meta.dir,'.
       if(!reverses.includes(device_))reverses.push(device_);
     };
     // The real share service behind a throwaway-certificate TLS front; the debug app is told to trust that one root.
-    share=await ShareService.start(root);
+    share=await ShareService.start(root,1000);
     const channel=await listen(parityControl(fixtures,nonce,()=>reverse(pinned.port,fixtures.rotated.port,true),listener,et.sessions,mosh.facts,share));
     control=channel.server;
     for(const port of [fixtures.primary.port,fixtures.bastion.port,fixtures.preview.port,fixtures.files.port,fixtures.devices.port,channel.port,transport.port,et.port,share.port])await reverse(port,port);
