@@ -840,6 +840,8 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     if(herdrHistory)console.error('Owned Herdr failure history '+JSON.stringify(herdrHistory));
     const tmuxHistory=tmux?.diagnostic();
     if(tmuxHistory)console.error('Owned tmux failure history '+JSON.stringify(tmuxHistory));
+    const nativeCopy=nativeTmux && tmux?.binary==='tmux'?await tmux.nativeCopyDiagnostic().catch(()=>({state:'unavailable'})):undefined;
+    if(nativeCopy)console.error('Owned native tmux copy buffer receipt '+JSON.stringify(nativeCopy));
     const tmuxCopy=await tmux?.reportingAgentCopyDiagnostic().catch(()=>({state:'unavailable'}));
     if(tmuxCopy)console.error('Owned tmux reporting agent copy evidence '+JSON.stringify(tmuxCopy));
     const tmuxPromptReceipt=await tmux?.reportingAgentDiagnostic().catch(()=>({state:'unavailable'}));
@@ -870,7 +872,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       const hostServerAfter=await hostAdbServerIdentity(adb);
       const persistedCrash={scope:'persisted-crash-buffer-sample',...await crashes?.recover()??{state:'ineligible',exceptions:[]}};
       const [exitInfo,continuity,packages]=await Promise.all([packageExitInfo(adb,serial),emulatorContinuity(adb,serial,reverse,fixture.port),retainedPackages?ownedAndroidPackagePresence(adb,serial):Promise.resolve(undefined)]);
-      const summary={...exitInfo,...(imeWire?{imeWire}:{}),...(imeWireAtFailure?{imeWireAtFailure}:{}),...(moshBackgroundObservation?{moshBackground:moshBackgroundObservation}:{}),...(herdrHistory?{herdrHistory}:{}),...(tmuxHistory?{tmuxHistory}:{}),...(zellijHistory?{zellijHistory}:{}),...(packages?{packages}:{}),softwareKeyboard:keyboard?.observation??{state:'unavailable'},timing,crash:crash??{stream:'unavailable'},persistedCrash,gradle:gradleFailureClasses(gradle?.stdout??'',gradle?.stderr??''),continuity:{before:before??null,after:continuity,comparison:compareEmulatorContinuity(before,continuity)},hostAdbServer:{before:hostServerBefore??null,after:hostServerAfter,comparison:compareHostAdbServer(hostServerBefore,hostServerAfter)}};
+      const summary={...exitInfo,...(imeWire?{imeWire}:{}),...(imeWireAtFailure?{imeWireAtFailure}:{}),...(moshBackgroundObservation?{moshBackground:moshBackgroundObservation}:{}),...(herdrHistory?{herdrHistory}:{}),...(tmuxHistory?{tmuxHistory}:{}),...(nativeCopy?{nativeTmuxCopy:nativeCopy}:{}),...(tmuxCopy?{tmuxAgentCopy:tmuxCopy}:{}),...(tmuxPromptReceipt?{tmuxAgentPrompt:tmuxPromptReceipt}:{}),...(zellijHistory?{zellijHistory}:{}),...(packages?{packages}:{}),softwareKeyboard:keyboard?.observation??{state:'unavailable'},timing,crash:crash??{stream:'unavailable'},persistedCrash,gradle:gradleFailureClasses(gradle?.stdout??'',gradle?.stderr??''),continuity:{before:before??null,after:continuity,comparison:compareEmulatorContinuity(before,continuity)},hostAdbServer:{before:hostServerBefore??null,after:hostServerAfter,comparison:compareHostAdbServer(hostServerBefore,hostServerAfter)}};
       await mkdir(directory,{recursive:true});
       await writeFile(join(directory,'package-exit.json'),JSON.stringify(summary)+'\n',{mode:0o600});
     } catch {console.error('Owned Android SSH exit diagnostics unavailable');}

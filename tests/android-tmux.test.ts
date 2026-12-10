@@ -493,6 +493,7 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
   let client:OwnedProcess|undefined;
   try {
     const [alpha]=owned.metadata().windows;
+    expect(await owned.nativeCopyDiagnostic()).toEqual({newest:'absent'});
     await expect(owned.verifyCopied()).rejects.toThrow('Owned tmux copy mode was not entered and left');
     client=await owned.ssh.client();
     await wait(()=>client!.stdout.includes(owned.ssh.prompt));
@@ -510,6 +511,9 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     // A selected line carries its newline.
     expect(Buffer.from(copy()!,'base64').toString()).toBe(`${alpha.marker}\n`);
     await wait(async()=>{try{await owned.verifyCopied();return true;}catch{return false;}});
+    expect(await owned.nativeCopyDiagnostic()).toEqual({newest:'exact'});
+    await hostTmux(owned)(`set-buffer '${'x'.repeat(alpha.marker.length)}\n'`);
+    expect(await owned.nativeCopyDiagnostic()).toEqual({newest:'different'});
   } finally {
     await client?.stop();
     await owned.stop();
