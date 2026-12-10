@@ -118,7 +118,7 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
     flying.current = true;
     try {
       const rows = await readScreen(screen);
-      const block = pageBlock(rows);
+      const block = pageBlock(rows, questions.length === 1 ? questions[0] : undefined);
       const page = questionPage(keys, rows, questions);
       if (!block || page !== from) {
         if (page !== undefined) show(page, rows);
@@ -132,12 +132,13 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
       setMoving('idle');
     } finally {flying.current = false;}
   };
-  // Only Claude Code's tabbed dialog, once the screen shows it, has arrows and a tab row to check a key against.
-  const arrows = known && keys === 'claude' && hasReview;
-  const nav: readonly DockAction[] = arrows ? [
-    ...review || index > 0 ? [{id: 'back', label: t('agentQuestionBack'), tone: 'quiet' as const, disabled: moving === 'sending' || moving === 'cancelled', onClick: () => void go('back')}] : [],
-    ...!review && sent[index] ? [{id: 'next', label: t('agentQuestionNext'), tone: 'quiet' as const, disabled: moving === 'sending' || moving === 'cancelled', onClick: () => void go('next')}] : [],
-    {id: 'cancel', label: t('agentQuestionCancel'), tone: 'quiet' as const, disabled: moving === 'sending' || moving === 'cancelled', onClick: () => void go('dismiss')},
+  // Both recorded Claude question shapes have an Escape; only the tabbed dialog admits Back and Next.
+  const canCancel = known && keys === 'claude', arrows = canCancel && hasReview;
+  const blocked = moving === 'sending' || moving === 'cancelled';
+  const nav: readonly DockAction[] = canCancel ? [
+    ...arrows && (review || index > 0) ? [{id: 'back', label: t('agentQuestionBack'), tone: 'quiet' as const, disabled: blocked, onClick: () => void go('back')}] : [],
+    ...arrows && !review && sent[index] ? [{id: 'next', label: t('agentQuestionNext'), tone: 'quiet' as const, disabled: blocked, onClick: () => void go('next')}] : [],
+    {id: 'cancel', label: t('agentQuestionCancel'), tone: 'quiet' as const, disabled: blocked, onClick: () => void go('dismiss')},
   ] : [];
   const moved = moving === 'stale' ? t('agentPickerStale') : moving === 'failed' ? t('agentAnswerFailed') : moving === 'stalled' ? t('agentQuestionStalled') : undefined;
   const sentLines = questions.flatMap((question, page) => sent[page] && (review || page < index) ? [sent[page]] : []);
@@ -146,7 +147,7 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
     // The answers the terminal lists, not only the lines this card sent (an answer given or changed in the terminal shows too).
     body: listed.length ? listed : sentLines,
     status: submitted ? t('agentAnswerSent') : moving === 'cancelled' ? t('agentQuestionCancelled') : undefined, alert: reviewing === 'failed' ? t('agentAnswerFailed') : moved,
-    actions: [{id: 'submit', label: t('agentQuestionSubmitAnswers'), tone: 'primary', disabled: submitted || reviewing === 'sending', onClick: async () => {
+    actions: [{id: 'submit', label: t('agentQuestionSubmitAnswers'), tone: 'primary', disabled: blocked || submitted || reviewing === 'sending', onClick: async () => {
       setReviewing('sending');
       setMoving('idle');
       if (!await onPage('review')) {setReviewing('failed'); return;}
@@ -159,12 +160,12 @@ export default function QuestionAnswers({questions, answerer, keys = 'claude', s
     after={async () => last ? true : await reached(index + 1, index)}
     reviewReady={() => reached('review', index)}
     onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
-    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={nav} note={moved} cancelled={moving === 'cancelled'}/>;
+    progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={nav} note={moved} cancelled={moving === 'cancelled'} blocked={blocked}/>;
 }
 
-function QuestionAnswer({question, answerer, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock, nav, note, cancelled}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean;
+function QuestionAnswer({question, answerer, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock, nav, note, cancelled, blocked}: {question: Question; answerer: DialogAnswerer; review: boolean; typed: boolean;
   before: () => Promise<boolean>; fly: (on: boolean) => void; after: () => Promise<boolean>; reviewReady: () => Promise<boolean>; onSent: (line: string) => void;
-  progress?: {page: number; pages: number}; sent: readonly string[]; dock?: string; /** Back, Next and Cancel, which the pages share. */ nav: readonly DockAction[]; /** What the last of them left to say. */ note?: string; cancelled: boolean}) {
+  progress?: {page: number; pages: number}; sent: readonly string[]; dock?: string; /** Back, Next and Cancel, which the pages share. */ nav: readonly DockAction[]; /** What the last of them left to say. */ note?: string; cancelled: boolean; blocked: boolean}) {
   const [ready, setReady] = useState(false);
   const [checked, setChecked] = useState<readonly number[]>([]);
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'stalled'>('idle');
@@ -172,7 +173,7 @@ function QuestionAnswer({question, answerer, review, typed, before, fly, after, 
   // A tap that landed as the card appeared must not answer.
   useEffect(() => {const timer = setTimeout(() => setReady(true), 400); return () => clearTimeout(timer);}, []);
   async function send(steps: readonly (DialogAnswer | 'review')[], line: string) {
-    if (state === 'sending' || state === 'sent') return;
+    if (blocked || state === 'sending' || state === 'sent') return;
     setState('sending');
     fly(true);
     try {
@@ -188,7 +189,7 @@ function QuestionAnswer({question, answerer, review, typed, before, fly, after, 
     setState('sent');
     onSent(line);
   }
-  const busy = !ready || state === 'sending' || state === 'sent' || state === 'stalled';
+  const busy = blocked || !ready || state === 'sending' || state === 'sent' || state === 'stalled';
   const tail = review ? ['review' as const] : [];
   const submitChecked = () => void send([...[...checked].sort().map((index): DialogAnswer => ({kind: 'select', option: index + 1, of})), {kind: 'submit', of}, ...tail], [...checked].sort().map(index => question.options[index].label).join(', '));
   return <DialogDock sessionId={dock} dialog={{

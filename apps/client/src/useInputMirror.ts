@@ -11,6 +11,9 @@ export const settleMirror = (key: string, text: string) => void synced.set(key, 
 export type BoxWriter = Readonly<{clear: (lines: number, end?: true) => Promise<boolean>; insert: (text: string) => Promise<boolean>}>;
 /** The composer text settles this long before it is written into the box (the Both layout shows the terminal beside it). */
 export const writeDelayMs = 600;
+/** A write the host failed is tried again this long after, up to `maxRetries` times. */
+export const retryDelayMs = 1500;
+const maxRetries = 2;
 type Wait = (ms: number) => Promise<void>;
 /** Reads the box until `done` holds for it (the pane draws a moment after the keys), or about 1.2 s pass. */
 const until = async (read: () => InputBox, wait: Wait, done: (box: InputBox) => boolean) => {
@@ -19,12 +22,17 @@ const until = async (read: () => InputBox, wait: Wait, done: (box: InputBox) => 
 };
 const textOf = (box: InputBox) => box.kind === 'text' ? box.text : '';
 export type WriteOutcome = 'synced' | 'skipped' | 'stuck' | 'failed' | 'unreadable';
+/** The most clear rounds (Ctrl+E, then Ctrl+U for each line and break) one write makes: each one removes at least a line, and a round that changes nothing is tried once more. */
+const clearRounds = 4;
 /** Makes the agent's input box hold `text` (Agent to TUI). Fails closed: a box that cannot be lifted, that shows a recalled history entry, or that holds text
- * typed there since the last sync (`last`), is left as it is; a box that does not empty after the clear is not written to. Nothing is submitted.
+ * typed there since the last sync (`last`), is left as it is; a box that does not empty after the clear rounds is not written to. Nothing is submitted.
  * Text the box already holds, with the caret at its end, is not cleared: only what the composer added is pasted and the box is read back (a mismatch clears and pastes the whole text).
- * shortcut: a caret in the middle of a multi-line box is cleared line by line (Ctrl+E moves within its line only), twice at most, then `stuck`. */
-export async function replaceBox({read, writer, text, last, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), emptied: onEmptied}: {
-  read: () => InputBox; writer: BoxWriter; text: string; last: string; wait?: Wait; emptied?: () => void;
+ * Every clear round starts with Ctrl+E (the caret to the end of its line, so the text after it is not left) and is read back: the text that is left is cleared again, as many rounds as it takes.
+ * Text that two rounds do not move, or that is not a part of what was cleared and stays, is the agent's own suggestion drawn back into the emptied box (Claude Code does,
+ * and a screen with no faint cells reads it as text): it is typed over by the paste, and the paste is read back. `onBox` is told what the box holds after each round, so the caller's record never differs from it.
+ * shortcut: a box that swallows the keys looks the same as a suggestion; the read back after the paste then says `stuck`, with the pasted text mixed into it. */
+export async function replaceBox({read, writer, text, last, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onBox}: {
+  read: () => InputBox; writer: BoxWriter; text: string; last: string; wait?: Wait; onBox?: (text: string) => void;
 }): Promise<WriteOutcome> {
   let box = read();
   if (box.kind === 'unknown' || box.kind === 'text' && box.history) return 'unreadable';
@@ -41,19 +49,26 @@ export async function replaceBox({read, writer, text, last, wait = ms => new Pro
     shown = textOf(box);
     if (shown === text) return 'synced';
     if (!shown.startsWith(last) || !text.startsWith(shown)) return 'skipped';
+    onBox?.(shown);
   }
-  for (let attempt = 0; shown; attempt++) {
-    const middle = box.kind === 'text' && box.caret !== undefined && box.caret < shown.length;
-    if (!await writer.clear(shown.split('\n').length, middle || attempt ? true : undefined)) return 'failed';
-    if (await until(read, wait, now => now.kind === 'empty')) break;
-    // Text left behind by a caret that was not at the end: once more for what is left, never for text that is not a part of the box.
+  let inert = false;
+  for (let round = 0, unmoved = 0; shown; round++) {
+    if (round === clearRounds) return 'stuck';
+    if (!await writer.clear(shown.split('\n').length, true)) return 'failed';
+    if (await until(read, wait, now => now.kind === 'empty')) {onBox?.(''); break;}
+    // What is left: text a caret that was not at the end, or a box taller than the rows cleared, left behind (a part of what was shown, cleared once more), or text that came
+    // back whole (a suggestion): either way the same text after another round is text the keys do not move.
     box = read();
     const left = textOf(box);
-    if (attempt || box.kind !== 'text' || box.history || !left || left.length >= shown.length || !shown.includes(left)) return 'stuck';
+    if (box.kind !== 'text' || box.history || !left) return 'stuck';
+    unmoved = left === shown ? unmoved + 1 : shown.includes(left) ? 0 : 1;
+    if (unmoved === 2) {inert = true; break;}
     shown = left;
+    onBox?.(left);
   }
-  if (last) onEmptied?.();
-  return !text || await writer.insert(text) ? 'synced' : 'failed';
+  if (!text) return 'synced';
+  if (!await writer.insert(text)) return 'failed';
+  return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
 }
 
 /** What the line under the field says: text taken, a write running, or why one did not happen (`other` text in the box, the terminal `failed` to take it, the box would not empty). */
@@ -83,8 +98,10 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   const [state, setState] = useState<{key: string; taken?: string; problem?: 'other' | 'failed' | 'stuck'; syncing?: true}>({key: mirrorKey});
   const retrying = useRef(false);
   const writing = useRef(false);
-  /** The draft last written (or refused): one try for each text, so a refusal is not repeated until the person types on. */
-  const tried = useRef<{key: string; draft: string} | undefined>(undefined);
+  /** The draft last written (or refused): one try for each text, so a refusal is not repeated until the person types on. A write the host failed
+   * (`retries` so far) is the exception: it is tried again after a pause, up to `maxRetries` times, before the note says so. */
+  const tried = useRef<{key: string; draft: string; retries: number} | undefined>(undefined);
+  const again = useRef(false);
   const [written, setWritten] = useState(0);
   const latest = useRef({draft, hold, paused, adopt, mirrorKey});
   latest.current = {draft, hold, paused, adopt, mirrorKey};
@@ -118,22 +135,37 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   const writable = !!writer && !!screen?.readRows && !!agent && active && !hold && !paused;
   // Agent to TUI: text typed here since the last sync goes into the box once it has settled.
   useEffect(() => {
-    const delay = retrying.current ? 0 : writeDelayMs;
+    const triedNow = tried.current?.key === mirrorKey && tried.current.draft === draft ? tried.current : undefined;
+    const redo = again.current && !!triedNow;
+    const delay = retrying.current ? 0 : redo ? retryDelayMs : writeDelayMs;
     retrying.current = false;
-    if (!writable || draft === (synced.get(mirrorKey) ?? '') || (tried.current?.key === mirrorKey && tried.current.draft === draft)) return;
+    if (!writable || draft === (synced.get(mirrorKey) ?? '') || triedNow && !redo) return;
     const timer = setTimeout(() => {
       const writerForKey = writerNow.current;
       if (!writerForKey || writing.current) return;
       writing.current = true;
-      tried.current = {key: mirrorKey, draft};
+      again.current = false;
+      const retries = tried.current?.key === mirrorKey && tried.current.draft === draft ? tried.current.retries : 0;
+      tried.current = {key: mirrorKey, draft, retries};
       setState(previous => ({key: mirrorKey, taken: previous.key === mirrorKey ? previous.taken : undefined, syncing: true}));
       const read = () => readScreenBox(screen!, agent!).box;
-      void replaceBox({read, writer: writerForKey, text: draft, last: synced.get(mirrorKey) ?? '', emptied: () => synced.set(mirrorKey, '')})
+      // What the box holds after the write, as the clear rounds left it: the record of the last sync never differs from it.
+      let boxText = synced.get(mirrorKey) ?? '';
+      void replaceBox({read, writer: writerForKey, text: draft, last: boxText, onBox: now => synced.set(mirrorKey, boxText = now)})
         .catch(() => 'failed' as const).then(outcome => {
           writing.current = false;
+          // A write the host failed is tried again, a pause apart, before the line says so.
+          if (outcome === 'failed' && retries < maxRetries) {
+            tried.current = {key: mirrorKey, draft, retries: retries + 1};
+            again.current = true;
+            setState(previous => ({key: mirrorKey, taken: previous.key === mirrorKey ? previous.taken : undefined, syncing: true}));
+            setWritten(count => count + 1);
+            return;
+          }
           // A box that cannot be lifted (no agent screen there yet, a recalled history entry) is not "other text in the box": no note.
           const problem = ({skipped: 'other', failed: 'failed', stuck: 'stuck'} as const)[outcome as 'skipped' | 'failed' | 'stuck'];
-          if (outcome === 'synced') synced.set(mirrorKey, draft);
+          // An emptied draft over a box that shows its agent's suggestion again: the box holds that, and it is not taken as a draft.
+          if (outcome === 'synced') synced.set(mirrorKey, draft || boxText);
           setState({key: mirrorKey, problem});
           setWritten(count => count + 1);
         });

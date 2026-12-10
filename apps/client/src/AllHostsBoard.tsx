@@ -129,7 +129,7 @@ export default function AllHostsBoard({hosts, visible, onOpen}: {hosts: readonly
           <h5 className="agent-project-heading"><span className="agent-project-name" title={host.hostLabel}>{host.hostLabel}</span><span className="status-group-count">{formatNumber(own.length)}</span></h5>
           {projectGroups(own).map(([project, group]) => <section key={project} className="agent-project-group" aria-label={t('agentsProjectGroup', {project: pathBasename(project), host: host.hostLabel})}>
             <h6 className="agent-project-heading"><span className="agent-project-name" title={project}>{pathBasename(project)}</span><span className="status-group-count">{formatNumber(group.length)}</span></h6>
-            {group.map(row => <article className="agent-card" key={reportKey(row)}><button type="button" className="agent-report-row" aria-label={t('agentsOpenReport', {agent: reportLabel(row), project: row.project, host: host.hostLabel})} onClick={() => { dispatchInboxOpen({sessionId: host.sessionId, paneId: row.paneId, state: row.state, agent: row.agent}, 'activity'); onOpen(); }}><ReportRowContent row={row} now={now}/></button></article>)}
+            {group.map(row => <article className="agent-card" key={reportKey(row)}><button type="button" className="agent-report-row" aria-label={t('agentsOpenReport', {agent: reportLabel(row), project: row.project, host: host.hostLabel})} aria-description={row.liveProcess?t('agentsLiveProcess'):undefined} onClick={() => { dispatchInboxOpen({sessionId: host.sessionId, paneId: row.paneId, state: row.state, agent: row.agent}, 'activity'); onOpen(); }}><ReportRowContent row={row} now={now}/></button></article>)}
           </section>)}
         </section>;
       })}

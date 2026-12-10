@@ -32,6 +32,7 @@ import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
 import {settleMirror,useInputMirror} from './useInputMirror';
 import {useComposerExpand} from './useComposerExpand';
+import {stopWanted,useStopVisible} from './useStopVisible';
 import {usePromptSuggestion} from './usePromptSuggestion';
 import AgentComposerSuggestion from './AgentComposerSuggestion';
 import type {ScreenSource} from './AgentPickerDock';
@@ -50,7 +51,7 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
-export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
   hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
@@ -61,6 +62,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   onSubmitted?:()=>void;
   /** The agent has a dialog open (an approval, a question, a plan or a menu): Enter would answer it, so nothing is typed into it. */
   holdSend?:boolean;
+  /** The agent is running a turn that Escape can interrupt (not idle, waiting, blocked, or only holding background work). Stop shows only then. */
+  running?:boolean;
   /** The host folder the agent works in: the root of `@` file mentions. Without it there is no file picker. */
   cwd?:string;
   /** What the session has loaded; its skills join the slash commands the menu offers. */
@@ -150,9 +153,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // Agent to TUI goes through the guarded keys and paste of tmux, or the pane-checked commands of Zellij and of Herdr's own agent input, for the text the agent
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;
-  const boxWriter=useMemo(()=>answer && control?.ready && guarded && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
+  const boxWriter=useMemo(()=>answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
-    [answer,control?.ready,backend,zellij,stock,guarded,text,draft,queuedPrompts?.length]);
+    [answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
   const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
@@ -168,6 +171,20 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
   const stoppable=ready && agent!=='grok-acp';
+  // Stop shows on positive evidence of a running turn only; it hands focus to the message box when it goes while it has focus.
+  // The grace never outlives the terminal binding or a dialog: those hide it at once.
+  const showStop=useStopVisible(stopWanted({stoppable,running,dialog:holdSend})) && stoppable && !holdSend;
+  const stopNode=useRef<HTMLButtonElement|null>(null),stopHadFocus=useRef(false);
+  // A callback ref detaches before React removes the node, while it still holds the focus.
+  const stopRef=useCallback((node:HTMLButtonElement|null)=>{
+    if(!node && stopNode.current && document.activeElement===stopNode.current)stopHadFocus.current=true;
+    stopNode.current=node;
+  },[]);
+  useLayoutEffect(()=>{
+    if(showStop)return;
+    setStopArmed(false);
+    if(stopHadFocus.current){stopHadFocus.current=false;field.current?.focus({preventScroll:true});}
+  },[showStop]);
   // Shift+Tab has a verified key profile for Claude Code on tmux only; every other terminal hides the button.
   const modeSwitch=useModeSwitch(control,labels?.backend==='tmux' && agent==='claude',key);
   // Skills and custom commands are Claude Code's: its session roster and its .claude folders. Nothing else is read for another agent.
@@ -333,7 +350,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       {quickTerminal && <button ref={terminalButton} type="button" className="icon-button" disabled={!access.current()} aria-expanded={terminalOpen} aria-label={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} title={t(terminalOpen?'agentTerminalClose':'agentTerminalOpen')} onClick={()=>{setTerminalOpen(open=>!open);setStarted(undefined);setAttachmentOpen(false);setAttachmentOptions(false);}}><Terminal size={18} aria-hidden="true"/></button>}
       {modeSwitch.button}
       <button type="button" className="icon-button agent-composer-expand" aria-expanded={editor.expanded} aria-label={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} title={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} onClick={editor.expanded?editor.collapse:editor.expand}>{editor.expanded?<Minimize2 size={18} aria-hidden="true"/>:<Maximize2 size={18} aria-hidden="true"/>}</button>
-      {stoppable && <button type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}
+      {showStop && <button ref={stopRef} type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}
       </div>
       {(automatic || staging) && <button type="submit" className="primary-button agent-composer-send" disabled={!canSubmit || !access.current()} aria-label={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')} title={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>

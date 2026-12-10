@@ -138,23 +138,25 @@ guarded steps through the same receipt as Send, so a pane that moved gets nothin
    (`insert`), then the box is read back. A box that does not show the whole text after about
    1.2 s is cleared and pasted whole as below, unless it shows something that is not a part
    of the text (typed in the terminal): then nothing more is written.
-3. Any other change (text deleted or edited) empties the box with `clear_input` (Ctrl+U once
-   for each line's text and once for each break, checked on Claude Code 2.1.326 and Codex
-   0.174.0), and the screen must show it empty before anything is pasted. When the box
-   caret is known and is not at the end, `clear_input` carries `end` and starts with Ctrl+E,
-   which moves the caret to the end of its line, so the text after the caret is not left.
-   In a multi-line box a caret in a middle line leaves the lines after it: what is left is
-   cleared once more, and a box that still does not empty is not pasted into ("Not mirrored:
-   the terminal's message box could not be emptied").
+3. Any other change (text deleted or edited) empties the box with `clear_input`: Ctrl+E (the caret to the end of its line, so the text after it is not left), then Ctrl+U once
+   for each line's text and once for each break (checked on Claude Code 2.1.326 and Codex 0.174.0). The box is read back after each round and **a round that leaves text is
+   repeated** for what is left, up to 4 rounds, and the screen must show it empty before anything is pasted. Text that two rounds do not move, or that comes back whole after a round, is
+   the agent's own suggestion drawn back into the emptied box (Claude Code draws its suggested next prompt again after every Ctrl+U; only the tmux terminal reads it as faint, so the
+   native engine, Herdr and Zellij read it as text, [#4371](https://github.com/mihazs/lazysh/issues/4371)): it is typed over by the paste of step 4, which is read back, and an emptied draft
+   leaves it in the box and is not given it back as a draft. A box that still holds other text after 4 rounds, or whose paste does not read back, is not written to further ("Not mirrored:
+   the terminal's message box could not be emptied"). The record of the last sync follows what each round left in the box, so a stuck write does not turn the next one into "other text".
 4. The text goes in as one guarded bracketed paste (`insert`), so a new line stays a new
    line and nothing is submitted, with the caret at its end.
 
 A line under the field says "Syncing…" while a write runs. A failed write says "Not mirrored:
 <reason>" (other text in the box, the terminal did not take the text, the box could not be
 emptied) with a **Retry** button that writes again at once; the line stays until the box and
-the draft agree again, and a draft that failed is not tried again until it changes or Retry. The keys of steps 2 and 3 were not run against a real Claude Code or
-Codex in this change: the guarded keys are covered by `cargo test` and the flow by Vitest and
-Playwright with a recorded pane.
+the draft agree again. A write that the host failed is tried again twice, 1.5 s apart, before the line says
+so (it shows "Syncing…" meanwhile); one that was refused (other text in the box, a box that did not empty) is not repeated until the draft changes or Retry,
+and the next draft typed starts a write again, which clears the line. Writes run one at a time: text typed while one runs is written
+after it, as one write of the latest draft. The clear rounds of #4371 were run against a real Claude Code 2.1.326 in tmux (a suggestion drawn back after Ctrl+U, a wrapped one-line box, a two-line box, a box while a turn runs): Ctrl+E then Ctrl+U
+empties them, and the suggestion is typed over by a paste. Not run against a real Codex, Herdr or Zellij. The guarded keys are covered by `cargo test` and the flow by Vitest and
+Playwright with a recorded pane. Claude Code shows a paste of more than 3 lines or 800 characters as a `[Pasted text #1 +N lines]` token, which the reader does not read (fails closed): such a draft is written but not read back (follow-up).
 
 Herdr and Zellij take the same three steps, each as a separate host call that first checks
 the pane again, so a pane that is gone, exited, or no longer running the agent (Zellij), or
@@ -180,8 +182,7 @@ text rows, a blank row and the agent and model row (`Build · Big Pickle OpenCod
 rows of the slash list above it also end in `┃` and are not text, the placeholder
 (`Ask anything…`, start screen only) is read as empty, a `[Pasted ~3 lines]` token is not
 read, and a screen whose last row is not the agent and model row (a permission prompt) is
-not read. OpenCode is read from the terminal only: the Agent view does not write
-into its box because its clear key has not been checked. Captured from OpenCode 2.3.2 on
+not read. OpenCode is also written over guarded tmux using the same clear and bracketed paste, after reading its box. Other multiplexer writes remain disabled. Captured from OpenCode 2.3.2 on
 the start screen and in a session; other versions, and a permission prompt drawn over the
 box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 
@@ -189,18 +190,18 @@ box, were not captured. Gemini CLI, Grok Build and Cline have no profile yet.
 (`tmux -L`, 100x30, `-f /dev/null`) with a scratch `HOME` that held only the agent's sign-in
 file and the trust of an empty work folder. The box was read by the app's own `readInputBox`
 from `capture-pane` and the terminal cursor, and written with the keys the host sends: Ctrl+U
-`2 * lines + 1` times, and one bracketed paste (`paste-buffer -p -r`). Nothing was submitted
+`2 * lines + 1` times (the first runs of this table did not start with Ctrl+E), and one bracketed paste (`paste-buffer -p -r`). Nothing was submitted
 except one short turn (`reply with the single word ok`) to see the box after a turn.
 
 | Agent and version | TUI to Agent view (read) | Agent view to TUI (clear, then paste) |
 | --- | --- | --- |
 | Claude Code 2.1.326 | Read: the empty box (the bare `❯` mark, at start and after a turn, [#4250](https://github.com/mihazs/lazysh/issues/4250)), `hello wor` with the caret at 9, `hello world`, and the two lines `line one` / `line two`. | Works: 3 Ctrl+U empty a one-line box and 5 a two-line box (read back as empty), and a bracketed paste of one line and of two lines puts the text in the box with nothing sent. |
 | Codex 0.174.0 | Not read: this Codex draws the box without the two rules, so the reader returns `unknown` and nothing is mirrored (fails closed, [#4251](https://github.com/mihazs/lazysh/issues/4251)). | The keys work (3 Ctrl+U and a paste left `› final text` in the box), but the app writes only after reading the box, so it would not write here. |
-| OpenCode 2.3.2 (`--standalone`) | Read: the empty box, `hello wor`, `hello world`, and two lines. | The keys work (3 Ctrl+U and 5 Ctrl+U empty the box, a paste of one and of two lines fills it), so the clear key is now checked; the app does not write into OpenCode yet ([#4252](https://github.com/mihazs/lazysh/issues/4252)). |
+| OpenCode 2.3.2 (`--standalone`) | Read: the empty box, `hello wor`, `hello world`, and two lines. | Works on guarded tmux: a bracketed paste of one or two lines fills the box; 3 or 5 Ctrl+U presses empty it. On 2026-12-09, Ctrl+E before the clear also emptied the one-line box with its caret in the middle; no prompt was submitted ([#4252](https://github.com/mihazs/lazysh/issues/4252)). |
 
 The Agent view side of both directions runs in Playwright on the phone and desktop projects
-(`apps/client/e2e/agent-input-mirror.spec.ts`, over a fixture that behaves as Claude Code's
-box): the terminal text reaches the composer, composer text reaches the box without Enter and
+(`apps/client/e2e/agent-input-mirror.spec.ts`, over fixtures that behave as Claude Code's
+and OpenCode's boxes): the terminal text reaches the composer, composer text reaches the box without Enter and
 keeps up with more typing, text typed in the terminal while a write is pending is kept and
 shown as "Not mirrored", and nothing is written while an IME composition runs or a dialog
 is open (the draft goes in after both end). Not run: Android and iOS devices.
@@ -215,7 +216,7 @@ Claude Code (2.1.x) can draw a suggested next prompt, faint, in its empty input 
 
 The Agent view shows it as the composer's placeholder, in the same words, and a **Use suggestion** chip under it for a touch keyboard that has no Tab:
 
-- **Detected from the screen**, the same read as the input box mirror (`readScreenBox`, `agentInputLift.ts`): the box row after the prompt mark is a suggestion only when every cell of its text is faint (`TerminalAdapter.readFaintRows`). Only the xterm.js backend (tmux terminal) reads cell styles. The native engine, Herdr and Zellij read plain text rows, so they show no suggestion, and there a suggestion is still read as typed text by the mirror (follow-up issue).
+- **Detected from the screen**, the same read as the input box mirror (`readScreenBox`, `agentInputLift.ts`): the box row after the prompt mark is a suggestion only when every cell of its text is faint (`TerminalAdapter.readFaintRows`). Every backend reports it ([#4121](https://github.com/mihazs/lazysh/issues/4121)): the xterm.js backend from the cells' attributes; the native core as a per-row `ink` string in its row window (`f` faint text, `t` other text, a space a blank, one character per column, only for the rows the viewport shows; `TerminalRuntime::read_ink`, pinned on real Claude Code panes by `packages/terminal-runtime/tests/read_ink.rs`); Herdr and Zellij from the styled screen their CLIs print (`herdr agent read --format ansi`, `zellij action dump-screen --ansi`), of which the host keeps only the faint state of each character (`herdr_agent_screen` and `zellij_agent_screen` answer `{rows, ink}`). Nothing else of a style leaves the backend. A Zellij whose `dump-screen` refuses `--ansi` is read without styles: the rows are the same, nothing is faint, and a suggestion there is read as typed text by the mirror, as it was before.
 - **Never typed text.** A suggestion is read as an empty box: it is not mirrored into the draft, it is not a draft, and a draft typed in the Agent view is never replaced by it.
 - **Accepted** with Tab or Right Arrow in the empty field, or the chip: the words become the draft, caret at the end, as editable text, and Enter or Send sends them. The terminal's box keeps showing the faint suggestion until the draft is written into it (Agent view to TUI) or sent; nothing is sent to the terminal by accepting.
 - **Cleared** when the agent starts a turn (its box is drawn without the suggestion), when a dialog is open or a send is in flight, and as soon as the draft is not empty.
@@ -449,6 +450,15 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   meant for Send can never land on Stop and Stop never takes width from the text. A long draft grows the
   field upward to 40% of the screen or 14 rem (30% on a window under 620 px tall); the text scrolls inside its own box while the button row
   stays inside the field under it and Send at its bottom corner, also with the on-screen keyboard open.
+- **Stop shows only while a turn runs.** Request stop is rendered on positive evidence that the agent is running a turn Escape can
+  interrupt, and in no other state. The evidence is the one state behind the status row ("Working · 0:13"), the same for every agent:
+  Herdr's live status, else a hook report under 10 minutes old, else the transcript's recorded turn state. Only `working` counts. Idle,
+  done, waiting for an answer, blocked on a dialog (the dock replaces the message box then, and Send is held), and an unknown state (no
+  hook, a stale report, no recorded activity) show no Stop, and neither does work that outlived its turn (background shells or
+  sub-agents with the turn over), because Escape does not stop it. Stop appears the moment work starts and stays 600 ms after the last
+  working signal, so a state that blinks between two reports does not flicker it. When it goes, a half-made "Tap again" confirmation is
+  dropped, and focus moves to the message box if Stop had it. Stop sits in the row below the text, so Send keeps its place and the
+  field keeps its width; Stop is 44 px, named **Request stop**, when it shows. Grok Build has no Stop at all.
 - The composer helps without adding a way to send anything the guarded input would refuse.
   Typing `/` as the first word opens a palette of the agent's common slash commands
   (`agentSlashCommands.ts`; the agent's own `/help` stays the authority). Choosing one
@@ -948,15 +958,19 @@ timeline, and the card is where it is answered:
   appear; when the terminal stays on the same page it stops with a message and sends nothing more. A pane whose screen the
   view cannot read (or shows no dialog it knows) falls back to counting the pages itself.
 - **Back, Next and Cancel.** Once the screen shows Claude Code's tabbed dialog, the card draws **Back** (from the second page and
-  from the review page), **Next** (over a page already answered) and **Cancel the question**. They send the TUI's own keys: the
+  from the review page), **Next** (over a page already answered) and **Cancel the question**. The single-question layout, too, offers Cancel
+  once its exact checkbox header, question and Escape footer are read. They send the TUI's own keys: the
   left arrow, the right arrow and Escape, as the guarded `back`, `next` and `dismiss` inputs. Each carries the rows of the page
-  block the screen showed (from the tab row down to the footer) and is delivered only while the pane still shows that block exactly
+  block the screen showed (from the tab or single-question header down to the footer) and is delivered only while the pane still shows that block exactly
   once: tmux reads the pane again right before the key, Herdr and Zellij have the card read the screen right before it. A terminal
   on another page gets nothing, and the card moves to the page it shows and says so. After an arrow the card waits for the page to
   change, and stops with a message when it did not. The review page lists the answers it reads from the screen (`question → answer`),
-  so an answer given or changed in the terminal shows too. Codex has no tabs and no review page, so it shows none of the three; a
-  question with a single page has no tab row to check, so it shows no Cancel either (Stop stays). Gemini CLI and Grok Build have no
-  recorded question dialog yet. The host refuses `back` and `next` for a pane with no transcript (a first-run dialog), as it does
+  so an answer given or changed in the terminal shows too. Cancel on a proved single Claude question sends one guarded Escape, disables all answer controls and never sends Stop.
+  Codex has no tabs and no review page, so it shows none of the three. Gemini CLI and Grok Build have no recorded question dialog yet; no
+  unverified navigation keys are offered (tracked in #4119). Claude Code 2.1.326 was run in a private real tmux with local fixture responses:
+  the three-question Color/Size/Finish review listed Red/Large/Matte, Left returned to the earlier page, and Escape declined the questions.
+  The one-question Escape was also verified at 100 and 42 columns, where its exact footer wraps. The three-page and review captures are under `src/test/agentDialogs/claude-2.1.326-question-3-*`.
+  The host refuses `back` and `next` for a pane with no transcript (a first-run dialog), as it does
   `select` and `submit`.
 - **The answer the agent recorded.** When the call has its result, the card shows each question with its answer, marks an
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
@@ -1467,7 +1481,7 @@ and is never resent. The listing and the write are separate host calls, so a pan
 the one window left open, as for stock Herdr; Zellij's CLI has no atomic check.
 
 A dialog the followed agent has open (Claude Code's or Codex's list dialogs, an AskUserQuestion, a Codex question) is answered from the
-Agent view like on tmux and Herdr. The host reads the agent's own pane with `zellij action dump-screen --pane-id` (`zellij_agent_screen`;
+Agent view like on tmux and Herdr. The host reads the agent's own pane with `zellij action dump-screen --ansi --pane-id` (`zellij_agent_screen`, which keeps the rows and which text is faint, and reads again without `--ansi` when Zellij refuses it;
 the terminal shows Zellij's composite screen, so its buffer is not what the dialog card reads), only while the report names the agent as not
 working, and the answer is the keys a person presses sent with `zellij action send-keys --pane-id`: a digit, Up, Down and Enter, which Zellij
 encodes for the cursor-key mode of that pane, or one typed line and its Enter. The pane is listed and proven to run the agent before every

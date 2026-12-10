@@ -152,7 +152,25 @@ export class XtermTerminalAdapter implements TerminalAdapter {
   }
 
   observeInput(listener: (data: string, userInput: boolean) => void, acceptsInput?: () => boolean, onUnappliedEdit?: Parameters<NonNullable<TerminalAdapter['observeInput']>>[2]) {
-    return observeTerminalInput(this.xterm, listener, acceptsInput, onUnappliedEdit);
+    let replies='', replyBytes=0, scheduled=false, retired=false;
+    const encoder=new TextEncoder(), limit=65536;
+    const flush=()=>{
+      const data=replies; replies=''; replyBytes=0;
+      if(data && !retired && !this.disposed)listener(data,false);
+    };
+    const observation=observeTerminalInput(this.xterm,(data,user)=>{
+      // xterm can emit hundreds of automatic replies from one parsed output
+      // chunk. Batch those plain bytes before they hit the 32-slot native FIFO.
+      if(user || !this.pending.size || !data) {flush();listener(data,user);return;}
+      const bytes=encoder.encode(data).byteLength;
+      if(replyBytes+bytes>limit)flush();
+      if(bytes>limit) {listener(data,false);return;}
+      replies+=data; replyBytes+=bytes;
+      if(!scheduled) {scheduled=true;queueMicrotask(()=>{scheduled=false;flush();});}
+    },acceptsInput,onUnappliedEdit);
+    const dispose=observation.dispose;
+    observation.dispose=()=>{retired=true;replies='';replyBytes=0;dispose();};
+    return observation;
   }
 
   enableCanonicalResize() {

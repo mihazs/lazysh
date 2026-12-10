@@ -23,9 +23,9 @@ const tmuxLabels={backend:'tmux' as const,hostLabel:'host',terminalLabel:'work'}
 const actions=()=>vi.mocked(invoke).mock.calls.filter(([command])=>command==='tmux_chat'||command==='herdr_chat').map(([,args])=>(args as {action:{kind:string;input?:unknown;operation?:number}}).action);
 const inputs=()=>actions().filter(action=>action.kind==='input');
 function mount(props:Partial<Parameters<typeof AgentComposer>[0]>={}) {
-  const access=captureAccess();
-  const view=render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={bindProtectedInvoke(access)} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage {...props}/>);
-  return {view,access};
+  const access=captureAccess(),invoke=bindProtectedInvoke(access);
+  const view=render(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={invoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage running {...props}/>);
+  return {view,access,invoke};
 }
 const box=()=>screen.getByRole('textbox',{name:t('chatDraftLabel')}) as HTMLTextAreaElement;
 const type=(value:string)=>fireEvent.change(box(),{target:{value}});
@@ -124,6 +124,52 @@ it('requests a stop only on the second press, once',async()=>{
   await waitFor(()=>expect(inputs()).toHaveLength(1));
   expect(inputs()[0]).toMatchObject({operation:1,input:{kind:'request_stop'}});
   expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).toBeNull();
+});
+
+const stopButton=()=>screen.queryByRole('button',{name:t('chatTerminalStop')});
+
+it('shows Stop only while the agent runs a turn, and drops a half-made confirmation when it goes',async()=>{
+  vi.useFakeTimers({shouldAdvanceTime:true});
+  try {
+    const {view,access,invoke}=mount({running:false});
+    await screen.findByRole('button',{name:t('agentComposerSend')});
+    // Idle, waiting, blocked and unknown states reach the composer as running=false: no Stop, and Send is still there.
+    expect(stopButton()).toBeNull();
+    const rerender=(props:Partial<Parameters<typeof AgentComposer>[0]>)=>view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={invoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage {...props}/>);
+    rerender({running:true});
+    const stop=await waitFor(()=>{const button=screen.getByRole<HTMLButtonElement>('button',{name:t('chatTerminalStop')});expect(button.disabled).toBe(false);return button;});
+    fireEvent.click(stop);
+    await screen.findByRole('button',{name:t('agentComposerStopConfirm')});
+    rerender({running:false});
+    // The grace keeps it through a blink; then it goes and nothing was sent.
+    expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).not.toBeNull();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(screen.queryByRole('button',{name:t('agentComposerStopConfirm')})).toBeNull();
+    expect(stopButton()).toBeNull();
+    expect(inputs()).toHaveLength(0);
+    rerender({running:true});expect(await screen.findByRole('button',{name:t('chatTerminalStop')})).toBeTruthy();
+    expect(screen.getByRole('button',{name:t('agentComposerSend')})).toBeTruthy();
+  } finally {vi.useRealTimers();}
+});
+
+it('hides Stop while a dialog holds the composer even if the agent reports work',async()=>{
+  mount({running:true,holdSend:true});
+  await screen.findByRole('button',{name:t('agentComposerSend')});
+  await waitFor(()=>expect(box()).toBeTruthy());
+  expect(stopButton()).toBeNull();
+});
+
+it('moves the focus to the message box when the focused Stop goes away',async()=>{
+  vi.useFakeTimers({shouldAdvanceTime:true});
+  try {
+    const {view,access,invoke}=mount({running:true});
+    const stop=await screen.findByRole('button',{name:t('chatTerminalStop')});
+    stop.focus();expect(document.activeElement).toBe(stop);
+    view.rerender(<AgentComposer sessionId="ssh" hostId="host-a" conversation={conversation} access={access} invoke={invoke} shown labels={tmuxLabels} proof={{kind:'tmux',paneId:'%3'}} stage running={false}/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(700);});
+    expect(stopButton()).toBeNull();
+    expect(document.activeElement).toBe(box());
+  } finally {vi.useRealTimers();}
 });
 
 it('refuses to send when the pane the agent runs in is not the terminal, and offers Stage with the reason',async()=>{
@@ -975,13 +1021,31 @@ const emptiesOnClear=(pane:ReturnType<typeof paneScreen>)=>vi.mocked(invoke).moc
   return tmuxChatReply(command,args);
 });
 
+it('writes the OpenCode draft through tmux without sending and reads the result back',async()=>{
+  const rows=dialogScreen('opencode-input-typed-h');
+  const pane=paneScreen(rows);
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
+    if(input?.kind==='clear_input')pane.show(dialogScreen('opencode-input-empty-h'));
+    if(input?.kind==='insert')pane.show(rows.map(row=>row.replace('hello wor',input.text!)));
+    return tmuxChatReply(command,args);
+  });
+  mount({screen:pane.source,conversation:{agent:'opencode',path:'/owned/opencode.db',transcriptSessionId:'ses_mirror',report:{sessionId:'ses_mirror',agent:'OpenCode',paneId:'%3'}}});
+  await waitFor(()=>expect(box().value).toBe('hello wor'));
+  type('hello');
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([expect.objectContaining({kind:'clear_input',lines:1}),{kind:'insert',text:'hello'}]));
+  // The clear may move to End first; both key sequences were verified on OpenCode.
+  expect([undefined,true]).toContain((inputs()[0].input as {end?:true}).end);
+  await afterSettle();expect(box().value).toBe('hello');expect(inputs()).toHaveLength(2);
+});
+
 it('empties the input box and pastes the composer text into it, once, when the text is cut short',async()=>{
   const pane=paneScreen(claudeBox('hello wor'));emptiesOnClear(pane);
   mount({screen:pane.source,conversation:mirrorOf('/mirror/e.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hello');
   await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','insert']));
-  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hello'}]);
+  expect(inputs().map(action=>action.input)).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hello'}]);
   expect(inputs().map(action=>action.operation)).toEqual([1,2]);
   await afterSettle();expect(inputs()).toHaveLength(2);expect(box().value).toBe('hello');
 });
@@ -1019,7 +1083,7 @@ it('writes into an empty box without clearing it, and clears a box for an emptie
   await settled();type('draft');
   await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'}]));
   pane.show(claudeBox('draft'));type('');
-  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'},{kind:'clear_input',lines:1}]));
+  await waitFor(()=>expect(inputs().map(action=>action.input)).toEqual([{kind:'insert',text:'draft'},{kind:'clear_input',lines:1,end:true}]));
 });
 
 it('leaves the box alone when it holds text typed there since the last sync, or cannot be read',async()=>{
@@ -1033,17 +1097,17 @@ it('leaves the box alone when it holds text typed there since the last sync, or 
   type('mine');await afterSettle();expect(inputs()).toEqual([]);
 });
 
-it('does not insert when the box does not empty after the clear, says why, and tries again on Retry',async()=>{
+it('clears twice and pastes over a box that does not move, says why when the paste does not show, and tries again on Retry',async()=>{
   const pane=paneScreen(claudeBox('left of the caret'));
   mount({screen:pane.source,conversation:mirrorOf('/mirror/i.jsonl')});
   await waitFor(()=>expect(box().value).toBe('left of the caret'));
   type('left of the');
-  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input']));
-  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,2200));});
-  expect(inputs()).toHaveLength(1);expect(screen.getByText(t('agentMirrorStuck'))).toBeTruthy();expect(box().value).toBe('left of the');
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert']),{timeout:5000});
+  await waitFor(()=>expect(screen.getByText(t('agentMirrorStuck'))).toBeTruthy(),{timeout:5000});
+  expect(box().value).toBe('left of the');
   emptiesOnClear(pane);
   fireEvent.click(screen.getByRole('button',{name:t('agentMirrorRetry')}));
-  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert']));
+  await waitFor(()=>expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(['clear_input','clear_input','insert','clear_input','insert']));
   await waitFor(()=>expect(screen.queryByText(t('agentMirrorStuck'))).toBeNull());
 });
 
@@ -1059,7 +1123,7 @@ it('writes the composer text into a Zellij pane with the pane-checked clear and 
   mountZellij({screen:pane.source,conversation:mirrorOf('/mirror/zellij-a.jsonl')});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hi there\nsecond line');
-  await waitFor(()=>expect(boxInputs(zellijInputs())).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hi there\nsecond line'}]));
+  await waitFor(()=>expect(boxInputs(zellijInputs())).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hi there\nsecond line'}]));
   expect(zellijInputs().map(args=>(args as {target:unknown}).target)).toEqual([zellijTarget,zellijTarget]);
   await afterSettle();expect(zellijInputs()).toHaveLength(2);
 });
@@ -1082,7 +1146,7 @@ it('writes the composer text into a stock Herdr pane through Herdr\'s own pane-c
   mountStock({screen:pane.source,conversation:{...stockConversation,path}});
   await waitFor(()=>expect(box().value).toBe('hello wor'));
   type('hi there');
-  await waitFor(()=>expect(boxInputs(agentInputs())).toEqual([{kind:'clear_input',lines:1},{kind:'insert',text:'hi there'}]));
+  await waitFor(()=>expect(boxInputs(agentInputs())).toEqual([{kind:'clear_input',lines:1,end:true},{kind:'insert',text:'hi there'}]));
   expect(agentInputs().map(args=>(args as {target:unknown}).target)).toEqual([{...stockTarget,agentSessionId:path},{...stockTarget,agentSessionId:path}]);
   cleanup();
   vi.mocked(invoke).mockClear();stockHerdr();

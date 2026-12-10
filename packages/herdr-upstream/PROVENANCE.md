@@ -98,7 +98,7 @@ Upstream starts the background checks only without debug assertions, so a debug 
 Limits. This is Linux release-profile evidence. The Windows installer branch of the stock updater is not reachable from the managed build, but no Windows build has run. Two other network paths are out of scope and unchanged: the agent-detection refresh fetches detection data, never an executable, and the managed `herdr --remote` refuses to install or upgrade a remote binary; explicit installation over a connected lazysh session remains separate ([#1760](https://github.com/mihazs/lazysh/issues/1760)).
 
 
-The local Ghostty Rust binding also exposes the existing default cursor style and blink setters for lazysh's terminal runtime (#2218). The Zig vendor sources and source manifest are unchanged. The modified Rust binding is included in the duplicate scan.
+The local Ghostty Rust binding also exposes the existing default cursor style and blink setters for lazysh's terminal runtime (#2218). The Zig vendor sources and source manifest are unchanged. The modified Rust binding is included in the duplicate scan. `native_source.rs` also gains `Terminal::screen_row_ink` (#4121), which reads the style of each text cell of a screen row through the existing `ghostty_grid_ref_style` and reports only whether it is faint, so the native core can tell an agent's suggested prompt from typed text; no Zig source, patch or dependency changed.
 
 ### Managed remote install refusal
 

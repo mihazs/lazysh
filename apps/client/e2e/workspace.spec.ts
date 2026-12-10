@@ -214,6 +214,15 @@ async function openConnectedAgents(page:Page,phone:boolean){
   await (await workspaceControl(page,'Agents' )).click();
 }
 
+async function connectedActivity(page:Page,testInfo:TestInfo) {
+  const phone=testInfo.project.name==='phone';
+  const modes=page.getByRole('navigation',{name:'Workspace navigation',exact:true});
+  await openConnectedAgents(page,phone);
+  await selectAgentSection(page,'activity');
+  const board=page.getByRole('region',{name:'Agent activity',exact:true});
+  return {phone,modes,board};
+}
+
 /** From 1100px wide, the Agents board covers the workspace, whose tabs and tools are inert until the board is closed. */
 const boardCoversWorkspace=(page:Page)=>(page.viewportSize()?.width??0)>=1100;
 
@@ -369,7 +378,7 @@ test('a soft keyboard that is already open stays open through a Herdr switch on 
   expect(await page.evaluate(()=>(window as unknown as {keyboardGaps:number[]}).keyboardGaps)).toEqual([]);
 });
 
-test('one connected agent sidebar suspends hidden activity and preserves its drafts',async({page},testInfo)=>{
+test('connected session tools fit each phone width and desktop before agent activity starts',async({page},testInfo)=>{
   await openClockedNavigation(page);
   const phone=testInfo.project.name==='phone';
   if(phone)await page.getByRole('button',{name:'Open hosts',exact:true}).click();
@@ -400,9 +409,11 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await views.evaluate(node=>{for(const button of node.querySelectorAll('button'))button.style.fontSize='';});
   await views.getByRole('button').first().scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>(window as unknown as {workspaceNavigationCalls:string[]}).workspaceNavigationCalls.filter(command=>['agent_snapshot','agent_approvals','get_companion_settings','board_keep_awake_status'].includes(command)))).toEqual([]);
-  await (await workspaceControl(page,'Agents' )).click();
-  await selectAgentSection(page,'activity');
-  const board=page.getByRole('region',{name:'Agent activity',exact:true});await expect(board).toHaveCount(1);
+});
+
+test('one connected agent sidebar suspends hidden activity and preserves its drafts',async({page},testInfo)=>{
+  await openClockedNavigation(page);
+  const {phone,modes,board}=await connectedActivity(page,testInfo);await expect(board).toHaveCount(1);
   await page.clock.runFor(200);
   await expect(board.getByRole('button',{name:'Setup',exact:true})).toHaveCount(0);
   await expect(board.getByRole('button',{name:'Install companion',exact:true})).toHaveCount(0);
@@ -573,10 +584,15 @@ test('one connected agent sidebar suspends hidden activity and preserves its dra
   await expect(page.locator('.terminal-canvas:visible')).toHaveCount(1);
   await expect.poll(()=>page.evaluate(()=>(window as unknown as {workspaceNavigationState:{navigations:unknown[]}}).workspaceNavigationState.navigations)).toEqual([{type:'focusPane',target:'w1:p1'}]);
   expect(await page.evaluate(()=>(window as unknown as {workspaceNavigationCalls:string[]}).workspaceNavigationCalls.filter(command=>['herdr_chat','write_stdin'].includes(command)))).toEqual([]);
-  if(phone)await page.getByRole('button',{name:'Open hosts',exact:true}).click();
-  await modes.getByRole('button',{name:'Agents navigation',exact:true}).click();
-  await selectAgentSection(page,'activity');
+});
+
+test('switching connected Herdr hosts discards a stale report and enables navigation only after a fresh read',async({page},testInfo)=>{
+  await openClockedNavigation(page);
+  await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{installed:boolean}}).workspaceNavigationState.installed=true;});
+  const {phone,modes,board}=await connectedActivity(page,testInfo);
+  const live=page.getByRole('region',{name:'Herdr navigation',exact:true});
   await expect(board).toBeVisible();
+  await expect(board.getByText('Reported work',{exact:true})).toBeVisible();
   await page.evaluate(()=>{(window as unknown as {workspaceNavigationState:{holdReport:boolean}}).workspaceNavigationState.holdReport=true;});
   await selectAgentSection(page,'activity');
   await refreshAgents(page);

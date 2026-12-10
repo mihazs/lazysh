@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto';
 import {chmod, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename, join} from 'node:path';
 import {HerdrFixture, herdrTools} from '../../../../tests/support/androidHerdr';
 import {TmuxFixture} from '../../../../tests/support/androidTmux';
 import {SshFixture} from '../../../../tests/support/sshFixture';
@@ -14,15 +14,18 @@ export type HostKind = 'ssh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'tmu
 export const HOST_KINDS: readonly HostKind[] = ['ssh', 'herdr', 'herdr-guarded', 'herdr-agents', 'tmux', 'tmux-launch', 'sftp'];
 /** What a spec needs to reach one owned host. `privateKey` is a secret: never log it or put it on a screen that is captured. */
 export interface Endpoint {kind: HostKind; host: string; port: number; username: string; fingerprint: string; privateKey: string; prompt: string; directory: string}
-export interface Fixture {ssh: Pick<SshFixture, 'port' | 'username' | 'fingerprint' | 'privateKey' | 'prompt' | 'directory'>; stop(): Promise<void>}
+export interface Fixture {ssh: Pick<SshFixture, 'port' | 'username' | 'fingerprint' | 'privateKey' | 'prompt' | 'directory'>; stop(): Promise<void>; history?(offset?: number): ReturnType<HerdrFixture['history']>; historyDiagnostic?(): ReturnType<HerdrFixture['historyDiagnostic']>}
 export type FixtureFactories = Partial<Record<HostKind, () => Promise<Fixture>>>;
 
 // Variables that point at a live Herdr or tmux. They are removed from this process while the fixtures run, so no child can inherit them.
 const LIVE_VARIABLES = ['HERDR_SOCKET_PATH', 'HERDR_ENV', 'HERDR_PANE_ID', 'HERDR_TAB_ID', 'HERDR_WORKSPACE_ID', 'TMUX', 'TMUX_PANE'] as const;
 
+const herdrFixture = (herdr: HerdrFixture): Fixture => ({
+  ssh: herdr.ssh, stop: () => herdr.stop(), history: offset => herdr.history(offset), historyDiagnostic: () => herdr.historyDiagnostic(),
+});
+
 async function startHerdr(binaryVariable?: 'LAZYSH_TEST_HERDR_GUARDED'): Promise<Fixture> {
-  const herdr = await HerdrFixture.start(herdrTools(binaryVariable));
-  return {ssh: herdr.ssh, stop: () => herdr.stop()};
+  return herdrFixture(await HerdrFixture.start(herdrTools(binaryVariable)));
 }
 
 export const defaultFixtures: FixtureFactories = {
@@ -33,7 +36,7 @@ export const defaultFixtures: FixtureFactories = {
   'herdr-agents': async () => {
     const herdr = await HerdrFixture.start(herdrTools(), undefined, false, true);
     try { await herdr.startAgents(); } catch (error) { await herdr.stop().catch(() => undefined); throw error; }
-    return {ssh: herdr.ssh, stop: () => herdr.stop()};
+    return herdrFixture(herdr);
   },
   tmux: async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
   'tmux-launch': async () => { const tmux = await TmuxFixture.start(undefined, process.env.LAZYSH_TEST_AGENT_BIN || undefined, 'tmux', false, true); return {ssh: tmux.ssh, stop: () => tmux.stop()}; },
@@ -49,6 +52,39 @@ export interface OwnedHosts {
   fixtures: Partial<Record<HostKind, Fixture>>;
   /** Removes owned forwards unless device ownership was lost; always stops fixtures and restores the local environment. */
   stop(options?: {removeForwards?: boolean}): Promise<void>;
+}
+
+const historyKinds = ['herdr-guarded', 'herdr-agents'] as const;
+const isHistorySpec = (specs: readonly string[]) => specs.some(path => basename(path) === '1402-herdr-finger-history.e2e.ts');
+
+/** A retry shares the host, not the worker. Reset only the owned fixture before a new reader attaches. */
+export async function prepareHerdrHistory(hosts: OwnedHosts | undefined, specs: readonly string[]) {
+  if (!isHistorySpec(specs)) return;
+  const receipts = [];
+  for (const kind of historyKinds) {
+    const fixture = hosts?.fixtures[kind];
+    if (!fixture) continue;
+    if (!fixture.history) throw new Error('Owned Herdr history baseline unavailable');
+    const before = await fixture.history();
+    const after = before.offset === 0 && before.newTail ? before : await fixture.history(0);
+    if (after.offset !== 0 || !after.newTail) throw new Error('Owned Herdr history did not return to its newest tail');
+    receipts.push({kind, previousOffset: before.offset, previousTail: before.newTail, offset: after.offset, newTail: after.newTail});
+  }
+  return receipts;
+}
+
+/** Bounded host evidence after a failed history worker; it may have changed during its teardown. */
+export async function failedHerdrHistory(hosts: OwnedHosts | undefined, exitCode: number, specs: readonly string[]) {
+  if (!exitCode || !isHistorySpec(specs)) return;
+  const receipts = [];
+  for (const kind of historyKinds) {
+    const fixture = hosts?.fixtures[kind];
+    if (fixture?.historyDiagnostic) {
+      const receipt = await fixture.historyDiagnostic().catch(() => ({state: 'unavailable', stage: 'post-worker'}));
+      receipts.push({kind, receipt});
+    }
+  }
+  return receipts;
 }
 
 export interface StartOptions {

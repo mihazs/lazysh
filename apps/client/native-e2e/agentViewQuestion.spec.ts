@@ -1,22 +1,12 @@
 import {expect,it} from 'vitest';
-import {sendFromView,startSeeded} from './agentViewScenarios';
+import {answerLayoutQuestion,sendFromView,startSeeded} from './agentViewScenarios';
 import {ownedSshGui} from './sshUi';
 
 const fixture=ownedSshGui();
 
 it('answers a question and approves a hook from the Agent view',async()=>{
-  const {agent,view}=await startSeeded(fixture),{browser}=agent;
-  await sendFromView(agent,view,'ask layout');
-  await agent.waitFor('ASKING');
-  const question=await view.$('section[aria-label="Question"]');
-  await question.waitForDisplayed({timeout:30_000});
-  // The dock names each choice button by its label and draws the description inside it, so the visible text is not just the label.
-  const nested=await question.$('button[aria-label="Nested"]');
-  await nested.waitForEnabled({timeout:20_000});await nested.click();
-  await agent.waitFor('ANSWER 2');
-  await browser.waitUntil(async()=>(await view.getText()).includes('Chose Nested.'),{timeout:30_000});
-  expect((await agent.log()).filter(row=>row.startsWith('ANSWER '))).toEqual(['ANSWER 2']);
-  await agent.expectSubmitted(['first question','ask layout']);
+  const {agent,view}=await startSeeded(fixture);
+  await answerLayoutQuestion(agent,view);
 
   await sendFromView(agent,view,'permission request');
   await agent.waitFor('PERMISSION_ASKED');
