@@ -1024,6 +1024,29 @@ test('answers the live Codex follow-up queue entirely inside Agent view',async({
   expect((await fixture(page)).stdin).toEqual([]);
 });
 
+test('writes a custom Codex Other answer and confirms the exact echoed choice without Terminal',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  const capture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
+  await drawForm(page,capture('choice'),`
+    if(input.kind==='pick'&&!input.enter)draw(${JSON.stringify(capture('other'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(capture('other-typed'))});
+    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(capture('text'))});
+  `);
+  const custom=agent.getByRole('textbox',{name:'Custom answer'});
+  await expect(custom).toBeEnabled({timeout:10_000});
+  await custom.fill('Mosaic');
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
+  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([
+    {kind:'pick',rows:2,enter:false,seen:expect.any(Array)},
+    {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
+    {kind:'pick',rows:0,enter:true,seen:expect.any(Array)},
+  ]);
+  expect((await fixture(page)).stdin).toEqual([]);
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+});
+
 test('ticks the project MCP servers of a check list with the arrows and Space, reads each back, and confirms with Enable selected',async({page})=>{
   await open(page);await asClaude(page);
   const agent=await showAgent(page);

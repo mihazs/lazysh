@@ -133,3 +133,45 @@ it('keeps an unrecognized async screen read-only instead of sending guessed inpu
   expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   expect(answer).not.toHaveBeenCalled();
 });
+
+async function submitOther(answer:TerminalControl['answer']) {
+  act(()=>publishComposerControl('s',control(answer)));
+  const field=await screen.findByRole('textbox',{name:'Custom answer'});
+  await waitFor(()=>expect((field as HTMLInputElement).disabled).toBe(false));
+  fireEvent.change(field,{target:{value:'Mosaic'}});
+  fireEvent.click(button('Submit answer'));
+}
+
+it('answers the native custom Other choice and submits only the exact echoed value',async()=>{
+  const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const other=dialogScreen('codex-0.175.0-async-other');
+  const echoed=dialogScreen('codex-0.175.0-async-other-typed');
+  const sequence:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    sequence.push(body);
+    if(body.kind==='pick'&&!body.enter) mounted.screenOf.set(other);
+    else if(body.kind==='type_async_question') mounted.screenOf.set(echoed);
+    else if(body.kind==='pick'&&body.enter) mounted.screenOf.set(text);
+    return true;
+  };
+  await submitOther(answer);
+  await screen.findByText('What name should we use?',{}, {timeout:4000});
+  expect(sequence.map(input=>input.kind)).toEqual(['pick','type_async_question','pick']);
+  expect(sequence[0]).toMatchObject({rows:2,enter:false});
+  expect(sequence[1]).toMatchObject({text:'Mosaic',seen:other.slice(0,-1)});
+  expect(sequence[2]).toEqual({kind:'pick',rows:0,enter:true,seen:echoed.slice(0,-1)});
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('does not submit the custom choice when the echoed row differs or its question changes',async()=>{
+  const other=dialogScreen('codex-0.175.0-async-other');
+  const mounted=mountPicker(other,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question')mounted.screenOf.set(dialogScreen('codex-0.175.0-async-other-typed').map(row=>row.replace('Mosaic','Wrong')));
+    return true;
+  });
+  await submitOther(answer);
+  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('The dialog changed'),{timeout:4000});
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(answer.mock.calls[0][0].kind).toBe('type_async_question');
+});

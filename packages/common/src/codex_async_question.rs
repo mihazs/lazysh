@@ -64,7 +64,10 @@ fn async_other_seen(seen: &[String]) -> bool {
     if !(2..=12).contains(&ordinal) || row != &format!("  › {ordinal}. Other") {
         return false;
     }
-    let Some(start) = selected.checked_sub(ordinal - 1) else {
+    let Some(start) = seen[..selected]
+        .iter()
+        .position(|row| row.starts_with("    1. "))
+    else {
         return false;
     };
     start > 2
@@ -78,13 +81,23 @@ fn async_other_seen(seen: &[String]) -> bool {
         && seen[..selected]
             .iter()
             .all(|row| !row.trim_start().starts_with("› "))
-        && seen[start..selected]
-            .iter()
-            .enumerate()
-            .all(|(index, row)| {
-                row.strip_prefix(&format!("    {}. ", index + 1))
+        && {
+            let mut next = 1;
+            seen[start..selected].iter().all(|row| {
+                if row
+                    .strip_prefix(&format!("    {next}. "))
                     .is_some_and(|label| !label.trim().is_empty())
-            })
+                {
+                    next += 1;
+                    true
+                } else {
+                    next > 1
+                        && row
+                            .strip_prefix("       ")
+                            .is_some_and(|label| !label.trim().is_empty())
+                }
+            }) && next == ordinal
+        }
         && async_footer(&seen[selected + 1..])
 }
 
@@ -139,11 +152,21 @@ mod tests {
     fn custom_text_only_on_the_exact_empty_selected_other_row() {
         let form = "• Queued follow-up inputs\n\n  1 of 2\n  Which color?\n\n    1. Red\n    2. Green\n  › 3. Other\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question";
         assert!(async_text_seen(&rows(form)));
+        assert!(async_text_seen(&rows(
+            &form
+                .replace(
+                    "    1. Red",
+                    "    1. Red with a very long\n       explanation about the choice"
+                )
+                .replace("   shift+→", "\n  shift+→")
+                .replace("   shift+←", "\n  shift+←")
+        )));
         for invalid in [
             form.replace("  › 3. Other", "  › 3. Mosaic"),
             form.replace("  › 3. Other", "    3. Other")
                 .replace("    2. Green", "  › 2. Green"),
             form.replace("    2. Green", "    4. Green"),
+            form.replace("    1. Red", "    1. Red\n      malformed continuation"),
             form.replace("    1. Red", "  › 1. Red"),
             form.replace("  › 3. Other", "  › 3. Other\n    4. Later"),
             form.replace("^] skip", "esc to interrupt"),

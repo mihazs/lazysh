@@ -76,3 +76,16 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
   return {kind: 'choice', dialog: {title, body: details, options, highlighted: items.findIndex(item => item.marked), hint: [],
     noCancel: true, asyncQuestion: true, signature: JSON.stringify([prompt, details, items.map(item => item.label), rows.slice(foot)]), rows}};
 }
+
+/** A custom choice changes only the selected final Other row. An unrelated or wrapped screen is never a submit target. */
+export function readCodexOtherEcho(before: LiftedDialog, text: string, rows: readonly string[]): {kind:'waiting'} | {kind:'changed'} | {kind:'ready';rows:readonly string[]} {
+  const index=before.options.length-1, prefix=`  › ${index+1}. `, marker=prefix+'Other';
+  const at=before.rows.indexOf(marker), now=readCodexAsyncScreen(rows);
+  if (!before.asyncQuestion || before.highlighted!==index || before.options[index]?.label!=='Other' || text==='Other' ||
+      at<0 || before.rows.lastIndexOf(marker)!==at || now?.kind!=='choice' || now.dialog.highlighted!==index ||
+      now.dialog.rows.length!==before.rows.length || !now.dialog.rows.every((row,i)=>i===at || row===before.rows[i])) return {kind:'changed'};
+  const value=now.dialog.rows[at];
+  if (!value.startsWith(prefix)) return {kind:'changed'};
+  const edited=value.slice(prefix.length);
+  return edited===text ? {kind:'ready',rows:now.dialog.rows} : edited==='Other' || (edited && text.startsWith(edited)) ? {kind:'waiting'} : {kind:'changed'};
+}

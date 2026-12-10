@@ -2856,6 +2856,7 @@ export const english = {
   agentAsyncQuestionCount: "Pending questions: {{count}}",
   agentAsyncQuestionOpen: "Answer questions",
   agentAsyncQuestionText: "Your answer",
+  agentAsyncQuestionCustomAnswer: "Custom answer",
   agentAsyncQuestionSubmit: "Submit answer",
   agentAsyncQuestionUnavailable: "This connection cannot safely answer this question yet.",
   agentAsyncQuestionBusy: "Waiting for the current input action to finish.",

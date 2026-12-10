@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftFolderTrust} from './agentDialogLiftTrust';
-import {readCodexAsyncScreen} from './agentDialogLiftCodexAsync';
+import {readCodexAsyncScreen, readCodexOtherEcho} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
 import {readDialog, type DialogAgent} from './agentDialogModel';
@@ -114,18 +114,19 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const [phase, setPhase] = useState<Phase>('idle');
   const [readySignature, setReadySignature] = useState<string>();
   const answerSequence = useRef(0);
+  const otherFlight = useRef(false);
   const signature = dialog?.signature ?? asyncForm?.signature;
   // A tap that landed as the card appeared, or as the dialog changed under the finger, must not answer.
-  useEffect(() => {answerSequence.current++; setReadySignature(undefined); setPhase('idle'); if (!signature) return; const timer = setTimeout(() => setReadySignature(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
+  useEffect(() => {answerSequence.current++; setReadySignature(undefined); if (!otherFlight.current) setPhase('idle'); if (!signature) return; const timer = setTimeout(() => setReadySignature(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
   const asyncQuestion = !!asyncForm || !!dialog?.asyncQuestion;
   const live = !!control?.ready && !control.busy && answerable && (!asyncQuestion || control.asyncQuestions === true);
   const asyncStatus = !answerable || (control?.ready && !control.asyncQuestions) ? t('agentAsyncQuestionUnavailable') :
     (control?.busy || phase === 'sending') ? t('agentAsyncQuestionBusy') : control?.failed ? t('agentAsyncQuestionDisconnected') :
     !control?.ready ? t('agentAsyncQuestionBinding') : undefined;
-  const reconnect = control?.failed && control.rebind ? [{id: 'reconnect', label: t('agentAsyncQuestionReconnect'), disabled: control.busy, onClick: control.rebind}] : [];
+  const reconnect = control?.failed && control.rebind ? [{id: 'reconnect', label: t('agentAsyncQuestionReconnect'), disabled: control.busy || otherFlight.current, onClick: control.rebind}] : [];
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
-  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId});
-  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId};
+  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
+  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown};
 
   async function asyncAnswer(text?: string) {
     const {asyncForm: form, terminal: screen, control: bound} = latest.current;
@@ -168,9 +169,12 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   /** Chooses one option, or cancels the dialog (no target), only while the screen still shows the dialog the person chose from. Moving the highlight
    * comes first and is read back: Enter is pressed only once the dialog shows the chosen option highlighted. Each key carries the rows of the dialog
    * as just read, and the host reads the pane again right before pressing it: a pane that no longer shows exactly that dialog gets nothing. */
-  async function answer(target?: number) {
+  async function answer(target?: number, customText?: string) {
     const {dialog: before, terminal: screen, control: bound} = latest.current;
-    if (!before || !screen || !bound?.ready || !answerable || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
+    if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
+    const custom = customText !== undefined;
+    if (custom && (!before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
+    if (customText === 'Other') {setPhase('failed');return;}
     const sequence = ++answerSequence.current;
     const current = () => answerSequence.current === sequence && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.dialog?.signature === before.signature;
     const finish = (next: Phase) => {if (current()) setPhase(next);};
@@ -185,7 +189,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     let tapped = dialogNow();
     let confirmed = tapped ?? before;
     const highlightsChosen = () => {const now = readLift(screen, agent); const row = now.kind === 'dialog' ? now.dialog.options[now.dialog.highlighted] : undefined;
-      const same = now.kind === 'dialog' && now.dialog.title === before.title && row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
+      const same = now.kind === 'dialog' && now.dialog.title === before.title && (!custom || now.dialog.signature===before.signature) && row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
       if (same) confirmed = now.dialog;
       return same;};
     const settles = async (test: () => boolean) => {for (let attempt = 0; attempt < 20; attempt++) {await pause(150); await screen.readAgain?.(); if (test()) return true;} return false;};
@@ -199,6 +203,37 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (rows !== 0) {
       if (!await bound.answer({kind: 'pick', rows, enter: false, ...tapped.across ? {across: true} : {}, seen: tapped.rows})) {refused(); return;}
       if (!await settles(highlightsChosen)) {finish('notMoved'); return;}
+    }
+    if (customText !== undefined) {
+      // The expected echo changes the option label and signature; hold the dock and require the exact new row instead.
+      otherFlight.current=true;
+      const scope=()=>latest.current.shown && latest.current.terminal===screen && latest.current.guard===guard &&
+        latest.current.sessionId===sessionId && latest.current.control?.ready && latest.current.control.asyncQuestions;
+      const raw=()=>{const {length,rows}=screen.viewport();return screen.readRows?.(length-rows,rows)??[];};
+      const complete=async():Promise<Phase>=>{
+        await screen.readAgain?.();
+        if (!current() || !await guard() || !current() || !highlightsChosen()) return 'stale';
+        const selected=confirmed;
+        if (!await bound.answer({kind:'type_async_question',text:customText,seen:selected.rows})) return 'failed';
+        await pause(1000);
+        for (let attempt=0;attempt<20;attempt++) {
+          await pause(150);await screen.readAgain?.();
+          if (!scope()) return 'stale';
+          const echo=readCodexOtherEcho(selected,customText,raw());
+          if (echo.kind==='changed') return 'stale';
+          if (echo.kind==='waiting') continue;
+          if (!await guard() || !scope()) return 'stale';
+          const verified=readCodexOtherEcho(selected,customText,raw());
+          if (verified.kind!=='ready' || JSON.stringify(verified.rows)!==JSON.stringify(echo.rows)) return 'stale';
+          if (!await bound.answer({kind:'pick',rows:0,enter:true,seen:verified.rows})) return 'failed';
+          return await settles(()=>readCodexOtherEcho(selected,customText,raw()).kind!=='ready') ? 'idle' : 'still';
+        }
+        return 'still';
+      };
+      let outcome:Phase='failed';
+      try {outcome=await complete();} catch { /* A lost read or acknowledgement never causes a retry. */ }
+      finally {otherFlight.current=false;setPhase(scope()?outcome:'idle');}
+      return;
     }
     if (!await bound.answer(target === undefined ? {kind: 'dismiss', seen: confirmed.rows} : {kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) {refused(); return;}
     // The card is gone once the dialog closes; one that is still open says so.
@@ -233,11 +268,13 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: reconnect,
     }}/>;
   }
+  const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
   if (dialog) return <DialogDock sessionId={sessionId} dialog={{
-    id: update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
+    id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: order.map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}};}),
-    hints: [...dialog.asyncQuestion && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t(folderTrust ? 'agentTrustUnavailable' : 'agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
+    options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}};}),
+    other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
+    hints: [...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t(folderTrust ? 'agentTrustUnavailable' : 'agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>

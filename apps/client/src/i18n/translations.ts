@@ -2855,6 +2855,7 @@ const translations = {
   agentAsyncQuestionCount: ["Perguntas pendentes: {{count}}", "Preguntas pendientes: {{count}}"],
   agentAsyncQuestionOpen: ["Responder perguntas", "Responder preguntas"],
   agentAsyncQuestionText: ["Sua resposta", "Tu respuesta"],
+  agentAsyncQuestionCustomAnswer: ["Resposta personalizada", "Respuesta personalizada"],
   agentAsyncQuestionSubmit: ["Enviar resposta", "Enviar respuesta"],
   agentAsyncQuestionUnavailable: ["Esta conexão ainda não pode responder a esta pergunta com segurança.", "Esta conexión aún no puede responder esta pregunta de forma segura."],
   agentAsyncQuestionBusy: ["Aguardando a conclusão da ação de entrada atual.", "Esperando a que termine la acción de entrada actual."],
