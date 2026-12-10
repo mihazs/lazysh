@@ -816,3 +816,25 @@ mod local_exchange {
         assert!(!available_local(missing, "n", &lease, &mut cancel).await);
     }
 }
+
+#[test]
+fn ordinary_picker_matches_the_managed_herdr_wire_shape_without_unsupported_flags() {
+    for (rows, enter) in [(2, false), (0, true)] {
+        let ordinary = Input::pick_for_test(rows, enter);
+        assert!(guarded_input(&ordinary, &source("records")).is_ok());
+        assert_eq!(
+            serde_json::to_value(&ordinary).unwrap(),
+            json!({"kind":"pick","rows":rows,"enter":enter,"seen":Input::seen_for_test()})
+        );
+    }
+    let space: Input = serde_json::from_value(json!({
+        "kind":"pick","rows":0,"enter":false,"space":true,"seen":Input::seen_for_test()
+    }))
+    .unwrap();
+    assert!(space.validate().is_ok());
+    assert_eq!(serde_json::to_value(&space).unwrap()["space"], true);
+    assert_eq!(
+        guarded_input(&space, &source("records")),
+        Err(Fault::Invalid)
+    );
+}
