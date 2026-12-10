@@ -450,7 +450,7 @@ async fn real_local_companion_serves_the_board_transcripts_and_settings_without_
     assert_eq!(board["sessions"], json!([]));
     let discovery = &board["liveAgents"];
     assert!(discovery["processes"].is_array());
-    if cfg!(target_os = "linux") {
+    if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         assert!(matches!(
             discovery["status"].as_str(),
             Some("available" | "truncated")

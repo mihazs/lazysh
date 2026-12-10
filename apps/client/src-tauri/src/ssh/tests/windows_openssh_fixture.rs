@@ -627,27 +627,22 @@ async fn verify(shell: Shell) {
         });
     assert!(answered.contains(PROBE_ANSWER), "{name}: {answered}");
 
-    // A companion older than the handshake knows nothing of the variable and still runs: `whoami.exe` stands in for it, and
-    // answers for the account the server runs sessions as.
-    fs::copy(
-        PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\whoami.exe"),
-        bin.join("lazysh-agent.exe"),
-    )
-    .unwrap();
-    let older = crate::companion::exec(&session, "lazysh-agent /fo csv /nh".into(), &lease)
+    // An older companion ignores the version variable. Use a distinct owned probe rather than
+    // renaming a Windows system executable whose own resources may not follow it.
+    let old_probe = format!("lazysh-agent --ignored --exact --nocapture {OLDER_PROBE}");
+    let older = crate::companion::exec(&session, old_probe, &lease)
         .await
         .unwrap_or_else(|error| panic!("{name}: older companion: {error:?}\n{}", owned.sshd.log()));
     let account = std::env::var("USERNAME").unwrap().to_lowercase();
     assert!(
-        older.to_lowercase().contains(&account),
+        older.contains(OLDER_ANSWER) && older.to_lowercase().contains(&account),
         "{name}: the companion that ignores the version did not answer: {older}"
     );
 
-    // The managed companion runs before the one on the `PATH` (the stand-in above, which fails on this command line) and
-    // receives the version too. The host's managed namespace is read once per connection, so a new one sees the placement.
+    // A second connection must choose the managed executable itself, even when a PATH probe can answer.
     let managed = Managed::place(&std::env::current_exe().unwrap());
     let (second, _second_channels) = owned.connect(&app.state::<AppState>()).await;
-    let probe = format!("lazysh-agent --ignored --exact --nocapture {PROBE}");
+    let probe = format!("lazysh-agent --ignored --exact --nocapture {MANAGED_PROBE}");
     let answered = crate::companion::exec(&second, probe, &lease)
         .await
         .unwrap_or_else(|error| {
@@ -664,6 +659,10 @@ async fn verify(shell: Shell) {
 
 const PROBE: &str = "ssh::tests::windows_openssh_fixture::owned_version_probe_child";
 const PROBE_ANSWER: &str = "lazysh-owned-version-verified";
+const OLDER_PROBE: &str = "ssh::tests::windows_openssh_fixture::owned_older_version_probe_child";
+const OLDER_ANSWER: &str = "lazysh-owned-older-companion";
+const MANAGED_PROBE: &str =
+    "ssh::tests::windows_openssh_fixture::owned_managed_version_probe_child";
 
 #[test]
 #[ignore = "run as the stand-in companion by the Windows OpenSSH cases"]
@@ -673,6 +672,35 @@ fn owned_version_probe_child() {
         Ok(env!("CARGO_PKG_VERSION"))
     );
     println!("{PROBE_ANSWER}");
+}
+
+#[test]
+#[ignore = "run as the older stand-in companion by the Windows OpenSSH cases"]
+fn owned_older_version_probe_child() {
+    // Run the original system executable in its installed location, not a renamed copy.
+    let whoami =
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\whoami.exe");
+    let account = std::process::Command::new(whoami)
+        .args(["/fo", "csv", "/nh"])
+        .output()
+        .unwrap();
+    assert!(account.status.success(), "{account:?}");
+    println!(
+        "{OLDER_ANSWER}: {}",
+        String::from_utf8_lossy(&account.stdout)
+    );
+}
+
+#[test]
+#[ignore = "run as the managed stand-in companion by the Windows OpenSSH cases"]
+fn owned_managed_version_probe_child() {
+    let expected = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join(r"lazysh\companion\lazysh-agent.exe");
+    assert_eq!(
+        fs::canonicalize(std::env::current_exe().unwrap()).unwrap(),
+        fs::canonicalize(expected).unwrap()
+    );
+    owned_version_probe_child();
 }
 
 #[tokio::test]
