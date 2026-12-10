@@ -4827,8 +4827,8 @@ class NativeWorkspaceTest {
             try {
                 jumpOwnedZellij(scenario, "owned-zellij", alpha, beta)
             } catch (failure: AssertionError) {
-                println("Owned Zellij restore Jump To client count: before=${before ?: "unavailable"}, after=${attachedClients() ?: "unavailable"}")
-                throw failure
+                val counts = "Owned Zellij restore Jump To client count: before=${before ?: "unavailable"}, after=${attachedClients() ?: "unavailable"}"
+                throw AssertionError("$counts; ${failure.message}", failure)
             }
             sessionView(scenario, "Terminal")
             awaitDocument(scenario, "owned zellij display on the tab Jump To chose", terminalScreenContains(beta.getString("marker")))

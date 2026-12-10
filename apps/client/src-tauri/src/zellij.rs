@@ -334,12 +334,37 @@ pub async fn zellij_tabs(
         .await
 }
 /// The clients attached to the session: the rows of `list-clients` below its header.
-fn attached_clients(listing: &str) -> usize {
-    listing
-        .lines()
-        .skip(1)
-        .filter(|line| !line.trim().is_empty())
-        .count()
+fn attached_clients(listing: &str) -> Result<usize> {
+    let unreadable = || {
+        SshError::new(
+            "zellij_protocol",
+            "Zellij returned an unreadable client list",
+        )
+    };
+    let mut lines = listing.trim().lines();
+    if !lines.next().is_some_and(|header| {
+        header
+            .split_whitespace()
+            .eq(["CLIENT_ID", "ZELLIJ_PANE_ID", "RUNNING_COMMAND"])
+    }) {
+        return Err(unreadable());
+    }
+    let mut count = 0;
+    for row in lines.filter(|line| !line.trim().is_empty()) {
+        let mut fields = row.split_whitespace();
+        let client = fields.next().and_then(|id| id.parse::<u32>().ok());
+        let pane = fields.next().and_then(|id| {
+            id.strip_prefix("terminal_")
+                .or_else(|| id.strip_prefix("plugin_"))?
+                .parse::<u32>()
+                .ok()
+        });
+        if client.is_none() || pane.is_none() {
+            return Err(unreadable());
+        }
+        count += 1;
+    }
+    Ok(count)
 }
 /// What Jump To shows: the tabs and how many clients are attached. Zellij cannot address a client from the command
 /// line, so with more than one the current tab of this terminal is unknown and a jump could move another client (#2046).
@@ -363,7 +388,7 @@ pub async fn zellij_jump_tabs(
             let host = Host::resolve(&state, &local, &session_id, &access).await?;
             Ok(ZellijJumpTabs {
                 tabs: parse_tabs(&host.run(&access, &tabs).await?)?,
-                clients: attached_clients(&host.run(&access, &clients).await?),
+                clients: attached_clients(&host.run(&access, &clients).await?)?,
             })
         })
         .await
@@ -467,7 +492,7 @@ pub async fn zellij_action(
             let command = command?;
             if matches!(action, ZellijAction::Jump { .. }) {
                 let clients = session_command(&name, vec!["list-clients".into()])?;
-                let count = attached_clients(&host.run(&access, &clients).await?);
+                let count = attached_clients(&host.run(&access, &clients).await?)?;
                 match count {
                     1 => {}
                     0 => return Err(SshError::new(
@@ -845,13 +870,26 @@ mod tests {
     #[test]
     fn counts_the_clients_that_a_tab_jump_could_move() {
         let header = "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n";
-        assert_eq!(attached_clients(header), 0);
-        assert_eq!(attached_clients(&format!("{header}1 terminal_2 bash\n")), 1);
+        assert_eq!(attached_clients(header).unwrap(), 0);
         assert_eq!(
-            attached_clients(&format!("{header}1 terminal_2 bash\n2 plugin_1 N/A\n")),
+            attached_clients(&format!("{header}1 terminal_2 bash\n")).unwrap(),
+            1
+        );
+        assert_eq!(
+            attached_clients(&format!("{header}1 terminal_2 bash\n2 plugin_1 N/A\n")).unwrap(),
             2
         );
-        assert_eq!(attached_clients(""), 0);
+        for malformed in [
+            "",
+            "unreadable header\nnot a client\n",
+            "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\ninvalid terminal_2 bash",
+            "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n1",
+        ] {
+            assert!(
+                attached_clients(malformed).is_err(),
+                "an unreadable listing cannot authorize a jump: {malformed:?}"
+            );
+        }
     }
     #[test]
     fn navigation_is_fixed_and_keeps_hostile_session_names_literal() {
@@ -1182,7 +1220,7 @@ mod tests {
                     &zellij(&["--session", &name, "action", "list-clients"]).stdout,
                 )
                 .into_owned();
-                (attached_clients(&listing) == 1).then_some(())
+                (attached_clients(&listing).ok() == Some(1)).then_some(())
             },
         )
         .await;
@@ -1411,7 +1449,9 @@ mod tests {
                 "zellij --session={} action list-clients",
                 quote(&name)
             ));
-            Ok(attached_clients(&String::from_utf8_lossy(&output.stdout)) as u64)
+            attached_clients(&String::from_utf8_lossy(&output.stdout))
+                .map(|count| count as u64)
+                .map_err(|error| error.message().to_owned())
         };
         wait("an attached client", &attached, &|clients| clients == 1);
         wait("attached first tab", &active_tab, &|position| position == 0);
