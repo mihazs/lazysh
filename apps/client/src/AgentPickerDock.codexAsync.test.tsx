@@ -34,13 +34,19 @@ it('shows the pending queue without holding the composer, opens it once and answ
   expect(screen.getByText('Composer available')).toBeTruthy();
   await waitFor(()=>expect(button('Answer questions').disabled).toBe(false));
   fireEvent.click(button('Answer questions'));
-  await screen.findByText('Which color should we choose?');
-  expect(screen.getByText('Composer held')).toBeTruthy();
-  await waitFor(()=>expect(button('Green').disabled).toBe(false));
+  // The question and the composer-hold probe commit in separate React roots.
+  await waitFor(()=>{
+    expect(screen.getByText('Which color should we choose?')).toBeTruthy();
+    expect(screen.getByText('Composer held')).toBeTruthy();
+    expect(button('Green').disabled).toBe(false);
+  });
   fireEvent.click(button('Green'));
   const input=await screen.findByRole('textbox',{name:'Your answer'});
   fireEvent.change(input,{target:{value:'Mosaic'}});
-  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
+  await waitFor(()=>{
+    expect(screen.getByText('Composer held')).toBeTruthy();
+    expect(button('Submit answer').disabled).toBe(false);
+  });
   fireEvent.click(button('Submit answer'));
   await waitFor(()=>expect(screen.getByText('Composer available')).toBeTruthy(), {timeout:3000});
   expect(answers.map(body=>body.kind)).toEqual(['open_async_question','pick','pick','type_async_question','pick']);
