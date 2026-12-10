@@ -167,12 +167,13 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (current()) setPhase('still');
   }
 
-  async function navigateAsync(action:'previous'|'next'|'skip') {
+  async function navigateAsync(action:'previous'|'next'|'skip'|'clear'|'submit') {
     const {dialog:before, asyncForm:form, terminal:screen, control:bound}=latest.current;
     const rows=before?.asyncQuestion?before.rows:form?.kind==='text'?form.rows:undefined;
     if(!rows || !screen || !bound?.ready || !bound.asyncQuestions || !answerable || busy || otherFlight.current) return;
     const navigation=codexAsyncNavigation(rows);
-    if(!navigation || (action==='next'&&!navigation.next)) return;
+    if(!navigation || (action==='next'&&!navigation.next) ||
+       ((action==='clear'||action==='submit')&&(form?.kind!=='text'||form.value===undefined))) return;
     const sequence=++answerSequence.current;
     const current=()=>answerSequence.current===sequence && latest.current.shown && latest.current.terminal===screen &&
       latest.current.guard===guard && latest.current.sessionId===sessionId;
@@ -186,7 +187,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     setPhase('sending');
     await screen.readAgain?.();
     if(!current() || !unchanged() || !await guard() || !current() || latest.current.control!==bound || !unchanged()){finish('stale');return;}
-    const input:DialogAnswer=action==='skip'?{kind:'skip_async_question',seen:rows}:{kind:'navigate_async_question',next:action==='next',seen:rows};
+    const input:DialogAnswer=action==='clear'?{kind:'clear_async_question',seen:rows}:action==='submit'?{kind:'pick',rows:0,enter:true,seen:rows}:
+      action==='skip'?{kind:'skip_async_question',seen:rows}:{kind:'navigate_async_question',next:action==='next',seen:rows};
     if(!await bound.answer(input)){finish('failed');return;}
     for(let attempt=0;attempt<20;attempt++){
       await pause(150);await screen.readAgain?.();
@@ -301,7 +303,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     return <DialogDock key="async-text" sessionId={sessionId} dialog={{
       id: 'codex-async-text', title: asyncForm.title, body: [...asyncForm.body, ...(asyncForm.value !== undefined ? [asyncForm.value] : [])], label: t('agentAsyncQuestions'),
       other: asyncForm.value === undefined ? {label: t('agentAsyncQuestionText'), submit: t('agentAsyncQuestionSubmit'), disabled: busy, onSubmit: text => void asyncAnswer(text)} : undefined,
-      status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [...navigation,...reconnect],
+      status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [
+        ...asyncForm.value!==undefined?[
+          {id:'submit-existing',label:t('agentAsyncQuestionSubmit'),disabled:busy,onClick:()=>void navigateAsync('submit')},
+          {id:'clear-existing',label:t('agentAsyncQuestionClear'),disabled:busy,onClick:()=>void navigateAsync('clear')},
+        ]:[],...navigation,...reconnect],
     }}/>;
   }
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';

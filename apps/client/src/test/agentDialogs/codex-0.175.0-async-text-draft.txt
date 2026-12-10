@@ -1,0 +1,8 @@
+• Queued follow-up inputs
+
+
+  What name should we use?
+
+  Lime
+
+  enter submit   ^] skip   shift+→ main prompt

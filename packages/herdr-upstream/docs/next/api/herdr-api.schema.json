@@ -2413,6 +2413,27 @@
             },
             {
               "additionalProperties": false,
+              "description": "Clear an already edited free-text async question.",
+              "properties": {
+                "kind": {
+                  "const": "clear_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "Escape, written only while the screen shows `seen` once.",
               "properties": {
                 "kind": {

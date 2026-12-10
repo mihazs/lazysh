@@ -997,6 +997,10 @@ const formCard=(agent:Locator,name:string|RegExp)=>agent.getByRole('region',{nam
 
 const codexAsyncCapture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
 
+const typedMosaicAndSubmit=()=>[
+  {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
+  {kind:'pick',rows:0,enter:true,seen:expect.any(Array)},
+];
 async function expectNativeAsyncInputs(page:Page,agent:Locator,expected:readonly object[]) {
   expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual(expected);
   expect((await fixture(page)).stdin).toEqual([]);
@@ -1046,8 +1050,7 @@ test('writes a custom Codex Other answer and confirms the exact echoed choice wi
   await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
   await expectNativeAsyncInputs(page,agent,[
     {kind:'pick',rows:2,enter:false,seen:expect.any(Array)},
-    {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
-    {kind:'pick',rows:0,enter:true,seen:expect.any(Array)},
+    ...typedMosaicAndSubmit(),
   ]);
 });
 
@@ -1079,6 +1082,26 @@ test('navigates and skips live Codex follow-up questions entirely inside Agent v
     {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
     {kind:'skip_async_question',seen:expect.any(Array)},
     {kind:'skip_async_question',seen:expect.any(Array)},
+  ]);
+});
+
+test('clears a previously typed Codex async answer and replaces it inside Agent view',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  await drawForm(page,codexAsyncCapture('text-draft'),`
+    if(input.kind==='clear_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))}.map(row=>row.replace('Type your answer',input.text)));
+    if(input.kind==='pick'&&input.enter)draw(['› Ask Codex to do anything']);
+  `);
+  await expect(agent.getByText('Lime',{exact:true})).toBeVisible();
+  await agent.getByRole('button',{name:'Clear answer',exact:true}).click();
+  const field=agent.getByRole('textbox',{name:'Your answer'});
+  await expect(field).toBeEnabled();await field.fill('Mosaic');
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(draftOf(page)).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'clear_async_question',seen:expect.any(Array)},
+    ...typedMosaicAndSubmit(),
   ]);
 });
 

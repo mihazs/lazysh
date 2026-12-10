@@ -97,6 +97,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::OpenAsyncQuestion { .. }
         | Input::NavigateAsyncQuestion { .. }
         | Input::SkipAsyncQuestion { .. }
+        | Input::ClearAsyncQuestion { .. }
         | Input::TypeAsyncQuestion { .. } => return None,
     };
     Some(format!(

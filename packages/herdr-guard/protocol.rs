@@ -2,7 +2,9 @@
 //! Proposed optional protocol, not a stock Herdr API. Secret-bearing values
 //! use redacted Debug; errors contain finite codes only.
 
-use super::codex_async_question::{async_navigation_seen, async_queue_seen, async_text_seen};
+use super::codex_async_question::{
+    async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
+};
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -124,6 +126,10 @@ pub enum Input {
     SkipAsyncQuestion {
         seen: Vec<String>,
     },
+    /// Clear an already edited free-text async question.
+    ClearAsyncQuestion {
+        seen: Vec<String>,
+    },
     /// Escape, written only while the screen shows `seen` once.
     Dismiss {
         seen: Vec<String>,
@@ -140,6 +146,7 @@ pub(crate) enum DialogKey {
     ShiftLeft,
     ShiftRight,
     SkipQuestion,
+    ClearQuestion,
 }
 
 const PICK_ROWS: i8 = 30;
@@ -201,6 +208,7 @@ impl Input {
             Self::SkipAsyncQuestion { seen } => {
                 seen_valid(seen) && async_navigation_seen(seen, false)
             }
+            Self::ClearAsyncQuestion { seen } => seen_valid(seen) && async_text_draft_seen(seen),
             Self::Dismiss { seen } => seen_valid(seen),
         }
     }
@@ -213,6 +221,7 @@ impl Input {
             }
             Self::NavigateAsyncQuestion { next: false, .. } => return vec![DialogKey::ShiftRight],
             Self::SkipAsyncQuestion { .. } => return vec![DialogKey::SkipQuestion],
+            Self::ClearAsyncQuestion { .. } => return vec![DialogKey::ClearQuestion],
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
             Self::Pick { rows, enter, .. } => {
@@ -238,7 +247,8 @@ impl Input {
             | Self::OpenAsyncQuestion { seen }
             | Self::TypeAsyncQuestion { seen, .. }
             | Self::NavigateAsyncQuestion { seen, .. }
-            | Self::SkipAsyncQuestion { seen } => Some(seen),
+            | Self::SkipAsyncQuestion { seen }
+            | Self::ClearAsyncQuestion { seen } => Some(seen),
             _ => None,
         }
     }
@@ -335,6 +345,27 @@ mod tests {
         };
         assert!(input.valid());
         assert_eq!(input.dialog_keys(), [DialogKey::ShiftLeft]);
+    }
+
+    #[test]
+    fn clearing_an_existing_async_text_draft_has_one_control_key() {
+        let seen = [
+            "• Queued follow-up inputs",
+            "",
+            "  What name should we use?",
+            "",
+            "  Lime",
+            "",
+            "  enter submit   ^] skip   shift+→ main prompt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let input = Input::ClearAsyncQuestion { seen: seen.clone() };
+        assert!(input.valid());
+        assert_eq!(input.dialog_keys(), [DialogKey::ClearQuestion]);
+        let mut blank = seen;
+        blank[4] = "  Type your answer".into();
+        assert!(!Input::ClearAsyncQuestion { seen: blank }.valid());
     }
 
     #[test]

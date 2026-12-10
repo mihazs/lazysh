@@ -1,7 +1,7 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
 use lazysh_common::codex_async_question::{
-    async_navigation_seen, async_queue_seen, async_text_seen,
+    async_navigation_seen, async_queue_seen, async_text_draft_seen, async_text_seen,
 };
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -306,6 +306,10 @@ pub enum Input {
     SkipAsyncQuestion {
         seen: Vec<String>,
     },
+    /// Ctrl+U clears a single visible draft in the exact Codex async text field.
+    ClearAsyncQuestion {
+        seen: Vec<String>,
+    },
     /// One Left arrow, which Claude Code's question dialog reads as the previous page, only if the pane still shows the page `seen` once.
     Back {
         seen: Vec<String>,
@@ -508,6 +512,11 @@ impl Input {
             {
                 return Err(invalid())
             }
+            Self::ClearAsyncQuestion { seen }
+                if !seen_valid(seen) || !async_text_draft_seen(seen) =>
+            {
+                return Err(invalid())
+            }
             Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
                 if !seen_valid(seen) =>
             {
@@ -534,6 +543,7 @@ impl Input {
                 | Self::TypeAsyncQuestion { .. }
                 | Self::NavigateAsyncQuestion { .. }
                 | Self::SkipAsyncQuestion { .. }
+                | Self::ClearAsyncQuestion { .. }
         ) && source.agent != Agent::Codex
         {
             return Err(invalid());
@@ -602,6 +612,7 @@ impl Input {
                 format!("send-keys -t {pane} S-Right")
             }
             Self::SkipAsyncQuestion { .. } => format!("send-keys -t {pane} C-]"),
+            Self::ClearAsyncQuestion { .. } => format!("send-keys -t {pane} C-u"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -1152,6 +1163,7 @@ impl Control {
                 | Input::TypeAsyncQuestion { seen, .. }
                 | Input::NavigateAsyncQuestion { seen, .. }
                 | Input::SkipAsyncQuestion { seen }
+                | Input::ClearAsyncQuestion { seen }
                 | Input::Back { seen }
                 | Input::Next { seen } = &input
                 {
@@ -2037,6 +2049,31 @@ mod tests {
             key,
             seen: recorded_tail(screen, count),
         }
+    }
+
+    #[test]
+    fn codex_async_clear_only_accepts_the_exact_existing_text() {
+        let draft = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text-draft.txt");
+        let seen = draft.lines().map(str::to_owned).collect::<Vec<_>>();
+        let clear = Input::ClearAsyncQuestion { seen };
+        assert!(clear
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert!(clear
+            .validate_for(&ordinary_source_for(Agent::Claude))
+            .is_err());
+        assert!(clear.validate_for(&dialog_source(Agent::Codex)).is_err());
+        assert_eq!(clear.keys("%1").unwrap(), "send-keys -t %1 C-u");
+        assert!(!clear.is_key_answer());
+        assert!(Input::ClearAsyncQuestion {
+            seen: draft
+                .replace("Lime", "Type your answer")
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]

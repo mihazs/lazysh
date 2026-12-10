@@ -149,6 +149,37 @@ pub fn async_navigation_seen(seen: &[String], next: bool) -> bool {
         && (!next || normalized_footer(&seen[foot..]).ends_with("shift+← next question"))
 }
 
+/// A clear key belongs to a single visible, already edited free-text field, never a choice.
+pub fn async_text_draft_seen(seen: &[String]) -> bool {
+    if !async_navigation_seen(seen, false) {
+        return false;
+    }
+    let Some(foot) = seen
+        .iter()
+        .position(|row| row.starts_with("  enter submit"))
+    else {
+        return false;
+    };
+    let Some(field) = seen[..foot].iter().rposition(|row| !row.trim().is_empty()) else {
+        return false;
+    };
+    field > 3
+        && seen[field - 1].trim().is_empty()
+        && seen[field].strip_prefix("  ").is_some_and(|value| {
+            !value.starts_with(char::is_whitespace)
+                && !value.is_empty()
+                && value != "Type your answer"
+        })
+        && seen[1..field - 1].iter().any(|row| !row.trim().is_empty())
+        && seen[1..field].iter().all(|row| {
+            !row.trim_start().starts_with("› ")
+                && !row
+                    .strip_prefix("    ")
+                    .and_then(|tail| tail.split_once(". "))
+                    .is_some_and(|(number, _)| number.parse::<u8>().is_ok())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,6 +251,21 @@ mod tests {
             &rows("• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer"),
             false
         ));
+    }
+
+    #[test]
+    fn only_the_unambiguous_existing_text_field_can_be_cleared() {
+        let draft = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Lime\n\n  enter submit   ^] skip   shift+→ main prompt";
+        assert!(async_text_draft_seen(&rows(draft)));
+        for invalid in [
+            draft.replace("Lime", "Type your answer"),
+            draft.replace("Lime", "First line\n  Second line"),
+            draft.replace("Lime", "    1. Red\n  › 2. Lime"),
+            draft.replace("Lime", "    1. Red\n    2. Lime"),
+            draft.replace("^] skip", "esc cancel"),
+        ] {
+            assert!(!async_text_draft_seen(&rows(&invalid)));
+        }
     }
 
     #[test]

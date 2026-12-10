@@ -228,3 +228,38 @@ it('does not navigate an async question whose guarded readback changed',async()=
   await screen.findByText('What name should we use?');
   expect(answer).not.toHaveBeenCalled();
 });
+
+it('clears an existing exact text draft in place and accepts a replacement only after readback',async()=>{
+  const draft=dialogScreen('codex-0.175.0-async-text-draft');
+  const mounted=mountPicker(draft,{agent:'Codex',asyncOnly:true});
+  const sequence:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    sequence.push(body);
+    if(body.kind==='clear_async_question')mounted.screenOf.set(text);
+    else if(body.kind==='type_async_question')mounted.screenOf.set(text.map(row=>row.replace('Type your answer',body.text)));
+    else if(body.kind==='pick'&&body.enter)mounted.screenOf.set(['› Ask Codex to do anything']);
+    return true;
+  };
+  act(()=>publishComposerControl('s',control(answer)));
+  expect(await screen.findByText('Lime')).toBeTruthy();
+  await waitFor(()=>expect(button('Clear answer').disabled).toBe(false));
+  fireEvent.click(button('Clear answer'));
+  const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
+  await waitFor(()=>expect(field.disabled).toBe(false));
+  fireEvent.change(field,{target:{value:'Mosaic'}});
+  fireEvent.click(button('Submit answer'));
+  await waitFor(()=>expect(sequence.map(input=>input.kind)).toEqual(['clear_async_question','type_async_question','pick']),{timeout:4000});
+  await waitFor(()=>expect(screen.queryByText('What name should we use?')).toBeNull());
+});
+
+it('submits the existing visible draft without retyping or clearing it',async()=>{
+  const draft=dialogScreen('codex-0.175.0-async-text-draft');
+  const mounted=mountPicker(draft,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>{mounted.screenOf.set(['› Ask Codex to do anything']);return true;});
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
+  fireEvent.click(button('Submit answer'));
+  await waitFor(()=>expect(answer).toHaveBeenCalledOnce());
+  expect(answer).toHaveBeenCalledWith({kind:'pick',rows:0,enter:true,seen:draft.slice(0,-1)});
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
