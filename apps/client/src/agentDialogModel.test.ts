@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './agentDialogModel';
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
-import {dialogScreen} from './test/agentDialogScreens';
+import {dialogScreen, memoryToggleScreen} from './test/agentDialogScreens';
 
 const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
@@ -79,7 +79,7 @@ describe('the keys that choose an option', () => {
     expect(keysFor(dialog('trust'), 2)).toEqual([]);
     expect(keysFor(dialog('trust'), -1)).toEqual([]);
     expect(keysFor(dialog('claude-2.1.326-firstrun-mcp'), 0)).toEqual([]);
-    expect(keysFor(dialog('claude-2.1.326-memory'), 0)).toEqual([]);
+    expect(keysFor(readDialog('Claude Code', memoryToggleScreen())!, 0)).toEqual([]);
   });
 });
 
@@ -97,8 +97,14 @@ describe('the read-only list panes of Claude Code', () => {
     expect(moved).toMatchObject({selected: 3, signature: found.signature});
     expect(keysFor(moved!, 0)).toEqual(['Up', 'Up', 'Up', 'Enter']);
   });
-  it('shows the terminal text for /memory, whose two lists both draw the pointer, and for a pane with a second highlighted row', () => {
-    expect(dialog('claude-2.1.326-memory').kind).toBe('unknown');
+  it('chooses memory files with arrows and Enter, never the Space toggle', () => {
+    const found = dialog('claude-2.1.326-memory-project');
+    expect(found).toMatchObject({kind: 'choice', id: 'memory', selected: 1, cancel: true});
+    expect(keysFor(found, 0)).toEqual(['Up', 'Enter']);
+    expect(keysFor(found, 3)).toEqual(['Down', 'Down', 'Enter']);
+    expect(readDialog('Claude Code', memoryToggleScreen())!.kind).toBe('unknown');
+  });
+  it('shows terminal text for a pane with a second highlighted row', () => {
     const two = dialogScreen('claude-2.1.326-release-notes').map(row => row.replace('    Version 2.1.335', '  ❯ Version 2.1.335'));
     expect(readDialog('Claude Code', two)?.kind).toBe('unknown');
   });
@@ -151,8 +157,7 @@ describe('Codex 0.174.0 theme and update dialogs', () => {
 
 describe('a dialog no reader takes exactly', () => {
   it('is unknown, keeps the terminal text and has no keys', () => {
-    for (const file of ['claude-2.1.326-memory', 'permissions-tabs']) {
-      const found = dialog(file);
+    for (const found of [readDialog('Claude Code', memoryToggleScreen())!, dialog('permissions-tabs')]) {
       expect(found).toMatchObject({kind: 'unknown', id: 'unknown', options: [], rows: []});
       expect(found.text).toMatch(/\S/);
       expect(keysFor(found, 0)).toEqual([]);

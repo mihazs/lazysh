@@ -58,6 +58,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'export', when: /^Export conversation$/},
   {agent: 'Claude Code', id: 'hooks', when: /^Hooks$/},
   {agent: 'Claude Code', id: 'release-notes', when: /^Release notes$/},
+  {agent: 'Claude Code', id: 'memory', when: /^Memory$/},
   {agent: 'Claude Code', id: 'add-directory', when: /^Add directory to workspace$/},
   {agent: 'Codex', id: 'folder-trust', when: /^Trust this folder\?|^Folder access$/, danger: [[/^Trust and continue/, 'caution']]},
   {agent: 'Codex', id: 'sign-in', when: /^Choose how you want to use Codex|^Sign in another way$/},
