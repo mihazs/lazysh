@@ -17,6 +17,7 @@ async function openSessions(page:Page,rmux:Tool,workspace:object[]=[{hostId:'fix
     localStorage.setItem('lazysh.gestureTour.v1','999');
     const calls:{command:string;args:Record<string,unknown>}[]=[];
     (window as Window&{muxCalls?:typeof calls}).muxCalls=calls;
+    const jumpSnapshot={generation:'g',current:{sessionId:'$7',windowId:'@1'},sessions:[{id:'$7',name:'work',restoreName:'work',windows:[{id:'@1',index:0,name:'agent'},{id:'@2',index:1,name:'build'}]}]};
     window.nativeFixtureInvoke=async (command,args)=>{
       if(!['resize','ack_output','disconnect','tmux_jump_snapshot'].includes(command) && !command.startsWith('plugin:event|'))calls.push({command,args});
       if(command==='list_hosts')return [{id:'fixture',name:'Fixture',hostname:'localhost',port:22,username:'test'}];
@@ -27,7 +28,11 @@ async function openSessions(page:Page,rmux:Tool,workspace:object[]=[{hostId:'fix
         const mine=args.kind==='rmux'?{id:'$7',name:'work',windows:[window1]}:{id:'$1',name:'shell',windows:[window1]};
         return {tmuxAvailable:true,rmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[tmuxTool,rmux],sessions:[mine]};
       }
-      if(command==='tmux_jump_snapshot')return {generation:'g',current:{sessionId:'$7',windowId:'@1'},sessions:[{id:'$7',name:'work',restoreName:'work',windows:[{id:'@1',index:0,name:'agent'}]}]};
+      if(command==='tmux_jump_snapshot')return jumpSnapshot;
+      if(command==='tmux_jump'){
+        jumpSnapshot.current={sessionId:'$7',windowId:'@2'};
+        return jumpSnapshot;
+      }
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:[]};
       if(command==='multiplexer_history')return {text:Array.from({length:5000},(_,index)=>`line ${index+1}`).join('\n'),lines:5000,truncated:false};
       if(command==='apple_status_capability')return {available:false,reason:'Browser fixture.'};
@@ -80,6 +85,18 @@ test('an attached limited rmux session offers no Jump To and keeps its rmux iden
   await expect(page.locator('button').filter({hasText:/^Jump To$/})).toHaveCount(0);
   const calls=await page.evaluate(()=>(window as Calls).muxCalls!);
   expect(calls.find(call=>call.command==='attach_multiplexer')?.args).toMatchObject({kind:'rmux',name:'work'});
+});
+
+test('a bound rmux 0.11 display offers Jump To and jumps with its actor generation and exact window',async({page})=>{
+  const panel=await openSessions(page,{...limited,version:'0.11.0',missing:['confirmedInput','history']},[{hostId:'fixture'},{hostId:'fixture',attached:{kind:'rmux',name:'work'}}],'Fixture / work');
+  await expect(panel).toContainText('rmux 0.11.0 (Limited)');
+  await (await workspaceControl(page,'Jump To')).click();
+  const jump=page.getByRole('region',{name:'RMUX Jump To',exact:true});
+  await expect(jump.getByRole('button',{name:'0: agent · Current'})).toHaveAttribute('aria-current','location');
+  await jump.getByRole('button',{name:'1: build',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as Calls).muxCalls!.filter(call=>call.command==='tmux_jump').map(call=>call.args))).toEqual([{sessionId:'display',generation:'g',targetSessionId:'$7',windowId:'@2'}]);
+  await (await workspaceControl(page,'Jump To')).click();
+  await expect(jump.getByRole('button',{name:'1: build · Current'})).toHaveAttribute('aria-current','location');
 });
 
 test('an attached rmux session offers Pane history and reads it through the rmux family',async({page})=>{
