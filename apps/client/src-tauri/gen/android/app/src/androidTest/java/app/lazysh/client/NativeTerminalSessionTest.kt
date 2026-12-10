@@ -1660,6 +1660,7 @@ class NativeTerminalSessionTest {
                 invoke("terminal_core_text", id).takeIf { it == "error No native terminal core for this session" }
             }
             evidence.put("oldCoreRetired", retired.startsWith("error "))
+            PageDriver.poll("the old native surface to retire", 30) { ui { true.takeIf { id !in TerminalSurfaces.ids() } } }
             assertEquals("the new page has no old terminal pane", "false", js("Boolean(document.querySelector(${quoted(nativePane)}))"))
 
             revealHosts()
