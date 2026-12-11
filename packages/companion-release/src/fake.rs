@@ -470,6 +470,23 @@ impl Server {
             runtime: Some(runtime),
         }
     }
+    pub fn publisher(&self) -> crate::Publisher {
+        crate::Publisher::with_endpoint(
+            crate::Config {
+                user_agent: "owned-test".into(),
+                env_proxy: false,
+                timeout: std::time::Duration::from_secs(5),
+                idle_timeout: None,
+                token: None,
+            },
+            crate::Endpoint {
+                api: self.api.clone(),
+                ca_pem: self.ca_pem.as_bytes().to_vec(),
+            },
+        )
+        .expect("owned HTTPS publisher")
+    }
+
     /// Replace the published releases (oldest first; the newest stable one is `latest`).
     pub fn publish(&self, releases: Vec<Release>) {
         self.state.lock().unwrap().releases = releases;
