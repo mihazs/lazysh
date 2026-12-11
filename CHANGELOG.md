@@ -10,6 +10,30 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.43.1] - 2026-12-11
+
+### Fixed
+
+- **test:** run the Linux-backed WSL fixture on the Linux test host ([#4452](https://github.com/mihazs/lazysh/pull/4452))
+- **agents:** choose a Codex rewind prompt in Agent view ([#4599](https://github.com/mihazs/lazysh/pull/4599))
+- **test:** use portable timers in the shared Zellij acceptance fixture ([#4609](https://github.com/mihazs/lazysh/pull/4609))
+- **test:** retain connection form errors during native host-key review ([#4613](https://github.com/mihazs/lazysh/pull/4613))
+- **herdr:** refuse to recreate a vanished managed Herdr session ([#4490](https://github.com/mihazs/lazysh/pull/4490))
+- **agents:** show OpenCode response and tool failures natively in Agent view ([#4616](https://github.com/mihazs/lazysh/pull/4616))
+- **ci:** retry transient pinned rmux fixture downloads ([#4471](https://github.com/mihazs/lazysh/pull/4471))
+- **zellij:** wait for confirmed pane focus before sending another key ([#4461](https://github.com/mihazs/lazysh/pull/4461))
+- **test:** pin the local Zellij fixture and host actions to the same CLI ([#4619](https://github.com/mihazs/lazysh/pull/4619))
+
+### Under the hood
+
+- **rmux:** verify bound display Jump To on phone and desktop ([#4471](https://github.com/mihazs/lazysh/pull/4471))
+- **android:** verify live UnifiedPush dialogs after Activity recreation ([#4428](https://github.com/mihazs/lazysh/pull/4428))
+- **android:** check hardware Agents and Workspaces shortcuts return to the terminal ([#4436](https://github.com/mihazs/lazysh/pull/4436))
+- **agents:** retain Claude fixture hook exit status when native conversation follow fails ([#4610](https://github.com/mihazs/lazysh/pull/4610))
+- **android:** verify app gestures beside Android system navigation ([#4427](https://github.com/mihazs/lazysh/pull/4427))
+- **android:** retain native grid and editor input failure evidence ([#4621](https://github.com/mihazs/lazysh/pull/4621))
+- **android:** verify native selection survives keyboard resizing ([#4432](https://github.com/mihazs/lazysh/pull/4432))
+
 ## [2.43.0] - 2026-12-11
 
 ### New

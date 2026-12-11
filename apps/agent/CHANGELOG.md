@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.43.1
+
+### Patch Changes
+
+- fix(agents): show OpenCode response and tool failures natively in Agent view ([#4616](https://github.com/mihazs/lazysh/pull/4616))
+
+  <details><summary>Details</summary>
+
+  Recorded provider/authentication and opaque tool failures use native status and failed-tool cards, including older companion placeholders. Raw private provider error objects remain unavailable, and the user is not directed to Terminal or automatically retried.
+
+  </details>
+
 ## 2.43.0
 
 ### Patch Changes
