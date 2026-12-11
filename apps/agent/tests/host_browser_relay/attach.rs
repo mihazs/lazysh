@@ -37,13 +37,33 @@ impl Flavor {
                 .into(),
         }
     }
-    fn port(self, text: &str) -> u16 {
-        match self {
-            Self::Chrome => text.lines().next().unwrap().parse().unwrap(),
-            Self::Firefox => serde_json::from_str::<Value>(text).unwrap()["ws_port"]
-                .as_u64()
-                .unwrap() as u16,
-        }
+    fn port(self, text: &str) -> Option<u16> {
+        let port = match self {
+            Self::Chrome => {
+                let mut lines = text.lines();
+                let port = lines.next()?.trim().parse().ok()?;
+                let path = lines.next()?.trim();
+                let endpoint = path.strip_prefix("/devtools/browser/")?;
+                if endpoint.is_empty()
+                    || path.len() > 256
+                    || endpoint.contains("..")
+                    || endpoint
+                        .bytes()
+                        .any(|b| !b.is_ascii_alphanumeric() && !b"/-_.".contains(&b))
+                {
+                    return None;
+                }
+                port
+            }
+            Self::Firefox => {
+                let endpoint = serde_json::from_str::<Value>(text).ok()?;
+                if endpoint["ws_host"].as_str()? != "127.0.0.1" {
+                    return None;
+                }
+                u16::try_from(endpoint["ws_port"].as_u64()?).ok()?
+            }
+        };
+        (port != 0).then_some(port)
     }
 }
 
@@ -87,8 +107,12 @@ impl UserBrowser {
             flavor,
         };
         let deadline = Instant::now() + WAIT;
-        while !profile.join(flavor.port_file()).exists() {
-            assert!(Instant::now() < deadline, "the browser never listened");
+        while browser.read_port().is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "the browser never published a complete valid {} marker",
+                flavor.port_file()
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
         browser
@@ -98,9 +122,13 @@ impl UserBrowser {
         let profile = fixture.standard_profile("chromium");
         Self::start(fixture, &profile, &[("FAKE_PAGES", pages)])
     }
-    fn port(&self) -> u16 {
-        let file = fs::read_to_string(self.profile.join(self.flavor.port_file())).unwrap();
+    fn read_port(&self) -> Option<u16> {
+        let file = fs::read_to_string(self.profile.join(self.flavor.port_file())).ok()?;
         self.flavor.port(&file)
+    }
+    fn port(&self) -> u16 {
+        self.read_port()
+            .expect("the owned browser marker is no longer valid")
     }
     pub(super) fn id(&self) -> String {
         format!("{}-{}", self.flavor.id_prefix(), self.port())
@@ -291,6 +319,82 @@ pub(super) fn open_attach(id: &str, acknowledged: bool) -> Value {
 }
 
 const TWO_PAGES: &str = "http://a.test/one http://b.test/two";
+
+#[test]
+fn an_owned_browser_waits_for_a_complete_debug_port_marker() {
+    for (flavor, partial, complete) in [
+        (Flavor::Chrome, "", "9222\n/devtools/browser/fixture\n"),
+        (
+            Flavor::Chrome,
+            "9222\n",
+            "9222\n/devtools/browser/fixture\n",
+        ),
+        (
+            Flavor::Firefox,
+            r#"{"ws_host":"127.0.0.1","ws_port":"#,
+            r#"{"ws_host":"127.0.0.1","ws_port":9222}"#,
+        ),
+    ] {
+        let profile = tempfile::tempdir().unwrap();
+        let marker = profile.path().join(flavor.port_file());
+        fs::write(&marker, partial).unwrap();
+        let (ready, received) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut command = Command::new("sh");
+                command.args(["-c", "exec sleep 30", "fixture"]);
+                let browser = UserBrowser::spawn(command, profile.path(), flavor);
+                ready.send(browser).unwrap();
+            });
+            let early = received.recv_timeout(Duration::from_millis(500));
+            fs::write(&marker, complete).unwrap();
+            assert!(
+                matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
+                "the fixture became ready on a partial {} marker",
+                flavor.port_file()
+            );
+            assert_eq!(received.recv_timeout(WAIT).unwrap().port(), 9222);
+        });
+    }
+}
+
+#[test]
+fn owned_port_markers_require_a_valid_nonzero_port_and_address() {
+    for invalid in [
+        "",
+        "9222",
+        "9222\n",
+        "9222\n/devtools/browser/",
+        "9222\nother",
+        "9222\n/devtools/browser/not valid",
+        "9222\n/devtools/browser/../fixture",
+        "0\n/devtools/browser/fixture",
+        "65536\n/devtools/browser/fixture",
+        "not-a-port\n/devtools/browser/fixture",
+    ] {
+        assert_eq!(Flavor::Chrome.port(invalid), None, "{invalid:?}");
+    }
+    for invalid in [
+        "",
+        r#"{"ws_host":"127.0.0.1","ws_port":"#,
+        r#"{"ws_host":"127.0.0.1"}"#,
+        r#"{"ws_port":9222}"#,
+        r#"{"ws_host":"localhost","ws_port":9222}"#,
+        r#"{"ws_host":"127.0.0.1","ws_port":0}"#,
+        r#"{"ws_host":"127.0.0.1","ws_port":65536}"#,
+        r#"{"ws_host":"127.0.0.1","ws_port":"9222"}"#,
+    ] {
+        assert_eq!(Flavor::Firefox.port(invalid), None, "{invalid:?}");
+    }
+    assert_eq!(
+        Flavor::Chrome.port("9222\n/devtools/browser/fixture"),
+        Some(9222)
+    );
+    assert_eq!(
+        Flavor::Firefox.port(r#"{"ws_host":"127.0.0.1","ws_port":9222}"#),
+        Some(9222)
+    );
+}
 
 #[test]
 fn discovery_lists_the_browsers_the_user_runs_and_only_those() {
