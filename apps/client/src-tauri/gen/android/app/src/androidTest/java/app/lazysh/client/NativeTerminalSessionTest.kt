@@ -1584,8 +1584,24 @@ class NativeTerminalSessionTest {
 
     /** What the remote pty answers to `stty size` (rows, columns), read from the core's text under a tag that nothing else prints. */
     private fun NativeSessionDriver.ptyGrid(session: String, tag: String): Pair<Int, Int> {
-        typeIntoTheSurface("echo $tag=\$(stty size)")
-        val row = awaitRow(session, "the pty's size for $tag", { Regex("$tag=\\d+ \\d+").matches(it) }).lines().last { Regex("$tag=\\d+ \\d+").matches(it.trim()) }.trim()
+        val command = "echo $tag=\$(stty size)"
+        val reply = Regex("$tag=\\d+ \\d+")
+        typeIntoTheSurface(command)
+        var commandEchoSeen = false
+        var otherTaggedLineSeen = false
+        val row = try {
+            awaitRow(session, "the pty's size for $tag") { line ->
+                val isReply = reply.matches(line)
+                val isEcho = command in line
+                commandEchoSeen = commandEchoSeen || isEcho
+                otherTaggedLineSeen = otherTaggedLineSeen || (!isEcho && !isReply && "$tag=" in line)
+                isReply
+            }.lineSequence().map(String::trim).last(reply::matches)
+        } catch (error: AssertionError) {
+            evidence.put("ptyGridReplyFailure", JSONObject().put("tag", tag)
+                .put("commandEchoSeen", commandEchoSeen).put("otherTaggedLineSeen", otherTaggedLineSeen))
+            throw error
+        }
         val (rows, columns) = row.substringAfter("=").split(" ").map(String::toInt)
         return columns to rows
     }
