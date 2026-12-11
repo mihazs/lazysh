@@ -36,7 +36,6 @@ export default function HerdrNavigation({sessionId,hostLabel,herdrSession,visibl
   /** A space the user opened or closed by hand wins over its layout's default until the layout changes. */
   const [spaceOpen,setSpaceOpen]=useState<Record<string,boolean>>({});
   const [spaceMenu,setSpaceMenu]=useState<string>();
-  const [setupView,setSetupView]=useState<{host:string;open:boolean}>();
   const setupTrigger=useRef<HTMLButtonElement>(null);
   const setupHeading=useRef<HTMLHeadingElement>(null);
   const setupFocus=useRef<'heading'|'trigger'|undefined>(undefined);
@@ -98,10 +97,14 @@ export default function HerdrNavigation({sessionId,hostLabel,herdrSession,visibl
   const create={sessionId,server:data?.server??'',lease,tree,reports,disabled:working,onCreated:(workspace:string)=>void open({kind:'workspace',workspace})};
   const failedHere=failure?.host===sessionId || agentFailure?.host===sessionId;
   const needsSetup=!data?.loaded || !data.server || failedHere;
-  useEffect(()=>setSetupView(undefined),[sessionId,data?.server,failedHere]);
-  const setupRequested=setupView?.host===sessionId && setupView.open;
-  const setupOpen=setupView?.host===sessionId?setupView.open:needsSetup;
-  function showSetup(open:boolean) {setupFocus.current=open?'heading':'trigger';setSetupView({host:sessionId,open});}
+  const setupScope=JSON.stringify([sessionId,data?.server,failedHere]);
+  const [setupView,setSetupView]=useState<{scope:string;open?:boolean}>({scope:setupScope});
+  // Retire the old choice before the new server commits: a passive reset could discard a new click.
+  if(setupView.scope!==setupScope)setSetupView({scope:setupScope});
+  const choice=setupView.scope===setupScope?setupView.open:undefined;
+  const setupRequested=choice===true;
+  const setupOpen=choice??needsSetup;
+  function showSetup(open:boolean) {setupFocus.current=open?'heading':'trigger';setSetupView({scope:setupScope,open});}
   useLayoutEffect(()=>{
     if(visible && lease.current() && !document.hidden && setupFocus.current)(setupFocus.current==='heading'?setupHeading.current:setupTrigger.current)?.focus();
     setupFocus.current=undefined;
