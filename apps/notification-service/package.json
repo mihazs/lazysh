@@ -1,6 +1,6 @@
 {
   "name": "@lazysh/notification-service",
-  "version": "2.43.1",
+  "version": "2.43.2",
   "private": true,
   "license": "GPL-3.0-or-later",
   "dependencies": {
