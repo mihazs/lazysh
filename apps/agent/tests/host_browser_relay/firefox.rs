@@ -530,7 +530,12 @@ fn the_session_is_always_ended_and_then_the_browser_and_the_profile() {
         match mode {
             "" => relay.close_input(),
             "signal" => relay.signal(libc::SIGTERM),
-            _ => {}
+            "close" => {
+                // The browser must still stream until closure is explicitly requested.
+                relay.next("frame");
+                fs::write(fixture.directory.path().join("close-page"), b"").unwrap();
+            }
+            _ => unreachable!(),
         }
         assert_eq!(closed(&relay)["reason"], reason, "{mode}");
         assert_eq!(relay.exit().success(), success, "{mode}");
