@@ -444,28 +444,52 @@ fn a_page_that_stops_changing_gets_one_sharp_still_and_a_moving_one_none() {
 #[test]
 fn a_static_page_keeps_the_pinned_data_saver_quality() {
     let fixture = fixture();
-    let mut relay = serve(&fixture, "same", "160.0");
+    let mut relay = serve(&fixture, "same-held-first-capture", "160.0");
     wait_for_rung(&relay, "high", false);
+    let held = fixture.directory.path().join("capture-held");
+    let deadline = Instant::now() + WAIT;
+    while !held.exists() {
+        assert!(Instant::now() < deadline, "the high capture was not held");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     relay.send(json!({"type": "pause"}));
     assert_eq!(relay.next_json("state")["state"], "paused");
     relay.send(json!({"type": "quality", "rung": "minimal"}));
     wait_for_rung(&relay, "minimal", true);
-    let before = captures(&fixture).len();
     relay.send(json!({"type": "resume"}));
     assert_eq!(relay.next_json("state")["state"], "running");
-    let deadline = std::time::Instant::now() + WAIT;
+    fs::write(fixture.directory.path().join("capture-release"), "").unwrap();
+    let deadline = Instant::now() + WAIT;
+    let capture_quality = |command: &Value| {
+        (command["method"] == "browsingContext.captureScreenshot")
+            .then(|| command["params"]["format"]["quality"].as_f64().unwrap())
+    };
     loop {
-        let requests = captures(&fixture);
-        if requests.len() >= before + 12 {
-            let qualities: Vec<_> = requests[before..]
+        let requests = fixture.commands();
+        // Paused state is a relay acknowledgement, not a fence for older captures on the BiDi stream.
+        // Resume sends the minimal viewport before any capture at its pinned quality.
+        if let Some(resumed) = requests.iter().position(|command| {
+            command["method"] == "browsingContext.setViewport"
+                && command["params"]["devicePixelRatio"] == json!(0.75)
+        }) {
+            let qualities: Vec<_> = requests[resumed + 1..]
                 .iter()
-                .map(|capture| capture["params"]["format"]["quality"].as_f64().unwrap())
+                .filter_map(capture_quality)
                 .collect();
-            assert!(
-                qualities.iter().all(|&quality| quality == 0.35),
-                "{qualities:?}"
-            );
-            break;
+            if qualities.len() >= 12 {
+                assert!(
+                    requests[..resumed]
+                        .iter()
+                        .filter_map(capture_quality)
+                        .any(|quality| quality == 0.6),
+                    "the held high capture must precede the resumed viewport"
+                );
+                assert!(
+                    qualities.iter().all(|&quality| quality == 0.35),
+                    "{qualities:?}"
+                );
+                break;
+            }
         }
         assert!(
             std::time::Instant::now() < deadline,

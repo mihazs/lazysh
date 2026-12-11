@@ -132,7 +132,7 @@ def answer(message):
             if mode == "close" and captures > 1:
                 return error("no such frame", "gone")
             time.sleep(0.005)
-            same = mode == "same"
+            same = mode in ("same", "same-held-first-capture")
             # The context is in the picture, so that a test can tell which page streams.
             tag = params["context"].encode()
             # A sharp capture (JPEG quality above 0.8) is a different picture of the same page.
@@ -159,10 +159,18 @@ def serve(conn, port):
         if not fake_ws.upgrade(conn, port, refuse=lambda path: None if path == "/session" else OTHER):
             return
         for text in fake_ws.messages(conn):
+            message = json.loads(text)
+            if mode == "same-held-first-capture" and captures == 0 and message["method"] == "browsingContext.captureScreenshot":
+                # The command has arrived but the stand-in has not recorded or answered it.
+                record("capture-held", "")
+                deadline = time.monotonic() + 20
+                while not os.path.exists(os.path.join(directory, "capture-release")):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("held capture not released")
+                    time.sleep(0.01)
             with lock:
                 commands.write(text + "\n")
                 commands.flush()
-            message = json.loads(text)
             reply = answer(message)
             if mode == "reordered-sharp" and message["method"] == "browsingContext.captureScreenshot":
                 if message["params"]["format"]["quality"] > 0.8 and held is None:
