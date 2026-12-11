@@ -60,6 +60,8 @@ test('Codex sub-agent rows with nickname and state, and a read-only child conver
   expect(await page.evaluate(()=>window.agentReads.filter(read=>read.path).map(read=>read.agent))).toContain('codex');
   expect(await page.evaluate(()=>window.agentReads.some(read=>read.path&&read.agent==='claude'))).toBe(false);
   await expect(page.locator('.agent-child').getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByText('Recorded sub-agent conversation · Read-only',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>window.terminalShown??0)).toBe(0);
   const box=(await page.locator('.agent-child > header').boundingBox())!;
   expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
@@ -68,29 +70,22 @@ test('Codex sub-agent rows with nickname and state, and a read-only child conver
   await expect(page.getByText('Waiting for the reviewers')).toBeVisible();
 });
 
-test('a sub-agent row offers Open in terminal, shows the terminal once it switched and says why when it did not',async({page})=>{
-  await openAgentWork(page,messages,{work},children,'codex',true);
-  const panel=await openWorkList(page);
-  // Every row of the tree is a thread of the session, so each can be shown in the terminal.
-  const enter=panel.getByRole('button',{name:'Open in terminal'});
-  await expect(enter).toHaveCount(3);
-  await page.evaluate(()=>{window.enterReply='pane_busy';});
-  await enter.first().click();
-  await expect(panel.getByRole('status')).toContainText('Clear what is typed in the terminal');
-  expect(await page.evaluate(()=>window.terminalShown??0)).toBe(0);
-  // The button stays inside the viewport beside its row, and the note wraps instead of widening the panel.
-  const box=(await enter.first().boundingBox())!;
-  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  await page.evaluate(()=>{window.enterReply=undefined;});
-  await enter.first().click();
-  await expect.poll(()=>page.evaluate(()=>window.terminalShown)).toBe(1);
-  expect(await page.evaluate(()=>window.enterThreads)).toEqual(['22222222-2222-4222-8222-222222222222','22222222-2222-4222-8222-222222222222']);
-});
-
-test('no row offers Open in terminal when the view cannot drive the terminal',async({page})=>{
+test('unlinked sub-agent rows expose an in-place native availability note with no Terminal action',async({page})=>{
   await openAgentWork(page,messages,{work},children,'codex');
   const panel=await openWorkList(page);
-  await expect(panel.getByRole('button',{name:'Open conversation'})).toHaveCount(1);
   await expect(panel.getByRole('button',{name:'Open in terminal'})).toHaveCount(0);
+  const pending=panel.getByText('Conversation not available yet.',{exact:true});
+  await expect(pending).toHaveCount(2);
+  const box=(await pending.first().boundingBox())!;
+  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await page.evaluate(()=>window.terminalShown??0)).toBe(0);
+});
+
+test('no native reader or Terminal handoff is offered without any verified child rollout',async({page})=>{
+  await openAgentWork(page,messages,{work:work.map(({childPath,...row})=>row)},children,'codex');
+  const panel=await openWorkList(page);
+  await expect(panel.getByText('Conversation not available yet.',{exact:true})).toHaveCount(3);
+  await expect(panel.getByRole('button',{name:'Open conversation'})).toHaveCount(0);
+  await expect(panel.getByRole('button',{name:'Open in terminal'})).toHaveCount(0);
+  expect(await page.evaluate(()=>window.terminalShown??0)).toBe(0);
 });
