@@ -313,7 +313,8 @@ Other schemes are never links.
 | Touch and hold, or right-click | A menu that shows the whole address, then **Copy** and **Open**. **Open on host**, which opens the address in the [Host browser](host-browser.md#first-page-load-failures-and-open-in-host-browser), joins them while that tool is on for the session. |
 
 On a phone the menu is a sheet over the bottom edge of the visible screen, above an open soft keyboard. It never
-takes focus from the terminal, so the keyboard stays and the terminal does not move. On a desktop it is a popover
+takes focus from the terminal. If Android WebView dismisses the IME during the hold, the same focused terminal's
+previously open keyboard returns on release; a keyboard that was closed stays closed. On a desktop it is a popover
 at the pointer that takes focus: **Up**, **Down**, **Home**, **End** and **Enter** choose, and **Escape** closes
 it and returns to the terminal. A tap elsewhere or any key typed to the terminal also closes it. A
 program that tracks the mouse keeps its right click unless **Shift** is held. A touch hold that is not over an
