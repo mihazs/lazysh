@@ -680,10 +680,7 @@ fn owned_older_version_probe_child() {
     // Run the original system executable in its installed location, not a renamed copy.
     let whoami =
         PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\whoami.exe");
-    let account = std::process::Command::new(whoami)
-        .args(["/fo", "csv", "/nh"])
-        .output()
-        .unwrap();
+    let account = std::process::Command::new(whoami).output().unwrap();
     assert!(account.status.success(), "{account:?}");
     println!(
         "{OLDER_ANSWER}: {}",
