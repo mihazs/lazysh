@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Ban, Check, Copy, FileDiff, Globe, LoaderCircle, Pencil, Search, Terminal, Wrench, X, FileText} from 'lucide-react';
-import {describeTool, tail, type ToolKind, type ToolResult, type ToolStatus, type ToolUse} from './agentToolCall';
+import {describeTool, tail, unavailableToolOutput, type ToolKind, type ToolResult, type ToolStatus, type ToolUse} from './agentToolCall';
 import {fileChanges, type FileOp} from './agentDiff';
 import {t} from './i18n/core';
 import './AgentToolCard.css';
@@ -39,7 +39,7 @@ export default function AgentToolCard({use, result, live, resultMessage, folder}
   const Icon = files.length ? FileDiff : icons[call.kind], Mark = marks[call.status];
   const shown = call.status !== 'running' || live;
   const added = files.reduce((sum, file) => sum + file.added, 0), removed = files.reduce((sum, file) => sum + file.removed, 0);
-  const unavailable=call.output==='Terminal output: view in the host agent terminal';
+  const unavailable=unavailableToolOutput(call.output,call.status);
   const out = unavailable || call.output === undefined ? undefined : all ? {lines: call.output, hidden: 0} : tail(call.output, TAIL);
   const diffText = files.map(file => `${file.path}\n${file.lines.map(line => `${line.kind}${line.text}`).join('\n')}`).join('\n\n');
   const long = files.some(file => file.lines.length > DIFF_HEAD);

@@ -516,18 +516,35 @@ fn tool_failures_with_only_files_keep_error_on_a_result_and_private_error_opaque
     assert!(blocks[1].get("isError").is_none());
     assert_eq!(blocks[2]["type"], "tool_result");
     assert_eq!(blocks[2]["isError"], true);
+    assert_eq!(blocks[2]["text"], "Tool failed; error details unavailable.");
     assert!(!page.to_string().contains("private"));
 }
 
 #[test]
 fn empty_failed_responses_remain_visible_and_recorded_usage_is_preserved() {
-    for v2 in [false, true] {
+    for (v2, error, reason) in [
+        (
+            false,
+            json!({"name":"APIError","data":{"responseHeaders":{"authorization":"private"}}}),
+            "provider",
+        ),
+        (
+            true,
+            json!({"type":"api","message":"failure","response":{"body":"private"}}),
+            "provider",
+        ),
+        (
+            true,
+            json!({"type":"provider.auth","status":401,"message":"private","response":{"body":"private"}}),
+            "authentication",
+        ),
+        (
+            true,
+            json!({"type":"unmapped","message":"private"}),
+            "unknown",
+        ),
+    ] {
         let f = Fixture::new(v2);
-        let error = if v2 {
-            json!({"type":"api","message":"failure","response":{"body":"private"}})
-        } else {
-            json!({"name":"APIError","data":{"responseHeaders":{"authorization":"private"}}})
-        };
         f.message(
             "msg_a",
             1,
@@ -540,10 +557,11 @@ fn empty_failed_responses_remain_visible_and_recorded_usage_is_preserved() {
         let page = f.page(50);
         let failure = &page["messages"][0]["blocks"][0];
         assert_eq!(failure["type"], "text");
-        assert!(failure["text"]
-            .as_str()
-            .unwrap()
-            .starts_with("Agent response failed"));
+        assert_eq!(
+            failure["text"],
+            "Agent response failed; error details unavailable."
+        );
+        assert_eq!(failure["responseFailure"], reason);
         assert!(failure.get("isError").is_none());
         assert_eq!(
             page["messages"][0]["usage"],

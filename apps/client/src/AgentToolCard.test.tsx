@@ -121,6 +121,14 @@ describe('AgentToolCard', () => {
   });
 });
 
+
+it.each(['Tool failed; inspect the host agent terminal','Tool failed; error details unavailable.'])('shows a native failed tool note for the recorded unavailable error',text=>{
+  render(<AgentToolCard use={bash('owned command')} result={{text,isError:true}} live={false}/>);
+  expect(screen.getByText('Failed')).toBeTruthy();
+  expect(screen.getByRole('note').textContent).toBe('This content is not available in the recorded conversation.');
+  expect(screen.queryByRole('button',{name:'Copy output'})).toBeNull();
+});
+
 it('shows a native unavailable-content note for the companion’s recorded terminal-output placeholder',()=>{
   render(<AgentToolCard use={bash('owned command')} result={{text:'Terminal output: view in the host agent terminal'}} live={false}/>);
   expect(screen.getByRole('note').textContent).toBe('This content is not available in the recorded conversation.');

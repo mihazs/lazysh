@@ -481,12 +481,20 @@ pub(super) fn normalize(
         }
     }
     if role == "assistant" && data.get("error").is_some_and(|error| !error.is_null()) {
-        blocks.push(block(
+        let error = &data["error"];
+        let reason = match (kind, error["type"].as_str(), error["name"].as_str()) {
+            (Schema::V2, Some("provider.auth"), _) => "authentication",
+            (Schema::V2, Some("api"), _) | (Schema::V1, _, Some("APIError")) => "provider",
+            _ => "unknown",
+        };
+        let mut failure = block(
             "text",
-            "Agent response failed; inspect the host agent terminal".into(),
+            "Agent response failed; error details unavailable.".into(),
             None,
             None,
-        ));
+        );
+        failure["responseFailure"] = json!(reason);
+        blocks.push(failure);
     }
     let timestamp = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(time)
         .ok_or(Error::InvalidEvent)?
@@ -597,7 +605,7 @@ fn tool(part: &Value, blocks: &mut Vec<Value>) -> Result<()> {
                     "tool_result",
                     state["error"]
                         .as_str()
-                        .unwrap_or("Tool failed; inspect the host agent terminal")
+                        .unwrap_or("Tool failed; error details unavailable.")
                         .into(),
                     id.clone(),
                     name,
