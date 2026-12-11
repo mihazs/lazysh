@@ -1698,6 +1698,8 @@ test('the session info sheet lists MCP servers, skills and instruction files ins
   await expect(sheet.getByText('codegraph',{exact:true})).toBeVisible();
   await expect(sheet.getByText('Failed to connect',{exact:true})).toBeVisible();
   await expect(sheet.getByText('app/CLAUDE.md',{exact:true})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:'Terminal',exact:true})).toHaveCount(0);
+  await expect(sheet.getByText(/Read-only, as the agent recorded it/)).not.toContainText(/terminal/i);
   const box=(await sheet.boundingBox())!, view=page.viewportSize()!;
   expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(view.width);expect(box.y+box.height).toBeLessThanOrEqual(view.height);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);

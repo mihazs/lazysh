@@ -32,8 +32,10 @@ This is the governing rule. Every slice must keep it and prove it in tests.
    session. lazysh never starts a second agent, a headless re-run, an SDK/ACP
    subprocess or a replacement process to feed the Agent view.
 2. **The user chooses.** Each session has a **Terminal | Agent** switch. Terminal is
-   the default. lazysh never switches the view on its own; when the Agent view
-   cannot show something, it says so and offers the terminal.
+   the default. That switch is independent navigation, never a recovery requirement
+   from Agent view. Native controls retain their unconfirmed state and draft; an
+   unsupported recorded item has a native read-only explanation without a Terminal
+   handoff. The remaining interactive surfaces are tracked as native parity work.
 3. **Instant, lossless and reversible.** Switching never reconnects, never detaches
    the PTY, never clears or trims terminal scrollback and never drops, replays or
    duplicates input. `TerminalPane` stays mounted while the Agent view is shown, and

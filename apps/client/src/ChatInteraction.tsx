@@ -136,6 +136,7 @@ export function ChatActivity({activity}:{activity?:Activity}) {
 }
 
 const errorNext={rate_limit:'chatErrorRateLimit',server_error:'chatErrorServer',invalid_request:'chatErrorRequest',unknown:'chatErrorUnknown'} as const;
+const nativeErrorNext={...errorNext,rate_limit:'agentErrorRateLimit',unknown:'agentErrorUnknown'} as const;
 
 /** `answerer` makes a question card answerable here; without it the card only shows the question. `inline` is the Agent view's card:
  * one set of choices, the answers once the agent recorded them (`result` is the call's result text) and the terminal only when the card cannot answer. */
@@ -153,7 +154,7 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen
   if(card.kind==='error')return <section className="chat-card chat-error-card" role="alert" aria-label={t('chatErrorTitle')}>
     <h5>{t('chatErrorTitle')}</h5>
     <ChatMarkdown text={body ?? ''} />
-    <p>{t(errorNext[card.cause])}</p>
+    <p>{t((inline?nativeErrorNext:errorNext)[card.cause])}</p>
   </section>;
   if(card.kind==='proposed_plan')return <section className="chat-card chat-proposed-plan-card" aria-label={t('chatProposedPlanTitle')}>
     <h5>{t('chatProposedPlanTitle')}</h5>

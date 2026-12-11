@@ -282,7 +282,7 @@ describe('Switch model in the options, for a companion that cannot switch models
     fireEvent.click(within(options()).getByRole('button',{name:'Switch model (/model)'}));await advance(0);
     expect(inputs()).toEqual([{kind:'send',text:'/model'}]);
     expect(screen.queryByRole('group',{name:'Agent view options'})).toBeNull();
-    expect(screen.getByText(/Asked the agent for its models/)).toBeTruthy();
+    expect(screen.getByText(/Asked the agent for its models/).textContent).not.toMatch(/terminal/i);
   });
 
   it('opens the reported model from the chip once and keeps the draft and attachment',async()=>{
@@ -1363,7 +1363,7 @@ describe('session info sheet',()=>{
     render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={onShowTerminal}/>);await advance(0);
   };
 
-  it('lists MCP servers with their state, skills, agents and instruction files, read-only, and sends the reader to the terminal for the rest',async()=>{
+  it('lists MCP servers with their state, skills, agents and instruction files in its native read-only sheet',async()=>{
     const showTerminal=vi.fn();
     await withInfo({mcp:[{name:'ai-memory',state:'connected',toolCount:20},{name:'codegraph',state:'failed'}],skills:['handoff','retrieval'],agents:['Explore'],
       instructionFiles:[{name:'.claude/CLAUDE.md',kind:'User'},{name:'app/CLAUDE.md',kind:'Project'}]},showTerminal);
@@ -1376,8 +1376,10 @@ describe('session info sheet',()=>{
     expect(sheet.getAllByRole('code').map(node=>node.textContent)).toEqual(['handoff','retrieval','Explore']);
     expect(sheet.getByText('.claude/CLAUDE.md').closest('li')!.textContent).toBe('.claude/CLAUDE.mdUser');
     expect(sheet.getByText(/Read-only/)).toBeTruthy();
-    fireEvent.click(sheet.getByRole('button',{name:'Terminal'}));
-    expect(showTerminal).toHaveBeenCalledOnce();expect(screen.queryByRole('dialog',{name:'Session info'})).toBeNull();
+    expect(sheet.queryByRole('button',{name:'Terminal'})).toBeNull();
+    expect(sheet.getByText(/Read-only/).textContent).not.toMatch(/terminal/i);
+    fireEvent.click(sheet.getByRole('button',{name:'Close session info'}));
+    expect(showTerminal).not.toHaveBeenCalled();expect(screen.queryByRole('dialog',{name:'Session info'})).toBeNull();
   });
 
   it('closes with Escape and offers nothing when the companion recorded no roster or sent a malformed one',async()=>{
@@ -1820,10 +1822,11 @@ describe('image previews in the user bubble',()=>{
     const {rerender}=render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
     await advance(0);
     expect(calls('agent_reported_conversation')[0]).not.toHaveProperty('inlineImages');
+    expect(within(screen.getByRole('article',{name:'user'})).getByText(/content is not available in the recorded conversation/).textContent).not.toMatch(/terminal/i);
     rerender(<AgentView images={{...storedImages(),codex:true}} sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
     await advance(0);
     expect(calls('agent_reported_conversation').at(-1)).toMatchObject({agent:'codex',reference,inlineImages:true});
-    expect(screen.getByText(/This image cannot be previewed here/)).toBeTruthy();
+    expect(screen.getByText(/This image cannot be previewed here/).textContent).not.toMatch(/terminal/i);
     expect(screen.queryByRole('button',{name:/· View$/})).toBeNull();
   });
 });

@@ -120,3 +120,10 @@ describe('AgentToolCard', () => {
     expect(screen.getByText('mcp__x__y')).toBeTruthy();
   });
 });
+
+it('shows a native unavailable-content note for the companion’s recorded terminal-output placeholder',()=>{
+  render(<AgentToolCard use={bash('owned command')} result={{text:'Terminal output: view in the host agent terminal'}} live={false}/>);
+  expect(screen.getByRole('note').textContent).toBe('This content is not available in the recorded conversation.');
+  expect(screen.queryByText(/view in the host agent terminal/)).toBeNull();
+  expect(screen.queryByRole('button',{name:'Copy output'})).toBeNull();
+});

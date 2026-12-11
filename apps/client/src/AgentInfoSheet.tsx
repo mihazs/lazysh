@@ -5,8 +5,8 @@ import './AgentInfoSheet.css';
 
 const stateNames = {connected: 'agentInfoConnected', pending: 'agentInfoPending', failed: 'agentInfoFailed'} as const satisfies Record<McpState, string>;
 
-/** What the session has loaded, read-only. The agent's own /mcp, /memory and /context screens are interactive pickers; those stay in the terminal. */
-export default function AgentInfoSheet({info, onClose, onShowTerminal}: {info: AgentRoster; onClose: () => void; onShowTerminal: () => void}) {
+/** What the session has loaded, read-only. Interactive commands have their own native controls when supported. */
+export default function AgentInfoSheet({info, onClose}: {info: AgentRoster; onClose: () => void}) {
   const section = (title: string, count: number | undefined, body: React.ReactNode) => <section>
     <h4>{title}{count !== undefined && <span> · {formatNumber(count)}</span>}</h4>{body}
   </section>;
@@ -24,6 +24,6 @@ export default function AgentInfoSheet({info, onClose, onShowTerminal}: {info: A
     {info.instructionFiles && section(t('agentInfoFiles'), info.instructionFiles.length, <ul>
       {info.instructionFiles.map(file => <li key={`${file.kind}:${file.name}`}><span>{file.name}</span>{file.kind && <small>{file.kind}</small>}</li>)}
     </ul>)}
-    <p className="agent-info-note">{t('agentInfoReadOnly')} <button type="button" className="subtle-button" onClick={() => {onClose(); onShowTerminal();}}>{t('agentViewTerminal')}</button></p>
+    <p className="agent-info-note">{t('agentInfoReadOnly')}</p>
   </section>;
 }

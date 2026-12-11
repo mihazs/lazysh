@@ -39,7 +39,8 @@ export default function AgentToolCard({use, result, live, resultMessage, folder}
   const Icon = files.length ? FileDiff : icons[call.kind], Mark = marks[call.status];
   const shown = call.status !== 'running' || live;
   const added = files.reduce((sum, file) => sum + file.added, 0), removed = files.reduce((sum, file) => sum + file.removed, 0);
-  const out = call.output === undefined ? undefined : all ? {lines: call.output, hidden: 0} : tail(call.output, TAIL);
+  const unavailable=call.output==='Terminal output: view in the host agent terminal';
+  const out = unavailable || call.output === undefined ? undefined : all ? {lines: call.output, hidden: 0} : tail(call.output, TAIL);
   const diffText = files.map(file => `${file.path}\n${file.lines.map(line => `${line.kind}${line.text}`).join('\n')}`).join('\n\n');
   const long = files.some(file => file.lines.length > DIFF_HEAD);
   return <details className="agent-tool" data-message-id={resultMessage} data-kind={files.length ? 'diff' : call.kind} data-status={shown ? call.status : 'unknown'}>
@@ -67,11 +68,12 @@ export default function AgentToolCard({use, result, live, resultMessage, folder}
     </> : <>
       {call.kind === 'execute' && call.summary && <pre className="agent-tool-input">{String(call.input.command ?? call.input.cmd ?? '')}</pre>}
       {call.kind !== 'execute' && Object.keys(call.input).length > 0 && <pre className="agent-tool-input">{JSON.stringify(call.input, null, 2)}</pre>}
+      {unavailable && <p role="note">{t('agentContentUnavailable')}</p>}
       {out && out.lines && <pre className="agent-tool-output" aria-label={t('agentToolOutput')}>{out.lines}</pre>}
       <div className="agent-tool-actions">
         {out && out.hidden > 0 && <button type="button" className="subtle-button" onClick={() => setAll(true)}>{t('agentToolEarlier', {count: out.hidden})}</button>}
         {all && call.output && call.output.split('\n').length > TAIL && <button type="button" className="subtle-button" onClick={() => setAll(false)}>{t('agentToolFewer')}</button>}
-        {call.output && <CopyButton text={call.output} label="agentToolCopy" />}
+        {!unavailable && call.output && <CopyButton text={call.output} label="agentToolCopy" />}
       </div>
     </>}
   </details>;

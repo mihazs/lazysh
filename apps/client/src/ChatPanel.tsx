@@ -728,7 +728,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         const tooLarge = /\bTooLarge\b/.test(errorMessage(e));
         const cause = source.agent === "antigravity-jsonl" && errorMessage(e).includes("TranscriptChanged")
           ? new LocalUiError('chatChanged') : slice && /unexpected argument|unrecognized/i.test(errorMessage(e)) ? new LocalUiError('chatUpdateCompanion')
-          : tooLarge ? new LocalUiError('chatTooLarge') : captureUiError(e);
+          : tooLarge ? new LocalUiError(timeline?'agentHistoryTooLarge':'chatTooLarge') : captureUiError(e);
         if (end) {setEdges(previous => ({...previous, [end]: cause})); return;}
         setError(cause);
         if (slice) return;
@@ -869,6 +869,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if (timeline && block.card?.kind === 'question') return <Fragment key={index}>{card}</Fragment>;
         // In the conversation timeline an admitted image is a visible control in the bubble, not a folded row.
         if (timeline && block.imagePreview && opened?.inlineImages) return <button key={index} type="button" className="agent-image" disabled={previewBusy || !access.current() || !sourceMatches} onClick={()=>setPreview({image:block.imagePreview!,messageId:message.id,blockIndex:index,source:previewSource,attempt:++previewAttempt.current})}>{t('agentImageView',{width:formatNumber(block.imagePreview.width),height:formatNumber(block.imagePreview.height)})}</button>;
+        const recordedContent=timeline ? block.text?.replace(/view in the host agent terminal$/,t('agentContentUnavailable')) : block.text;
         return block.type === "text" ? (
           <Fragment key={index}>{card ?? (block.recordedAsyncQuestions ? <RecordedAsyncQuestionCard questions={block.recordedAsyncQuestions} /> : block.pasted ? <AgentPasted text={block.text || ""} /> : <ChatRich text={block.text || ""} copy={timeline} />)}</Fragment>
         ) : (
@@ -879,7 +880,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
               {block.isError === true && ` · ${block.id ? t("chatToolErrorWithId", {id:block.id}) : t("chatToolError")}`}
             </summary>
             <pre>
-              {timeline && block.type==='image' && opened?.inlineImages ? t('agentImageOverLimit') : block.text || t("chatViewInTerminal")}
+              {timeline && block.type==='image' && opened?.inlineImages ? t('agentImageOverLimit') : recordedContent || t(timeline?'agentContentUnavailable':'chatViewInTerminal')}
             </pre>
             {block.imagePreview && opened?.inlineImages && <button type="button" disabled={previewBusy || !access.current() || !sourceMatches} onClick={()=>setPreview({image:block.imagePreview!,messageId:message.id,blockIndex:index,source:previewSource,attempt:++previewAttempt.current})}>{t('chatImageView')}</button>}
           </details></Fragment>
