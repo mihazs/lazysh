@@ -35,6 +35,14 @@ test('Chat IME hit diagnostic uses bounded geometry and fixed categories without
   expect(run(area,{elementFromPoint:()=>null},412,660).diagnostic.hit).toBe('none');
 });
 
+test('the workspace carousel owns an explicit restorable finger stream instead of an interrupted Espresso swipe',async()=>{
+  const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
+  const swipe=source.slice(source.indexOf('private fun swipeWorkspaceToolPages'),source.indexOf('private val workspaceToolsDialog'));
+  expect(swipe).not.toContain('GeneralSwipeAction');
+  expect(swipe).toContain('ownedWorkspaceSwipe');
+  expect(source).toContain('ownedWorkspaceSwipeClosesInterruptedStreams');
+});
+
 test('owned process failures never include captured output or arguments',async()=>{
   const owned=new OwnedProcess(process.execPath,['-e',"process.stderr.write('private-fixture-secret');process.exit(31)"]);
   const error=await owned.finish('synthetic failure',1000).catch(error=>error as Error);
