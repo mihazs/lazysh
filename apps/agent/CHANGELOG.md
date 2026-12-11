@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.41.0
+
+### Minor Changes
+
+- feat(agents): preserve exact prompt receipts in bounded Claude Code and Codex history ([#4558](https://github.com/mihazs/lazysh/pull/4558))
+
+  <details><summary>Details</summary>
+
+  Add an optional digest of the complete recorded user prompt before display clipping. Newest conversation pages and live updates retain exact identities without increasing displayed history limits; old companions remain readable.
+
+  </details>
+
 ## 2.40.1
 
 ### Patch Changes
