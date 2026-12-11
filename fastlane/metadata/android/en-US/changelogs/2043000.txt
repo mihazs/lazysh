@@ -1,0 +1,6 @@
+- browse account usage beside notifications
+- retain the original native Agent view follow failure
+- retain the open Android keyboard when holding a terminal link
+- focus the reporting Agent composer with one real Android tap
+- keep completed Agent view turns from being overwritten by an older poll
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.43.0

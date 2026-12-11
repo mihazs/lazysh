@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.43.0
+
+### Patch Changes
+
+- test(browser): wait for delivered Firefox frames before exercising owned page closure ([#4493](https://github.com/mihazs/lazysh/pull/4493))
+
+  <details><summary>Details</summary>
+
+  The cleanup regression explicitly requests closure after receiving the owned frames, retaining the exact PageClosed and session/process/profile cleanup assertions.
+
+  </details>
+
 ## 2.42.2
 
 ### Patch Changes
