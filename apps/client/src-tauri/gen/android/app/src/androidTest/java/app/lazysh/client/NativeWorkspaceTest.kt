@@ -6361,6 +6361,8 @@ class NativeWorkspaceTest {
                       const direct=Array.from(document.querySelectorAll(${JSONObject.quote("$panel > .tool-bar > button")}));
                       const button=direct.length===1?direct[0]:null;
                       const closed=(value,allowed)=>allowed.includes(value)?value:'unavailable';
+                      const coordinate=value=>Number.isFinite(value)?Math.max(-65535,Math.min(65535,Math.round(value))):null;
+                      const bounds=button?.getBoundingClientRect();
                       const outcome=p?.getAttribute('data-install-outcome');
                       return {
                         expectedActionVisible:(${workspaceButtonVisible(panel, action)}),
@@ -6369,7 +6371,7 @@ class NativeWorkspaceTest {
                         panelPresent:!!p,panelVisible:!!p&&(${workspaceElementVisible(panel)}),detailsOpen:p?.open===true,
                         directActionPresent:direct.length>0,
                         directActionVisible:direct.length===1&&(${workspaceElementVisible("$panel > .tool-bar > button", true)}),
-                        actionBounds:button?{top:Math.round(button.getBoundingClientRect().top),bottom:Math.round(button.getBoundingClientRect().bottom),viewport:innerHeight}:null,
+                        actionBounds:bounds?{top:coordinate(bounds.top),bottom:coordinate(bounds.bottom),viewport:coordinate(innerHeight)}:null,
                         directActionEnabled:!!button&&!button.disabled,
                         labelKind:button?.textContent==='Install companion'?'install':button?.textContent==='Update companion'?'update':button?.textContent==='Installing…'?'busy':'other',
                         outcome:closed(outcome,['idle','pending','failed','uncertain','installed','reused']),
