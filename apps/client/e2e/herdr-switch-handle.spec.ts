@@ -2,6 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
 import {forgetKeyboardRequests,keyboardRequests,trackKeyboardRequests} from './fixtures/keyboardRequests';
 import {touchscreen} from './fixtures/touchscreen';
+import {shrinkVisualViewport} from './fixtures/visualViewport';
 
 type Fixture={emit:(text:string)=>void};
 declare global {interface Window {herdrHandle:Fixture}}
@@ -97,7 +98,7 @@ test('the Herdr switch stays reachable above the toolbar while the terminal show
 
 for(const [kind,keyboard] of [
   ['a window the keyboard shrinks',async(page:Page,drop:number)=>{const size=page.viewportSize()!;await page.setViewportSize({width:size.width,height:size.height-drop});}],
-  ['a visual viewport only the keyboard shrinks',async(page:Page,drop:number)=>{await page.evaluate(drop=>{const viewport=window.visualViewport!;Object.defineProperty(viewport,'height',{configurable:true,value:viewport.height-drop});viewport.dispatchEvent(new Event('resize'));},drop);}],
+  ['a visual viewport only the keyboard shrinks',shrinkVisualViewport],
 ] as const)test(`the Herdr switch stays reachable above the toolbar with the soft keyboard open in ${kind}`,async({page},testInfo)=>{
   test.skip(testInfo.project.name!=='phone','The phone header and soft keyboard.');
   await open(page);

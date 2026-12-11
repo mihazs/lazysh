@@ -1,8 +1,8 @@
 import {expect,test,type Page,type TestInfo} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
-import {onAdapter,screenText,terminalBounds,terminalCell} from './fixtures/terminalState';
+import {screenText,terminalBounds,terminalCell} from './fixtures/terminalState';
 import {touchscreen} from './fixtures/touchscreen';
-import {shrinkVisualViewport} from './fixtures/visualViewport';
+import {shrinkTerminalForKeyboard} from './fixtures/visualViewport';
 
 /**
  * A URL printed in the terminal of the real app, on a host whose Host browser is on: its link menu offers Open on host,
@@ -93,9 +93,7 @@ test('Open on host in the link menu shows the Host browser tool on that address 
 test('the terminal does not move or lose its place when the link menu opens with the soft keyboard up',async({page},testInfo)=>{
   test.skip(testInfo.project.name!=='phone','The soft keyboard is a phone.');
   await openApp(page);
-  await onAdapter(page,adapter=>adapter.focus());
-  await shrinkVisualViewport(page,320);
-  const before=await terminalBounds(page);
+  const before=await shrinkTerminalForKeyboard(page,320);
   await openMenu(page,testInfo);
   await expect(page.getByRole('menuitem',{name:'Open on host',exact:true})).toBeVisible();
   expect(await terminalBounds(page)).toEqual(before);
