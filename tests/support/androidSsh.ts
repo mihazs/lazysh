@@ -26,15 +26,15 @@ export function nativeReportCases(text:string) {
   const cases=[...xml.matchAll(/<testcase\b[^>]*>/g)].map(([tag])=>({name:/\sname="([^"]*)"/.exec(tag)?.[1],className:/\sclassname="([^"]*)"/.exec(tag)?.[1]}));
   return {cases,failed:/<(?:failure|error|skipped)\b/.test(xml)};
 }
-type OwnedRecordedCase='ownedSharedHerdrNavigationThroughRealUi'|'ownedSharedHerdrNavigationWithNativeEngine'|'ownedRecordedConversationsThroughRealUi';
+type OwnedRecordedCase='ownedSharedHerdrNavigationThroughRealUi'|'ownedSharedHerdrNavigationWithNativeEngine'|'ownedStockHerdrChatThroughRealUi'|'ownedRecordedConversationsThroughRealUi';
 function validateOwnedRecordedReport(text:string,nativeCase:OwnedRecordedCase) {
   const {cases,failed}=nativeReportCases(text),suite=/<testsuites\b[^>]*>/.exec(text)?.[0]??'';
   if(cases.length!==1 || cases[0].className!=='app.lazysh.client.NativeWorkspaceTest' || cases[0].name!==nativeCase || failed
     || !['tests="1"','failures="0"','errors="0"','skipped="0"'].every(value=>suite.includes(' '+value)) || !/<\/testsuites>\s*$/.test(text))
-    throw new Error(`Actual ${nativeCase.startsWith('ownedSharedHerdr')?'shared Herdr':'recorded Conversation'} native case did not pass exactly once without skips`);
+    throw new Error(`Actual ${nativeCase==='ownedRecordedConversationsThroughRealUi'?'recorded Conversation':'shared Herdr'} native case did not pass exactly once without skips`);
   return {nativeCase,passed:1,failed:0,skipped:0};
 }
-const sharedHerdrCase=(native:boolean)=>native?'ownedSharedHerdrNavigationWithNativeEngine':'ownedSharedHerdrNavigationThroughRealUi';
+const sharedHerdrCase=(native:boolean,stockChat=false)=>stockChat?'ownedStockHerdrChatThroughRealUi':native?'ownedSharedHerdrNavigationWithNativeEngine':'ownedSharedHerdrNavigationThroughRealUi';
 export function validateSharedHerdrReport(text:string,native=false) {return validateOwnedRecordedReport(text,sharedHerdrCase(native));}
 export function validateRecordedConversationReport(text:string) {return validateOwnedRecordedReport(text,'ownedRecordedConversationsThroughRealUi');}
 const reportIdentity=(value:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint})=>[value.dev,value.ino,value.size,value.mtimeNs].join(':');
@@ -61,7 +61,7 @@ async function verifyOwnedRecordedResult(directory:string,previous:string|undefi
   } finally {await file.close();}
 }
 
-export function verifySharedHerdrResult(directory:string,previous?:string,native=false) {return verifyOwnedRecordedResult(directory,previous,sharedHerdrCase(native));}
+export function verifySharedHerdrResult(directory:string,previous?:string,native=false,stockChat=false) {return verifyOwnedRecordedResult(directory,previous,sharedHerdrCase(native,stockChat));}
 export function verifyRecordedConversationResult(directory:string,previous?:string) {return verifyOwnedRecordedResult(directory,previous,'ownedRecordedConversationsThroughRealUi');}
 
 // Android 16 ApplicationExitInfo.dump fields; free-form descriptions/traces never leave memory.
@@ -576,10 +576,10 @@ export function verifyDpadReceiverBytes(bytes:Uint8Array,nonce:string,counts:num
 }
 
 // Test data only: these records are independently authored, not official CLI captures.
-export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..'),herdr?:HerdrFixture,companion=false,moshBackground=false,herdrMosh=false,sharedHerdr=false,attachments=false,ime=false,dpad=false,recorded=false,tmux?:TmuxFixture,deniedNotification=false,zellij?:ZellijFixture) {
+export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..'),herdr?:HerdrFixture,companion=false,moshBackground=false,herdrMosh=false,sharedHerdr=false,attachments=false,ime=false,dpad=false,recorded=false,tmux?:TmuxFixture,deniedNotification=false,zellij?:ZellijFixture,stockChat=false) {
   const nativeTmux=!!tmux && process.env.LAZYSH_ANDROID_UI_NATIVE_TMUX==='1';
   const resultDirectory=join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',recorded?'recorded-conversation-ui':tmux?'tmux-ui':zellij?'zellij-ui':herdr?(herdrMosh?'herdr-mosh-ui':'herdr-ui'):dpad?'ssh-dpad-ui':ime?'ssh-ime-ui':companion?'companion-ui':attachments?'attachment-ui':moshBackground?'mosh-background-ui':deniedNotification?'denied-notification-ui':'ssh-ui');
-  const nativeHerdr=sharedHerdr && process.env.LAZYSH_ANDROID_UI_NATIVE_HERDR==='1';
+  const nativeHerdr=sharedHerdr && !stockChat && process.env.LAZYSH_ANDROID_UI_NATIVE_HERDR==='1';
   if(process.platform!=='linux')throw new Error('Owned Android SSH UI acceptance requires Linux');
   if(tmux && (herdr || companion || moshBackground || herdrMosh || sharedHerdr || attachments || ime || dpad || recorded))throw new Error('Owned tmux mode must be isolated');
   if(zellij && (tmux || herdr || companion || moshBackground || herdrMosh || sharedHerdr || attachments || ime || dpad || recorded))throw new Error('Owned Zellij mode must be isolated');
@@ -588,6 +588,7 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
   if(dpad && (herdr || companion || moshBackground || herdrMosh || sharedHerdr || attachments || ime))throw new Error('Owned D-pad mode must be isolated');
   if(ime && (herdr || companion || moshBackground || herdrMosh || sharedHerdr || attachments || dpad))throw new Error('Owned IME mode must be isolated');
   if(attachments && (herdr || companion || moshBackground || herdrMosh || sharedHerdr))throw new Error('Owned attachment mode must be isolated');
+  if(stockChat && !sharedHerdr)throw new Error('Stock Chat requires the shared Herdr fixture');
   if(sharedHerdr && (!herdr || herdrMosh || companion || moshBackground))throw new Error('Owned shared navigation requires its SSH Herdr fixture');
   if(herdrMosh && (!herdr || companion || moshBackground))throw new Error('Owned Mosh Herdr requires its separate guarded fixture');
   if(moshBackground && (herdr || companion))throw new Error('Owned Android Mosh background mode must be isolated');
@@ -704,14 +705,17 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       '-PabiList=x86_64','-ParchList=x86_64','-PtargetList=x86_64','-x',':app:rustBuildX86_64Debug',
       recorded?'-PlazyshRecordedConversationAcceptance=true':tmux?'-PlazyshTmuxAcceptance=true':zellij?'-PlazyshZellijAcceptance=true':herdr?(herdrMosh?'-PlazyshHerdrMoshAcceptance=true':'-PlazyshHerdrAcceptance=true'):dpad?'-PlazyshSshDpadAcceptance=true':ime?'-PlazyshSshImeAcceptance=true':companion?'-PlazyshCompanionAcceptance=true':attachments?'-PlazyshAttachmentAcceptance=true':moshBackground?'-PlazyshMoshBackgroundAcceptance=true':deniedNotification?'-PlazyshDeniedNotificationAcceptance=true':'-PlazyshSshAcceptance=true',
       ...((herdr || attachments || dpad)?['-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true']:[]),
-      '-Pandroid.testInstrumentationRunnerArguments.class=app.lazysh.client.NativeWorkspaceTest#'+(recorded?'ownedRecordedConversationsThroughRealUi':tmux?(nativeTmux?'ownedTmuxControlsWithNativeEngine':tmux.metadata().agent?'ownedTmuxAgentViewThroughRealUi':tmux.metadata().approvals?'ownedTmuxApprovalOpenTerminalThroughRealUi':'ownedTmuxThroughRealUi'):zellij?(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ==='1'?'ownedZellijTabsWithNativeEngine':'ownedZellijThroughRealUi'):herdr?(sharedHerdr?sharedHerdrCase(nativeHerdr):herdrMosh?'ownedMoshDefaultHerdrChatThroughRealUi':'ownedGuardedHerdrChatThroughRealUi'):dpad?'ownedSshDpadPanThroughRealUi':ime?'ownedSshImeTransactionsThroughRealUi':companion?'ownedCompanionInstallsThroughRealUi':attachments?'ownedMoshUploadsLargeClipboardImageThroughRealUi':moshBackground?'ownedMoshSurvivesBusyBackgroundThroughRealUi':deniedNotification?'ownedSshSurvivesDeniedNotificationPermission':'ownedOpenSshConnectsThroughRealUi'),
+      '-Pandroid.testInstrumentationRunnerArguments.class=app.lazysh.client.NativeWorkspaceTest#'+(recorded?'ownedRecordedConversationsThroughRealUi':tmux?(nativeTmux?'ownedTmuxControlsWithNativeEngine':tmux.metadata().agent?'ownedTmuxAgentViewThroughRealUi':tmux.metadata().approvals?'ownedTmuxApprovalOpenTerminalThroughRealUi':'ownedTmuxThroughRealUi'):zellij?(process.env.LAZYSH_ANDROID_UI_NATIVE_ZELLIJ==='1'?'ownedZellijTabsWithNativeEngine':'ownedZellijThroughRealUi'):herdr?(sharedHerdr?sharedHerdrCase(nativeHerdr,stockChat):herdrMosh?'ownedMoshDefaultHerdrChatThroughRealUi':'ownedGuardedHerdrChatThroughRealUi'):dpad?'ownedSshDpadPanThroughRealUi':ime?'ownedSshImeTransactionsThroughRealUi':companion?'ownedCompanionInstallsThroughRealUi':attachments?'ownedMoshUploadsLargeClipboardImageThroughRealUi':moshBackground?'ownedMoshSurvivesBusyBackgroundThroughRealUi':deniedNotification?'ownedSshSurvivesDeniedNotificationPermission':'ownedOpenSshConnectsThroughRealUi'),
       `-Pandroid.testInstrumentationRunnerArguments.lazyshSshFixture=${remote}/fixture.json`,
       ...(companion && process.env.LAZYSH_COMPANION_RELEASE_TOKEN?[`-Pandroid.testInstrumentationRunnerArguments.lazyshCompanionReleaseToken=${process.env.LAZYSH_COMPANION_RELEASE_TOKEN}`]:[])],root);
     retainedPackages=!!herdr || attachments || dpad;
     let monitoring=sharedHerdr || rawInput || !!tmux || !!zellij,byteFailure:unknown;
     const byteWitness=(async()=>{while(monitoring){
       try{
-        if(sharedHerdr)await herdr!.expectNavigationBytes();
+        if(sharedHerdr) {
+          if(stockChat)await herdr!.observeRestore('OWNED_STOCK_CHAT_'+fixture.nonce,'\x1b');
+          else await herdr!.expectNavigationBytes();
+        }
         // The original server and pane processes must survive every app detach.
         if(tmux)await tmux.observe();
         // The session's own active tab, read from the host while the app attaches, switches tabs and detaches.
@@ -759,9 +763,10 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       console.log(ime?'Owned packaged SSH IME: exact ASCII correction/repeat/current bytes, the Private keyboard text, the Chat composer CJK text once and no stale marker verified':'Owned packaged SSH D-pad: ordered runs equal native stopped-count snapshot and one fixed drain marker');
     }
     if(sharedHerdr){
-      const receipt=await verifySharedHerdrResult(sharedReportDirectory,previousSharedReport,nativeHerdr);
+      const receipt=await verifySharedHerdrResult(sharedReportDirectory,previousSharedReport,nativeHerdr,stockChat);
+      if(stockChat)await herdr!.expectBytes(Buffer.from('OWNED_STOCK_CHAT_'+fixture.nonce+'\r\x1b'));
       console.log('Owned shared Herdr native result '+JSON.stringify(receipt));
-      await navigationScreenshots();
+      if(!stockChat)await navigationScreenshots();
     }
     await crashes?.stop();
     await moshWitness?.assertVerified();
@@ -817,12 +822,17 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       console.log('Owned packaged Zellij: discovery, list, attach, numbered tabs, detach and reattach verified against the original session and command panes');
     }
     if(sharedHerdr){
-      await herdr!.verifyPanelActions('ANDROID_CREATED_'+fixture.nonce,'ANDROID_RENAMED_'+fixture.nonce,'ANDROID_TAB_'+fixture.nonce);
-      await herdr!.expectNavigationBytes();
+      if(stockChat){
+        const witness=await herdr!.observeRestore('OWNED_STOCK_CHAT_'+fixture.nonce,'\x1b');
+        if(!witness.typed || witness.clients!==0)throw new Error('Owned stock Herdr Chat did not deliver exactly once and detach its display');
+      } else {
+        await herdr!.verifyPanelActions('ANDROID_CREATED_'+fixture.nonce,'ANDROID_RENAMED_'+fixture.nonce,'ANDROID_TAB_'+fixture.nonce);
+        await herdr!.expectNavigationBytes();
+      }
     }
     else if(herdr){await herdr.expectBytes(Buffer.from(herdr.draft+'\r\x1b'));await herdr.expectHistoryScrolled();}
     if((herdrMosh || attachments) && await readFile(join(fixture.directory,'mosh-bootstraps'),'utf8')!=='bootstrap\n')throw new Error('Owned Mosh entry must bootstrap exactly once');
-    console.log(sharedHerdr?'Owned stock Herdr shared navigation: all three receiver identities alive and zero bytes verified':herdr?'Owned packaged Herdr Chat: exact receiver bytes and original receiver identity verified':'Owned packaged SSH: native instrumentation completed');
+    console.log(stockChat?'Owned stock Herdr Chat: exact source bytes and empty other receivers verified':sharedHerdr?'Owned stock Herdr shared navigation: all three receiver identities alive and zero bytes verified':herdr?'Owned packaged Herdr Chat: exact receiver bytes and original receiver identity verified':'Owned packaged SSH: native instrumentation completed');
   } catch(error) {
     primary=true;
     // Read only: identity-checked visible history and receiver liveness before teardown.
