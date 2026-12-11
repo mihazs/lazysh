@@ -709,13 +709,33 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
       `-Pandroid.testInstrumentationRunnerArguments.lazyshSshFixture=${remote}/fixture.json`,
       ...(companion && process.env.LAZYSH_COMPANION_RELEASE_TOKEN?[`-Pandroid.testInstrumentationRunnerArguments.lazyshCompanionReleaseToken=${process.env.LAZYSH_COMPANION_RELEASE_TOKEN}`]:[])],root);
     retainedPackages=!!herdr || attachments || dpad;
-    let monitoring=sharedHerdr || rawInput || !!tmux || !!zellij,byteFailure:unknown;
+    let monitoring=sharedHerdr || rawInput || !!tmux || !!zellij,byteFailure:unknown,stockReplacementVerified=false;
+    const stockMarker=(operation:'read'|'write',stage:'ready'|'armed'|'finished'|'restored')=>{
+      if(!/^[a-f0-9]{8,64}$/.test(fixture.nonce))throw new Error('Invalid owned stock Herdr checkpoint nonce');
+      const file=`files/stock-herdr-${fixture.nonce}/${stage}`;
+      const command=operation==='read'?`if [ -f ${file} ]; then printf %s present; fi`:`touch ${file}`;
+      return shell(['shell','run-as','app.lazysh.client','sh','-c',`'${command}'`]);
+    };
     const byteWitness=(async()=>{while(monitoring){
       try{
-        if(sharedHerdr) {
-          if(stockChat)await herdr!.observeRestore('OWNED_STOCK_CHAT_'+fixture.nonce,'\x1b');
-          else await herdr!.expectNavigationBytes();
-        }
+        if(stockChat){
+          const text='OWNED_STOCK_CHAT_'+fixture.nonce;
+          const before=await herdr!.observeRestore(text,'\x1b');
+          if(!stockReplacementVerified && before.typed && (await stockMarker('read','ready')).trim()==='present'){
+            const delivered=Buffer.from(text+'\r\x1b');
+            await herdr!.withReplacementSocket(async()=>{
+              await stockMarker('write','armed');
+              const deadline=performance.now()+20_000;
+              while((await stockMarker('read','finished')).trim()!=='present'){
+                if(!monitoring || performance.now()>=deadline)throw new Error('Owned Android stock Herdr replacement was not acknowledged');
+                await Bun.sleep(125);
+              }
+              await herdr!.expectNavigationBytes(delivered);
+            });
+            await stockMarker('write','restored');
+            stockReplacementVerified=true;
+          }
+        }else if(sharedHerdr)await herdr!.expectNavigationBytes();
         // The original server and pane processes must survive every app detach.
         if(tmux)await tmux.observe();
         // The session's own active tab, read from the host while the app attaches, switches tabs and detaches.
@@ -764,7 +784,10 @@ export async function androidSshAcceptance(root=resolve(import.meta.dir,'../..')
     }
     if(sharedHerdr){
       const receipt=await verifySharedHerdrResult(sharedReportDirectory,previousSharedReport,nativeHerdr,stockChat);
-      if(stockChat)await herdr!.expectBytes(Buffer.from('OWNED_STOCK_CHAT_'+fixture.nonce+'\r\x1b'));
+      if(stockChat){
+        if(!stockReplacementVerified)throw new Error('Actual Android stock Herdr replacement was not verified');
+        await herdr!.expectNavigationBytes(Buffer.from('OWNED_STOCK_CHAT_'+fixture.nonce+'\r\x1b'));
+      }
       console.log('Owned shared Herdr native result '+JSON.stringify(receipt));
       if(!stockChat)await navigationScreenshots();
     }
