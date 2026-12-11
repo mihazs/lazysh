@@ -10,6 +10,24 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.43.0] - 2026-12-11
+
+### New
+
+- **inbox:** browse account usage beside notifications ([#4493](https://github.com/mihazs/lazysh/pull/4493))
+
+### Fixed
+
+- **test:** retain the original native Agent view follow failure ([#4494](https://github.com/mihazs/lazysh/pull/4494))
+- **terminal:** retain the open Android keyboard when holding a terminal link ([#4443](https://github.com/mihazs/lazysh/pull/4443))
+- **test:** focus the reporting Agent composer with one real Android tap ([#4474](https://github.com/mihazs/lazysh/pull/4474))
+- **agents:** keep completed Agent view turns from being overwritten by an older poll ([#4562](https://github.com/mihazs/lazysh/pull/4562))
+
+### Under the hood
+
+- **agents:** wait for a verified prompt receipt before checking paged history ([#4494](https://github.com/mihazs/lazysh/pull/4494))
+- **browser:** wait for delivered Firefox frames before exercising owned page closure ([#4493](https://github.com/mihazs/lazysh/pull/4493))
+
 ## [2.42.2] - 2026-12-11
 
 ### Fixed

@@ -1,5 +1,43 @@
 # @lazysh/client
 
+## 2.43.0
+
+### Minor Changes
+
+- feat(inbox): browse account usage beside notifications ([#4493](https://github.com/mihazs/lazysh/pull/4493))
+
+  <details><summary>Details</summary>
+
+  The inbox opens on notifications as before; its Usage choice shows the current connected session's existing usage panels even when the terminal usage item is hidden. Closing it returns to the unchanged workspace.
+
+  </details>
+
+### Patch Changes
+
+- fix(test): retain the original native Agent view follow failure ([#4494](https://github.com/mihazs/lazysh/pull/4494))
+
+  <details><summary>Details</summary>
+
+  Keep a bounded owned observation and the primary error when the WebDriver session disappears, without another driver read or changing the existing acceptance assertions.
+
+  </details>
+- fix(terminal): retain the open Android keyboard when holding a terminal link ([#4443](https://github.com/mihazs/lazysh/pull/4443))
+
+  <details><summary>Details</summary>
+
+  The Host browser link sheet restores the same terminal editor's keyboard if Android WebView hides it during the long press. A closed keyboard or a different focused control is left alone.
+
+  </details>
+- fix(test): focus the reporting Agent composer with one real Android tap ([#4474](https://github.com/mihazs/lazysh/pull/4474))
+- fix(agents): keep completed Agent view turns from being overwritten by an older poll ([#4562](https://github.com/mihazs/lazysh/pull/4562))
+- test(agents): wait for a verified prompt receipt before checking paged history ([#4494](https://github.com/mihazs/lazysh/pull/4494))
+
+  <details><summary>Details</summary>
+
+  The acceptance test distinguishes cached message paint from a newly verified transcript receipt, and still checks that an older duplicate prompt never advances the current receipt frontier.
+
+  </details>
+
 ## 2.42.2
 
 ### Patch Changes

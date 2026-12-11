@@ -1,6 +1,6 @@
 {
   "name": "@lazysh/parakeet-runtime",
-  "version": "2.42.2",
+  "version": "2.43.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "dependencies": {
