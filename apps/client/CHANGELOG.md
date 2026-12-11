@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.42.1
+
+### Patch Changes
+
+- test(android): verify newest Mosh output through a real keyboard resize ([#4434](https://github.com/mihazs/lazysh/pull/4434))
+
+  <details><summary>Details</summary>
+
+  Exercise an explicitly owned Mosh server over the emulator UDP path and check that the newest line remains visible and input reaches the original shell.
+
+  </details>
+
 ## 2.42.0
 
 ### Minor Changes
