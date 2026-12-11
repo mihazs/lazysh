@@ -710,6 +710,10 @@ The dialog asks for, in this order:
 1. **Agent.** Every supported agent is listed, with the ones whose executable `command -v` finds on the
    host selectable and the others marked "not installed". An optional initial prompt appears for
    Claude Code and Codex, the agents that take one; under tmux and Zellij it may span lines.
+   The initial launch argument is bounded to 2,000 UTF-8 bytes by the native plan.
+   The editor no longer clips longer text: review reports the limit and leaves the complete
+   text in the field, with no host launch request. Durable handoff of an arbitrary-size
+   initial draft to its verified new conversation is tracked by #4632.
 2. **Where it runs.** **An existing folder** (typed, a known folder, or browsed over SFTP; a folder that
    does not exist stops the launch before anything starts), **A new folder** (created with its
    parents by `mkdir -p`; the path must be absolute without `.` or `..`) or **A new Git worktree**

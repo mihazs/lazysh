@@ -20,9 +20,12 @@ export function validBranch(value:string) {
 export function validBase(value:string) {
   return freeText(value,256) && !value.startsWith('-') && !/\s/.test(value);
 }
+const launchPromptBytes=2000;
+/** This is the reviewed CLI launch argument limit, not an editor length limit. */
+export const launchPromptTooLarge=(value:string)=>value.trim()!=='' && (value.length>launchPromptBytes || bytes(value)>launchPromptBytes);
 /** `multiline` is for a tmux or Zellij launch, whose argv carries line breaks and tabs verbatim; Herdr's `agent start` takes one line. */
 export function validPrompt(value:string,multiline=false) {
-  return value.trim()==='' || (freeText(multiline?value.replace(/[\n\t]/g,' '):value,2000) && !value.startsWith('-'));
+  return value.trim()==='' || (freeText(multiline?value.replace(/[\n\t]/g,' '):value,launchPromptBytes) && !value.startsWith('-'));
 }
 
 /** An earlier session's ID as the agents' resume commands take it: it never starts with `-`, so it cannot read as an option. Mirrors the host's check. */

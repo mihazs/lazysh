@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {agentName,branchFromLabel,newTerminalId,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,workspaceDirectory,worktreeSource} from './herdrCreate';
+import {agentName,branchFromLabel,newTerminalId,knownDirectories,launchPromptTooLarge,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,workspaceDirectory,worktreeSource} from './herdrCreate';
 import type {HerdrTree} from './useHerdrNavigation';
 
 describe('Herdr creation validation',()=>{
@@ -24,6 +24,10 @@ describe('Herdr creation validation',()=>{
     // tmux and Zellij carry line breaks and tabs in the agent's argument; every other control and the other rules still apply.
     expect(validPrompt('two\nlines\tand a tab',true)).toBe(true);
     for(const prompt of ['-p','back\\slash','bell\u0007','x'.repeat(2001)])expect(validPrompt(prompt,true),prompt).toBe(false);
+    expect(launchPromptTooLarge('😀'.repeat(500))).toBe(false);
+    expect(validPrompt('😀'.repeat(500),true)).toBe(true);
+    expect(launchPromptTooLarge('😀'.repeat(501))).toBe(true);
+    expect(validPrompt('😀'.repeat(501),true)).toBe(false);
   });
 });
 
