@@ -1146,7 +1146,21 @@ mod tests {
         use std::sync::{Arc, Mutex};
         use tauri::Manager;
         let home = Isolated::new();
-        let (app, id) = home.session().await;
+        let (app, id) = home.session_on_process_path().await;
+        let fixture_version = home.command("zellij").arg("--version").output().unwrap();
+        assert!(fixture_version.status.success());
+        let host = Host::resolve(&app.state(), &app.state(), &id, &lease())
+            .await
+            .unwrap();
+        let host_version = host
+            .run(&lease(), &Cmd::new(&[], &["zellij", "--version"]))
+            .await
+            .unwrap();
+        assert_eq!(
+            host_version.trim(),
+            String::from_utf8_lossy(&fixture_version.stdout).trim(),
+            "the real local host and owned Zellij display use the same executable version"
+        );
         let name = format!("ls-{}", uuid::Uuid::new_v4().simple());
         let created = home
             .command("zellij")
