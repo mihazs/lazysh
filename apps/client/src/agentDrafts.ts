@@ -1,3 +1,4 @@
+import {useSyncExternalStore} from 'react';
 import {composerTokenText,type ComposerAttachment} from './composerTokens';
 
 /** An uploaded file a draft refers to; the preview image is not kept. */
@@ -8,16 +9,23 @@ type Stored=Draft&Readonly<{at:number}>;
 /** Unsent Agent composer drafts on this device, one per conversation (host, agent, the agent's own session). */
 const storageKey='lazysh.agentDrafts.v1';
 const maxDrafts=50;
-const maxText=65536;
 const maxAge=30*24*60*60*1000;
 const maxAttachments=64;
 const delay=300;
 
 /** Mirror of the last write, read only while the storage throws. */
 let memory:Record<string,Stored>={};
-/** Writes not yet in storage; null removes the draft. */
+/** Writes not yet in storage, including refused writes; null removes the draft. */
 const pending=new Map<string,Stored|null>();
 let timer:ReturnType<typeof setTimeout>|undefined;
+let storageFailed=false;
+const listeners=new Set<()=>void>();
+function subscribe(listener:()=>void) {listeners.add(listener);return ()=>{listeners.delete(listener);};}
+function setStorageFailed(failed:boolean) {
+  if(storageFailed===failed)return;
+  storageFailed=failed;listeners.forEach(listener=>listener());
+}
+export const useDraftStorageFailure=()=>useSyncExternalStore(subscribe,()=>storageFailed,()=>false);
 
 const str=(value:unknown)=>typeof value==='string' && value.length>0 && value.length<=4096;
 function validAttachment(value:unknown):value is DraftAttachment {
@@ -29,7 +37,7 @@ function validAttachment(value:unknown):value is DraftAttachment {
 function entry(value:unknown):Stored|undefined {
   if(!value || typeof value!=='object')return undefined;
   const row=value as Record<string,unknown>;
-  if(typeof row.text!=='string' || row.text.length>maxText || typeof row.at!=='number' || !Number.isFinite(row.at) || Date.now()-row.at>maxAge)return undefined;
+  if(typeof row.text!=='string' || typeof row.at!=='number' || !Number.isFinite(row.at) || Date.now()-row.at>maxAge)return undefined;
   const raw=Array.isArray(row.attachments)?row.attachments.slice(0,maxAttachments):null;
   const attachments=(raw??[]).filter(validAttachment).map(({kind,number,name,path})=>({kind,number,name,path}));
   // A token whose file record is lost would reach the agent as literal text, so it goes whole.
@@ -75,9 +83,10 @@ export function flushDrafts() {
   if(!pending.size)return;
   const all=load();
   for(const [key,row] of pending){if(row)all[key]=row;else delete all[key];}
-  pending.clear();
   memory=Object.fromEntries(Object.entries(all).sort(([,a],[,b])=>a.at-b.at).slice(-maxDrafts));
-  try { localStorage.setItem(storageKey,JSON.stringify(memory)); } catch { /* The drafts last for this page. */ }
+  try { localStorage.setItem(storageKey,JSON.stringify(memory)); }
+  catch { setStorageFailed(true);return; }
+  pending.clear();setStorageFailed(false);
 }
 
 // A mobile OS may end the app right after it goes to the background, so what was typed last is written then.
