@@ -18,6 +18,7 @@ use lazysh_common::codex_blocking_question::{
     blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
     BlockingQuestion,
 };
+use lazysh_common::opencode_stream_prompt::{opencode_stream_editor, PasteMarker};
 use rejected_codex_input::{rejected_end, same_visible_rows};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -90,6 +91,13 @@ impl Agent {
             Self::Claude => Some("claude"),
             Self::Codex => Some("codex"),
             _ => None,
+        }
+    }
+    fn stream_program(&self) -> Option<&'static str> {
+        if *self == Self::Opencode {
+            Some("opencode")
+        } else {
+            self.pane_program()
         }
     }
 }
@@ -1079,7 +1087,9 @@ impl Input {
             return Err(invalid());
         }
         if self.prompt_stage()
-            && (source.view != View::Conversation || source.agent.pane_program().is_none())
+            && (source.view != View::Conversation
+                || source.agent.stream_program().is_none()
+                || source.agent == Agent::Opencode && source.transcript_session_id.is_none())
         {
             return Err(invalid());
         }
@@ -1551,6 +1561,22 @@ struct StagedPrompt {
     buffer: String,
     digest: Sha256,
     sealed: bool,
+    bytes: u64,
+    newlines: u64,
+    starts_nonspace: bool,
+    ends_nonspace: bool,
+}
+fn opencode_nonspace(ch: char) -> bool {
+    !ch.is_whitespace() && ch != '\u{feff}'
+}
+impl StagedPrompt {
+    fn opencode_lines(&self) -> Option<u64> {
+        if self.bytes > LONG_MAX as u64 && self.starts_nonspace && self.ends_nonspace {
+            self.newlines.checked_add(1)
+        } else {
+            None
+        }
+    }
 }
 pub(super) struct Receipt {
     token: String,
@@ -1597,6 +1623,12 @@ fn stream_unavailable() -> SshError {
     SshError::new(
         "tmux_chat_stream_unavailable",
         "This pane cannot verify bracketed paste",
+    )
+}
+fn opencode_uncertain() -> SshError {
+    SshError::new(
+        "tmux_chat_uncertain",
+        "OpenCode paste marker could not be verified; draft retained",
     )
 }
 /// The pane does not show the dialog the key was meant for: nothing was sent and the destination still stands.
@@ -2036,9 +2068,10 @@ impl Control {
         agent: &Agent,
         seen: &[String],
         text: &str,
+        marker: Option<PasteMarker>,
         budget: &mut usize,
     ) -> Result<Option<(VirtualCaret, bool, Option<VisibleMirrorLayout>)>> {
-        let Some(program) = agent.pane_program() else {
+        let Some(program) = agent.stream_program() else {
             return Ok(None);
         };
         if self.pane_program(pane, budget).await? != program {
@@ -2061,7 +2094,10 @@ impl Control {
             rows.resize(caret.height, String::new());
             ink.resize(caret.height, String::new());
             let inverse = screen.inverse_cells.as_deref()?;
-            if *agent == Agent::Claude && !text.is_empty() {
+            if *agent == Agent::Opencode {
+                (text.is_empty() && opencode_stream_editor(&rows, seen, caret, marker))
+                    .then_some((true, None))
+            } else if *agent == Agent::Claude && !text.is_empty() {
                 // A single-row draft also needs the original exact-row proof, which bounds the caret to that row.
                 if seen.len() == 4 {
                     claude_mirrored_prompt(&rows, &ink, inverse, seen, caret, text)?;
@@ -2112,9 +2148,9 @@ impl Control {
             &target.session_id,
             &target.window_id,
             &target.pane_id,
-            false,
+            *agent == Agent::Opencode,
             Some(caret),
-            agent.pane_program(),
+            agent.stream_program(),
             None,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
@@ -2330,7 +2366,7 @@ impl Control {
             &target.pane_id,
             false,
             None,
-            bound.source.agent.pane_program(),
+            bound.source.agent.stream_program(),
             None,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
@@ -2342,11 +2378,143 @@ impl Control {
             buffer,
             digest: Sha256::new(),
             sealed: false,
+            bytes: 0,
+            newlines: 0,
+            starts_nonspace: text.chars().next().is_some_and(opencode_nonspace),
+            ends_nonspace: false,
         });
         stage.digest.update(text.as_bytes());
+        stage.bytes = stage
+            .bytes
+            .checked_add(text.len() as u64)
+            .ok_or_else(invalid)?;
+        stage.newlines = stage
+            .newlines
+            .checked_add(text.bytes().filter(|byte| *byte == b'\n').count() as u64)
+            .ok_or_else(invalid)?;
+        stage.ends_nonspace = text.chars().last().is_some_and(opencode_nonspace);
         stage.sealed = last;
         Ok(last.then(|| format!("{:x}", stage.digest.clone().finalize())))
     }
+    async fn wait_opencode_marker(
+        &mut self,
+        bound: &Receipt,
+        lease: &AccessLease,
+        original: VirtualCaret,
+        seen: &[String],
+        marker: PasteMarker,
+        budget: &mut usize,
+    ) -> Result<VirtualCaret> {
+        for _ in 0..12 {
+            self.chat_ready(&bound.destination, budget)
+                .await
+                .map_err(|_| opencode_uncertain())?;
+            let observed = self
+                .observe_mirrored_prompt(
+                    &bound.destination.pane_id,
+                    &bound.source.agent,
+                    seen,
+                    "",
+                    Some(marker),
+                    budget,
+                )
+                .await
+                .map_err(|_| opencode_uncertain())?;
+            if let Some((caret, true, _)) = observed {
+                if caret.y != original.y
+                    || caret.width != original.width
+                    || caret.height != original.height
+                {
+                    return Err(opencode_uncertain());
+                }
+                bound.owner.check()?;
+                lease.check()?;
+                return Ok(caret);
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+        Err(opencode_uncertain())
+    }
+
+    async fn commit_opencode_prompt(
+        &mut self,
+        bound: &Receipt,
+        stage: StagedPrompt,
+        lease: &AccessLease,
+        caret: VirtualCaret,
+        seen: &[String],
+        budget: &mut usize,
+    ) -> Result<String> {
+        let Some(lines) = stage.opencode_lines() else {
+            self.discard_prompt(Some(stage), budget).await?;
+            return Err(stream_unavailable());
+        };
+        let target = &bound.destination;
+        let guard = input_guard_for(
+            &self.identity,
+            &target.session_id,
+            &target.window_id,
+            &target.pane_id,
+            true,
+            Some(caret),
+            Some("opencode"),
+            None,
+        );
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let command = bounded(paste_stage(
+            &guard,
+            &target.pane_id,
+            &stage.buffer,
+            &marker,
+            false,
+        ))?;
+        if !self.marked_dispatch(&command, &marker, budget).await? {
+            return Err(stale());
+        }
+        // The editor now owns the paste. A lost proof is uncertain, not a refusal or a reason to replay.
+        let before = self
+            .wait_opencode_marker(
+                bound,
+                lease,
+                caret,
+                seen,
+                PasteMarker {
+                    lines,
+                    separator: true,
+                },
+                budget,
+            )
+            .await?;
+        self.mirrored_prompt_key(target, &bound.source.agent, before, "BSpace", budget)
+            .await
+            .map_err(|_| opencode_uncertain())?;
+        let after = self
+            .wait_opencode_marker(
+                bound,
+                lease,
+                caret,
+                seen,
+                PasteMarker {
+                    lines,
+                    separator: false,
+                },
+                budget,
+            )
+            .await?;
+        if after
+            != (VirtualCaret {
+                x: before.x - 1,
+                ..before
+            })
+        {
+            return Err(opencode_uncertain());
+        }
+        self.mirrored_prompt_key(target, &bound.source.agent, after, "Enter", budget)
+            .await
+            .map_err(|_| opencode_uncertain())?;
+        Ok(format!("{:x}", stage.digest.finalize()))
+    }
+
     async fn commit_prompt(
         &mut self,
         bound: &mut Receipt,
@@ -2393,7 +2561,7 @@ impl Control {
         let target = &bound.destination;
         let agent = &bound.source.agent;
         let Some((mut caret, _, Some(layout))) = self
-            .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
+            .observe_mirrored_prompt(&target.pane_id, agent, seen, text, None, budget)
             .await?
         else {
             return Ok(false);
@@ -2410,7 +2578,7 @@ impl Control {
             let mut proved = false;
             for _ in 0..4 {
                 let Some((current, _, Some(observed))) = self
-                    .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
+                    .observe_mirrored_prompt(&target.pane_id, agent, seen, text, None, budget)
                     .await?
                 else {
                     return Ok(false);
@@ -2437,7 +2605,7 @@ impl Control {
         }
         self.chat_ready(target, budget).await?;
         if self
-            .observe_mirrored_prompt(&target.pane_id, agent, seen, text, budget)
+            .observe_mirrored_prompt(&target.pane_id, agent, seen, text, None, budget)
             .await?
             .map(|(current, _, observed)| (current, observed))
             != Some((caret, Some(layout)))
@@ -2743,6 +2911,7 @@ impl Control {
                                     &bound.source.agent,
                                     seen,
                                     "",
+                                    None,
                                     budget,
                                 )
                                 .await?;
@@ -2756,8 +2925,15 @@ impl Control {
                             bound.owner.check()?;
                             lease.check()?;
                             if submit {
-                                prompt_sha256 =
-                                    Some(self.commit_prompt(&mut bound, caret, budget).await?);
+                                prompt_sha256 = Some(if bound.source.agent == Agent::Opencode {
+                                    let stage = bound.staged.take().ok_or_else(stale)?;
+                                    self.commit_opencode_prompt(
+                                        &bound, stage, lease, caret, seen, budget,
+                                    )
+                                    .await?
+                                } else {
+                                    self.commit_prompt(&mut bound, caret, budget).await?
+                                });
                             } else {
                                 self.mirrored_prompt_key(
                                     &bound.destination,
@@ -3289,6 +3465,23 @@ mod tests {
             startup: false,
             transcript_session_id: None,
         }
+    }
+    #[test]
+    fn opencode_stream_wire_requires_the_recorded_conversation_profile() {
+        let mut source = ordinary_source_for(Agent::Opencode);
+        source.view = View::Conversation;
+        let staged = Input::StagePrompt {
+            text: "line one\nline two".into(),
+            start: true,
+            last: true,
+        };
+        assert!(staged.validate_for(&source).is_err());
+        source.transcript_session_id = Some("ses_owned_stream".into());
+        assert!(staged.validate_for(&source).is_ok());
+        source.view = View::Records;
+        assert!(staged.validate_for(&source).is_err());
+        source.view = View::Dialog;
+        assert!(staged.validate_for(&source).is_err());
     }
     fn dialog_source(agent: Agent) -> Source {
         Source {

@@ -2987,6 +2987,7 @@ const translations = {
   agentComposerCollapse: ["Recolher editor", "Contraer editor"],
   agentComposerWrongPane: ["O agente desta conversa não roda neste painel do terminal, então nada pode ser enviado daqui.", "El agente de esta conversación no se ejecuta en este panel del terminal, así que no se puede enviar nada desde aquí."],
   agentComposerTooLong: ["Longo demais para entrada confirmada ({{limit}} bytes). Seu rascunho foi mantido aqui.", "Demasiado largo para la entrada confirmada ({{limit}} bytes). Tu borrador se mantiene aquí."],
+  agentOpenCodeBoundaryWhitespace: ["O OpenCode remove espaços em branco do início e do fim de colagens grandes. Seu rascunho completo foi mantido aqui; remova os espaços externos para enviá-lo sem perda.", "OpenCode elimina los espacios en blanco del principio y el final de los pegados grandes. Conservamos tu borrador completo; elimina los espacios externos para enviarlo sin pérdidas."],
   agentQueuedTitle: ["Mensagens na fila", "Mensajes en cola"],
   agentQueued: ["Na fila", "En cola"],
   agentComposerCommands: ["Comandos com barra", "Comandos con barra"],

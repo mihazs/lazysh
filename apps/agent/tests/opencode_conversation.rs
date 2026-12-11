@@ -141,6 +141,70 @@ impl Fixture {
             .unwrap();
     }
 }
+#[test]
+fn exact_open_code_prompt_digest_precedes_display_clipping() {
+    use sha2::{Digest, Sha256};
+    let text = "owned multiline 界\n".repeat(60_000).trim_end().to_string();
+    let hash = format!("{:x}", Sha256::digest(text.as_bytes()));
+    for v2 in [false, true] {
+        let f = Fixture::new(v2);
+        for (id, seq) in [("msg_plain", 1), ("msg_attachment", 2)] {
+            let body = if seq == 1 {
+                text.as_str()
+            } else {
+                "attachment prompt"
+            };
+            if v2 {
+                let files = if seq == 1 {
+                    json!([])
+                } else {
+                    json!([{"mime":"text/plain","name":"owned.txt"}])
+                };
+                f.message(id, seq, "user", json!({"text":body,"files":files}));
+            } else {
+                f.message(id, seq, "user", json!({}));
+                f.part(id, seq * 10, json!({"type":"text","text":body}));
+                if seq == 2 {
+                    f.part(
+                        id,
+                        seq * 10 + 1,
+                        json!({"type":"file","mime":"text/plain","filename":"owned.txt"}),
+                    );
+                }
+            }
+        }
+        if v2 {
+            f.message(
+                "msg_agent",
+                3,
+                "user",
+                json!({"text":"delegation prompt","agents":[{"name":"owned"}],"files":[]}),
+            );
+        } else {
+            f.message("msg_synthetic", 3, "user", json!({}));
+            f.part(
+                "msg_synthetic",
+                30,
+                json!({"type":"text","text":"hidden", "synthetic":true}),
+            );
+            f.part(
+                "msg_synthetic",
+                31,
+                json!({"type":"text","text":"ambiguous"}),
+            );
+        }
+        let page = f.page(50);
+        let messages = page["messages"].as_array().unwrap();
+        let plain = messages.iter().find(|m| m["id"] == "msg_plain").unwrap();
+        assert_eq!(plain["promptSha256"], hash);
+        assert!(plain["blocks"][0]["text"].as_str().unwrap().len() < text.len());
+        assert!(messages
+            .iter()
+            .filter(|m| m["id"] != "msg_plain")
+            .all(|m| m["promptSha256"].is_null()));
+    }
+}
+
 fn texts(page: &Value) -> Vec<&str> {
     page["messages"]
         .as_array()

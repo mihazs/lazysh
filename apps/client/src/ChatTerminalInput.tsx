@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {useAccessSnapshot,type AccessLease,type bindProtectedInvoke} from './access';
 import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
-import {promptChunks} from './agentPromptChunks';
+import {opencodeStreamText,promptChunks} from './agentPromptChunks';
 import {errorMessage} from './i18n/localError';
 import {t,useUi,formatNumber} from './i18n/core';
 import AgentComposerNotice from './AgentComposerNotice';
@@ -414,7 +414,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if(flight.current || !permission || !current(context) || composing.current)return false;
     const streamed=body.kind==='stream_prompt';
     const composerSend=kind==='send'||body.kind==='submit_mirrored_prompt'||streamed;
-    if(streamed && (labels.backend!=='tmux'||!['claude','codex'].includes(source.agent)||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
+    if(streamed && (labels.backend!=='tmux'||(!['claude','codex'].includes(source.agent)&&!(source.agent==='opencode'&&!!source.transcriptSessionId&&opencodeStreamText(body.text)))||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text,Infinity)||!body.seen.length)){onFailed?.('refused');return false;}
     if(body.kind==='submit_mirrored_prompt' && (labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text)||!body.seen.length)){
       onFailed?.('refused');return false;
     }

@@ -111,7 +111,11 @@ async fn start_editor(
     let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("mirror-config"));
     let parent = f.neutral(&state, &lease).await;
     let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
-    let source = json!({"agent":profile,"path":"/owned/mirror.jsonl","view":"conversation","inlineImages":false});
+    let source = if profile == "opencode" {
+        json!({"agent":profile,"path":"/owned/opencode.db","view":"conversation","inlineImages":false,"transcriptSessionId":"ses_owned_stream"})
+    } else {
+        json!({"agent":profile,"path":"/owned/mirror.jsonl","view":"conversation","inlineImages":false})
+    };
     Editor {
         app,
         _access,
@@ -247,6 +251,165 @@ async fn real_tmux_streams_one_large_prompt_and_cleans_refused_or_cancelled_stag
             .expect("bounded streaming fixture");
     }
 }
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux 3.8+ and Python 3"]
+async fn real_tmux_opencode_stream_proves_paste_separator_before_one_enter() {
+    for (repeat, case, single_line) in [
+        (3000, "delivered", false),
+        (43875, "delivered", false),
+        (14750, "delivered", true),
+        (230000, "delivered", true),
+        (3000, "wrong-marker", false),
+        (3000, "separator-stuck", false),
+        (3000, "changed", false),
+        (3000, "leading-boundary", false),
+        (3000, "trailing-boundary", false),
+    ] {
+        timeout(Duration::from_secs(90), async {
+            let f = Fixture::new().await;
+            let servers = NamedServers::chat_a(&f);
+            let editor = start_editor(&f, &servers, case, "opencode", true).await;
+            assert!(expect_streaming_mode(&servers, true));
+            let receipt = editor.bind().await;
+            let mut text = if single_line {
+                "界α".repeat(repeat)
+            } else {
+                "synthetic αβγ δ delta\n"
+                    .repeat(repeat)
+                    .trim_end()
+                    .to_owned()
+            };
+            let boundary = case.ends_with("-boundary");
+            if case == "leading-boundary" {
+                text.insert_str(0, " \n\t");
+            } else if case == "trailing-boundary" {
+                text.push_str("\n\t ");
+            }
+            assert!(text.len() > 64 * 1024);
+            let operation = stage_owned_text(&editor, &receipt, &text, true).await;
+            assert_eq!(fs::read(&editor.log).unwrap(), b"");
+            let capture = servers.direct("chat-a", &["capture-pane", "-p", "-t", "%0"]);
+            let rows = capture
+                .lines()
+                .map(|row| row.trim_end().to_owned())
+                .collect::<Vec<_>>();
+            let bottom = rows
+                .iter()
+                .rposition(|row| row.starts_with("  ╹▀"))
+                .unwrap();
+            let mut seen = rows[bottom - 4..bottom + 2].to_vec();
+            seen[1] = "  ┃".into(); // publish the earlier empty block even if the pane changed.
+            let result = editor
+                .call(
+                    &receipt,
+                    operation,
+                    json!({"kind":"commit_prompt","seen":seen}),
+                )
+                .await;
+            let mut expected = Vec::new();
+            if boundary {
+                expected.push(5); // logical End only, no paste or submit.
+            } else if case != "changed" {
+                expected.extend_from_slice(b"\x05\x1b[200~");
+                expected.extend_from_slice(text.as_bytes());
+                expected.extend_from_slice(b"\x1b[201~");
+                if case != "wrong-marker" {
+                    expected.push(127);
+                }
+                if case == "delivered" {
+                    expected.push(13);
+                }
+            }
+            if case == "delivered" {
+                use sha2::{Digest, Sha256};
+                assert_eq!(
+                    result.unwrap_or_else(|error| panic!(
+                        "{case} lines={single_line} repeat={repeat}: {error}"
+                    ))["promptSha256"],
+                    format!("{:x}", Sha256::digest(text.as_bytes()))
+                );
+            } else {
+                let error = result.unwrap_err();
+                assert!(
+                    error.contains(if case == "changed" {
+                        "tmux_chat_screen"
+                    } else if boundary {
+                        "tmux_chat_stream_unavailable"
+                    } else {
+                        "tmux_chat_uncertain"
+                    }),
+                    "{case}: {error}"
+                );
+                if case != "changed" && !boundary {
+                    assert!(editor
+                        .call(
+                            &receipt,
+                            operation,
+                            json!({"kind":"commit_prompt","seen":seen})
+                        )
+                        .await
+                        .is_err());
+                }
+            }
+            chat_fixture_bytes(&editor.log, &expected).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(fs::read(&editor.log).unwrap(), expected, "{case}");
+            assert!(servers
+                .direct("chat-a", &["list-buffers", "-F", "#{buffer_name}"])
+                .is_empty());
+        })
+        .await
+        .expect("bounded owned OpenCode streaming fixture");
+    }
+}
+
+fn expect_streaming_mode(servers: &NamedServers<'_>, editor_mode: bool) -> bool {
+    let enabled = servers.direct(
+        "chat-a",
+        &["display-message", "-p", "-t", "%0", "#{bracket_paste_flag}"],
+    ) == "1";
+    if let Ok(expected) = std::env::var("LAZYSH_EXPECT_STREAM_CAPABILITY") {
+        assert_eq!(enabled, expected == "1" && editor_mode);
+    }
+    enabled
+}
+async fn stage_owned_text(
+    editor: &Editor,
+    receipt: &serde_json::Value,
+    text: &str,
+    seal: bool,
+) -> u32 {
+    let mut offset = 0;
+    let mut operation = 1_u32;
+    while offset < text.len() {
+        let mut end = (offset + 4096).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let reply = editor
+            .call(
+                receipt,
+                operation,
+                json!({"kind":"stage_prompt","text":&text[offset..end],"start":offset==0,"last":end==text.len()&&seal}),
+            )
+            .await
+            .unwrap();
+        operation += 1;
+        assert_eq!(reply["nextOperation"], operation);
+        if end == text.len() && seal {
+            use sha2::{Digest, Sha256};
+            assert_eq!(
+                reply["stagedSha256"],
+                format!("{:x}", Sha256::digest(text.as_bytes()))
+            );
+        } else {
+            assert!(reply.get("stagedSha256").is_none());
+        }
+        offset = end;
+    }
+    operation
+}
+
 async fn stream_probe(profile: &str, repeat: usize, case: &str) {
     let f = Fixture::new().await;
     let servers = NamedServers::chat_a(&f);
@@ -264,14 +427,8 @@ async fn stream_probe(profile: &str, repeat: usize, case: &str) {
     .await;
     let receipt = editor.bind().await;
     let text = format!("{}🌱\n界\t", "x".repeat(4095)).repeat(repeat);
-    let flag = servers.direct(
-        "chat-a",
-        &["display-message", "-p", "-t", "%0", "#{bracket_paste_flag}"],
-    );
-    if let Ok(expected) = std::env::var("LAZYSH_EXPECT_STREAM_CAPABILITY") {
-        assert_eq!(flag == "1", expected == "1" && case != "unbracketed");
-    }
-    if flag != "1" {
+    let flag = expect_streaming_mode(&servers, case != "unbracketed");
+    if !flag {
         // Older tmux cannot report the mode: refuse before staging (and before any editor key).
         let rejected = editor
             .call(
@@ -289,34 +446,7 @@ async fn stream_probe(profile: &str, repeat: usize, case: &str) {
             .is_empty());
         return;
     }
-    let mut offset = 0;
-    let mut operation = 1_u32;
-    while offset < text.len() {
-        let mut end = (offset + 4096).min(text.len());
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        let reply = editor
-            .call(
-                &receipt,
-                operation,
-                json!({"kind":"stage_prompt","text":&text[offset..end],"start":offset==0,"last":end==text.len()&&case!="unsealed"}),
-            )
-            .await
-            .unwrap();
-        operation += 1;
-        assert_eq!(reply["nextOperation"], operation);
-        if end == text.len() && case != "unsealed" {
-            use sha2::{Digest, Sha256};
-            assert_eq!(
-                reply["stagedSha256"],
-                format!("{:x}", Sha256::digest(text.as_bytes()))
-            );
-        } else {
-            assert!(reply.get("stagedSha256").is_none());
-        }
-        offset = end;
-    }
+    let operation = stage_owned_text(&editor, &receipt, &text, case != "unsealed").await;
     assert_eq!(fs::read(&editor.log).unwrap(), b"");
     let buffers = || servers.direct("chat-a", &["list-buffers", "-F", "#{buffer_name}"]);
     assert!(buffers().starts_with("lazysh-"));

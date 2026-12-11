@@ -1156,6 +1156,31 @@ function streamReply(digest:string,commit?:()=>Promise<unknown>,generation?:stri
   });
 }
 
+it.each(['multiline','single line'])('streams a large %s OpenCode draft from the verified normal conversation editor',async shape=>{
+  const rows=dialogScreen('opencode-input-empty-s'),pane=paneScreen(rows);
+  const target={agent:'opencode' as const,path:'/owned/opencode.db',transcriptSessionId:'ses_stream',report:{sessionId:'ses_stream',agent:'OpenCode',paneId:'%3'}};
+  const draft=shape==='single line'?'界α'.repeat(15000):'synthetic αβγ δ delta\n'.repeat(3000).trimEnd(),digest='a'.repeat(64);
+  streamReply(digest);mount({screen:pane.source,conversation:target,promptDigests:{latest:true,prompts:[],messageIds:['frontier'],queued:[]}});
+  await sendTyped(draft);
+  await screen.findByText(t('agentStreamReceiptAwaited'));
+  expect(box().value).toBe(draft);
+  const actions=inputs().map(action=>action.input as {kind:string;text?:string});
+  expect(actions.at(-1)?.kind).toBe('commit_prompt');
+  expect(actions.filter(input=>input.kind==='stage_prompt').map(input=>input.text).join('')).toBe(draft);
+});
+
+it.each(['leading whitespace','trailing whitespace'])('keeps a large OpenCode draft with %s without staging',async shape=>{
+  const pane=paneScreen(dialogScreen('opencode-input-empty-s'));
+  const target={agent:'opencode' as const,path:'/owned/opencode.db',transcriptSessionId:'ses_stream',report:{sessionId:'ses_stream',agent:'OpenCode',paneId:'%3'}};
+  const body='owned text\n'.repeat(7000).trimEnd();
+  const draft=shape==='leading whitespace'?' \n\t'+body:body+'\n\t ';
+  mount({screen:pane.source,conversation:target,promptDigests:{latest:true,prompts:[],messageIds:['frontier'],queued:[]}});
+  type(draft);
+  await waitFor(()=>expect(box().value.length).toBe(draft.length));
+  expect(sendButton().disabled).toBe(true);expect(inputs()).toHaveLength(0);
+  await screen.findByText(t('agentOpenCodeBoundaryWhitespace'));
+});
+
 it('keeps a transferred large draft until its exact digest is after the verified conversation frontier',async()=>{
   const pane=paneScreen(claudeBox('')),target=mirrorOf('/stream/frontier.jsonl');
   const digest='a'.repeat(64),other='b'.repeat(64),draft='x'.repeat(70000);
