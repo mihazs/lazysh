@@ -168,7 +168,7 @@ implemented without full evidence, *part* means partial.
 | Capability | tmux | Zellij | Herdr | rmux |
 | --- | --- | --- | --- | --- |
 | Discovery | yes | yes; live, exited and empty-session discovery ([main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428)) | yes | yes |
-| Attach, reattach | yes | yes (preflight refuses an already exited session; an exit before attach can still resurrect it, #3457) | yes | yes while the session exists |
+| Attach, reattach | yes | yes (preflight refuses an already exited session; an exit before attach can still resurrect it, #3457) | managed SSH/Mosh existing-only uses guarded no-autostart; system Herdr still has the preflight race (#3457) | yes while the session exists |
 | Navigation, Jump To, current marker | yes, with pane rows (#1691) | yes for tab Jump To; a current row requires one attached client (#2046). [main Linux runtimes job 142463129428](https://github.com/mihazs/lazysh/actions/runs/46583958087/job/142463129428), [main Android job 143271213654](https://github.com/mihazs/lazysh/actions/runs/46825954450/job/143271213654) | yes; marker assertion #990 | tree and window and pane actions yes; Jump To → #1675 |
 | Create in a directory | yes | part → #1141 | yes | yes |
 | Create in a worktree | impl, New agent flow → #1680 | impl, New agent flow → #1680 | yes | impl, backend only → #1680 |

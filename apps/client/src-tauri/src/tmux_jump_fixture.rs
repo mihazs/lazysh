@@ -4501,6 +4501,141 @@ async fn managed_herdr_source(
 }
 
 #[tokio::test]
+#[ignore = "requires owned OpenSSH, Mosh, and sealed LAZYSH_TEST_HERDR_MANAGED"]
+async fn real_managed_existing_attach_never_recreates_after_preflight() {
+    use crate::multiplexer::{Entry, MultiplexerKind};
+    let binary = PathBuf::from(std::env::var_os("LAZYSH_TEST_HERDR_MANAGED").unwrap());
+    let (_authority, lease) = unlocked_authority();
+    let mut outcomes = Vec::new();
+    for mosh in [false, true] {
+        let (fixture, system_used) = managed_herdr_fixture(&binary, true, mosh).await;
+        let mut servers = HerdrServers::new(&fixture, &binary);
+        let name = "owned-vanished";
+        start_labeled_server(&mut servers, name, "OWNED_VANISHED").await;
+        let managed = fixture
+            .dir
+            .path()
+            .join(crate::herdr_path::MANAGED_EXECUTABLE);
+        let real = managed.with_file_name("herdr-fixture-real");
+        fs::rename(&managed, &real).unwrap();
+        let ordinary = fixture.dir.path().join("ordinary-attach");
+        let vanished = fixture.dir.path().join("preflight-vanished");
+        // The list itself is real. Stop only this owned server after obtaining its list
+        // and before returning it, so the native preflight cannot see the disappearance.
+        let wrapper = format!(
+            r#"#!/bin/sh
+set -eu
+case "$*" in
+  "session list --json")
+    rows=$({real} "$@")
+    {real} --session owned-vanished server stop >/dev/null
+    i=0
+    while {real} --session owned-vanished api snapshot >/dev/null 2>&1; do
+      i=$((i+1)); [ "$i" -lt 100 ] || exit 98
+      sleep 0.02
+    done
+    : > {vanished}
+    printf '%s\n' "$rows"
+    ;;
+  "--session owned-vanished")
+    : > {ordinary}
+    exec {real} "$@"
+    ;;
+  *) exec {real} "$@" ;;
+esac
+"#,
+            real = crate::ssh::quote(real.to_str().unwrap()),
+            ordinary = crate::ssh::quote(ordinary.to_str().unwrap()),
+            vanished = crate::ssh::quote(vanished.to_str().unwrap()),
+        );
+        fs::write(&managed, wrapper).unwrap();
+        fs::set_permissions(&managed, fs::Permissions::from_mode(0o700)).unwrap();
+        let (app, source) = managed_herdr_source(&fixture, &lease).await;
+        let (events, receiver) = super::test_support::json_events();
+        let result = if mosh {
+            try_mosh_entry_child(
+                &app,
+                &lease,
+                &source,
+                Entry {
+                    kind: MultiplexerKind::Herdr,
+                    name: name.into(),
+                    tmux_server: None,
+                    create_if_missing: false,
+                    backend: Some(crate::herdr_backend::HerdrBackend::Managed),
+                },
+            )
+            .await
+            .ok()
+        } else {
+            attach_multiplexer(
+                lease.clone(),
+                app.state(),
+                source.session_id.clone(),
+                None,
+                MultiplexerKind::Herdr,
+                name.into(),
+                80,
+                24,
+                events,
+                Some(false),
+                Some(crate::herdr_backend::HerdrBackend::Managed),
+            )
+            .await
+            .ok()
+            .and_then(|connected| connected.into_inner().ok())
+            .map(|connected| (connected, receiver))
+        };
+        assert!(
+            vanished.exists(),
+            "owned preflight did not retire its original server"
+        );
+        assert!(!system_used.exists(), "system Herdr ran instead of managed");
+        // Observe a parent-created replacement if it dispatched ordinary attach,
+        // and retire it before any assertion can fail.
+        let recreated = if result.is_some() || ordinary.exists() {
+            let running = timeout(Duration::from_secs(5), async {
+                loop {
+                    if servers
+                        .output(name, &["api", "snapshot"])
+                        .await
+                        .status
+                        .success()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .is_ok();
+            if running {
+                assert!(servers
+                    .output(name, &["server", "stop"])
+                    .await
+                    .status
+                    .success());
+            }
+            running
+        } else {
+            servers
+                .output(name, &["api", "snapshot"])
+                .await
+                .status
+                .success()
+        };
+        if let Some((connected, _receiver)) = result.as_ref() {
+            let _ = disconnect_inner(&app.state::<AppState>(), connected.session_id.clone()).await;
+        }
+        outcomes.push((mosh, result.is_none(), ordinary.exists(), recreated));
+    }
+    assert_eq!(
+        outcomes,
+        [(false, true, false, false), (true, true, false, false)]
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires owned OpenSSH and an absolute LAZYSH_TEST_HERDR_STOCK binary"]
 async fn real_ssh_managed_herdr_runs_every_native_call_and_never_the_system_one() {
     use crate::multiplexer::{multiplexer_sessions, MultiplexerKind};
