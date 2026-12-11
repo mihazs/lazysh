@@ -59,6 +59,12 @@ and `LAZYSH_E2E_SHARD` (`x/y`, one-based) choose a run; `bun run test:mobile-e2e
 failed spec file is retried once in a fresh session and, if that passes, listed as flaky in the GitHub job summary. The emulator job is described in
 [Android instrumentation](../../../docs/android-testing.md#appium-suite-in-ci-1412).
 
+The edge-navigation regression (#1406) changes only the owned emulator's navigation overlay through `support/device.ts`.
+It compares the app's insets with the live Android window-manager gesture sources, starts swipes in the actual app band,
+and verifies that Android Back closes an open menu and leaves the app at rest. Persistent gesture lines must stay hidden.
+The wider AOSP Back overlays are skipped when they are not installed. The runner restores navigation mode and window geometry
+even on failure; One UI physical-device acceptance remains tracked separately in #1380.
+
 ## Check without a device
 
 ```sh
