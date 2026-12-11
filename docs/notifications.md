@@ -4,6 +4,8 @@ Open **Inbox** and enable **Monitor connected hosts** after installing the host 
 
 **Enable system notifications** explicitly checks or requests the OS notification permission. **Test notification** submits a local test. New `needs_attention` events produce one alert containing the agent name and project directory. Permission denial leaves the inbox usable. **Pause system notifications** stops alerts while collection continues; uncheck monitoring to stop collection too.
 
+The notification inbox opens on **Agent inbox**. Select **Usage** to see the current connected session’s [AI account usage](ai-account-usage.md), background collection and recorded token panels where available, even when the terminal status usage item is hidden. Switching back preserves the inbox filters. Closing the page returns to the original workspace; with no connected session, Usage explains that it is unavailable.
+
 The [inbox reference](reference/inbox.md) describes polling, retention and deduplication limits. To remove deduplication history and notification preferences too, clear the application data.
 
 While monitoring is on, an agent that becomes blocked or done in a [Herdr](multiplexers.md#live-updates-and-the-inbox) pane is also an inbox event, from Herdr's own live stream, whichever page or terminal is shown; the same turn reported by a hook is one row and one alert.

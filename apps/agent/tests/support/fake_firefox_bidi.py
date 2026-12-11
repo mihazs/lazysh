@@ -51,6 +51,10 @@ for url in os.environ.get("FAKE_PAGES", "").split():
 made = len(contexts)
 
 
+def page_closed():
+    return mode == "close" and os.path.exists(os.path.join(directory, "close-page"))
+
+
 def shown(context):
     return context["entries"][context["index"]]
 
@@ -89,7 +93,7 @@ def answer(message):
         params = message.get("params", {})
         context = contexts.get(params.get("context"))
         if method == "browsingContext.getTree":
-            gone = mode == "close" and captures > 0
+            gone = page_closed()
             return ok({"contexts": [] if gone else [
                 {"context": name, "parent": None, "url": shown(c), "children": [],
                  **({"originalOpener": c["opener"]} if c["opener"] else {})}
@@ -129,7 +133,7 @@ def answer(message):
             captures += 1
             if mode == "exit" and captures > 1:
                 os._exit(0)
-            if mode == "close" and captures > 1:
+            if page_closed():
                 return error("no such frame", "gone")
             time.sleep(0.005)
             same = mode in ("same", "same-held-first-capture")
