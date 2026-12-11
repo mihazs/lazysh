@@ -2943,6 +2943,7 @@ export const english = {
   agentMirrorSynced: "Mirrored from the terminal. Keep typing to continue it.",
   agentMirrorSyncing: "Syncing…",
   agentMirrorFailed: "Not mirrored: the terminal did not take the text.",
+  agentMirrorSubmitUnverified: "Your draft is kept here. The agent’s input cannot be verified for a safe send yet.",
   agentMirrorStuck: "Not mirrored: the terminal's message box could not be emptied.",
   agentMirrorRetry: "Retry",
   agentMirrorSkipped: "Not mirrored: the terminal's message box holds other text than this draft.",

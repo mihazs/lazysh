@@ -117,3 +117,16 @@ export function readScreenBox(screen: ScreenSource, agent: string): BoxReading {
   const {length, rows} = screen.viewport(), first = length - rows;
   return readInputBox(agent, screen.readRows?.(first, rows) ?? [], screen.readFaintRows?.(first, rows, {start: profiles[agent]?.mark.length ?? 0, end: 1 << 20}), screen.cursor?.(), screen.size?.().columns);
 }
+
+/** Candidate rows for a single visible, non-history Claude prompt. The host independently checks
+ * the exact virtual caret and styled value after logical End; this is never enough by itself. */
+export function claudeMirroredPromptSeen(screen: ScreenSource, expected: string): readonly string[] | undefined {
+  if (!/^[ -~]+$/.test(expected) || expected.trim()!==expected) return;
+  const {length,rows}=screen.viewport(), start=length-rows;
+  const raw=screen.readRows?.(start,rows)??[];
+  const box=readInputBox('Claude Code',raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),screen.size?.().columns).box;
+  if(box.kind!=='text'||box.history||box.text!==expected)return;
+  const found=ruledBox(raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd()));
+  if(!found||found.rows.length!==1||!raw[found.below]?.trim())return;
+  return raw.slice(found.first-1,found.below+1);
+}
