@@ -9,7 +9,7 @@ import DirectoryPicker,{type Load} from './DirectoryPicker';
 import Spinner from './Spinner';
 import type {Starting} from './startingProgress';
 import type {ReportedSessionSource} from './HerdrSessionDetails';
-import {agentName,branchFromLabel,newTerminalId,knownDirectories,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,validSessionId,workspaceDirectory,worktreeSource} from './herdrCreate';
+import {agentName,branchFromLabel,newTerminalId,knownDirectories,launchPromptTooLarge,suggestWorktreePath,validAbsolutePath,validBase,validBranch,validLabel,validPrompt,validSessionId,workspaceDirectory,worktreeSource} from './herdrCreate';
 import {t,useUi} from './i18n/core';
 import {pathBasename} from './relativeTime';
 import {captureUiError,uiErrorText,type UiErrorCause} from './i18n/localError';
@@ -32,7 +32,7 @@ type Location='folder'|'new'|'worktree';
 type Placement='workspace'|'tab';
 type Shared={sessionId:string;server:string;lease:AccessLease;disabled:boolean;tree?:HerdrTree;reports?:ReportedSessionSource;/** Known host folders when `tree` and `reports` give none. */projects?:readonly string[];/** Called with the new Herdr workspace, or the new tmux or Zellij pane, and what was started there. */onCreated:(id:string,started?:Pick<Starting,'agent'|'folder'>)=>void};
 type Source={workspace_id:string;label:string;directory:string};
-type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt';
+type Invalid='herdrCreateInvalidLabel'|'herdrCreateInvalidDirectory'|'herdrCreateNotRepository'|'herdrCreateInvalidBranch'|'herdrCreateInvalidBase'|'herdrCreateAgentRequired'|'herdrCreateInvalidPrompt'|'agentLaunchAgentRequired'|'agentLaunchInvalidPrompt'|'agentLaunchPromptTooLong';
 
 const stageKeys={folder:'agentLaunchStageFolder',folderCheck:'agentLaunchStageFolderCheck',worktree:'herdrCreateStageWorktree',workspace:'herdrCreateStageWorkspace',tab:'agentLaunchStageTab',window:'agentLaunchStageWindow',pane:'agentLaunchStagePane',terminal:'agentLaunchStageTerminal',agentCheck:'herdrCreateStageAgentCheck',agent:'herdrCreateStageAgent'} as const;
 const placementKeys={workspace:'agentLaunchPlacementWorkspace',tab:'agentLaunchPlacementTab'} as const;
@@ -204,7 +204,10 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
   async function submit(event:FormEvent) {
     event.preventDefault();
     const value=target();
-    const choice:Invalid|undefined=!startAgent?undefined:!selected?(launcher?'agentLaunchAgentRequired':'herdrCreateAgentRequired'):selected.prompt && !validPrompt(prompt,multiline)?(multiline?'agentLaunchInvalidPrompt':'herdrCreateInvalidPrompt'):undefined;
+    const promptIssue:Invalid|undefined=selected?.prompt
+      ? launchPromptTooLarge(prompt)?'agentLaunchPromptTooLong':!validPrompt(prompt,multiline)?(multiline?'agentLaunchInvalidPrompt':'herdrCreateInvalidPrompt'):undefined
+      : undefined;
+    const choice:Invalid|undefined=!startAgent?undefined:!selected?(launcher?'agentLaunchAgentRequired':'herdrCreateAgentRequired'):promptIssue;
     // The launcher asks for the agent first, the workspace dialogs for the location first.
     const check=launcher?choice??(typeof value==='string'?value:undefined):typeof value==='string'?value:choice;
     setInvalid(check);
@@ -253,7 +256,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     {kinds?.state==='failed' && <p className="inline-error" role="alert">{uiErrorText(kinds.cause)}</p>}
     {kinds?.state==='ready' && (!kinds.value.some(item=>item.installed)?<p role="status">{t('herdrCreateNoAgents')}</p>:<>
       <label>{t('herdrCreateAgent')}<select required value={kind} onChange={event=>{setKind(event.target.value);setInvalid(undefined);setOptions(value=>({...value,yolo:initialOptions(event.target.value).yolo}));}}><option value="">{t('herdrCreateChooseAgent')}</option>{kinds.value.filter(item=>launcher || item.installed).map(item=><option key={item.kind} value={item.kind} disabled={!item.installed}>{item.label} ({item.executable}){item.installed?'':` · ${t('agentLaunchNotInstalled')}`}</option>)}</select></label>
-      {selected?.prompt && <label>{t('herdrCreatePrompt')}{multiline?<textarea rows={3} value={prompt} maxLength={2000} onChange={event=>setPrompt(event.target.value)}/>:<input value={prompt} maxLength={2000} onChange={event=>setPrompt(event.target.value)}/>}</label>}
+      {selected?.prompt && <label>{t('herdrCreatePrompt')}{multiline?<textarea rows={3} value={prompt} onChange={event=>setPrompt(event.target.value)}/>:<input value={prompt} onChange={event=>setPrompt(event.target.value)}/>}</label>}
       {selected && <AgentLaunchOptionsFields agent={selected.kind} name={selected.label} value={options} problem={argumentProblem} onChange={setOptions}/>}
     </>)}
   </>;

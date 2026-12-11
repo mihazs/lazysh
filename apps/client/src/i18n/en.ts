@@ -2729,6 +2729,7 @@ export const english = {
   agentLaunchLabel: "Label (optional)",
   agentLaunchNotInstalled: "not installed",
   agentLaunchAgentRequired: "Choose which agent to start.",
+  agentLaunchPromptTooLong: "The initial launch argument can carry up to 2,000 UTF-8 bytes. Your full text is still in this editor.",
   agentLaunchInvalidPrompt: "Use a prompt of up to 2000 bytes that does not start with - and has no backslashes or control characters other than line breaks and tabs.",
   agentLaunchStageFolder: "Create the folder",
   agentLaunchStageFolderCheck: "Check that the folder exists",

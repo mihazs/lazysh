@@ -2728,6 +2728,7 @@ const translations = {
   agentLaunchLabel: ["Rótulo (opcional)", "Etiqueta (opcional)"],
   agentLaunchNotInstalled: ["não instalado", "no instalado"],
   agentLaunchAgentRequired: ["Escolha qual agente iniciar.", "Elige qué agente iniciar."],
+  agentLaunchPromptTooLong: ["O argumento de inicialização aceita até 2.000 bytes UTF-8. Seu texto completo continua neste editor.", "El argumento de inicio admite hasta 2.000 bytes UTF-8. Todo tu texto sigue en este editor."],
   agentLaunchInvalidPrompt: ["Use um prompt de até 2000 bytes que não comece com - e não tenha barras invertidas nem caracteres de controle além de quebras de linha e tabulações.", "Usa un prompt de hasta 2000 bytes que no empiece por - y no tenga barras invertidas ni caracteres de control salvo saltos de línea y tabulaciones."],
   agentLaunchStageFolder: ["Criar a pasta", "Crear la carpeta"],
   agentLaunchStageFolderCheck: ["Verificar se a pasta existe", "Comprobar que la carpeta existe"],

@@ -292,3 +292,16 @@ test('terminal: with no multiplexer the plan ends in a new terminal session, ope
   await expect(page.getByText('Hello from the new agent')).toBeVisible({timeout:15_000});
   await expect(page.getByRole('region',{name:'Last-reported agent sessions'})).toHaveCount(0);
 });
+
+for(const kind of ['tmux','herdr'] as const)test(`${kind}: an oversized initial launch argument stays complete in the native editor`,async({page})=>{
+  await mount(page,kind);
+  const dialog=await fillCodexInFolder(page);
+  const field=dialog.getByRole('textbox',{name:'Initial prompt (optional)'});
+  const text=(kind==='tmux'?'line 😀\n':'line 😀 ').repeat(400);
+  await field.fill(text);
+  expect((await field.inputValue()).length).toBe(text.length);
+  await dialog.getByRole('button',{name:'Review commands'}).click();
+  await expect(dialog.getByRole('alert')).toHaveText('The initial launch argument can carry up to 2,000 UTF-8 bytes. Your full text is still in this editor.');
+  await expect(field).toHaveValue(text);
+  expect(await calls(page,kind==='tmux'?'multiplexer_launch_plan':'herdr_workspace_plan')).toEqual([]);
+});
