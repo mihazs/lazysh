@@ -25,7 +25,7 @@ import AgentHistory from './AgentHistory';
 import {publishAnswerGuard, publishAnswerScreen, publishDockSlot, publishRewindGuard, publishTaskGuard, useComposerControl, useDialogOpen} from './agentDialogAnswer';
 import {hostScreen, herdrStillRuns, herdrStillWaits, hostRead, type HerdrAgentTarget} from './agentHerdrAnswer';
 import {parseSnapshot, reportedStateNames, type AgentSession} from './AgentPanel';
-import {listsOnOpen, modelAgent, openCodexThread, reportedModelAgent} from './agentModels';
+import {listsOnOpen, modelAgent, reportedModelAgent} from './agentModels';
 import AgentModelChip from './AgentModelChip';
 import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
@@ -106,6 +106,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const [queuedPrompts,setQueuedPrompts] = useState<string[]>([]);
   const [submission,setSubmission] = useState(0);
   const [statusSlot,setStatusSlot] = useState<HTMLElement|null>(null);
+  const [childOpen,setChildOpen]=useState(false);
   const trackPrompts = useCallback((next:string[],queued:string[])=>{
     setPrompts(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
     setQueuedPrompts(previous=>JSON.stringify(previous)===JSON.stringify(queued)?previous:queued);
@@ -259,7 +260,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     void composerControl.answer({kind: 'send', text: '/model'}).then(setModelAsked).finally(() => { askingModel.current = false; });
   };
   const answerable = tmux && !selected && row?.state === 'needs_attention';
-  const taskable = tmux && !selected && !!row && row.state !== 'needs_attention';
+  const taskable = !childOpen && tmux && !selected && !!row && row.state !== 'needs_attention';
   useEffect(() => {publishTaskGuard(sessionId, taskable ? taskGuard : undefined); return () => publishTaskGuard(sessionId, undefined);}, [sessionId, taskable, taskGuard]);
   // The followed agent of a Herdr pane: its permission requests and questions (Claude Code) and its dialogs are answered here; Herdr names the pane, not a tmux id.
   const followedAgent = selected?.conversation.agent === 'claude' || selected?.conversation.agent === 'codex' ? selected.conversation.agent : undefined;
@@ -363,15 +364,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // Cline has no conversation to read, so its pane is named by the hook report.
   const modelKind = kept ? modelAgent(kept.agent) : row?.agent === 'Cline' ? 'cline' : undefined;
   const modelPicker = useAgentModelPicker({turnRunning: workState === 'working', lazy: !!modelKind && listsOnOpen(modelKind), session: {model: info?.model, effort: info?.effort}, invoke,
-    target: shown && fresh && modelKind && modelPane ? {sessionId, agent: modelKind, ...modelPane} : undefined});
-  // A Codex sub-agent row can show its thread in the agent's own terminal, through the pane the model switch drives: the host types the closed key set of
-  // `/subagents` into it and reads the switch back from the list.
-  const modelPaneKey = modelPane ? JSON.stringify(modelPane) : '';
-  const enterThread = useMemo(() => shown && fresh && kept?.agent === 'codex' && modelPane?.paneId
-    ? (thread: string) => openCodexThread(invoke, {sessionId, ...modelPane}, thread) : undefined,
-  [shown, fresh, kept?.agent, modelPaneKey, invoke, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps -- `modelPane` is represented by its key.
+    target: shown && fresh && !childOpen && modelKind && modelPane ? {sessionId, agent: modelKind, ...modelPane} : undefined});
   // The `/model` send is only for a companion too old to switch models itself.
-  const modelFallback = tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
+  const modelFallback = !childOpen && tmux && !selected && kept?.agent === 'claude' && composerControl?.ready && modelPicker.readOnly === 'companion_too_old';
   // The state the report gives, only while exactly one report still names this pane and this same session.
   const zellijReport = useCallback(async () => {
     if (!zellijAgent || !row?.paneId || !shown || !access.current()) return undefined;
@@ -385,18 +380,18 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if (zellijAgent?.agent === 'codex') return idle(await zellijReport());
     return tmux && !selected && idle(await reportedState());
   }, [herdrAgent?.agent, selected?.status, herdrStillHere, zellijAgent?.agent, zellijReport, tmux, selected, reportedState]);
-  const rewindable = kept?.agent === 'codex' && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
+  const rewindable = !childOpen && kept?.agent === 'codex' && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId);
   const askRewind = () => {setMenu(false); void rewind.run().then(result => {if (result?.ok) onShowTerminal();});};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
-  const askGuard = answerable ? answerGuard : herdrClaude ? herdrGuard : zellijAgent?.agent === 'claude' ? zellijAsks : undefined;
+  const askGuard = childOpen ? undefined : answerable ? answerGuard : herdrClaude ? herdrGuard : zellijAgent?.agent === 'claude' ? zellijAsks : undefined;
   useEffect(() => {publishAnswerGuard(sessionId, askGuard); return () => publishAnswerGuard(sessionId, undefined);}, [sessionId, askGuard]);
   // The screen of the pane the composer and the question card read: the followed agent's own pane, or the session's terminal.
   const paneScreen = herdrAgent ? herdrReadable ? herdrView : undefined : zellijAgent ? zellijReadable ? zellijView : undefined : !selected ? terminal : undefined;
-  useEffect(() => {publishAnswerScreen(sessionId, paneScreen); return () => publishAnswerScreen(sessionId, undefined);}, [sessionId, paneScreen]);
+  useEffect(() => {publishAnswerScreen(sessionId, childOpen?undefined:paneScreen); return () => publishAnswerScreen(sessionId, undefined);}, [sessionId, paneScreen, childOpen]);
   const back = ()=>{request.current++;setPicked(undefined);setChoosing(!herdrSession);setUnavailable(false);setMenu(false);};
   const onChoose = (live:Parameters<NonNullable<Parameters<typeof HerdrAgentsPanel>[0]['onChooseSession']>>[0],server:string)=>{
     request.current++;setSelecting(false);setUnavailable(false);
@@ -555,24 +550,24 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       </div>
     </section>}
     {listing && !empty && <HerdrAgentsPanel sessionId={sessionId} herdrSession={herdrSession} visible={shown} navigation={navigation} onEnterHerdr={onEnterHerdr} onChooseSession={onChoose} />}
-    {((!selected && tmux) || herdrClaude || zellijAgent) && <AgentApprovalDock sessionId={sessionId} shown={shown && fresh} row={row} zellijSession={zellijAgent ? zellijSession : undefined} herdr={herdrClaude} access={access} invoke={invoke} />}
-    {!selected && tmux && <AgentOpenCodeDock sessionId={sessionId} shown={shown && fresh} row={row} access={access} invoke={invoke} />}
-    {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && (herdrReadable || herdrAsyncReadable)} asyncOnly={!herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
-    {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && (zellijReadable || zellijAgent.agent==='codex')} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
-    {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
-    {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh onShowTerminal={onShowTerminal} />}
+    {((!selected && tmux) || herdrClaude || zellijAgent) && <AgentApprovalDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} zellijSession={zellijAgent ? zellijSession : undefined} herdr={herdrClaude} access={access} invoke={invoke} />}
+    {!selected && tmux && <AgentOpenCodeDock sessionId={sessionId} shown={shown && fresh && !childOpen} row={row} access={access} invoke={invoke} />}
+    {herdrAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (herdrReadable || herdrAsyncReadable)} asyncOnly={!herdrReadable} terminal={herdrView} agent={agentNames[herdrAgent.agent]} answerable={hasDialogProfile(agentNames[herdrAgent.agent])} guard={herdrStillHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
+    {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (zellijReadable || zellijAgent.agent==='codex')} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} onShowTerminal={onShowTerminal} />}
+    {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} onShowTerminal={onShowTerminal} />}
+    {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh onShowTerminal={onShowTerminal} />}
     {freshBound && freshName && paneId && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} paneId={paneId} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onTurnWorking={setTurnWorking} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
-      enterThread={enterThread} modelPicker={modelPicker} modelAction={shown && fresh && modelFallback ? askModel : undefined}
+      onChildOpen={setChildOpen} modelPicker={modelPicker} modelAction={shown && fresh && !childOpen && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState} onSession={setInfo} folder={viewFolder}
       onBoundInvalid={()=>setBinding(previous=>previous.kind==='partial' && previous.records===records?{kind:'partial',row:previous.row}:previous)} />}
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}
+    {kept && reader && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh && !childOpen} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}
-    <div className="agent-view-status" ref={setStatusSlot}/>
+    <div className="agent-view-status" ref={setStatusSlot} hidden={childOpen}/>
   </section>;
 }

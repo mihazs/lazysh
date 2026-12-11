@@ -18,24 +18,7 @@ const states = {running: 'agentStatusRunning', done: 'agentStatusDone', failed: 
 /** A Codex sub-agent's row is named by its thread id, which the TUI's list prints; a Claude Code row by a tool call id, which it is not. */
 const threadId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** What the person is told when the terminal did not switch: the host's fixed reason, in a sentence. */
-const enterNote = (reason: string) => reason === 'pane_busy' ? 'agentStatusEnterBusy' : ['no_input_path', 'unsupported_version', 'companion_too_old'].includes(reason) ? 'agentStatusEnterUnavailable' : 'agentStatusEnterFailed';
-
-/** Switches the agent's terminal to the sub-agent of a row: `undefined` once it did, else the reason it did not. */
-export type EnterThread = (item: StatusItem) => Promise<string | undefined>;
-
-function EnterButton({item, onEnter}: {item: StatusItem; onEnter: EnterThread}) {
-  const [state, setState] = useState<{busy: boolean; reason?: string}>({busy: false});
-  return <>
-    <button type="button" className="subtle-button agent-status-enter" disabled={state.busy} onClick={async () => {
-      setState({busy: true});
-      setState({busy: false, reason: await onEnter(item).catch(() => 'not_confirmed')});
-    }}>{t(state.busy ? 'agentStatusEntering' : 'agentStatusEnter')}</button>
-    {state.reason && <small role="status" className="agent-status-enter-note">{t(enterNote(state.reason))}</small>}
-  </>;
-}
-
-function Row({item, now, onOpen, onEnter, stop}: {item: StatusItem; now: number; onOpen?: (item: StatusItem) => void; onEnter?: EnterThread; stop?: TaskStopper}) {
+function Row({item, now, onOpen, codexThreads, stop}: {item: StatusItem; now: number; onOpen?: (item: StatusItem) => void; codexThreads?: boolean; stop?: TaskStopper}) {
   const end = item.endedAt ?? now, elapsed = item.startedAt !== undefined && end >= item.startedAt ? formatCountdown(end - item.startedAt) : undefined;
   const head = <>
     <span className="agent-status-label">{item.label || t(kinds[item.kind], {count: 1})}</span>
@@ -50,7 +33,7 @@ function Row({item, now, onOpen, onEnter, stop}: {item: StatusItem; now: number;
   </details> : head}
     {item.detail && item.kind !== 'agent' && <small>{item.detail}</small>}
     {item.childPath && onOpen && <button type="button" className="subtle-button agent-status-open" onClick={() => onOpen(item)}>{t('agentStatusOpen')}</button>}
-    {item.kind === 'agent' && threadId.test(item.id) && onEnter && <EnterButton item={item} onEnter={onEnter} />}
+    {codexThreads && item.kind==='agent' && threadId.test(item.id) && !item.childPath && <small role="status" className="agent-status-thread-note">{t('agentStatusThreadPending')}</small>}
     {stop && <AgentTaskStop item={item} send={stop} />}
   </li>;
 }
@@ -58,7 +41,7 @@ function Row({item, now, onOpen, onEnter, stop}: {item: StatusItem; now: number;
 /** The area under the prompt in the Claude Code TUI: counters for background shells and monitors that open their list, the tree of
  * sub-agents, and one badge that holds every dynamic workflow and opens their list. Compact (one row) until opened; nothing while
  * no background work runs. */
-export default function AgentStatusPanel({messages, work, onOpen, onExplore, onEnter, stop, modelChip}: {modelChip?: ReactNode; messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Opens a workflow's explorer. */ onExplore?: (item: StatusItem) => void; /** Shows a sub-agent in the agent's own terminal; offered on a row only when the host says it can. */ onEnter?: EnterThread; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
+export default function AgentStatusPanel({messages, work, onOpen, onExplore, codexThreads, stop, modelChip}: {modelChip?: ReactNode; messages: Shape; work?: readonly WorkItem[]; onOpen?: (item: StatusItem) => void; /** Opens a workflow's explorer. */ onExplore?: (item: StatusItem) => void; /** Codex thread rows can gain a linked native conversation when the companion finds its rollout. */ codexThreads?: boolean; /** Sends the agent one message, for a running task's Stop. */ stop?: TaskStopper}) {
   // The companion reads the whole conversation; without it the loaded messages are all there is.
   const derived = useMemo(() => work ? fromWork(work) : deriveStatus(messages), [messages, work]);
   const live = derived.some(item => item.state === 'running' || item.state === 'unknown');
@@ -92,10 +75,10 @@ export default function AgentStatusPanel({messages, work, onOpen, onExplore, onE
       <WorkflowBadge workflows={workflows} now={now} expanded={flowsOpen} controls={workflowsId} onToggle={() => setFlowsOpen(value => !value)} /></>}
     </div>
     <div id={treeId} hidden={!live || !open}>{live && open && <>
-      {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} onEnter={onEnter} stop={stop} />)}</ul>}
+      {tree.length > 0 && <ul className="agent-status-tree">{rows.map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} codexThreads={codexThreads} stop={stop} />)}</ul>}
       {tree.length > shown && <button type="button" className="subtle-button" onClick={() => setMore(value => !value)}>{more ? t('agentStatusFewer') : t('agentStatusMore', {count: tree.length - shown})}</button>}
     </>}</div>
-    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: runningOf(items, viewer)})}>{[...active, ...endedRows].map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} onEnter={onEnter} stop={stop} />)}</ul>}
+    <div id={viewerId} hidden={!live || !viewer}>{live && viewer && <ul className="agent-status-tree" aria-label={t(kinds[viewer], {count: runningOf(items, viewer)})}>{[...active, ...endedRows].map(item => <Row key={item.id} item={item} now={now} onOpen={onOpen} codexThreads={codexThreads} stop={stop} />)}</ul>}
       {live && viewer && ended.length > shown && <button type="button" className="subtle-button" onClick={() => setEndedMore(value => !value)}>{endedMore ? t('agentStatusFewer') : t('agentStatusMore', {count: ended.length - shown})}</button>}</div>
     {/* Under the row, outside its scroll, so the list is never clipped. It closes with the last active workflow. */}
     <div id={workflowsId} hidden={!flowsOpen || !workflows.some(isActive)}>{flowsOpen && workflows.some(isActive) && <AgentWorkflowList workflows={workflows} now={now} onExplore={onExplore} />}</div>

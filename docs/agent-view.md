@@ -392,6 +392,13 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   updates while the run goes and freezes when it ends. **Back to the conversation** returns to the timeline where it
   was, with the badge's list still open; an agent opened from the explorer returns to the explorer with its place kept. The
   row opens on a tap without taking focus from the terminal input.
+  **Read a Codex sub-agent.** A thread appears as a native work row. Only a positively linked
+  child rollout opens as its own native recorded conversation; an unlinked row reports that the
+  conversation is not available yet. While a child or workflow is open, parent input, question
+  and Stop authority is held, and the child is explicitly read-only. Back restores the parent
+  draft and work list without sending a TUI thread switch or opening Terminal. Live input bound
+  to an active child thread remains tracked in #4583.
+
   Each agent also shows its model and attempt, and its prompt, result or error; the run shows its script name, arguments, return value
   and error, each bounded by the companion and cut with **Show more**. Stopping a workflow is not here yet.
   The shell and monitor counters count the tasks that still run (a launch that is not confirmed is not counted, and a

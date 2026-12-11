@@ -350,34 +350,65 @@ describe('Switch model in the options, for a companion that cannot switch models
 });
 
 describe('a Codex sub-agent row in a tmux pane',()=>{
-  const thread='01a257b1-515f-7553-8e64-ac646012eb91';
-  const mountWithWork=async(agent:string,answer:unknown)=>{
-    host(agent,[row(agent==='codex'?'Codex':'Claude Code','%3')],'available',[turn('First prompt','First answer')]);
+  const thread='01a257b1-515f-7553-8e64-ac646012eb91',childPath='/owned/codex-child.jsonl';
+  const mountWithWork=async(agent:string,recorded=false,childQuestion=false)=>{
+    host(agent,[row(agent==='codex'?'Codex':'Claude Code','%3',childQuestion?'needs_attention':'working')],'available',[turn('First prompt','First answer')]);
     const base=vi.mocked(invoke).getMockImplementation()!;
-    const work=[{id:agent==='codex'?thread:'toolu_01',kind:'agent',title:'alpha_check',state:'running',startedAt:new Date().toISOString(),events:[]}];
-    vi.mocked(invoke).mockImplementation(async(command,args)=>command==='agent_codex_thread_open'?answer:command==='agent_reported_conversation'?{...(await base(command,args) as object),work}:base(command,args));
+    const work=[{id:agent==='codex'?thread:'toolu_01',kind:'agent',title:'alpha_check',state:'running',startedAt:new Date().toISOString(),events:[],...recorded&&{childPath}}];
+    vi.mocked(invoke).mockImplementation(async(command,args)=>{
+      if(command==='agent_transcript'&&(args as {path?:string}).path===childPath)return childQuestion?{...page('codex',[{id:'child-question',role:'assistant',blocks:[{type:'tool_use',id:'q',name:'request_user_input',text:'{}',card:{kind:'question',questions:[{question:'Owned child question',multiple:false,options:[{label:'Red'},{label:'Blue'}]}]}}]}]),activity:'waiting'}:page('codex',turn('Owned child prompt','Owned child answer'));
+      if(command==='agent_reported_conversation')return {...(await base(command,args) as object),work};
+      if(command==='agent_codex_thread_open')throw new Error('Native reader must not switch the TUI');
+      return base(command,args);
+    });
     const shown=vi.fn();
     render(<AgentView sessionId="ssh" shown tmux terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={shown}/>);
     await advance(0);await advance(3000);
     fireEvent.click(screen.getByRole('button',{name:'1 running'}));
     return shown;
   };
-  it('shows the sub-agent in the terminal through the pane the report names and then shows the terminal',async()=>{
-    const shown=await mountWithWork('codex',{schemaVersion:1,result:'opened'});
-    fireEvent.click(screen.getByRole('button',{name:'Open in terminal'}));
+  it('opens only the actual recorded native child and keeps the parent draft inactive until Back',async()=>{
+    const shown=await mountWithWork('codex',true);
+    const field=screen.getByRole('textbox',{name:'Draft for this terminal'}) as HTMLTextAreaElement;
+    fireEvent.change(field,{target:{value:'owned parent draft'}});
+    fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
     await advance(0);
-    expect(calls('agent_codex_thread_open')).toEqual([{sessionId:'ssh',paneId:'%3',agentSessionId:'Codex-session',thread}]);
-    expect(shown).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Owned child answer')).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+    expect(field.value).toBe('owned parent draft');
+    expect(screen.queryByRole('button',{name:'Open in terminal'})).toBeNull();
+    expect(calls('agent_codex_thread_open')).toEqual([]);
+    expect(shown).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'Back to the conversation'}));
+    await advance(0);
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(field);
+    expect(field.value).toBe('owned parent draft');
+    expect(screen.getByRole('button',{name:'1 running'}).getAttribute('aria-expanded')).toBe('true');
+    expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
   });
-  it('says why when the terminal did not switch and does not show it',async()=>{
-    const shown=await mountWithWork('codex',{schemaVersion:1,result:'refused',reason:'pane_busy'});
-    fireEvent.click(screen.getByRole('button',{name:'Open in terminal'}));
+  it('never gives a recorded child question the parent pane’s live answer authority',async()=>{
+    await mountWithWork('codex',true,true);
+    fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
     await advance(0);
-    expect(screen.getByText(/Clear what is typed in the terminal/).getAttribute('role')).toBe('status');
+    const child=within(document.querySelector<HTMLElement>('.agent-child')!);
+    expect(child.getByText('Owned child question')).toBeTruthy();
+    expect(child.getByText('This question cannot be answered from here.')).toBeTruthy();
+    expect(child.queryByRole('button',{name:'Red'})).toBeNull();
+    expect(child.queryByRole('button',{name:'Show terminal'})).toBeNull();
+    expect(document.querySelector('.agent-dialog-dock')?.textContent).toBe('');
+    expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+  });
+  it('keeps an unrecorded Codex thread in place and never opens the terminal',async()=>{
+    const shown=await mountWithWork('codex');
+    expect(screen.getByText('Conversation not available yet.')).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Open conversation'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Open in terminal'})).toBeNull();
+    expect(calls('agent_codex_thread_open')).toEqual([]);
     expect(shown).not.toHaveBeenCalled();
   });
-  it('offers it for no other agent, whose rows are not thread ids',async()=>{
-    await mountWithWork('claude',{schemaVersion:1,result:'opened'});
+  it('does not invent a Codex thread state for another agent',async()=>{
+    await mountWithWork('claude');
+    expect(screen.queryByText('Conversation not available yet.')).toBeNull();
     expect(screen.queryByRole('button',{name:'Open in terminal'})).toBeNull();
     expect(calls('agent_codex_thread_open')).toEqual([]);
   });

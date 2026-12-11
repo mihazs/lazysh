@@ -283,7 +283,7 @@ export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: R
 
 /** `shown` false keeps an opened reader, its position and the unsent draft while another session view is in front.
  * `bound` opens and follows that conversation without the picker; `timeline` groups messages by turn. */
-export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,enterThread }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** Shows a sub-agent (by its thread id) in the agent's own terminal: the reason it could not, or nothing once it did. */enterThread?:(thread:string)=>Promise<string|undefined> }) {
+export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,onChildOpen,childReader=false }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** The top-level reader holds its parent input while a child or workflow is visible. */onChildOpen?:(open:boolean)=>void;childReader?:boolean }) {
   useUi();
   const [access]=useState(()=>reportedHistory?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(access),[access]);
@@ -366,14 +366,21 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const toolCalls = useMemo(() => new Set(messages.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id && (!block.card || block.card.kind === 'plan')).map(block => block.id!)), [messages]);
   // A message whose blocks are all results of loaded calls draws nothing of its own; the call's card carries its anchor so search and copy still find it.
   const resultAnchors = useMemo(() => new Map(messages.filter(message => timeline && message.blocks.length > 0 && message.blocks.every(block => block.type === 'tool_result' && block.id && toolCalls.has(block.id))).flatMap(message => message.blocks.map(block => [block.id!, message.id] as const))), [timeline, messages, toolCalls]);
+  // A sub-agent's own conversation opens in place of this one; Back restores the reader where it was.
+  const [child, setChild] = useState<{path: string; title: string; agent: 'claude' | 'codex'}>();
+  // A workflow opens its explorer the same way (by id, so it follows the live list); an agent opened from it returns to it.
+  const [explorer, setExplorer] = useState<string>();
+  const childOpen=!!child||!!explorer;
+  useLayoutEffect(()=>{onChildOpen?.(childOpen);return ()=>onChildOpen?.(false);},[childOpen,onChildOpen]);
+  const nativeInput=!childReader&&!childOpen;
   const unansweredQuestions = useMemo(() => timeline ? messages.flatMap(message => message.blocks).filter(block => block.card?.kind==='question' && block.id && !answered.has(block.id) && !toolResults.has(block.id)) : [], [timeline, messages, answered, toolResults]);
   const pendingQuestion = unansweredQuestions.length === 1 ? unansweredQuestions[0].id : undefined;
   // The dock under the conversation then leaves a question this card shows to it, instead of sending the person to the terminal.
-  const hasQuestionCard = unansweredQuestions.length > 0;
-  useEffect(() => {publishQuestionCard(sessionId, hasQuestionCard); return () => publishQuestionCard(sessionId, false);}, [sessionId, hasQuestionCard]);
+  const hasQuestionCard = nativeInput && unansweredQuestions.length > 0;
+  useEffect(() => {if(childReader)return;publishQuestionCard(sessionId, hasQuestionCard); return () => publishQuestionCard(sessionId, false);}, [sessionId, hasQuestionCard, childReader]);
   const answerer = useDialogAnswerer(sessionId);
   const answerScreen = useAnswerScreen(sessionId);
-  const dock = useDockSlot(sessionId) && timeline ? sessionId : undefined;
+  const dock = useDockSlot(sessionId) && timeline && nativeInput ? sessionId : undefined;
   const stopper = useTaskStopper(sessionId);
   const previewRetained = preview && messages.some(message=>message.id===preview.messageId && message.blocks[preview.blockIndex]?.imagePreview?.data===preview.image.data);
   useEffect(()=>{if(preview && !previewRetained)setPreview(undefined);},[preview,previewRetained]);
@@ -793,10 +800,6 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     const result = await rewind.run(steps, text);
     if (result?.ok && result.text !== undefined) setDraft(result.text);
   };
-  // A sub-agent's own conversation opens in place of this one; Back restores the reader where it was.
-  const [child, setChild] = useState<{path: string; title: string; agent: 'claude' | 'codex'}>();
-  // A workflow opens its explorer the same way (by id, so it follows the live list); an agent opened from it returns to it.
-  const [explorer, setExplorer] = useState<string>();
   const parentView = useRef<{outer: ScrollPosition; list: number} | undefined>(undefined);
   const holdView = () => {parentView.current ??= {outer: captureScrollPosition(chatRoot.current), list: messageList.current?.scrollTop ?? 0};};
   function openChild({childPath, label}: StatusItem) {
@@ -865,7 +868,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         if (timeline && (isPlanBlock(block) || isThinking(block))) return null;
         if (paired(block)) return null;
         if (timeline && block.id && block.type === 'tool_use' && !block.card) return <AgentToolCard key={index} use={block} result={toolResults.get(block.id)} live={liveCalls.has(block.id)} resultMessage={resultAnchors.get(block.id)} folder={folder} />;
-        const card = block.card && <ChatCard card={block.card} body={block.text} answered={!!block.id && (answered.has(block.id) || toolResults.has(block.id))} inline={timeline} result={block.id ? toolResults.get(block.id)?.text : undefined} onOpenTerminal={onOpenTerminal} answerer={block.id && block.id===pendingQuestion && (bound?.agent==='claude' || bound?.agent==='codex') ? answerer : undefined} keys={bound?.agent==='codex' ? 'codex' : 'claude'} screen={answerScreen} dock={dock} />;
+        const card = block.card && <ChatCard card={block.card} body={block.text} answered={!!block.id && (answered.has(block.id) || toolResults.has(block.id))} inline={timeline} result={block.id ? toolResults.get(block.id)?.text : undefined} onOpenTerminal={onOpenTerminal} answerer={nativeInput && block.id && block.id===pendingQuestion && (bound?.agent==='claude' || bound?.agent==='codex') ? answerer : undefined} keys={bound?.agent==='codex' ? 'codex' : 'claude'} screen={nativeInput?answerScreen:undefined} dock={dock} />;
         if (timeline && block.card?.kind === 'question') return <Fragment key={index}>{card}</Fragment>;
         // In the conversation timeline an admitted image is a visible control in the bubble, not a folded row.
         if (timeline && block.imagePreview && opened?.inlineImages) return <button key={index} type="button" className="agent-image" disabled={previewBusy || !access.current() || !sourceMatches} onClick={()=>setPreview({image:block.imagePreview!,messageId:message.id,blockIndex:index,source:previewSource,attempt:++previewAttempt.current})}>{t('agentImageView',{width:formatNumber(block.imagePreview.width),height:formatNumber(block.imagePreview.height)})}</button>;
@@ -887,7 +890,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         );
       })}
       {timeline && messageMarkdown(message) && <CopyButton text={messageMarkdown(message)} label={t('agentCopyMessage')} />}
-      {timeline && bound?.agent === 'codex' && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
+      {timeline && nativeInput && bound?.agent === 'codex' && rewind.available && prompts.some(prompt => prompt.id === message.id) && <button type="button" className="icon-button agent-copy agent-rewind" aria-label={t('agentRewindEdit')} title={t('agentRewindEdit')} disabled={rewind.busy} onClick={() => void editFrom(message)}><Undo2 size={14} aria-hidden="true"/></button>}
       {timeline && Number.isFinite(Date.parse(message.timestamp ?? '')) && <time className="agent-stamp" dateTime={message.timestamp}>{t('chatMessageTime',{time:formatDate(Date.parse(message.timestamp!),{dateStyle:'medium',timeStyle:'short'})})}</time>}
       {message.usage && !timeline && (
         <small>
@@ -906,17 +909,18 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   </div>;
   // The status block sits under the message field when AgentView offers a slot for it.
   const status = <>
-  {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} onEnter={enterThread ? async item => {const reason = await enterThread(item.id); if (!reason) onOpenTerminal?.(); return reason;} : undefined} onExplore={item => {holdView(); setExplorer(item.id);}} stop={agent === 'claude' ? stopper : undefined}
+  {timeline && bound && <AgentStatusPanel messages={messages} work={work} onOpen={openChild} codexThreads={agent==='codex'} onExplore={item => {holdView(); setExplorer(item.id);}} stop={nativeInput && agent === 'claude' ? stopper : undefined}
     modelChip={sourceMatches && !isRecordsAgent(bound.agent) && (session || bound.agent === 'grok-acp') && <AgentModelChip session={session ?? {}} picker={modelPicker} agent={agentNames[bound.agent]} action={modelAction} disabled={modelBusy} />} />}
   {timeline && bound && <AgentPlanChip messages={flow} />}
   {timeline && <AgentWorkingRow state={workState} label={liveState?.label} background={liveState?.background} since={workSince} {...(turnRunning ? progress : {})} />}
   </>;
   return (
-    <section ref={chatRoot} className="tool-panel chat-panel" hidden={!shown} data-bound={bound ? "" : undefined} data-stale={stale || undefined} data-watch={watchTarget && following ? watch.state : undefined} data-attachment-open={attachmentOpen || undefined} data-child-open={child || explorer ? "" : undefined} aria-label={t("chatTitle")}>
+    <section ref={chatRoot} className="tool-panel chat-panel" hidden={!shown} data-bound={bound ? "" : undefined} data-stale={stale || undefined} data-watch={watchTarget && following ? watch.state : undefined} data-attachment-open={attachmentOpen || undefined} data-child-open={childOpen ? "" : undefined} aria-label={t("chatTitle")}>
+      {childReader && <p role="note" className="chat-watch-note">{t('agentStatusChildReadOnly')}</p>}
       {explorer && <AgentWorkflowExplorer work={work ?? []} id={explorer} hidden={!!child} onBack={() => setExplorer(undefined)} onOpen={openChild} />}
       {child && <div className="agent-child">
         <header><button type="button" className="subtle-button" onClick={() => setChild(undefined)}><ArrowLeft size={18} aria-hidden="true"/>{t(explorer ? 'agentWorkflowBack' : 'agentStatusBack')}</button><strong title={child.title}>{child.title}</strong></header>
-        <ChatPanel sessionId={sessionId} bound={{agent: child.agent, path: child.path}} timeline allowStage={false} folder={folder} />
+        <ChatPanel sessionId={sessionId} bound={{agent: child.agent, path: child.path}} timeline childReader allowStage={false} folder={folder} />
       </div>}
       {!bound && <>
       <h3>{t("chatTitle")}</h3>
