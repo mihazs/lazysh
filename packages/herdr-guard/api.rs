@@ -46,7 +46,12 @@ pub(super) fn serve(
         && match &request.method {
             Method::GuardClaim(_) | Method::GuardRelease(_) | Method::GuardRevoke(_) => true,
             Method::GuardCancelPreparation(params) => valid_operation(params.preparation),
-            Method::GuardObserve(_) => true,
+            Method::GuardObserve(_)
+            | Method::GuardCapabilities(_)
+            | Method::GuardBlockingQuestionCapability(_)
+            | Method::GuardBlockingQuestionPagesCapability(_)
+            | Method::GuardAsyncOtherCapability(_) => true,
+            Method::GuardObserveAsyncOther(params) => params.valid(),
             Method::GuardScrollHistory(params) => params.valid(),
             Method::GuardPrepare(params) => params.valid(),
             Method::GuardInput(params) => params.valid(),

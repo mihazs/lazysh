@@ -10,7 +10,7 @@ const queue = dialogScreen('codex-0.175.0-async-queued');
 const choice = dialogScreen('codex-0.175.0-async-choice');
 const text = dialogScreen('codex-0.175.0-async-text');
 const control = (answer: TerminalControl['answer'], asyncQuestions=true):TerminalControl => ({
-  ready:true,busy:false,failed:false,asyncQuestions,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:vi.fn(async()=>undefined),
+  ready:true,busy:false,failed:false,asyncQuestions,advancedAsyncQuestions:asyncQuestions,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:vi.fn(async()=>undefined),
 });
 const dockSlot=(node:HTMLDivElement|null)=>{publishDockSlot('s',node??undefined);};
 function HoldProbe(){const docked=useDocked('s'),open=useDialogOpen('s');return <><div ref={dockSlot}/><span>{open||docked?'Composer held':'Composer available'}</span></>;}
@@ -42,6 +42,7 @@ it('shows the pending queue without holding the composer, opens it once and answ
   });
   fireEvent.click(button('Green'));
   const input=await screen.findByRole('textbox',{name:'Your answer'});
+  await waitFor(()=>expect((input as HTMLInputElement).disabled).toBe(false));
   fireEvent.change(input,{target:{value:'Mosaic'}});
   await waitFor(()=>{
     expect(screen.getByText('Composer held')).toBeTruthy();
@@ -65,6 +66,17 @@ it('never opens a replaced queue or an unsupported backend',async()=>{
   mounted.guard.mockImplementation(async()=>{mounted.screenOf.set(['› different prompt']);return true;});
   fireEvent.click(button('Answer questions'));
   await waitFor(()=>expect(mounted.guard).toHaveBeenCalled());
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('keeps ordinary choices native when the running guard lacks advanced question actions',async()=>{
+  mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',{...control(answer),advancedAsyncQuestions:false}));
+  await waitFor(()=>expect(button('Green').disabled).toBe(false));
+  expect((screen.getByRole('textbox',{name:'Custom answer'}) as HTMLInputElement).disabled).toBe(true);
+  for(const name of ['Back to main prompt','Next question','Skip question'])expect(button(name).disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   expect(answer).not.toHaveBeenCalled();
 });
 
@@ -132,4 +144,234 @@ it('keeps an unrecognized async screen read-only instead of sending guessed inpu
   expect(screen.queryByRole('button',{name:'Red'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   expect(answer).not.toHaveBeenCalled();
+});
+
+const inspectOther:NonNullable<TerminalControl['inspectAsyncOther']>=async seen=>{
+  const value=seen.find(row=>row.startsWith('  › '))?.split('. ')[1];
+  return value?{value:value==='Other'?'':value,atEnd:true}:undefined;
+};
+async function submitOther(answer:TerminalControl['answer'],inspect=inspectOther,text='Mosaic') {
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspect}));
+  const field=await screen.findByRole('textbox',{name:'Custom answer'});
+  await waitFor(()=>expect((field as HTMLInputElement).disabled).toBe(false));
+  fireEvent.change(field,{target:{value:text}});
+  fireEvent.click(button('Submit answer'));
+}
+
+it('answers the native custom Other choice and submits only the exact echoed value',async()=>{
+  const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const other=dialogScreen('codex-0.175.0-async-other');
+  const echoed=dialogScreen('codex-0.175.0-async-other-typed');
+  const sequence:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    sequence.push(body);
+    if(body.kind==='pick'&&!body.enter) mounted.screenOf.set(other);
+    else if(body.kind==='type_async_question') mounted.screenOf.set(echoed);
+    else if(body.kind==='edit_async_other'&&body.key==='submit') mounted.screenOf.set(text);
+    return true;
+  };
+  await submitOther(answer);
+  await screen.findByText('What name should we use?',{}, {timeout:4000});
+  expect(sequence.map(input=>input.kind)).toEqual(['pick','type_async_question','edit_async_other']);
+  expect(sequence[0]).toMatchObject({rows:2,enter:false});
+  expect(sequence[1]).toMatchObject({text:'Mosaic',seen:other.slice(0,-1)});
+  expect(sequence[2]).toEqual({kind:'edit_async_other',key:'submit',seen:echoed.slice(0,-1)});
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('does not submit the custom choice when the echoed row differs or its question changes',async()=>{
+  const other=dialogScreen('codex-0.175.0-async-other');
+  const mounted=mountPicker(other,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question')mounted.screenOf.set(dialogScreen('codex-0.175.0-async-other-typed').map(row=>row.replace('Mosaic','Wrong')));
+    return true;
+  });
+  await submitOther(answer);
+  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('The dialog changed'),{timeout:4000});
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(answer.mock.calls[0][0].kind).toBe('type_async_question');
+});
+
+it('navigates only actions advertised by the expanded live question and never switches views',async()=>{
+  const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const next=dialogScreen('codex-0.175.0-async-next-unanswered');
+  const sequence:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    sequence.push(body);
+    if(body.kind==='open_async_question')mounted.screenOf.set(choice);
+    else if(body.kind==='navigate_async_question')mounted.screenOf.set(body.next?next:body.seen.some(row=>row.includes('prev question'))?choice:queue);
+    else if(body.kind==='skip_async_question')mounted.screenOf.set(body.seen.some(row=>row.includes('Which color'))?text:['› Ask Codex to do anything']);
+    return true;
+  };
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Back to main prompt').disabled).toBe(false));
+  fireEvent.click(button('Back to main prompt'));
+  await screen.findByText('Pending questions: 2');
+  await waitFor(()=>expect(button('Answer questions').disabled).toBe(false));
+  fireEvent.click(button('Answer questions'));
+  await waitFor(()=>expect(button('Next question').disabled).toBe(false));
+  fireEvent.click(button('Next question'));
+  await screen.findByText('What name should we use?');
+  expect(screen.queryByRole('button',{name:'Next question'})).toBeNull();
+  await waitFor(()=>expect(button('Previous question').disabled).toBe(false));
+  fireEvent.click(button('Previous question'));
+  await screen.findByText('Which color should we choose?');
+  await waitFor(()=>expect(button('Skip question').disabled).toBe(false));
+  fireEvent.click(button('Skip question'));
+  await screen.findByText('What name should we use?');
+  await waitFor(()=>expect(button('Skip question').disabled).toBe(false));
+  fireEvent.click(button('Skip question'));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Skip question'})).toBeNull());
+  expect(sequence).toEqual([
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'open_async_question',seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:true,seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+  ]);
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('does not navigate an async question whose guarded readback changed',async()=>{
+  const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Back to main prompt').disabled).toBe(false));
+  mounted.guard.mockImplementation(async()=>{mounted.screenOf.set(text);return true;});
+  fireEvent.click(button('Back to main prompt'));
+  await screen.findByText('What name should we use?');
+  expect(answer).not.toHaveBeenCalled();
+});
+
+async function submitText(){
+  const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
+  await waitFor(()=>expect(field.disabled).toBe(false));
+  fireEvent.change(field,{target:{value:'Mosaic'}});
+  fireEvent.click(button('Submit answer'));
+}
+
+it('clears an existing exact text draft in place and accepts a replacement only after readback',async()=>{
+  const draft=dialogScreen('codex-0.175.0-async-text-draft');
+  const mounted=mountPicker(draft,{agent:'Codex',asyncOnly:true});
+  const sequence:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    sequence.push(body);
+    if(body.kind==='clear_async_question')mounted.screenOf.set(text);
+    else if(body.kind==='type_async_question')mounted.screenOf.set(text.map(row=>row.replace('Type your answer',body.text)));
+    else if(body.kind==='pick'&&body.enter)mounted.screenOf.set(['› Ask Codex to do anything']);
+    return true;
+  };
+  act(()=>publishComposerControl('s',control(answer)));
+  expect(await screen.findByText('Lime')).toBeTruthy();
+  await waitFor(()=>expect(button('Clear answer').disabled).toBe(false));
+  fireEvent.click(button('Clear answer'));
+  await submitText();
+  await waitFor(()=>expect(sequence.map(input=>input.kind)).toEqual(['clear_async_question','type_async_question','pick']),{timeout:4000});
+  await waitFor(()=>expect(screen.queryByText('What name should we use?')).toBeNull());
+});
+
+it('submits the existing visible draft without retyping or clearing it',async()=>{
+  const draft=dialogScreen('codex-0.175.0-async-text-draft');
+  const mounted=mountPicker(draft,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>{mounted.screenOf.set(['› Ask Codex to do anything']);return true;});
+  act(()=>publishComposerControl('s',control(answer)));
+  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
+  fireEvent.click(button('Submit answer'));
+  await waitFor(()=>expect(answer).toHaveBeenCalledOnce());
+  expect(answer).toHaveBeenCalledWith({kind:'pick',rows:0,enter:true,seen:draft.slice(0,-1)});
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('recovers native controls if an acknowledged text submit leaves the exact question open without replay',async()=>{
+  const mounted=mountPicker(text,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question') mounted.screenOf.set(text.map(row=>row.replace('Type your answer',body.text)));
+    return true;
+  });
+  act(()=>publishComposerControl('s',control(answer)));
+  await submitText();
+  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('The dialog is still open'),{timeout:6500});
+  expect(button('Clear answer').disabled).toBe(false);
+  expect(button('Submit answer').disabled).toBe(false);
+  expect(answer.mock.calls.map(([input])=>input.kind)).toEqual(['type_async_question','pick']);
+},9000);
+
+it('never treats an unverified edited final Other row as an ordinary selectable option',async()=>{
+  mountPicker(dialogScreen('codex-0.175.0-async-other-typed'),{agent:'Codex'});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',control(answer)));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,500));});
+  expect(screen.getByText('Mosaic')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Mosaic'})).toBeNull();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it.each(['clear','submit'] as const)('uses only the verified edited Other keys to %s after reaching the exact end',async key=>{
+  const edited=dialogScreen('codex-0.175.0-async-other-typed'),blank=dialogScreen('codex-0.175.0-async-other');
+  const mounted=mountPicker(edited,{agent:'Codex'});
+  let atEnd=false;
+  const inspect=vi.fn(async(seen:readonly string[])=>seen.some(row=>row.includes('› 3. Other'))?{value:'',atEnd:true}:{value:'Mosaic',atEnd});
+  const answers:DialogAnswer[]=[];
+  const answer=async(body:DialogAnswer)=>{
+    answers.push(body);
+    if(body.kind==='edit_async_other'){
+      if(body.key==='end')atEnd=true;
+      else mounted.screenOf.set(body.key==='clear'?blank:text);
+    }
+    return true;
+  };
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:inspect}));
+  const action=key==='clear'?'Clear answer':'Submit answer';
+  await waitFor(()=>expect(button(action).disabled).toBe(false));
+  fireEvent.click(button(action));
+  await waitFor(()=>expect(answers).toHaveLength(2));
+  expect(answers).toEqual([{kind:'edit_async_other',key:'end',seen:expect.any(Array)},{kind:'edit_async_other',key,seen:expect.any(Array)}]);
+  await screen.findByRole('textbox',{name:key==='clear'?'Custom answer':'Your answer'});
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+
+it('does not clear an edited Other whose caret or value cannot be verified after End',async()=>{
+  mountPicker(dialogScreen('codex-0.175.0-async-other-typed'),{agent:'Codex'});
+  let moved=false;
+  const answer=vi.fn(async()=>{moved=true;return true;});
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:async()=>moved?undefined:{value:'Mosaic',atEnd:false}}));
+  await waitFor(()=>expect(button('Clear answer').disabled).toBe(false));fireEvent.click(button('Clear answer'));
+  await screen.findByRole('alert');
+  expect(answer).toHaveBeenCalledExactlyOnceWith({kind:'edit_async_other',key:'end',seen:expect.any(Array)});
+});
+
+it('submits literal Other only after its native style proof changes from empty to edited',async()=>{
+  const other=dialogScreen('codex-0.175.0-async-other'),mounted=mountPicker(other,{agent:'Codex'});
+  let typed=false;
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    if(body.kind==='type_async_question')typed=true;
+    if(body.kind==='edit_async_other'&&body.key==='submit')mounted.screenOf.set(text);
+    return true;
+  });
+  await submitOther(answer,async()=>({value:typed?'Other':'',atEnd:true}),'Other');
+  await screen.findByText('What name should we use?',{}, {timeout:4000});
+  expect(answer.mock.calls.map(([input])=>input)).toEqual([
+    {kind:'type_async_question',text:'Other',seen:expect.any(Array)},
+    {kind:'edit_async_other',key:'submit',seen:expect.any(Array)},
+  ]);
+});
+it('shows an existing literal Other as edited and never types into it at the beginning',async()=>{
+  const other=dialogScreen('codex-0.175.0-async-other');
+  mountPicker(other,{agent:'Codex'});
+  const answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:async()=>({value:'Other',atEnd:false})}));
+  await waitFor(()=>expect(button('Clear answer').disabled).toBe(false));
+  expect(screen.queryByRole('textbox',{name:'Custom answer'})).toBeNull();
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('rechecks after End even when an existing answer first appears to be at its visible end',async()=>{
+  mountPicker(dialogScreen('codex-0.175.0-async-other-typed'),{agent:'Codex'});
+  let moved=false;
+  const answer=vi.fn(async()=>{moved=true;return true;});
+  act(()=>publishComposerControl('s',{...control(answer),inspectAsyncOther:async()=>moved?undefined:{value:'Mosaic',atEnd:true}}));
+  await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));fireEvent.click(button('Submit answer'));
+  await screen.findByRole('alert');
+  expect(answer).toHaveBeenCalledExactlyOnceWith({kind:'edit_async_other',key:'end',seen:expect.any(Array)});
 });

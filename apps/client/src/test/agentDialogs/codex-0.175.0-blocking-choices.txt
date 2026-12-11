@@ -1,0 +1,14 @@
+  Question 1/1 (1 unanswered)
+  Which color should we choose?
+
+  › 1. Red                Choose red.
+    2. Green              Choose
+                          green.
+    3. None of the above  Optionally,
+                          add details
+                          in notes
+                          (tab)
+
+  tab to add notes
+  enter to submit answer
+  esc to interrupt

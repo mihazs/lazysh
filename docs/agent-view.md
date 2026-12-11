@@ -433,14 +433,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - Android back from the Agent view returns to the terminal view of the same session.
   The keyboard, IME composition and attachments follow the existing composer rules.
   A touch keyboard can keep the last word as an open composition with no `compositionend`
-  (seen on an Android 13 WebView, #1840): Send, Stage in terminal and Stop stay enabled and
+  (seen on an Android 13 WebView, #1840): Send and Stop stay enabled and
   first leave the field, which ends the composition, then act once on the committed draft.
   Enter on a hardware keyboard is still ignored while composing.
 - The composer is always under a followed conversation (`AgentComposer`). On tmux it
   binds itself to the pane a hook report names: the destination returned by the guarded
   `snapshot` must carry that exact pane ID before the guarded `bind` is sent, so no
   Choose or Confirm step is shown. A mismatch is never confirmed; the composer says the
-  agent does not run in this pane and offers Stage. Under a guarded Herdr terminal the
+  agent does not run in this pane and offers native **Reconnect input** without replay or draft mirroring. Under a guarded Herdr terminal the
   same rule applies to the conversation Herdr links to the focused pane: the prepared
   destination must carry that pane and terminal. A conversation picked by hand keeps
   the explicit confirmation (tmux) or has no composer (Herdr). Enter sends on a hardware keyboard, Shift+Enter inserts a
@@ -503,7 +503,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   that settles from the conversation itself: **Sending**, then nothing once the transcript
   holds one more identical prompt than before the send (no "Sent" line), **Not in the conversation yet**
   after 8 s, **Not sent** with **Retry** (bind again, send once) when nothing was written,
-  and **Delivery is unknown** with no Retry once writing began. **Request stop** needs a
+  and **Delivery is unknown** with no Retry once writing began. The draft remains native; reconnect does not submit or mirror it, and an unchanged uncertain draft cannot be resent. **Request stop** needs a
   second press within 4 s, because Escape interrupts a running turn.
 - The status block (model chip, background counters, the workflow badge and the **Working** row)
   sits below the message field, so the field stays next to the timeline.
@@ -546,7 +546,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
 - A message may be longer than a screen. Up to 4,096 bytes it is sent as before; on tmux a
   longer one (up to 65,536 bytes) goes as one guarded paste and one Enter, so it is one
   message and never several turns. Past the bound, or on a guarded Herdr pane (4,096
-  bytes), Send is disabled and the note names the limit; **Stage in terminal** remains.
+  bytes), Send is disabled and the note names the limit; edit the native draft here.
 
 ### HTML in messages
 
@@ -604,17 +604,17 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 
 | Situation | Agent view shows |
 | --- | --- |
-| No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **Show terminal**, **Start Claude Code** and **Start Codex**, which stage the command in the terminal composer, and **New agent** under tmux, Zellij or in a plain shell, where it opens a new terminal session (see [New agent](#new-agent)); the last-reported list when other panes have agents. |
+| No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **Start Claude Code** and **Start Codex**, which stage the command in the terminal composer, and **New agent** under tmux, Zellij or in a plain shell, where it opens a new terminal session (see [New agent](#new-agent)); the last-reported list when other panes have agents. |
 | Herdr: the focused pane runs an agent with one reported conversation | That conversation, opened by itself and re-linked when focus or the agent changes. |
 | A tmux or Zellij pane whose agent has reported its session but has written no message yet (just started) | The normal chat: header with the state, the empty card ("No messages yet"), and the composer at the bottom. The first message appears in place when the agent writes its transcript. The list of last-reported sessions is not shown instead of the chat for a pane with a known agent; it stays under **Last-reported agent sessions** in the options. With the keyboard up the card shrinks to its title. The companion answers a read of a reported transcript that does not exist yet with an empty conversation; a companion that predates this shows the read error until the first message. |
-| Herdr: the focused pane runs Claude Code or Codex that has not reported a session yet | The same empty card with "Waiting for {agent} to start its session" and **Show terminal**, no list of agents and no composer (Herdr's guarded input needs the reported session as proof). The next 3 s read opens the linked conversation; **Choose another agent** in the options lists the live agents. |
+| Herdr: the focused pane runs Claude Code or Codex that has not reported a session yet | The same empty card with "Waiting for {agent} to start its live session", no list of agents and no composer (Herdr's guarded input needs the reported session as proof). The next 3 s read opens the linked conversation; **Choose another agent** in the options lists the live agents. |
 | Herdr: the focused pane runs no agent, others do | The live agents of the server, with the reason; a pick is marked **Not this pane** and dropped when focus moves. |
-| Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree** and **Show terminal**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
-| Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Answer in the terminal."), the agent's last reported hook state in the header, and **Show terminal**. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
-| Agent detected, no reader in this view (Grok Build, every other records-only adapter, hook-only agents) | The agent's name and last reported hook state, labelled as state only ("This view shows only the last reported state of Pi. Its conversation stays in the terminal."), with **Show terminal**, no composer and no transcript read. An agent the view can read whose history is not reported says to turn on reported history in the companion instead. Records of an adapter not named above stay in the Chat tool view. |
-| A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) and **Show terminal**, scrolling inside the card, so none sits under a keyboard. A page that takes a secret (a login link, an API key field) or a list it cannot read exactly shows **The agent is waiting for you in the terminal**. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
-| A TUI dialog is open that no source can lift | A banner "The agent is waiting for you in the terminal" with **Show terminal**. The view does not switch by itself. |
-| Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, rmux until #1675, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | Read-only Agent view; the composer offers **Stage in terminal**. |
+| Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
+| Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Native actions require a verified live conversation."), with the agent's last reported hook state in the header. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
+| Agent detected, no reader in this view (Grok Build, every other records-only adapter, hook-only agents) | The agent's name and last reported hook state, labelled as state only ("This view shows only the last reported state of Pi. Its native conversation is not available yet."), with no composer and no transcript read. An agent the view can read whose history is not reported says to turn on reported history in the companion instead. Records of an adapter not named above stay in the Chat tool view. |
+| A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) with native reconnect when a binding is lost, scrolling inside the card, so none sits under a keyboard. A recognized secret field or unknown list remains a native read-only card: the former does not collect a credential, the latter shows its current bounded rows. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
+| A TUI dialog is open that no source can lift | A native read-only dialog shows the bounded recognized screen context, an explicit unrecognized status and reconnect when available. It never asks the user to switch views. |
+| Session cannot accept confirmed input (a Zellij older than 0.45.1, plain PTY, rmux until #1675, web build; local sessions follow the same rules, see [Local workspace](local-workspace.md)) | The composer keeps the native draft and disables Send with an explicit unsupported status until input can be proven. |
 | Zellij 0.45.1 or newer, the agent's pane named by its own hook report | One report of the attached session binds by itself; with several, the list asks which, and the pick takes input to its own pane. See [Zellij input](#zellij-input). |
 | A session longer than the page the view holds | Scrolling reads it: an invisible sentinel at each end of the loaded messages starts the next page when it comes within about a screen and a half (an `IntersectionObserver` with a `150%` margin), so a page lands before its edge is reached. At most one page is read at a time; a small spinner shows at the end being read, **Start of the session** marks the first message and **End of the session so far** the newest one after reading down to it. A failed page stops that end with the error and **Retry** instead of trying again, and nothing is read while text in the list is selected. The loaded window stays at 400 messages: reading on at one end releases the other, and the page above the first loaded message is exact by message id, so the line being read stays put (to the pixel) when a page arrives above or below it, also while live updates land. **Jump to start** and **Jump to latest** stay beside each other while the reader is away from the newest message. **Load earlier messages** and **Load later messages** are only the fallback: visible where the web view has no `IntersectionObserver`, and otherwise reachable by screen readers and the keyboard (visible while focused), not drawn. |
 | Watch stream unavailable | Polling, with a "delayed" hint. |
@@ -750,8 +750,7 @@ and one row under the header says "Starting <agent>…" with a spinner and the f
 conversation, so the header and the composer keep their place and the row never takes focus. It goes
 away as soon as the view follows an agent in another pane than before the launch (the new agent's
 report under tmux and Zellij, the focused new workspace under Herdr), when you pick another agent, or
-after 45 seconds. Then it reads "<agent> has not reported yet" with **Show terminal** and **Dismiss**,
-since the terminal is where a startup question (a trust prompt, an update) would be waiting. A launch
+after 45 seconds. Then it reads "<agent> has not reported yet" with **Dismiss**; native startup dialogs and session detection remain active. A launch
 that fails shows the failure in the dialog as before and no row.
 
 The Linux native GUI acceptance `native-e2e/agentLaunch.spec.ts` launches a stand-in Codex into a real tmux window over owned SSH. It checks the reviewed command, literal prompt, original pane, and the launched pane, process, client and scrollback across the Terminal and Agent switch. The local run passed; hosted and physical-device coverage are separate.
@@ -869,11 +868,11 @@ input path, using the agent's profile, with read-back verification.
 | OpenCode | Database transcript; service when attachable | Service SSE, else watch | Plugin, service status | Service form reply, else keys | Service permission reply, else keys | Service abort, else keys | Service, transcript |
 | Grok Build | ACP session log | Watch | Hooks | Keys with screen lift | Keys | Keys | Transcript |
 | Gemini CLI | New transcript reader | Watch | Hooks | Keys with screen lift | Keys | Keys | Transcript |
-| GitHub Copilot CLI, Kimi CLI, Droid | Records, read-only, partial | Poll from the cursor | Hooks | Show terminal | Show terminal | Show terminal | — |
-| Other records-only adapters (Pi, OMP, Hermes, Cursor, Amp, others) | Records stay in the Chat tool view until their records name the reported session | Watch | Hooks where installed | Show terminal | Show terminal | Keys | — |
+| GitHub Copilot CLI, Kimi CLI, Droid | Records, read-only, partial | Poll from the cursor | Hooks | Not yet native | Not yet native | Not yet native | — |
+| Other records-only adapters (Pi, OMP, Hermes, Cursor, Amp, others) | Records stay in the Chat tool view until their records name the reported session | Watch | Hooks where installed | Not yet native | Not yet native | Keys | — |
 
 A capability ships for an agent only with the fixtures and runtime test listed under
-Test strategy. Until then the table cell falls back to **Show terminal**.
+Test strategy. Until then the capability remains explicitly unavailable in Agent view and tracked for a native implementation.
 
 ### What is shipped per agent
 
@@ -887,14 +886,14 @@ evidence. [Agent view parity](reference/agent-view-parity.md) has the element-by
 | OpenCode | Timeline from its database, header (model, context in use, cost), send and Stop on tmux ([#1491](https://github.com/mihazs/lazysh/pull/1491)), sub-agents ([#1480](https://github.com/mihazs/lazysh/pull/1480)), and, when the OpenCode 2.x background service runs on the host, its permission requests (allow once, always allow behind a confirmation, reject with a message), question forms and Stop answered through that service ([#1656](https://github.com/mihazs/lazysh/issues/1656), [the contract and its limits](opencode-service.md)) | Every dialog the service does not hold: OpenCode marks the highlighted choice by colour only, which a read of the screen's text cannot see, so `/models` and the other lists are read from the cell colours on tmux ([OpenCode modals](#opencode-modals)) and stay in the terminal elsewhere; a permission request or question form with a field the app cannot show; every prompt when no OpenCode 2.x service is usable (OpenCode 1.x has none); Herdr and Zellij panes (Herdr's session reference is not a transcript the view can read) |
 | Gemini CLI | Timeline, hook state, header model and tokens, plan, sub-agent and background-shell cards, send on tmux ([#1568](https://github.com/mihazs/lazysh/pull/1568)) | Questions, approvals and dialogs |
 | Grok Build | Timeline from its session log (turns, tool calls with their output, thinking), the plan card, hook state, send on tmux. The pane is bound by a hook report that names it, so it needs the opted-in hook file (installed from the Agents hook setup, or printed by `lazysh-agent grok-config --reported-history`), or the Claude Code hooks (Grok Build runs those too) | Questions, approvals (the view says the agent waits in the terminal and holds the draft), dialogs, Stop, header pills (the log records no model or usage), sub-agents and background work |
-| GitHub Copilot CLI, Kimi CLI, Droid | The records of the reported session, read-only in the timeline under a partial label, with the hook state in the header, **Show terminal** and no composer ([#1658](https://github.com/mihazs/lazysh/issues/1658)). Found by the session id the adapter's discovery names: Copilot's and Kimi's session directory, Droid's UUID file name | Everything else: sending, dialogs, approvals and Stop. Not run against a real Copilot CLI, Kimi CLI or Droid: the format cases use records written to each adapter's documented layout, so that each agent's hook `session_id` equals the id in its record path is documented behaviour, not observed here |
-| The other records-only adapters (Pi, OMP, Hermes, Cursor, Amp and others) | The agent's name and last reported hook state, labelled as state only, with **Show terminal** and no composer (Pi, OMP and Hermes have no hook setup, Cursor's records are the IDE's export and Amp's an explicit JSON export, and neither names the CLI's reported session). Their records stay in the Chat tool view | Everything else |
+| GitHub Copilot CLI, Kimi CLI, Droid | The records of the reported session, read-only in the timeline under a partial label, with the hook state in the header, native read-only status and no composer ([#1658](https://github.com/mihazs/lazysh/issues/1658)). Found by the session id the adapter's discovery names: Copilot's and Kimi's session directory, Droid's UUID file name | Everything else: sending, dialogs, approvals and Stop. Not run against a real Copilot CLI, Kimi CLI or Droid: the format cases use records written to each adapter's documented layout, so that each agent's hook `session_id` equals the id in its record path is documented behaviour, not observed here |
+| The other records-only adapters (Pi, OMP, Hermes, Cursor, Amp and others) | The agent's name and last reported hook state, labelled as state only, with native read-only status and no composer (Pi, OMP and Hermes have no hook setup, Cursor's records are the IDE's export and Amp's an explicit JSON export, and neither names the CLI's reported session). Their records stay in the Chat tool view | Everything else |
 
 Each claimed adapter is held by a companion discovery case (`apps/agent/tests/additional_adapters.rs`: the id is named exactly where the path carries it and nowhere
 else) and, per adapter, by recorded companion output in `src/test/recordsOnlyRecorded.ts` driving a Vitest case (`AgentView.test.tsx`: the turn, the hook state, the
-partial label, **Show terminal**, no composer, growth read from the cursor, an id that matches nothing or two files, and records that disappear) and a Playwright case
+partial label, no Terminal handoff, no composer, growth read from the cursor, an id that matches nothing or two files, and records that disappear) and a Playwright case
 (`e2e/agent-view.spec.ts`, phone 390×844 and desktop 1280×850). The state-only label is held by a Vitest case per unclaimed adapter (Pi, Cursor CLI, Amp: the label,
-**Show terminal**, no composer, and no transcript, history or discovery read) and by `e2e/agent-view.spec.ts` ("an agent the view cannot read yet").
+no Terminal handoff, no composer, and no transcript, history or discovery read) and by `e2e/agent-view.spec.ts` ("an agent the view cannot read yet").
 
 Grok Build is bound to its pane by evidence it reports itself: its hooks pass the session id and the path of the session's
 `updates.jsonl`, and the companion records them with the pane the hook ran in (`TMUX_PANE`). A report without a path
@@ -937,7 +936,7 @@ the PTY directly.
 
 | Action | Answer path, first available |
 | --- | --- |
-| Send prompt | Guarded `send` (exists), held while the agent has a dialog open (the report says it waits for an approval, a question, a plan or a menu, or the screen lift shows a dialog): the text and its Enter would go into the dialog, so the draft waits. Else Stage in terminal. |
+| Send prompt | Guarded `send` (exists), held while the agent has a dialog open (the report says it waits for an approval, a question, a plan or a menu, or the screen lift shows a dialog): the text and its Enter would go into the dialog, so the draft waits. Without confirmed input, the native draft stays unsent. |
 | Send while the agent works | Per-agent profile: queue (shown as a queued card until the transcript shows it) or steer. |
 | Interrupt | Live protocol interrupt. Else guarded `request_stop`. Two taps on phone. |
 | Approval | Agent's own decision channel (Claude hook decision, Codex/OpenCode protocol reply). Else keys. |
@@ -996,8 +995,8 @@ timeline, and the card is where it is answered:
   answer that is not one of the options as `your answer`, and falls back to the result text as it is (for example when the
   agent says you declined). The answers are read from the result text (Claude Code `"Q"="A"`, Codex `{"answers":{id:{answers}}}`),
   so the companion needs no update.
-- **The terminal only when the card cannot answer.** A question with more than 8 options, a Codex multi-select, or a pane the
-  composer is not bound to shows its options once, as text, with one **Show terminal** button.
+- **Codex blocking notes and custom answer (tmux and managed Herdr).** For a `request_user_input` question whose current complete live screen is recognized (and whose title and choices match a pending record when one exists), **Add notes or custom answer** changes the intent of the native choices. Choose a named option to attach a note or **None of the above** for a custom answer. The guarded keys move to that option, read it back, and open the editor with Tab. Type the note in the native field; Enter is sent only after the exact echoed text is verified. Existing visible notes can be submitted or cleared with Tab. On multiple pages, **Previous question** and **Next question** use only the advertised navigation; a stored note is focused and read back before it can be submitted or cleared. The final page offers **Submit answers** and, if Codex opens an unanswered-question review, the native card requires an explicit **Proceed** or **Go back** choice. The live picker also provides the same native controls when the companion has not recorded a pending question. The separate closed key profile works even while the exact companion report says Working; it never grants ordinary prompt/digit authority. Changed, ambiguous, wrapped or unsupported notes are read-only in place. On managed Herdr the running guard must positively advertise the separate blocking-question capability; older guards keep ordinary input and show unsupported blocking actions read-only. Multi-page controls also require the separate running pages capability; earlier notes-capable guards still support single questions. Stock Herdr and Zellij remain tracked separately; no Terminal handoff is needed by the supported card.
+- **Native controls through connection loss.** For a single supported pending question, the same choice buttons, checkboxes and custom field stay mounted while the binding is unavailable or busy. They are disabled until the live input guard is ready, retaining unsent choices and text. Reconnect does not submit anything. A question with more than 8 options, an unsupported Codex multi-select, or several pending calls without verified call identity remains read-only with an in-place explanation; no card asks the user to switch to Terminal. Binding several calls needs exact generation proof (#4457/#3050).
 
 The Chat panel's question card is unchanged: options as text, and the note and **Open terminal** button to answer in the
 terminal.
@@ -1005,7 +1004,7 @@ terminal.
 ### The dialog dock
 
 A dialog the agent has open **takes the place of the message box**, as it does in every CLI agent. While a dialog is pending, with
-every page of a multi-page question, its review page, a list dialog, a permission request and the "waiting in the terminal" banner
+every page of a multi-page question, its review page, a list dialog, a permission request and the native unknown-dialog status
 included, the Agent view shows no text field, attach, mode or Send button: the dialog is drawn in the dock under the conversation, in
 the spot where the box was. The conversation keeps a short record of what was asked (`Answer it below, where the message box was.`).
 
@@ -1014,6 +1013,7 @@ the spot where the box was. The conversation keeps a short record of what was as
   not part of the row's text); checkboxes for a multi-select with one **Send answer**; for Claude Code an **Other…** field and **Send
   typed answer**; notes, the sent/failed status; then the actions and **Request stop**. Everything is at least 44 px, scrolls inside
   the dock when the screen is short (a phone with its keyboard open) and never makes the page scroll sideways.
+- **Native checklists.** On managed Herdr, checkbox changes require the running guard to advertise Space support. Each toggle checks the exact current dialog and reads the resulting tick back before confirmation. With an older guard or an unavailable binding, the checklist stays visible with unavailable controls and an in-place explanation instead of a Terminal button.
 - **Stop stays.** A turn can keep running behind a dialog, so **Request stop** (two taps, as on the message box) stays in the dock.
 - **Hidden, not removed.** The message box keeps its draft and its bound terminal input, which the dialog answers through. When the
   last dialog is gone (answered here, answered or cancelled with Esc in the terminal, or closed by the agent) the box returns with its
@@ -1042,7 +1042,7 @@ For the Claude Code agent of the focused Herdr pane (the conversation Herdr link
 - **Permission requests** through the approval hook, exactly as on tmux, matched by the session id the request names.
 - **The open `AskUserQuestion`** with the keys a person presses (an option's digit; the Submit row for a multi-select; the review page's **Submit answers**), sent after the live tree is read again and the agent's report still says it needs the user. A pane of a managed guarded Herdr takes them as the guarded `select`, `submit`, `pick` and `dismiss` inputs (see **Authority** below); a stock host takes them through Herdr's own `agent send-keys`. A typed free-text answer picks the free-text row and then goes to the pane as one literal line and its Enter (`herdr pane send-text`, checked the same way), because Herdr's `agent prompt` refuses an agent that waits for an answer.
 
-- **List dialogs** (see below) of Claude Code and Codex, a question Codex asks included. The xterm buffer of a Herdr terminal is Herdr's own screen with its sidebar and borders, not the agent's, so the dialog card reads the agent pane's visible rows from the host instead (`herdr agent read PANE --source visible`, display only, at most 200 rows of 400 characters), every 3 seconds while the view is shown and Herdr does not report the agent working, and again before and between the keys of an answer. A single exact working Codex report allows only its asynchronous follow-up stack to be read; an ambiguous or mismatched report still reads nothing. The same lift, the same read-back and the same `pick` keys apply, sent through the guard on a managed guarded Herdr and through Herdr's own `agent send-keys` on a stock host; the agent's own profile reads its own screen, and a dialog it cannot read exactly shows the banner **The agent is waiting for you in the terminal**.
+- **List dialogs** (see below) of Claude Code and Codex, a question Codex asks included. The xterm buffer of a Herdr terminal is Herdr's own screen with its sidebar and borders, not the agent's, so the dialog card reads the agent pane's visible rows from the host instead (`herdr agent read PANE --source visible`, display only, at most 200 rows of 400 characters), every 3 seconds while the view is shown and Herdr does not report the agent working, and again before and between the keys of an answer. A single exact working Codex report allows only its asynchronous follow-up or blocking question to be read; an ambiguous or mismatched report still reads nothing. The same lift, the same read-back and the same `pick` keys apply, sent through the guard on a managed guarded Herdr and through Herdr's own `agent send-keys` on a stock host; the agent's own profile reads its own screen, and a dialog it cannot read exactly stays native read-only without any Terminal handoff.
 
 A conversation picked by hand from the list has no input authority and no dialog card. The companion's report of the followed session names what it waits for (Herdr's own status has the wait but not its kind), so a permission request or a question keeps its own card and the dialog card adds no second one, and the header of a blocked agent names the wait and how long it has lasted (**Waiting for your approval · 5 min. ago**) instead of Herdr's **Needs attention**.
 
@@ -1055,8 +1055,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
 
 - **Fail closed.** The lift returns a dialog only for one whole, simple list that has a full-width frame row above it (a `─` rule, or the row of `▔` that Claude Code 2.1.326 draws, also when a tip is drawn over it), exactly one highlighted
   row, a footer that says Enter takes the highlighted row and how to leave, and no check boxes, second list or tabs. Anything else (a tabbed
-  dialog, a multi-select, a text field, a dialog whose footer this profile does not know) shows **The agent is waiting for you in the
-  terminal** with **Show terminal**, and sends nothing. The view never switches by itself. The banner carries the dialog's own rows as read-only
+  dialog whose footer this profile does not know) remains a native read-only card and sends nothing. The view never directs the user to Terminal. The card carries the dialog's own rows as read-only
   text (`agentDialogScreen.ts`: from the frame Claude Code draws above a dialog, or from the text above Codex's options or the first row of its
   full-screen table, down to the footer; at most 40 rows of 200 characters), so the user sees what the agent asks even where the card cannot
   answer (`/permissions`, `/config`, `/login`, Codex's `/resume`). Nothing is inferred from those rows and nothing is sent from them; a screen
@@ -1084,7 +1083,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   `seen` dialog block exactly once, else nothing is written, the reply is `guard_stale` and the binding ends like any failed guarded input. Another kind
   (`cycle_mode`, `clear_input`, `type`, `send_long`), a dialog view without a transcript, and a guard without these kinds (an older managed Herdr: `guard_invalid`, nothing written) get no key; a stock host
   answers through Herdr's own `agent send-keys` as before (see **Herdr panes** below). A dialog an approval or question card
-  already answers shows no second card (Claude's permission request and every agent's question the conversation shows as a card; a question with no card yet keeps its screen and **Show terminal**); Codex has no approval hook here, so its
+  already answers shows no second card (Claude's permission request and every agent's question the conversation shows as a card; a question with no native answerer yet keeps its read-only screen in Agent view); Codex has no approval hook here, so its
   approval prompt is answered by this card.
 - **Profile and corpus.** Each agent reads its own screen, and no agent's dialog is guessed from another's layout. The Claude Code 2.1.x
   footers and layout are data in `agentDialogLift.ts`, verified against screens captured from Claude Code 2.1.318 and 2.1.326 in a real tmux
@@ -1106,7 +1105,7 @@ transcript, so it works for dialogs no hook or transcript record describes.
   back to the banner. Grok and Gemini have no captured corpus yet and fall back to the banner. An option that keeps a permission
   rule (Codex's **Yes, and don't ask again for commands that start with …**) is never one tap: the card first shows the option's exact text
   and what it keeps, and **Back** sends nothing.
-- **Codex asynchronous follow-ups** (`request_user_input_async`, Codex 0.175): while the agent works, the separate queued-question card shows the count and leaves the main composer available. **Answer questions** opens the live queue with Shift+Left, without sending a new prompt. The expanded screen can answer choices and a short empty text field on tmux and the updated managed Herdr; text is read back before Enter. The question stays in Agent View, even if the companion still reports the agent working or the input binding is busy: its native Answer questions, choice and text controls remain mounted, disabled until the exact guarded connection is ready. A lost binding can be reconnected without sending any draft or key. Stock Herdr, Zellij, an unrecognized screen, the choice’s Other editor and an already edited text field show their known content and unavailable status in place; native answering for these cases remains tracked in #4499, #4500 and #4501. No terminal switch is required by this card. The queue is read from the live screen rather than treating the asynchronous tool result as a blocking question.
+- **Codex asynchronous follow-ups** (`request_user_input_async`, Codex 0.175): while the agent works, the separate queued-question card shows the count and leaves the main composer available. **Answer questions** opens the live queue with Shift+Left, without sending a new prompt. The expanded screen can answer choices and a short empty text field on tmux and the updated managed Herdr; text is read back before Enter. The question stays in Agent View, even if the companion still reports the agent working or the input binding is busy: its native Answer questions, choice and text controls remain mounted, disabled until the exact guarded connection is ready. A lost binding can be reconnected without sending any draft or key. Expanded questions also expose **Previous question**, **Next question** (when advertised), **Back to main prompt**, and **Skip question** as native actions verified against the exact live screen. A blank **Other** choice also offers a custom answer field: it moves the highlight, verifies the faint placeholder and raw caret, types a bounded single-line value, and submits only after the exact normal-style echoed value and caret are verified. The literal answer Other is distinguished from the identical-looking but faint placeholder even at the start of the line. A previously typed, single-line free-text answer can be submitted as-is or cleared in place before writing its replacement. On tmux and an updated managed Herdr guard, a complete, unambiguous single-line ASCII **Other** draft is also native: the bound host checks the visible editor caret on the selected final row, moves to the exact end if necessary, reads it back, and only then clears or submits. The same guarded dispatch additionally checks the live caret and viewport. Unknown caret or styling and wrapped/truncated values remain read-only; stock Herdr and Zellij remain tracked in #4499 and #4500 (with remaining value shapes in #4501). No terminal switch is required by this card. On managed Herdr the running guard must positively advertise the question actions; older guards retain their ordinary input without receiving unsupported modified keys. Custom-choice editing requires the new style-proof capability; older guards keep ordinary choices and free-text questions. The queue is read from the live screen rather than treating the asynchronous tool result as a blocking question.
 - **Vendor redraws.** Claude Code and Codex update themselves and redraw their dialogs without notice, and a redraw turns a card into the banner.
   `bun run --cwd apps/client agent-dialogs:check` (`apps/client/src/test/agentDialogDrift.ts`) runs each installed agent in a private tmux pane in a
   throwaway directory, opens the dialogs of `/model`, `/theme`, `/permissions`, `/review`, `/resume` and others, reads the pane
@@ -1121,10 +1120,10 @@ transcript, so it works for dialogs no hook or transcript record describes.
   where tmux is not installed).
 - **Update prompts.** Recorded Codex and OpenCode update cards put Skip first and focus it once answerable without moving the TUI highlight. The installer is never marked as chosen; its explicit confirmation names the action (and the recorded command when available). Repeated taps on any risky option do not confirm it. A changed or unrecognized update screen stays in the terminal.
 - **Read-only list panes.** `/hooks` and `/release-notes` (footer `Enter to view · Esc to close`) are read by the same file as a second profile: a title under the rule, text, options of which exactly one has `❯`, and
-  rows that are not options (the event heading over a hook) kept as the detail of the options under them. `/release-notes` draws a window of its list with `↓ N more`: the card says that more options are in the terminal,
-  and an option below the window is reached by tapping a visible row. `/hooks` with no hook (one row) stays terminal text. `/memory` shows the file list only while the footer says `Enter to select`; the second `❯` belongs to the Auto-memory toggle. When focus moves to that toggle, the footer changes to `Space to toggle` and the card shows terminal text instead. Tabbed panes (`/permissions`, `/status`, `/usage`, `/config`) and text fields keep the terminal text with **Show terminal**.
+  rows that are not options (the event heading over a hook) kept as the detail of the options under them. `/release-notes` draws a window of its list with `↓ N more`: the card says only the visible options can be selected,
+  and an option below the window is reached by tapping a visible row. `/hooks` with no hook (one row) stays terminal text. `/memory` shows the file list only while the footer says `Enter to select`; the second `❯` belongs to the Auto-memory toggle. When focus moves to that toggle, the footer changes to `Space to toggle` and the card shows terminal text instead. Unrecognized tabbed panes (`/permissions`, `/status`, `/usage`, `/config`) retain bounded read-only context pending native support.
 - **Not covered.** `/rewind`'s confirmation page has no footer line, so it is not provable as a list dialog: after the choice that opens it
-  the card says **The agent is waiting for you in the terminal**. Dialogs that read a secret (login codes, API keys) stay in the terminal, and so does the "Tell Claude what to change" field. A check list and a plain text box are in **Check lists and text boxes** below. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
+  the card stays native read-only. Secrets (login codes, API keys) are never collected in the ordinary composer; secure native entry and other unsupported fields remain tracked. A check list and a plain text box are in **Check lists and text boxes** below. The first-run dialogs of an agent with no conversation yet are in **First-run dialogs** below.
 
 ### Rewind and edit a previous prompt
 
@@ -1168,21 +1167,24 @@ The Enter makes Codex start a new rollout segment of the same thread; the view f
 
 Codex 0.174.0 says `Conversation reverted to this point. File changes are unchanged.`: it has no code restore, so no key of the plan could confirm one. A future version that asks for the choice has to be recorded and planned before the app offers it. Real-session check (Codex 0.174.0 in a real tmux pane, a private scratch `CODEX_HOME`, the plan driven with the host's own "pane still shows these rows once" rule): from three prompts, one step back put the second prompt in the box with the plan's keys `open, open, back, confirm` and the prompt compared equal; with the conversation then holding one prompt, no step back put the first prompt there with `open, open, confirm`. The check found that a short transcript leaves blank rows above its footer, which the plan now takes as part of the block (`codex-0.174.0-rewind-transcript-short.txt`). The recorded screens are in `src/test/agentDialogs/codex-0.174.0-rewind-*.txt`, cut to the rows the readers use; the plan is covered by `agentRewind.test.ts` and `AgentView.rewind.test.tsx`, the keys by `tmux_chat.rs`, `zellij_input.rs` and `herdr_stock_input.rs`.
 
+Unrecognized dialogs, partial conversations and late startup remain visible in Agent view without any **Show terminal** fallback; explicit user-initiated view switching is unchanged. Secure entry, uncovered dialog types and unsupported native composer/launch paths remain feature-specific work (#4111, #4113, #4114, #1422).
+
+Recognized list menus retain their native choice buttons across input busy and disconnected states. Recognized non-secret text forms preserve the same draft and disabled field, and reconnecting does not submit that draft. An unavailable binding is explained in the card rather than directing the user to Terminal. Only verified and currently visible choices are actionable; unrecognized screens and secure first-run text entry are still native-parity gaps.
+
 ### Check lists and text boxes
 
 The typed dialog model (`agentDialogModel.ts`, #4111) reads two more shapes, which the dialog dock (`AgentFormDock.tsx`) answers in place of the message box.
 
 - **A check list** (Claude Code's project MCP approval: `❯ [✔] demo`, a confirming row `Enable selected`, `Space to select · Esc to reject all`) shows one checkbox per
-  row and the confirming row as a primary button, plus **Cancel the dialog** (Esc) and **Show terminal**. Ticking a row sends one `pick` with `space`: the arrows that reach
+  row and the confirming row as a primary button, plus **Cancel the dialog** (Esc). Ticking a row sends one `pick` with `space`: the arrows that reach
   the row, then Space, never Enter. **Enable selected** first moves the highlight to the confirming row and reads it back, and only then sends Enter. Every key carries the
   dialog block as just read; the host compares the pane with it right before pressing (tmux, Zellij and Herdr). A tap on a list whose ticks changed under the finger sends nothing
   and says the dialog changed; a tick the screen did not show afterwards says so and sends nothing more.
 - **A plain text box** (`/add-dir`: a heading, a framed box, `Enter to add · Esc to cancel`) shows a field and **Send**. The line is typed only when **Send** is tapped, as one
   guarded line and its Enter (the same input path as a typed answer), and the card goes when the dialog closes; one still open says so. It needs a bound conversation: a first-run
-  pane has only `pick` and `dismiss`, so such a page stays in the terminal there.
-- **A secret never has a field.** A box whose heading, text or label names an API key, a token, a secret, a password or a pasted code shows no field and says to type it in the
-  terminal; nothing is sent, read or logged by this view.
-- Not covered: a list of more than 12 rows or a footer that was not recorded stays **waiting in the terminal**. Zellij and Herdr take the Space key as `space` (checked on Herdr
+  pane has only `pick` and `dismiss`, so the native text field stays disabled there until an appropriate binding exists.
+- **A secret never has a field.** A box whose heading, text or label names an API key, a token, a secret, a password or a pasted code shows a native read-only status explaining that secure native entry is not supported yet; nothing is sent, read or logged by this view.
+- Not covered: a list of more than 12 rows or a footer that was not recorded stays read-only in Agent view. Zellij and Herdr take the Space key as `space` (checked on Herdr
   against a real server, not on a real Zellij pane); an Appium run of these cards on a device was not done.
 
 ### First-run dialogs
@@ -1195,7 +1197,7 @@ conversation binds and the view used to say only "No agent conversation for this
   and the card reads the terminal screen for that agent's profile. A pane running another program, or a host that predates the field, shows the
   text as before. A report that names an agent but no conversation reads the same way.
 - **Layout.** The card is the content of the conversation area: the title, the text under it in a scroll area of at most 40% of the height, the options as
-  stacked full-width rows of at least 48 px (the highlighted one marked), and **Cancel the dialog** and **Show terminal** at the bottom. When the
+  stacked full-width rows of at least 48 px (the highlighted one marked), and **Cancel the dialog** where supported. Binding loss keeps the choices disabled in place with a native reconnect action. A native dialog does not require a Terminal switch. When the
   keyboard is open the card is at most as tall as the view and scrolls inside itself; it is not part of the terminal, so the terminal's top edge and focus do not
   change. The view has no composer in this state and never opens the keyboard.
 - **Cancel only where Esc leaves.** A page where Esc has nowhere to go (Claude Code's theme page, Codex's first sign-in list, which end in Enter only) lifts with
@@ -1207,7 +1209,7 @@ conversation binds and the view used to say only "No agent conversation for this
   All warning rows (including Claude Code's pre-approved project permissions and Codex's enclosing Git repository root at 40 columns) stay visible and are carried to the host unchanged.
   Trust always requires a separate confirmation that names its effect; a clipped warning, changed layout or ambiguous highlight stays native read-only. The dedicated limits do not change generic dialog parsing.
   Captured from Claude Code 2.1.326 and Codex 0.174.0 in a throwaway home (`src/test/agentDialogs/*firstrun*`, `codex-0.174.0-*`). The Claude login list has no footer, the project MCP approval is
-  a multi-select, and Codex's browser link and API key pages take text: all stay **The agent is waiting for you in the terminal**. Codex's update prompt of an npm install (`Update available · 0.174.0 → 0.175.0`, recorded with
+  a multi-select, and Codex's browser link and API key pages take text: unsupported ones stay native read-only; secure entry and uncovered startup types remain tracked. Codex's update prompt of an npm install (`Update available · 0.174.0 → 0.175.0`, recorded with
   `CODEX_MANAGED_BY_NPM=1` and a `version.json` that names a newer release in a throwaway `CODEX_HOME`, also at 40 columns, where the command wraps and still reads as one label) is a list
   whose first option names the command it runs (`Update now (runs `npm install -g @openai/codex`)`, a `brew` install names its own command) with **Skip** and **Skip until next version**; Update now is a `caution`, is never preselected
   by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) is a choice with no danger: the filter row, the arrow rows and the syntax preview are not options (a typed
@@ -1235,9 +1237,8 @@ one background colour and weight (`TerminalAdapter.readStyledRows`, next to `rea
 - **Reading.** The modal is the rows under the title row (`Title ... esc`, or `esc/enter`); its panel is the background of the title's run. The highlight is the one run of another background that sits between
   two panel runs of its row (the composer drawn behind the modal has backgrounds too, never inside the panel). A wide highlight is a list row, a narrow one is a button. A list is a search box in a group of its own,
   then groups of rows a blank row apart; a bold row that opens a group (`Popular`, `Today`) is a heading, not an option; a last group of key hints (`ctrl+a`, `space`) is the footer. The current
-  model (`●`) is left out of the label. A window of 12 rows or more is taken to scroll, so the card says more rows are in the terminal.
-- **Unstyled is unknown.** A backend with no styles (the native core, Herdr, Zellij) or a modal with no highlighted row (`No items available`) is `unliftable`: the card says the agent waits in the terminal
-  and shows **Show terminal**, and nothing is sent. The highlight is never guessed from the text.
+  model (`●`) is left out of the label. A window of 12 rows or more is taken to scroll, so the card says only visible options can be selected.
+- **Unstyled is unknown.** A backend with no styles (the native core, Herdr, Zellij) or a modal with no highlighted row (`No items available`) is `unliftable`: the native card shows an explicit unrecognized status, and nothing is sent. The highlight is never guessed from the text.
 - **Answering.** The same guarded path as the other agents, tmux only: arrows to the chosen row (`pick` with `enter: false`), the highlight read back from the colours, then Enter, the host checking the
   pane's text against the dialog block before each key. Update available is two buttons: `pick` carries `across: true`, which sends Left or Right where a list takes Up or Down. An older host does not know the field
   and refuses the pick; Herdr and Zellij refuse it. Esc is **Cancel the dialog**.
@@ -1259,7 +1260,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
   rule ("don't ask again"). A container must ask one more tap that names the consequence for either level ([#4113](https://github.com/mihazs/lazysh/issues/4113); today's card does it only for an option that keeps a rule) and must never draw the TUI's highlight as its own default: Codex highlights "Trust and continue"
   by default, and the registry test fails if a vendor ever highlights a `dangerous` row.
 - **Nothing is hidden.** A dialog no reader takes exactly (tabs, a search box, a table, a footer that was not recorded, a login code) is `unknown` and keeps the terminal's own text (or the last
-  rows of the screen) for the read-only fallback with **Show terminal**; it has no keys and no rows to answer from.
+  rows of the screen) for a native read-only state without a Terminal handoff; it has no keys and no rows to answer from.
 - **Registry and drift guard.** `src/test/agentDialogFixtures.ts` lists every recorded screen in `src/test/agentDialogs` with the agent and version that drew it and the model the reader must return
   (`unregistered` and `missing` fail the test for a screen without an entry or an entry without a screen), so a vendor redraw or a new recorded screen fails a test before a card disappears.
   Redact a recorded screen (no tokens, e-mails or home paths) before it is committed.
@@ -1518,7 +1519,7 @@ only when its pane is named exactly (see [approvals](approvals.md#in-the-agent-v
 of the pane's command line. A
 stale report of an agent that has since exited leaves a shell in its pane, which the foreground check
 refuses. rmux (Limited until its confirmed input is verified, #1675) and plain PTY or local sessions (no proof that the
-agent is the foreground process of the session's PTY, #1133) keep Stage in terminal.
+agent is the foreground process of the session's PTY, #1133) keep the native draft without enabling Send until foreground identity can be proven.
 
 ## Terminals lazysh starts
 

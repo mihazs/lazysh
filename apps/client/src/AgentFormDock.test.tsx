@@ -18,9 +18,9 @@ const mcp = (ticked: boolean[], at: number) => dialogScreen('claude-2.1.326-firs
 const answers: DialogAnswer[] = [];
 let mounted: ReturnType<typeof mountPicker>;
 /** Binds an input that, like the TUI, moves the highlight, ticks with Space, and closes the dialog on Enter or the typed line. */
-function bind(react: (body: DialogAnswer) => void) {
+function bind(react: (body: DialogAnswer) => void,pickSpace?:boolean) {
   answers.length = 0;
-  const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
+  const control: TerminalControl = {ready: true, busy: false, failed: false,pickSpace, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), cycleMode: vi.fn(async () => undefined),
     answer: vi.fn(async body => {answers.push(body); react(body); return true;})};
   act(() => publishComposerControl('s', control));
 }
@@ -83,14 +83,27 @@ it('says so when a tick did not change the row, and sends nothing more', async (
   expect(answers).toHaveLength(1);
 });
 
-it('leaves a list read-only, with the way to the terminal, when the composer is not bound to this pane', async () => {
+it('keeps a native list disabled without terminal fallback when the composer is not bound to this pane', async () => {
   bind(() => undefined);
-  const {onShowTerminal} = mount(mcp([true, true], 0), {answerable: false});
-  await screen.findByRole('region');
-  expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(screen.queryByRole('button', {name: 'Enable selected'})).toBeNull();
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+  mount(mcp([true, true], 0), {answerable: false});
+  expect((await box('demo')).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'Enable selected'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  expect(screen.getByText(t('agentAsyncQuestionUnavailable'))).toBeTruthy();
+  expect(answers).toEqual([]);
+});
+
+it('refuses unadvertised Space while keeping the old guard ordinary native submit available',async()=>{
+  bind(()=>undefined,false);
+  mount(mcp([true,true],0));
+  const first=await box('demo');
+  expect(first.disabled).toBe(true);
+  expect(screen.getByText(t('agentFormChecklistUnavailable'))).toBeTruthy();
+  const submit=screen.getByRole('button',{name:'Enable selected'}) as HTMLButtonElement;
+  await ready(submit);
+  fireEvent.click(first);
+  expect(answers).toEqual([]);
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
 });
 
 it('types a line into a plain text box only when it is sent, and shows the box as closed once the agent takes it', async () => {
@@ -105,14 +118,31 @@ it('types a line into a plain text box only when it is sent, and shows the box a
   expect(answers).toEqual([{kind: 'type', text: '/srv/project'}]);
 });
 
-it('offers no field for a box that takes an API key, says to use the terminal, and sends nothing', async () => {
+it('keeps the same native text field and its draft while the guarded connection is busy or reconnecting',async()=>{
+  const answer=vi.fn(async()=>true),rebind=vi.fn(),retry=vi.fn();
+  const control:TerminalControl={ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)};
+  act(()=>publishComposerControl('s',control));
+  mount(dialogScreen('claude-2.1.326-add-dir'));
+  const field=await screen.findByRole('textbox') as HTMLInputElement;
+  await ready(field);fireEvent.change(field,{target:{value:'/srv/project'}});
+  act(()=>publishComposerControl('s',{...control,busy:true}));
+  expect(screen.getByRole('textbox')).toBe(field);expect(field.disabled).toBe(true);expect(field.value).toBe('/srv/project');
+  act(()=>publishComposerControl('s',{...control,ready:false,failed:true}));
+  expect(screen.getByRole('textbox')).toBe(field);expect(field.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:t('agentDialogReconnect')}));
+  expect(rebind).toHaveBeenCalledOnce();expect(retry).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  act(()=>publishComposerControl('s',control));await ready(field);expect(field.value).toBe('/srv/project');
+});
+
+it('keeps an API key prompt native and does not collect secrets or offer a terminal handoff', async () => {
   bind(() => undefined);
-  const {onShowTerminal} = mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Codex'});
+  mount(dialogScreen('codex-0.174.0-signin-apikey'), {agent: 'Codex'});
   await screen.findByRole('region');
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(screen.getByRole('note').textContent).toBe(t('agentFormSecret'));
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+  expect(screen.getByRole('note').textContent).toBe('This asks for a secret, such as an API key or a login code. Secure native entry is not supported yet.');
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+
   expect(answers).toEqual([]);
 });
 

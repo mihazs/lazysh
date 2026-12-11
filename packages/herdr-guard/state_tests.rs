@@ -600,3 +600,43 @@ fn observation_keeps_preparation_and_input_binding_and_rejects_foreign_ownership
     let challenge = admitted(&mut registry, &binding, &source, now);
     assert_eq!(challenge.client, 7);
 }
+
+#[test]
+fn edited_other_observation_does_not_consume_or_retire_the_original_binding() {
+    let now = Instant::now();
+    let (mut registry, _, binding, source) = prepared(now);
+    assert!(registry
+        .observe_binding(&binding.boot, &binding.receipt, &source, now)
+        .is_ok_and(|value| value == (7, target())));
+    assert_eq!(
+        registry
+            .observe_binding(&binding.boot, &binding.receipt, &"cd".repeat(32), now)
+            .err(),
+        Some("guard_stale")
+    );
+    assert_eq!(
+        registry
+            .observe_binding(&binding.boot, &Secret::generate().unwrap(), &source, now)
+            .err(),
+        Some("guard_stale")
+    );
+    let challenge = admitted(&mut registry, &binding, &source, now);
+    assert_eq!(
+        registry
+            .observe_binding(&binding.boot, &binding.receipt, &source, now)
+            .err(),
+        Some("guard_stale")
+    );
+    assert!(registry
+        .commit(
+            challenge.client,
+            &challenge.boot,
+            &challenge.nonce,
+            &target(),
+            now
+        )
+        .is_ok());
+    assert!(registry
+        .observe_binding(&binding.boot, &binding.receipt, &source, now)
+        .is_ok_and(|value| value == (7, target())));
+}

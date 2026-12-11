@@ -46,6 +46,21 @@ pub enum ResponseResult {
     GuardClaimed {
         owner: crate::guarded_input::protocol::OwnershipReply,
     },
+    GuardCapabilities {
+        capabilities: crate::guarded_input::protocol::GuardCapabilities,
+    },
+    GuardBlockingQuestionCapability {
+        supported: bool,
+    },
+    GuardBlockingQuestionPagesCapability {
+        supported: bool,
+    },
+    GuardAsyncOtherCapability {
+        supported: bool,
+    },
+    GuardAsyncOtherObserved {
+        editor: Option<crate::guarded_input::protocol::AsyncOtherEditor>,
+    },
     GuardObserved {
         guard: crate::guarded_input::protocol::ObservedReply,
     },

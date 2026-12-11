@@ -1,6 +1,15 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
-use lazysh_common::codex_async_question::{async_queue_seen, async_text_seen};
+use lazysh_common::codex_async_question::{
+    async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
+    async_other_text_fits, async_queue_seen, async_text_draft_seen, async_text_seen,
+    AsyncOtherCaret,
+};
+use lazysh_common::codex_blocking_question::{
+    blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
+    blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
+    BlockingQuestion,
+};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -122,6 +131,7 @@ pub(crate) fn input_guard(
     window: &str,
     pane: &str,
     bracketed: bool,
+    editor_cursor: Option<EditorCursor>,
 ) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
@@ -140,6 +150,15 @@ pub(crate) fn input_guard(
     ];
     if bracketed {
         pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
+    }
+    if let Some(cursor) = editor_cursor {
+        pane_checks.extend([
+            "#{==:#{cursor_flag},1}".into(),
+            format!("#{{==:#{{cursor_x}},{}}}", cursor.x),
+            format!("#{{==:#{{cursor_y}},{}}}", cursor.y),
+            format!("#{{==:#{{pane_width}},{}}}", cursor.width),
+            format!("#{{==:#{{pane_height}},{}}}", cursor.height),
+        ]);
     }
     let all = |checks: Vec<String>| {
         checks
@@ -183,6 +202,11 @@ pub enum Action {
     Release {
         receipt: String,
     },
+    ObserveAsyncOther {
+        receipt: String,
+        source: Source,
+        seen: Vec<String>,
+    },
     Input {
         receipt: String,
         source: Source,
@@ -213,12 +237,17 @@ impl Action {
                 destination.validate()?;
                 source.validate()
             }
-            Self::Release { receipt } | Self::Input { receipt, .. }
+            Self::Release { receipt }
+            | Self::ObserveAsyncOther { receipt, .. }
+            | Self::Input { receipt, .. }
                 if receipt.len() != 36 || uuid::Uuid::parse_str(receipt).is_err() =>
             {
                 Err(invalid())
             }
             Self::Release { .. } => Ok(()),
+            Self::ObserveAsyncOther { source, seen, .. } => {
+                validate_async_other_observation(source, seen)
+            }
             Self::Input { source, input, .. } => {
                 source.validate()?;
                 input.validate_for(source)
@@ -226,6 +255,14 @@ impl Action {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherEditKey {
+    End,
+    Clear,
+    Submit,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
@@ -292,6 +329,44 @@ pub enum Input {
     },
     /// One line into an empty Codex async free-text question, without Enter, only while its screen still matches.
     TypeAsyncQuestion {
+        text: String,
+        seen: Vec<String>,
+    },
+    /// A modified horizontal arrow in an expanded Codex question.
+    NavigateAsyncQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Ctrl+] skips the exact expanded Codex question.
+    SkipAsyncQuestion {
+        seen: Vec<String>,
+    },
+    /// Ctrl+U clears a single visible draft in the exact Codex async text field.
+    ClearAsyncQuestion {
+        seen: Vec<String>,
+    },
+    /// A fixed editor-only key on an exact, currently focused edited Other row.
+    EditAsyncOther {
+        key: OtherEditKey,
+        seen: Vec<String>,
+    },
+    /// One guarded move or Enter on the exact blocking question or confirmation (never both).
+    PickBlockingQuestion {
+        rows: i8,
+        enter: bool,
+        seen: Vec<String>,
+    },
+    /// One unmodified horizontal arrow only where the exact blocking question advertises a neighboring page.
+    NavigateBlockingQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Tab toggles the exact blocking Codex question notes editor.
+    ToggleBlockingNotes {
+        seen: Vec<String>,
+    },
+    /// Literal short text only into an exact empty blocking Codex notes editor, without Enter.
+    TypeBlockingNotes {
         text: String,
         seen: Vec<String>,
     },
@@ -403,6 +478,93 @@ fn seen_valid(seen: &[String]) -> bool {
         && seen.iter().filter(|row| text(row)).count() >= SEEN_TEXT_ROWS
 }
 
+pub(crate) fn validate_async_other_observation(source: &Source, seen: &[String]) -> Result<()> {
+    source.validate()?;
+    if source.agent == Agent::Codex
+        && source.view == View::Conversation
+        && edited_other(seen).is_some()
+    {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
+}
+fn edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
+    if !seen_valid(seen) {
+        return None;
+    }
+    async_edited_other(seen)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EditorCursor {
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+impl EditorCursor {
+    fn parse(rows: &[String]) -> Option<Self> {
+        let [row] = rows else {
+            return None;
+        };
+        let fields = row.split('|').collect::<Vec<_>>();
+        let [flag, x, y, width, height] = fields.as_slice() else {
+            return None;
+        };
+        if *flag != "1" {
+            return None;
+        }
+        let [x, y, width, height] =
+            [*x, *y, *width, *height].map(|v| v.parse::<u16>().ok().map(usize::from));
+        let (x, y, width, height) = (x?, y?, width?, height?);
+        (x < width && y < height).then_some(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+    fn editor(self, styled: &[String], seen: &[String]) -> Option<AsyncOtherEditor> {
+        if styled.len() != self.height {
+            return None;
+        }
+        let screen = lazysh_common::terminal_ink::HostScreen::parse(&styled.join("\n"));
+        let mut rows = screen.rows;
+        // capture-pane may end in a blank row; only pad explicit trailing rows.
+        if rows.len() > self.height {
+            return None;
+        }
+        rows.resize(self.height, String::new());
+        if !seen_valid(seen) {
+            return None;
+        }
+        let (value, at_end) = async_other_editor(
+            &rows,
+            &screen.ink,
+            seen,
+            AsyncOtherCaret {
+                x: self.x,
+                y: self.y,
+                width: self.width,
+                height: self.height,
+                visible: true,
+            },
+        )?;
+        Some(AsyncOtherEditor {
+            value: value.to_owned(),
+            at_end,
+        })
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AsyncOtherEditor {
+    value: String,
+    at_end: bool,
+}
+
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
 /// changed, or drawn twice is not the one the card was read from.
 fn shows_once(screen: &[String], seen: &[String]) -> bool {
@@ -412,12 +574,21 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
             .collect::<Vec<_>>()
     };
     let (screen, seen) = (rows(screen), rows(seen));
-    !seen.is_empty()
-        && screen
-            .windows(seen.len())
-            .filter(|run| *run == seen)
-            .count()
-            == 1
+    if seen.is_empty() {
+        return false;
+    }
+    let mut matches = screen
+        .windows(seen.len())
+        .enumerate()
+        .filter(|(_, run)| *run == seen);
+    let Some((start, _)) = matches.next() else {
+        return false;
+    };
+    matches.next().is_none()
+        && blocking_question_tail_complete(
+            &seen,
+            screen[start + seen.len()..].iter().map(String::as_str),
+        )
 }
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";
@@ -450,7 +621,10 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if let Self::Type { text } | Self::TypeAsyncQuestion { text, .. } = self {
+        if let Self::Type { text }
+        | Self::TypeAsyncQuestion { text, .. }
+        | Self::TypeBlockingNotes { text, .. } = self
+        {
             if !(1..=TYPE_MAX).contains(&text.len())
                 || text
                     .chars()
@@ -487,6 +661,54 @@ impl Input {
             Self::TypeAsyncQuestion { seen, .. } if !seen_valid(seen) || !async_text_seen(seen) => {
                 return Err(invalid())
             }
+            Self::NavigateAsyncQuestion { next, seen }
+                if !seen_valid(seen) || !async_navigation_seen(seen, *next) =>
+            {
+                return Err(invalid())
+            }
+            Self::SkipAsyncQuestion { seen }
+                if !seen_valid(seen) || !async_navigation_seen(seen, false) =>
+            {
+                return Err(invalid())
+            }
+            Self::ClearAsyncQuestion { seen }
+                if !seen_valid(seen) || !async_text_draft_seen(seen) =>
+            {
+                return Err(invalid())
+            }
+            Self::EditAsyncOther { seen, .. } if edited_other(seen).is_none() => {
+                return Err(invalid())
+            }
+            Self::PickBlockingQuestion { rows, enter, seen }
+                if !seen_valid(seen)
+                    || !(-9..=9).contains(rows)
+                    || (*rows == 0 && !enter)
+                    || (*rows != 0 && *enter)
+                    || if *enter {
+                        !blocking_question_submit_seen(seen)
+                    } else {
+                        !blocking_question_move_seen(seen, *rows)
+                    } =>
+            {
+                return Err(invalid())
+            }
+            Self::NavigateBlockingQuestion { next, seen }
+                if !seen_valid(seen) || !blocking_question_navigate_seen(seen, *next) =>
+            {
+                return Err(invalid())
+            }
+            Self::ToggleBlockingNotes { seen }
+                if !seen_valid(seen) || !blocking_question_toggle_seen(seen) =>
+            {
+                return Err(invalid())
+            }
+            Self::TypeBlockingNotes { text, seen }
+                if text == "Add notes"
+                    || !seen_valid(seen)
+                    || blocking_question_seen(seen) != Some(BlockingQuestion::EmptyNotes) =>
+            {
+                return Err(invalid())
+            }
             Self::Dismiss { seen } | Self::Back { seen } | Self::Next { seen }
                 if !seen_valid(seen) =>
             {
@@ -508,9 +730,22 @@ impl Input {
         // Rewind is Codex's: its keys are never sent to another program.
         if matches!(
             self,
-            Self::Rewind { .. } | Self::OpenAsyncQuestion { .. } | Self::TypeAsyncQuestion { .. }
+            Self::Rewind { .. }
+                | Self::OpenAsyncQuestion { .. }
+                | Self::TypeAsyncQuestion { .. }
+                | Self::NavigateAsyncQuestion { .. }
+                | Self::SkipAsyncQuestion { .. }
+                | Self::ClearAsyncQuestion { .. }
+                | Self::EditAsyncOther { .. }
+                | Self::PickBlockingQuestion { .. }
+                | Self::NavigateBlockingQuestion { .. }
+                | Self::ToggleBlockingNotes { .. }
+                | Self::TypeBlockingNotes { .. }
         ) && source.agent != Agent::Codex
         {
+            return Err(invalid());
+        }
+        if matches!(self, Self::EditAsyncOther { .. }) && source.view != View::Conversation {
             return Err(invalid());
         }
         if source.view == View::Dialog && !matches!(self, Self::Pick { .. } | Self::Dismiss { .. })
@@ -523,6 +758,26 @@ impl Input {
             return Err(invalid());
         }
         Ok(())
+    }
+    pub(crate) fn is_blocking_question(&self) -> bool {
+        matches!(
+            self,
+            Self::PickBlockingQuestion { .. }
+                | Self::NavigateBlockingQuestion { .. }
+                | Self::ToggleBlockingNotes { .. }
+                | Self::TypeBlockingNotes { .. }
+        )
+    }
+    pub(crate) fn requires_blocking_pages(&self) -> bool {
+        match self {
+            Self::NavigateBlockingQuestion { .. } => true,
+            Self::PickBlockingQuestion { seen, .. }
+            | Self::ToggleBlockingNotes { seen }
+            | Self::TypeBlockingNotes { seen, .. } => seen
+                .first()
+                .is_none_or(|row| row != "  Question 1/1 (1 unanswered)"),
+            _ => false,
+        }
     }
     /// How many times Ctrl+U clears the box: once for the text of each line and once for each break, and once more for the line the caret is on.
     pub(crate) fn clear_presses(&self) -> Option<usize> {
@@ -551,7 +806,9 @@ impl Input {
     fn keys(&self, pane: &str) -> Result<String> {
         self.validate()?;
         let command = match self {
-            Self::Send { text } | Self::TypeAsyncQuestion { text, .. } => {
+            Self::Send { text }
+            | Self::TypeAsyncQuestion { text, .. }
+            | Self::TypeBlockingNotes { text, .. } => {
                 // Only generated ASCII hex enters tmux's newline-framed parser.
                 let bytes = text
                     .as_bytes()
@@ -570,7 +827,40 @@ impl Input {
                     }
                 )
             }
-            Self::OpenAsyncQuestion { .. } => format!("send-keys -t {pane} S-Left"),
+            Self::OpenAsyncQuestion { .. } | Self::NavigateAsyncQuestion { next: true, .. } => {
+                format!("send-keys -t {pane} S-Left")
+            }
+            Self::NavigateAsyncQuestion { next: false, .. } => {
+                format!("send-keys -t {pane} S-Right")
+            }
+            Self::SkipAsyncQuestion { .. } => format!("send-keys -t {pane} C-]"),
+            Self::ClearAsyncQuestion { .. } => format!("send-keys -t {pane} C-u"),
+            Self::EditAsyncOther { key, .. } => format!(
+                "send-keys -t {pane} {}",
+                match key {
+                    OtherEditKey::End => "C-e",
+                    OtherEditKey::Clear => "C-u",
+                    OtherEditKey::Submit => "Enter",
+                }
+            ),
+            Self::PickBlockingQuestion { rows, enter, .. } => {
+                let keys = if *enter {
+                    "Enter".to_owned()
+                } else {
+                    std::iter::repeat_n(
+                        if *rows < 0 { "Up" } else { "Down" },
+                        usize::from(rows.unsigned_abs()),
+                    )
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                };
+                format!("send-keys -t {pane} {keys}")
+            }
+            Self::NavigateBlockingQuestion { next, .. } => format!(
+                "send-keys -t {pane} {}",
+                if *next { "Right" } else { "Left" }
+            ),
+            Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -749,6 +1039,9 @@ pub enum Reply {
         next_operation: u32,
     },
     Released,
+    AsyncOther {
+        editor: Option<AsyncOtherEditor>,
+    },
     /// `None` when the platform or the live process cannot prove the identity.
     ServerInstance {
         instance: Option<String>,
@@ -840,7 +1133,7 @@ impl Control {
             Action::Gate { .. } => false,
             Action::Input { .. } | Action::Bind { .. } => true,
             Action::Release { receipt } => self.chat.as_ref().is_some_and(|r| r.token == *receipt),
-            Action::Snapshot | Action::ServerInstance => false,
+            Action::Snapshot | Action::ObserveAsyncOther { .. } | Action::ServerInstance => false,
         };
         if retire {
             self.chat = None;
@@ -958,6 +1251,7 @@ impl Control {
         target: &Destination,
         agent: &Agent,
         input: &Input,
+        editor_cursor: Option<EditorCursor>,
         budget: &mut usize,
     ) -> Result<()> {
         let guard = input_guard(
@@ -966,6 +1260,7 @@ impl Control {
             &target.window_id,
             &target.pane_id,
             matches!(input, Input::Insert { .. }),
+            editor_cursor,
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
@@ -1044,6 +1339,32 @@ impl Control {
             .await?;
         Ok(shows_once(&rows, seen))
     }
+    // Same exact bound pane, with the visible caret sampled on both sides of the screen read.
+    async fn observe_async_other(
+        &mut self,
+        pane: &str,
+        seen: &[String],
+        budget: &mut usize,
+    ) -> Result<Option<(EditorCursor, AsyncOtherEditor)>> {
+        let metadata = format!("display-message -p -t {pane} '#{{cursor_flag}}|#{{cursor_x}}|#{{cursor_y}}|#{{pane_width}}|#{{pane_height}}'");
+        let Some(before) = EditorCursor::parse(&self.command(&metadata, budget).await?) else {
+            return Ok(None);
+        };
+        let rows = self
+            .command(&format!("capture-pane -ep -t {pane}"), budget)
+            .await?;
+        let Some(editor) = before.editor(&rows, seen) else {
+            return Ok(None);
+        };
+        let after = EditorCursor::parse(&self.command(&metadata, budget).await?);
+        if after != Some(before) {
+            return Ok(None);
+        }
+        let again = self
+            .command(&format!("capture-pane -ep -t {pane}"), budget)
+            .await?;
+        Ok((before.editor(&again, seen).as_ref() == Some(&editor)).then_some((before, editor)))
+    }
     pub(super) async fn chat_action(
         &mut self,
         lease: &AccessLease,
@@ -1096,6 +1417,27 @@ impl Control {
                 }
                 Ok(Reply::Released)
             }
+            Action::ObserveAsyncOther {
+                receipt,
+                source,
+                seen,
+            } => {
+                let bound = self
+                    .chat
+                    .as_ref()
+                    .filter(|bound| bound.token == receipt && bound.source == source)
+                    .ok_or_else(stale)?;
+                let (destination, owner) = (bound.destination.clone(), bound.owner.clone());
+                owner.check()?;
+                self.chat_ready(&destination, budget).await?;
+                let editor = self
+                    .observe_async_other(&destination.pane_id, &seen, budget)
+                    .await?
+                    .map(|(_, editor)| editor);
+                owner.check()?;
+                lease.check()?;
+                Ok(Reply::AsyncOther { editor })
+            }
             Action::Input {
                 receipt,
                 source,
@@ -1114,11 +1456,47 @@ impl Control {
                 self.chat_ready(&bound.destination, budget).await?;
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
-                if let Input::Pick { seen, .. }
+                let mut editor_cursor = None;
+                let other_text = match &input {
+                    Input::TypeAsyncQuestion { seen, text } if async_other_seen(seen) => {
+                        Some((seen, text))
+                    }
+                    _ => None,
+                };
+                if let Input::EditAsyncOther { key, seen } = &input {
+                    let observed = self
+                        .observe_async_other(&bound.destination.pane_id, seen, budget)
+                        .await?;
+                    let Some((cursor, _)) = observed.filter(|(_, editor)| {
+                        !editor.value.is_empty() && (*key == OtherEditKey::End || editor.at_end)
+                    }) else {
+                        self.chat = Some(bound);
+                        return Err(screen());
+                    };
+                    editor_cursor = Some(cursor);
+                } else if let Some((seen, text)) = other_text {
+                    let observed = self
+                        .observe_async_other(&bound.destination.pane_id, seen, budget)
+                        .await?;
+                    let Some((cursor, _)) = observed.filter(|(cursor, editor)| {
+                        editor.value.is_empty() && async_other_text_fits(seen, text, cursor.width)
+                    }) else {
+                        self.chat = Some(bound);
+                        return Err(screen());
+                    };
+                    editor_cursor = Some(cursor);
+                } else if let Input::Pick { seen, .. }
                 | Input::Dismiss { seen }
                 | Input::Rewind { seen, .. }
                 | Input::OpenAsyncQuestion { seen }
                 | Input::TypeAsyncQuestion { seen, .. }
+                | Input::NavigateAsyncQuestion { seen, .. }
+                | Input::SkipAsyncQuestion { seen }
+                | Input::ClearAsyncQuestion { seen }
+                | Input::PickBlockingQuestion { seen, .. }
+                | Input::NavigateBlockingQuestion { seen, .. }
+                | Input::ToggleBlockingNotes { seen }
+                | Input::TypeBlockingNotes { seen, .. }
                 | Input::Back { seen }
                 | Input::Next { seen } = &input
                 {
@@ -1153,8 +1531,14 @@ impl Control {
                 }
                 // Dispatch cutoff: after this write begins, cancellation cannot
                 // recall bytes. A failed/partial response retires the actor.
-                self.chat_dispatch(&bound.destination, &bound.source.agent, &input, budget)
-                    .await?;
+                self.chat_dispatch(
+                    &bound.destination,
+                    &bound.source.agent,
+                    &input,
+                    editor_cursor,
+                    budget,
+                )
+                .await?;
                 // The key has no echo of its own: the status line is the only proof of where the cycle landed.
                 let mode = match input {
                     Input::CycleMode {} => {
@@ -2006,6 +2390,358 @@ mod tests {
         }
     }
 
+    fn assert_codex_question_source(input: &Input) {
+        assert!(input
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert!(input
+            .validate_for(&ordinary_source_for(Agent::Claude))
+            .is_err());
+        assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+    }
+
+    #[test]
+    fn codex_blocking_notes_have_only_the_exact_tab_and_literal_text_keys() {
+        let choices =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+        let empty = include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-empty.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let written: Vec<_> = empty
+            .iter()
+            .map(|row| {
+                row.replace("  › 2.", "    2.")
+                    .replace("    3.", "  › 3.")
+                    .replace("Add notes", "Violet")
+            })
+            .collect();
+        let toggle = Input::ToggleBlockingNotes {
+            seen: choices.clone(),
+        };
+        let moved = Input::PickBlockingQuestion {
+            rows: 2,
+            enter: false,
+            seen: choices.clone(),
+        };
+        assert!(moved
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert_eq!(moved.keys("%1").unwrap(), "send-keys -t %1 Down Down");
+        for rows in [-1, 3] {
+            assert!(Input::PickBlockingQuestion {
+                rows,
+                enter: false,
+                seen: choices.clone()
+            }
+            .validate()
+            .is_err());
+        }
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: written.clone()
+        }
+        .validate()
+        .is_ok());
+        assert!(Input::PickBlockingQuestion {
+            rows: 1,
+            enter: true,
+            seen: choices.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(Input::PickBlockingQuestion {
+            rows: 1,
+            enter: false,
+            seen: written.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: empty.clone()
+        }
+        .validate()
+        .is_err());
+        let typed = Input::TypeBlockingNotes {
+            text: "Violet".into(),
+            seen: empty.clone(),
+        };
+        for input in [&toggle, &typed] {
+            assert_codex_question_source(input);
+            assert!(!input.is_key_answer());
+        }
+        assert_eq!(toggle.keys("%1").unwrap(), "send-keys -t %1 Tab");
+        assert_eq!(
+            typed.keys("%1").unwrap(),
+            "send-keys -t %1 -H 56 69 6f 6c 65 74"
+        );
+        assert!(Input::ToggleBlockingNotes {
+            seen: written.clone()
+        }
+        .validate()
+        .is_ok());
+        for seen in [choices, written] {
+            assert!(Input::TypeBlockingNotes {
+                text: "x".into(),
+                seen
+            }
+            .validate()
+            .is_err());
+        }
+        assert!(Input::TypeBlockingNotes {
+            text: "Add notes".into(),
+            seen: empty
+        }
+        .validate()
+        .is_err());
+        if let Some(bytes) = bytes_received_by_a_real_pane(toggle, 1) {
+            assert_eq!(bytes, "09");
+        }
+        if let Some(bytes) = bytes_received_by_a_real_pane(typed, 6) {
+            assert_eq!(bytes, "56 69 6f 6c 65 74");
+        }
+    }
+
+    #[test]
+    fn edited_codex_other_requires_the_visible_caret_on_the_complete_final_row() {
+        let seen = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other-typed.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let mut screen = vec![String::new(); 18];
+        screen.extend(seen.clone());
+        screen.resize(30, String::new());
+        let parse = |sample: &str| EditorCursor::parse(&[sample.to_owned()]);
+        let end = parse("1|13|26|100|30").unwrap();
+        let middle = parse("1|12|26|100|30").unwrap();
+        assert_eq!(
+            end.editor(&screen, &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: true
+            })
+        );
+        assert_eq!(
+            middle.editor(&screen, &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: false
+            })
+        );
+        for sample in [
+            "0|13|26|100|30",
+            "1|13|25|100|30",
+            "1|6|26|100|30",
+            "1|14|26|100|30",
+            "1|12|26|13|30",
+            "1|13|26|100|29",
+            "1|13|26|100|30|extra",
+        ] {
+            assert!(
+                parse(sample)
+                    .and_then(|cursor| cursor.editor(&screen, &seen))
+                    .is_none(),
+                "{sample}"
+            );
+        }
+        let broken = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Mosaic "))
+            .collect::<Vec<_>>();
+        assert!(edited_other(&broken).is_none());
+        let mut wrapped = seen.clone();
+        wrapped.insert(9, "       suffix".into());
+        assert!(edited_other(&wrapped).is_none());
+        let blank = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Other"))
+            .collect::<Vec<_>>();
+        assert!(edited_other(&blank).is_some());
+        let mut literal_screen = screen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Other"))
+            .collect::<Vec<_>>();
+        let start = parse("1|7|26|100|30").unwrap();
+        assert_eq!(
+            start.editor(&literal_screen, &blank),
+            Some(AsyncOtherEditor {
+                value: "Other".into(),
+                at_end: false
+            })
+        );
+        literal_screen[26] = literal_screen[26].replace("Other", "\x1b[2mOther\x1b[0m");
+        assert_eq!(
+            start.editor(&literal_screen, &blank),
+            Some(AsyncOtherEditor {
+                value: String::new(),
+                at_end: true
+            })
+        );
+
+        let changed = screen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Violet"))
+            .collect::<Vec<_>>();
+        assert!(end.editor(&changed, &seen).is_none());
+        for (key, expected) in [
+            (OtherEditKey::End, "C-e"),
+            (OtherEditKey::Clear, "C-u"),
+            (OtherEditKey::Submit, "Enter"),
+        ] {
+            let input = Input::EditAsyncOther {
+                key,
+                seen: seen.clone(),
+            };
+            let mut source = ordinary_source_for(Agent::Codex);
+            assert!(input.validate_for(&source).is_err());
+            source.view = View::Conversation;
+            assert!(input.validate_for(&source).is_ok());
+            source.agent = Agent::Claude;
+            assert!(input.validate_for(&source).is_err());
+            assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+            assert!(!input.is_key_answer());
+            assert_eq!(
+                input.keys("%1").unwrap(),
+                format!("send-keys -t %1 {expected}")
+            );
+        }
+    }
+
+    #[test]
+    fn codex_blocking_pages_use_only_the_advertised_neighbor_and_complete_note_footer() {
+        let choices =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt");
+        let first = choices
+            .replace("1/1 (1 unanswered)", "1/2 (2 unanswered)")
+            .replace(
+                "  esc to interrupt",
+                "  ←/→ to navigate questions\n  esc to interrupt",
+            )
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let next = Input::NavigateBlockingQuestion {
+            next: true,
+            seen: first.clone(),
+        };
+        assert_codex_question_source(&next);
+        assert_eq!(next.keys("%1").unwrap(), "send-keys -t %1 Right");
+        assert!(!next.is_key_answer());
+        assert!(next.requires_blocking_pages());
+        assert!(Input::NavigateBlockingQuestion {
+            next: false,
+            seen: first
+        }
+        .validate()
+        .is_err());
+        if let Some(bytes) = bytes_received_by_a_real_pane(next, 3) {
+            assert_eq!(bytes, "1b 5b 43");
+        }
+        let stored = include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-empty.txt")
+            .replace("1/1 (1 unanswered)", "2/2")
+            .replace("Add notes", "Violet")
+            .replace(
+                "enter to submit answer",
+                "enter to submit all\n  ←/→ to navigate questions",
+            )
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let editing = stored[..stored.len() - 1].to_vec();
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: editing.clone()
+        }
+        .validate()
+        .is_ok());
+        assert!(!shows_once(&stored, &editing));
+        assert!(shows_once(&stored, &stored));
+        assert!(Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: stored
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn codex_async_clear_only_accepts_the_exact_existing_text() {
+        let draft = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text-draft.txt");
+        let seen = draft.lines().map(str::to_owned).collect::<Vec<_>>();
+        let clear = Input::ClearAsyncQuestion { seen };
+        assert!(clear
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert!(clear
+            .validate_for(&ordinary_source_for(Agent::Claude))
+            .is_err());
+        assert!(clear.validate_for(&dialog_source(Agent::Codex)).is_err());
+        assert_eq!(clear.keys("%1").unwrap(), "send-keys -t %1 C-u");
+        assert!(!clear.is_key_answer());
+        assert!(Input::ClearAsyncQuestion {
+            seen: draft
+                .replace("Lime", "Type your answer")
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn codex_async_navigation_has_only_the_advertised_keys() {
+        let choice = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let text =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-next-unanswered.txt")
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+        for (input, key) in [
+            (
+                Input::NavigateAsyncQuestion {
+                    next: true,
+                    seen: choice.clone(),
+                },
+                "S-Left",
+            ),
+            (
+                Input::NavigateAsyncQuestion {
+                    next: false,
+                    seen: text.clone(),
+                },
+                "S-Right",
+            ),
+            (Input::SkipAsyncQuestion { seen: text.clone() }, "C-]"),
+        ] {
+            assert_codex_question_source(&input);
+            assert_eq!(input.keys("%1").unwrap(), format!("send-keys -t %1 {key}"));
+            assert!(!input.is_key_answer());
+        }
+        assert!(Input::NavigateAsyncQuestion {
+            next: true,
+            seen: text
+        }
+        .validate()
+        .is_err());
+        assert!(Input::SkipAsyncQuestion {
+            seen: vec!["wrong".into()]
+        }
+        .validate()
+        .is_err());
+    }
+
     #[test]
     fn codex_async_queue_opens_with_shift_left_and_types_without_enter() {
         let screen = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-queued.txt");
@@ -2028,23 +2764,35 @@ mod tests {
             &screen.lines().map(str::to_owned).collect::<Vec<_>>(),
             &seen
         ));
-        let form = include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt");
-        let seen = form.lines().map(str::to_owned).collect::<Vec<_>>();
-        let typed = Input::TypeAsyncQuestion {
-            text: "Mosaic".into(),
-            seen: seen.clone(),
-        };
-        assert!(typed
-            .validate_for(&ordinary_source_for(Agent::Codex))
-            .is_ok());
-        assert_eq!(
-            typed.keys("%1").unwrap(),
-            "send-keys -t %1 -H 4d 6f 73 61 69 63"
-        );
-        assert!(!typed.is_key_answer());
+        for form in [
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-text.txt"),
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt"),
+        ] {
+            let seen = form.lines().map(str::to_owned).collect::<Vec<_>>();
+            let typed = Input::TypeAsyncQuestion {
+                text: "Mosaic".into(),
+                seen: seen.clone(),
+            };
+            assert!(typed
+                .validate_for(&ordinary_source_for(Agent::Codex))
+                .is_ok());
+            assert_eq!(
+                typed.keys("%1").unwrap(),
+                "send-keys -t %1 -H 4d 6f 73 61 69 63"
+            );
+            assert!(!typed.is_key_answer());
+            assert!(Input::TypeAsyncQuestion {
+                text: "Mosaic\n".into(),
+                seen
+            }
+            .validate()
+            .is_err());
+        }
+        let edited =
+            include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other-typed.txt");
         assert!(Input::TypeAsyncQuestion {
-            text: "Mosaic\n".into(),
-            seen
+            text: "Another".into(),
+            seen: edited.lines().map(str::to_owned).collect(),
         }
         .validate()
         .is_err());

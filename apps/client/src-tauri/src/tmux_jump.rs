@@ -267,7 +267,7 @@ pub(crate) async fn handshake(
 ) -> Option<Identity> {
     // A handshake timeout preserves accumulated bytes and the terminal.
     // The caller's close-owned channel handles cancellation of the attachment.
-    tokio::time::timeout(DEADLINE, async {
+    let result = tokio::time::timeout(DEADLINE, async {
         loop {
             if let Some(found) = take_frame(bytes, marker) {
                 return Some(found);
@@ -285,9 +285,19 @@ pub(crate) async fn handshake(
             }
         }
     })
-    .await
-    .ok()
-    .flatten()
+    .await;
+    #[cfg(test)]
+    if !matches!(&result, Ok(Some(_))) {
+        eprintln!(
+            "owned tmux binding stage=handshake outcome={}",
+            if result.is_err() {
+                "deadline"
+            } else {
+                "no-identity"
+            }
+        );
+    }
+    result.ok().flatten()
 }
 
 /// What one read of a control stream produced.
@@ -830,9 +840,14 @@ pub(crate) async fn prepare_command(
     binary: Binary,
 ) -> Option<Control> {
     let deadline = tokio::time::Instant::now() + DEADLINE;
-    let channel = ssh::open_owned_channel(handle, lease, deadline)
-        .await
-        .ok()?;
+    let channel = match ssh::open_owned_channel(handle, lease, deadline).await {
+        Ok(channel) => channel,
+        Err(_error) => {
+            #[cfg(test)]
+            eprintln!("owned tmux binding stage=channel-open outcome=refused");
+            return None;
+        }
+    };
     let wire = SshWire {
         channel,
         command: Some(command),
@@ -850,15 +865,29 @@ async fn establish(
     lease: &AccessLease,
     deadline: tokio::time::Instant,
 ) -> Option<Control> {
+    #[cfg(test)]
+    let mut stage = "wire-start";
     let operation = async {
         control.bytes = control.wire.start().await?;
         let mut budget = LIMIT;
+        #[cfg(test)]
+        {
+            stage = "initial-block";
+        }
         control.block(&mut budget).await?;
+        #[cfg(test)]
+        {
+            stage = "display-identity";
+        }
         loop {
             if control.current(&mut budget).await?.is_some() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        #[cfg(test)]
+        {
+            stage = "admission";
         }
         let admission = control.identity.admission();
         let rows = control
@@ -872,8 +901,23 @@ async fn establish(
         }
         Ok::<_, SshError>(())
     };
-    let result = tokio::select! {biased; _=lease.cancelled()=>None, result=tokio::time::timeout_at(deadline,operation)=>result.ok().and_then(std::result::Result::ok)};
-    if result.is_none() {
+    let result = tokio::select! {biased; _=lease.cancelled()=>None, result=tokio::time::timeout_at(deadline,operation)=>Some(result)};
+    if !matches!(&result, Some(Ok(Ok(())))) {
+        #[cfg(test)]
+        {
+            let outcome = match &result {
+                None => "cancelled",
+                Some(Err(_)) => "deadline",
+                Some(Ok(Err(error))) => match error.kind() {
+                    "tmux_protocol" => "protocol",
+                    "tmux_unavailable" => "unavailable",
+                    "tmux_stale" => "stale",
+                    _ => "other",
+                },
+                Some(Ok(Ok(()))) => unreachable!(),
+            };
+            eprintln!("owned tmux binding stage={stage} outcome={outcome}");
+        }
         // A rejected binding may already hold an attached control client.
         tauri::async_runtime::spawn(control.detach());
         return None;

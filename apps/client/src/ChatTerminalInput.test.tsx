@@ -6,9 +6,9 @@ import {invoke} from '@tauri-apps/api/core';
 import {applyAccessStatus,bindProtectedInvoke,captureAccess} from './access';
 import {transcriptAgents,type TranscriptAgentId} from './transcriptSources';
 import {t,uiI18n} from './i18n/core';
-import ChatTerminalInput,{type TerminalControl,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
+import ChatTerminalInput,{type TerminalControl,parseAsyncOtherEditor,parseTerminalBinding,parseTerminalCycle,parseTerminalDelivered,parseTerminalSnapshot,parseHerdrPrepared,parseHerdrCapabilities,validTerminalSource,validTerminalDraft} from './ChatTerminalInput';
 
-import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrChatReply} from './test/herdrChat';
+import {herdrCandidate,herdrReceipt,herdrTarget,herdrPrepared,herdrBound,herdrCapabilities,herdrBlockingQuestionCapability,herdrBlockingQuestionPagesCapability,herdrAsyncOtherCapability,herdrChatReply} from './test/herdrChat';
 import {confirmChatTerminal as confirm} from './test/confirmChatTerminal';
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}));
 import {tmuxChatSource as source,tmuxChatTarget as target,tmuxChatReceipt as receipt,tmuxChatSnapshot as snapshot,tmuxChatBound as bound,tmuxChatReply as nativeReply,tmuxChatReaderSource} from './test/tmuxChat';
@@ -66,6 +66,16 @@ it('keeps the binding and shows no failure when the host refuses a pick because 
   await act(async()=>{expect(await control!.answer({kind:'pick',rows:1,enter:false,seen})).toBe(true);});
   expect(actions().filter(action=>action.kind==='input').map(action=>[action.operation,(action.input as {seen:string[]}).seen])).toEqual([[1,seen],[1,seen]]);
   expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
+it('refuses plain text through a pick-only startup binding before spending an operation',async()=>{
+  let control:TerminalControl|undefined;
+  fixture({source:{agent:'claude',path:'',view:'dialog',inlineImages:false},onControl:value=>{control=value;}});
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  expect(control?.dialogText).toBe(false);
+  await act(async()=>{expect(await control!.answer({kind:'type',text:'/srv/project'})).toBe(false);});
+  const seen=['Select model','1. One','2. Two','Enter to select'];
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
+  expect(actions().filter(action=>action.kind==='input')).toEqual([expect.objectContaining({operation:1,input:{kind:'pick',rows:0,enter:true,seen}})]);
 });
 it('reconnects Codex question controls without replaying the composer draft or an answer',async()=>{
   let control:TerminalControl|undefined;
@@ -194,14 +204,90 @@ function herdrFixture(overrides:Partial<ComponentProps<typeof ChatTerminalInput>
   vi.mocked(invoke).mockImplementation(herdrChatReply);
   return fixture({labels:herdrLabels,...overrides});
 }
+it.each(['old','malformed','current'] as const)('uses only the exact running Herdr feature proof (%s)',async mode=>{
+  let control:TerminalControl|undefined;
+  const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
+  herdrFixture({source:reader,onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    if((args as {action:{kind:string}}).action.kind==='capabilities') {
+      if(mode==='old')return Promise.reject({kind:'herdr_chat_unavailable'});
+      return Promise.resolve(mode==='malformed'?{...herdrCapabilities,unexpected:true}:herdrCapabilities);
+    }
+    return herdrChatReply(command,args);
+  });
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  const advertised=mode==='current';
+  expect(control).toMatchObject({pickSpace:advertised,asyncQuestions:advertised,advancedAsyncQuestions:advertised});
+  const seen=['Pick one','1. Yes','Enter to confirm'];
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:false,space:true,seen})).toBe(advertised);});
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
+  expect(actions().filter(a=>a.kind==='input').map(a=>a.operation)).toEqual(advertised?[1,2]:[1]);
+  expect(actions().filter(a=>a.kind==='release')).toEqual([]);
+  expect(control?.ready).toBe(true);
+});
+it.each(['old','false','malformed','current'] as const)('negotiate blocking notes separately without revoking ordinary Herdr input (%s)',async mode=>{
+  let control:TerminalControl|undefined;
+  herdrFixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    if((args as {action:{kind:string}}).action.kind==='blocking_question_capability'){
+      if(mode==='old')return Promise.reject({kind:'herdr_chat_unavailable'});
+      if(mode==='malformed')return Promise.resolve({...herdrBlockingQuestionCapability,extra:true});
+      return Promise.resolve({...herdrBlockingQuestionCapability,supported:mode==='current'});
+    }
+    return herdrChatReply(command,args);
+  });
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  const supported=mode==='current',seen=['Question','1. Yes','Enter to confirm'];
+  expect(control).toMatchObject({pickSpace:true,asyncQuestions:true,blockingNotes:supported});
+  await act(async()=>{expect(await control!.answer({kind:'toggle_blocking_notes',seen})).toBe(supported);});
+  await act(async()=>{expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true);});
+  expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2]:[1]);
+  expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
+it.each([true,false])('requires a separate page proof but keeps single-question input (%s)',async supported=>{
+  let control:TerminalControl|undefined;
+  herdrFixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='blocking_question_pages_capability'&&!supported?Promise.reject({kind:'herdr_chat_unavailable'}):herdrChatReply(command,args));
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  expect(control).toMatchObject({blockingNotes:true,blockingPages:supported});
+  const single=['  Question 1/1 (1 unanswered)','  Color?'],multi=['  Question 1/2 (2 unanswered)','  Color?'];
+  await act(async()=>{expect(await control!.answer({kind:'toggle_blocking_notes',seen:single})).toBe(true);});
+  await act(async()=>{expect(await control!.answer({kind:'navigate_blocking_question',next:true,seen:multi})).toBe(supported);});
+  await act(async()=>{expect(await control!.answer({kind:'toggle_blocking_notes',seen:multi})).toBe(supported);});
+  expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2,3]:[1]);
+  expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
+it.each([true,false])('requires the edited Other capability without consuming an ordinary operation (%s)',async supported=>{
+  let control:TerminalControl|undefined;
+  herdrFixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},onControl:value=>{control=value;}});
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const kind=(args as {action:{kind:string}}).action.kind;
+    if(kind==='async_other_capability'&&!supported)return Promise.reject({kind:'herdr_chat_unavailable'});
+    if(kind==='observe_async_other')return Promise.resolve({kind:'async_other',editor:{value:'Mosaic',atEnd:true}});
+    return herdrChatReply(command,args);
+  });
+  await confirm();await waitFor(()=>expect(control?.ready).toBe(true));
+  const seen=['• Queued follow-up inputs','  Which color?','    1. Red','  › 2. Mosaic','  enter submit   ^] skip   shift+→ main prompt'];
+  expect(Boolean(control?.inspectAsyncOther)).toBe(supported);
+  if(supported)await act(async()=>expect(await control!.inspectAsyncOther!(seen)).toEqual({value:'Mosaic',atEnd:true}));
+  await act(async()=>expect(await control!.answer({kind:'edit_async_other',key:'clear',seen})).toBe(supported));
+  await act(async()=>expect(await control!.answer({kind:'pick',rows:0,enter:true,seen})).toBe(true));
+  expect(actions().filter(action=>action.kind==='input').map(action=>action.operation)).toEqual(supported?[1,2]:[1]);
+  expect(actions().filter(action=>action.kind==='release')).toEqual([]);
+});
+it('rejects inconsistent or extra running-guard feature fields',()=>{
+  expect(parseHerdrCapabilities(herdrCapabilities)).toEqual({pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true});
+  for(const value of [{...herdrCapabilities,unexpected:true},{...herdrCapabilities,asyncQuestions:false},{}])expect(()=>parseHerdrCapabilities(value)).toThrow();
+});
+
 it('requires explicit guarded Herdr preparation and confirmation on the original child session',async()=>{
   const {sent}=herdrFixture({source:tmuxChatReaderSource('hermes','original-db-session'),draft:'- first\n\t世界'});
   expect(invoke).not.toHaveBeenCalled();expect(screen.queryByText(t('chatTerminalPasteNote'))).toBeNull();await confirm();
-  expect(actions()).toEqual([{kind:'status'},{kind:'prepare',source:tmuxChatReaderSource('hermes','original-db-session')},{kind:'confirm',candidate:herdrCandidate,source:tmuxChatReaderSource('hermes','original-db-session')}]);
+  expect(actions()).toEqual([{kind:'status'},{kind:'prepare',source:tmuxChatReaderSource('hermes','original-db-session')},{kind:'confirm',candidate:herdrCandidate,source:tmuxChatReaderSource('hermes','original-db-session')},{kind:'capabilities'}]);
   for(const value of [herdrTarget.workspace,herdrTarget.tab,herdrTarget.pane,herdrTarget.terminal])expect(screen.getByText(value)).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalSend')}));await screen.findByText(t('chatHerdrSent'));
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalStop')}));await screen.findByText(t('chatHerdrStopRequested'));
-  expect(actions().slice(3)).toEqual([{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:1,input:{kind:'send',text:'- first\n\t世界'}},{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:2,input:{kind:'request_stop'}}]);
+  expect(actions().slice(4)).toEqual([{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:1,input:{kind:'send',text:'- first\n\t世界'}},{kind:'input',receipt:herdrReceipt,source:tmuxChatReaderSource('hermes','original-db-session'),operation:2,input:{kind:'request_stop'}}]);
   expect(sent).toHaveBeenCalledExactlyOnceWith('- first\n\t世界',7);
   expect(vi.mocked(invoke).mock.calls.every(([command,args])=>command==='herdr_chat' && (args as {sessionId:string}).sessionId==='ssh-display')).toBe(true);
   expect(invoke).toHaveBeenLastCalledWith('herdr_chat',expect.anything(),{headers:{'X-Lazysh-Access':'a'.repeat(64)}});
@@ -223,12 +309,12 @@ it('validates exact public Herdr destinations without losing u64 precision',()=>
   expect(parseTerminalBinding({...herdrBound,destination:{...herdrTarget,viewport:{height:24,width:80,y:1,x:0}}},herdrTarget).receipt).toBe(herdrReceipt);
   expect(()=>parseTerminalBinding({...herdrBound,destination:{...herdrTarget,terminal:'other'}},herdrTarget)).toThrow();
 });
-const herdrStaleCases=(['status','prepare','confirm','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
+const herdrStaleCases=(['status','prepare','confirm','capabilities','blocking_question_capability','blocking_question_pages_capability','async_other_capability','input'] as const).flatMap(stage=>(['session','source','backend','lease','unmount'] as const).flatMap(change=>(['success','failure'] as const).map(outcome=>({stage,change,outcome}))));
 it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without replay',async({stage,change,outcome})=>{
-  const {props,sent,view}=herdrFixture();let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
+  const {props,sent,view}=herdrFixture((stage.startsWith('blocking_question_')||stage==='async_other_capability')?{source:{...tmuxChatReaderSource('codex'),view:'conversation'}}:{});let finish!:(value:unknown)=>void,reject!:(error:unknown)=>void;
   vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind===stage?new Promise((yes,no)=>{finish=yes;reject=no;}):herdrChatReply(command,args));
   fireEvent.click(screen.getByRole('button',{name:t('chatTerminalChoose')}));
-  if(stage==='confirm'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
+  if(stage==='confirm'||stage==='capabilities'||stage==='blocking_question_capability'||stage==='blocking_question_pages_capability'||stage==='async_other_capability'||stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalConfirm')}));
   if(stage==='input')fireEvent.click(await screen.findByRole('button',{name:t('chatTerminalSend')}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
   if(change==='session')view.rerender(<ChatTerminalInput {...props} sessionId="replacement"/>);
@@ -236,14 +322,46 @@ it.each(herdrStaleCases)('retires Herdr $stage $outcome after $change without re
   else if(change==='backend')view.rerender(<ChatTerminalInput {...props} labels={{...herdrLabels,backend:'tmux'}}/>);
   else if(change==='lease')await act(async()=>{access(true);access();});
   else view.unmount();
-  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:{kind:'delivered',nextOperation:2});});
+  await act(async()=>{if(outcome==='failure')reject({message:'obsolete detail'});else finish(stage==='status'?{kind:'status',available:true}:stage==='prepare'?herdrPrepared:stage==='confirm'?herdrBound:stage==='capabilities'?herdrCapabilities:stage==='blocking_question_capability'?herdrBlockingQuestionCapability:stage==='blocking_question_pages_capability'?herdrBlockingQuestionPagesCapability:stage==='async_other_capability'?herdrAsyncOtherCapability:{kind:'delivered',nextOperation:2});});
   expect(sent).not.toHaveBeenCalled();expect(screen.queryByRole('alert')).toBeNull();
   if(stage==='status')expect(actions().filter(action=>action.kind==='prepare')).toHaveLength(0);
-  if(outcome==='success' && ['prepare','confirm'].includes(stage) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
+  if((stage==='capabilities'||stage.startsWith('blocking_question_')||stage==='async_other_capability'||(outcome==='success' && ['prepare','confirm'].includes(stage))) && change!=='lease')expect(actions()).toContainEqual({kind:'release',receipt:stage==='prepare'?herdrCandidate:herdrReceipt});
   expect(actions().filter(action=>action.kind==='input')).toHaveLength(stage==='input'?1:0);
 });
 it.each(['en','pt-BR','es'])('keeps Herdr confirmation and raw target labels through %s locale changes',async locale=>{
   const {view}=herdrFixture();await confirm();const count=vi.mocked(invoke).mock.calls.length;
   try {await act(async()=>{await uiI18n.changeLanguage(locale);});expect(screen.getByText(herdrTarget.tab)).toBeTruthy();expect(screen.getByRole('button',{name:t('chatTerminalSend')})).toBeTruthy();expect(invoke).toHaveBeenCalledTimes(count);}
   finally {view.unmount();await act(async()=>{await uiI18n.changeLanguage('en');});}
+});
+
+it('inspects the current tmux Other editor without consuming an operation, then admits only the closed editor key',async()=>{
+  let control:TerminalControl|undefined;
+  const reader={...tmuxChatReaderSource('codex'),view:'conversation' as const};
+  fixture({source:reader,proves:()=>true,onControl:value=>{control=value;}});
+  await waitFor(()=>expect(control?.inspectAsyncOther).toBeTypeOf('function'));
+  const seen=['• Queued follow-up inputs','  Which color?','    1. Red','  › 2. Mosaic','  enter submit   ^] skip   shift+→ main prompt'];
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='observe_async_other'
+    ?Promise.resolve({kind:'async_other',editor:{value:'Mosaic',atEnd:true}}):nativeReply(command,args));
+  await act(async()=>expect(await control!.inspectAsyncOther!(seen)).toEqual({value:'Mosaic',atEnd:true}));
+  expect(actions().at(-1)).toEqual({kind:'observe_async_other',receipt,source:reader,seen});
+  await act(async()=>expect(await control!.answer({kind:'edit_async_other',key:'clear',seen})).toBe(true));
+  expect(actions().filter(action=>action.kind==='input')).toEqual([{kind:'input',receipt,source:reader,operation:1,input:{kind:'edit_async_other',key:'clear',seen}}]);
+});
+
+it('rejects malformed editor observations and a delayed proof after a fresh binding',async()=>{
+  for(const value of [{kind:'async_other',editor:{value:'',atEnd:false}},{kind:'async_other',editor:{value:'Mosaic ',atEnd:true}},{kind:'async_other',editor:{value:'Mosaic',atEnd:true,extra:true}}])expect(()=>parseAsyncOtherEditor(value)).toThrow();
+  expect(parseAsyncOtherEditor({kind:'async_other',editor:null})).toBeUndefined();
+  expect(parseAsyncOtherEditor({kind:'async_other',editor:{value:'Other',atEnd:false}})).toEqual({value:'Other',atEnd:false});
+  let control:TerminalControl|undefined;
+  fixture({source:{...tmuxChatReaderSource('codex'),view:'conversation'},proves:()=>true,onControl:value=>{control=value;}});
+  await waitFor(()=>expect(control?.inspectAsyncOther).toBeTypeOf('function'));
+  let complete:(value:unknown)=>void=()=>undefined;
+  vi.mocked(invoke).mockImplementation((command,args)=>(args as {action:{kind:string}}).action.kind==='observe_async_other'
+    ?new Promise(resolve=>{complete=resolve;}):nativeReply(command,args));
+  const pending=control!.inspectAsyncOther!(['owned']);
+  await waitFor(()=>expect(actions().at(-1)?.kind).toBe('observe_async_other'));
+  act(()=>control!.rebind!());
+  await waitFor(()=>expect(actions().filter(action=>action.kind==='bind')).toHaveLength(2));
+  complete({kind:'async_other',editor:{value:'Mosaic',atEnd:true}});
+  expect(await pending).toBeUndefined();expect(actions().filter(action=>action.kind==='input')).toEqual([]);
 });

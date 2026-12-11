@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
 import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Maximize2,Minimize2,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
-import {publishComposerControl,takeRefocus,useDialogOpen,useDocked} from './agentDialogAnswer';
+import {publishComposerControl,takeRefocus,useDialogOpen,useDocked,useQuestionCard} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
 import AgentComposerAttachMenu from './AgentComposerAttachMenu';
@@ -51,7 +51,7 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
- * the explicit destination confirmation stays. Stage in terminal is the path of a session that takes no confirmed input. */
+ * the explicit destination confirmation stays. Unverified sessions retain a native draft without writing input. */
 export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
@@ -69,7 +69,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   cwd?:string;
   /** What the session has loaded; its skills join the slash commands the menu offers. */
   roster?:AgentRoster;
-  /** Switches to the terminal view, for a failure that is best looked at there. */
+  /** Explicit user-created quick terminal navigation, not composer recovery. */
   onOpenTerminal?:()=>void;
   /** Where a new terminal tab can be made from here: the multiplexer the terminal is attached to. Without it the Terminal button is not offered. */
   quickTerminal?:QuickTerminalTarget;
@@ -97,7 +97,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const clipboardRead=useRef<AbortController|null>(null);
   useEffect(()=>{setClipboardBusy(false);setClipboardError('');return ()=>{clipboardRead.current?.abort();clipboardRead.current=null;};},[key]);
   const [control,setControl]=useState<TerminalControl>();
-  const [staged,setStaged]=useState(false);
+  const [reconnectDraft,setReconnectDraft]=useState<{key:string;draft:string}>();
   // The view answers dialogs through the same bound input.
   useEffect(()=>{publishComposerControl(sessionId,control);return()=>publishComposerControl(sessionId,undefined);},[sessionId,control]);
   const [dismissed,setDismissed]=useState<TerminalProblem>();
@@ -115,7 +115,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const [stopArmed,setStopArmed]=useState(false);
   // A recalled prompt is shown, not kept: the stored draft stays until the person edits.
   const edit=useCallback((next:string,keep=true)=>{
-    revision.current++;setDraft(next);setStaged(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
+    revision.current++;setDraft(next);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
     if(!next)clearDraft(storedKey.current);else if(keep && !composing.current)saveDraft(storedKey.current,{text:next});
   },[]);
   useEffect(()=>{
@@ -125,7 +125,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   },[stopArmed]);
   useEffect(()=>{
     current.current=key;storedKey.current=stored;revision.current++;composing.current=false;
-    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
+    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key]);
   const attach=useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
@@ -148,7 +148,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // A Zellij host takes input to the pane the agent's report names, and only while that pane still runs this agent.
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
-  const holdSend=useDialogOpen(sessionId) || dialogReported;
+  const questionPending=useQuestionCard(sessionId);
+  const holdSend=useDialogOpen(sessionId) || dialogReported || questionPending;
   // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
   const docked=useDocked(sessionId),wasDocked=useRef(false);
   useEffect(()=>{if(wasDocked.current && !docked && takeRefocus(sessionId))field.current?.focus({preventScroll:true});wasDocked.current=docked;},[docked,sessionId]);
@@ -158,7 +159,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const boxWriter=useMemo(()=>answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy,paused:compositionActive,writer:boxWriter,
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -168,7 +169,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
   const bytes=draftLimit(labels?.backend??'tmux',true);
-  const sendable=ready && !holdSend && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
+  const problem=control?.problem;
+  const blocked=problem?.key==='chatHerdrBlocked';
+  const sendable=ready && !holdSend && !uncertainDraft && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
@@ -253,10 +257,6 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const pick=(command:SlashCommand)=>{edit(slashText(command));field.current?.focus({preventScroll:true});};
   const now=useNow(1000,receipt?.phase==='accepted');
   const state=receipt && receiptState({phase:receipt.phase,text:receipt.text,before:receipt.before,beforeQueued:receipt.beforeQueued,prompts,queued:queuedPrompts,elapsedMs:now-receipt.at});
-  const stageable=stage && !!text.trim() && text.length<=LIMIT;
-  function stageDraft() {
-    window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text}}));setStaged(true);
-  }
   // A touch keyboard can keep the last word as an open composition that neither Send nor a compositionend ends: leaving the
   // field ends it, as a tap elsewhere does (#1840). Send then waits for the render that holds the committed draft.
   const submitAfterComposition=useRef<string|undefined>(undefined);
@@ -273,24 +273,22 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
       setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text)});
-      control!.send();return;
+      control!.send();
     }
-    if(staging && stageable && !attach.busy && !clipboardBusy)stageDraft();
   }
   // One explicit second try: bind again and send the draft once. A draft edited since the failure is put back first.
   function retry() {
-    if(!control || holdSend)return;
+    if(!control || holdSend || blocked || uncertainDraft || !validTerminalDraft(text,bytes))return;
     if(receipt && draft!==receipt.text){edit(receipt.text);return;}
     if(validTerminalDraft(text,bytes))setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text)});
     control.retry();
   }
-  const problem=control?.problem,notice=!!problem && dismissed!==problem;
+  const notice=!!problem && dismissed!==problem;
+  // Rebinding is a read-only recovery. Do not mirror the retained draft into the freshly bound pane.
+  const reconnect=control?.rebind?()=>{setReconnectDraft({key,draft});control.rebind!();}:undefined;
   const coarse=()=>!!window.matchMedia?.('(pointer: coarse)').matches;
-  // Automatic binding is given a chance first; Stage is the way out once it was refused or lost.
-  const bindingPending=live && automatic && !control?.failed;
-  const staging=!ready && stage && !bindingPending;
-  const canSubmit=sendable || (staging && !!text.trim() && text.length<=LIMIT && !attach.busy && !clipboardBusy);
-  // A conversation that can neither take input nor be staged has nothing to compose; the options menu says why.
+  // Preserve the draft even when the current transport has no verified write path.
+  // A history conversation has no live composer.
   if(!labels && !stage)return null;
   const dropping=(event:DragEvent)=>event.dataTransfer.types.includes('Files');
   return <section ref={box} className="agent-composer" hidden={!shown || docked || undefined} data-expanded={editor.expanded || undefined} role={editor.expanded?'dialog':undefined} aria-modal={editor.expanded || undefined} onKeyDown={editor.onKeyDown} data-attachment-open={attachmentOptions || terminalOpen || undefined} data-busy={control?.busy || undefined} data-ready={ready || undefined} aria-label={t('agentComposerTitle')}
@@ -358,13 +356,13 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       <button type="button" className="icon-button agent-composer-expand" aria-expanded={editor.expanded} aria-label={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} title={t(editor.expanded?'agentComposerCollapse':'agentComposerExpand')} onClick={editor.expanded?editor.collapse:editor.expand}>{editor.expanded?<Minimize2 size={18} aria-hidden="true"/>:<Maximize2 size={18} aria-hidden="true"/>}</button>
       {showStop && <button ref={stopRef} type="button" className="icon-button agent-composer-stop" data-armed={stopArmed || undefined} disabled={control!.busy || !access.current()} aria-label={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} title={t(stopArmed?'agentComposerStopConfirm':'chatTerminalStop')} onClick={()=>{endComposition();if(stopArmed){setStopArmed(false);control!.stop();}else setStopArmed(true);}}><Square size={16} aria-hidden="true"/></button>}
       </div>
-      {(automatic || staging) && <button type="submit" className="primary-button agent-composer-send" disabled={!canSubmit || !access.current()} aria-label={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')} title={t(sendable || bindingPending ? 'agentComposerSend' : 'chatStage')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
+      {(automatic || stage) && <button type="submit" className="primary-button agent-composer-send" disabled={!sendable || !access.current()} aria-label={t('agentComposerSend')} title={t('agentComposerSend')}>{control?.busy ? <LoaderCircle size={18} aria-hidden="true"/> : <SendHorizontal size={18} aria-hidden="true"/>}</button>}
     </form>
     {live && labels && source && <ChatTerminalInput sessionId={sessionId} source={source} labels={labels} notes={false} long access={access} invoke={invoke} stock={stock} zellij={zellij}
       draft={text} draftRevision={revision.current} composing={composing} endComposition={endComposition}
       proves={proofCheck} onControl={proofCheck?setControl:undefined}
       onSent={(text,sentRevision)=>{
-        rememberPrompt(key,text);settleMirror(key,text);walk.current={index:null,text:''};
+        rememberPrompt(key,text);settleMirror(key,text);setReconnectDraft(undefined);walk.current={index:null,text:''};
         setReceipt(previous=>previous && previous.text===text?{...previous,phase:'accepted',at:Date.now()}:previous);
         if(revision.current===sentRevision)edit('');
         editor.dismiss();
@@ -373,10 +371,10 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
     {started && quickTerminal && <QuickTerminalStarted sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
     {picker && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
-    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} canStage={stageable} onRetry={retry} onOpenTerminal={onOpenTerminal}
-      onStage={()=>{stageDraft();setDismissed(problem);}} onDismiss={()=>setDismissed(problem)}/>}
+    {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!blocked&&!uncertainDraft?retry:undefined} onReconnect={reconnect}
+      onDismiss={()=>setDismissed(problem)}/>}
     {state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}
-      {canRetry(state) && control && <> <button type="button" className="subtle-button" disabled={control.busy} onClick={retry}>{t('agentReceiptRetry')}</button></>}</p>}
+      {canRetry(state) && control && !blocked && <> <button type="button" className="subtle-button" disabled={control.busy} onClick={retry}>{t('agentReceiptRetry')}</button></>}</p>}
     {modeSwitch.note}
     {attach.cancelled && <p role="status" className="agent-composer-note">{t('uploadCancelledWarning')}</p>}
     {attach.busy && <p role="status" className="agent-composer-note">{t('attachmentUploading')} <button type="button" onClick={attach.cancel}>{t('attachmentCancel')}</button></p>}
@@ -384,10 +382,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
     {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck'} as const)[mirror.note])}
       {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
-    {holdSend && ready && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
+    {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
     {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}
-    {staged && <p role="status" className="agent-composer-note">{t('chatDraftStaged')}</p>}
     {!labels && stage && <p className="agent-composer-note">{t('agentViewStageOnly')}</p>}
   </section>;
 }

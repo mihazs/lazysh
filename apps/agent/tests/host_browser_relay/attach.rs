@@ -5,6 +5,9 @@ use super::navigation::Client;
 use super::*;
 use std::os::unix::process::CommandExt;
 
+// Owned real startup uses the same 90 s policy as host_browser::START_TIMEOUT. Fake fixtures retain WAIT.
+const REAL_BROWSER_START_WAIT: Duration = Duration::from_secs(90);
+
 /// Which browser the user runs: what it is started with and where it publishes its debug port.
 #[derive(Clone, Copy)]
 pub(super) enum Flavor {
@@ -72,6 +75,7 @@ pub(super) struct UserBrowser {
     child: Child,
     profile: PathBuf,
     flavor: Flavor,
+    reaped: bool,
 }
 impl UserBrowser {
     pub(super) fn start(fixture: &Fixture, profile: &Path, envs: &[(&str, &str)]) -> Self {
@@ -92,7 +96,15 @@ impl UserBrowser {
         Self::spawn(command, profile, flavor)
     }
     /// `command` with the flags that make a browser the user's own.
-    pub(super) fn spawn(mut command: Command, profile: &Path, flavor: Flavor) -> Self {
+    pub(super) fn spawn(command: Command, profile: &Path, flavor: Flavor) -> Self {
+        Self::spawn_with_wait(command, profile, flavor, WAIT)
+    }
+    fn spawn_with_wait(
+        mut command: Command,
+        profile: &Path,
+        flavor: Flavor,
+        startup_wait: Duration,
+    ) -> Self {
         fs::create_dir_all(profile).unwrap();
         let child = command
             .args(flavor.flags(profile))
@@ -101,30 +113,50 @@ impl UserBrowser {
             .process_group(0)
             .spawn()
             .unwrap();
-        let browser = Self {
+        let mut browser = Self {
             child,
             profile: profile.to_path_buf(),
             flavor,
+            reaped: false,
         };
-        let deadline = Instant::now() + WAIT;
-        while browser.read_port().is_none() {
-            assert!(
-                Instant::now() < deadline,
-                "the browser never published a complete valid {} marker",
-                flavor.port_file()
-            );
+        let deadline = Instant::now() + startup_wait;
+        loop {
+            if let Some(status) = browser.child.try_wait().expect("owned browser exit status") {
+                browser.reaped = true;
+                panic!(
+                    "owned browser exited before its {} marker: {status}",
+                    flavor.port_file()
+                );
+            }
+            match browser.marker_port() {
+                Ok(_) => return browser,
+                Err(reason) => assert!(
+                    Instant::now() < deadline,
+                    "the browser never published a complete valid {} marker ({reason})",
+                    flavor.port_file()
+                ),
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
-        browser
     }
     /// A browser in its usual directory that has these pages open, separated by spaces.
     fn with_pages(fixture: &Fixture, pages: &str) -> Self {
         let profile = fixture.standard_profile("chromium");
         Self::start(fixture, &profile, &[("FAKE_PAGES", pages)])
     }
+    fn marker_port(&self) -> Result<u16, &'static str> {
+        let file =
+            fs::read_to_string(self.profile.join(self.flavor.port_file())).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    "missing"
+                } else {
+                    "unreadable"
+                }
+            })?;
+        self.flavor.port(&file).ok_or("incomplete or invalid")
+    }
     fn read_port(&self) -> Option<u16> {
-        let file = fs::read_to_string(self.profile.join(self.flavor.port_file())).ok()?;
-        self.flavor.port(&file)
+        self.marker_port().ok()
     }
     fn port(&self) -> u16 {
         self.read_port()
@@ -139,9 +171,12 @@ impl UserBrowser {
 }
 impl Drop for UserBrowser {
     fn drop(&mut self) {
-        // SAFETY: the group is the one this struct started; the helper sleeps in it.
-        unsafe { libc::killpg(self.child.id() as i32, libc::SIGKILL) };
-        let _ = self.child.wait();
+        // An exited and reaped child no longer reserves its process-group ID.
+        if !self.reaped {
+            // SAFETY: the unreaped child reserves the group this struct started.
+            unsafe { libc::killpg(self.child.id() as i32, libc::SIGKILL) };
+            let _ = self.child.wait();
+        }
     }
 }
 
@@ -269,7 +304,10 @@ impl Fixture {
         (args, envs): (&[&str], &[(&str, &str)]),
         name: &str,
     ) {
-        let (port, _server) = lazysh_common::test_support::loopback_page(GREEN_PAGE, 60);
+        let (port, _server) = lazysh_common::test_support::loopback_page(
+            GREEN_PAGE,
+            REAL_BROWSER_START_WAIT.as_secs() + 60,
+        );
         let fixture = Self::enabled();
         let mut command = Command::new(binary);
         command
@@ -281,7 +319,8 @@ impl Fixture {
             Flavor::Chrome => fixture.standard_profile("chromium"),
             Flavor::Firefox => fixture.home()[0].1.join(".mozilla/firefox/abc.default"),
         };
-        let browser = UserBrowser::spawn(command, &profile, flavor);
+        let browser =
+            UserBrowser::spawn_with_wait(command, &profile, flavor, REAL_BROWSER_START_WAIT);
         assert!(fixture
             .discovered()
             .contains(&(browser.id(), name.to_string())));
@@ -355,6 +394,69 @@ fn an_owned_browser_waits_for_a_complete_debug_port_marker() {
             );
             assert_eq!(received.recv_timeout(WAIT).unwrap().port(), 9222);
         });
+    }
+}
+
+#[test]
+fn a_real_startup_budget_allows_a_marker_after_the_generic_fixture_wait() {
+    let profile = tempfile::tempdir().unwrap();
+    let marker = profile.path().join(Flavor::Firefox.port_file());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(WAIT + Duration::from_secs(1));
+            fs::write(&marker, r#"{"ws_host":"127.0.0.1","ws_port":9222}"#).unwrap();
+        });
+        let mut command = Command::new("sh");
+        command.args(["-c", "exec sleep 120", "fixture"]);
+        let browser = UserBrowser::spawn_with_wait(
+            command,
+            profile.path(),
+            Flavor::Firefox,
+            REAL_BROWSER_START_WAIT,
+        );
+        assert_eq!(browser.port(), 9222);
+    });
+}
+
+#[test]
+fn a_browser_that_exits_or_never_publishes_a_valid_marker_fails_with_closed_diagnostics() {
+    for (command, marker, expected) in [
+        (
+            "exit 7",
+            None,
+            "exited before its WebDriverBiDiServer.json marker: exit status: 7",
+        ),
+        ("exec sleep 10", None, "marker (missing)"),
+        (
+            "exec sleep 10",
+            Some(r#"{"ws_host":"10.0.0.5","ws_port":9222}"#),
+            "marker (incomplete or invalid)",
+        ),
+    ] {
+        let profile = tempfile::tempdir().unwrap();
+        if let Some(content) = marker {
+            fs::write(profile.path().join(Flavor::Firefox.port_file()), content).unwrap();
+        }
+        let result = std::panic::catch_unwind(|| {
+            let mut child = Command::new("sh");
+            child.args(["-c", command, "fixture"]);
+            UserBrowser::spawn_with_wait(
+                child,
+                profile.path(),
+                Flavor::Firefox,
+                if command == "exit 7" {
+                    WAIT
+                } else {
+                    Duration::from_millis(200)
+                },
+            );
+        });
+        let message = result
+            .expect_err("the fixture must refuse")
+            .downcast::<String>()
+            .unwrap();
+        assert!(message.contains(expected));
+        assert!(!message.contains("10.0.0.5"));
     }
 }
 

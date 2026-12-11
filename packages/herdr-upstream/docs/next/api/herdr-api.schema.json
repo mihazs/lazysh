@@ -2309,6 +2309,9 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "space": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -2346,6 +2349,200 @@
               "properties": {
                 "kind": {
                   "const": "type_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Modified arrow in an expanded Codex question.",
+              "properties": {
+                "kind": {
+                  "const": "navigate_async_question",
+                  "type": "string"
+                },
+                "next": {
+                  "type": "boolean"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "next",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Skip an expanded Codex question.",
+              "properties": {
+                "kind": {
+                  "const": "skip_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Clear an already edited free-text async question.",
+              "properties": {
+                "kind": {
+                  "const": "clear_async_question",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "$ref": "#/schemas/request/$defs/OtherEditKey"
+                },
+                "kind": {
+                  "const": "edit_async_other",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A bounded move or submit of a single blocking Codex question.",
+              "properties": {
+                "enter": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "pick_blocking_question",
+                  "type": "string"
+                },
+                "rows": {
+                  "format": "int8",
+                  "maximum": 127,
+                  "minimum": -128,
+                  "type": "integer"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "rows",
+                "enter",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One unmodified arrow to the exact advertised neighboring question.",
+              "properties": {
+                "kind": {
+                  "const": "navigate_blocking_question",
+                  "type": "string"
+                },
+                "next": {
+                  "type": "boolean"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "next",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Open or clear the blocking question's own notes field.",
+              "properties": {
+                "kind": {
+                  "const": "toggle_blocking_notes",
+                  "type": "string"
+                },
+                "seen": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "seen"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Literal text in an empty blocking notes field, never Enter.",
+              "properties": {
+                "kind": {
+                  "const": "type_blocking_notes",
                   "type": "string"
                 },
                 "seen": {
@@ -2659,6 +2856,33 @@
           ],
           "type": "string"
         },
+        "ObserveAsyncOtherParams": {
+          "additionalProperties": false,
+          "properties": {
+            "boot": {
+              "$ref": "#/schemas/request/$defs/Secret"
+            },
+            "receipt": {
+              "$ref": "#/schemas/request/$defs/Secret"
+            },
+            "seen": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "boot",
+            "receipt",
+            "source",
+            "seen"
+          ],
+          "type": "object"
+        },
         "ObserveParams": {
           "additionalProperties": false,
           "properties": {
@@ -2674,6 +2898,14 @@
             "ownership"
           ],
           "type": "object"
+        },
+        "OtherEditKey": {
+          "enum": [
+            "end",
+            "clear",
+            "submit"
+          ],
+          "type": "string"
         },
         "OutputMatch": {
           "oneOf": [
@@ -5187,6 +5419,86 @@
         {
           "properties": {
             "method": {
+              "const": "lazysh.guard.capabilities",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.blocking_question_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.blocking_question_pages_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.async_other_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "lazysh.guard.observe_async_other",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveAsyncOtherParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
               "const": "lazysh.guard.observe",
               "type": "string"
             },
@@ -7359,6 +7671,22 @@
           ],
           "type": "string"
         },
+        "AsyncOtherEditor": {
+          "additionalProperties": false,
+          "properties": {
+            "atEnd": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "atEnd"
+          ],
+          "type": "object"
+        },
         "ClientWindowTitleReason": {
           "enum": [
             "set",
@@ -8067,6 +8395,27 @@
             "layout_updated"
           ],
           "type": "string"
+        },
+        "GuardCapabilities": {
+          "additionalProperties": false,
+          "description": "Features of this running guarded server, proven through the attachment owner.",
+          "properties": {
+            "advanced_async_questions": {
+              "type": "boolean"
+            },
+            "async_questions": {
+              "type": "boolean"
+            },
+            "pick_space": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pick_space",
+            "async_questions",
+            "advanced_async_questions"
+          ],
+          "type": "object"
         },
         "InstalledPluginInfo": {
           "properties": {
@@ -9827,6 +10176,92 @@
               "required": [
                 "type",
                 "owner"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "capabilities": {
+                  "$ref": "#/schemas/success_response/$defs/GuardCapabilities"
+                },
+                "type": {
+                  "const": "guard_capabilities",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "capabilities"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_blocking_question_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_blocking_question_pages_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_async_other_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "editor": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/schemas/success_response/$defs/AsyncOtherEditor"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "guard_async_other_observed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
               ],
               "type": "object"
             },

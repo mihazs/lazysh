@@ -36,7 +36,9 @@ mod layout;
 mod logging;
 mod metadata_tokens;
 mod noninteractive_process;
-mod pane;
+mod pane {
+    include!(concat!(env!("OUT_DIR"), "/caret_pane.rs"));
+}
 use ghostty_vt::pane_graphics_files;
 mod persist;
 mod platform;
@@ -56,7 +58,9 @@ mod selection;
 mod server;
 mod session;
 mod sound;
-mod terminal;
+mod terminal {
+    include!(concat!(env!("OUT_DIR"), "/caret_runtime_module.rs"));
+}
 mod terminal_effects;
 mod terminal_modes;
 mod terminal_notify;

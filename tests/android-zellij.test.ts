@@ -2,6 +2,7 @@ import {expect,test} from 'bun:test';
 import {readdir,readlink,stat} from 'node:fs/promises';
 import {ZellijFixture,zellijActiveTab,zellijActiveTabSettled,zellijClientCount,zellijClientCountSettled,zellijTabHistoryVerified} from './support/androidZellij';
 import {listening} from './support/androidSsh';
+import {zellijClients} from '../apps/client/native-e2e/zellijPane';
 
 test('Zellij host readback admits only the two owned tabs and reports the single active one',()=>{
   const tab=(position:number,name:string,active:boolean)=>({position,name,active,tab_id:position});
@@ -56,14 +57,21 @@ test('Zellij client count is the rows under the header and refuses anything else
   expect(()=>zellijClientCount('No such session\n')).toThrow('unreadable');
 });
 
-test('Zellij restore retries an unreadable client count without treating it as zero',async()=>{
-  const header='CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n';
+for(const [owner,observe] of [
+  ['Android',zellijClientCountSettled],
+  ['native GUI',(read:()=>Promise<string>)=>zellijClients({zellij:read},'owned')],
+] as const)test(`${owner} Zellij restore retries an unreadable client count without treating it as zero`,async()=>{
+  const header='CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n',one=header+'1 terminal_1 sleep 3600\n';
   let reads=0;
-  expect(await zellijClientCountSettled(async()=>++reads===1?'':header)).toBe(0);
+  expect(await observe(async()=>++reads===1?'':one)).toBe(1);
   expect(reads).toBe(2);
-  expect(await zellijClientCountSettled(async()=>`${header}1 terminal_1 sleep 3600\n`)).toBe(1);
+  for(const [count,text] of [[0,header],[1,one],[2,one+'2 terminal_2 bash\n']] as const){
+    reads=0;
+    expect(await observe(async()=>{reads++;return text;})).toBe(count);
+    expect(reads).toBe(1);
+  }
   reads=0;
-  await expect(zellijClientCountSettled(async()=>{reads++;return '';})).rejects.toThrow('Owned Zellij client list unreadable (0 bytes)');
+  await expect(observe(async()=>{reads++;return '';})).rejects.toThrow('Owned Zellij client list unreadable (0 bytes)');
   expect(reads).toBe(10);
 });
 

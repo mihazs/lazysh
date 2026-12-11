@@ -1,3 +1,4 @@
+import {blockingPage,blockingPageNotes,blockingConfirmation,markBlockingOption} from '../src/test/codexBlockingScreens';
 import {readFileSync} from 'node:fs';
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {installNativeBridge} from './fixtures/nativeBridge';
@@ -475,7 +476,7 @@ test('answers the open Claude question with the digit of the chosen option and t
 test('answers the open Codex question card with the digit of the chosen option, which Codex takes as select and submit',async({page})=>{
   const agent=await answersOpenQuestion(page,'request_user_input',{name:'Codex',agent:'codex',session:'codex-thread'});
   // The terminal handoff is not offered next to a card that answers.
-  await expect(agent.getByText('The agent is waiting for you in the terminal')).toHaveCount(0);
+  await expect(agent.getByText('This dialog is not recognized yet.')).toHaveCount(0);
 });
 
 const colorQuestion={question:'Pick a color',header:'Color',multiple:false,options:[{label:'Red'},{label:'Blue'}]};
@@ -603,12 +604,14 @@ test('shows the answer the agent recorded, a typed one included, instead of only
   // Nothing is pending any more: the message box is back.
   await expect(agentView(page).getByRole('textbox',{name:'Draft for this terminal',exact:true})).toBeVisible();
 });
-test('a question the card cannot answer shows its options once and one way to the terminal',async({page})=>{
+test('a pending question without live input retains its disabled native options and no terminal handoff',async({page})=>{
   const card=await askCard(page,askMessages([colorQuestion]),'working');
   await expect(card.getByText('Blue',{exact:true})).toHaveCount(1,{timeout:8000});
-  await expect(card.getByRole('button')).toHaveText(['Show terminal','Request stop']);
-  await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Blue',exact:true})).toBeDisabled();
+  await expect(card.getByRole('textbox',{name:'Or type your own answer'})).toBeDisabled();
+  await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
   await expect(card.getByText(/Answer in the terminal/)).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
 });
 
 /** The message box of the open Agent view and the dialog dock that replaces it while the agent has a dialog open. */
@@ -845,15 +848,16 @@ test('picks an option of the open dialog with its digit on a desktop keyboard',a
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input)).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
 
-test('says the agent waits in the terminal for a dialog it cannot read exactly, offers the terminal and sends no key',async({page})=>{
+test('keeps an unknown dialog native without a terminal handoff or key',async({page})=>{
   await open(page);await asClaude(page);
   const agent=await showAgent(page);
   const before=(await fixture(page)).inputs.filter(action=>action.kind==='input').length;
   await showDialog(page,undefined);
   const notice=agent.getByRole('region',{name:'Dialog in the terminal',exact:true});
-  await expect(notice.getByRole('status')).toHaveText('The agent is waiting for you in the terminal.',{timeout:8000});
-  expect(await notice.getByRole('button').allTextContents()).toEqual(['Show terminal','Request stop']);
-  await notice.getByRole('button',{name:'Show terminal',exact:true}).click();
+  await expect(notice.getByRole('status')).toHaveText('This dialog is not recognized yet. Waiting for a live update.',{timeout:8000});
+  expect(await notice.getByRole('button').allTextContents()).toEqual(['Request stop']);
+  await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toHaveLength(before);
 });
@@ -948,17 +952,18 @@ test('shows the first-run page of a freshly started agent as a card that fits th
   const actions=(await fixture(page)).inputs;
   expect(actions.find(action=>action.kind==='bind')).toMatchObject({source:{agent:'claude',path:'',view:'dialog',inlineImages:false}});
   expect(actions.filter(action=>action.kind==='input')).toEqual([]);
-  // The keyboard of a phone shrinks the screen: the card keeps inside it, and its exit is still within reach.
+  // The keyboard of a phone shrinks the screen: the card and its native choice stay within reach.
   const size=page.viewportSize()!;
   await page.setViewportSize({width:size.width,height:Math.round(size.height*0.5)});
-  const show=card.getByRole('button',{name:'Show terminal',exact:true});
-  await expect(show).toBeVisible();
-  const [cardBox,showBox]=await Promise.all([card.boundingBox(),show.boundingBox()]);
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  const choice=card.getByRole('button',{name:'Dark mode',exact:true});
+  await choice.scrollIntoViewIfNeeded();await expect(choice).toBeEnabled();
+  const [cardBox,choiceBox]=await Promise.all([card.boundingBox(),choice.boundingBox()]);
   expect(cardBox!.y+cardBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
-  expect(showBox!.y+showBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
-  expect(showBox!.height).toBeGreaterThanOrEqual(44);
+  expect(choiceBox!.y+choiceBox!.height).toBeLessThanOrEqual(Math.round(size.height*0.5)+1);
+  expect(choiceBox!.height).toBeGreaterThanOrEqual(44);
   await page.setViewportSize(size);
-  await show.click();
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   // The card is not part of the terminal: its top edge is where it was.
   expect(await edge()).toBe(top);
@@ -995,14 +1000,121 @@ async function drawForm(page:Page,rows:string[],onKeys?:string) {
 }
 const formCard=(agent:Locator,name:string|RegExp)=>agent.getByRole('region',{name});
 
+const codexAsyncCapture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
+
+const typedMosaicAndSubmit=()=>[
+  {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
+  {kind:'pick',rows:0,enter:true,seen:expect.any(Array)},
+];
+async function expectNativeAsyncInputs(page:Page,agent:Locator,expected:readonly object[]) {
+  expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual(expected);
+  expect((await fixture(page)).stdin).toEqual([]);
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+}
+
+for(const mode of ['recorded','standalone','late'] as const)test(`answers the live Codex blocking question with native custom notes (${mode})`,async({page})=>{
+  const recorded=mode==='recorded',keepDraft=mode!=='standalone';
+  await open(page);
+  if(keepDraft){
+    await showAgent(page);
+    await draftOf(page).fill('Keep my unsent prompt');
+    await draftOf(page).focus();
+  }
+  const prompt={id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]};
+  const question={id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'request_user_input',text:'{}',card:{kind:'question',questions:[{question:'Which color should we choose?',multiple:false,options:[{label:'Red',description:'Choose red.'},{label:'Green',description:'Choose green.'}]}]}}]};
+  const report=(messages:object[])=>claudeHere(page,{as:{name:'Codex',agent:'codex',session:'codex-thread'},state:'working',transcript:{activity:'waiting',messages}});
+  await report(recorded?[prompt,question]:[prompt]);
+  if(keepDraft)await expect(agentView(page).getByText('Ask me a question',{exact:true})).toBeVisible({timeout:10000});
+  if(recorded)await expect(agentView(page).getByText(/Answer it below, where the message box was/)).toBeVisible();
+  const capture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-blocking-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
+  const marked=(rows:string[])=>rows.map(row=>row.replace(/^ {2}[› ] (\d)\. /,(_,n:string)=>`  ${n==='3'?'›':' '} ${n}. `));
+  const notes=marked(capture('empty')).map(row=>!recorded&&/^ {2}─+$/.test(row)?'':row);
+  // The actual rule-less editor capture, without the wide warning row that wraps on a phone.
+  const idle=readFileSync(new URL('../src/test/agentDialogs/codex-input-ruleless-empty.txt',import.meta.url),'utf8').trimEnd().split('\n').slice(-4).map(row=>row.split(/ {8,}/)[0]);
+  await drawForm(page,capture('choices'),`
+    if(input.kind==='pick_blocking_question'&&!input.enter)draw(${JSON.stringify(marked(capture('choices')))});
+    if(input.kind==='toggle_blocking_notes')draw(${JSON.stringify(notes)});
+    if(input.kind==='type_blocking_notes')draw(${JSON.stringify(notes.map(row=>row.replace('Add notes','Violet')))}.map(row=>row.replace('Violet',input.text)));
+    if(input.kind==='pick_blocking_question'&&input.enter)draw(${JSON.stringify(idle)});
+  `);
+  if(!keepDraft)await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const agent=agentView(page),card=agent.getByRole('region',{name:'Question',exact:true});
+  const note=card.getByRole('button',{name:'Add notes or custom answer'});await expect(note).toBeEnabled();await note.click();
+  await card.getByRole('button',{name:'None of the above',exact:true}).click();
+  const field=card.getByRole('textbox',{name:'Custom answer'});await expect(field).toBeEnabled();await field.fill('Violet');
+  await card.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect.poll(async()=>(await typedInputs(page)).length).toBe(4);
+  await expectNativeAsyncInputs(page,agent,[{kind:'pick_blocking_question',rows:2,enter:false,seen:expect.any(Array)},{kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Violet',seen:expect.any(Array)},{kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
+  if(mode==='late'){
+    // The independent screen-only picker closed before the companion exposed the request.
+    await expect(card).toHaveCount(0);
+    await report([prompt,question]);
+    await expect(agent.getByRole('article',{name:'assistant'}).getByRole('heading',{name:'Question'})).toBeVisible({timeout:10000});
+  }
+  if(keepDraft){
+    await expect(draftOf(page)).toBeVisible();
+    await expect(card.getByRole('button',{name:'Add notes or custom answer'})).toHaveCount(0);
+    await expect(draftOf(page)).toHaveValue('Keep my unsent prompt');
+    await expect(draftOf(page)).toBeFocused();
+  }
+  if(recorded){
+    await expect(agent.getByText('Answer submitted. Waiting for the agent to record it.')).toBeVisible();
+    await report([prompt,question,{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:JSON.stringify({answers:{color:{answers:['Violet']}}})}]}]);
+    await expect(agent.getByText('Violet',{exact:true})).toBeVisible({timeout:10000});
+    await expect(draftOf(page)).toHaveValue('Keep my unsent prompt');
+  }
+  if(mode==='late'){
+    await expect(agent.getByText('No live question is visible. Waiting for the agent to update this record.')).toBeVisible();
+    await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeDisabled();
+    await drawForm(page,capture('choices'));
+    await expect(card.getByRole('button',{name:'Add notes or custom answer'})).toBeEnabled();
+    expect(await typedInputs(page)).toHaveLength(4);
+  }
+});
+
+test('navigates and answers native Codex blocking pages including the explicit unanswered confirmation',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page),card=agent.getByRole('region',{name:'Question',exact:true});
+  const first=blockingPage(1,2),second=blockingPage(2,2),returnFirst=blockingPage(1,1),last=blockingPage(2,0);
+  const green=markBlockingOption(returnFirst,2),none=markBlockingOption(last,3);
+  await drawForm(page,first,`
+    const at=input.seen?.[0]??'',review=at.includes('Submit with unanswered'),firstPage=at.startsWith('  Question 1/');
+    if(input.kind==='navigate_blocking_question')draw(input.next?${JSON.stringify(second)}:${JSON.stringify(first)});
+    if(input.kind==='pick_blocking_question'&&!input.enter)draw(review?${JSON.stringify(markBlockingOption(blockingConfirmation,2))}:firstPage?${JSON.stringify(green)}:${JSON.stringify(none)});
+    if(input.kind==='toggle_blocking_notes')draw(firstPage?${JSON.stringify(blockingPageNotes(green,'Add notes'))}:${JSON.stringify(blockingPageNotes(none,'Add notes'))});
+    if(input.kind==='type_blocking_notes')draw(input.seen.map(row=>row.replace('Add notes',input.text)));
+    if(input.kind==='pick_blocking_question'&&input.enter)draw(review?${JSON.stringify(returnFirst)}:firstPage?${JSON.stringify(last)}:at.includes('(2 unanswered)')?${JSON.stringify(blockingConfirmation)}:['› Ask Codex to do anything']);
+  `);
+  await card.getByRole('button',{name:'Next question',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Which fruit should we choose?'})).toBeVisible();
+  await card.getByRole('button',{name:'Apple',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Submit with unanswered questions?'})).toBeVisible();
+  expect((await typedInputs(page)).length).toBe(2);
+  await card.getByRole('button',{name:'Go back',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Which color should we choose?'})).toBeVisible();
+  const add=card.getByRole('button',{name:'Add notes or custom answer'});
+  await add.click();await card.getByRole('button',{name:'Green',exact:true}).click();
+  await card.getByRole('textbox',{name:'Your notes'}).fill('Mosaic');await card.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(card.getByRole('heading',{name:'Which fruit should we choose?'})).toBeVisible();
+  await add.click();await card.getByRole('button',{name:'None of the above',exact:true}).click();
+  await card.getByRole('textbox',{name:'Custom answer'}).fill('Violet');await card.getByRole('button',{name:'Submit answers',exact:true}).click();
+  await expect.poll(async()=>(await typedInputs(page)).length).toBe(12);
+  const pick=(rows:number,enter:boolean)=>({kind:'pick_blocking_question',rows,enter,seen:expect.any(Array)});
+  await expectNativeAsyncInputs(page,agent,[{kind:'navigate_blocking_question',next:true,seen:expect.any(Array)},pick(0,true),pick(1,false),
+    {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  Submit with unanswered questions?'])},
+    pick(1,false),{kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Mosaic',seen:expect.any(Array)},
+    {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Mosaic'])},pick(2,false),
+    {kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Violet',seen:expect.any(Array)},
+    {kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
+});
+
 test('answers the live Codex follow-up queue entirely inside Agent view',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
-  const captured=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-async-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
-  await drawForm(page,captured('queued'),`
-    if(input.kind==='open_async_question')draw(${JSON.stringify(captured('choice'))});
-    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(captured('text'))});
-    if(input.kind==='type_async_question')draw(${JSON.stringify(captured('text'))}.map(row=>row.replace('Type your answer',input.text)));
+  await drawForm(page,codexAsyncCapture('queued'),`
+    if(input.kind==='open_async_question')draw(${JSON.stringify(codexAsyncCapture('choice'))});
+    if(input.kind==='pick'&&input.enter)draw(${JSON.stringify(codexAsyncCapture('text'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))}.map(row=>row.replace('Type your answer',input.text)));
   `);
   const openQuestion=agent.getByRole('button',{name:'Answer questions',exact:true});
   await expect(openQuestion).toBeEnabled({timeout:10_000});
@@ -1022,6 +1134,129 @@ test('answers the live Codex follow-up queue entirely inside Agent view',async({
   await expect.poll(async()=>((await typedInputs(page)).slice(prior).map(action=>(action as {input:{kind:string}}).input.kind)),{timeout:10_000}).toEqual(['type_async_question','pick']);
   expect((await typedInputs(page)).map(action=>(action as {input:{kind:string}}).input.kind)).toEqual(['open_async_question','pick','type_async_question','pick']);
   expect((await fixture(page)).stdin).toEqual([]);
+});
+
+async function mockOtherProof(page:Page,atEnd=true) {
+  await page.evaluate(atEnd=>{
+    const state=window as unknown as {ownedOtherEnd:boolean;ownedOtherLiteral:boolean};state.ownedOtherEnd=atEnd;state.ownedOtherLiteral=false;
+    const base=window.nativeFixtureInvoke;
+    window.nativeFixtureInvoke=async(command,args,options)=>{
+      const action=args.action as {kind:string;seen?:string[]};
+      if(command==='tmux_chat'&&action.kind==='observe_async_other'){
+        const row=action.seen?.find(row=>row.startsWith('  › '));
+        const value=row?.split('. ')[1];
+        return {kind:'async_other',editor:value?{value:value==='Other'&&!state.ownedOtherLiteral?'':value,atEnd:state.ownedOtherEnd}:null};
+      }
+      return base(command,args,options);
+    };
+  },atEnd);
+}
+
+test('clears an existing Codex Other answer only after native caret readback',async({page})=>{
+  await open(page);const agent=await showAgent(page);
+  await mockOtherProof(page,false);
+  await drawForm(page,codexAsyncCapture('other-typed'),`
+    if(input.kind==='edit_async_other'&&input.key==='end')window.ownedOtherEnd=true;
+    if(input.kind==='edit_async_other'&&input.key==='clear')draw(${JSON.stringify(codexAsyncCapture('other'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))}.map(row=>row.replace('Mosaic',input.text)));
+    if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
+  `);
+  await expect(agent.getByRole('button',{name:'Mosaic',exact:true})).toHaveCount(0);
+  await agent.getByRole('button',{name:'Clear answer',exact:true}).click();
+  const custom=agent.getByRole('textbox',{name:'Custom answer'});
+  await expect(custom).toBeEnabled();await custom.fill('Violet');
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[{kind:'edit_async_other',key:'end',seen:expect.any(Array)},{kind:'edit_async_other',key:'clear',seen:expect.any(Array)},
+    {kind:'type_async_question',text:'Violet',seen:expect.any(Array)},{kind:'edit_async_other',key:'submit',seen:expect.any(Array)}]);
+});
+
+test('writes a custom Codex Other answer and confirms the exact echoed choice without Terminal',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  await mockOtherProof(page);
+  await drawForm(page,codexAsyncCapture('choice'),`
+    if(input.kind==='pick'&&!input.enter)draw(${JSON.stringify(codexAsyncCapture('other'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))});
+    if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
+  `);
+  const custom=agent.getByRole('textbox',{name:'Custom answer'});
+  await expect(custom).toBeEnabled({timeout:10_000});
+  await custom.fill('Mosaic');
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'pick',rows:2,enter:false,seen:expect.any(Array)},
+    {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
+    {kind:'edit_async_other',key:'submit',seen:expect.any(Array)},
+  ]);
+});
+
+test('submits literal Other only when the native style proof changes',async({page})=>{
+  await open(page);const agent=await showAgent(page);
+  await mockOtherProof(page);
+  await drawForm(page,codexAsyncCapture('other'),`
+    if(input.kind==='type_async_question')window.ownedOtherLiteral=true;
+    if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
+  `);
+  const field=agent.getByRole('textbox',{name:'Custom answer'});await expect(field).toBeEnabled();
+  await field.fill('Other');await agent.getByRole('button',{name:'Submit answer'}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'type_async_question',text:'Other',seen:expect.any(Array)},
+    {kind:'edit_async_other',key:'submit',seen:expect.any(Array)},
+  ]);
+});
+
+test('navigates and skips live Codex follow-up questions entirely inside Agent view',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  await drawForm(page,codexAsyncCapture('choice'),`
+    if(input.kind==='open_async_question')draw(${JSON.stringify(codexAsyncCapture('choice'))});
+    if(input.kind==='navigate_async_question')draw(input.next?${JSON.stringify(codexAsyncCapture('next-unanswered'))}:input.seen.some(row=>row.includes('prev question'))?${JSON.stringify(codexAsyncCapture('choice'))}:${JSON.stringify(codexAsyncCapture('queued'))});
+    if(input.kind==='skip_async_question')draw(input.seen.some(row=>row.includes('Which color'))?${JSON.stringify(codexAsyncCapture('text'))}:['› Ask Codex to do anything']);
+  `);
+  await agent.getByRole('button',{name:'Back to main prompt',exact:true}).click();
+  await expect(draftOf(page)).toBeVisible();
+  await agent.getByRole('button',{name:'Answer questions'}).click();
+  const next=agent.getByRole('button',{name:'Next question',exact:true});
+  await expect(next).toBeEnabled({timeout:10_000});await next.click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible();
+  await expect(next).toHaveCount(0);
+  await agent.getByRole('button',{name:'Previous question',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'Which color should we choose?'})).toBeVisible();
+  await agent.getByRole('button',{name:'Skip question',exact:true}).click();
+  await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible();
+  await agent.getByRole('button',{name:'Skip question',exact:true}).click();
+  await expect(draftOf(page)).toBeVisible();
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'open_async_question',seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:true,seen:expect.any(Array)},
+    {kind:'navigate_async_question',next:false,seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+    {kind:'skip_async_question',seen:expect.any(Array)},
+  ]);
+});
+
+test('clears a previously typed Codex async answer and replaces it inside Agent view',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  await drawForm(page,codexAsyncCapture('text-draft'),`
+    if(input.kind==='clear_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))}.map(row=>row.replace('Type your answer',input.text)));
+    if(input.kind==='pick'&&input.enter)draw(['› Ask Codex to do anything']);
+  `);
+  await expect(agent.getByText('Lime',{exact:true})).toBeVisible();
+  await agent.getByRole('button',{name:'Clear answer',exact:true}).click();
+  const field=agent.getByRole('textbox',{name:'Your answer'});
+  await expect(field).toBeEnabled();await field.fill('Mosaic');
+  await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
+  await expect(draftOf(page)).toBeVisible({timeout:10_000});
+  await expectNativeAsyncInputs(page,agent,[
+    {kind:'clear_async_question',seen:expect.any(Array)},
+    ...typedMosaicAndSubmit(),
+  ]);
 });
 
 test('ticks the project MCP servers of a check list with the arrows and Space, reads each back, and confirms with Enable selected',async({page})=>{
@@ -1062,6 +1297,7 @@ test('types the answer of a plain text box only when it is sent',async({page})=>
   const field=card.getByRole('textbox',{name:'Enter the path'});
   await expect(field).toBeVisible({timeout:8000});
   await expect(field).toBeEnabled();
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await field.fill('/srv/app');
   expect(await typedInputs(page)).toEqual([]);
   await dockFits(page,card);
@@ -1070,14 +1306,14 @@ test('types the answer of a plain text box only when it is sent',async({page})=>
   expect((await typedInputs(page)).map(action=>(action as {input:object}).input)).toEqual([{kind:'send',text:'/srv/app'}]);
 });
 
-test('a box that takes an API key has no field, says to use the terminal and sends nothing',async({page})=>{
+test('a secret prompt stays native read-only and sends nothing',async({page})=>{
   await open(page);
   const agent=await showAgent(page);
   await drawForm(page,['  Welcome to Codex','','> Use your own OpenAI API key','','  Paste or type your API key below.','','╭API key'+'─'.repeat(30)+'╮','│Paste or type your API key    │','╰'+'─'.repeat(37)+'╯','  Press enter to save','  Press esc to go back']);
   const card=formCard(agent,'Welcome to Codex');
-  await expect(card.getByRole('note')).toHaveText(/Type it in the terminal: it is never entered here/,{timeout:8000});
+  await expect(card.getByRole('note')).toHaveText(/Secure native entry is not supported yet/,{timeout:8000});
   await expect(card.getByRole('textbox')).toHaveCount(0);
-  await expect(card.getByRole('button',{name:'Show terminal'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
   expect(await typedInputs(page)).toEqual([]);
 });
 
@@ -1103,7 +1339,7 @@ for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','
       expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
       await confirmation.getByRole('button',{name:'Back',exact:true}).click();
     }
-    await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+    await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
     const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
   });
@@ -1244,7 +1480,8 @@ test('remembers the chosen view per terminal across reopening, keeps new termina
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const other=agentView(page);
   await expect(other.getByText('No agent conversation for this terminal.',{exact:true})).toBeVisible();
-  await other.getByRole('button',{name:'Show terminal',exact:true}).click();
+  await expect(other.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   await expect(other.getByRole('button',{name:'Choose transcript',exact:true})).toHaveCount(0);
@@ -1486,13 +1723,15 @@ test('stock Herdr: the composer sends through Herdr\'s own agent input, and a re
   // The agent waits for an approval: one notice, the draft is kept, and nothing else is shown under the composer.
   const notice=await sendRefused(page,agent,'herdrFixture',{kind:'herdr_chat_blocked',message:'blocked'});
   await expect(notice).toContainText('waiting for an answer or approval');
-  await expect(notice.getByRole('button',{name:'Open terminal',exact:true})).toBeVisible();
+  await expect(notice.getByRole('button',{name:'Open terminal',exact:true})).toHaveCount(0);
+  await expect(notice.getByRole('button',{name:'Reconnect input',exact:true})).toBeEnabled();
   await expect(agent.getByText('Reconnect to the terminal')).toHaveCount(0);
   await expect(field).toHaveValue('Next step');
   await expectInViewport(page,notice);
-  await notice.getByRole('button',{name:'Dismiss',exact:true}).click();
+  await notice.getByRole('button',{name:'Reconnect input',exact:true}).click();
   await expect(agent.getByRole('alert')).toHaveCount(0);await expect(field).toHaveValue('Next step');
   expect((await herdrFixture(page)).inputs).toHaveLength(1);
+  await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('stock Herdr: a permission request of the followed Claude Code agent is answered through the hook, with no key',async({page})=>{
@@ -1792,7 +2031,7 @@ test('Herdr: with no agent running the Agent view offers to start one through th
   await expect(agent.getByText('No agent is running in this session.',{exact:true})).toBeVisible();
   await expect(agent.locator('article.agent-card')).toHaveCount(0);
   await expect(agent.getByRole('button',{name:'Start Claude Code',exact:true})).toBeVisible();
-  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await agent.getByRole('button',{name:'Start an agent',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'New Herdr workspace'});
   await expect(dialog.getByRole('radio',{name:'Yes, start an agent'})).toBeChecked();
@@ -1964,16 +2203,16 @@ test('OpenCode: Update available offers Skip and Update, never shows Update as c
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input').slice(before).map(action=>action.input))
     .toEqual([{kind:'pick',rows:-1,enter:false,across:true,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);
 });
-/** A view that only names or reads: Show terminal, no composer, nothing typed into the terminal, and Show terminal goes back to it. */
-async function expectShowTerminalOnly(page:Page,agent:Locator) {
-  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toBeVisible();
+/** A native read-only view has no handoff or composer and sends nothing; the explicit view switch still works. */
+async function expectNativeReadOnly(page:Page,agent:Locator) {
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await expect(agent.getByRole('textbox')).toHaveCount(0);
   expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
-  await agent.getByRole('button',{name:'Show terminal',exact:true}).click();
+  await switcher(page).getByRole('button',{name:'Terminal',exact:true}).click();
   await expect(switcher(page).getByRole('button',{name:'Terminal',exact:true})).toHaveAttribute('aria-pressed','true');
 }
 for(const records of [copilotRecords,kimiRecords,droidRecords]) {
-  test(`${records.agent}: the records of the pane's session show read-only under the partial label, with the state, Show terminal and no composer`,async({page})=>{
+  test(`${records.agent}: the records of the pane's session show read-only under the partial label, with native state and no composer`,async({page})=>{
     await page.addInitScript(fixture=>{(window as unknown as {recordsFixture:unknown}).recordsFixture=fixture;},records);
     await open(page);
     await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
@@ -1987,18 +2226,18 @@ for(const records of [copilotRecords,kimiRecords,droidRecords]) {
     await expect(agent.getByText(`Partial: these are the records ${records.agent} wrote for this pane`,{exact:false})).toBeVisible();
     await expect(agent.getByRole('button',{name:'Send to the agent',exact:true})).toHaveCount(0);
     await expectInViewport(page,agent.getByText(`Partial: these are the records ${records.agent} wrote for this pane`,{exact:false}));
-    await expectShowTerminalOnly(page,agent);
+    await expectNativeReadOnly(page,agent);
   });
 }
 
-test('an agent the view cannot read yet is named with Show terminal and no composer, never a guessed conversation',async({page})=>{
+test('an agent the view cannot read yet is named in the read-only Agent view without a composer, never a guessed conversation',async({page})=>{
   await page.addInitScript(()=>{(window as unknown as {reportedAgent:string}).reportedAgent='Amp';});
   await open(page);
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const agent=agentView(page);
   await expect(agent.locator('header')).toContainText('Amp');
-  await expect(agent.getByText('This view shows only the last reported state of Amp. Its conversation stays in the terminal.',{exact:true})).toBeVisible();
-  await expectShowTerminalOnly(page,agent);
+  await expect(agent.getByText('This view shows only the last reported state of Amp. Its native conversation is not available yet.',{exact:true})).toBeVisible();
+  await expectNativeReadOnly(page,agent);
 });
 
 test('Enter sends from a hardware keyboard and stays a line break on a touch keyboard; Stop reaches the terminal once',async({page},testInfo)=>{

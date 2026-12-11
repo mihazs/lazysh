@@ -294,6 +294,10 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         },
         route: Route::Ssh(fixture.session.handle.clone()),
         preparation: 1,
+        capabilities: GuardCapabilities::default(),
+        blocking_notes: false,
+        blocking_pages: false,
+        async_other: false,
         bound: Some(Bound {
             token: token.clone(),
             remote: secret,
@@ -305,6 +309,55 @@ async fn revoked_original_binding_lease_cannot_dispatch_through_a_fresh_call_lea
         }),
     };
     assert!(!control.affects_binding(&Action::Observe {}));
+    assert!(!control.affects_binding(&Action::Capabilities));
+    assert!(!control.affects_binding(&Action::BlockingQuestionCapability));
+    assert!(!control.affects_binding(&Action::BlockingQuestionPagesCapability));
+    assert!(!control.affects_binding(&Action::AsyncOtherCapability));
+    let edit = Input::EditAsyncOther {
+        key: crate::tmux_jump::chat::OtherEditKey::End,
+        seen: vec![],
+    };
+    let custom = Input::TypeAsyncQuestion {
+        text: "Other".into(),
+        seen: include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    };
+    assert!(!control.supports_input(&edit));
+    control.capabilities.advanced_async_questions = true;
+    control.capabilities.async_questions = true;
+    assert!(!control.supports_input(&edit));
+    assert!(!control.supports_input(&custom));
+    control.async_other = true;
+    assert!(control.supports_input(&edit));
+    assert!(control.supports_input(&custom));
+    assert!(!control.affects_binding(&Action::ObserveAsyncOther {
+        receipt: token.clone(),
+        source: source.clone(),
+        seen: vec![],
+    }));
+    control.capabilities = GuardCapabilities::default();
+    control.async_other = false;
+    let notes = Input::ToggleBlockingNotes {
+        seen: include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    };
+    assert!(!control.supports_input(&notes));
+    assert!(control.supports_input(&Input::pick_for_test(0, true)));
+    control.blocking_notes = true;
+    assert!(control.supports_input(&notes));
+    let nav = Input::NavigateBlockingQuestion {
+        next: true,
+        seen: vec![],
+    };
+    assert!(!control.supports_input(&nav));
+    control.blocking_pages = true;
+    assert!(control.supports_input(&nav));
+    control.blocking_pages = false;
+    control.blocking_notes = false;
     assert!(!control.affects_binding(&Action::ScrollHistory {
         destination: target().public(),
         x: 0,
@@ -833,8 +886,84 @@ fn ordinary_picker_matches_the_managed_herdr_wire_shape_without_unsupported_flag
     .unwrap();
     assert!(space.validate().is_ok());
     assert_eq!(serde_json::to_value(&space).unwrap()["space"], true);
-    assert_eq!(
-        guarded_input(&space, &source("records")),
-        Err(Fault::Invalid)
-    );
+    assert!(guarded_input(&space, &source("records")).is_ok());
+    assert!(!GuardCapabilities::default().supports(&space));
+}
+
+#[test]
+fn guarded_features_are_positive_exact_and_do_not_authorize_unknown_server_actions() {
+    let value = json!({"id":"guard","result":{"type":"guard_capabilities","capabilities":{
+        "pick_space":true,"async_questions":true,"advanced_async_questions":true
+    }}});
+    let WireResult::GuardCapabilities { capabilities } =
+        response(Some(0), &serde_json::to_vec(&value).unwrap(), b"").unwrap()
+    else {
+        panic!("expected feature proof")
+    };
+    assert!(capabilities.valid());
+    let ordinary = Input::pick_for_test(1, false);
+    let space: Input = serde_json::from_value(
+        json!({"kind":"pick","rows":0,"enter":false,"space":true,"seen":Input::seen_for_test()}),
+    )
+    .unwrap();
+    let advanced: Input =
+        serde_json::from_value(json!({"kind":"skip_async_question","seen":["question"]})).unwrap();
+    for input in [&space, &advanced] {
+        assert!(!GuardCapabilities::default().supports(input));
+        assert!(capabilities.supports(input));
+    }
+    assert!(GuardCapabilities::default().supports(&ordinary));
+    let mut malformed = value.clone();
+    malformed["result"]["capabilities"]["unexpected"] = json!(true);
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&malformed).unwrap(), b""),
+        Err(Fault::Protocol)
+    ));
+    assert!(!GuardCapabilities {
+        advanced_async_questions: true,
+        ..GuardCapabilities::default()
+    }
+    .valid());
+}
+
+#[test]
+fn blocking_question_capability_is_an_independent_exact_wire_result() {
+    for supported in [true, false] {
+        let result = json!({"id":"guard","result":{"type":"guard_blocking_question_capability","supported":supported}});
+        assert!(matches!(
+            response(Some(0), &serde_json::to_vec(&result).unwrap(), b""),
+            Ok(WireResult::GuardBlockingQuestionCapability { supported: actual }) if actual == supported
+        ));
+        let mut extra = result.clone();
+        extra["result"]["unexpected"] = json!(true);
+        assert!(response(Some(0), &serde_json::to_vec(&extra).unwrap(), b"").is_err());
+    }
+    let seen = include_str!("../../src/test/agentDialogs/codex-0.175.0-blocking-choices.txt")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let notes = Input::ToggleBlockingNotes { seen };
+    assert!(guarded_input(&notes, &source("records")).is_err());
+    let codex: Source = serde_json::from_value(
+        json!({"agent":"codex","path":"/owned","view":"records","inlineImages":false}),
+    )
+    .unwrap();
+    assert!(guarded_input(&notes, &codex).is_ok());
+}
+
+#[test]
+fn edited_other_observation_is_an_exact_wire_result() {
+    let capability =
+        json!({"id":"guard","result":{"type":"guard_async_other_capability","supported":true}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&capability).unwrap(), b""),
+        Ok(WireResult::GuardAsyncOtherCapability { supported: true })
+    ));
+    let mut observed = json!({"id":"guard","result":{"type":"guard_async_other_observed","editor":{"value":"Mosaic","atEnd":true}}});
+    assert!(matches!(
+        response(Some(0), &serde_json::to_vec(&observed).unwrap(), b""),
+        Ok(WireResult::GuardAsyncOtherObserved { editor: Some(_) })
+    ));
+    observed["result"]["editor"]["extra"] = json!(true);
+    assert!(response(Some(0), &serde_json::to_vec(&observed).unwrap(), b"").is_err());
 }

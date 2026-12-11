@@ -257,6 +257,29 @@ impl Registry {
         })
     }
 
+    /// Read only from the exact bound receipt; a stale observation never retires or advances it.
+    pub(crate) fn observe_binding(
+        &mut self,
+        boot: &Secret,
+        receipt: &Secret,
+        source: &str,
+        now: Instant,
+    ) -> Outcome<(u64, Target)> {
+        self.expire(now);
+        if boot != &self.boot {
+            return Err("guard_stale");
+        }
+        let (client, owner) = self
+            .owner_by_credential(receipt, true)
+            .ok_or("guard_stale")?;
+        let binding = owner
+            .binding
+            .as_ref()
+            .filter(|bound| bound.source == source && bound.pending.is_none())
+            .ok_or("guard_stale")?;
+        Ok((client, binding.target.clone()))
+    }
+
     pub(crate) fn admit(
         &mut self,
         boot: &Secret,

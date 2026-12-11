@@ -26,8 +26,9 @@ it('returns from Agent view and Transcript to the same tmux pane and scroll posi
   const agent=await browser.$('section.agent-view:not([hidden])');
   await agent.waitForDisplayed({timeout:20_000});
   await terminal.waitForDisplayed({reverse:true});
-  // Without a companion report for this pane the view explains itself and offers the terminal.
-  await (await agent.$('button=Show terminal')).waitForDisplayed({timeout:20_000});
+  // The native empty state explains the missing conversation; ordinary Session view navigation remains available.
+  await browser.waitUntil(async()=>(await agent.getText()).includes('No agent conversation for this terminal.'),{timeout:20_000,timeoutMsg:'The native empty Agent view was not shown'});
+  expect(await agent.$$('button=Show terminal')).toHaveLength(0);
   expect(await history()).toBe(before);
 
   gui.stage='owned terminal after the Agent view';

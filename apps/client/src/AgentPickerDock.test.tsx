@@ -169,22 +169,41 @@ it('cancels the dialog with Escape through the bound input', async () => {
   await waitFor(() => expect(answers).toEqual([{kind: 'dismiss', seen: expect.arrayContaining([expect.stringContaining('Accessing workspace:')])}]));
 });
 
-it('shows the options read-only when the composer is not bound to this terminal, and says to answer in the terminal', async () => {
-  const {onShowTerminal} = mount(model(5), {answerable: false});
-  await screen.findByRole('region', {name: t('agentPickerTitle')});
-  expect(screen.queryByRole('button', {name: /Sonnet/})).toBeNull();
-  expect(screen.getByText('Sonnet')).toBeTruthy();
-  expect(screen.getByRole('note').textContent).toBe(t('agentPickerTerminalOnly'));
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+it('keeps recognized native options disabled for a pane without an answer binding', async () => {
+  mount(model(5), {answerable: false});
+  expect(option('Sonnet').disabled).toBe(true);
+  expect(screen.queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe(t('agentDialogUnavailable'));
+  fireEvent.click(option('Sonnet'));
+  expect(keys()).toEqual([]);
 });
 
-it('says the agent waits in the terminal for a dialog it cannot read exactly, and sends nothing', async () => {
-  const {onShowTerminal} = mount(fixture('permissions-tabs'));
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
-  expect(screen.queryAllByRole('button').map(button => button.textContent)).toEqual([t('agentViewShowTerminal')]);
-  fireEvent.click(screen.getByRole('button'));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+it('keeps the same native picker controls through busy and disconnected bindings and reconnects without input',async()=>{
+  const answer=vi.fn(async()=>true),rebind=vi.fn(),retry=vi.fn();
+  const control:TerminalControl={ready:true,busy:false,failed:false,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)};
+  act(()=>publishComposerControl('s',control));
+  mount(model(5));
+  await waitFor(()=>expect(option('Sonnet').disabled).toBe(false));
+  const row=option('Sonnet');
+  act(()=>publishComposerControl('s',{...control,busy:true}));
+  expect(option('Sonnet')).toBe(row);expect(row.disabled).toBe(true);
+  act(()=>publishComposerControl('s',{...control,ready:false,failed:true}));
+  expect(option('Sonnet')).toBe(row);expect(row.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:t('agentDialogReconnect')}));
+  expect(rebind).toHaveBeenCalledOnce();expect(retry).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  act(()=>publishComposerControl('s',control));
+  await waitFor(()=>expect(row.disabled).toBe(false));
+});
+
+it('keeps an unknown dialog native and read-only without a terminal handoff', async () => {
+  mount(fixture('permissions-tabs'));
+  expect((await screen.findByRole('status')).textContent).toBe('This dialog is not recognized yet. Waiting for a live update.');
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  const rebind=vi.fn(), retry=vi.fn(), answer=vi.fn(async()=>true);
+  act(()=>publishComposerControl('s',{ready:false,busy:false,failed:true,send:vi.fn(),stop:vi.fn(),retry,rebind,answer,cycleMode:vi.fn(async()=>undefined)}));
+  fireEvent.click(screen.getByRole('button',{name:t('agentDialogReconnect')}));
+  expect(rebind).toHaveBeenCalledOnce();expect(retry).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();
   expect(keys()).toEqual([]);
 });
 
@@ -198,9 +217,9 @@ it('shows nothing for an idle screen, and nothing for a dialog an approval or qu
   expect(screen.queryByRole('region')).toBeNull();
 });
 
-it('says the agent waits in the terminal when the hook reports a menu but none is on screen', async () => {
+it('shows a native unknown state when the hook reports a menu but none is on screen', async () => {
   mount(fixture('idle'), {waiting: 'menu'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnrecognized'));
 });
 
 it('follows the dialog as output arrives, and goes away when it closes', async () => {
@@ -243,18 +262,17 @@ it('reads each agent\'s own dialogs only: another agent\'s screen is never answe
   await unanswerable(codexApproval(1), 'Gemini');
 });
 
-it('says a Codex dialog it cannot read waits in the terminal, even while Codex reports an approval', async () => {
+it('keeps an unreadable Codex dialog in a native read-only state, even while Codex reports an approval', async () => {
   mount(onTmux(fixture('codex-resume').slice(1, 40)), {agent: 'Codex', waiting: 'approval'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnrecognized'));
   expect(keys()).toEqual([]);
 });
 
-it.each(['Grok Build','Gemini CLI','OpenCode'])('says an approval or plan decision of %s waits in the terminal and sends nothing',async agent => {
+it.each(['Grok Build','Gemini CLI','OpenCode'])('keeps an unrecognized approval or plan decision of %s read-only and sends nothing',async agent => {
   for (const waiting of ['approval','plan'] as const) {
-    const {onShowTerminal} = mount(closed, {agent, waiting});
-    expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
-    fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-    expect(onShowTerminal).toHaveBeenCalledTimes(1);
+    mount(closed, {agent, waiting});
+    expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnrecognized'));
+    expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
     cleanup();
   }
   expect(answers).toEqual([]);
@@ -345,22 +363,28 @@ it('does not send a second answer while the first answer is still pending', asyn
   await closedByOneEnter();
 });
 
-it('says the notes box of a Codex question waits in the terminal and sends nothing', async () => {
+it('keeps a recognized Codex notes box read-only on an unsupported binding and sends nothing', async () => {
   mount(onTmux(fixture('codex-question-notes')), {agent: 'Codex'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
-  expect(screen.queryAllByRole('button').map(button => button.textContent)).not.toContain('Green');
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnavailable'));
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  expect(option('Green').disabled).toBe(true);fireEvent.click(option('Green'));
+  expect(screen.getByRole('textbox',{name:'Your notes'})).toHaveProperty('disabled',true);
   expect(keys()).toEqual([]);
 });
 
 it.each([
   ['Codex', 'codex-question-notes', /Which color\?/, 'Add notes'],
   ['Claude Code', 'ask-single', /Which color do you want to pick\?/, 'Type something'],
-])('shows the live %s question and the terminal affordance when no answer card is available', async (agent, file, question, input) => {
-  const {onShowTerminal} = mount(onTmux(fixture(file)), {agent, waiting: 'question'});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
-  expect(screen.getByText(question).textContent).toContain(input);
-  fireEvent.click(screen.getByRole('button', {name: t('agentViewShowTerminal')}));
-  expect(onShowTerminal).toHaveBeenCalledOnce();
+])('shows the live %s question without a terminal handoff when no answer card is available', async (agent, file, question, input) => {
+  mount(onTmux(fixture(file)), {agent, waiting: 'question'});
+  expect((await screen.findByRole('status')).textContent).toBe(t(agent==='Codex'?'agentDialogUnavailable':'agentDialogUnrecognized'));
+  if(agent==='Codex'){
+    expect(screen.getByRole('heading',{name:question})).toBeTruthy();expect(screen.getByRole('textbox',{name:'Your notes'})).toHaveProperty('disabled',true);
+    expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+  }else{
+    expect(screen.getByText(question).textContent).toContain(input);
+    expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
+    }
   expect(keys()).toEqual([]);
 });
 
@@ -369,7 +393,7 @@ it.each([['reported as a question', {waiting: 'question' as const}], ['unreporte
   mount(onTmux(fixture('ask-single')), {agent: 'Claude Code', ...props});
   await act(async () => {await new Promise(resolve => setTimeout(resolve, 300));});
   expect(screen.queryByRole('region')).toBeNull();
-  expect(screen.queryByText(t('agentWaitingInTerminal'))).toBeNull();
+  expect(screen.queryByText(t('agentDialogUnrecognized'))).toBeNull();
 });
 
 it('updates the visible unliftable question when the next question arrives', async () => {
@@ -430,7 +454,7 @@ it('releases a replaced guard without letting its result release the new answer'
   const newGuard = vi.fn(() => new Promise<boolean>(resolve => {releaseNew = resolve;}));
   bindTo(vi.fn(async (body: DialogAnswer) => {answers.push(body); screenOf.set(closed); return true;}));
   screenOf = fakeTerminal(model(5));
-  const props = {sessionId: 's', shown: true, terminal: screenOf.terminal, answerable: true, onShowTerminal: vi.fn()};
+  const props = {sessionId: 's', shown: true, terminal: screenOf.terminal, answerable: true};
   const view = render(<AgentPickerDock {...props} guard={oldGuard}/>);
   await waitFor(() => expect(option('Haiku').disabled).toBe(false));
   fireEvent.click(option('Haiku'));
@@ -488,11 +512,11 @@ it.each([
   ['Claude Code', 'login', 'Select login method:'],
   ['Claude Code', 'permissions-tabs', 'Recently blocked'],
   ['Codex', 'codex-resume', 'No sessions yet'],
-])('shows the rows of the %s %s dialog it cannot read exactly, read-only, with the way to the terminal, and sends nothing', async (agent, file, text) => {
+])('shows the rows of the %s %s dialog it cannot read exactly, read-only in Agent view, and sends nothing', async (agent, file, text) => {
   mount(onTmux(fixture(file).slice(0, 39)), {agent});
-  expect((await screen.findByRole('status')).textContent).toBe(t('agentWaitingInTerminal'));
+  expect((await screen.findByRole('status')).textContent).toBe(t('agentDialogUnrecognized'));
   expect(screen.getByText(new RegExp(text)).closest('pre')).not.toBeNull();
-  expect(screen.getByRole('button', {name: t('agentViewShowTerminal')})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:t('agentViewShowTerminal')})).toBeNull();
   expect(keys()).toEqual([]);
 });
 
@@ -520,7 +544,7 @@ it('answers a first-run page of a fresh agent with one Enter on the highlighted 
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(card.getAttribute('data-fresh')).toBe('true');
   expect(within(card).queryByRole('button', {name: t('agentPickerCancel')})).toBeNull();
-  expect(within(card).getByRole('button', {name: t('agentViewShowTerminal')})).toBeTruthy();
+  expect(within(card).queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
   await waitFor(() => expect(option('Auto').disabled).toBe(false));
   fireEvent.click(option('Auto'));
   await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
@@ -573,9 +597,9 @@ it('focuses Skip first for a Codex update and requires the named install confirm
   await closedByOneEnter();
 });
 
-it('keeps an unrecognized update choice in the terminal', async () => {
+it('keeps an unrecognized update choice native and read-only', async () => {
   mount(onTmux(fixture('codex-0.174.0-update').map(row => row.replace('Skip until next version', 'Install another version'))), {agent: 'Codex', fresh: true});
-  expect(await screen.findByText(t('agentWaitingInTerminal'))).toBeTruthy();
+  expect(await screen.findByText(t('agentDialogUnrecognized'))).toBeTruthy();
   expect(screen.queryByRole('button', {name: /^Update now/})).toBeNull();
   expect(keys()).toEqual([]);
 });

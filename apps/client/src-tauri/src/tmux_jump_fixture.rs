@@ -1002,7 +1002,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
         run(&[
             "display-message",
             "-p",
-            &input_guard(&identity, session, window, pane, false)
+            &input_guard(&identity, session, window, pane, false, None)
         ]),
         "1"
     );
@@ -1017,7 +1017,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
             run(&[
                 "display-message",
                 "-p",
-                &input_guard(&other, session, window, pane, false)
+                &input_guard(&other, session, window, pane, false, None)
             ]),
             "0"
         );
@@ -1608,6 +1608,22 @@ async fn real_tmux_jump_malformed_stream_and_absolute_deadline() {
 async fn malformed_stream_probe() {
     let f = Fixture::new().await;
     let lease = AccessState::disabled().lease(None).unwrap();
+    // Establishment diagnostics must also cover an invalid initial control block, before any binding exists.
+    let refused = crate::tmux_jump::prepare_command(
+        f.handle(),
+        crate::tmux_jump::Identity {
+            pid: 1,
+            tty: "/dev/pts/1".into(),
+        },
+        "printf '%s\\n' '%begin 1 2 3' '%end 1 2 4'".into(),
+        &lease,
+        crate::tmux_server::Binary::Tmux,
+    )
+    .await;
+    assert!(
+        refused.is_none(),
+        "a malformed initial block must never bind a display"
+    );
     let cases=[
         "IFS= read -r request; printf '%s\\n' '%begin 1 2 3' '$0|bad|@0|0|x' '%end 1 2 4'",
         "IFS= read -r request; printf '%s\\n' '%begin 1 2 3' '%begin 1 3 3' '%end 1 2 3'",

@@ -182,7 +182,10 @@ describe('a dialog open on the pane of the agent followed in Herdr',()=>{
   it('shows the exact session question despite stale working status without sending keys',async()=>{
     herdr({agent:'codex',status:'working',screen:onTmux(dialogScreen('codex-question-notes'))});
     await settle();
-    expect(within(dialog()).getByText(/Which color\?/)).toBeTruthy();
+    const notes=screen.getByRole('region',{name:'Question'});
+    expect(within(notes).getByRole('heading',{name:'Which color?'})).toBeTruthy();
+    expect((within(notes).getByRole('textbox',{name:'Your notes'}) as HTMLInputElement).disabled).toBe(true);
+    expect(within(notes).queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(pressed()).toEqual([]);
   });
   it('reads the async queue only from the exact working Codex session',async()=>{
@@ -218,10 +221,11 @@ describe('a dialog open on the pane of the agent followed in Herdr',()=>{
     expect(calls('herdr_agent_screen')).toEqual([]);
     expect(pressed()).toEqual([]);
   });
-  it('says the agent waits in the terminal for a dialog it cannot read exactly, and sends no key',async()=>{
+  it('keeps an unrecognized dialog native without a terminal handoff and sends no key',async()=>{
     herdr({waiting:false,screen:dialogScreen('permissions-tabs')});
     await settle();
-    expect(within(dialog()).getByRole('status').textContent).toBe('The agent is waiting for you in the terminal.');
+    expect(within(dialog()).getByRole('status').textContent).toBe('This dialog is not recognized yet. Waiting for a live update.');
+    expect(within(dialog()).queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(pressed()).toEqual([]);
   });
   it('leaves a permission prompt to the approval card, which the companion\'s report names',async()=>{

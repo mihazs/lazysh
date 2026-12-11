@@ -24,7 +24,7 @@ pub fn async_queue_seen(seen: &[String]) -> bool {
 }
 pub fn async_text_seen(seen: &[String]) -> bool {
     let Some(placeholder) = seen.iter().position(|row| row.trim() == "Type your answer") else {
-        return false;
+        return async_other_seen(seen);
     };
     if placeholder < 2
         || seen
@@ -36,15 +36,150 @@ pub fn async_text_seen(seen: &[String]) -> bool {
     {
         return false;
     }
-    let footer = seen[placeholder + 1..]
+    async_footer(&seen[placeholder + 1..])
+}
+
+/// Exact selected final numbered row; without a live visible caret this is not proof of an edited Other.
+pub fn async_other_row(seen: &[String]) -> Option<(usize, usize, &str)> {
+    if seen
+        .first()
+        .is_none_or(|row| row != "• Queued follow-up inputs")
+    {
+        return None;
+    }
+    let (selected, row) = seen
         .iter()
+        .enumerate()
+        .find(|(_, row)| row.starts_with("  › "))?;
+    let (number, value) = row.strip_prefix("  › ")?.split_once(". ")?;
+    let ordinal = number.parse::<usize>().ok()?;
+    if !(2..=12).contains(&ordinal)
+        || number != ordinal.to_string()
+        || value.is_empty()
+        || value.trim() != value
+        || !value.is_ascii()
+        || value.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let start = seen[..selected]
+        .iter()
+        .position(|row| row.starts_with("    1. "))?;
+    (start > 2
+        && seen[start - 1].trim().is_empty()
+        && seen[1..start - 1].iter().any(|row| !row.trim().is_empty())
+        && seen
+            .iter()
+            .filter(|row| row.trim() == "• Queued follow-up inputs")
+            .count()
+            == 1
+        && seen[..selected]
+            .iter()
+            .all(|row| !row.trim_start().starts_with("› "))
+        && {
+            let mut next = 1;
+            seen[start..selected].iter().all(|row| {
+                if row
+                    .strip_prefix(&format!("    {next}. "))
+                    .is_some_and(|label| !label.trim().is_empty())
+                {
+                    next += 1;
+                    true
+                } else {
+                    next > 1
+                        && row
+                            .strip_prefix("       ")
+                            .is_some_and(|label| !label.trim().is_empty())
+                }
+            }) && next == ordinal
+        }
+        && async_footer(&seen[selected + 1..]))
+    .then_some((selected, format!("  › {ordinal}. ").chars().count(), value))
+}
+
+pub fn async_other_seen(seen: &[String]) -> bool {
+    async_other_row(seen).is_some_and(|(_, _, value)| value == "Other")
+}
+
+/// Never start a custom choice that could leave an unobservable wrapped or non-ASCII draft.
+pub fn async_other_text_fits(seen: &[String], value: &str, width: usize) -> bool {
+    async_other_row(seen).is_some_and(|(_, prefix, label)| {
+        label == "Other"
+            && !value.is_empty()
+            && value != "Other (write an answer)"
+            && value.trim() == value
+            && value.is_ascii()
+            && !value.chars().any(char::is_control)
+            && prefix + value.len() < width
+    })
+}
+
+/// A complete candidate. Only live style and caret distinguish literal Other from its placeholder.
+pub fn async_edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
+    async_other_row(seen).filter(|(_, _, value)| *value != "Other (write an answer)")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsyncOtherCaret {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub height: usize,
+    pub visible: bool,
+}
+
+/// Both guarded hosts use the same exact visible row and terminal-cell proof.
+/// The value is ASCII and one line, so its byte length is also its cell width.
+pub fn async_other_editor<'a>(
+    screen: &[String],
+    ink: &[String],
+    seen: &'a [String],
+    caret: AsyncOtherCaret,
+) -> Option<(&'a str, bool)> {
+    let (row, prefix, value) = async_edited_other(seen)?;
+    let end = prefix + value.len();
+    if !caret.visible
+        || caret.x >= caret.width
+        || caret.y >= caret.height
+        || screen.len() != caret.height
+        || end >= caret.width
+        || !(prefix..=end).contains(&caret.x)
+    {
+        return None;
+    }
+    let mut matches = screen.windows(seen.len()).enumerate().filter(|(_, run)| {
+        run.iter()
+            .zip(seen)
+            .all(|(actual, expected)| actual.trim_end() == expected.trim_end())
+    });
+    let (start, _) = matches.next()?;
+    if matches.next().is_some() || start + row != caret.y {
+        return None;
+    }
+    let style = ink.get(caret.y)?.as_bytes().get(prefix..end)?;
+    if value == "Other" && style.iter().all(|&cell| cell == b'f') {
+        return (caret.x == prefix).then_some(("", true));
+    }
+    style
+        .iter()
+        .zip(value.bytes())
+        .all(|(&cell, byte)| cell == if byte == b' ' { b' ' } else { b't' })
+        .then_some((value, caret.x == end))
+}
+
+fn normalized_footer(rows: &[String]) -> String {
+    rows.iter()
         .flat_map(|row| row.split_whitespace())
         .collect::<Vec<_>>()
         .join(" ")
         .replace("⌃]", "^]")
         .replace("ctrl+]", "^]")
         .replace("⇧→", "shift+→")
-        .replace("⇧←", "shift+←");
+        .replace("⇧←", "shift+←")
+}
+
+fn async_footer(rows: &[String]) -> bool {
+    let footer = normalized_footer(rows);
     let Some(rest) = footer.strip_prefix("enter submit ^] skip shift+→ ") else {
         return false;
     };
@@ -56,6 +191,59 @@ pub fn async_text_seen(seen: &[String]) -> bool {
             )
         })
     })
+}
+
+/// Only an expanded question with the complete observed footer accepts navigation or skip.
+pub fn async_navigation_seen(seen: &[String], next: bool) -> bool {
+    let Some(foot) = seen
+        .iter()
+        .position(|row| row.starts_with("  enter submit"))
+    else {
+        return false;
+    };
+    foot >= 5
+        && seen
+            .first()
+            .is_some_and(|row| row == "• Queued follow-up inputs")
+        && seen
+            .iter()
+            .filter(|row| row.trim() == "• Queued follow-up inputs")
+            .count()
+            == 1
+        && seen[1..foot].iter().any(|row| !row.trim().is_empty())
+        && async_footer(&seen[foot..])
+        && (!next || normalized_footer(&seen[foot..]).ends_with("shift+← next question"))
+}
+
+/// A clear key belongs to a single visible, already edited free-text field, never a choice.
+pub fn async_text_draft_seen(seen: &[String]) -> bool {
+    if !async_navigation_seen(seen, false) {
+        return false;
+    }
+    let Some(foot) = seen
+        .iter()
+        .position(|row| row.starts_with("  enter submit"))
+    else {
+        return false;
+    };
+    let Some(field) = seen[..foot].iter().rposition(|row| !row.trim().is_empty()) else {
+        return false;
+    };
+    field > 3
+        && seen[field - 1].trim().is_empty()
+        && seen[field].strip_prefix("  ").is_some_and(|value| {
+            !value.starts_with(char::is_whitespace)
+                && !value.is_empty()
+                && value != "Type your answer"
+        })
+        && seen[1..field - 1].iter().any(|row| !row.trim().is_empty())
+        && seen[1..field].iter().all(|row| {
+            !row.trim_start().starts_with("› ")
+                && row
+                    .strip_prefix("    ")
+                    .and_then(|tail| tail.split_once(". "))
+                    .is_none_or(|(number, _)| number.parse::<u8>().is_err())
+        })
 }
 
 #[cfg(test)]
@@ -79,6 +267,120 @@ mod tests {
             format!("{queue}\nextra"),
         ] {
             assert!(!async_queue_seen(&rows(&invalid)));
+        }
+    }
+
+    #[test]
+    fn literal_other_is_distinct_from_the_faint_empty_placeholder_even_at_the_same_caret() {
+        let form = [
+            "• Queued follow-up inputs",
+            "",
+            "  1 of 2",
+            "  Which color?",
+            "",
+            "    1. Red",
+            "    2. Green",
+            "  › 3. Other",
+            "",
+            "  enter submit   ^] skip   shift+→ main prompt",
+        ]
+        .map(str::to_owned);
+        let classify = |style: &str, x| {
+            let mut styled = form.clone();
+            styled[7] = format!("  › 3. {style}");
+            let screen = super::super::terminal_ink::HostScreen::parse(&styled.join("\n"));
+            async_other_editor(
+                &screen.rows,
+                &screen.ink,
+                &form,
+                AsyncOtherCaret {
+                    x,
+                    y: 7,
+                    width: 100,
+                    height: 10,
+                    visible: true,
+                },
+            )
+        };
+        assert_eq!(classify("\x1b[2mOther\x1b[0m", 7), Some(("", true)));
+        assert!(async_other_text_fits(&form, "Other", 13));
+        for (value, width) in [
+            ("Other", 12),
+            ("界", 100),
+            (" Other", 100),
+            ("Other ", 100),
+            ("Other (write an answer)", 100),
+        ] {
+            assert!(!async_other_text_fits(&form, value, width));
+        }
+        for x in [7, 11, 12] {
+            assert_eq!(classify("\x1b[0mOther", x), Some(("Other", x == 12)));
+        }
+        assert_eq!(classify("\x1b[2mOther", 12), None);
+        assert_eq!(classify("\x1b[2mO\x1b[0mther", 7), None);
+    }
+
+    #[test]
+    fn custom_text_only_on_the_exact_empty_selected_other_row() {
+        let form = "• Queued follow-up inputs\n\n  1 of 2\n  Which color?\n\n    1. Red\n    2. Green\n  › 3. Other\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question";
+        assert!(async_text_seen(&rows(form)));
+        assert!(async_text_seen(&rows(
+            &form
+                .replace(
+                    "    1. Red",
+                    "    1. Red with a very long\n       explanation about the choice"
+                )
+                .replace("   shift+→", "\n  shift+→")
+                .replace("   shift+←", "\n  shift+←")
+        )));
+        for invalid in [
+            form.replace("  › 3. Other", "  › 3. Mosaic"),
+            form.replace("  › 3. Other", "    3. Other")
+                .replace("    2. Green", "  › 2. Green"),
+            form.replace("    2. Green", "    4. Green"),
+            form.replace("    1. Red", "    1. Red\n      malformed continuation"),
+            form.replace("    1. Red", "  › 1. Red"),
+            form.replace("  › 3. Other", "  › 3. Other\n    4. Later"),
+            form.replace("^] skip", "esc to interrupt"),
+            form.replace("• Queued follow-up inputs", "Question 1/2"),
+        ] {
+            assert!(!async_text_seen(&rows(&invalid)));
+        }
+    }
+
+    #[test]
+    fn navigation_requires_the_expanded_question_and_advertised_next_action() {
+        let expanded = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Type your answer\n\n  enter submit   ^] skip   shift+→ main prompt";
+        assert!(async_navigation_seen(&rows(expanded), false));
+        assert!(!async_navigation_seen(&rows(expanded), true));
+        let expanded = format!("{expanded}\n  shift+← next question");
+        assert!(async_navigation_seen(&rows(&expanded), true));
+        for invalid in [
+            expanded.replace("next question", "queued messages"),
+            expanded.replace("^] skip", "esc to interrupt"),
+            expanded.replace("• Queued follow-up inputs", "Question 1/2"),
+            format!("{expanded}\nextra"),
+        ] {
+            assert!(!async_navigation_seen(&rows(&invalid), true));
+        }
+        assert!(!async_navigation_seen(
+            &rows("• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer"),
+            false
+        ));
+    }
+
+    #[test]
+    fn only_the_unambiguous_existing_text_field_can_be_cleared() {
+        let draft = "• Queued follow-up inputs\n\n  What name should we use?\n\n  Lime\n\n  enter submit   ^] skip   shift+→ main prompt";
+        assert!(async_text_draft_seen(&rows(draft)));
+        for invalid in [
+            draft.replace("Lime", "Type your answer"),
+            draft.replace("Lime", "First line\n  Second line"),
+            draft.replace("Lime", "    1. Red\n  › 2. Lime"),
+            draft.replace("Lime", "    1. Red\n    2. Lime"),
+            draft.replace("^] skip", "esc cancel"),
+        ] {
+            assert!(!async_text_draft_seen(&rows(&invalid)));
         }
     }
 

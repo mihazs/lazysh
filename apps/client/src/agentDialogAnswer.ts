@@ -7,16 +7,17 @@ import type {DialogAnswerer, TerminalControl} from './ChatTerminalInput';
  * and the conversation reads the combination. One entry per terminal session. A second guard, which only needs the pane to
  * still belong to the same reported session, lets the background-work panel send one message (a request to stop a task). */
 export type TaskStopper = (text: string) => Promise<boolean>;
-type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; rewindGuard?: () => Promise<boolean>; rewinder?: DialogAnswerer; open?: boolean; questionCard?: boolean; screen?: ScreenSource; slot?: HTMLElement; docked?: readonly string[]; refocus?: boolean};
+type Entry = {control?: TerminalControl; guard?: () => Promise<boolean>; answerer?: DialogAnswerer; blockingGuard?:()=>Promise<boolean>; blockingAnswerer?:DialogAnswerer; taskGuard?: () => Promise<boolean>; stopper?: TaskStopper; rewindGuard?: () => Promise<boolean>; rewinder?: DialogAnswerer; open?: boolean; questionCard?: boolean; screen?: ScreenSource; slot?: HTMLElement; docked?: readonly string[]; refocus?: boolean};
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
 function update(sessionId: string, change: Partial<Entry>) {
   const entry = {...entries.get(sessionId), ...change};
-  const {control, guard, taskGuard, rewindGuard} = entry;
+  const {control, guard, blockingGuard, taskGuard, rewindGuard} = entry;
   // A new answerer only when its inputs change, so subscribers do not re-render for nothing.
-  if ('control' in change || 'guard' in change || 'taskGuard' in change || 'rewindGuard' in change || !('answerer' in entry)) {
+  if ('control' in change || 'guard' in change || 'blockingGuard' in change || 'taskGuard' in change || 'rewindGuard' in change || !('answerer' in entry)) {
     entry.answerer = control?.ready && guard ? async answer => await guard() && control.answer(answer) : undefined;
+    entry.blockingAnswerer=control?.ready&&control.blockingNotes&&blockingGuard?async answer=>(answer.kind==='pick_blocking_question'||answer.kind==='navigate_blocking_question'||answer.kind==='toggle_blocking_notes'||answer.kind==='type_blocking_notes')&&await blockingGuard()&&control.answer(answer):undefined;
     entry.stopper = control?.ready && taskGuard ? async text => await taskGuard() && control.answer({kind: 'send', text}) : undefined;
     entry.rewinder = control?.ready && rewindGuard ? async answer => await rewindGuard() && control.answer(answer) : undefined;
   }
@@ -24,6 +25,7 @@ function update(sessionId: string, change: Partial<Entry>) {
   listeners.forEach(listener => listener());
 }
 export const publishComposerControl = (sessionId: string, control?: TerminalControl) => update(sessionId, {control});
+export const publishBlockingQuestionGuard=(sessionId:string,blockingGuard?:()=>Promise<boolean>)=>update(sessionId,{blockingGuard});
 export const publishAnswerGuard = (sessionId: string, guard?: () => Promise<boolean>) => update(sessionId, {guard});
 /** Whether the terminal screen shows a dialog of the agent, which takes Enter and typed keys itself: the composer sends it nothing. */
 export const publishDialogOpen = (sessionId: string, open: boolean) => update(sessionId, {open});
@@ -55,3 +57,5 @@ const subscribe = (listener: () => void) => {listeners.add(listener); return () 
 export const useDialogAnswerer = (sessionId: string): DialogAnswerer | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.answerer);
 export const useTaskStopper = (sessionId: string): TaskStopper | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.stopper);
 export const useRewindAnswerer = (sessionId: string): DialogAnswerer | undefined => useSyncExternalStore(subscribe, () => entries.get(sessionId)?.rewinder);
+
+export const useBlockingQuestionAnswerer=(sessionId:string):DialogAnswerer|undefined=>useSyncExternalStore(subscribe,()=>entries.get(sessionId)?.blockingAnswerer);

@@ -2,7 +2,15 @@
 //! Proposed optional protocol, not a stock Herdr API. Secret-bearing values
 //! use redacted Debug; errors contain finite codes only.
 
-use super::codex_async_question::{async_queue_seen, async_text_seen};
+use super::codex_async_question::{
+    async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
+    async_queue_seen, async_text_draft_seen, async_text_seen, AsyncOtherCaret,
+};
+use super::codex_blocking_question::{
+    blocking_question_move_seen, blocking_question_navigate_seen, blocking_question_seen,
+    blocking_question_submit_seen, blocking_question_tail_complete, blocking_question_toggle_seen,
+    BlockingQuestion,
+};
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -81,6 +89,30 @@ impl Target {
     }
 }
 
+/// Features of this running guarded server, proven through the attachment owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuardCapabilities {
+    pub pick_space: bool,
+    pub async_questions: bool,
+    pub advanced_async_questions: bool,
+}
+impl GuardCapabilities {
+    pub(crate) const CURRENT: Self = Self {
+        pick_space: true,
+        async_questions: true,
+        advanced_async_questions: true,
+    };
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherEditKey {
+    End,
+    Clear,
+    Submit,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
@@ -104,6 +136,8 @@ pub enum Input {
     Pick {
         rows: i8,
         enter: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        space: bool,
         seen: Vec<String>,
     },
     /// One modified arrow in Codex's collapsed asynchronous question stack.
@@ -112,6 +146,43 @@ pub enum Input {
     },
     /// One line into an empty asynchronous free-text question, without Enter.
     TypeAsyncQuestion {
+        text: String,
+        seen: Vec<String>,
+    },
+    /// Modified arrow in an expanded Codex question.
+    NavigateAsyncQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Skip an expanded Codex question.
+    SkipAsyncQuestion {
+        seen: Vec<String>,
+    },
+    /// Clear an already edited free-text async question.
+    ClearAsyncQuestion {
+        seen: Vec<String>,
+    },
+    EditAsyncOther {
+        key: OtherEditKey,
+        seen: Vec<String>,
+    },
+    /// A bounded move or submit of a single blocking Codex question.
+    PickBlockingQuestion {
+        rows: i8,
+        enter: bool,
+        seen: Vec<String>,
+    },
+    /// One unmodified arrow to the exact advertised neighboring question.
+    NavigateBlockingQuestion {
+        next: bool,
+        seen: Vec<String>,
+    },
+    /// Open or clear the blocking question's own notes field.
+    ToggleBlockingNotes {
+        seen: Vec<String>,
+    },
+    /// Literal text in an empty blocking notes field, never Enter.
+    TypeBlockingNotes {
         text: String,
         seen: Vec<String>,
     },
@@ -128,7 +199,15 @@ pub(crate) enum DialogKey {
     Up,
     Down,
     Enter,
+    Space,
+    Tab,
+    Left,
+    Right,
     ShiftLeft,
+    ShiftRight,
+    SkipQuestion,
+    ClearQuestion,
+    EndOther,
 }
 
 const PICK_ROWS: i8 = 30;
@@ -170,19 +249,56 @@ impl Input {
             // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
             Self::Select { option, of } => (1..=9).contains(of) && (1..=*of).contains(option),
             Self::Submit { of } => (1..=8).contains(of),
-            Self::Pick { rows, enter, seen } => {
+            Self::Pick {
+                rows,
+                enter,
+                space,
+                seen,
+            } => {
                 (-PICK_ROWS..=PICK_ROWS).contains(rows)
-                    && (*rows != 0 || *enter)
+                    && (*rows != 0 || *enter || *space)
+                    && !(*enter && *space)
                     && seen_valid(seen)
             }
             Self::OpenAsyncQuestion { seen } => seen_valid(seen) && async_queue_seen(seen),
-            Self::TypeAsyncQuestion { text, seen } => {
+            Self::TypeAsyncQuestion { text, seen } | Self::TypeBlockingNotes { text, seen } => {
                 (1..=1000).contains(&text.len())
                     && !text
                         .chars()
                         .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
                     && seen_valid(seen)
-                    && async_text_seen(seen)
+                    && match self {
+                        Self::TypeBlockingNotes { .. } => {
+                            text != "Add notes"
+                                && blocking_question_seen(seen)
+                                    == Some(BlockingQuestion::EmptyNotes)
+                        }
+                        _ => async_text_seen(seen),
+                    }
+            }
+            Self::NavigateAsyncQuestion { next, seen } => {
+                seen_valid(seen) && async_navigation_seen(seen, *next)
+            }
+            Self::SkipAsyncQuestion { seen } => {
+                seen_valid(seen) && async_navigation_seen(seen, false)
+            }
+            Self::ClearAsyncQuestion { seen } => seen_valid(seen) && async_text_draft_seen(seen),
+            Self::EditAsyncOther { seen, .. } => {
+                seen_valid(seen) && async_edited_other(seen).is_some()
+            }
+            Self::PickBlockingQuestion { rows, enter, seen } => {
+                seen_valid(seen)
+                    && if *enter {
+                        *rows == 0 && blocking_question_submit_seen(seen)
+                    } else {
+                        blocking_question_move_seen(seen, *rows)
+                    }
+            }
+            Self::NavigateBlockingQuestion { next, seen } => {
+                seen_valid(seen) && blocking_question_navigate_seen(seen, *next)
+            }
+            Self::ToggleBlockingNotes { seen } => {
+                seen_valid(seen) && blocking_question_toggle_seen(seen)
             }
             Self::Dismiss { seen } => seen_valid(seen),
         }
@@ -191,10 +307,30 @@ impl Input {
     /// The keys of a dialog answer, as a person presses them. Empty for any other input.
     pub(crate) fn dialog_keys(&self) -> Vec<DialogKey> {
         let (key, count, enter) = match self {
-            Self::OpenAsyncQuestion { .. } => return vec![DialogKey::ShiftLeft],
+            Self::OpenAsyncQuestion { .. } | Self::NavigateAsyncQuestion { next: true, .. } => {
+                return vec![DialogKey::ShiftLeft]
+            }
+            Self::NavigateAsyncQuestion { next: false, .. } => return vec![DialogKey::ShiftRight],
+            Self::SkipAsyncQuestion { .. } => return vec![DialogKey::SkipQuestion],
+            Self::ClearAsyncQuestion { .. } => return vec![DialogKey::ClearQuestion],
+            Self::EditAsyncOther { key, .. } => {
+                return vec![match key {
+                    OtherEditKey::End => DialogKey::EndOther,
+                    OtherEditKey::Clear => DialogKey::ClearQuestion,
+                    OtherEditKey::Submit => DialogKey::Enter,
+                }]
+            }
             Self::Select { option, .. } => return vec![DialogKey::Digit(b'0' + option)],
             Self::Submit { of } => (DialogKey::Down, usize::from(*of) + 1, true),
-            Self::Pick { rows, enter, .. } => {
+            Self::NavigateBlockingQuestion { next, .. } => {
+                return vec![if *next {
+                    DialogKey::Right
+                } else {
+                    DialogKey::Left
+                }]
+            }
+            Self::ToggleBlockingNotes { .. } => return vec![DialogKey::Tab],
+            Self::Pick { rows, enter, .. } | Self::PickBlockingQuestion { rows, enter, .. } => {
                 let key = if *rows < 0 {
                     DialogKey::Up
                 } else {
@@ -206,7 +342,18 @@ impl Input {
         };
         let mut keys = vec![key; count];
         keys.extend(enter.then_some(DialogKey::Enter));
+        if matches!(self, Self::Pick { space: true, .. }) {
+            keys.push(DialogKey::Space);
+        }
         keys
+    }
+
+    /// Selected Other needs a fresh styled empty-editor proof before any text.
+    pub(crate) fn other_text(&self) -> Option<(&[String], &str)> {
+        match self {
+            Self::TypeAsyncQuestion { seen, text } if async_other_seen(seen) => Some((seen, text)),
+            _ => None,
+        }
     }
 
     /// The dialog block this input was read from, which the screen must still show exactly once before anything is written.
@@ -215,7 +362,15 @@ impl Input {
             Self::Pick { seen, .. }
             | Self::Dismiss { seen }
             | Self::OpenAsyncQuestion { seen }
-            | Self::TypeAsyncQuestion { seen, .. } => Some(seen),
+            | Self::TypeAsyncQuestion { seen, .. }
+            | Self::NavigateAsyncQuestion { seen, .. }
+            | Self::SkipAsyncQuestion { seen }
+            | Self::ClearAsyncQuestion { seen }
+            | Self::EditAsyncOther { seen, .. }
+            | Self::PickBlockingQuestion { seen, .. }
+            | Self::NavigateBlockingQuestion { seen, .. }
+            | Self::ToggleBlockingNotes { seen }
+            | Self::TypeBlockingNotes { seen, .. } => Some(seen),
             _ => None,
         }
     }
@@ -225,16 +380,19 @@ impl Input {
 /// changed or drawn twice is not the one the card was read from.
 pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
     let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
-    !seen.is_empty()
-        && rows
-            .windows(seen.len())
-            .filter(|run| {
-                run.iter()
-                    .zip(seen)
-                    .all(|(row, want)| *row == want.trim_end())
-            })
-            .count()
-            == 1
+    if seen.is_empty() {
+        return false;
+    }
+    let mut matches = rows.windows(seen.len()).enumerate().filter(|(_, run)| {
+        run.iter()
+            .zip(seen)
+            .all(|(row, want)| *row == want.trim_end())
+    });
+    let Some((start, _)) = matches.next() else {
+        return false;
+    };
+    matches.next().is_none()
+        && blocking_question_tail_complete(seen, rows[start + seen.len()..].iter().copied())
 }
 
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, &'static str> {
@@ -247,6 +405,86 @@ pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocking_question_notes_have_only_exact_guarded_moves_and_tab() {
+        let choices = [
+            "  Question 1/1 (1 unanswered)",
+            "  Which shade?",
+            "  › 1. Blue",
+            "    2. Gold",
+            "    3. None of the above  Optionally, add details in notes (tab)",
+            "  tab to add notes | enter to submit answer | esc to interrupt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let multi = choices
+            .iter()
+            .map(|row| {
+                row.replace("1/1 (1 unanswered)", "1/2 (2 unanswered)")
+                    .replace(
+                        " | esc to interrupt",
+                        " | ←/→ to navigate questions | esc to interrupt",
+                    )
+            })
+            .collect::<Vec<_>>();
+        let next = Input::NavigateBlockingQuestion {
+            next: true,
+            seen: multi.clone(),
+        };
+        assert!(next.valid());
+        assert_eq!(next.dialog_keys(), [DialogKey::Right]);
+        assert!(!Input::NavigateBlockingQuestion {
+            next: false,
+            seen: multi
+        }
+        .valid());
+        assert!(!Input::NavigateBlockingQuestion {
+            next: true,
+            seen: choices.clone()
+        }
+        .valid());
+        let toggle = Input::ToggleBlockingNotes {
+            seen: choices.clone(),
+        };
+        assert!(toggle.valid());
+        assert_eq!(toggle.dialog_keys(), [DialogKey::Tab]);
+        let pick = |rows| Input::PickBlockingQuestion {
+            rows,
+            enter: false,
+            seen: choices.clone(),
+        };
+        assert!(pick(2).valid());
+        assert_eq!(pick(2).dialog_keys(), [DialogKey::Down, DialogKey::Down]);
+        assert!(!pick(3).valid());
+        let notes = choices[..choices.len() - 1]
+            .iter()
+            .cloned()
+            .chain(
+                [
+                    "",
+                    "  › Add notes",
+                    "",
+                    "  tab or esc to clear notes | enter to submit answer",
+                ]
+                .map(str::to_owned),
+            )
+            .collect::<Vec<_>>();
+        let type_note = |text: &str| Input::TypeBlockingNotes {
+            text: text.into(),
+            seen: notes.clone(),
+        };
+        assert!(type_note("Violet").valid());
+        assert!(!type_note("Add notes").valid());
+        assert!(!type_note("bad\nnext").valid());
+        assert!(type_note("Violet").dialog_keys().is_empty());
+        assert!(!Input::PickBlockingQuestion {
+            rows: 0,
+            enter: true,
+            seen: notes
+        }
+        .valid());
+    }
 
     #[test]
     fn async_question_stack_accepts_only_its_guarded_keys() {
@@ -267,6 +505,136 @@ mod tests {
         let mut wrong = seen;
         wrong[2] = "← to answer".into();
         assert!(!Input::OpenAsyncQuestion { seen: wrong }.valid());
+    }
+
+    #[test]
+    fn expanded_async_question_only_takes_the_observed_navigation_keys() {
+        let seen = [
+            "• Queued follow-up inputs",
+            "",
+            "  What name should we use?",
+            "",
+            "  Type your answer",
+            "",
+            "  enter submit   ^] skip   shift+→ main prompt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        for (input, key) in [
+            (
+                Input::NavigateAsyncQuestion {
+                    next: false,
+                    seen: seen.clone(),
+                },
+                DialogKey::ShiftRight,
+            ),
+            (
+                Input::SkipAsyncQuestion { seen: seen.clone() },
+                DialogKey::SkipQuestion,
+            ),
+        ] {
+            assert!(input.valid());
+            assert_eq!(input.dialog_keys(), [key]);
+            assert_eq!(input.seen(), Some(seen.as_slice()));
+        }
+        assert!(!Input::NavigateAsyncQuestion {
+            next: true,
+            seen: seen.clone()
+        }
+        .valid());
+        let mut next = seen;
+        next.push("  shift+← next question".into());
+        let input = Input::NavigateAsyncQuestion {
+            next: true,
+            seen: next,
+        };
+        assert!(input.valid());
+        assert_eq!(input.dialog_keys(), [DialogKey::ShiftLeft]);
+    }
+
+    #[test]
+    fn edited_other_requires_the_raw_visible_caret_and_only_fixed_editor_keys() {
+        let seen="• Queued follow-up inputs\n\n  1 of 2\n  Which color?\n\n    1. Red\n    2. Green\n  › 3. Mosaic\n\n  enter submit   ^] skip   shift+→ main prompt   shift+← next question"
+            .lines().map(str::to_owned).collect::<Vec<_>>();
+        let snapshot = |x, y, visible| crate::pane::VisibleCaretSnapshot {
+            text: format!("noise\n{}", seen.join("\n")),
+            cursor: crate::pane::TerminalCursorState {
+                x,
+                y,
+                visible,
+                shape: 0,
+            },
+            width: 100,
+            height: 24,
+        };
+        assert_eq!(
+            observed_async_other(snapshot(13, 8, true), &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: true
+            })
+        );
+        assert_eq!(
+            observed_async_other(snapshot(12, 8, true), &seen),
+            Some(AsyncOtherEditor {
+                value: "Mosaic".into(),
+                at_end: false
+            })
+        );
+        let literal = seen
+            .iter()
+            .map(|row| row.replace("Mosaic", "Other"))
+            .collect::<Vec<_>>();
+        let mut same = snapshot(7, 8, true);
+        same.text = same.text.replace("Mosaic", "Other");
+        assert!(observed_async_other(same, &literal)
+            .is_some_and(|editor| editor.value == "Other" && !editor.at_end));
+        let mut blank = snapshot(7, 8, true);
+        blank.text = blank.text.replace("Mosaic", "\x1b[2mOther\x1b[0m");
+        assert!(observed_async_other(blank, &literal)
+            .is_some_and(|editor| editor.value.is_empty() && editor.at_end));
+        assert!(observed_async_other(snapshot(13, 8, false), &seen).is_none());
+        assert!(observed_async_other(snapshot(13, 7, true), &seen).is_none());
+        for (key, expected) in [
+            (OtherEditKey::End, DialogKey::EndOther),
+            (OtherEditKey::Clear, DialogKey::ClearQuestion),
+            (OtherEditKey::Submit, DialogKey::Enter),
+        ] {
+            let input = Input::EditAsyncOther {
+                key,
+                seen: seen.clone(),
+            };
+            assert!(input.valid());
+            assert_eq!(input.dialog_keys(), [expected]);
+        }
+        let mut wrapped = seen.clone();
+        wrapped.insert(8, "       suffix".into());
+        assert!(!Input::EditAsyncOther {
+            key: OtherEditKey::Clear,
+            seen: wrapped
+        }
+        .valid());
+    }
+
+    #[test]
+    fn clearing_an_existing_async_text_draft_has_one_control_key() {
+        let seen = [
+            "• Queued follow-up inputs",
+            "",
+            "  What name should we use?",
+            "",
+            "  Lime",
+            "",
+            "  enter submit   ^] skip   shift+→ main prompt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let input = Input::ClearAsyncQuestion { seen: seen.clone() };
+        assert!(input.valid());
+        assert_eq!(input.dialog_keys(), [DialogKey::ClearQuestion]);
+        let mut blank = seen;
+        blank[4] = "  Type your answer".into();
+        assert!(!Input::ClearAsyncQuestion { seen: blank }.valid());
     }
 
     #[test]
@@ -309,6 +677,7 @@ mod tests {
         let pick = |rows, enter| Input::Pick {
             rows,
             enter,
+            space: false,
             seen: block(),
         };
         assert_eq!(
@@ -316,6 +685,25 @@ mod tests {
             [DialogKey::Up, DialogKey::Up, DialogKey::Enter]
         );
         assert_eq!(pick(1, false).dialog_keys(), [DialogKey::Down]);
+        let toggle = Input::Pick {
+            rows: 1,
+            enter: false,
+            space: true,
+            seen: block(),
+        };
+        assert!(toggle.valid());
+        assert_eq!(toggle.dialog_keys(), [DialogKey::Down, DialogKey::Space]);
+        assert!(!Input::Pick {
+            rows: 0,
+            enter: true,
+            space: true,
+            seen: block()
+        }
+        .valid());
+        assert!(serde_json::to_value(pick(1, false))
+            .unwrap()
+            .get("space")
+            .is_none());
         assert!(
             Input::Dismiss { seen: block() }.valid()
                 && Input::Dismiss { seen: block() }.dialog_keys().is_empty()
@@ -332,6 +720,7 @@ mod tests {
             Input::Pick {
                 rows: 1,
                 enter: true,
+                space: false,
                 seen: vec!["a".into(), "b".into()],
             },
             Input::Dismiss { seen: vec![] },
@@ -445,6 +834,64 @@ guard_parameters! { ObserveParams {
     pub(crate) boot: Secret,
     pub(crate) ownership: Secret,
 }}
+
+guard_parameters! { ObserveAsyncOtherParams {
+    pub(crate) boot: Secret,
+    pub(crate) receipt: Secret,
+    pub(crate) source: String,
+    pub(crate) seen: Vec<String>,
+}}
+
+impl ObserveAsyncOtherParams {
+    pub(crate) fn valid(&self) -> bool {
+        seen_valid(&self.seen) && async_edited_other(&self.seen).is_some()
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AsyncOtherEditor {
+    pub(crate) value: String,
+    pub(crate) at_end: bool,
+}
+pub(crate) fn observed_empty_other_for_text(
+    snapshot: crate::pane::VisibleCaretSnapshot,
+    seen: &[String],
+    text: &str,
+) -> bool {
+    let width = usize::from(snapshot.width);
+    super::codex_async_question::async_other_text_fits(seen, text, width)
+        && observed_async_other(snapshot, seen).is_some_and(|editor| editor.value.is_empty())
+}
+
+pub(crate) fn observed_async_other(
+    snapshot: crate::pane::VisibleCaretSnapshot,
+    seen: &[String],
+) -> Option<AsyncOtherEditor> {
+    let height = usize::from(snapshot.height);
+    let screen = super::terminal_ink::HostScreen::parse(&snapshot.text);
+    let mut rows = screen.rows;
+    if rows.len() > height {
+        return None;
+    }
+    rows.resize(height, String::new());
+    let (value, at_end) = async_other_editor(
+        &rows,
+        &screen.ink,
+        seen,
+        AsyncOtherCaret {
+            x: usize::from(snapshot.cursor.x),
+            y: usize::from(snapshot.cursor.y),
+            width: usize::from(snapshot.width),
+            height,
+            visible: snapshot.cursor.visible,
+        },
+    )?;
+    Some(AsyncOtherEditor {
+        value: value.to_owned(),
+        at_end,
+    })
+}
 
 guard_parameters! { ScrollHistoryParams {
     pub(crate) boot: Secret,
@@ -573,6 +1020,8 @@ macro_rules! redacted_debug {
 redacted_debug!(
     PrepareParams,
     ObserveParams,
+    ObserveAsyncOtherParams,
+    AsyncOtherEditor,
     ScrollHistoryParams,
     ObservedReply,
     InputParams,
@@ -584,10 +1033,8 @@ redacted_debug!(
     RevokeParams
 );
 
-pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
-    use crate::api::schema::Method;
-    matches!(
-        method,
+macro_rules! guard_methods {
+    () => {
         Method::GuardClaim(_)
             | Method::GuardPrepare(_)
             | Method::GuardInput(_)
@@ -595,6 +1042,17 @@ pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
             | Method::GuardCancelPreparation(_)
             | Method::GuardRevoke(_)
             | Method::GuardObserve(_)
+            | Method::GuardCapabilities(_)
+            | Method::GuardBlockingQuestionCapability(_)
+            | Method::GuardBlockingQuestionPagesCapability(_)
+            | Method::GuardAsyncOtherCapability(_)
+            | Method::GuardObserveAsyncOther(_)
             | Method::GuardScrollHistory(_)
-    )
+    };
+}
+pub(crate) use guard_methods;
+
+pub(crate) fn is_guard_method(method: &crate::api::schema::Method) -> bool {
+    use crate::api::schema::Method;
+    matches!(method, guard_methods!())
 }
