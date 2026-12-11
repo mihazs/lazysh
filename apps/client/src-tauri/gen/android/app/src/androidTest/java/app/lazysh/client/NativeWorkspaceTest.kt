@@ -4814,9 +4814,29 @@ class NativeWorkspaceTest {
         var phaseStarted = started
         var focusMs = -1L
         var clickMs = -1L
+        var beforeTouch = ""
+        var afterTouch = ""
+        fun pasteFocusEvidence(budget: Long): String {
+            val native = NativeActivityFixture.onActivity(scenario, budget) { activity ->
+                val web = webView(activity.window.decorView)
+                JSONObject().put("present", web != null).put("focused", web?.hasFocus())
+                    .put("windowFocused", web?.hasWindowFocus()).put("textEditor", web?.onCheckIsTextEditor())
+                    .put("attached", web?.isAttachedToWindow).put("imeVisible", SoftKeyboard.visible(activity.window)).toString()
+            }
+            val dom = evaluateIfPresent(scenario, """
+                (()=>{const f=document.querySelector(${JSONObject.quote(selector)}),r=f?.getBoundingClientRect(),a=document.activeElement;
+                  if(!f||!r)return {present:false,active:a?.tagName};
+                  const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                  return {present:true,focused:a===f,active:a?.tagName,disabled:f.disabled,readOnly:f.readOnly,
+                    hidden:Boolean(f.closest('[hidden],[inert]')),hit:Boolean(hit&&f.contains(hit)),bounds:[r.left,r.top,r.right,r.bottom],
+                    viewport:[innerWidth,innerHeight,visualViewport?.height,visualViewport?.offsetTop],draftLength:f.value.length};})()
+            """, budget)
+            return "native=$native dom=$dom"
+        }
         fun mark(next: String) { phase = next; phaseStarted = System.nanoTime() }
         fun requireTime() {
             val now = System.nanoTime()
+            if (now >= pasteDeadline && withoutEspresso) println("lazysh owned paste focus: before=$beforeTouch after=$afterTouch final=${pasteFocusEvidence(250)}")
             assertTrue("Owned native paste exceeded its input deadline: phase=$phase totalMs=${TimeUnit.NANOSECONDS.toMillis(now - started)} phaseMs=${TimeUnit.NANOSECONDS.toMillis(now - phaseStarted)} focusMs=$focusMs clickMs=$clickMs", now < pasteDeadline)
         }
         fun remaining() = TimeUnit.NANOSECONDS.toMillis(pasteDeadline - System.nanoTime()).coerceAtLeast(1)
@@ -4834,11 +4854,13 @@ class NativeWorkspaceTest {
         }) { "Native WebView did not respond before paste" }
         requireTime()
         focusMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
+        if (withoutEspresso) beforeTouch = pasteFocusEvidence(remaining().coerceAtMost(250))
         mark("dom-click")
-        if (withoutEspresso) tapOwnedControl(scenario, selector, true)
+        if (withoutEspresso) tapOwnedControl(scenario, selector, true, stableUntil = pasteDeadline)
         else onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())
         requireTime()
         clickMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
+        if (withoutEspresso) afterTouch = pasteFocusEvidence(remaining().coerceAtMost(250))
         val inputConstraints = typeTextIntoFocusedView("readiness-only").constraints
         while (true) {
             requireTime()
@@ -5287,16 +5309,34 @@ class NativeWorkspaceTest {
         """))
     }
 
-    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false) {
+    private fun tapOwnedControl(scenario: ActivityScenario<MainActivity>, selector: String, withoutEspresso: Boolean = false, stableUntil: Long? = null) {
         // Centered, so a sticky bar or the navigation cannot cover the target.
         evaluate(scenario, "(()=>{document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'});return true;})()")
-        val css = JSONArray(evaluate(scenario, """
+        val position = """
             (()=>{const matches=document.querySelectorAll(${JSONObject.quote(selector)});
-              if(matches.length!==1)throw Error('Owned tap target must be unique');
+              if(matches.length!==1)return null;
               const element=matches[0],rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-              if(element.disabled||!element.contains(document.elementFromPoint(x,y)))throw Error('Owned tap target must be enabled and hit-testable');
-              return [x,y,innerWidth];})()
-        """))
+              if(element.disabled||element.closest('[inert],[hidden]')||!element.contains(document.elementFromPoint(x,y)))return null;
+              return [x,y,innerWidth,rect.width,rect.height,innerHeight];})()
+        """
+        val samplePoint = if (stableUntil == null) evaluate(scenario, position) else {
+            // Sub-agent Back restores the parent scroll and work strip asynchronously. Wait for the actual native
+            // tap target, not merely an element that is present at one moving coordinate, within the original deadline.
+            var previous: String? = null
+            var stableSince = System.nanoTime()
+            while (true) {
+                check(System.nanoTime() < stableUntil) { "Owned tap target did not settle within the input deadline" }
+                val sample = evaluateIfPresent(scenario, position, TimeUnit.NANOSECONDS.toMillis(stableUntil - System.nanoTime()).coerceIn(1, 250))
+                val now = System.nanoTime()
+                if (sample == null || sample == "null" || sample != previous) stableSince = now
+                previous = sample
+                if (sample != null && sample != "null" && now - stableSince >= TimeUnit.MILLISECONDS.toNanos(300)) break
+                Thread.sleep(25)
+            }
+            checkNotNull(previous)
+        }
+        check(samplePoint != "null") { "Owned tap target must be unique, enabled and hit-testable" }
+        val css = JSONArray(samplePoint)
         if (!withoutEspresso) {
             tapWebViewAt(css)
             return
