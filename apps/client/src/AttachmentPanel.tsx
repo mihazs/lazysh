@@ -18,7 +18,7 @@ const editedName = (name: string) => `${name.replace(/\.[^/.]+$/, '')}-edited.pn
 /** What was uploaded, for callers that reference the file instead of only its path. */
 export type UploadedAttachment = {name:string;kind:'image'|'file';preview?:Blob};
 
-export default function AttachmentPanel({ sessionId, onAttach, attachTarget='chat', onPastePath, onRestoreFileTransfer }: { sessionId: string; onAttach?: (path:string,uploaded:UploadedAttachment)=>void; attachTarget?:'chat'|'composer'; onPastePath?:(request:AttachmentPathPaste)=>Promise<void>; onRestoreFileTransfer?:(restored:()=>void)=>void }) {
+export default function AttachmentPanel({ sessionId, onAttach, attachTarget='chat', onStagePrompt, onPastePath, onRestoreFileTransfer }: { sessionId: string; onAttach?: (path:string,uploaded:UploadedAttachment)=>void; attachTarget?:'chat'|'composer'; onStagePrompt?:(prompt:string)=>void; onPastePath?:(request:AttachmentPathPaste)=>Promise<void>; onRestoreFileTransfer?:(restored:()=>void)=>void }) {
   useUi();
   const api = useProtectedApi(nativeApi);
   const clipboardPlatform = useClipboardPlatform();
@@ -55,7 +55,7 @@ export default function AttachmentPanel({ sessionId, onAttach, attachTarget='cha
   const uploadJob=useHostUpload(api,sessionId,error=>{setRecoveryNeeded(!!error && typeof error==='object' && 'kind' in error && error.kind==='ssh_control_closed');setError(captureUiError(error));});
   const hostClipboard=useHostClipboard(api,sessionId,error=>setError(captureUiError(error)),kind=>setNotice({key:kind==='copied'?'attachmentHostCopied':'attachmentHostCopyCancelled'}));
   const busy=uploadJob.busy||hostClipboard.busy||pasteBusy;
-  const renderedPasteTarget=completed.current;
+  const renderedUpload=completed.current;
   function clearCompletion(){completed.current=null;uploadedFile.current=null;hostClipboard.clear();setAttachable(false);}
   const currentPasteOwner=()=>owner.mounted.current&&owner.access.current()&&latestSession.current===originalSession;
   async function pastePath(target:{path:string}|null){
@@ -187,6 +187,16 @@ export default function AttachmentPanel({ sessionId, onAttach, attachTarget='cha
     });
   }
 
+  function stagePrompt() {
+    if(!prompt.trim())return;
+    if(onStagePrompt){
+      if(currentPasteOwner()&&renderedUpload&&completed.current===renderedUpload&&!uploadJob.active()&&!hostClipboard.active()&&!pasting.current)onStagePrompt(prompt);
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text:prompt}}));
+    setNotice({key:'attachmentStaged'});
+  }
+
   async function copy(text: string) {
     try { await navigator.clipboard.writeText(text); setNotice({key:'attachmentCopied'}); }
     catch { setError(new LocalUiError('attachmentClipboardDenied')); }
@@ -194,9 +204,11 @@ export default function AttachmentPanel({ sessionId, onAttach, attachTarget='cha
   return <section className="tool-panel attachment-panel" aria-label={t('attachmentTitle')}>
     <h3>{t('attachmentHeading')}</h3><p>{t(local?'attachmentScopeLocal':'attachmentScope')}</p>
     {uploaded && <div className="form-stack attachment-completed"><label>{t('attachmentHostPath')}<input readOnly value={shellPath(uploaded)} /></label>
-      {onPastePath&&!onAttach&&attachable&&<><button type="button" className="primary-button" disabled={busy} onClick={()=>void pastePath(renderedPasteTarget)}>{t(pasteBusy?'attachmentPasting':'attachmentPastePath')}</button><small>{t('attachmentPasteHint')}</small></>}
+      {onPastePath&&!onAttach&&attachable&&<><button type="button" className="primary-button" disabled={busy} onClick={()=>void pastePath(renderedUpload)}>{t(pasteBusy?'attachmentPasting':'attachmentPastePath')}</button><small>{t('attachmentPasteHint')}</small></>}
       {onAttach && attachable && <button type="button" className="primary-button" disabled={busy} onClick={guard(()=>{const file=uploadedFile.current;if(uploadJob.active()||hostClipboard.active()||!file)return;setError('');try{onAttach(uploaded,file);}catch(e){setError(e instanceof Error?captureUiError(e):String(e));}})}>{t(attachTarget==='composer'?'attachmentAddToComposer':'attachmentAddToChat')}</button>}
-      <details><summary>{t('attachmentOtherActions')}</summary><button type="button" onClick={() => void copy(shellPath(uploaded))}>{t('attachmentCopyPath')}</button>{!local&&<div className="button-row"><button type="button" disabled={!hostClipboard.ready||busy} onClick={()=>{setError('');setNotice('');void hostClipboard.copy();}}>{hostClipboard.busy?t('attachmentHostCopying'):t('attachmentHostCopy')}</button>{hostClipboard.busy&&<button type="button" onClick={()=>hostClipboard.clear()}>{t('attachmentHostCancel')}</button>}</div>}<label>{t('attachmentPrompt')}<textarea rows={3} value={prompt} onChange={event => setPrompt(event.target.value)} /></label><div className="button-row"><button type="button" onClick={() => void copy(prompt)}>{t('attachmentCopyPrompt')}</button><button type="button" disabled={!prompt.trim()} onClick={() => { window.dispatchEvent(new CustomEvent('lazysh-prompt-draft', { detail: { sessionId, text: prompt } })); setNotice({key:'attachmentStaged'}); }}>{t('attachmentStage')}</button></div><p>{t('attachmentReview')}</p></details></div>}
+      <details><summary>{t('attachmentOtherActions')}</summary><button type="button" onClick={() => void copy(shellPath(uploaded))}>{t('attachmentCopyPath')}</button>{!local&&<div className="button-row"><button type="button" disabled={!hostClipboard.ready||busy} onClick={()=>{setError('');setNotice('');void hostClipboard.copy();}}>{hostClipboard.busy?t('attachmentHostCopying'):t('attachmentHostCopy')}</button>{hostClipboard.busy&&<button type="button" onClick={()=>hostClipboard.clear()}>{t('attachmentHostCancel')}</button>}</div>}<label>{t('attachmentPrompt')}<textarea rows={3} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
+        <div className="button-row"><button type="button" onClick={() => void copy(prompt)}>{t('attachmentCopyPrompt')}</button><button type="button" disabled={!prompt.trim() || (!!onStagePrompt && (!attachable || busy))} onClick={stagePrompt}>{t(onStagePrompt?'attachmentAddPromptToDraft':'attachmentStage')}</button></div>
+        <p>{t(onStagePrompt?'attachmentAgentReview':'attachmentReview')}</p></details></div>}
     <details className="attachment-sources" open={!selected}><summary>{t('attachmentChoose')}</summary><div className="button-row">
       <label><FilePlus2 size={20} aria-hidden="true"/>{t('attachmentChoose')}<input aria-label={t('attachmentChooseLabel')} type="file" disabled={busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void choose(file); }} /></label>
       <label><Camera size={20} aria-hidden="true"/>{t('attachmentPhoto')}<input aria-label={t('attachmentPhotoLabel')} type="file" accept="image/*" capture="environment" disabled={busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void choose(file); }} /></label>

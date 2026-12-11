@@ -313,6 +313,9 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       <AttachmentPanel key={sessionId} sessionId={sessionId} onAttach={(path,uploaded)=>{
         if(!access.current() || current.current!==key || composing.current)return;
         attach.add({path,...uploaded});setAttachmentOptions(false);field.current?.focus({preventScroll:true});
+      }} onStagePrompt={prompt=>{
+        if(!access.current() || current.current!==key || composing.current)return;
+        setAttachmentOptions(false);insert((draft?'\n':'')+prompt,draft.length);
       }}/>
     </div>}
     {terminalOpen && quickTerminal && access.current() && <AgentComposerTerminal sessionId={sessionId} invoke={invoke} access={access} cwd={cwd} target={quickTerminal}
