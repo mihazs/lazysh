@@ -34,24 +34,33 @@ export function compareVersions(a: string, b: string): number | undefined {
   return x.map((part, index) => part - y[index]).find(difference => difference !== 0) ?? 0;
 }
 
-/** What the user decided, once, for a host whose companion cannot update itself. `undefined` is "ask". */
+/** What the user decided, once, for a host. `undefined` is "ask". */
 export type Consent = 'always' | 'never';
-const consentKey = 'lazysh.companion-update-consent.v1';
-export const consentEvent = 'lazysh-companion-consent';
-function readConsents(): Record<string, Consent> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(consentKey) ?? '{}');
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).filter(([host, choice]) => host.length <= 256 && (choice === 'always' || choice === 'never'))) as Record<string, Consent>;
-  } catch { return {}; }
+/** One remembered choice per host on this device, under its own storage key and change event. */
+export function consentStore(key: string, event: string) {
+  const readAll = (): Record<string, Consent> => {
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+      return Object.fromEntries(Object.entries(value).filter(([host, choice]) => host.length <= 256 && (choice === 'always' || choice === 'never'))) as Record<string, Consent>;
+    } catch { return {}; }
+  };
+  return {
+    event,
+    read: (host: string): Consent | undefined => readAll()[host],
+    write(host: string, choice: Consent | undefined) {
+      try {
+        const all = readAll();
+        if (choice) all[host] = choice; else delete all[host];
+        const entries = Object.entries(all).slice(-200);
+        localStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
+      } catch { /* A browser without storage asks again next time. */ }
+      window.dispatchEvent(new CustomEvent(event, {detail: {host}}));
+    },
+  };
 }
-export function readConsent(host: string): Consent | undefined { return readConsents()[host]; }
-export function writeConsent(host: string, choice: Consent | undefined) {
-  try {
-    const all = readConsents();
-    if (choice) all[host] = choice; else delete all[host];
-    const entries = Object.entries(all).slice(-200);
-    localStorage.setItem(consentKey, JSON.stringify(Object.fromEntries(entries)));
-  } catch { /* A browser without storage asks again next time. */ }
-  window.dispatchEvent(new CustomEvent(consentEvent, {detail: {host}}));
-}
+/** The update of a companion that cannot update itself. */
+export const updateConsent = consentStore('lazysh.companion-update-consent.v1', 'lazysh-companion-consent');
+export const consentEvent = updateConsent.event;
+export const readConsent = updateConsent.read;
+export const writeConsent = updateConsent.write;

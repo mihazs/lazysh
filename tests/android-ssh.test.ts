@@ -1684,8 +1684,8 @@ async function companionReadinessFixture(expected='Update companion',expectedOut
     .replaceAll('${JSONObject.quote(if(reused) "installed" else "idle")}',JSON.stringify(expectedOutcome))
     .replaceAll('${JSONArray(phases)}',JSON.stringify(allowed('phases')))
     .replaceAll('${JSONArray(failures)}',JSON.stringify(allowed('failures')));
-  const state={present:true,open:true,hidden:false,disabled:false,parentError:false,count:1,label:'Update companion',outcome:'installed',phase:'cleaningUp',failure:'none',hit:true};
-  const bounds=()=>({left:10,top:10,right:110,bottom:40,width:100,height:30});
+  const state={present:true,open:true,hidden:false,disabled:false,parentError:false,count:1,label:'Update companion',outcome:'installed',phase:'cleaningUp',failure:'none',hit:true,top:10,bottom:40};
+  const bounds=()=>({left:10,top:state.top,right:110,bottom:state.bottom,width:100,height:30});
   const action={get textContent(){return state.label;},get disabled(){return state.disabled;},
     getClientRects:()=>state.open&&!state.hidden?[bounds()]:[],
     getBoundingClientRect:()=>state.open&&!state.hidden?bounds():{left:0,top:0,right:0,bottom:0,width:0,height:0},
@@ -1702,7 +1702,7 @@ async function companionReadinessFixture(expected='Update companion',expectedOut
 
 test('companion readiness observation identifies the exact unchanged action predicates',async()=>{
   const {state,observe}=await companionReadinessFixture();
-  expect(observe()).toEqual({expectedActionVisible:true,matchingExpectedActionEnabled:true,outcomeExpected:true,panelPresent:true,panelVisible:true,detailsOpen:true,directActionPresent:true,directActionVisible:true,directActionEnabled:true,labelKind:'update',outcome:'installed',phase:'cleaningUp',failure:'none',parentAgentErrorPresent:false});
+  expect(observe()).toEqual({actionBounds:{top:10,bottom:40,viewport:800},expectedActionVisible:true,matchingExpectedActionEnabled:true,outcomeExpected:true,panelPresent:true,panelVisible:true,detailsOpen:true,directActionPresent:true,directActionVisible:true,directActionEnabled:true,labelKind:'update',outcome:'installed',phase:'cleaningUp',failure:'none',parentAgentErrorPresent:false});
   state.label='Install companion';state.parentError=true;
   expect(observe()).toMatchObject({expectedActionVisible:false,matchingExpectedActionEnabled:false,outcomeExpected:true,labelKind:'install',parentAgentErrorPresent:true});
   state.label=' Update companion ';
@@ -1721,7 +1721,7 @@ test('companion readiness observation separates collapsed, occluded, missing and
   state.present=false;expect(observe()).toMatchObject({panelPresent:false,panelVisible:false,outcome:'unavailable',phase:'unavailable',failure:'unavailable'});
 });
 
-test('companion readiness observation retains only closed enums and booleans',async()=>{
+test('companion readiness observation retains only bounded geometry, closed enums and booleans',async()=>{
   const {state,observe}=await companionReadinessFixture('Install companion','idle');
   state.label='Install companion';state.outcome='idle';
   expect(observe()).toMatchObject({expectedActionVisible:true,matchingExpectedActionEnabled:true,outcomeExpected:true,labelKind:'install'});
@@ -1730,7 +1730,9 @@ test('companion readiness observation retains only closed enums and booleans',as
   const secret='private-key-path-token-and-error';
   for(const key of ['label','outcome','phase','failure'] as const)state[key]=secret;
   state.parentError=true;
-  const sample=observe();
+  state.top=-1e9;state.bottom=Infinity;
+  const {actionBounds,...sample}=observe();
+  expect(actionBounds).toEqual({top:-65535,bottom:null,viewport:800});
   expect(sample).toMatchObject({labelKind:'other',outcome:'unavailable',phase:'unavailable',failure:'unavailable',parentAgentErrorPresent:true});
   expect(JSON.stringify(sample)).not.toContain(secret);
   expect(Object.values(sample).every(value=>typeof value==='boolean'||['other','unavailable'].includes(value as string))).toBe(true);
