@@ -13,6 +13,19 @@ export function hostKeyStage(value: unknown): HostKeyStage {
   return sample.terminal === true ? 'terminal' : 'other';
 }
 
+
+export const hostKeyProblems = ['lookup', 'refused', 'timeout', 'authentication', 'hostKey', 'unknown'] as const;
+export type HostKeyObservation = {stage: HostKeyStage; done: boolean; problem?: typeof hostKeyProblems[number] | 'unclassified'};
+
+/** A visible error is terminal only when the form is idle; an unavailable read never proves a failure reason. */
+export function hostKeyObservation(value: unknown): HostKeyObservation {
+  const stage = hostKeyStage(value);
+  if (stage !== 'form-error') return {stage, done: stage === 'review'};
+  const sample = value as Record<string, unknown>;
+  const problem = hostKeyProblems.find(reason => reason === sample.problem) ?? 'unclassified';
+  return {stage, problem, done: sample.disabled === false};
+}
+
 /** A failed diagnostic must not replace or indefinitely delay the original test failure. */
 async function within<T>(work: () => Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

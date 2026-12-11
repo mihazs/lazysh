@@ -185,15 +185,17 @@ describe("connection flow", () => {
   });
 
   it.each([
-    [{kind:'ssh_error',connectReason:'lookup',message:'lookup detail'}, 'Could not resolve host address'],
-    [{kind:'ssh_error',connectReason:'refused',message:'refused detail'}, 'Connection refused'],
-    [{kind:'timeout',message:'timeout detail'}, 'Connection timed out'],
-    [{kind:'authentication_failed',message:'authentication detail'}, 'Authentication rejected'],
-  ])('explains %s and retries only on request',async(failure,title)=>{
+    [{kind:'ssh_error',connectReason:'lookup',message:'lookup detail'}, 'Could not resolve host address','lookup'],
+    [{kind:'ssh_error',connectReason:'refused',message:'refused detail'}, 'Connection refused','refused'],
+    [{kind:'timeout',message:'timeout detail'}, 'Connection timed out','timeout'],
+    [{kind:'authentication_failed',message:'authentication detail'}, 'Authentication rejected','authentication'],
+  ])('explains %s and retries only on request',async(failure,title,problem)=>{
     mocks.api.connect.mockRejectedValueOnce(failure).mockResolvedValueOnce({sessionId:'retried'});
     const user=await openConnection();
     await user.click(screen.getByRole('button',{name:'Connect'}));
-    expect((await screen.findByRole('alert')).textContent).toContain(title);
+    const alert=await screen.findByRole('alert');
+    expect(alert.textContent).toContain(title);
+    expect(alert.getAttribute('data-connection-problem')).toBe(problem);
     const details=screen.getByText('Technical details').closest('details')!;
     expect(details.open).toBe(false);
     await user.click(screen.getByText('Technical details'));
@@ -253,7 +255,9 @@ describe("connection flow", () => {
     mocks.api.connect.mockRejectedValue({kind:'ssh_error',message:'Connection refused by an untrusted string'});
     const user=await openConnection();
     await user.click(screen.getByRole('button',{name:'Connect'}));
-    expect((await screen.findByRole('alert')).textContent).toContain('Connection failed');
+    const alert=await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Connection failed');
+    expect(alert.getAttribute('data-connection-problem')).toBe('unknown');
     const details=screen.getByText('Technical details').closest('details')!;
     expect(details.open).toBe(false);
     await user.click(screen.getByText('Technical details'));

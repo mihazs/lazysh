@@ -1260,7 +1260,7 @@ export function ConnectDialog({
             <p className="muted">{t('connectChooseMultiplexerHint')}</p>
           </>}
           {error && (
-            <p className="inline-error" role="alert">
+            <p className="inline-error" role="alert" data-connection-problem={failure?.problem ?? 'unclassified'}>
               {failure && failure.problem !== 'hostKey' ? <><strong>{t(connectionGuidanceKeys[failure.problem][0])}</strong>{' '}{t(connectionGuidanceKeys[failure.problem][1])}</> : uiErrorText(error)}
             </p>
           )}
