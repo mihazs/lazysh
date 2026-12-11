@@ -1,3 +1,5 @@
+import {liftFolderTrust} from './agentDialogLiftTrust';
+
 /** A read-only lift of the list dialog Claude Code has open, from the rows of the terminal screen.
  *
  * Display only, and fail closed: a screen that is not one whole, simple list dialog (a second list, tabs, check boxes, a text
@@ -9,7 +11,7 @@ export type LiftedDialog = Readonly<{
   body: readonly string[];
   /** `remember`: choosing it keeps a permission rule the agent will not ask about again, so a tap needs its own confirmation. */
   options: readonly Readonly<{label: string; detail?: string; remember?: true; /** Choosing it installs a new version of the agent, so a tap needs its own confirmation. */ installs?: true; /** Set by the dock from `agentDialogModel`: a choice that needs a second tap naming its consequence. */ danger?: 'caution' | 'dangerous'}>[];
-  /** Which dialog the model names (`bypass-permissions`, `folder-trust`, ...), set by the dock with `danger`. */ id?: string;
+  /** A typed profile may name its dialog; otherwise the model and dock classify it with `danger`. */ id?: string;
   /** The option the TUI highlights now. */
   highlighted: number;
   /** What the dialog says about its keys, the footer last. */
@@ -54,6 +56,8 @@ export const clip = (text: string) => text.length > limits.text ? `${text.slice(
 
 /** The list dialog, or one of the read-only list panes that the list reader does not take. */
 export const liftDialog = (screen: readonly string[]): Lift => {
+  const trust = liftFolderTrust('claude', screen);
+  if (trust) return trust;
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
 };

@@ -1,5 +1,6 @@
 import {clip, limits, none, unliftable, type Lift} from './agentDialogLift';
 import {readCodexAsyncScreen} from './agentDialogLiftCodexAsync';
+import {liftFolderTrust} from './agentDialogLiftTrust';
 
 /** A read-only lift of the list dialog Codex has open, from the rows of the terminal screen (the Codex profile of `liftDialog`).
  *
@@ -84,6 +85,8 @@ function liftTheme(lines: readonly string[], text: readonly number[], title: num
 export function liftCodexDialog(screen: readonly string[]): Lift {
   const async = readCodexAsyncScreen(screen);
   if (async) return async.kind === 'choice' ? {kind: 'dialog', dialog: async.dialog} : unliftable;
+  const trust = liftFolderTrust('codex', screen);
+  if (trust) return trust;
   const lines = screen.map(line => line.trimEnd());
   const text = lines.flatMap((line, index) => line ? [index] : []);
   // A sign-in page greets on its first row and is not a dialog of the inline kind below.

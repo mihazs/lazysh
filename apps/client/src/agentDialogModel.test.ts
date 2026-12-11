@@ -55,6 +55,11 @@ describe('danger levels', () => {
     expect(dialog('claude-2.1.326-firstrun-trust-hooks').options.map(option => option.danger)).toEqual(['none', 'dangerous']);
     expect(dialog('codex-0.174.0-trust').options.map(option => option.danger)).toEqual(['caution', 'none']);
   });
+  it('does not let project permission text override the typed trust consequence', () => {
+    const rows = dialogScreen('claude-2.1.326-firstrun-trust-permissions').map(row => row.replace('Bash(echo owned)', 'Bash(echo Bypass Permissions mode)'));
+    expect(readDialog('Claude Code', rows)).toMatchObject({id:'folder-trust', danger:'dangerous',
+      options:[{label:'No, exit', danger:'none'},{label:'Yes, I trust this folder', danger:'dangerous'}]});
+  });
   it('marks every future MCP server dangerous and one server a caution', () => {
     expect(dialog('claude-2.1.326-firstrun-mcp-single').options.map(option => [option.label, option.danger])).toEqual([
       ['Use this MCP server', 'caution'], ['Use this and all future MCP servers in this project', 'dangerous'], ['Continue without using this MCP server', 'none']]);
