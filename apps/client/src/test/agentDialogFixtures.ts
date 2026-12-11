@@ -37,7 +37,7 @@ export const fixtures: readonly Fixture[] = [
   choice('claude-2.1.326-memory', 'Claude Code', '2.1.326', 'memory', 'none', 3, 0),
   choice('claude-2.1.326-memory-toggle-on', 'Claude Code', '2.1.326', 'memory', 'none', 1, 0),
   choice('claude-2.1.326-memory-toggle-off', 'Claude Code', '2.1.326', 'memory', 'none', 1, 0),
-  unknown('claude-2.1.326-memory-toggle-narrow', 'Claude Code', '2.1.326'),
+  choice('claude-2.1.326-memory-toggle-narrow','Claude Code','2.1.326','memory','none',3,0),
   choice('claude-2.1.326-memory-project', 'Claude Code', '2.1.326', 'memory', 'none', 4, 1),
   choice('claude-2.1.326-model', 'Claude Code', '2.1.326', 'model', 'none', 6, 3),
   none('claude-2.1.326-question-2-page1', 'Claude Code', '2.1.326', 'a question page: the question card reads it (#3708)'),

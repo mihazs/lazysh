@@ -1,4 +1,4 @@
-import {clip, lastWhere, liftDialog, type Lift, type LiftedDialog} from './agentDialogLift';
+import {clip, lastWhere, liftDialog, type Lift, type LiftedDialog, type MemoryFocus} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import type {StyledRun} from './terminalAdapter';
@@ -31,6 +31,7 @@ export type AgentDialog = Readonly<{
   /** The options sit side by side: Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
   toggle?: 'on' | 'off';
+  memory?: MemoryFocus;
   /** Esc leaves the dialog. */
   cancel: boolean;
   /** The highest danger of any row. */
@@ -99,7 +100,7 @@ function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly str
   const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label), lifted.id);
   const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
   return {agent, kind: 'choice', id: id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
-    hint: lifted.hint, ...(lifted.toggle ? {toggle: lifted.toggle} : {}), ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
+    hint: lifted.hint, ...(lifted.memory?{memory:lifted.memory}:{}), ...(lifted.toggle ? {toggle: lifted.toggle} : {}), ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
 }
 
 /** Claude Code's check list (project MCP approval): `❯ [✔] name` rows, a row under them that confirms (`Enable selected`) and a footer that says Space ticks and Esc leaves. */
@@ -155,7 +156,7 @@ export function readDialog(agent: DialogAgent, screen: readonly string[], styled
 const moves = (from: number, to: number, across?: true) => Array<string>(Math.abs(to - from)).fill(to > from ? across ? 'Right' : 'Down' : across ? 'Left' : 'Up');
 /** The keys that choose option `index` of a `choice` dialog: the arrows that move the highlight to it, then Enter (Space for a focused switch). None for another kind or an index outside the list. */
 export const keysFor = (dialog: AgentDialog, index: number): readonly string[] =>
-  dialog.kind === 'choice' && dialog.selected >= 0 && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index, dialog.across), dialog.toggle ? 'Space' : 'Enter'] : [];
+  dialog.kind === 'choice' && !dialog.memory?.clipped && dialog.selected >= 0 && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index, dialog.across), dialog.toggle ? 'Space' : 'Enter'] : [];
 /** The keys that tick or untick check box `index` of a `multi` dialog: move to it, then Space. */
 export const toggleKeys = (dialog: AgentDialog, index: number): readonly string[] =>
   dialog.kind === 'multi' && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index), 'Space'] : [];

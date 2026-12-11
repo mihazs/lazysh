@@ -34,6 +34,19 @@ export const onTmux = (rows: string[]) => [...rows, ...Array(39 - rows.length).f
 export const modelScreen = (to: number) => onTmux(dialogScreen('model')).map(row => row.replace(/^ {2}❯ (\d)\./, '    $1.').replace(new RegExp(`^ {4}${to}\\.`), `  ❯ ${to}.`));
 /** The two pointers persist when focus moves to Auto-memory; the live 2.1.326 capture changes the key hint to Space. */
 export const memoryToggleScreen = (enabled = true) => dialogScreen(enabled ? 'claude-2.1.326-memory-toggle-on' : 'claude-2.1.326-memory-toggle-off');
+/** Actual 100×30 (Git project) and 40×24 memory captures: arrows move the file pointer, but only the footer says which group has focus. */
+export function memoryFocusScreen(focus:'files'|'toggle', selected=0, narrow=false) {
+  const rows=memoryToggleScreen();
+  // The fixture was captured in a Git project; at 40 columns both descriptions and the link are cropped/wrapped.
+  rows[6]=rows[6].replace('Saved in','Checked in at');
+  if(narrow){
+    rows[0]=" tmux focus-events off · add 'set -g … ▔";
+    rows[5]='   ❯ User instructi…   Saved in ~/.c…';
+    rows[6]='     Project instru…   Checked in at…';
+    rows.splice(9,1,'   Learn more: https://code.claude.co','   m/docs/en/memory');
+  }
+  return rows.map((row,index)=>index>=5&&index<=7?row.replace(/^ {3}(?:❯ |  )/,index===5+selected?'   ❯ ':'     '):row.includes('Space to toggle')?`   ${narrow?'':'↑/↓ to navigate · '}${focus==='toggle'?'Space to toggle':'Enter to select'} · Esc to close`:row);
+}
 /** How many times `block` is on `screen` as one run of rows, compared without trailing blanks: what the host asks of a pane before it presses a key. */
 export const runsOn = (screen: readonly string[], block: readonly string[]) => {
   const rows = screen.map(row => row.trimEnd());

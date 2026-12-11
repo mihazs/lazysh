@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {liftDialog} from './agentDialogLift';
-import {dialogScreen, memoryToggleScreen, onTmux, runsOn} from './test/agentDialogScreens';
+import {dialogScreen, memoryFocusScreen, memoryToggleScreen, onTmux, runsOn} from './test/agentDialogScreens';
 
 /** Screens captured from Claude Code 2.1.318 in a real 100x40 tmux pane. */
 const screen = dialogScreen;
@@ -231,12 +231,19 @@ describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => 
       const shown = liftDialog(memoryToggleScreen(enabled));
       expect(shown).toMatchObject({kind: 'dialog', dialog: {toggle: enabled ? 'off' : 'on', highlighted: 0, options: [{label: enabled ? 'Turn Auto-memory off' : 'Turn Auto-memory on'}]}});
     }
-    expect(lift('claude-2.1.326-memory-toggle-narrow').kind).toBe('unliftable');
+    expect(lift('claude-2.1.326-memory-toggle-narrow')).toMatchObject({kind:'dialog', dialog:{memory:{focus:'toggle',clipped:true}}});
     expect(liftDialog(memoryToggleScreen().map(row => row.replace('   ❯ User instructions', '     User instructions'))).kind).toBe('unliftable');
     expect(liftDialog(screen('claude-2.1.326-memory').filter(row => !row.includes('Auto-memory'))).kind).toBe('unliftable');
     expect(liftDialog(screen('claude-2.1.326-memory').map(row => row.replace('❯ User instructions', '  User instructions'))).kind).toBe('unliftable');
     expect(runsOn(onTmux(screen('claude-2.1.326-memory-project')), moved.rows)).toBe(1);
     expect(liftDialog(screen('claude-2.1.326-memory').map(row => row.replace('    Project instructions', '  ❯ Project instructions'))).kind).toBe('unliftable');
+  });
+  it('reads exact live memory focus groups and keeps the narrow clipped file list read-only',()=>{
+    for(const narrow of [false,true])for(const focus of ['files','toggle'] as const){
+      const rows=memoryFocusScreen(focus,2,narrow);
+      expect(liftDialog(rows)).toMatchObject({kind:'dialog',dialog:{memory:{focus,selectedFile:2,clipped:narrow,value:'on'}}});
+      expect(liftDialog(rows.map(row=>row.replace('Open auto-memory folder','Open another folder'))).kind).toBe('unliftable');
+    }
   });
   it('leaves a screen with no highlighted row and a pane with another row to the terminal', () => {
     expect(liftDialog(screen('claude-2.1.326-release-notes').map(row => row.replace('❯ Show all', '  Show all'))).kind).toBe('unliftable');
