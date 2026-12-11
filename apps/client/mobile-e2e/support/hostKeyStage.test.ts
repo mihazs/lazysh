@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {boundedHostKeyStage, deviceEvidence, hostKeyStage} from './hostKeyStage';
+import {boundedHostKeyStage, deviceEvidence, hostKeyStage, hostKeyObservation} from './hostKeyStage';
 
 test('host-key failure stages contain only fixed labels', async () => {
   const empty = {review:false, form:false, error:false, disabled:false, terminal:false};
@@ -11,6 +11,17 @@ test('host-key failure stages contain only fixed labels', async () => {
   expect(hostKeyStage({...empty, secret:'PRIVATE'})).toBe('other');
   expect(hostKeyStage({secret:'PRIVATE'})).toBe('unavailable');
   expect(await boundedHostKeyStage(() => Promise.reject(new Error('PRIVATE')))).toBe('unavailable');
+});
+
+
+test('stops only on a visible review or an idle form error carrying a closed reason', () => {
+  const failed = {review:false, form:true, error:true, disabled:false, terminal:false};
+  expect(hostKeyObservation({...failed,problem:'refused',secret:'PRIVATE'})).toEqual({stage:'form-error',problem:'refused',done:true});
+  expect(hostKeyObservation({...failed,problem:'PRIVATE'})).toEqual({stage:'form-error',problem:'unclassified',done:true});
+  expect(hostKeyObservation({...failed,problem:'timeout',disabled:true})).toEqual({stage:'form-error',problem:'timeout',done:false});
+  expect(hostKeyObservation({...failed,review:true,problem:'hostKey'})).toEqual({stage:'review',done:true});
+  expect(hostKeyObservation({...failed,error:false,problem:'hostKey'})).toEqual({stage:'form-ready',done:false});
+  expect(hostKeyObservation({privateKey:'PRIVATE'})).toEqual({stage:'unavailable',done:false});
 });
 
 test('a stuck WebView diagnostic is bounded', async () => {
