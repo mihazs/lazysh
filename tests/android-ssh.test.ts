@@ -1,4 +1,5 @@
 import {expect,test,spyOn} from 'bun:test';
+import {prepareAgentBoardHooks} from './support/androidAgentBoard';
 import {chmod,link,lstat,mkdir,mkdtemp,readdir,readFile,rename,rm,symlink,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
@@ -15,6 +16,53 @@ import {ownedHistorySocket,type HerdrFixture} from './support/androidHerdr';
 import {observeAndroidMoshBackground} from './support/androidMoshBackground';
 import {OwnedCaseCrashParser} from './support/androidCaseCrash';
 import {SshFixture,OwnedProcess,identity,checkRawReceiverIdentity,packageExitInfo,androidSshCleanup,emulatorContinuity,adbdIdentityScript,compareEmulatorContinuity,hostAdbServerIdentity,compareHostAdbServer,gradleFailureClasses,instrumentationFailures,reportInstrumentationFailures,retainInstrumentationReport,retainLaneReport,captureOwnedCaseCrashes,recoverOwnedCaseCrash,ownedAndroidPackagePresence,androidSshAcceptance,ownedSoftwareKeyboard,attachmentReceipt,attachmentIdentity,verifyImeReceiverBytes,IME_TRANSACTION_WIRE,IME_CHAT_WIRE,imeExpectedWire,readRawReceiverBytes,observeImeReceiverWire,dpadReceipt,verifyDpadReceiverBytes,validateSharedHerdrReport,validateRecordedConversationReport,sharedHerdrReportIdentity,verifySharedHerdrResult} from './support/androidSsh';
+
+test('owned approval fixture identifies the failed multiplexer startup stage without command output', async()=>{
+  const cases=[['zellij-attach',7],['zellij-ready',1],['zellij-pane',7],['herdr-ready',1],['herdr-workspace',7],['herdr-pane-id',1],['herdr-pane',7]] as const;
+  for(const [stage,code] of cases) {
+    const directory=await mkdtemp(join(tmpdir(),'lazysh-approval-stage-'));
+    try {
+      const stub=join(directory,'mux-stub');
+      await writeFile(stub,`#!/bin/sh
+case "\${0##*/}:$1:$2:$3" in
+  zellij:attach:*) step=zellij-attach ;;
+  zellij:--session:*:action) step=zellij-ready ;;
+  zellij:--session:*:run) step=zellij-pane ;;
+  herdr:server:*) exit 0 ;;
+  herdr:api:snapshot:*) step=herdr-ready ;;
+  herdr:workspace:create:*) step=herdr-workspace ;;
+  herdr:pane:run:*) step=herdr-pane ;;
+  *) exit 99 ;;
+esac
+test "$step" != "$FAIL_STAGE" || exit 7
+if test "$step" = herdr-workspace; then
+  if test "$FAIL_STAGE" = herdr-pane-id; then printf '{}\\n'; else printf '{"result":{"root_pane":{"pane_id":"p1"}}}\\n'; fi
+fi
+`,{mode:0o700});
+      await writeFile(join(directory,'sleep'),'#!/bin/sh\nexit 0\n',{mode:0o700});
+      await prepareAgentBoardHooks(directory,{zellij:stub,herdr:stub});
+      const result=Bun.spawnSync(['sh',join(directory,'approvals')],{env:{HOME:directory,PATH:directory+':/usr/bin:/bin',FAIL_STAGE:stage},timeout:5000});
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toBe(`APPROVALS_STAGE_${stage}_${code}\n`);
+    } finally {await rm(directory,{recursive:true,force:true});}
+  }
+});
+
+test('native approval startup observation retains only the owned nonce and known stage code', async()=>{
+  const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
+  const expression=source.match(/val observation = """(\(\(\)=>\{const screens=Array\.from\(document\.querySelectorAll\('\.terminal-canvas \.xterm-screen'\)[\s\S]*?\}\)\(\))"""/)?.[1];
+  expect(expression).toBeDefined();
+  const receipt='APPROVALS_own_';
+  const run=new Function('document',`return ${expression!.replaceAll('${receipt}',receipt)
+    .replace('${JSONObject.quote(receipt)}',JSON.stringify(receipt))
+    .replace('${JSONObject.quote(receipt + "BEGIN")}',JSON.stringify(receipt+'BEGIN'))}`);
+  const observe=(...screens:string[])=>run({querySelectorAll:()=>screens.map(textContent=>({textContent}))});
+  const empty={started:false,exit:null,stage:null,stageExit:null};
+  expect(observe('APPROVALS_other_1_END APPROVALS_STAGE_herdr-ready_1')).toEqual(empty);
+  expect(observe(receipt+'BEGIN APPROVALS_STAGE_herdr-ready_1 private payload',receipt+'1_END')).toEqual({started:true,exit:1,stage:'herdr-ready',stageExit:1});
+  expect(observe(receipt+'1_END APPROVALS_STAGE_private_1')).toEqual({...empty,exit:1});
+  expect(observe(receipt+'1_END APPROVALS_STAGE_zellij-pane_256')).toEqual({...empty,exit:1});
+});
 
 test('Chat IME hit diagnostic uses bounded geometry and fixed categories without DOM text', async()=>{
   const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');

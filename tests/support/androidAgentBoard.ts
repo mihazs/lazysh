@@ -46,15 +46,17 @@ const companion='"$d/data/lazysh/companion/lazysh-agent"';
 const multiplexerPrelude=[
   'd=$(cd "$(dirname "$0")" && pwd)',
   'PATH="$d/mux-bin:$PATH"; ZELLIJ_CONFIG_DIR="$d/mux/zellij"; HERDR_CONFIG_PATH="$d/mux/herdr.toml"; export PATH ZELLIJ_CONFIG_DIR HERDR_CONFIG_PATH',
-  'wait_for() { i=0; until "$@" >/dev/null 2>&1; do i=$((i+1)); test $i -lt 100 || exit 1; sleep 0.2; done; }',
-  `zellij attach --create-background ${zellijSession} >/dev/null 2>&1 || exit 1`,
-  `wait_for zellij --session ${zellijSession} action list-tabs`,
-  `zellij --session ${zellijSession} run --name zellij -- sh "$d/pane-zellij.sh" >/dev/null || exit 1`,
+  'fail_stage() { printf "APPROVALS_STAGE_%s_%d\\n" "$1" "$2" >&2; exit 1; }',
+  'wait_for() { i=0; until "$@" >/dev/null 2>&1; do i=$((i+1)); test $i -lt 100 || return 1; sleep 0.2; done; }',
+  `zellij attach --create-background ${zellijSession} >/dev/null 2>&1 || fail_stage zellij-attach $?`,
+  `wait_for zellij --session ${zellijSession} action list-tabs || fail_stage zellij-ready $?`,
+  `zellij --session ${zellijSession} run --name zellij -- sh "$d/pane-zellij.sh" >/dev/null || fail_stage zellij-pane $?`,
   'nohup herdr server >/dev/null 2>&1 &',
-  'wait_for herdr api snapshot',
-  `pane=$(herdr workspace create --label herdr --cwd "$d" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])')`,
-  'test -n "$pane" || exit 1',
-  'herdr pane run "$pane" "exec sh $d/pane-herdr.sh" >/dev/null || exit 1',
+  'wait_for herdr api snapshot || fail_stage herdr-ready $?',
+  'created=$(herdr workspace create --label herdr --cwd "$d") || fail_stage herdr-workspace $?',
+  `pane=$(printf '%s\\n' "$created" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])' 2>/dev/null) || fail_stage herdr-pane-id $?`,
+  'test -n "$pane" || fail_stage herdr-pane-id 1',
+  'herdr pane run "$pane" "exec sh $d/pane-herdr.sh" >/dev/null || fail_stage herdr-pane $?',
 ];
 const approval=(name:string)=>`${companion} approval-request --agent claude --timeout-seconds 240 < "$d/approval-${name}.json" > "$d/decision-${name}.json"`;
 
