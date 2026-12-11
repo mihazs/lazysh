@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.41.1] - 2026-12-11
+
+### Fixed
+
+- **test:** check pinned Firefox capture quality after the resumed viewport ([#4565](https://github.com/mihazs/lazysh/pull/4565))
+
 ## [2.41.0] - 2026-12-11
 
 ### New

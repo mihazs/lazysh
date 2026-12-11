@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.41.1
+
+### Patch Changes
+
+- fix(test): check pinned Firefox capture quality after the resumed viewport ([#4565](https://github.com/mihazs/lazysh/pull/4565))
+
+  <details><summary>Details</summary>
+
+  The owned static-page test now distinguishes in-flight pre-pause captures from resumed captures, while retaining exact data-saver quality and idle assertions. No production defaults change.
+
+  </details>
+
 ## 2.41.0
 
 ### Minor Changes
