@@ -1,0 +1,2 @@
+- set up a host from a card on first connect, with the companion and the browser shim installed for you
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.42.0
