@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::io;
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
         Arc,
     },
     time::Duration,
@@ -1775,16 +1775,19 @@ impl Control {
     }
 }
 
+const FREE: u8 = 0;
+const EXCLUSIVE: u8 = 1;
+const OBSERVING_FRESH: u8 = 2;
 #[derive(Clone)]
 pub(crate) struct Binding {
     requests: mpsc::Sender<Work>,
-    busy: Arc<AtomicBool>,
+    busy: Arc<AtomicU8>,
     released: Arc<Notify>,
 }
-pub(crate) struct Permit(Arc<AtomicBool>, Arc<Notify>);
+pub(crate) struct Permit(Arc<AtomicU8>, Arc<Notify>);
 impl Drop for Permit {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.store(FREE, Ordering::SeqCst);
         self.1.notify_waiters();
     }
 }
@@ -1863,30 +1866,47 @@ impl Binding {
         cancel: &mut watch::Receiver<bool>,
         action: Action,
     ) -> Result<Reply> {
-        let permit = self.reserve()?;
+        let permit = if matches!(&action, Action::Input { input, .. } if input.prompt_stage()) {
+            // A fresh-screen read can land between chunks; wait only before the new operation is dispatched.
+            tokio::select! { biased;
+                _ = lease.cancelled() => return Err(Fault::Stale.error()),
+                _ = cancel.changed() => return Err(Fault::Unavailable.error()),
+                result = self.reserve_waiting(DEADLINE, |owner| owner == OBSERVING_FRESH) => result?,
+            }
+        } else {
+            let kind = if matches!(action, Action::Observe {}) {
+                OBSERVING_FRESH
+            } else {
+                EXCLUSIVE
+            };
+            self.reserve(kind).map_err(|_| Fault::Busy.error())?
+        };
         self.call_reserved(lease, cancel, action, permit).await
     }
-    fn reserve(&self) -> Result<Arc<Permit>> {
+    fn reserve(&self, kind: u8) -> std::result::Result<Arc<Permit>, u8> {
         self.busy
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .map_err(|_| Fault::Busy.error())?;
+            .compare_exchange(FREE, kind, Ordering::SeqCst, Ordering::SeqCst)?;
         Ok(Arc::new(Permit(self.busy.clone(), self.released.clone())))
     }
-    /// Like `reserve`, but a turn already in flight is waited for (it ends by itself) instead of refusing the caller.
-    async fn reserve_waiting(&self, limit: Duration) -> Result<Arc<Permit>> {
+    async fn reserve_waiting(
+        &self,
+        limit: Duration,
+        wait_for: impl Fn(u8) -> bool,
+    ) -> Result<Arc<Permit>> {
         let wait = async {
             loop {
                 // Registered before the check, so a release between the check and the wait is not missed.
                 let released = self.released.notified();
-                if let Ok(permit) = self.reserve() {
-                    return permit;
+                match self.reserve(EXCLUSIVE) {
+                    Ok(permit) => return Ok(permit),
+                    Err(owner) if wait_for(owner) => released.await,
+                    Err(_) => return Err(Fault::Busy.error()),
                 }
-                released.await;
             }
         };
         tokio::time::timeout(limit, wait)
             .await
-            .map_err(|_| Fault::Busy.error())
+            .map_err(|_| Fault::Busy.error())?
     }
     async fn call_reserved(
         &self,
@@ -1931,7 +1951,7 @@ pub(crate) async fn retire_for_view(
     let Some(binding) = binding else {
         return Ok(None);
     };
-    let permit = binding.reserve_waiting(VIEW_CHANGE_WAIT).await?;
+    let permit = binding.reserve_waiting(VIEW_CHANGE_WAIT, |_| true).await?;
     binding
         .call_reserved(
             lease,

@@ -288,7 +288,7 @@ async fn dropped_waiter_does_not_release_an_owned_queued_permit() {
     first.abort();
     let _ = first.await;
     assert!(work.reply.is_closed());
-    assert!(binding.busy.load(Ordering::SeqCst));
+    assert_eq!(binding.busy.load(Ordering::SeqCst), EXCLUSIVE);
     let second = binding
         .call(&lease, &mut cancellation, Action::Status)
         .await
@@ -296,7 +296,7 @@ async fn dropped_waiter_does_not_release_an_owned_queued_permit() {
         .unwrap();
     assert_eq!(second.kind(), "herdr_chat_busy");
     drop(work);
-    assert!(!binding.busy.load(Ordering::SeqCst));
+    assert_eq!(binding.busy.load(Ordering::SeqCst), FREE);
 }
 
 #[test]
@@ -605,7 +605,7 @@ async fn view_retirement_keeps_input_reserved_after_actor_reply_until_view_finis
     }
     let (binding, mut queue, lease) = queued_binding();
     let (cancel, mut cancellation) = watch::channel(false);
-    let permit = binding.reserve().unwrap();
+    let permit = binding.reserve(EXCLUSIVE).unwrap();
     let owner = permit.clone();
     let caller = binding.clone();
     let original = lease.clone();
@@ -631,20 +631,20 @@ async fn view_retirement_keeps_input_reserved_after_actor_reply_until_view_finis
         "herdr_chat_busy"
     );
     drop(permit);
-    assert!(!binding.busy.load(Ordering::SeqCst));
+    assert_eq!(binding.busy.load(Ordering::SeqCst), FREE);
 }
 
 #[tokio::test]
 async fn a_view_change_waits_for_the_turn_in_flight_instead_of_being_refused() {
     let (binding, _queue, _lease) = queued_binding();
-    let turn = binding.reserve().unwrap();
+    let turn = binding.reserve(EXCLUSIVE).unwrap();
     // An input call is refused while the turn runs, a view change waits for it to end.
-    assert!(binding.reserve().is_err());
+    assert!(binding.reserve(EXCLUSIVE).is_err());
     let waiting = {
         let binding = binding.clone();
         tokio::spawn(async move {
             binding
-                .reserve_waiting(Duration::from_secs(30))
+                .reserve_waiting(Duration::from_secs(30), |_| true)
                 .await
                 .map(|_| ())
         })
@@ -654,16 +654,112 @@ async fn a_view_change_waits_for_the_turn_in_flight_instead_of_being_refused() {
     drop(turn);
     waiting.await.unwrap().unwrap();
     // A turn that never ends still ends the wait with the busy refusal.
-    let _held = binding.reserve().unwrap();
+    let _held = binding.reserve(EXCLUSIVE).unwrap();
     assert_eq!(
         binding
-            .reserve_waiting(Duration::from_millis(20))
+            .reserve_waiting(Duration::from_millis(20), |_| true)
             .await
             .err()
             .unwrap()
             .kind(),
         "herdr_chat_busy"
     );
+}
+
+fn first_prompt_chunk() -> Action {
+    Action::Input {
+        receipt: "22345678-1234-4234-8234-123456789abc".into(),
+        source: source("owned"),
+        operation: 1,
+        input: Input::StagePrompt {
+            text: "owned native draft".into(),
+            start: true,
+            last: true,
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_staged_prompt_waits_before_dispatch_when_fresh_observation_owns_the_turn() {
+    let (binding, mut queue, lease) = queued_binding();
+    let (stop, mut cancel) = watch::channel(false);
+    let worker = binding.clone();
+    let original = lease.clone();
+    let mut observer_cancel = stop.subscribe();
+    let observation = tokio::spawn(async move {
+        worker
+            .call(&original, &mut observer_cancel, Action::Observe {})
+            .await
+    });
+    let read = queue.recv().await.unwrap();
+    assert!(matches!(read.action, Action::Observe {}));
+    let stage = binding.call(&lease, &mut cancel, first_prompt_chunk());
+    tokio::pin!(stage);
+    tokio::select! { biased;
+        result = &mut stage => panic!("foreground refused before the observation completed: {:?}", result.err().map(|error|error.kind().to_string())),
+        _ = std::future::ready(()) => {},
+    }
+    assert!(matches!(
+        queue.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    read.reply
+        .send(Ok(Reply::Released))
+        .unwrap_or_else(|_| panic!("observation waiter disappeared"));
+    drop(read._permit);
+    assert!(observation.await.unwrap().is_ok());
+
+    let (result, operation) = tokio::join!(stage, async {
+        let work = queue.recv().await.unwrap();
+        let Action::Input {
+            operation,
+            input: Input::StagePrompt { .. },
+            ..
+        } = work.action
+        else {
+            panic!("unexpected queued operation")
+        };
+        // A Busy delivered after dispatch is still returned to the caller, not treated as local contention.
+        work.reply
+            .send(Err(Fault::Busy.error()))
+            .unwrap_or_else(|_| panic!("stage waiter disappeared"));
+        operation
+    });
+    assert_eq!(operation, 1);
+    assert_eq!(result.err().unwrap().kind(), "herdr_chat_busy");
+    assert!(matches!(
+        queue.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+}
+
+#[tokio::test]
+async fn staged_prompt_does_not_wait_for_writers_or_dispatch_after_cancellation() {
+    let (binding, mut queue, lease) = queued_binding();
+    let (stop, mut cancel) = watch::channel(false);
+    let writer = binding.reserve(EXCLUSIVE).unwrap();
+    let error = binding
+        .call(&lease, &mut cancel, first_prompt_chunk())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), "herdr_chat_busy");
+    drop(writer);
+
+    let observation = binding.reserve(OBSERVING_FRESH).unwrap();
+    let stage = binding.call(&lease, &mut cancel, first_prompt_chunk());
+    tokio::pin!(stage);
+    tokio::select! { biased;
+        _ = &mut stage => panic!("expected to wait for the owned observation"),
+        _ = std::future::ready(()) => {},
+    }
+    stop.send(true).unwrap();
+    drop(observation);
+    assert_eq!(stage.await.err().unwrap().kind(), "herdr_chat_unavailable");
+    assert!(matches!(
+        queue.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
 }
 
 fn queued_binding() -> (Binding, mpsc::Receiver<Work>, AccessLease) {
