@@ -1,4 +1,5 @@
-import {SshFixture} from '../../../tests/support/sshFixture';
+import type {SshFixture} from '../../../tests/support/sshFixture';
+import {zellijClientCountSettled} from '../../../tests/support/androidZellij';
 import type {PaneProbe} from './tmuxPane';
 
 /** The pinned Zellij the owned fixture runs: CI installs 0.45.1 outside the checkout and names it here. */
@@ -20,9 +21,8 @@ export const zellijProbe:PaneProbe={
 };
 
 /** Clients attached to one session of the fixture's own Zellij, observed through its private runtime directory. */
-export async function zellijClients(ssh:SshFixture,name:string) {
-  // The first line is the column header; a session with no client lists only that.
-  return (await ssh.zellij(['--session',name,'action','list-clients'])).split('\n').filter(Boolean).length-1;
+export function zellijClients(ssh:Pick<SshFixture,'zellij'>,name:string) {
+  return zellijClientCountSettled(()=>ssh.zellij(['--session',name,'action','list-clients']));
 }
 
 /** Observe the original pane without printing its contents or replacing the failed GUI assertion. */
