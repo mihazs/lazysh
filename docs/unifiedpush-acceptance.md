@@ -95,15 +95,18 @@ is private test output and is never included in the job's artifacts.
 
 ## Actual oracles and limits
 
-The native test opens real ntfy settings and the lazysh native credential dialog,
-then uses the ordinary registration and relay code. A test-only relay gate waits
+The native test opens real ntfy settings, recreates the lazysh Activity and opens
+the native credential dialog on the new Activity. It verifies the old Activity was
+destroyed and the secure dialog is attached to the live window (#1550), then uses
+the ordinary registration and relay code. A test-only relay gate waits
 until the Activity is backgrounded before sending its real encrypted challenge.
 The SDK must decrypt it and the native state must bind the original device and
 generation. The server independently observes an accepted confirmation with an
 active exact-generation subscription.
 
-The test then opens the separate secure native display-consent dialog and accepts
-it; consent alone must not post a notification. The production relay worker, with
+The test then recreates the Activity again and opens the separate secure native
+display-consent dialog on the live window. It accepts it; consent alone must not
+post a notification. The production relay worker, with
 a `bound-v2` destination and an owned source capability, sends one finite event
 through real ntfy while the Activity is backgrounded. The app must post exactly one
 private generic notification on its owned channel, with an immutable own-app intent
