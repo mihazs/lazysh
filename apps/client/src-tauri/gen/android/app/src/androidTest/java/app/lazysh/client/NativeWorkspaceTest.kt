@@ -7963,7 +7963,24 @@ class NativeWorkspaceTest {
                 state("after thumbnail", 1, 1, 1, 0)
 
                 // Link: the copied link is the stored share's, and its recipient receives the same bytes over TLS.
-                click("Copy link for $name")
+                // A synthetic WebView click may inherit activation from an earlier gesture; prove this click itself.
+                val copyLabel = "Copy link for $name"
+                val copySelector = "$panel button[data-owned-share-copy='${parity.nonce}']"
+                assertEquals("The exact enabled owned Copy button", "true", evaluate(scenario, """(()=> {
+                    const matches=Array.from(document.querySelectorAll(${JSONObject.quote("$panel button")})).filter(item=>item.textContent.trim()===${JSONObject.quote(copyLabel)});
+                    if(matches.length!==1||matches[0].disabled)return false;
+                    const button=matches[0];button.dataset.ownedShareCopy=${JSONObject.quote(parity.nonce)};
+                    window.__lazyshOwnedShareCopyGesture=null;
+                    button.addEventListener('click',event=>{
+                        window.__lazyshOwnedShareCopyGesture={trusted:event.isTrusted,active:navigator.userActivation?.isActive===true,focused:document.hasFocus()};
+                    },{capture:true,once:true});
+                    return true;
+                })()"""))
+                evaluate(scenario, "document.querySelector(${JSONObject.quote(copySelector)}).scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})")
+                tapOwnedElement(scenario, copySelector)
+                val gesture = JSONObject(evaluate(scenario, "window.__lazyshOwnedShareCopyGesture??{}"))
+                assertTrue("Share Copy requires a real focused user gesture: $gesture",
+                    gesture.optBoolean("trusted") && gesture.optBoolean("active") && gesture.optBoolean("focused"))
                 awaitPanel("the link is copied", status("Expiring link copied."))
                 val instrumentation = InstrumentationRegistry.getInstrumentation()
                 val clipboard = instrumentation.targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
