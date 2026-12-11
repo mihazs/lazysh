@@ -1,0 +1,2 @@
+- show complete first-run folder trust warnings even when the dialog wraps
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.43.3
