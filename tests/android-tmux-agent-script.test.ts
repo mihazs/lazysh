@@ -16,14 +16,14 @@ test('the stand-in agent script path resolves when the module is loaded by Node'
 
 const script=resolve(import.meta.dir,'../apps/client/src-tauri/src/tmux_agent_session_agent.sh');
 /** Runs the stand-in in a pty with the Python `steps` (it can `wait`, write to `master` and read `log` and `root`) and returns what they printed. */
-async function drive(steps:string) {
+async function drive(steps:string,report=false,companion='/bin/true') {
   const driver=`import json,os,pty,subprocess,sys,tempfile,time
 with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
     log=os.path.join(root,'agent.log')
     master,slave=pty.openpty()
     env={k:v for k,v in os.environ.items() if not k.startswith('HERDR_') and k not in ('TMUX','TMUX_PANE')}
     env['HOME']=root
-    child=subprocess.Popen(['/bin/bash',sys.argv[1],os.path.join(root,'session.jsonl'),log,'/bin/true',root,'keys'],stdin=slave,stdout=slave,stderr=slave,env=env,start_new_session=True)
+    child=subprocess.Popen(['/bin/bash',sys.argv[1],os.path.join(root,'session.jsonl'),log,sys.argv[2],root,sys.argv[3]],stdin=slave,stdout=slave,stderr=slave,env=env,start_new_session=True)
     os.close(slave)
     def rows():
         try:
@@ -42,7 +42,7 @@ ${steps}    finally:
         try: child.wait(timeout=3)
         except subprocess.TimeoutExpired: child.kill();child.wait()
         os.close(master)`;
-  const run=Bun.spawn(['python3','-I','-c',driver,script],{stdout:'pipe',stderr:'pipe'});
+  const run=Bun.spawn(['python3','-I','-c',driver,script,companion,report?'report':'keys'],{stdout:'pipe',stderr:'pipe'});
   const [out,err,code]=await Promise.all([new Response(run.stdout).text(),new Response(run.stderr).text(),run.exited]);
   expect({code,err}).toEqual({code:0,err:''});
   return JSON.parse(out);
@@ -87,4 +87,16 @@ test.skipIf(process.platform!=='linux')('the stand-in queues a prompt typed duri
         print(json.dumps({'queued':queued,'submittedWhileHeld':submitted,'after':[(o['operation'],o['content']) for o in ops()],'ended':rows().index('HOLD_ENDED')<rows().index('SUBMIT then run the tests')}))
 `);
   expect(seen).toEqual({queued:[['enqueue','then run the tests']],submittedWhileHeld:['SUBMIT hold the build and queue'],after:[['enqueue','then run the tests'],['dequeue','then run the tests']],ended:true});
+},15_000);
+
+test.skipIf(process.platform!=='linux')('the reporting stand-in records Claude hook exit codes without payloads',async()=>{
+  for (const [companion,code] of [['/bin/true',0],['/bin/false',1]] as const) {
+    const receipt=await drive(`    try:
+        wait(lambda x:'READY' in x)
+        os.write(master,b'first question\\r')
+        result=wait(lambda x:any(s.startswith('CLAUDE_REPORT_EXIT Stop ') for s in x))
+        print(json.dumps([s for s in result if s.startswith('CLAUDE_REPORT_EXIT ')]))
+`,true,companion);
+    expect(receipt).toEqual(['SessionStart','UserPromptSubmit','Stop'].map(event=>`CLAUDE_REPORT_EXIT ${event} ${code}`));
+  }
 },15_000);

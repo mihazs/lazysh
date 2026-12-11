@@ -18,7 +18,7 @@ export async function showAgent(agent:ReportingAgent,expected:string) {
     const rows=await agent.log().then(rows=>rows.length?rows:undefined).catch(()=>undefined);
     const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
       expectedSubmitted:rows?.includes(`SUBMIT ${expected}`)??null,
-      steps:rows?.filter(row=>/^OPENCODE_(DATABASE|MESSAGE|REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop) )?\d{1,3}$/.test(row)).slice(-8)??null};
+      steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|CLAUDE_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
     const reason=error instanceof Error?error.message:String(error);
     throw new Error(`The Agent view did not follow the reporting pane (${expected}); original wait: ${JSON.stringify(reason.slice(0,512))}; owned observation: ${JSON.stringify(observation)}`,{cause:error});
   }
