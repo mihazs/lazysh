@@ -117,7 +117,7 @@ test('CI actually invokes the stock two-display native case through its own unca
   expect(task.env).toEqual({LAZYSH_ANDROID_UI_HERDR_NAVIGATION:'1'});
   expect(task.command).toBe('bun');
   expect(task.args!.slice(0,2)).toEqual(['test','../../tests/android-ssh-host.test.ts']);
-  expect(task.args!.slice(-2)).toEqual(['--test-name-pattern',`^(${name}|${restores[0][1]})$`]);
+  expect(task.args!.slice(-2)).toEqual(['--test-name-pattern',`^(${name}|actual Android stock Herdr Chat sends only to its confirmed pane|${restores[0][1]})$`]);
   expect(task.args).not.toContain('--pass-with-no-tests');
   expect(task.options.cache).toBe(false);expect(task.deps!.map(dep=>dep.target)).toEqual(['client:build-android-emulator']);
   const job=workflow.jobs['native-android-herdr-navigation'];

@@ -589,6 +589,11 @@ for(const [flag,title] of [
   },610_000);
 }
 
+test.skipIf(process.env.LAZYSH_ANDROID_UI_HERDR_NAVIGATION!=='1')('actual Android stock Herdr Chat sends only to its confirmed pane',async()=>{
+  const owned=await HerdrFixture.start(herdrTools(),undefined,true);
+  await ownedAndroidAcceptance('Herdr',owned,()=>androidSshAcceptance(undefined,owned,false,false,false,true,false,false,false,false,undefined,false,undefined,true));
+},610_000);
+
 // The same job and fixture: one saved-credential host and two instrumentation processes with a host force-stop between them.
 test.skipIf(process.env.LAZYSH_ANDROID_UI_HERDR_NAVIGATION!=='1')('actual Android app restores the same stock Herdr display only on click after a force-stop and relaunch',async()=>{
   await androidForceStopRestoreAcceptance('herdr');

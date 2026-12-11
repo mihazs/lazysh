@@ -314,8 +314,14 @@ its heading, and status and problems are announced as live regions.
 
 Browser (desktop and phone widths, three languages) and component tests drive this
 screen against synthetic native replies; the native bridge is covered by its own
-unit and owned OpenSSH plus stock Herdr tests. They do not prove packaged Android or
-desktop behaviour or the original-process identity that stock Herdr cannot offer.
+unit and owned OpenSSH plus stock Herdr tests. The owned API 36 x86_64 Android
+instrumentation case `ownedStockHerdrChatThroughRealUi` passed on 2026-12-10 with stock
+Herdr 0.9.5: it opens the transcript, explicitly reviews and confirms the named pane,
+checks the exact prompt and Escape at its receiver, leaves the other two receivers empty,
+and detaches the owned display before ending the parent session. Hosted main, foreign
+display focus and replaced-server retirement acceptance remain tracked in
+[#1769](https://github.com/mihazs/lazysh/issues/1769); none of this establishes an
+original-process identity that stock Herdr cannot offer.
 
 ## Plain session PTY proof
 
