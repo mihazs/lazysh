@@ -597,9 +597,9 @@ it('focuses Skip first for a Codex update and requires the named install confirm
   await closedByOneEnter();
 });
 
-it('keeps an unrecognized update choice in the terminal', async () => {
+it('keeps an unrecognized update choice native and read-only', async () => {
   mount(onTmux(fixture('codex-0.174.0-update').map(row => row.replace('Skip until next version', 'Install another version'))), {agent: 'Codex', fresh: true});
-  expect(await screen.findByText(t('agentWaitingInTerminal'))).toBeTruthy();
+  expect(await screen.findByText(t('agentDialogUnrecognized'))).toBeTruthy();
   expect(screen.queryByRole('button', {name: /^Update now/})).toBeNull();
   expect(keys()).toEqual([]);
 });
