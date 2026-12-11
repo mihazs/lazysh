@@ -82,6 +82,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8581,6 +8582,17 @@ class NativeWorkspaceTest {
               })().catch(()=>{window.__lazyshNtfyControl=false;});return true;
             })()""")
         }
+        fun recreateForPushDialog(stage: String) {
+            lateinit var previous: MainActivity
+            scenario.onActivity { previous = it }
+            scenario.recreate()
+            awaitUnlockedWorkspace(scenario, "$stage after Activity recreation")
+            scenario.onActivity { current ->
+                assertNotSame("A new Activity owns $stage", previous, current)
+                assertTrue("The first Activity for $stage is destroyed", previous.isDestroyed)
+            }
+        }
+        recreateForPushDialog("Enrollment")
         command("push_registration_enroll")
         fun ownedDialog(name:String,label:String):android.app.AlertDialog {
             val field=native(name).getDeclaredField("current").apply {isAccessible=true}
@@ -8591,7 +8603,13 @@ class NativeWorkspaceTest {
                 if(dialog==null)Thread.sleep(10)
             }
             assertTrue(label,dialog!=null)
-            return checkNotNull(dialog)
+            val current=checkNotNull(dialog)
+            scenario.onActivity { activity ->
+                val contexts=generateSequence(current.context) { (it as? android.content.ContextWrapper)?.baseContext }.take(8)
+                assertTrue("$label belongs to the Activity in front",contexts.any { it === activity })
+                assertTrue("$label is attached to a live window",current.isShowing && checkNotNull(current.window).decorView.isAttachedToWindow)
+            }
+            return current
         }
         val dialog=ownedDialog("EnrollmentDialog","Actual native credential dialog required")
         scenario.onActivity {
@@ -8708,6 +8726,7 @@ class NativeWorkspaceTest {
         assertTrue("Confirmed state survives an owned encrypted replay",phase(state())=="CONFIRMED")
         scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         awaitUnlockedWorkspace(scenario,"Original native workspace after remote challenge")
+        recreateForPushDialog("Display consent")
         command("push_registration_display")
         val displayDialog=ownedDialog("DisplayConsentDialog","Actual native display consent dialog required")
         scenario.onActivity {
