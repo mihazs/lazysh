@@ -81,10 +81,16 @@ export async function stopFromView(agent:ReportingAgent,view:Awaited<ReturnType<
   await stop.click();
   const confirm=await view.$('button[aria-label="Tap again to stop the agent"]');
   await confirm.waitForDisplayed({timeout:5_000});
+  await confirm.waitForEnabled({timeout:5_000});
   expect((await agent.keys()).length).toBe(keysBefore);
   expect(await interrupts()).toBe(before);
   await confirm.click();
-  await browser.waitUntil(async()=>(await interrupts())===before+1,{timeout:30_000,timeoutMsg:`The pane never received the interrupt; key codes ${(await agent.keys()).slice(keysBefore).join(' ')}`});
+  try {
+    await browser.waitUntil(async()=>(await interrupts())===before+1,{timeout:30_000,timeoutMsg:'The pane never received the interrupt'});
+  } catch(error) {
+    // Read evidence after the wait; computing the timeout message before polling reported zero keys even if Escape was delivered.
+    throw new Error(`The pane never received the interrupt; key codes ${(await agent.keys()).slice(keysBefore).join(' ')}; native view: ${await view.getText()}`,{cause:error});
+  }
   await browser.waitUntil(async()=>(await view.getText()).includes('Interrupted by the user.'),{timeout:30_000,timeoutMsg:'The interrupted turn did not reach the Agent view'});
   await browser.waitUntil(async()=>(await (await view.$$(turns)).at(-1)!.getAttribute('data-running'))===null,{timeout:20_000,timeoutMsg:'The Agent view still shows the stopped turn as running'});
   return keysBefore;
