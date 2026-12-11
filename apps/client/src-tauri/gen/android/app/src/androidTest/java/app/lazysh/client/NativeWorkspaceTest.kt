@@ -3992,7 +3992,8 @@ class NativeWorkspaceTest {
         // The composer sends to the bound pane; the next prompt also ends the held turn.
         val composer = "$view textarea[aria-label='Draft for this terminal']"
         val send = "$view button[aria-label='Send to the agent']"
-        pasteOwnedText(scenario, composer, sent, label)
+        // The active agent animates while Espresso waits for the WebView to idle.
+        pasteOwnedText(scenario, composer, sent, label, withoutEspresso = true)
         check(NativeActivityFixture.onActivity(scenario, 5_000) { activity ->
             androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 .hide(WindowInsetsCompat.Type.ime())
