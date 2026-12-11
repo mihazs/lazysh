@@ -6385,8 +6385,12 @@ class NativeWorkspaceTest {
             sendShell("printf '${marker}_%s_BEGIN\\n' \"${'$'}LI\"; sh $script; printf '${marker}_%s_%d_END\\n' \"${'$'}LI\" \"${'$'}?\"")
             val observation = """(()=>{const screens=Array.from(document.querySelectorAll('.terminal-canvas .xterm-screen'), x=>x.textContent);
                 const exit=screens.map(text=>text.match(/${receipt}(\d{1,3})_END/)?.[1]).find(code=>code!==undefined);
+                const failure=screens.filter(text=>text.includes(${JSONObject.quote(receipt)}))
+                    .map(text=>text.match(/APPROVALS_STAGE_(zellij-(?:attach|ready|pane)|herdr-(?:ready|workspace|pane-id|pane))_(\d{1,3})/)?.slice(1)).find(Boolean);
                 return {started: screens.some(text=>text.includes(${JSONObject.quote(receipt + "BEGIN")})),
-                    exit: exit!==undefined && Number(exit)<=255 ? Number(exit) : null};})()"""
+                    exit: exit!==undefined && Number(exit)<=255 ? Number(exit) : null,
+                    stage: failure && Number(failure[1])<=255 ? failure[0] : null,
+                    stageExit: failure && Number(failure[1])<=255 ? Number(failure[1]) : null};})()"""
             awaitDocument(scenario, "owned companion $script hooks ran", screenContains(receipt + "0_END"),
                 observe = { budget -> evaluateIfPresent(scenario, observation, budget) ?: "unavailable" })
         }
