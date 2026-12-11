@@ -262,7 +262,12 @@ Tests assert observable behaviour (repository testing policy). Each slice ships 
   the installed NSIS directory (`LAZYSH_TEST_BUNDLE_DIR`; see
   [bundled companion](release-artifacts.md#bundled-companion)).
 - **Playwright** phone and desktop with the mocked bridge: local sessions show exactly
-  the views their target reports, Agent view and terminal switch over a local session.
+  the views their target reports. `e2e/local-agent-view.spec.ts` checks the real app's
+  local tmux attachment, retained terminal history and draft across Agent/Terminal
+  switches, one confirmed prompt receipt, and the existing-folder, new-folder and
+  worktree review/start routes into a new local terminal's own Agent view. The mock
+  receipts do not establish native process or server identity; that is still a real
+  runtime/GUI acceptance requirement.
 - **Linux native GUI** (`apps/client/native-e2e`): a local session opens Files and
   Diff, attaches local tmux, shows a hook event on the Agents board and switches to the
   Agent view and back without losing terminal output.
