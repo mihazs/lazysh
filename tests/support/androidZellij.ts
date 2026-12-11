@@ -2,6 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {SshFixture,companionFixtureBudget} from './sshFixture';
+import type {OwnedProcess} from './ownedProcess';
 
 type ActiveTab=0|1|null;
 const tabNames=['alpha','beta'] as const;
@@ -37,6 +38,20 @@ export function zellijClientCount(text:string) {
 }
 export function zellijClientCountSettled(read:()=>Promise<string>) {
   return readSettled(read,zellijClientCount);
+}
+/** Preserve only a closed result, never client rows, stderr details or paths. */
+export async function zellijFailureClientReceipt(start:()=>OwnedProcess|Promise<OwnedProcess>) {
+  let command:OwnedProcess|undefined;
+  let output:string;
+  try {
+    command=await start();
+    output=await command.finish('owned Zellij failure route',3000);
+  }catch{
+    const missing=command?.child.exitCode===1&&[command.stdout.trim(),command.stderr.trim()].includes('There is no active session!');
+    return {state:missing?'no-session':'unavailable'};
+  }
+  try{return {state:'count',clients:zellijClientCount(output)};}
+  catch{return {state:'unreadable'};}
 }
 /** Attach, numbered Tab 2, tab-close detach, reattach on the remembered tab, numbered Tab 1, Jump To tab 2 and the final detach. */
 export function zellijTabHistoryVerified(history:readonly ActiveTab[]) {
@@ -95,6 +110,15 @@ export class ZellijFixture {
   }
   /** Closed numeric evidence only; never pane text, paths or process IDs. */
   diagnostic() {return {schemaVersion:1,history:[...this.history],tabs:tabNames.length};}
+  /** Sample both known routes after instrumentation reports failure, not at the original click. */
+  async failureClientRoutes() {
+    if(!/^owned-zellij-[a-f0-9]{12}$/.test(this.name))throw new Error('Owned Zellij session required');
+    const [fixture,ssh]=await Promise.all([
+      zellijFailureClientReceipt(()=>this.ssh.zellijProcess(['--session',this.name,'action','list-clients'])),
+      zellijFailureClientReceipt(()=>this.ssh.client(true,`zellij --session ${this.name} action list-clients`)),
+    ]);
+    return {schemaVersion:1,scope:'post-instrumentation-failure',fixture,ssh};
+  }
   async verifyDetachedAndReattached() {
     const deadline=performance.now()+5000;
     while(true) {
