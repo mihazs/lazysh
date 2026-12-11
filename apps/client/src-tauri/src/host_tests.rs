@@ -1687,7 +1687,9 @@ IFS= read -r end
     /// A WSL session on a machine without WSL: `wsl.exe` is a script that checks the argument
     /// shape, runs the command from the home directory and answers `wslpath`, and the share root
     /// is `/`, so every Linux path of the "distribution" is a path of this machine.
-    #[cfg(unix)]
+    /// This fixture uses the host's real Linux identity and GNU utilities; native-linux-runtimes
+    /// checks its complete case inventory and runs it. Neutral WSL target tests are separate.
+    #[cfg(target_os = "linux")]
     mod wsl {
         use super::*;
         use crate::local::Wsl;
