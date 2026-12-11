@@ -2,7 +2,8 @@ import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {Square} from 'lucide-react';
 import {publishDocked, useComposerControl, useDockSlot} from './agentDialogAnswer';
-import {t} from './i18n/core';
+import {formatNumber,t} from './i18n/core';
+import {DIALOG_TEXT_BYTES} from './ChatTerminalInput';
 import './AgentDialogDock.css';
 
 /** One row the person can choose. Without `onSelect` the row is only shown (a dialog the view cannot answer). */
@@ -75,6 +76,9 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
   const [text, setText] = useState('');
   useEffect(() => setText(''), [id]);
   const {other} = dialog;
+  const answer = text.trim();
+  const tooLong = !!other && (answer.length > DIALOG_TEXT_BYTES || new TextEncoder().encode(answer).length > DIALOG_TEXT_BYTES);
+  const canSubmit = !!other && !other.disabled && !!answer && !tooLong;
   const answerable = options.some(option => option.onSelect);
   const card = <section ref={section} tabIndex={-1} className="agent-dialog" aria-label={dialog.label ?? dialog.title} aria-labelledby={dialog.label ? undefined : name}
     data-fresh={dialog.fresh || undefined} data-readonly={!answerable || undefined}>
@@ -95,11 +99,15 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
             : <button type="button" className="agent-dialog-row" aria-current={current} aria-label={option.label} aria-keyshortcuts={index < 9 ? String(index + 1) : undefined} disabled={option.disabled} onClick={option.onSelect}>{row}</button>}
         </li>;
       })}</ol>}
-      {other && <form className="agent-dialog-other" onSubmit={event => {event.preventDefault(); if (!other.disabled && text.trim()) other.onSubmit(text.trim());}}>
-        <input type="text" aria-label={other.label} placeholder={t('agentDialogOtherPlaceholder')} maxLength={1000} disabled={other.disabled} value={text} onChange={event => setText(event.target.value)}
-          onFocus={event => event.currentTarget.scrollIntoView?.({block: 'nearest'})}/>
-        <button type="submit" disabled={other.disabled || !text.trim()}>{other.submit}</button>
-      </form>}
+      {other && <>
+        <form className="agent-dialog-other" onSubmit={event => {event.preventDefault(); if (canSubmit) other.onSubmit(answer);}}>
+          <input type="text" aria-label={other.label} placeholder={t('agentDialogOtherPlaceholder')} disabled={other.disabled} value={text}
+            aria-invalid={tooLong || undefined} aria-describedby={tooLong ? `${name}-answer-length` : undefined} onChange={event => setText(event.target.value)}
+            onFocus={event => event.currentTarget.scrollIntoView?.({block: 'nearest'})}/>
+          <button type="submit" disabled={!canSubmit}>{other.submit}</button>
+        </form>
+        {tooLong && <p className="agent-dialog-note" id={`${name}-answer-length`} role="status">{t('agentDialogAnswerTooLong', {limit: formatNumber(DIALOG_TEXT_BYTES)})}</p>}
+      </>}
       {dialog.children}
     </div>
     {dialog.hints?.map((hint, index) => <p key={index} className="agent-dialog-note">{hint}</p>)}

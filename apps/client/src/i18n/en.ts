@@ -2847,6 +2847,7 @@ export const english = {
   agentQuestionStalled: "The terminal did not move to the next page, so nothing more was sent. Check the terminal.",
   agentQuestionReview: "Review your answers",
   agentDialogProgress: "{{n}} of {{m}}",
+  agentDialogAnswerTooLong: "This dialog can send at most {{limit}} bytes. Your full draft is still here.",
   agentDialogOtherPlaceholder: "Other…",
   agentDialogDocked: "Answer it below, where the message box was.",
   agentQuestionSubmitAnswers: "Submit answers",

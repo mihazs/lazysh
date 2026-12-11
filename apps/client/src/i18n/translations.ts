@@ -2846,6 +2846,7 @@ const translations = {
   agentQuestionStalled: ["O terminal não passou para a próxima página, então nada mais foi enviado. Confira o terminal.", "El terminal no pasó a la página siguiente, así que no se envió nada más. Revisa el terminal."],
   agentQuestionReview: ["Revise suas respostas", "Revisa tus respuestas"],
   agentDialogProgress: ["{{n}} de {{m}}", "{{n}} de {{m}}"],
+  agentDialogAnswerTooLong: ["Este diálogo pode enviar no máximo {{limit}} bytes. Seu rascunho completo continua aqui.", "Este diálogo puede enviar como máximo {{limit}} bytes. El borrador completo sigue aquí."],
   agentDialogOtherPlaceholder: ["Outro…", "Otro…"],
   agentDialogDocked: ["Responda abaixo, onde ficava a caixa de mensagem.", "Respóndela abajo, donde estaba el cuadro de mensaje."],
   agentQuestionSubmitAnswers: ["Enviar respostas", "Enviar respuestas"],

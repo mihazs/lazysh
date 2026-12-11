@@ -45,6 +45,31 @@ it('chooses the row of a number key, but not while a field has the keys', () => 
   expect(chosen).toEqual(['Blue', 'typed:Teal']);
 });
 
+it('keeps the entire typed answer and only submits text the guarded dialog can carry', () => {
+  const send = vi.fn();
+  render(<View dialog={{...base, other: {label: 'Your answer', submit: 'Send', onSubmit: send}}}/>);
+  const field = screen.getByRole<HTMLInputElement>('textbox', {name: 'Your answer'});
+  const button = screen.getByRole<HTMLButtonElement>('button', {name: 'Send'});
+  // This fits a 1000-character field but is 1002 UTF-8 bytes.
+  const boundary = 'é'.repeat(500), oversized = boundary + 'é';
+  fireEvent.change(field, {target: {value: oversized}});
+  fireEvent.submit(field.form!);
+  expect(send).not.toHaveBeenCalled();
+  expect(button.disabled).toBe(true);
+  expect(field.maxLength).toBe(-1);
+  expect(field.value).toBe(oversized);
+  expect(field.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByRole('status').textContent).toContain('Your full draft is still here');
+  const longPaste='A'.repeat(1600)+'tail';
+  fireEvent.change(field, {target: {value: longPaste}});
+  expect(field.value).toBe(longPaste);
+  expect(button.disabled).toBe(true);
+  fireEvent.change(field, {target: {value: boundary}});
+  expect(screen.queryByRole('status')).toBeNull();
+  fireEvent.click(button);
+  expect(send).toHaveBeenCalledExactlyOnceWith(boundary);
+});
+
 it('numbers pages, checks several rows and sends them with the page action', () => {
   const sent = vi.fn();
   const toggled: string[] = [];
