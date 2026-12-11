@@ -10,6 +10,24 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.42.2] - 2026-12-11
+
+### Fixed
+
+- **test:** wait for the real Android share-history request after Refresh ([#4448](https://github.com/mihazs/lazysh/pull/4448))
+- **test:** keep Zellij lifecycle assertions on readable state snapshots ([#4459](https://github.com/mihazs/lazysh/pull/4459))
+- **agents:** retain large native composer drafts without clipping ([#4550](https://github.com/mihazs/lazysh/pull/4550))
+- **test:** keep Android workspace actions independent of idle animations ([#4440](https://github.com/mihazs/lazysh/pull/4440))
+- **agents:** require explicit confirmation for risky dialog choices and focus Skip on updates ([#4387](https://github.com/mihazs/lazysh/pull/4387))
+- **agents:** keep recorded Codex sub-agent conversations and parent drafts separate ([#4585](https://github.com/mihazs/lazysh/pull/4585))
+- **agents:** keep native control recovery and unavailable-content states in Agent view ([#4584](https://github.com/mihazs/lazysh/pull/4584))
+
+### Under the hood
+
+- **android:** make owned tmux clipboard and AUTO fallback consent checks deterministic ([#4580](https://github.com/mihazs/lazysh/pull/4580))
+- **android:** distinguish missing native tmux copy bytes from clipboard request failures ([#4473](https://github.com/mihazs/lazysh/pull/4473))
+- **browser:** capture the actual quality decision window in owned fast-link failures ([#4579](https://github.com/mihazs/lazysh/pull/4579))
+
 ## [2.42.1] - 2026-12-11
 
 ### Under the hood

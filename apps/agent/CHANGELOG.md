@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.42.2
+
+### Patch Changes
+
+- test(browser): capture the actual quality decision window in owned fast-link failures ([#4579](https://github.com/mihazs/lazysh/pull/4579))
+
+  <details><summary>Details</summary>
+
+  Failed shaped-link assertions report the controller's exact frame and acknowledgement counts and duration, plus client delivery and outstanding-count samples at each quality change. Numeric debug-only diagnostics do not change the public quality ladder or any test threshold.
+
+  </details>
+
 ## 2.42.1
 
 No changes in this release.
