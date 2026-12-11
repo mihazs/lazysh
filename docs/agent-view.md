@@ -588,6 +588,14 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   receipt, then rechecks the editor at logical End and pastes once with one Enter.
   Cancel prompt transfer is available until the final paste. The draft stays in the
   composer until the current conversation or queue confirms the exact staged digest.
+  The normal Build editor of a recorded OpenCode session on tmux also supports
+  streaming single-line and multiline drafts without outer whitespace. OpenCode 2.3.2
+  adds a separator after its opaque paste marker. The host proves the exact marker
+  and caret, removes the one separator, proves the resulting caret again, and sends
+  one Enter. The selected database session supplies the exact prompt digest before
+  display clipping. The start screen does not yet have a verified large-paste path. OpenCode
+  removes both leading and trailing whitespace from its large paste token, so
+  such drafts remain intact and the native composer explains how to trim them.
   If Codex reports a length refusal, the native status names its limit. A separately
   confirmed **Discard current agent input** removes whatever occupies the verified
   Codex editor (an equal character count does not establish its hidden contents).

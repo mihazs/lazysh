@@ -2953,9 +2953,10 @@ jobs:
           LAZYSH_EXPECT_STREAM_CAPABILITY: "1"
         run: |
           test "$("$LAZYSH_TMUX_NEWEST" -V)" = 'tmux 3.8'
-          case_name=ssh::tmux_jump_fixture::mirrored_prompt::real_tmux_streams_one_large_prompt_and_cleans_refused_or_cancelled_stages
-          cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
-          LAZYSH_TEST_TMUX="$LAZYSH_TMUX_NEWEST" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
+          for case_name in ssh::tmux_jump_fixture::mirrored_prompt::real_tmux_streams_one_large_prompt_and_cleans_refused_or_cancelled_stages ssh::tmux_jump_fixture::mirrored_prompt::real_tmux_opencode_stream_proves_paste_separator_before_one_enter; do
+            cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --list --ignored --exact | grep -Fx -- "$case_name: test"
+            LAZYSH_TEST_TMUX="$LAZYSH_TMUX_NEWEST" cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$case_name" -- --ignored --exact
+          done
       - name: Report rmux 0.10.0 as limited through product discovery over owned OpenSSH
         if: ${{ !cancelled() }}
         shell: bash

@@ -187,13 +187,18 @@ export function claudeDiscardProgress(before:readonly string[],after:readonly st
 }
 
 /** Candidate normal empty editor; the host checks style, cursor, program and the exact block again before committing a streamed prompt. */
-export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|'Codex'): readonly string[]|undefined {
+export function emptyAgentPromptSeen(screen: ScreenSource, agent: 'Claude Code'|'Codex'|'OpenCode'): readonly string[]|undefined {
   const {length,rows}=screen.viewport(), start=length-rows;
   const raw=screen.readRows?.(start,rows)??[];
-  const profile=profiles[agent], columns=screen.size?.().columns;
+  const columns=screen.size?.().columns;
   if(readInputBox(agent,raw,screen.readFaintRows?.(start,rows,{start:2,end:1<<20}),screen.cursor?.(),columns).box.kind!=='empty')return;
   const lines=raw.map(row=>row.replace(/\u00a0/g,' ').trimEnd());
-  const ruled=ruledBox(lines), found=ruled??(profile.bare?bareBox(lines,profile.mark,columns):undefined);
+  if(agent==='OpenCode'){
+    const bottom=lines.flatMap((row,index)=>/^ {2}╹▀{10,}$/.test(row)?[index]:[]).at(-1)??-1;
+    if(bottom>=4&&lines.slice(bottom-4,bottom-1).every(row=>row==='  ┃')&&/^  ┃  Build · \S/.test(lines[bottom-1])&&lines[bottom+1]?.endsWith('ctrl+p commands'))return raw.slice(bottom-4,bottom+2);
+    return;
+  }
+  const profile=profiles[agent],ruled=ruledBox(lines), found=ruled??(profile.bare?bareBox(lines,profile.mark,columns):undefined);
   if(!found||found.history||found.rows.length!==1)return;
   // The terminal display can include its own status bar; the host captures only pane rows.
   const footer=raw[found.below]?.trim();

@@ -2,9 +2,8 @@ import {MAX_QUEUED_PROMPTS,promptSha256,type PromptDigests} from './agentPromptD
 
 /** Only the bound tmux runtime and exact conversation source may settle a retained transfer. */
 export type StreamIdentity=Readonly<{
-  agent:'claude'|'codex';path:string;reference:boolean;
-  generation:string;sessionId:string;windowId:string;paneId:string;serverInstance:string|null;
-}>;
+  path:string;reference:boolean;generation:string;sessionId:string;windowId:string;paneId:string;serverInstance:string|null;
+}&({agent:'claude'|'codex';transcriptSessionId?:never}|{agent:'opencode';transcriptSessionId:string})>;
 export type StreamReceipt=Readonly<{
   id:string;phase:'unknown'|'accepted';sha256:string;provided:number;identity:StreamIdentity;
   /** False means no verified latest window at commit; null means a verified empty window. */
@@ -20,8 +19,10 @@ const integer=(value:unknown):value is number=>typeof value==='number' && Number
 const uuid=(value:unknown):value is string=>typeof value==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 function identity(value:unknown):StreamIdentity|undefined {
   const row=object(value);
-  if(!row || !keys(row,['agent','path','reference','generation','sessionId','windowId','paneId','serverInstance']))return;
-  if((row.agent!=='claude'&&row.agent!=='codex') || !text(row.path,4096) || typeof row.reference!=='boolean' || !uuid(row.generation)
+  if(!row || (row.agent!=='claude'&&row.agent!=='codex'&&row.agent!=='opencode'))return;
+  const base=['agent','path','reference','generation','sessionId','windowId','paneId','serverInstance'];
+  if(row.agent==='opencode'?!keys(row,[...base,'transcriptSessionId'])||!text(row.transcriptSessionId,256):!keys(row,base))return;
+  if(!text(row.path,4096) || typeof row.reference!=='boolean' || !uuid(row.generation)
     || typeof row.sessionId!=='string' || !/^\$\d{1,22}$/.test(row.sessionId) || typeof row.windowId!=='string' || !/^@\d{1,22}$/.test(row.windowId)
     || typeof row.paneId!=='string' || !/^%\d{1,22}$/.test(row.paneId) || (row.serverInstance!==null&&!promptSha256(row.serverInstance)))return;
   return row as StreamIdentity;
@@ -46,7 +47,7 @@ export function streamReceipt(identity:StreamIdentity,sha256:string,provided:num
 }
 /** A display generation is connection-local; after reconnect require positive stable server identity. */
 function sameRuntime(original:StreamIdentity,current:StreamIdentity):boolean {
-  return original.agent===current.agent && original.path===current.path && original.reference===current.reference
+  return original.agent===current.agent && original.transcriptSessionId===current.transcriptSessionId && original.path===current.path && original.reference===current.reference
     && original.sessionId===current.sessionId && original.windowId===current.windowId && original.paneId===current.paneId
     && (original.generation===current.generation
       ? !original.serverInstance || !current.serverInstance || original.serverInstance===current.serverInstance

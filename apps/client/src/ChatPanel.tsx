@@ -207,7 +207,7 @@ export function parseTranscript(value: unknown): Page {
     }
     if(message.promptSha256!==undefined) {
       const [block]=message.blocks;
-      const digest=page.view==='active_branch'&&['claude','codex'].includes(page.agent)&&message.role==='user'&&message.blocks.length===1
+      const digest=page.view==='active_branch'&&['claude','codex','opencode'].includes(page.agent)&&message.role==='user'&&message.blocks.length===1
         &&block.type==='text'&&!block.card&&typeof block.text==='string'&&isPlainReceiptText(block.text)?promptSha256(message.promptSha256):undefined;
       if(digest)message.promptSha256=digest;else delete message.promptSha256;
     }
@@ -547,7 +547,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       // Activity and the prompt queue belong to the live pane, regardless of the page being read.
       if(op.kind==='replace')setActivity(op.activity);else if(op.activity)setActivity(op.activity.value);
       if(op.kind==='replace'||op.queued!==undefined)setQueued(op.queued??[]);
-      if(onPrompts&&cacheKey&&openedCacheKey.current===cacheKey&&watchTarget&&['claude','codex'].includes(watchTarget.agent)){
+      if(onPrompts&&cacheKey&&openedCacheKey.current===cacheKey&&watchTarget&&['claude','codex','opencode'].includes(watchTarget.agent)){
         const messages=receiptMessages(op.messages), queued=op.queued&&receiptQueue(op.queued);
         setReceiptWindow(previous=>{
           if(op.kind==='replace')return {key:cacheKey,messages,queued:queued??[]};
@@ -811,7 +811,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       setCheckpoint(page.checkpoint);
       setMore(page.hasMore);
       if (onPrompts&&cacheKey&&replace&&(!slice||slice.kind==='tail'))
-        setReceiptWindow(page.view==='active_branch'&&['claude','codex'].includes(page.agent)&&!page.hasNewer
+        setReceiptWindow(page.view==='active_branch'&&['claude','codex','opencode'].includes(page.agent)&&!page.hasNewer
           ?{key:cacheKey,messages:receiptMessages(page.messages),queued:receiptQueue(page.queued??[])}:undefined);
       if (replace && (!slice || slice.kind === 'tail')) {setActivity(page.activity);setQueued(page.queued ?? []);setWork(page.work);setSession(page.session);}
       // A records page names only the mode its own records changed; the earlier one stays until a page reports another.

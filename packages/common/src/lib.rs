@@ -56,6 +56,7 @@ pub mod codex_async_question;
 pub mod codex_blocking_question;
 pub mod codex_empty_prompt;
 mod guarded_target;
+pub mod opencode_stream_prompt;
 pub mod terminal_ink;
 pub use guarded_target::valid_guarded_target;
 

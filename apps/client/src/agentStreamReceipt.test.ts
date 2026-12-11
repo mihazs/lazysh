@@ -18,6 +18,16 @@ it('requires a new exact receipt after the verified frontier in the exact source
   expect(streamSettled(receipt,identity,{...baseline,messageIds:[],queued:[digest,digest]})).toBe(false);
 });
 
+it('retains an OpenCode transfer until the exact database session confirms it',()=>{
+  const open:StreamIdentity={...tmuxChatTarget,agent:'opencode',path:'/owned/opencode.db',reference:false,serverInstance:'c'.repeat(64),transcriptSessionId:'ses_original'};
+  const receipt=streamReceipt(open,digest,70000,baseline)!;
+  const latest={...baseline,messageIds:['frontier','new'],prompts:[{id:'new',sha256:digest}]};
+  expect(streamSettled(receipt,open,latest)).toBe(true);
+  expect(streamSettled(receipt,{...open,transcriptSessionId:'ses_other'},latest)).toBe(false);
+  const {transcriptSessionId:_,...without}=open;
+  expect(parseStreamReceipt({...receipt,identity:without})).toEqual({phase:'unverified'});
+});
+
 it('requires a stable server identity across display binding generations',()=>{
   const newDisplay={...identity,generation:'32345678-1234-4234-8234-123456789abc'};
   const latest={...baseline,queued:[digest,digest]};

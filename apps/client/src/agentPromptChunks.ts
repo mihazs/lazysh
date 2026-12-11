@@ -9,3 +9,6 @@ export function* promptChunks(text:string,maximum:number):Generator<string> {
   }
   if(chunk)yield chunk;
 }
+
+/** OpenCode 2.3.2 trims the outer whitespace of its opaque long-paste token. */
+export const opencodeStreamText=(text:string)=>!!text&&!/^\s|\s$/u.test(text);
