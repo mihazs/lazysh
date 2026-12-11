@@ -860,7 +860,9 @@ Design from those facts:
   acknowledgement time: it holds the link's goodput and round trip and the phone's decode time, and the relay
   does not estimate them separately. A rung **fits** while, over a window of 0.8 seconds, the device acknowledges
   at least 80 percent of the lesser of the produced rate and 15 frames a second; a window with fewer than four
-  produced frames (an unchanged page) is not judged. A window that does not fit steps down one rung, so the first
+  produced frames (an unchanged page) is not judged. If exactly one additional acknowledgement would make
+  a window fit and a real frame is queued or in flight, the relay waits up to 100 ms more for actual delivery,
+  without crediting the pending frame or changing the threshold. A window that does not fit steps down one rung, so the first
   step comes within a second and the lowest rung from High within about three. A rung that fit for ten seconds
   steps up one rung, and if that one does not fit it is left again within a window. The relay tells the client the
   rung and whether it is pinned with `quality {rung, pinned}`. A **Data saver** option sends `quality {rung:

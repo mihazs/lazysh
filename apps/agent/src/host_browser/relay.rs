@@ -927,7 +927,9 @@ impl Relay {
                 if now >= since + self.idle_release {
                     return Ok("IdleReleased");
                 }
-            } else if let Some(screencast) = self.ladder.tick(now) {
+            } else if let Some(screencast) =
+                self.ladder.tick(now, || self.outbox.has_pending_frame())
+            {
                 self.restart_screencast(screencast)?;
             }
             self.report_quality();

@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 
 /// How long a rung is observed before it is judged: a problem is answered within a second.
 const WINDOW: Duration = Duration::from_millis(800);
+/// One borderline frame can still be in the writer/ACK pipeline at the cutoff.
+/// Wait only for a real ACK, within the original one-second response budget.
+const ACK_GRACE: Duration = Duration::from_millis(100);
 /// A window with fewer produced frames than this is an idle page, which costs nothing and proves nothing.
 const MIN_FRAMES: u32 = 4;
 /// The rate at which a stream is useful to look at; a page that produces less is only held to what it produces.
@@ -184,21 +187,26 @@ impl Ladder {
     }
 
     /// Judge the window when it is over and return the parameters to switch the screencast to, if they changed.
-    pub fn tick(&mut self, now: Instant) -> Option<Screencast> {
+    pub fn tick(
+        &mut self,
+        now: Instant,
+        pending_frame: impl FnOnce() -> bool,
+    ) -> Option<Screencast> {
         let boosted = self.boost_until.is_some_and(|until| now < until);
         if boosted || self.pinned.is_some() {
             // Full rate is not the ladder's rate, and a pinned rung is not judged.
             self.settled = now;
             self.restart(now);
         } else if now.duration_since(self.window) >= WINDOW {
-            self.judge(now);
+            self.judge(now, pending_frame);
         }
         let wanted = self.wanted(now);
         (wanted != self.applied).then(|| self.apply(now))
     }
 
-    fn judge(&mut self, now: Instant) {
-        let elapsed = now.duration_since(self.window).as_nanos();
+    fn judge(&mut self, now: Instant, pending_frame: impl FnOnce() -> bool) {
+        let duration = now.duration_since(self.window);
+        let elapsed = duration.as_nanos();
         if self.produced < MIN_FRAMES {
             // Silence cannot demonstrate link recovery or count towards a measured fitting interval.
             self.settled = now;
@@ -207,8 +215,15 @@ impl Ladder {
         }
         // Compare frame counts scaled by one second, not independently rounded frame rates.
         let second = Duration::from_secs(1).as_nanos();
-        let wanted = (u128::from(self.produced) * second).min(USEFUL_FPS * elapsed);
-        let fits = 100 * u128::from(self.delivered) * second >= FIT_PERCENT * wanted;
+        let wanted = FIT_PERCENT * (u128::from(self.produced) * second).min(USEFUL_FPS * elapsed);
+        let delivered = 100 * u128::from(self.delivered) * second;
+        let fits = delivered >= wanted;
+        // Do not credit the pending frame. Only defer a one-ACK-short window,
+        // and keep counting the real frames and ACKs until the bounded deadline.
+        let borderline_pending = !fits && delivered + 100 * second >= wanted && pending_frame();
+        if borderline_pending && duration < WINDOW + ACK_GRACE {
+            return;
+        }
         // Numeric-only receipt for the owned integration harness, never on a release build.
         #[cfg(debug_assertions)]
         if !fits
@@ -216,7 +231,7 @@ impl Ladder {
             && std::env::var_os("LAZYSH_TEST_QUALITY_RECEIPT").is_some()
         {
             eprintln!(
-                "quality-window rung={:?} elapsed_ns={elapsed} produced={} delivered={}",
+                "quality-window rung={:?} elapsed_ns={elapsed} borderline_pending={borderline_pending} produced={} delivered={}",
                 self.rung, self.produced, self.delivered,
             );
         }
@@ -271,7 +286,7 @@ mod tests {
                 (0..share(produced)).for_each(|_| self.ladder.produced());
                 (0..share(delivered)).for_each(|_| self.ladder.delivered());
                 self.ticks += 1;
-                if let Some(screencast) = self.ladder.tick(self.now()) {
+                if let Some(screencast) = self.ladder.tick(self.now(), || false) {
                     changes.push((self.now() - self.start, screencast));
                 }
             }
@@ -322,12 +337,56 @@ mod tests {
             let mut ladder = Ladder::new(start);
             (0..produced).for_each(|_| ladder.produced());
             (0..delivered).for_each(|_| ladder.delivered());
-            ladder.tick(start + elapsed);
+            ladder.tick(start + elapsed, || false);
             assert_eq!(
                 ladder.rung(),
                 (expected, false),
                 "{elapsed:?}, {produced}/{delivered}"
             );
+        }
+    }
+
+    #[test]
+    fn a_borderline_window_waits_for_the_actual_last_ack() {
+        let start = Instant::now();
+        let mut ladder = Ladder::new(start);
+        for _ in 0..4 {
+            ladder.produced();
+        }
+        for _ in 0..3 {
+            ladder.delivered();
+        }
+        let cutoff = start + Duration::from_nanos(824_196_048);
+        assert_eq!(
+            ladder.tick(cutoff, || true),
+            None,
+            "one frame is still outstanding"
+        );
+        ladder.delivered();
+        assert_eq!(
+            ladder.tick(cutoff + Duration::from_millis(7), || false),
+            None
+        );
+        assert_eq!(ladder.rung(), (Rung::High, false));
+    }
+
+    #[test]
+    fn grace_never_credits_an_unacknowledged_frame_or_delays_a_clear_failure() {
+        let start = Instant::now();
+        for (delivered, pending, grace) in [(3, true, true), (3, false, false), (2, true, false)] {
+            let mut ladder = Ladder::new(start);
+            (0..4).for_each(|_| ladder.produced());
+            (0..delivered).for_each(|_| ladder.delivered());
+            let observed = ladder.tick(start + WINDOW, || pending);
+            if grace {
+                assert_eq!(observed, None);
+                assert_eq!(
+                    ladder.tick(start + WINDOW + ACK_GRACE, || true),
+                    Some(Rung::Balanced.screencast())
+                );
+            } else {
+                assert_eq!(observed, Some(Rung::Balanced.screencast()));
+            }
         }
     }
 
@@ -422,14 +481,20 @@ mod tests {
     fn data_saver_holds_the_lowest_rung_through_input_and_a_fast_link_until_auto() {
         let mut sim = Sim::new();
         sim.ladder.choose(Choice::Minimal, sim.now());
-        assert_eq!(sim.ladder.tick(sim.now()), Some(Rung::Minimal.screencast()));
+        assert_eq!(
+            sim.ladder.tick(sim.now(), || false),
+            Some(Rung::Minimal.screencast())
+        );
         sim.ladder.input(sim.now());
         assert!(sim.run(15, 60, 60).is_empty());
         assert_eq!(sim.rung(), (Rung::Minimal, true));
         // Adapting again starts at the top, and asking twice changes nothing.
         sim.ladder.choose(Choice::Auto, sim.now());
         sim.ladder.choose(Choice::Auto, sim.now());
-        assert_eq!(sim.ladder.tick(sim.now()), Some(Rung::High.screencast()));
+        assert_eq!(
+            sim.ladder.tick(sim.now(), || false),
+            Some(Rung::High.screencast())
+        );
         assert_eq!(sim.rung(), (Rung::High, false));
     }
 
@@ -443,7 +508,7 @@ mod tests {
         ] {
             let mut sim = Sim::new();
             sim.ladder.choose(choice, sim.now());
-            sim.ladder.tick(sim.now());
+            sim.ladder.tick(sim.now(), || false);
             assert_eq!(sim.rung(), (rung, true));
             assert_eq!(sim.ladder.apply(sim.now()), rung.screencast());
         }
