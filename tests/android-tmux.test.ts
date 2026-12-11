@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {stat} from 'node:fs/promises';
+import {readFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {TmuxFixture,muxVariable,tmuxAttachHistoryVerified,tmuxChatDeliveredOnce,tmuxClientCount,tmuxCopyModeVerified,tmuxCommandFailure,tmuxDefaultAttachVerified,tmuxDefaultDirectory,tmuxDefaultName,tmuxDefaultSession,tmuxDisplayClients,tmuxGesturesVerified,tmuxPaneRows,tmuxPanelName,tmuxPanelSession,tmuxPassthroughSupported,tmuxServerStatus,tmuxSessionRows,tmuxSplitPane,tmuxSplitRows,tmuxTeardownObservation,tmuxViewHistory,tmuxWindowLifecycle,tmuxWindowRows,type TmuxView} from './support/androidTmux';
 import {listening,OwnedProcess,SshFixture} from './support/androidSsh';
@@ -18,6 +18,39 @@ const wait=async(predicate:()=>boolean|Promise<boolean>)=>{
   const deadline=performance.now()+5000;
   while(!await predicate()){expect(performance.now()).toBeLessThan(deadline);await Bun.sleep(25);}
 };
+
+test('owned Agent turn receipt distinguishes exact completed text from a stale running marker',async()=>{
+  const source=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/assets/owned-agent-turn.js'),'utf8');
+  const prompts=reportingAgentPrompts('1234567890abcdef1234567890abcdef');
+  const view='section.agent-view:not([hidden])',turns=view+' section.agent-turn';
+  const nodes=[{textContent:prompts.hold+' '+'.'.repeat(100)+' Finished the held work.',running:false},
+    {textContent:'.'.repeat(100)+' Answered: '+prompts.sent,running:true}];
+  let visible=true,watch='live';
+  const document={
+    querySelector(selector:string){
+      if(!visible)return null;
+      if(selector===view)return {};
+      if(selector===view+' header')return {textContent:'Done'};
+      if(selector===view+' .chat-panel')return {getAttribute:()=>watch};
+      throw new Error('Unexpected selector');
+    },
+    querySelectorAll(selector:string){
+      if(!visible)return [];
+      if(selector===turns)return nodes;
+      if(selector===turns+'[data-running=true]')return nodes.filter(node=>node.running);
+      throw new Error('Unexpected selector');
+    }
+  };
+  const observe=new Function('document',source+';return ownedAgentTurnObservation;')(document);
+  const read=()=>observe(view,turns,false,prompts.hold,prompts.sent,prompts.typed);
+  expect(read()).toEqual({view:true,header:'Done',turnCount:2,running:1,holdSeen:true,heldFinished:true,sentAnswered:true,typedAnswered:false,
+    watch:'live',turns:nodes.map(node=>node.textContent.slice(0,80)),pane:false});
+  nodes[1]!.running=false;expect(read()).toMatchObject({running:0,heldFinished:true,sentAnswered:true});
+  nodes.push({textContent:'Answered: '+prompts.typed,running:false},{textContent:'unretained',running:true});
+  watch='unexpected';expect(read()).toMatchObject({turnCount:4,running:1,typedAnswered:true,watch:'unavailable'});
+  expect(read().turns).toHaveLength(3);expect(JSON.stringify(read())).not.toContain('unretained');
+  visible=false;expect(read()).toMatchObject({view:false,turnCount:0,running:0,holdSeen:false,heldFinished:false,sentAnswered:false,typedAnswered:false,watch:'unavailable'});
+});
 
 test('tmux host readback admits only the owned two-window topology and display clients',()=>{
   const row=(index:number,name:string,active:number,dead=0)=>`@${index+1}|${index}|${name}|${active}|%${index}|${100+index}|${dead}`;
