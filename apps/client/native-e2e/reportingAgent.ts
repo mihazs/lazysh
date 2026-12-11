@@ -1,3 +1,5 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {chmod,mkdir,readFile,symlink,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {expect,vi} from 'vitest';
@@ -19,6 +21,8 @@ const emptyPromptTrace=():PromptTrace=>({keys:[],writes:[],postObserved:false,tr
 const lines=(path:string)=>readFile(path,'utf8').then(text=>text.split('\n').filter(Boolean),()=>[] as string[]);
 /** The session id the stand-in writes in every record of its transcript. */
 const session='5f0c1d2e-0000-4000-8000-0000000000aa';
+const opencodeSession='ses_5f0c1d2e00aa';
+const readFixtureDatabase=promisify(execFile);
 /** Output a pane prints before its agent starts; the agent only clears the visible screen, so this is the scrollback a switch must not lose. */
 const earlierOutput='i=0; while [ "$i" -lt 120 ]; do echo EARLIER_OUTPUT_$i; i=$((i+1)); done';
 /** What the multiplexer says about the pane the GUI shows: a byte lazysh wrote to it or a reflow would change `pane`, and a reconnect would change `clients`. */
@@ -158,7 +162,24 @@ export abstract class ReportingAgent {
 
 /** The stand-in in a real tmux pane. It runs the real companion's `ingest` hook with the pane's `TMUX_PANE`, so the Agent view binds to its conversation the way it does to a pane of the agent it stands in for: `claude` writes a Claude Code transcript and reports its path (`--reported-history`), `opencode` writes OpenCode 2.2's database under `XDG_DATA_HOME` and reports only its status, which the view matches to the database's session. */
 export class TmuxReportingAgent extends ReportingAgent {
-  private constructor(gui:NativeGui,ssh:SshFixture,browser:Browser,terminal:ReportingAgent['terminal'],readonly name:string) {super(gui,ssh,browser,terminal);}
+  private constructor(gui:NativeGui,ssh:SshFixture,browser:Browser,terminal:ReportingAgent['terminal'],readonly name:string,private readonly flavour:'claude'|'opencode') {super(gui,ssh,browser,terminal);}
+
+  /** Exit zero from ingest does not prove that the report names the pane followed by the GUI. */
+  async reportBindingEvidence() {
+    const id=this.flavour==='opencode'?opencodeSession:session;
+    // Both IDs are fixed fixture values. Never include a report's title, transcript or path in runner output.
+    const query=`SELECT event_count AS count,pane_id AS pane,server FROM sessions LEFT JOIN session_pane_server USING (agent,session_id) WHERE session_id='${id}' LIMIT 3`;
+    const [pane,stored]=await Promise.all([
+      this.ssh.tmux(['display-message','-p','-t',this.name,'#{pane_id}']).then(text=>text.trim(),()=>null),
+      readFixtureDatabase('/usr/bin/sqlite3',['-readonly','-json',join(this.ssh.directory,'state/events.sqlite3'),query],
+        {timeout:3000,maxBuffer:4096}).then(({stdout})=>JSON.parse(stdout||'[]') as {count:number;pane:string|null;server:string|null}[],()=>null),
+    ]);
+    if(!stored)return {store:'unreadable'};
+    if(stored.length!==1)return {reportCount:stored.length};
+    const [row]=stored;
+    return {events:row.count,pane:!pane?'unavailable':!row.pane?'unreported':row.pane===pane?'matching':'different',
+      server:!row.server?'unreported':row.server==='tmux:default'?'matching':'different'};
+  }
   /** The tmux server's view of the pane the GUI shows. */
   async pane() {
     const [pane,clients]=await Promise.all([
@@ -179,7 +200,7 @@ export class TmuxReportingAgent extends ReportingAgent {
     const gui=fixture.gui=await NativeGui.start();
     const name=`agent-${ssh.nonce.slice(0,12)}`;
     const {browser,terminal}=await openOwnedSsh(gui,ssh,'ssh',ssh.port,{kind:'tmux',name});
-    const agent=new TmuxReportingAgent(gui,ssh,browser,terminal,name);
+    const agent=new TmuxReportingAgent(gui,ssh,browser,terminal,name,flavour);
     gui.stage='owned reporting agent launch';
     await agent.type(`exec bash ${ssh.directory}/launch.sh`);
     await agent.waitFor('READY');
