@@ -265,6 +265,30 @@ it.each([
     expect(screen.queryByRole('button',{name:/approve|allow|permitir/i})).toBeNull();
   } finally {await act(async()=>{await uiI18n.changeLanguage('en');});}
 });
+it('refreshes the selected native status without a Terminal handoff',async()=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  const updated=deferredRead();
+  let snapshots=0;
+  vi.mocked(invoke).mockImplementation(command=>command==='agent_snapshot'
+    ? ++snapshots===1?Promise.resolve({schemaVersion:1,sessions:[session]}):updated.promise
+    : Promise.resolve({}));
+  render(<AgentPanel sessionId="reported-status" showHerdr={false}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'View Claude Code report for /work'}));
+  const detail=screen.getByRole('region',{name:'Selected report'}),shown=within(detail);
+  const refresh=shown.getByRole('button',{name:'Refresh'});
+  expect(shown.getByText('Last reported state from this host.')).toBeTruthy();
+  expect(shown.queryByText(/check the terminal/i)).toBeNull();
+  const before=vi.mocked(invoke).mock.calls.length;
+  fireEvent.click(refresh);
+  expect(refresh).toHaveProperty('disabled',true);
+  fireEvent.click(refresh);
+  await act(async()=>updated.resolve({schemaVersion:1,sessions:[{...session,state:'done',summary:'Newest host report',updatedAt:'2026-10-24T19:31:00Z'}]}));
+  expect(screen.getByRole('region',{name:'Selected report'})).toBe(detail);
+  expect(shown.getByText('Newest host report')).toBeTruthy();
+  expect(shown.getByText('Done')).toBeTruthy();
+  expect(refresh).toHaveProperty('disabled',false);
+  expect(vi.mocked(invoke).mock.calls.slice(before).map(([command,args])=>[command,args])).toEqual([['agent_snapshot',{sessionId:'reported-status'}]]);
+});
 it('keeps selected reported context, search focus and draft through locale updates, then retires a filtered row',async()=>{
   await historyFixture(reported,discoveryRows());render(<AgentPanel sessionId="selection"/>);
   const trigger=await screen.findByRole('button',{name:'View Claude Code report for /work'});

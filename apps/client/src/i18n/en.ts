@@ -404,7 +404,7 @@ export const english = {
   agentsReportEvents: "Reported events",
   agentsReportPane: "Reported pane ID",
   agentsReportPaneServer: "Reported multiplexer server",
-  agentsReportContext: "Latest report from this host. Check the terminal for its current state.",
+  agentsReportContext: "Last reported state from this host.",
   agentsNoMatches: "No matching reported agents",
   agentsNoMatchesHint: "Change the search or reported-status filter to see other reports.",
   agentsClearFilters: "Clear filters",
