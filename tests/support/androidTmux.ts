@@ -407,8 +407,11 @@ export class TmuxFixture {
     }
     return count;
   }
-  /** Closed numeric evidence only; never pane text, paths or process IDs. */
-  diagnostic() {return {schemaVersion:1,history:[...this.history],defaultHistory:[...this.defaultHistory],modes:[...this.modes],views:this.views.map(view=>`${view.window}${view.zoomed?'+zoom':''}`),windows:this.windows.length,server:tmuxServerStatus(this.server?.child)};}
+  /** Bounded evidence only; `windows` counts the original fixtures, not a live sample. */
+  diagnostic() {
+    const extraWindow=!this.lifecycle?'not-observed':this.lifecycle.closed?'closed':'present';
+    return {schemaVersion:1,history:[...this.history],defaultHistory:[...this.defaultHistory],modes:[...this.modes],views:this.views.map(view=>`${view.window}${view.zoomed?'+zoom':''}`),windows:this.windows.length,extraWindow,server:tmuxServerStatus(this.server?.child)};
+  }
   /** Whether window `index`'s original pane still shows `text` on the host, so bytes the app typed reached that pane's own tty. */
   async paneHolds(index:number,text:string) {
     const window=this.windows.find(value=>value.index===index);
