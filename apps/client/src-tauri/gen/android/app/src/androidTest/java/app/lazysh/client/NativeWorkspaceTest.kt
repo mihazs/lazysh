@@ -51,8 +51,6 @@ import androidx.test.espresso.action.ViewActions.pressKey
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.GeneralClickAction
 import androidx.test.espresso.action.CoordinatesProvider
-import androidx.test.espresso.action.GeneralSwipeAction
-import androidx.test.espresso.action.Swipe
 import androidx.test.espresso.action.Press
 import androidx.test.espresso.action.Tap
 import androidx.test.espresso.action.EspressoKey
@@ -2076,23 +2074,88 @@ class NativeWorkspaceTest {
     }
 
     /** One real finger swipe across the Workspace tools carousel, towards the next or previous page. */
-    private fun swipeWorkspaceToolPages(scenario: ActivityScenario<MainActivity>, menu: String, forward: Boolean) {
+    private fun swipeWorkspaceToolPages(scenario: ActivityScenario<MainActivity>, menu: String, forward: Boolean, deadline: Long) {
         val geometry = JSONArray(evaluate(scenario, """
-            (()=>{const r=document.querySelector(${JSONObject.quote("$menu .workspace-tools-track")}).getBoundingClientRect();
-              return [r.left,r.width,r.top+Math.min(r.height/2,60),innerWidth];})()
+            (()=>{const track=document.querySelector(${JSONObject.quote("$menu .workspace-tools-track")}),r=track.getBoundingClientRect();
+              const y=r.top+Math.min(r.height/2,60),points=[r.left+r.width*.15,r.left+r.width*.85];
+              if(!points.every(x=>track.contains(document.elementFromPoint(x,y))))return null;
+              return [r.left,r.width,y,innerWidth];})()
         """))
         val (from, to) = if (forward) 0.85 to 0.15 else 0.15 to 0.85
-        fun point(fraction: Double) = CoordinatesProvider { view ->
+        val points = mutableListOf<FloatArray>()
+        scenario.onActivity { activity ->
+            val view = checkNotNull(webView(activity.window.decorView))
+            check(view.isAttachedToWindow && view.isShown && view.hasWindowFocus())
             val origin = IntArray(2); view.getLocationOnScreen(origin)
             val scale = view.width / geometry.getDouble(3)
-            floatArrayOf((origin[0] + (geometry.getDouble(0) + geometry.getDouble(1) * fraction) * scale).toFloat(),
-                (origin[1] + geometry.getDouble(2) * scale).toFloat())
+            for (fraction in listOf(from,to)) {
+                val x=(geometry.getDouble(0)+geometry.getDouble(1)*fraction)*scale
+                val y=geometry.getDouble(2)*scale
+                check(x>0 && x<view.width && y>0 && y<view.height)
+                points.add(floatArrayOf((origin[0]+x).toFloat(),(origin[1]+y).toFloat()))
+            }
         }
+        val pointer=android.view.MotionEvent.PointerProperties().apply {id=0;toolType=android.view.MotionEvent.TOOL_TYPE_FINGER}
+        val epoch=android.os.SystemClock.uptimeMillis()
+        check(System.nanoTime()<deadline) { "Workspace swipe exceeded its original page deadline" }
+        ownedWorkspaceSwipe(points[0],points[1],{action,point->sendOwnedFinger(pointer,epoch,action,point,checked=true)}) { step ->
+            // Preserve Espresso SLOW's 1.5s finger motion, but never leave a queued gesture on an idle timeout.
+            Thread.sleep((epoch+step*150-android.os.SystemClock.uptimeMillis()).coerceAtLeast(0))
+            check(System.nanoTime()<deadline) { "Workspace swipe exceeded its original page deadline" }
+        }
+    }
+
+    private fun ownedWorkspaceSwipe(from: FloatArray, to: FloatArray, dispatch: (Int, FloatArray)->Unit, pace: (Int)->Unit) {
+        var last=from
+        var held=true  // DOWN may be dispatched even if its call throws.
+        var primary:Throwable?=null
         try {
-            onView(isAssignableFrom(WebView::class.java)).perform(GeneralSwipeAction(Swipe.SLOW, point(from), point(to), Press.FINGER))
-        } catch (failure: androidx.test.espresso.AppNotIdleException) {
-            failure.addSuppressed(AssertionError("Workspace swipe WebView animations: ${workspaceIdleReceipt(scenario)}"))
-            throw failure
+            dispatch(android.view.MotionEvent.ACTION_DOWN,last)
+            for(step in 1..10) {
+                pace(step)
+                last=FloatArray(2){ from[it]+(to[it]-from[it])*step/12f }
+                dispatch(android.view.MotionEvent.ACTION_MOVE,last)
+            }
+            last=to
+            dispatch(android.view.MotionEvent.ACTION_UP,last)
+            held=false
+        } catch(failure:Throwable) {primary=failure;throw failure}
+        finally {
+            val interrupted=Thread.interrupted()
+            try {finishCleanup(primary,listOf({if(held)dispatch(android.view.MotionEvent.ACTION_CANCEL,last)}))}
+            finally {if(interrupted)Thread.currentThread().interrupt()}
+        }
+    }
+
+    @Test fun ownedWorkspaceSwipeClosesInterruptedStreams() {
+        val down=android.view.MotionEvent.ACTION_DOWN
+        val move=android.view.MotionEvent.ACTION_MOVE
+        val up=android.view.MotionEvent.ACTION_UP
+        val cancel=android.view.MotionEvent.ACTION_CANCEL
+        val start=floatArrayOf(0f,0f);val end=floatArrayOf(120f,0f)
+        for (failOn in listOf(down,move,up,null)) {
+            val sent=mutableListOf<Pair<Int,Float>>()
+            val failure=IllegalStateException("owned swipe interruption")
+            val cleanup=IllegalStateException("owned cancel refused")
+            val result=runCatching {
+                ownedWorkspaceSwipe(start,end,{action,point->
+                    sent.add(action to point[0])
+                    if(action==failOn)throw failure
+                    if(action==cancel && failOn==up)throw cleanup
+                }) {}
+            }
+            if(failOn==null) {
+                assertTrue(result.isSuccess)
+                assertEquals(listOf(down)+List(10){move}+up,sent.map{it.first})
+            } else {
+                assertSame(failure,result.exceptionOrNull())
+                assertEquals(cancel,sent.last().first)
+                assertEquals(sent[sent.lastIndex-1].second,sent.last().second)
+                assertEquals(1,sent.count{it.first==down})
+                assertEquals(1,sent.count{it.first==cancel})
+                assertEquals(if(failOn==up)1 else 0,sent.count{it.first==up})
+                assertEquals(if(failOn==up)listOf(cleanup) else emptyList(),failure.suppressed.toList())
+            }
         }
     }
 
@@ -2188,7 +2251,7 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "workspace tools page settled", "$settled && $indicated", deadline = deadline)
             val offset = evaluate(scenario, pageOffset).toInt()
             if (offset == 0) break
-            swipeWorkspaceToolPages(scenario, menu, offset > 0)
+            swipeWorkspaceToolPages(scenario, menu, offset > 0, deadline)
             val remaining = if (offset > 0) offset - 1 else offset + 1
             awaitDocument(scenario, "workspace tools page swiped", "$pageOffset===$remaining && $settled && $indicated", deadline = deadline,
                 observe = { timeout ->
@@ -2706,14 +2769,39 @@ class NativeWorkspaceTest {
                 view.getLocationOnScreen(point)
                 point[0] += view.width / 2; point[1] += view.height / 2
             }
-            val epoch = android.os.SystemClock.uptimeMillis()
-            instrumentation.runOnMainSync {
-                val target = checkNotNull(window)
-                val owned = OwnedFingerWindowObserver(checkNotNull(original), epoch)
-                check(target.callback === original)
-                target.callback = owned; observer = owned
+            fun observe(epoch: Long) {
+                instrumentation.runOnMainSync {
+                    val target = checkNotNull(window)
+                    observer?.restore(target)
+                    val owned = OwnedFingerWindowObserver(checkNotNull(original), epoch)
+                    check(target.callback === original)
+                    target.callback = owned; observer = owned
+                }
             }
             val finger = android.view.MotionEvent.PointerProperties().apply { id = 0; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER }
+            val swipeEpoch=android.os.SystemClock.uptimeMillis()
+            observe(swipeEpoch)
+            val start=floatArrayOf(point[0].toFloat(),point[1].toFloat())
+            val interruption=IllegalStateException("deliberate pre-UP interruption")
+            val failed=runCatching {
+                ownedWorkspaceSwipe(start,floatArrayOf(start[0]+60,start[1]),{action,where->
+                    sendOwnedFinger(finger,swipeEpoch,action,where,checked=true)
+                    if(action==android.view.MotionEvent.ACTION_MOVE)throw interruption
+                }) { Thread.sleep(16) }
+            }
+            assertSame(interruption,failed.exceptionOrNull())
+            assertTrue("Cancellation itself must succeed",interruption.suppressed.isEmpty())
+            instrumentation.waitForIdleSync()
+            val cancelled=JSONObject(checkNotNull(observer).failureSummary()).getJSONArray("events")
+            assertEquals(listOf("down","move","cancel"),(0 until cancelled.length()).map{cancelled.getJSONObject(it).getString("action")})
+            for(index in 0 until cancelled.length()) {
+                val event=cancelled.getJSONObject(index)
+                assertTrue(event.getBoolean("finger") && event.getBoolean("pointerMatches") && event.getBoolean("touchscreen"))
+            }
+
+            // A new independent touch proves the previous native pointer was retired.
+            val epoch = android.os.SystemClock.uptimeMillis()
+            observe(epoch)
             val coords = android.view.MotionEvent.PointerCoords().apply { x = point[0].toFloat(); y = point[1].toFloat(); pressure = 1f; size = 1f }
             for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
                 val event = android.view.MotionEvent.obtain(epoch, epoch, action, 1, arrayOf(finger), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
@@ -9113,18 +9201,26 @@ class NativeWorkspaceTest {
         checkNotNull(callback)(Result.success("late"))
     }
 
-    private fun sendOwnedFinger(pointer: android.view.MotionEvent.PointerProperties, epoch: Long, action: Int, point: FloatArray) =
-        sendOwnedFingers(listOf(pointer), epoch, action, listOf(point))
+    private fun finishCleanup(primary: Throwable?, actions: List<()->Unit>) {
+        var cleanup: Throwable?=null
+        for(action in actions)try{action()}catch(error:Throwable){if(cleanup==null)cleanup=error else if(cleanup!==error)cleanup!!.addSuppressed(error)}
+        if(cleanup!=null){if(primary==null)throw cleanup!! else if(primary!==cleanup)primary.addSuppressed(cleanup!!)}
+    }
+
+    private fun sendOwnedFinger(pointer: android.view.MotionEvent.PointerProperties, epoch: Long, action: Int, point: FloatArray, checked: Boolean = false) =
+        sendOwnedFingers(listOf(pointer), epoch, action, listOf(point),checked)
 
     /** One MotionEvent of a touch stream with these pointers (ids 0, 1, ...) at these screen points. */
-    private fun sendOwnedFingers(pointers: List<android.view.MotionEvent.PointerProperties>, epoch: Long, action: Int, points: List<FloatArray>) {
+    private fun sendOwnedFingers(pointers: List<android.view.MotionEvent.PointerProperties>, epoch: Long, action: Int, points: List<FloatArray>, checked: Boolean = false) {
         val coordinates = points.map { android.view.MotionEvent.PointerCoords().apply { x=it[0];y=it[1];pressure=1f;size=1f } }
         val event = android.view.MotionEvent.obtain(epoch,android.os.SystemClock.uptimeMillis(),action,pointers.size,
             pointers.toTypedArray(),coordinates.toTypedArray(),0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0)
         try {
             assertEquals("Owned native pointer identities",pointers.indices.toList(),pointers.indices.map { event.getPointerId(it) })
             assertEquals("One owned native DOWN epoch",epoch,event.downTime)
-            InstrumentationRegistry.getInstrumentation().sendPointerSync(event)
+            val instrumentation=InstrumentationRegistry.getInstrumentation()
+            if(checked)assertTrue("Android accepted the owned finger event",instrumentation.uiAutomation.injectInputEvent(event,true))
+            else instrumentation.sendPointerSync(event)
         } finally {event.recycle()}
     }
 
@@ -9237,11 +9333,6 @@ class NativeWorkspaceTest {
               const start=bottom-12,end=start-56;
               return right-left>=24&&end>=top+12?[(left+right)/2,start,end,window.innerWidth]:null;})()
         """.trimIndent()
-        fun finishCleanup(primary: Throwable?, actions: List<()->Unit>) {
-            var cleanup: Throwable?=null
-            for(action in actions)try{action()}catch(error:Throwable){if(cleanup==null)cleanup=error else if(cleanup!==error)cleanup!!.addSuppressed(error)}
-            if(cleanup!=null){if(primary==null)throw cleanup!! else if(primary!==cleanup)primary.addSuppressed(cleanup!!)}
-        }
         var changed=false
         fun preference(value: Boolean?) {
             openOwnedInputPreferences(scenario,raw,listOf("input","preferencesTerminalTouchGestures"))
