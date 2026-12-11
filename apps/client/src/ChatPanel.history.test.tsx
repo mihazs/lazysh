@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
+import {conversationKey,rememberConversation} from './agentConversationCache';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn(),Channel:class{onmessage:((event:unknown)=>void)|undefined;}}));
 vi.mock('react-markdown',()=>({default:({children}:{children:string})=>children}));
 
@@ -60,19 +61,29 @@ const open = async () => {
 it('does not add an older duplicate prompt receipt to the latest verified frontier while paging',async()=>{
   TOTAL=75;
   const hash='a'.repeat(64), onPrompts=vi.fn<(...args:unknown[])=>void>();
+  const bound={agent:'claude',path:'/host/session.jsonl'} as const;
+  rememberConversation(conversationKey('host',bound,false),{messages:host().messages,older:true,queued:[]});
+  let allowLatest!:()=>void;
+  const held=new Promise<void>(resolve=>{allowLatest=resolve;});
   const pages=vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     const page=await pages(command,args) as ReturnType<typeof host>;
+    if(command==='agent_transcript')await held;
     return command==='agent_transcript'?{...page,messages:page.messages.map(message=>['m0','m74'].includes(message.id)?{...message,promptSha256:hash}:message)}:page;
   });
-  render(<ChatPanel sessionId="host" bound={{agent:'claude',path:'/host/session.jsonl'}} onPrompts={onPrompts}/>);
+  render(<ChatPanel sessionId="host" bound={bound} onPrompts={onPrompts}/>);
   await screen.findByText('message 74');
   const proof=()=>onPrompts.mock.lastCall?.[2] as {latest:boolean;prompts:unknown[];messageIds:string[]};
-  expect(proof()).toMatchObject({latest:true,prompts:[{id:'m74',sha256:hash}]});
+  // Cached paint is deliberately not a receipt. Release the actual host read, then observe its exact frontier.
+  expect(proof()).toMatchObject({latest:false,prompts:[]});
+  allowLatest();
+  const latest={latest:true,prompts:[{id:'m74',sha256:hash}]};
+  await waitFor(()=>expect(proof()).toMatchObject(latest));
   scrollAway();fireEvent.click(screen.getByRole('button',{name:'Load earlier messages'}));
   await screen.findByText('message 0');
-  expect(proof()).toMatchObject({latest:true,prompts:[{id:'m74',sha256:hash}]});
+  await waitFor(()=>expect(proof()).toMatchObject(latest));
   expect(proof().messageIds).not.toContain('m0');
+  expect(onPrompts.mock.calls.filter(call=>(call[2] as {latest:boolean}).latest).every(call=>!(call[2] as {messageIds:string[]}).messageIds.includes('m0'))).toBe(true);
 });
 
 describe('reading a 12k message session from the Agent view', () => {
