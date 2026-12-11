@@ -873,7 +873,7 @@ it('claims no mode when the status line was not recognised',async()=>{
   tmuxChatMode.landed='unconfirmed';
   mount();
   fireEvent.click(await modeButton());
-  expect(await screen.findByText(t('agentModeUnconfirmed'))).toBeTruthy();
+  expect((await screen.findByText(t('agentModeUnconfirmed'))).textContent).not.toMatch(/terminal/i);
   expect(screen.queryByText(/Permission mode:/)).toBeNull();
 });
 

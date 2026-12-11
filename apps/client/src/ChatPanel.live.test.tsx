@@ -327,7 +327,7 @@ describe('a conversation the companion reports as too large',()=>{
       throw new Error(`Unexpected ${command}`);
     });
     render_();await advance(0);
-    expect(screen.getByRole('alert').textContent).toBe('This conversation is too large to open here. Read it in the terminal.');
+    expect(screen.getByRole('alert').textContent).toBe('This conversation exceeds the supported reading limit. Your draft stays in Agent view.');
     const reads=calls('agent_transcript').length;
     await advance(60_000);
     expect(calls('agent_transcript')).toHaveLength(reads);

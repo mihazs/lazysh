@@ -3,6 +3,7 @@ import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import ChatPanel from './ChatPanel';
+import {ChatCard} from './ChatInteraction';
 import {chatFollowAccess as access} from './test/chatFollowAccess';
 import {interactionPages as pages,recordedCodexQuestionsPage} from '../e2e/fixtures/interactionPages';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -136,4 +137,21 @@ it('shows structured recorded Codex follow-ups without treating history as a pen
   expect(within(card).queryByRole('button')).toBeNull();
   expect(screen.queryByRole('region',{name:'Question'})).toBeNull();
   expect(openTerminal).not.toHaveBeenCalled();
+});
+
+it('keeps the recorded API failure and native recovery guidance in Agent view',()=>{
+  const show=vi.fn();
+  render(<>
+    <ChatCard card={{kind:'error',cause:'rate_limit'}} body="Owned quota reached" inline onOpenTerminal={show}/>
+    <ChatCard card={{kind:'error',cause:'unknown'}} body="Owned API failure" inline onOpenTerminal={show}/>
+  </>);
+  const cards=screen.getAllByRole('alert');
+  expect(cards).toHaveLength(2);
+  expect(within(cards[0]).getByText('Owned quota reached')).toBeTruthy();
+  expect(within(cards[1]).getByText('Owned API failure')).toBeTruthy();
+  for(const card of cards){
+    expect(card.textContent).not.toMatch(/terminal/i);
+    expect(within(card).queryByRole('button')).toBeNull();
+  }
+  expect(show).not.toHaveBeenCalled();
 });

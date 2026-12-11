@@ -39,6 +39,8 @@ describe('AgentTaskStop', () => {
     expect(screen.queryByRole('button')).toBeNull();
     await act(async () => {vi.advanceTimersByTime(91_000);});
     expect(screen.getByRole('status').textContent).toMatch(/Not confirmed/);
+    expect(screen.getByRole('status').textContent).not.toMatch(/terminal/i);
+    expect(send).toHaveBeenCalledTimes(1);
   });
   it('says so when nothing was sent and allows one more try', async () => {
     const send = vi.fn(async () => false);
@@ -46,6 +48,7 @@ describe('AgentTaskStop', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Stop Wait for CI'}));
     await act(async () => {fireEvent.click(screen.getByRole('button', {name: 'Ask the agent to stop it'}));});
     expect(screen.getByRole('alert').textContent).toMatch(/not sent/);
+    expect(screen.getByRole('alert').textContent).not.toMatch(/terminal/i);
     send.mockResolvedValueOnce(true);
     fireEvent.click(screen.getByRole('button', {name: 'Stop Wait for CI'}));
     fireEvent.click(screen.getByRole('button', {name: 'Ask the agent to stop it'}));
