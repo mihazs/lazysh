@@ -93,7 +93,7 @@ describe('a permission request', () => {
     await mount();
     expect(within(dock()).queryByRole('button', {name: 'Always allow'})).toBeNull();
     expect(within(dock()).getAllByRole('button', {name: 'Allow once'})).toHaveLength(1);
-    expect(within(dock()).getByText('This request cannot be answered here. Answer it in the terminal.')).toBeTruthy();
+    expect(within(dock()).getByText('Native answering is not available for this request yet.')).toBeTruthy();
   });
 
   it.each([
@@ -107,6 +107,19 @@ describe('a permission request', () => {
     await advance(50);
     expect(calls('opencode_service_reply')).toEqual([]);
     expect(within(dock()).getByText('The terminal no longer shows this OpenCode session. Nothing was sent.')).toBeTruthy();
+  });
+
+  it.each([
+    ['unsupported', 'Native answering is not available for this request yet.'],
+    ['unavailable', 'The OpenCode service could not be reached. No answer was confirmed.'],
+  ])('keeps a %s request refusal in Agent view', async (reason, note) => {
+    host({requests: [permission()], reply: {schemaVersion: 1, accepted: false, reason}});
+    await mount();
+    fireEvent.click(within(dock()).getByRole('button', {name: 'Reject'}));
+    await advance(50);
+    expect(within(dock()).getByText(note)).toBeTruthy();
+    expect(calls('opencode_service_reply')).toHaveLength(1);
+    expect(within(dock()).queryByRole('button', {name: /terminal/i})).toBeNull();
   });
 
   it('says why the host refused an answer', async () => {
@@ -147,11 +160,11 @@ describe('a question form', () => {
     expect(calls('opencode_service_reply')).toHaveLength(1);
   });
 
-  it('stays in the terminal when a field cannot be shown', async () => {
+  it('keeps an unsupported form read-only in Agent view', async () => {
     host({requests: [form(fields, {supported: false})]});
     await mount();
     expect(within(dock()).queryByRole('button', {name: 'Send answer'})).toBeNull();
-    expect(within(dock()).getByText('This request cannot be answered here. Answer it in the terminal.')).toBeTruthy();
+    expect(within(dock()).getByText('Native answering is not available for this request yet.')).toBeTruthy();
   });
 });
 
@@ -172,17 +185,25 @@ describe('when the service cannot be used', () => {
   it.each([
     ['another agent is in the pane', {row: report({agent: 'Codex'}), available: true}],
     ['the pane is unknown', {row: report({paneId: null}), available: true}],
-    ['no service runs on the host', {row: report(), available: false}],
   ])('shows nothing when %s', async (_name, {row, available}) => {
     host({requests: [permission()], available});
     await mount(row);
     expect(screen.queryByRole('region', {name: 'OpenCode requests'})).toBeNull();
   });
 
-  it('shows nothing for a listing it cannot read, so the prompt stays in the terminal', async () => {
-    host({requests: [{...permission(), expectedHash: 'short'}]});
+  it.each([
+    {requests: [permission()], available: false},
+    {requests: [{...permission(), expectedHash: 'short'}], available: true},
+  ])('holds a waiting request natively until its listing can be verified', async state => {
+    host(state);
     await mount();
-    expect(screen.queryByRole('region', {name: 'OpenCode requests'})).toBeNull();
+    expect(within(dock()).getByText('Native request details could not be verified. Nothing can be sent yet.')).toBeTruthy();
+    expect(within(dock()).queryByRole('button')).toBeNull();
+    expect(calls('opencode_service_reply')).toEqual([]);
+    host({requests: [permission()]});
+    await advance(4000);await advance(500);
+    expect((within(dock()).getByRole('button', {name:'Allow once'}) as HTMLButtonElement).disabled).toBe(false);
+    expect(calls('opencode_service_reply')).toEqual([]);
   });
 
   it('asks the host nothing while hidden', async () => {

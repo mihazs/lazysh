@@ -16,7 +16,7 @@ type Form = Identity & {kind: 'form'; title: string | null; fields: Field[]};
 type Request = Permission | Form;
 type Listing = {running: boolean; requests: Request[]};
 
-const reasons = {gone: 'openCodeGone', changed: 'openCodeChanged', expired: 'openCodeExpired', pane: 'openCodePane', invalid: 'openCodeInvalid', unsupported: 'openCodeUnsupported', unavailable: 'openCodeUnavailable', idle: 'openCodeIdle', refused: 'openCodeRefused'} as const;
+const reasons = {gone: 'openCodeGone', changed: 'openCodeChanged', expired: 'openCodeExpired', pane: 'openCodePane', invalid: 'openCodeInvalid', unsupported: 'openCodeNativeReadOnly', unavailable: 'openCodeUnavailable', idle: 'openCodeIdle', refused: 'openCodeRefused'} as const;
 type Reason = keyof typeof reasons;
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 64 && value.every(item => typeof item === 'string' && item.length <= 8192);
 
@@ -27,7 +27,7 @@ function parseField(value: unknown): Field {
     || (options !== undefined && (!Array.isArray(options) || options.length > 50 || options.some(option => typeof option?.value !== 'string' || typeof option.label !== 'string')))) throw new Error('field');
   return field;
 }
-/** The listing as the host companion prints it. Anything this client cannot read hides the dock: the prompt stays in the terminal. */
+/** The listing as the host companion prints it. An unreadable listing grants no native input authority. */
 export function parseListing(value: unknown): Listing | undefined {
   const listing = value as {schemaVersion?: number; service?: {available?: boolean}; running?: boolean; requests?: Request[]} | null;
   if (listing?.schemaVersion !== 1 || listing.service?.available !== true || !Array.isArray(listing.requests) || listing.requests.length > 20) return undefined;
@@ -175,13 +175,15 @@ export default function AgentOpenCodeDock({sessionId, shown, row, access, invoke
     finally { setBusy(false);setArmed(false);void refresh(); }
   }
   const reply = (request: Request, extra: Record<string, unknown>) => void send('opencode_service_reply', {id: request.id, expectedHash: request.expectedHash, expiresAt: request.expiresAt, ...extra});
-  if (!match || !listing || (!requests.length && !listing.running && !reason && !error)) return null;
+  const unverified=!listing&&row?.state==='needs_attention';
+  if (!shown || !match || (!requests.length && !listing?.running && !reason && !error && !unverified)) return null;
   const blocked = busy || ready !== identity;
-  return <DockPortal sessionId={sessionId} id="opencode" pending={requests.length > 0}><section className="approval-panel" aria-label={t('openCodeTitle')}>
-    {listing.running && <div className="approval-actions">
+  return <DockPortal sessionId={sessionId} id="opencode" pending={requests.length > 0 || unverified}><section className="approval-panel" aria-label={t('openCodeTitle')}>
+    {listing?.running && <div className="approval-actions">
       <button type="button" className="approval-deny" data-armed={armed || undefined} disabled={busy} onClick={() => armed ? void send('opencode_service_abort', {}) : setArmed(true)}><Square size={16} aria-hidden="true" />{t(armed ? 'agentComposerStopConfirm' : 'chatTerminalStop')}</button>
     </div>}
     {reason && <p role="status" className="approval-note">{t(reasons[reason])}</p>}
+    {unverified && <p role="status" className="approval-note">{t('openCodeUnverified')}</p>}
     {error && <p role="alert" className="inline-error">{uiErrorText(error)}</p>}
     {requests.map(request => <article className="approval-card" key={request.id} aria-labelledby={`opencode-${request.id}`}>
       <header className="approval-identity">
@@ -191,7 +193,7 @@ export default function AgentOpenCodeDock({sessionId, shown, row, access, invoke
       </header>
       {request.kind === 'permission' && <pre className="approval-input">{request.resources.join('\n')}</pre>}
       {request.kind === 'permission' && request.message && <p className="approval-hint">{request.message}</p>}
-      {!request.supported ? <p className="approval-hint">{t('openCodeNeedsTerminal')}</p>
+      {!request.supported ? <p className="approval-hint">{t('openCodeNativeReadOnly')}</p>
         : request.kind === 'permission' ? <PermissionActions key={content(request)} request={request} disabled={blocked} decide={choice => reply(request, {decision: choice.decision, ...(choice.message === undefined ? {} : {message: choice.message})})} />
         : <FormAnswer key={content(request)} request={request} disabled={blocked} decide={answer => reply(request, {answer: JSON.stringify(answer)})} />}
     </article>)}

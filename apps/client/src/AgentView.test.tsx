@@ -392,7 +392,7 @@ describe('a Codex sub-agent row in a tmux pane',()=>{
     await advance(0);
     const child=within(document.querySelector<HTMLElement>('.agent-child')!);
     expect(child.getByText('Owned child question')).toBeTruthy();
-    expect(child.getByText('This question cannot be answered from here.')).toBeTruthy();
+    expect(child.getByText('Native answering is not available for this question yet.')).toBeTruthy();
     expect(child.queryByRole('button',{name:'Red'})).toBeNull();
     expect(child.queryByRole('button',{name:'Show terminal'})).toBeNull();
     expect(document.querySelector('.agent-dialog-dock')?.textContent).toBe('');
