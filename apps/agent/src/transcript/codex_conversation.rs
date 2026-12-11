@@ -526,6 +526,20 @@ fn canonical(item: &Value, timestamp: &Value, images: bool) -> Result<Option<Val
     };
     Ok(message(id, role, blocks, timestamp))
 }
+fn canonical_event(event: &Value, timestamp: &Value, images: bool) -> Result<Option<Value>> {
+    let item = &event["item"];
+    let mut projected = canonical(item, timestamp, images)?;
+    if event["type"] == "item_completed" && item["type"] == "UserMessage" {
+        if let (Some(message), Some(text)) = (
+            projected.as_mut(),
+            super::prompt_receipt::single_text(&item["content"], &["text", "Text"]),
+        ) {
+            super::prompt_receipt::annotate(message, text);
+        }
+    }
+    Ok(projected)
+}
+
 fn legacy(event: &Value, key: &str, timestamp: &Value, images: bool) -> Result<Option<Value>> {
     let kind = required(event, "type")?;
     let (role, blocks, id) = match kind {
@@ -592,10 +606,20 @@ fn legacy(event: &Value, key: &str, timestamp: &Value, images: bool) -> Result<O
                 json!({"type":"WebSearch","id":required(event,"call_id")?,"query":event["query"]});
             return canonical(&item, timestamp, images);
         }
-        "item_completed" => return canonical(&event["item"], timestamp, images),
+        "item_completed" => return canonical_event(event, timestamp, images),
         _ => return Ok(None),
     };
-    Ok(message(&id, role, blocks, timestamp))
+    let mut projected = message(&id, role, blocks, timestamp);
+    if kind == "user_message"
+        && ["images", "local_images", "text_elements"]
+            .iter()
+            .all(|key| super::prompt_receipt::empty_or_absent(&event[*key]))
+    {
+        if let (Some(message), Some(text)) = (projected.as_mut(), event["message"].as_str()) {
+            super::prompt_receipt::annotate(message, text);
+        }
+    }
+    Ok(projected)
 }
 
 /// Track recorded `request_user_input` calls that have no output yet.
@@ -789,7 +813,7 @@ fn project(
             if required(event, "thread_id")? != record.thread {
                 return Err(Error::InvalidEvent);
             }
-            canonical(&event["item"], &value["timestamp"], images)?
+            canonical_event(event, &value["timestamp"], images)?
         } else {
             // Legacy compatibility events own display text; response_item is
             // model context and can contain reinjection/private compaction data.

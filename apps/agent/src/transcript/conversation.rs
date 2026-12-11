@@ -111,6 +111,18 @@ pub(super) fn claude_message(record: &Value, inline_images: bool, position: u64)
             normalize(record, TranscriptAgent::Claude, position)
         }
     })?;
+    if record["type"] == "user"
+        && record["isCompactSummary"] != true
+        && record["isVisibleInTranscriptOnly"] != true
+        && record["sourceToolAssistantUUID"].is_null()
+        && (record["message"]["role"].is_null() || record["message"]["role"] == "user")
+    {
+        if let Some(text) =
+            super::prompt_receipt::single_text(&record["message"]["content"], &["text"])
+        {
+            super::prompt_receipt::annotate(&mut message, text);
+        }
+    }
     fit(&mut message);
     Some(message)
 }
@@ -487,6 +499,9 @@ impl Queue {
                     end -= 1;
                 }
                 let mut value = json!({"text":&text[..end]});
+                if let Some(sha) = super::prompt_receipt::digest(&text) {
+                    value["promptSha256"] = json!(sha);
+                }
                 if let Some(timestamp) = timestamp {
                     value["timestamp"] = json!(timestamp);
                 }

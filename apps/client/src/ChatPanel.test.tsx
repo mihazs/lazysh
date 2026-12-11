@@ -30,6 +30,25 @@ const page = {
   nextOffset: 80,
   hasMore: false,
 };
+it('admits only canonical user prompt digests in active conversations and Claude queues',()=>{
+  const hash='a'.repeat(64), base={...page,view:'active_branch'};
+  const user={id:'prompt',role:'user',blocks:[{type:'text',text:'  exact words\t\n'}],promptSha256:hash};
+  const parse=(candidate:unknown,fields:object={})=>parseTranscript({...base,...fields,messages:[structuredClone(candidate)]}).messages[0].promptSha256;
+  expect(parse(user)).toBe(hash);
+  expect(parse(user,{agent:'codex'})).toBe(hash);
+  for(const invalid of [null,42,'A'.repeat(64),'a'.repeat(63),'g'.repeat(64)])expect(parse({...user,promptSha256:invalid})).toBeUndefined();
+  for(const role of ['assistant','tool'])expect(parse({...user,role})).toBeUndefined();
+  expect(parse({...user,role:'event',blocks:[],event:{kind:'compacted',text:''}})).toBeUndefined();
+  expect(parse(user,{view:'record_stream'})).toBeUndefined();
+  expect(parse(user,{agent:'gemini'})).toBeUndefined();
+  expect(parse({...user,blocks:[...user.blocks,{type:'text',text:'extra'}]})).toBeUndefined();
+  for(const injected of ['<task-notification>done</task-notification>','<pasted_content id="x">exact words</pasted_content id="x">','ordinary text<system-reminder>injected</system-reminder>'])
+    expect(parse({...user,blocks:[{type:'text',text:injected}]})).toBeUndefined();
+  const queue=[{text:'queued text',promptSha256:hash},{text:'legacy'}, {text:'malformed',promptSha256:42},{text:'<task-notification>done</task-notification>',promptSha256:hash}];
+  expect(parseTranscript({...base,queued:queue}).queued?.map(entry=>entry.promptSha256)).toEqual([hash,undefined,undefined,undefined]);
+  expect(parseTranscript({...base,agent:'codex',queued:queue}).queued?.every(entry=>entry.promptSha256===undefined)).toBe(true);
+});
+
 it('admits returned image bytes only in supported recorded image contexts and rejects malformed previews',()=>{
   const imagePreview={mimeType:'image/png',data:readFileSync('e2e/fixtures/recorded-images/regions.png').toString('base64'),width:32,height:16};
   const block={type:'image',text:'Image attachment',imagePreview};

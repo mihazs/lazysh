@@ -517,6 +517,41 @@ mod tests {
         file.write_all(text.as_bytes()).unwrap();
     }
 
+    #[test]
+    fn exact_prompt_digest_survives_watch_updates_and_a_replaced_branch() {
+        use sha2::{Digest, Sha256};
+        let prompt = "exact Unicode 界🐙\n".repeat(20_000);
+        let hash = format!("{:x}", Sha256::digest(prompt.as_bytes()));
+        let record = |id: &str, parent: Option<&str>, role: &str, text: &str| {
+            format!(
+                "{}\n",
+                json!({"type":role,"uuid":id,"parentUuid":parent,"message":{"content":text}})
+            )
+        };
+        let root = record("root", None, "user", "first");
+        let answer = record("reply", Some("root"), "assistant", "answer");
+        let (_dir, path) = fixture(&(root.clone() + &answer));
+        let mut watch = watcher(&path, 50);
+        let _ = watch.poll().unwrap();
+        append(&path, &record("large", Some("reply"), "user", &prompt));
+        let frame = watch.poll().unwrap();
+        let large = &frame[0]["upserts"][0]["message"];
+        assert_eq!(large["id"], "large");
+        assert_eq!(large["promptSha256"], hash);
+        assert!(large["blocks"][0]["text"].as_str().unwrap().len() <= 262_144);
+        append(
+            &path,
+            &record("new", Some("reply"), "user", "different branch"),
+        );
+        let frame = watch.poll().unwrap();
+        assert_eq!(frame[0]["type"], "snapshot");
+        assert!(frame[0]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["message"]["promptSha256"] != hash));
+    }
+
     /// Recorded from Claude Code 2.1.326: three prompts (the second changed a file), `/rewind` to the second one with
     /// "Restore code and conversation", and the prompt sent again. The old turns stay in the file as a dead branch.
     #[test]
@@ -711,7 +746,10 @@ mod tests {
         append(&path, &queue("enqueue", "next please"));
         let frames = watch.poll().unwrap();
         assert_eq!(frames[0]["type"], "delta");
-        assert_eq!(frames[0]["queued"], json!([{"text":"next please"}]));
+        assert_eq!(
+            frames[0]["queued"],
+            json!([{"text":"next please","promptSha256":"30eb0b60f75f5834227540b647a1e987ad8546139208d7957ab0e0274046fbeb"}])
+        );
         assert!(frames[0]["upserts"].as_array().unwrap().is_empty());
         append(&path, &queue("dequeue", "next please"));
         assert_eq!(watch.poll().unwrap()[0]["queued"], json!([]));
