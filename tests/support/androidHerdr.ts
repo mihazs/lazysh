@@ -1,10 +1,10 @@
-import {chmod,copyFile,mkdir,open,readdir,readFile,readlink,stat,symlink,writeFile,lstat,realpath} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,open,readdir,readFile,readlink,rename,stat,symlink,writeFile,lstat,realpath} from 'node:fs/promises';
 import {createConnection} from 'node:net';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {OwnedProcess,identity,type OwnedPid} from './ownedProcess';
-import {SshFixture,companionFixtureBudget,stopOwnedServer,type HerdrTools} from './sshFixture';
+import {SshFixture,companionFixtureBudget,stopOwnedServer,stopOwnedTree,type HerdrTools} from './sshFixture';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const HERDR_NAMESPACES=['herdr','herdr-dev','lazysh-herdr'] as const;
@@ -141,11 +141,18 @@ export class HerdrFixture {
     const agent=(JSON.parse(await this.run(['api','snapshot']))?.result?.snapshot?.agents as Record<string,unknown>[]|undefined)?.find(row=>row.pane_id===pane);
     if(agent?.agent!=='codex' || agent.agent_status!==state)throw new Error('Owned Herdr agent state not applied');
   }
-  async run(args:string[]) {
+  async run(args:string[],session=this.name) {
     const env=this.ssh.environment;
     if(!env)throw new Error('Owned Herdr environment required');
-    return new OwnedProcess(join(this.ssh.directory,'bin/herdr'),['--session',this.name,...args],this.ssh.directory,env)
+    return new OwnedProcess(join(this.ssh.directory,'bin/herdr'),['--session',session,...args],this.ssh.directory,env)
       .finish('owned Herdr command',3000);
+  }
+  private async awaitServer(server:OwnedProcess,session=this.name) {
+    const until=performance.now()+3000;
+    while(!await this.run(['api','snapshot'],session).then(()=>true,()=>false)){
+      if(performance.now()>=until||!await server.liveIdentity())throw new Error('Owned Herdr startup deadline');
+      await delay(10);
+    }
   }
   static async start(tools:HerdrTools,moshBinary?:string,navigation=false,longLived=false) {
     // `longLived` gives a UI session the 600 s command budget of the navigation fixture instead of the 90 s of a plain shell.
@@ -159,13 +166,7 @@ export class HerdrFixture {
       }
       await writeFile(owned.transcript,JSON.stringify({type:'user',uuid:'owned-'+ssh.nonce,message:{role:'user',content:owned.record}})+'\n',{mode:0o600});
       owned.server=ssh.herdrServer(['--session',owned.name,'server']);
-      const until=performance.now()+3000;
-      while(true) {
-        const ready=await owned.run(['api','snapshot']).then(()=>true,()=>false);
-        if(ready)break;
-        if(performance.now()>=until || !await owned.server.liveIdentity())throw new Error('Owned Herdr startup deadline');
-        await delay(10);
-      }
+      await owned.awaitServer(owned.server);
       await owned.run(['workspace','create','--focus','--label','HERDR_'+ssh.nonce,'--cwd',ssh.directory]);
       const snapshot=JSON.parse(await owned.run(['api','snapshot']));
       const pane=snapshot?.result?.snapshot?.focused_pane_id;
@@ -220,9 +221,9 @@ export class HerdrFixture {
       throw error;
     }
   }
-  private async startReceiver(pane:string,directory:string,marker?:string,prefix='',executable='owned-terminal-receiver') {
+  private async startReceiver(pane:string,directory:string,marker?:string,prefix='',executable='owned-terminal-receiver',session=this.name) {
     const command=prefix+(marker?"printf '\\033[2J\\033[H%s' "+quote(marker)+"; ":'')+'exec '+quote(join(this.ssh.directory,'bin',executable))+' '+quote(directory);
-    await this.run(['pane','run',pane,command]);
+    await this.run(['pane','run',pane,command],session);
     const deadline=performance.now()+3000;
     while(true) {
       const text=await readFile(join(directory,'receiver-pid'),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
@@ -234,8 +235,8 @@ export class HerdrFixture {
       await delay(10);
     }
   }
-  private async navigationTarget() {
-    const snapshot=JSON.parse(await this.run(['api','snapshot']))?.result?.snapshot;
+  private async navigationTarget(session=this.name) {
+    const snapshot=JSON.parse(await this.run(['api','snapshot'],session))?.result?.snapshot;
     const pane=snapshot?.panes?.find((row:Record<string,unknown>)=>row.pane_id===snapshot.focused_pane_id);
     if(!pane || !/^w[0-9]{1,49}$/.test(pane.workspace_id) || !/^w[0-9]+:t[0-9]+$/.test(pane.tab_id)
       || !/^w[0-9]+:p[0-9]+$/.test(pane.pane_id) || pane.tab_id.length>50 || pane.pane_id.length>50
@@ -316,6 +317,35 @@ export class HerdrFixture {
     if(!this.navigation)throw new Error('Owned navigation topology required');
     await this.expectBytes(expected);
     for(const {directory,receiver} of this.navigationReceivers)await this.expectBytes(Buffer.alloc(0),join(directory,'received-bytes'),receiver);
+  }
+  /** Only the owned RPC socket moves; the original GUI display remains attached. */
+  async withReplacementSocket(exercise:()=>Promise<void>) {
+    const source=this.navigation?.source;
+    if(!source||!await this.server?.liveIdentity())throw new Error('Owned original Herdr server and source required');
+    const name='owned-replacement',root=this.ssh.directory,directory=join(root,name);
+    await mkdir(directory,{mode:0o700});
+    const replacement=this.ssh.herdrServer(['--session',name,'server']);
+    let receiver:OwnedPid|undefined;
+    try {
+      await this.awaitServer(replacement,name);
+      await this.run(['workspace','create','--focus','--label','OWNED_REPLACEMENT','--cwd',directory],name);
+      const pane=await this.navigationTarget(name);
+      if(pane.paneId!==source.paneId)throw new Error('Replacement did not reuse the original owned pane ID');
+      receiver=await this.startReceiver(pane.paneId,directory,undefined,undefined,undefined,name);
+      const original=await ownedHistorySocket(root,this.name),other=await ownedHistorySocket(root,name);
+      const held=original+'.held-'+this.ssh.nonce;
+      await rename(original,held);
+      try {
+        await rename(other,original);
+        try {
+          await exercise();
+          await this.expectBytes(Buffer.alloc(0),join(directory,'received-bytes'),receiver);
+        } finally {await rename(original,other);}
+      } finally {await rename(held,original);}
+    } finally {
+      await stopOwnedTree(replacement,'Herdr',true);
+      if(receiver && await this.receiverAlive(receiver))throw new Error('Owned replacement receiver survived teardown');
+    }
   }
   /** Interactive clients attached to this session now, read from /proc. The app's SSH channel runs one for its display. */
   managedBinaryPath() {
