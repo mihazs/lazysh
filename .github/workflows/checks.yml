@@ -1227,16 +1227,18 @@ jobs:
           version=${LAZYSH_RMUX_FIXTURE_RELEASE:-0.10.0}
           case "$version" in
             0.10.0)
-              sha256=1bec11eff08c3313c3a400196e7a93d00b8ad4a24f81ef13debb03355c2696c5 size=16253094 wire=8
+              sha256=1bec11eff08c3313c3a400196e7a93d00b8ad4a24f81ef13debb03355c2696c5 size=16253094 wire=8 asset=501527632
               ;;
             0.11.0)
-              sha256=8b3c08853b36360843121597c26d5a0bec92f3649700e807b8eea7a2f4c79388 size=19804406 wire=9
+              sha256=8b3c08853b36360843121597c26d5a0bec92f3649700e807b8eea7a2f4c79388 size=19804406 wire=9 asset=817164936
               ;;
             *) echo "Unpinned RMUX fixture release" >&2; exit 1 ;;
           esac
           rmux_root=$(mktemp -d "$RUNNER_TEMP/lazysh-rmux-$version-XXXXXX")
           archive="rmux-$version-linux-x86_64"
-          sh .github/scripts/pinned-download.sh "$sha256" "$rmux_root/rmux.tar.gz" --fail --silent --show-error --location --retry 2 --retry-delay 1 --retry-max-time 120 --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize "$size" "https://github.com/Helvesec/rmux/releases/download/v$version/$archive.tar.gz"
+          sh .github/scripts/pinned-download.sh "$sha256" "$rmux_root/rmux.tar.gz" \
+            --github-release-fallback "https://github.com/Helvesec/rmux/releases/download/v$version/$archive.tar.gz" "https://api.github.com/repos/Helvesec/rmux/releases/assets/$asset" \
+            --fail --silent --show-error --location --retry 2 --retry-delay 1 --retry-max-time 120 --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize "$size"
           test "$(stat -c%s "$rmux_root/rmux.tar.gz")" -eq "$size"
           printf '%s  %s\n' "$sha256" "$rmux_root/rmux.tar.gz" | sha256sum --check --strict
           tar --extract --gzip --file "$rmux_root/rmux.tar.gz" --directory "$rmux_root" --no-same-owner --no-same-permissions
