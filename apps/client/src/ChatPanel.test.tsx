@@ -501,6 +501,32 @@ it.each(['chosen','foreign'])('publishes only the selected OpenCode conversation
   expect(vi.mocked(invoke).mock.calls.every(([command])=>command==='agent_transcript')).toBe(true);
 });
 
+
+it.each([
+  [{type:'text',text:'Agent response failed; inspect the host agent terminal'},'unknown','This content is not available in the recorded conversation.'],
+  [{type:'text',text:'Agent response failed; error details unavailable.',responseFailure:'authentication'},'authentication','The provider rejected authentication.'],
+  [{type:'text',text:'Agent response failed; error details unavailable.',responseFailure:'provider'},'provider','The provider request failed.'],
+] as const)('renders a recorded OpenCode response error as a native status (%s)',async(block,reason,description)=>{
+  const response={...page,agent:'opencode',view:'active_branch',branchId:'selected',nextOffset:0,truncated:false,
+    messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Owned request'}]},{...message,blocks:[{...block}]}]};
+  expect(parseTranscript(structuredClone(response)).messages[1].blocks[0].responseFailure).toBe(reason);
+  vi.mocked(invoke).mockImplementation(async(command)=>command==='agent_transcript'?structuredClone(response):undefined);
+  render(<ChatPanel sessionId="owned-opencode" shown bound={{agent:'opencode',path:'/owned/opencode.db',transcriptSessionId:'selected'}} timeline/>);
+  const status=await screen.findByRole('status',{name:'Agent response failed'});
+  expect(status.textContent).toContain(description);
+  expect(document.body.textContent).not.toContain('inspect the host agent terminal');
+});
+
+it('does not treat arbitrary or foreign response error metadata as an OpenCode failure',()=>{
+  const response={...page,agent:'opencode',view:'active_branch',branchId:'selected',nextOffset:0,truncated:false};
+  const parse=(block:object,fields:object={},role='assistant')=>parseTranscript({...response,...fields,messages:[{...message,role,blocks:[block]}]}).messages[0].blocks[0];
+  const actual={type:'text',text:'Agent response failed; error details unavailable.',responseFailure:'provider'};
+  for(const block of [{...actual,responseFailure:'private'},{...actual,text:'ordinary response'},{...actual,type:'thinking'}])expect(parse(block).responseFailure).toBeUndefined();
+  expect(parse(actual,{agent:'codex'}).responseFailure).toBeUndefined();
+  expect(parse(actual,{},'user').responseFailure).toBeUndefined();
+  expect(parse({type:'text',text:'ordinary response'}).text).toBe('ordinary response');
+});
+
 it('requires bounded OpenCode projection metadata and valid error-result blocks',()=>{
   const response={...page,agent:'opencode',view:'active_branch',branchId:'selected',nextOffset:0,truncated:false,
     messages:[{...message,blocks:[{type:'image',text:'Host attachment',id:'call',status:'failed'},

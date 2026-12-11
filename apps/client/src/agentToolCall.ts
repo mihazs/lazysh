@@ -7,6 +7,12 @@ export type ToolUse = {name?: string; text?: string; status?: 'pending' | 'in_pr
 export type ToolResult = {text?: string; isError?: boolean};
 export type ToolCall = {kind: ToolKind; name: string; summary: string; status: ToolStatus; input: Record<string, unknown>; exitCode?: number; output?: string};
 
+
+export const unavailableRecordedToolError = 'Tool failed; error details unavailable.';
+export const legacyRecordedToolError = 'Tool failed; inspect the host agent terminal';
+export const unavailableToolOutput = (output: string | undefined, status: ToolStatus) => output === 'Terminal output: view in the host agent terminal'
+  || status === 'error' && (output === unavailableRecordedToolError || output === legacyRecordedToolError);
+
 const kinds: Record<string, ToolKind> = {
   bash: 'execute', command: 'execute', shell: 'execute', exec_command: 'execute', local_shell: 'execute', run_terminal_cmd: 'execute', run_shell_command: 'execute',
   read: 'read', read_file: 'read', view: 'read', notebookread: 'read', read_many_files: 'read',

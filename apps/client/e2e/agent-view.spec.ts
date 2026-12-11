@@ -1820,12 +1820,26 @@ test('Herdr with the launcher: Resume shows the commands, then starts the resume
 });
 
 /** A pane running OpenCode, whose session is in its database, with the Agent view shown. */
-async function showOpenCode(page:Page) {
-  await page.addInitScript(fixture=>{(window as unknown as {opencodeFixture:unknown}).opencodeFixture=fixture;},{session:opencodeSession,database:opencodeDatabase,discovery:opencodeDiscovery,page:opencodePage});
+async function showOpenCode(page:Page,recordedPage:unknown=opencodePage) {
+  await page.addInitScript(fixture=>{(window as unknown as {opencodeFixture:unknown}).opencodeFixture=fixture;},{session:opencodeSession,database:opencodeDatabase,discovery:opencodeDiscovery,page:recordedPage});
   await open(page);
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   return agentView(page);
 }
+test('OpenCode recorded provider and tool failures stay in native Agent view',async({page})=>{
+  const messages=[opencodePage.messages[0],{id:'owned-failure',role:'assistant',blocks:[{type:'text',text:'Agent response failed; error details unavailable.',responseFailure:'authentication'}]},
+    {id:'owned-tool-failure',role:'assistant',blocks:[{type:'tool_use',id:'owned-read',name:'read',status:'failed',text:'{}'},
+      {type:'tool_result',id:'owned-read',name:'read',status:'failed',isError:true,text:'Tool failed; inspect the host agent terminal'}]}];
+  const agent=await showOpenCode(page,{...opencodePage,messages});
+  await expect(agent.getByRole('status',{name:'Agent response failed'})).toContainText('The provider rejected authentication.');
+  await agent.locator('.agent-turn-activity > summary').first().click();
+  const tool=agent.locator('details.agent-tool').first();await tool.locator('summary').click();
+  await expect(tool.getByRole('note')).toContainText('This content is not available in the recorded conversation.');
+  await expect(agent.getByText(/inspect the host agent terminal/)).toHaveCount(0);
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toBeVisible();
+  expect(await page.evaluate(()=>window.agentView.inputs.filter(action=>action.kind==='input'))).toEqual([]);
+});
 test('OpenCode: the pane\'s session is read from its database, and the prompt goes through the guarded input with that session',async({page})=>{
   const agent=await showOpenCode(page);
   await expect(agent.getByText('reply with the single word ok',{exact:true})).toBeVisible();

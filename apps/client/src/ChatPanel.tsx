@@ -40,6 +40,7 @@ import type {AgentModelPicker} from './useAgentModelPicker';
 import {agentNames} from './agentImagePreferences';
 import AgentPlanChip from './AgentPlanChip';
 import AgentToolCard from './AgentToolCard';
+import {legacyRecordedToolError,unavailableRecordedToolError} from './agentToolCall';
 import AgentFold from './AgentFold';
 import type {StatusItem} from './agentBackgroundWork';
 import AgentThinking from './AgentThinking';
@@ -59,6 +60,7 @@ type Block = {
   name?: string;
   status?: 'pending' | 'in_progress' | 'completed' | 'failed';
   isError?: boolean;
+  responseFailure?: 'authentication'|'provider'|'unknown';
   imagePreview?: RecordedImage;
   card?: Card;
   recordedAsyncQuestions?: readonly RecordedAsyncQuestion[];
@@ -180,6 +182,14 @@ export function parseTranscript(value: unknown): Page {
           (typeof block[field] !== "string" || block[field].length > 262144)
         )
           throw new LocalUiError('chatInvalidContent');
+      const openCodeFailure=page.agent==='opencode'&&page.view==='active_branch'&&message.role==='assistant';
+      const responseError=openCodeFailure&&block.type==='text'&&!block.card;
+      const failureText='Agent response failed; error details unavailable.';
+      if(responseError&&block.text==='Agent response failed; inspect the host agent terminal'){
+        block.text=failureText;block.responseFailure='unknown';
+      }else if(!responseError||block.text!==failureText||!['authentication','provider','unknown'].includes(block.responseFailure??''))delete block.responseFailure;
+      if(openCodeFailure&&block.type==='tool_result'&&block.isError===true&&block.text===legacyRecordedToolError)block.text=unavailableRecordedToolError;
+
       if (block.status !== undefined && (!['grok-acp','opencode'].includes(page.agent)
         || !['tool_use','tool_result','image'].includes(block.type)
         || !['pending','in_progress','completed','failed'].includes(block.status)
@@ -878,6 +888,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         // In the conversation timeline an admitted image is a visible control in the bubble, not a folded row.
         if (timeline && block.imagePreview && opened?.inlineImages) return <button key={index} type="button" className="agent-image" disabled={previewBusy || !access.current() || !sourceMatches} onClick={()=>setPreview({image:block.imagePreview!,messageId:message.id,blockIndex:index,source:previewSource,attempt:++previewAttempt.current})}>{t('agentImageView',{width:formatNumber(block.imagePreview.width),height:formatNumber(block.imagePreview.height)})}</button>;
         const recordedContent=timeline ? block.text?.replace(/view in the host agent terminal$/,t('agentContentUnavailable')) : block.text;
+        if(timeline&&block.responseFailure)return <div key={index} className="inline-error" role="status" aria-label={t('agentResponseFailed')}><strong>{t('agentResponseFailed')}</strong><p>{t(block.responseFailure==='authentication'?'agentResponseProviderAuth':block.responseFailure==='provider'?'agentResponseProviderError':'agentContentUnavailable')}</p></div>;
         return block.type === "text" ? (
           <Fragment key={index}>{card ?? (block.recordedAsyncQuestions ? <RecordedAsyncQuestionCard questions={block.recordedAsyncQuestions} /> : block.pasted ? <AgentPasted text={block.text || ""} /> : <ChatRich text={block.text || ""} copy={timeline} />)}</Fragment>
         ) : (
