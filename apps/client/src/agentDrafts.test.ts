@@ -56,3 +56,32 @@ it('keeps drafts for the page when storage refuses a write or throws',()=>{
   expect(readDraft(a)?.text).toBe('unsaved');
   expect(()=>saveDraft(a,{text:'more'})).not.toThrow();
 });
+
+it('restores a saved draft beyond the former character ceiling byte-for-byte',()=>{
+  const text='large 😀 世界\n'.repeat(8000);
+  saveDraft(a,{text});flushDrafts();
+  expect(raw()[a].text===text).toBe(true);
+  expect(readDraft(a)?.text===text).toBe(true);
+});
+
+it('keeps the latest edits if the stored copy is still readable after a quota failure',()=>{
+  saveDraft(a,{text:'old'});flushDrafts();
+  const text='new 😀\n'.repeat(12000);
+  const failed=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+  try {
+    saveDraft(a,{text});flushDrafts();
+    expect(raw()[a].text).toBe('old');
+    expect(readDraft(a)?.text===text).toBe(true);
+    // Editing again must build on the in-memory text, not the obsolete stored copy.
+    saveDraft(a,{attachments:[{kind:'file',number:1,name:'n.txt',path:'/tmp/n.txt'}]});flushDrafts();
+    expect(readDraft(a)?.text===text).toBe(true);
+    expect(readDraft(a)?.attachments[0].name).toBe('n.txt');
+    failed.mockRestore();flushDrafts();
+    expect(raw()[a].text===text).toBe(true);
+    expect(readDraft(a)?.attachments[0].name).toBe('n.txt');
+  } finally {
+    failed.mockRestore();
+    flushDrafts();
+    clearDraft(a);
+  }
+});

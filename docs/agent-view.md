@@ -172,6 +172,11 @@ box, so a guarded Herdr terminal uses the same pane-checked commands as a stock 
 needs the pane the conversation is linked to. It is not written to a host that is not
 positively known to run a Unix shell, because the paste markers come from `printf`. A
 draft longer than 4096 bytes stays in the composer on Herdr and Zellij (tmux takes 64 KiB).
+The Agent composer itself no longer cuts off pasted or typed text at a fixed length,
+including drafts with attachment tokens. A transport limit keeps the draft in the
+composer and explains the current byte limit. Drafts stay across a reload when local
+storage has space; when a write fails, recent edits remain in the current app page
+with a storage warning until persistence succeeds.
 
 Nothing is written for a draft with attachments, while an IME composition or a dialog is
 open, or while a prompt is queued. The write starts after the settle delay, so leaving the Agent view

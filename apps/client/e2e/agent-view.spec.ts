@@ -2205,9 +2205,12 @@ test('a prompt over 4 KiB is sent whole as one long send, and one past the bound
   await expect(draft).toHaveValue('');
   const sent=(await fixture(page)).inputs.filter(input=>['send','send_long'].includes((input as {input?:{kind:string}}).input?.kind ?? ''));
   expect(sent.map(input=>(input as {input:{kind:string;text:string}}).input)).toEqual([{kind:'send_long',text:long}]);
-  await draft.fill('é'.repeat(32769));
-  await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Shorten it or use Stage in terminal.',{exact:true})).toBeVisible();
+  const oversized='é'.repeat(32769);
+  await draft.fill(oversized);
+  await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Your draft is kept here.',{exact:true})).toBeVisible();
+  await expect(draft).toHaveValue(oversized);
   await expect(agent.getByRole('button',{name:'Send to the agent',exact:true})).toBeDisabled();
+  expect((await fixture(page)).inputs.filter(input=>['send','send_long'].includes((input as {input?:{kind:string}}).input?.kind ?? ''))).toEqual(sent);
 });
 
 test('shows model, plan mode and context left in one header row without taking chat space',async({page})=>{

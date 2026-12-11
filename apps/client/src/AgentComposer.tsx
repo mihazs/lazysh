@@ -12,7 +12,7 @@ import AgentComposerNotice from './AgentComposerNotice';
 import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTerminal';
 import type {QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {clearDraft,draftKey,readDraft,saveDraft} from './agentDrafts';
+import {clearDraft,draftKey,readDraft,saveDraft,useDraftStorageFailure} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -40,6 +40,7 @@ import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
 export type ComposerProof={kind:'tmux';paneId:string}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
+/** Legacy staging targets the separately bounded terminal draft, not this composer. */
 const LIMIT=65536;
 /** The height of the field, in px, past which the draft is more than one line. */
 const TALL=56;
@@ -81,6 +82,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // The stored draft is named without the live session, so it survives a reload and a reconnect.
   const stored=draftKey(hostId,conversation.agent,conversation.report?.sessionId??conversation.path);
   const [draft,setDraft]=useState(()=>readDraft(stored)?.text??'');
+  const storageFailed=useDraftStorageFailure();
   const revision=useRef(0),composing=useRef(false),current=useRef(key),storedKey=useRef(stored);
   const [compositionActive,setCompositionActive]=useState(false);
   const [attachmentOpen,setAttachmentOpen]=useState(false);
@@ -125,7 +127,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     current.current=key;storedKey.current=stored;revision.current++;composing.current=false;
     setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setStaged(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key]);
-  const attach=useAgentAttachments({key,stored,sessionId,draft,caret,limit:LIMIT,composing,edit,place:position=>{wantCaret.current=position;}});
+  const attach=useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
   const text=attach.expanded;
   const source=useMemo<TerminalSource|undefined>(()=>{
@@ -167,7 +169,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
   const bytes=draftLimit(labels?.backend??'tmux',true);
   const sendable=ready && !holdSend && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
-  const tooLong=ready && !!text && !validTerminalDraft(text,bytes);
+  const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
+    ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
   const stoppable=ready && agent!=='grok-acp';
@@ -322,7 +325,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {suggestion && <AgentComposerSuggestion text={suggestion} onUse={useSuggestion}/>}
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <div className="agent-composer-field">
-      <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} maxLength={LIMIT} value={draft} aria-label={t('chatDraftLabel')} placeholder={suggestion??t('agentComposerLabel')} data-suggestion={suggestion?'':undefined}
+      <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} value={draft} aria-label={t('chatDraftLabel')} placeholder={suggestion??t('agentComposerLabel')} data-suggestion={suggestion?'':undefined}
         onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);saveDraft(storedKey.current,{text:event.currentTarget.value});attach.compose.end(event.currentTarget.value);}}
@@ -379,7 +382,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck'} as const)[mirror.note])}
       {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
     {holdSend && ready && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
-    {tooLong && <p role="status" className="agent-composer-note">{t('agentComposerTooLong',{limit:formatNumber(bytes)})}</p>}
+    {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
+    {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}
     {staged && <p role="status" className="agent-composer-note">{t('chatDraftStaged')}</p>}
     {!labels && stage && <p className="agent-composer-note">{t('agentViewStageOnly')}</p>}
   </section>;

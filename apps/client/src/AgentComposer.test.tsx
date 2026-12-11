@@ -776,6 +776,18 @@ it('refuses a file over the limit with its reason and uploads nothing',async()=>
   expect(sent).toEqual([]);expect(box().value).toBe('');
 });
 
+it('keeps an uploaded attachment token after a large draft, beyond the former character ceiling',async()=>{
+  await bound(own());const sent=uploads();
+  const text='😀 line\n'.repeat(10000);
+  type(text);box().setSelectionRange(text.length,text.length);fireEvent.select(box());
+  fireEvent.paste(box(),{clipboardData:{files:[png('large.png')]}});
+  await waitFor(()=>expect(chips()).toHaveLength(1));
+  expect(box().value===text+'[Image #1] ').toBe(true);
+  expect(sent).toEqual(['large.png']);
+  flushDrafts();expect(Object.values(stored()).some(row=>row.text===box().value && row.attachments[0]?.path===uploaded('large.png'))).toBe(true);
+  expect(sendButton().disabled).toBe(true);expect(inputs()).toEqual([]);
+});
+
 it('sends a prompt whose paths push it past 4 KiB as one long send with the paths in place',async()=>{
   await bound(own());uploads();
   const name=`${'n'.repeat(200)}.png`;
@@ -813,6 +825,14 @@ it('refuses a prompt past the bound with the limit, and sends nothing',async()=>
   expect(sendButton().disabled).toBe(true);
   fireEvent.keyDown(box(),{key:'Enter'});
   expect(inputs()).toHaveLength(0);
+});
+
+it('explains unsupported draft characters without claiming it is too long or discarding them',async()=>{
+  await bound();const text='one\u0001two';
+  type(text);
+  expect(await screen.findByText(t('agentComposerInvalidDraft'))).toBeTruthy();
+  expect(sendButton().disabled).toBe(true);
+  expect(box().value).toBe(text);expect(inputs()).toEqual([]);
 });
 
 it('keeps a Herdr pane at the 4 KiB it can take and says so',async()=>{
@@ -1177,6 +1197,22 @@ it('keeps a draft in storage after a short delay and shows it again in a new pag
   mount();
   expect(box().value).toBe('half a thought');
   expect(document.activeElement).not.toBe(box());
+});
+
+it('keeps unsaved edits with a native storage warning until the write succeeds',()=>{
+  const props=own();mount(props);type('older');act(flushDrafts);
+  const failed=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+  try {
+    const text='recent 😀\n'.repeat(8000);
+    type(text);act(flushDrafts);
+    expect(screen.getByText(t('agentDraftStorageFailed'))).toBeTruthy();
+    cleanup();mount(props);
+    expect(box().value===text).toBe(true);
+    expect(screen.getByText(t('agentDraftStorageFailed'))).toBeTruthy();
+    failed.mockRestore();act(flushDrafts);
+    expect(screen.queryByText(t('agentDraftStorageFailed'))).toBeNull();
+    expect(Object.values(stored()).some(row=>row.text===text)).toBe(true);
+  } finally {failed.mockRestore();act(flushDrafts);}
 });
 
 it('writes the draft at once when the page goes to the background',()=>{

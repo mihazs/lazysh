@@ -13,8 +13,8 @@ import {readDraft,saveDraft} from './agentDrafts';
  * through the same attachment path as the paperclip. */
 /** The files each unsent draft refers to through `[Image #n]` / `[File #n]` live as long as the draft does, in the stored draft `stored`
  * (their paths, not their previews). */
-export function useAgentAttachments({key,stored,sessionId,draft,caret,limit,composing,edit,place}:{
-  key:string;stored:string;sessionId:string;draft:string;caret:number;limit:number;composing:RefObject<boolean>;
+export function useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place}:{
+  key:string;stored:string;sessionId:string;draft:string;caret:number;composing:RefObject<boolean>;
   /** Replace the whole draft. */
   edit:(next:string)=>void;
   /** Put the caret here once the replaced draft is on screen. */
@@ -47,7 +47,6 @@ export function useAgentAttachments({key,stored,sessionId,draft,caret,limit,comp
     const {draft,caret,all}=latest.current;
     const attachment:ComposerAttachment={...staged,number:nextComposerAttachmentNumber(draft,all)};
     const inserted=insertComposerToken(draft,caret,attachment,liveComposerAttachments(draft,all));
-    if(inserted.value.length>limit)throw new LocalUiError('terminalDraftLimit');
     // Several files can arrive before the next render, so the next insertion starts from this one.
     latest.current.draft=inserted.value;latest.current.caret=inserted.caret;
     save([...all,attachment]);edit(inserted.value);place(inserted.caret);
