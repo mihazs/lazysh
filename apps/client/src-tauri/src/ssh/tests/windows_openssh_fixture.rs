@@ -110,13 +110,6 @@ impl Shell {
             Shell::PowerShell => "%OS% 5",
         }
     }
-    /// The status the shell reports when the companion exits 2: `powershell.exe -Command` turns any failure into 1.
-    fn failure(self) -> u32 {
-        match self {
-            Shell::Cmd => 2,
-            Shell::PowerShell => 1,
-        }
-    }
 }
 
 struct Observed {
@@ -497,7 +490,7 @@ async fn verify(shell: Shell) {
     .unwrap();
     assert_eq!(json["sessionId"], hostile, "{name}");
 
-    // Exit status, stdout and stderr of a companion that fails are the shell's, not guessed.
+    // Both outer shells preserve the companion failure rather than guessing from stdout or stderr.
     let unknown =
         crate::companion::command(&session, "lazysh-agent no-such-command".into(), &lease)
             .await
@@ -509,7 +502,7 @@ async fn verify(shell: Shell) {
             failed.stdout.as_str(),
             failed.stderr.is_empty()
         ),
-        (Some(shell.failure()), "", false),
+        (Some(2), "", false),
         "{name}: {}",
         failed.stderr
     );

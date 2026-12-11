@@ -5394,6 +5394,8 @@ mod tests {
     /// The script a `powershell.exe ... -EncodedCommand <base64>` line carries.
     fn decoded_powershell(command: &str) -> Option<String> {
         let encoded = command
+            .strip_suffix("; exit $LASTEXITCODE")
+            .unwrap_or(command)
             .strip_prefix("powershell.exe ")?
             .rsplit(' ')
             .next()?;
@@ -5413,7 +5415,7 @@ mod tests {
         clipboard_mode: Arc<AtomicUsize>,
         legacy_exec: Arc<std::sync::atomic::AtomicBool>,
         /// A Windows OpenSSH server under `cmd.exe`: no `sh`, and `powershell.exe -EncodedCommand` answers.
-        windows_exec: Arc<std::sync::atomic::AtomicBool>,
+        windows_probe_exit: Arc<std::sync::atomic::AtomicU32>,
         /// What the managed namespace reader prints on that Windows server.
         windows_namespace: Arc<StdMutex<String>>,
         /// Stdout chunks and exit status the next exec requests answer with.
@@ -5617,7 +5619,8 @@ mod tests {
                 session.close(channel)?;
                 return Ok(());
             }
-            if self.windows_exec.load(Ordering::SeqCst) {
+            let windows_probe_exit = self.windows_probe_exit.load(Ordering::SeqCst);
+            if windows_probe_exit != 0 {
                 let status = if let Some(script) = decoded_powershell(&text) {
                     let answer = if script.contains("lazysh-windows-v1") {
                         "lazysh-windows-v1\r\nAMD64\r\nS-1-5-21-1-2-3-1001\r\nQzpcVXNlcnNcb3duZWRcQXBwRGF0YVxMb2NhbA==\r\n".to_owned()
@@ -5627,7 +5630,11 @@ mod tests {
                         "windows-companion-ran\r\n".to_owned()
                     };
                     session.data(channel, answer.into_bytes())?;
-                    0
+                    if script.contains("lazysh-windows-v1") {
+                        windows_probe_exit
+                    } else {
+                        0
+                    }
                 } else {
                     // What cmd.exe says for a program it cannot find.
                     session.extended_data(
@@ -5985,7 +5992,7 @@ mod tests {
         let test_server = TestServer {
             authorized_key: Arc::new(StdMutex::new(None)),
             legacy_exec: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            windows_exec: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            windows_probe_exit: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             windows_namespace: Arc::new(StdMutex::new(String::new())),
             scripted_exec: Arc::new(StdMutex::new(None)),
             clipboard_mode: Arc::new(AtomicUsize::new(0)),
@@ -6788,49 +6795,54 @@ mod tests {
     #[tokio::test]
     async fn a_windows_host_is_identified_once_after_the_posix_probe_fails_and_runs_encoded_commands(
     ) {
-        let lease = access_lease();
-        let fixture = guard_admission_fixture(lease.clone()).await;
-        fixture.server.windows_exec.store(true, Ordering::SeqCst);
-        let sent = || fixture.server.commands.lock().unwrap().clone();
-        for original in [
-            "lazysh-agent snapshot --limit 50",
-            r"lazysh-agent transcript --path 'C:\Users\owned\opaque file.jsonl' --limit 50",
-        ] {
-            let result = crate::companion::exec(&fixture.session, original.into(), &lease)
+        for probe_exit in [42, 1] {
+            let lease = access_lease();
+            let fixture = guard_admission_fixture(lease.clone()).await;
+            fixture
+                .server
+                .windows_probe_exit
+                .store(probe_exit, Ordering::SeqCst);
+            let sent = || fixture.server.commands.lock().unwrap().clone();
+            for original in [
+                "lazysh-agent snapshot --limit 50",
+                r"lazysh-agent transcript --path 'C:\Users\owned\opaque file.jsonl' --limit 50",
+            ] {
+                let result = crate::companion::exec(&fixture.session, original.into(), &lease)
+                    .await
+                    .unwrap();
+                assert_eq!(result.trim_end(), "windows-companion-ran");
+            }
+            let sent = sent();
+            assert_eq!(
+                sent.len(),
+                5,
+                "one POSIX probe, one Windows probe, one read of the managed namespace, then the two commands"
+            );
+            assert!(sent[0].starts_with("sh -c "));
+            assert!(sent[1..]
+                .iter()
+                .all(|command| command.starts_with("powershell.exe -NoProfile ")));
+            assert!(sent[3..].iter().all(|command| command != &sent[1]
+                && !command.contains("snapshot")
+                && command.ends_with("; exit $LASTEXITCODE") == (probe_exit == 1)));
+            assert!(!crate::companion::positive_unix(&fixture.session, &lease)
                 .await
-                .unwrap();
-            assert_eq!(result.trim_end(), "windows-companion-ran");
-        }
-        let sent = sent();
-        assert_eq!(
-            sent.len(),
-            5,
-            "one POSIX probe, one Windows probe, one read of the managed namespace, then the two commands"
-        );
-        assert!(sent[0].starts_with("sh -c "));
-        assert!(sent[1..]
-            .iter()
-            .all(|command| command.starts_with("powershell.exe -NoProfile ")));
-        assert!(sent[3..]
-            .iter()
-            .all(|command| command != &sent[1] && !command.contains("snapshot")));
-        assert!(!crate::companion::positive_unix(&fixture.session, &lease)
+                .unwrap());
+            let required = crate::companion::required_command(
+                &fixture.session,
+                "lazysh-agent account-usage --watch-channel".into(),
+                "owned-marker",
+                &lease,
+            )
             .await
-            .unwrap());
-        let required = crate::companion::required_command(
-            &fixture.session,
-            "lazysh-agent account-usage --watch-channel".into(),
-            "owned-marker",
-            &lease,
-        )
-        .await
-        .unwrap();
-        assert!(required.starts_with("powershell.exe "));
-        assert_eq!(
-            fixture.server.commands.lock().unwrap().len(),
-            5,
-            "the answer is remembered"
-        );
+            .unwrap();
+            assert!(required.starts_with("powershell.exe "));
+            assert_eq!(
+                fixture.server.commands.lock().unwrap().len(),
+                5,
+                "the answer is remembered"
+            );
+        }
     }
     /// What the managed namespace reader of a Windows server prints when the namespace holds a directory
     /// `directory_to` may reach with `directory_mask`, as the user, the system and the administrators do.
@@ -6876,7 +6888,10 @@ mod tests {
             (String::new(), false),
         ] {
             let fixture = guard_admission_fixture(lease.clone()).await;
-            fixture.server.windows_exec.store(true, Ordering::SeqCst);
+            fixture
+                .server
+                .windows_probe_exit
+                .store(42, Ordering::SeqCst);
             *fixture.server.windows_namespace.lock().unwrap() = namespace;
             for original in [
                 "lazysh-agent snapshot --limit 50",
