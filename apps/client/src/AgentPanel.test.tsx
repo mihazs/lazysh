@@ -1079,6 +1079,20 @@ it.each(['standalone','navigation'])('collapses the healthy single-server %s cho
   expect(vi.mocked(invoke).mock.calls.filter(([name])=>name==='herdr_tree')).toHaveLength(1);
 });
 
+it('keeps the Herdr setup clicked on the first settled server render',async()=>{
+  const {invoke}=await import('@tauri-apps/api/core');
+  vi.mocked(invoke).mockImplementation(command=>Promise.resolve(command==='multiplexer_sessions'?[{name:'owned'}]:tree));
+  const opened=vi.fn();
+  render(<HerdrNavigation sessionId="first-settle-chooser" hostLabel="Owned host" visible mode="agents" onNavigate={vi.fn()} onAttach={vi.fn()} onClose={vi.fn()} onContentSettled={receipt=>{
+    if(receipt.server!=='owned'||opened.mock.calls.length)return;
+    const button=screen.getByRole('button',{name:t('herdrAgentsServer')});
+    opened();button.click();
+  }}/>);
+  await waitFor(()=>expect(opened).toHaveBeenCalledOnce());
+  expect(screen.getByRole('combobox',{name:t('herdrAgentsServer')})).toHaveProperty('value','owned');
+  expect(vi.mocked(invoke).mock.calls.filter(([name])=>name==='herdr_tree')).toHaveLength(1);
+});
+
 it('offers empty Activity a direct hook-setup action without automatic inspection or installation',async()=>{
   const invoke=await historyFixture(reported,[]);
   render(<SetupBoard sessionId="empty-activity" showHerdr={false}/>);
