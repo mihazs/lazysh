@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.40.1
+
+### Patch Changes
+
+- fix(test): wait for a complete owned browser debug-port marker ([#4551](https://github.com/mihazs/lazysh/pull/4551))
+
+  <details><summary>Details</summary>
+
+  Avoid treating a partially written Chrome or Firefox fixture marker as readiness. The production browser behavior and defaults are unchanged.
+
+  </details>
+
 ## 2.40.0
 
 ### Minor Changes
