@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.43.3] - 2026-12-11
+
+### Fixed
+
+- **agents:** show complete first-run folder trust warnings even when the dialog wraps ([#4629](https://github.com/mihazs/lazysh/pull/4629))
+
+### Under the hood
+
+- **android:** retain the failed approval multiplexer startup stage ([#4631](https://github.com/mihazs/lazysh/pull/4631))
+
 ## [2.43.2] - 2026-12-11
 
 ### Fixed

@@ -1,5 +1,24 @@
 # @lazysh/client
 
+## 2.43.3
+
+### Patch Changes
+
+- fix(agents): show complete first-run folder trust warnings even when the dialog wraps ([#4629](https://github.com/mihazs/lazysh/pull/4629))
+
+  <details><summary>Details</summary>
+
+  Agent view keeps pre-approved Claude Code permissions and Codex repository-root warnings visible before the first conversation, and asks for explicit confirmation before trusting. A clipped or unfamiliar prompt remains read-only.
+
+  </details>
+- test(android): retain the failed approval multiplexer startup stage ([#4631](https://github.com/mihazs/lazysh/pull/4631))
+
+  <details><summary>Details</summary>
+
+  The owned native companion acceptance now distinguishes the exact Zellij or Herdr startup gate and its numeric exit from a missing shell receipt; it still requires the original successful hook and decision assertions.
+
+  </details>
+
 ## 2.43.2
 
 ### Patch Changes
