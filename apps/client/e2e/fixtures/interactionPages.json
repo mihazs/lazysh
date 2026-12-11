@@ -12,6 +12,7 @@
           }
         ],
         "id": "e-u1",
+        "promptSha256": "78880950e88476398d05d24fd24177954fd777f081ac5ad48641b31d835d719b",
         "role": "user",
         "timestamp": "2026-11-11T10:00:00.000Z"
       },
@@ -123,6 +124,7 @@
           }
         ],
         "id": "c-u1",
+        "promptSha256": "55075f6b19dbfbe9caa4a92cf7d80281affb7540dbc69baad47da1e853824e72",
         "role": "user",
         "timestamp": "2026-11-04T10:00:00.000Z"
       },
@@ -306,6 +308,7 @@
           }
         ],
         "id": "14:turn-fixture-1fixture-user-1",
+        "promptSha256": "55075f6b19dbfbe9caa4a92cf7d80281affb7540dbc69baad47da1e853824e72",
         "role": "user",
         "timestamp": "2026-11-04T10:00:00.200Z"
       },
