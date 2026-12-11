@@ -2171,7 +2171,7 @@ const translations = {
   agentsInvalidSession: ["Sessão de agente inválida.", "Sesión de agente no válida."],
   approvalsTitle: ["Aprovações pendentes", "Aprobaciones pendientes"],
   approvalsRefresh: ["Atualizar aprovações", "Actualizar aprobaciones"],
-  approvalsHint: ["Somente solicitações de um hook de aprovação lazysh em espera podem ser respondidas aqui. As outras solicitações dos agentes permanecem no terminal.", "Aquí solo se pueden responder solicitudes de un hook de aprobación de lazysh en espera. Las demás solicitudes de los agentes permanecen en el terminal."],
+  approvalsHint: ["Somente solicitações de um hook de aprovação lazysh em espera podem ser respondidas aqui.", "Aquí solo se pueden responder solicitudes de un hook de aprobación de lazysh en espera."],
   approvalsExpires: ["Expira em {{time}}", "Caduca el {{time}}"],
   approvalsDeny: ["Negar solicitação", "Denegar solicitud"],
   approvalsAllow: ["Permitir esta solicitação", "Permitir esta solicitud"],
