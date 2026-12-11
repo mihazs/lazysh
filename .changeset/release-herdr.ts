@@ -73,19 +73,21 @@ export type Transport = typeof fetch;
 // A release asset can answer 403 or 404 for a moment after publication, and a shared runner address can be rate limited (429); retry those,
 // and 5xx, with a bounded backoff. Anything else (a wrong digest, size or tag) is judged on the first answer.
 const transient = (status: number) => status === 403 || status === 404 || status === 429 || status >= 500;
-export const publicationBackoffMs = [2_000, 4_000, 8_000, 16_000];
+// v2.40.0 still returned 404 after the former 30-second window (#4534). Cap the wait at two minutes per public resource.
+export const publicationBackoffMs = [2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000];
 async function download(url: string, maximum: number, transport: Transport, backoff = publicationBackoffMs) {
   // The workflow token lifts the anonymous API limit; it is sent to the API host only, never to the asset host.
   const token = process.env.GITHUB_TOKEN;
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
   if (token && new URL(url).hostname === 'api.github.com') headers.Authorization = `Bearer ${token}`;
-  let response = await transport(url, { headers });
+  let attempts = 1, response = await transport(url, { headers });
   for (const delay of backoff) {
     if (response.ok || !transient(response.status)) break;
     await Bun.sleep(delay);
+    attempts++;
     response = await transport(url, { headers });
   }
-  requireHerdr(response.ok, `download failed (${response.status})`);
+  requireHerdr(response.ok, `download failed (${response.status}) for ${new URL(url).pathname} after ${attempts} attempts`);
   const declared = response.headers.get('content-length');
   requireHerdr(declared === null || (/^\d+$/.test(declared) && Number(declared) <= maximum), 'download declares an oversized body');
   // shortcut: the body is buffered whole and checked afterwards; the declared bound and a 64 MiB cap keep that small.

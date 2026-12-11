@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { aggregatePackages, artifactName, artifactTargets, releaseTargets, stagePackages, type ArtifactTarget } from '../.changeset/release-artifacts';
-import { bindHerdr, verifyPublishedHerdr } from '../.changeset/release-herdr';
+import { bindHerdr, publicationBackoffMs, verifyPublishedHerdr } from '../.changeset/release-herdr';
 
 const identity = { sha: 'a'.repeat(40), version: '0.22.0' }, tag = 'v0.22.0';
 const upstream = { sourceCommit: '2'.repeat(40), manifestSha256: '3'.repeat(64) };
@@ -121,6 +121,26 @@ test('a release that answers 403 for a moment after publication still verifies, 
   const denied = (async () => { attempts += 1; return new Response('forbidden', { status: 403 }); }) as unknown as typeof fetch;
   await expect(verifyPublishedHerdr(tag, identity.sha, denied, [0, 0, 0, 0])).rejects.toThrow('download failed (403)');
   expect(attempts).toBe(5);
+}));
+test('a 404 lasting beyond the old publication window can recover but persistent failure identifies the public resource', () => fixture(async root => {
+  const {transport, url} = await publish(root);
+  const manifest = url('release.json');
+  const schedule = publicationBackoffMs.map(() => 0);
+  let attempts = 0;
+  const unavailable = (async (input: string, init?: RequestInit) => input === manifest && ++attempts <= 5
+    ? new Response('not found', {status: 404}) : (transport as any)(input, init)) as unknown as typeof fetch;
+  expect(await verifyPublishedHerdr(tag, identity.sha, unavailable, schedule)).toEqual(identity);
+  expect(attempts).toBe(6);
+  expect(publicationBackoffMs.reduce((sum, delay) => sum + delay, 0)).toBeLessThanOrEqual(120_000);
+  attempts = 0;
+  const missing = (async (input: string, init?: RequestInit) => {
+    if (input !== manifest) return (transport as any)(input, init);
+    attempts++;
+    return new Response('not found', {status: 404});
+  }) as unknown as typeof fetch;
+  await expect(verifyPublishedHerdr(tag, identity.sha, missing, schedule)).rejects.toThrow(
+    `download failed (404) for /mihazs/lazysh/releases/download/${tag}/release.json after ${schedule.length + 1} attempts`);
+  expect(attempts).toBe(schedule.length + 1);
 }));
 test('a wrong digest is judged on the first answer without retries', () => fixture(async root => {
   const { transport, served, url } = await publish(root);
