@@ -776,8 +776,11 @@ test('the reporting agent readback requires one logged, held, ended and shown de
   const prompts=[hold,sent,typed],log=['READY','SUBMIT '+hold,'HOLD','HOLD_ENDED','SUBMIT '+sent,'SUBMIT '+typed].join('\n'),keys=prompts.flatMap(prompt=>[...codes(prompt),'13']).join('\n');
   const pane=prompts.map(prompt=>`> ${prompt}`).join('\n');
   reportingAgentDeliveredOnce(log,keys,pane,prompts);
-  expect(()=>reportingAgentDeliveredOnce(log.replace('HOLD_ENDED\n',''),keys,pane,prompts)).toThrow('did not log the prompts once, in order');
-  expect(()=>reportingAgentDeliveredOnce(log+'\nSUBMIT '+sent,keys,pane,prompts)).toThrow('did not log the prompts once, in order');
+  expect(()=>reportingAgentDeliveredOnce(log.replace('HOLD_ENDED\n',''),keys,pane,prompts)).toThrow('total=3; expected=1,1,1; first=1,2,3; ready/hold/ended=1,1,0');
+  expect(()=>reportingAgentDeliveredOnce(log+'\nSUBMIT '+sent,keys,pane,prompts)).toThrow('total=4; expected=1,2,1; first=1,2,3,2; ready/hold/ended=1,1,1');
+  expect(()=>reportingAgentDeliveredOnce(log.replace('SUBMIT '+sent,'SUBMIT unrelated owned input'),keys,pane,prompts)).toThrow(new Error('Owned tmux reporting agent did not log the prompts once, in order [total=3; expected=1,0,1; first=1,0,3; ready/hold/ended=1,1,1]'));
+  expect(()=>reportingAgentDeliveredOnce(log+('\nSUBMIT '+sent).repeat(8),keys,pane,prompts)).toThrow('total=11; expected=1,9,1; first=1,2,3,2,2,2; ready/hold/ended=1,1,1');
+  expect(()=>reportingAgentDeliveredOnce(log,keys,pane,[hold,typed,sent])).toThrow('total=3; expected=1,1,1; first=1,3,2; ready/hold/ended=1,1,1');
   expect(()=>reportingAgentDeliveredOnce(log,keys+'\n13',pane,prompts)).toThrow('received a key other than its prompts');
   expect(()=>reportingAgentDeliveredOnce(log,keys,pane.replace(`> ${sent}`,''),prompts)).toThrow('does not show each prompt once');
   expect(()=>reportingAgentDeliveredOnce(log,keys,pane+`\n> ${sent}`,prompts)).toThrow('does not show each prompt once');

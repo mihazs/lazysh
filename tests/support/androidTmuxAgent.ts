@@ -42,8 +42,12 @@ export function reportingAgentReceipt(log:string,keys:string,pane:string,prompts
  */
 export function reportingAgentDeliveredOnce(log:string,keys:string,pane:string,prompts:readonly string[]) {
   const rows=lines(log),submitted=rows.filter(row=>row.startsWith('SUBMIT ')).map(row=>row.slice(7));
-  const once=(row:string)=>rows.filter(value=>value===row).length===1;
-  if(JSON.stringify(submitted)!==JSON.stringify(prompts) || !once('READY') || !once('HOLD') || !once('HOLD_ENDED'))throw new Error('Owned tmux reporting agent did not log the prompts once, in order');
+  const markers=['READY','HOLD','HOLD_ENDED'].map(row=>rows.filter(value=>value===row).length);
+  if(JSON.stringify(submitted)!==JSON.stringify(prompts) || markers.some(count=>count!==1)){
+    const expected=prompts.map(prompt=>submitted.filter(value=>value===prompt).length);
+    const first=submitted.slice(0,6).map(prompt=>prompts.indexOf(prompt)+1); // 0 is any unrecognized submission, never its text.
+    throw new Error(`Owned tmux reporting agent did not log the prompts once, in order [total=${submitted.length}; expected=${expected}; first=${first}; ready/hold/ended=${markers}]`);
+  }
   if(!reportingAgentKeysAre(lines(keys),prompts))throw new Error('Owned tmux reporting agent received a key other than its prompts');
   if(prompts.some(prompt=>pane.split(`> ${prompt}`).length!==2))throw new Error('Owned tmux reporting agent pane does not show each prompt once');
 }
