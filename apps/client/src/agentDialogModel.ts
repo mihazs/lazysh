@@ -48,7 +48,7 @@ export type AgentDialog = Readonly<{
 type Rule = Readonly<{agent: DialogAgent; id: string; when: RegExp; danger?: readonly (readonly [RegExp, Danger])[]; /** A dialog whose text says this raises its `caution` rows to `dangerous`. */ raises?: RegExp}>;
 export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'bypass-permissions', when: /Bypass Permissions mode/, danger: [[/^Yes, I accept/, 'dangerous']]},
-  {agent: 'Claude Code', id: 'folder-trust', when: /^Accessing workspace|a project you created or one you trust/, danger: [[/^Yes, I trust/, 'caution']], raises: /\.claude\/settings\.json|runs commands|MCP servers/},
+  {agent: 'Claude Code', id: 'folder-trust', when: /^Accessing workspace|a project you created or one you trust/, danger: [[/^Yes, I trust/, 'caution']], raises: /\.claude\/settings(?:\.local)?\.json|runs commands|MCP servers|pre-approves \d+ tool permissions?|These will apply without asking/},
   {agent: 'Claude Code', id: 'mcp-approval', when: /MCP servers? found in this project/, danger: [[/all future MCP servers/, 'dangerous'], [/^Use this MCP server|^Enable selected/, 'caution']]},
   {agent: 'Claude Code', id: 'api-key', when: /custom API key in your environment/, danger: [[/^Yes\b/, 'caution']]},
   {agent: 'Claude Code', id: 'theme', when: /^Choose the text style|^Theme$/},
@@ -80,10 +80,10 @@ export const rules: readonly Rule[] = [
 ];
 const rank: Readonly<Record<Danger, number>> = {none: 0, caution: 1, dangerous: 2};
 const worst = (levels: readonly Danger[]): Danger => levels.reduce((top, level) => rank[level] > rank[top] ? level : top, 'none');
-function classify(agent: DialogAgent, title: string, body: readonly string[], labels: readonly string[]) {
+function classify(agent: DialogAgent, title: string, body: readonly string[], labels: readonly string[], profileId?: string) {
   const lines = [title, ...body, ...labels].map(line => line.trim());
-  const rule = rules.find(candidate => candidate.agent === agent && lines.some(line => candidate.when.test(line)));
-  const raised = !!rule?.raises && lines.some(line => rule.raises!.test(line));
+  const rule = rules.find(candidate => candidate.agent === agent && (profileId ? candidate.id === profileId : lines.some(line => candidate.when.test(line))));
+  const raised = !!rule?.raises && rule.raises.test(lines.join(' '));
   const level = (found: Danger): Danger => raised && found === 'caution' ? 'dangerous' : found;
   return {id: rule?.id, danger: (label: string, remember?: boolean): Danger => level(worst([remember ? 'caution' : 'none', ...(rule?.danger ?? []).filter(([pattern]) => pattern.test(label)).map(([, level]) => level)]))};
 }
@@ -95,7 +95,7 @@ const textOf = (agent: DialogAgent, screen: readonly string[]) => dialogCopy(age
 const frameRow = /^(?:[─▔]{20,}|.*\S ▔)$/;
 
 function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly string[]): AgentDialog {
-  const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label));
+  const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label), lifted.id);
   const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
   return {agent, kind: 'choice', id: id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
     hint: lifted.hint, ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};

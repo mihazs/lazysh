@@ -1,7 +1,19 @@
 import {readFileSync} from 'node:fs';
 import type {ScreenSource} from '../AgentPickerDock';
 /** Screens captured from Claude Code 2.1.318 in a real 100x40 tmux pane, as the rows tmux drew (`src/test/agentDialogs/*.txt`). */
-export const dialogScreen = (name: string) => readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n');
+export function dialogScreen(name: string): string[] {
+  // A compact capture can reuse unchanged vendor text from an earlier capture: @rows FILE FIRST-LAST
+  // (one-based inclusive). An optional INDENT:WORD_COUNTS encodes the *recorded* wrapping, not a guessed reflow.
+  return readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n').flatMap(row => {
+    const ref = /^@rows ([\w.-]+) (\d+)-(\d+)(?: (\d+):([\d,]+))?$/.exec(row);
+    if (!ref) return [row];
+    const reused = dialogScreen(ref[1]).slice(Number(ref[2])-1, Number(ref[3]));
+    if (!ref[5]) return reused;
+    const tokens = reused.map(line => line.trim()).join(' ').split(/ +/), counts = ref[5].split(',').map(Number);
+    if (counts.reduce((sum,count)=>sum+count,0) !== tokens.length) throw new Error(`Capture ${name}: reused text has changed`);
+    return counts.map(count => ' '.repeat(Number(ref[4]))+tokens.splice(0,count).join(' '));
+  });
+}
 /** What tmux draws for a pane that fills a 100x40 window: the program's rows from the top, then the status row at the bottom. */
 export const onTmux = (rows: string[]) => [...rows, ...Array(39 - rows.length).fill(''), ' [work] 0:node*                                     "host" 12:34 12-Nov-26'];
 /** The /model picker with the highlight on option `to` (1 to 5), as the TUI redraws it after an arrow key. */

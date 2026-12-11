@@ -6,6 +6,7 @@ import {connectHost} from './fixtures/connectHost';
 import {fitsWidth} from './fixtures/dialogFit';
 import {onAdapter} from './fixtures/terminalState';
 import {tmuxChatBound,tmuxChatSnapshot} from '../src/test/tmuxChat';
+import {dialogScreen} from '../src/test/agentDialogScreens';
 import {preview} from './fixtures/recorded-images/browser';
 import {opencodeDatabase,opencodeDiscovery,opencodePage,opencodeSession} from '../src/test/opencodeRecorded';
 import {copilotRecords,droidRecords,kimiRecords} from '../src/test/recordsOnlyRecorded';
@@ -898,6 +899,37 @@ async function freshPane(page:Page,command:string,rows:string[]) {
   },command);
   await page.evaluate(rows=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]}),rows);
 }
+
+test('keeps a complete narrow Codex folder-trust warning and deliberate answer in the native first-run view',async({page})=>{
+  await freshPane(page,'codex',dialogScreen('codex-0.175.0-trust-repository-narrow'));
+  await page.evaluate(()=>{window.agentView.onKeys=input=>{
+    if(input.kind==='pick' && input.enter)window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode('\x1b[2J\x1b[HReady') ]});
+  };});
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(card.getByRole('heading',{name:'Folder access'})).toBeVisible();
+  await expect(card).toContainText('the repository root:');
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  const trust=card.getByRole('button',{name:'Trust and continue',exact:true});
+  await expect(trust).toBeEnabled();await trust.click();
+  const confirmation=card.getByRole('region',{name:'Confirm a choice with consequences',exact:true});
+  await expect(confirmation).toContainText('repository root shown above');
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+  await confirmation.getByRole('button',{name:'Yes, choose it',exact:true}).click();
+  await expect(card).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([expect.objectContaining({source:{agent:'codex',path:'',view:'dialog',inlineImages:false},input:{kind:'pick',rows:0,enter:true,seen:expect.arrayContaining(['  the repository root:'])}})]);
+  expect((await fixture(page)).stdin).toEqual([]);
+  await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
+});
+
+test('holds incomplete first-run trust natively without any approval or Terminal direction',async({page})=>{
+  await freshPane(page,'claude',dialogScreen('claude-2.1.326-firstrun-trust-permissions-clipped'));
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  await expect(card.getByRole('status')).toContainText('folder-trust warning is incomplete');
+  await expect(card.getByRole('button',{name:/I trust|Show terminal/})).toHaveCount(0);
+  expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
+});
 
 /** The page Claude Code 2.1.326 shows on a first start, without its welcome art and the code preview under the list, which a phone's short screen would scroll off. */
 test('shows the first-run page of a freshly started agent as a card that fits the screen, also with the keyboard open, and leaves the terminal alone',async({page})=>{

@@ -1,0 +1,14 @@
+sh-5.3$ exec /usr/bin/claude
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /tmp/owned-trust/claude-wide/project
+
+@rows trust 7-12
+ ⚠ This folder pre-approves 1 tool permission in .claude/settings.local.json:
+   Bash(echo owned)
+ These will apply without asking. Only proceed if you trust this configuration.
+
+ Trusting this folder loads .claude/settings.local.json.
+@rows trust 13-18

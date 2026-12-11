@@ -1913,6 +1913,36 @@ describe('a freshly started agent with a dialog open',()=>{
     expect((sent()[0].input as {seen:string[]}).seen.join('\n')).toContain('Choose the text style that looks best');
     expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
   });
+  it.each([
+    ['claude','claude-2.1.326-firstrun-trust-permissions','Accessing workspace:','Bash(echo owned)','Yes, I trust this folder'],
+    ['codex','codex-0.175.0-trust-repository-narrow','Folder access','the repository root:','Trust and continue'],
+  ])('shows every first-run %s trust warning, preserves it in the guarded pick, and requires confirmation',async(command,file,title,warning,choice)=>{
+    const rows=onTmux(dialogScreen(file));
+    const screenOf=await fresh(rows,command,input=>{
+      if(input.enter)screenOf.set(onTmux(dialogScreen(command==='claude'?'idle':'codex-idle')));
+      else if(input.kind==='pick')screenOf.set(rows.map(row=>row.replace('❯ No, exit','  No, exit').replace('   Yes, I trust this folder',' ❯ Yes, I trust this folder')));
+    });
+    expect(within(card()).getByRole('heading',{name:title})).toBeTruthy();
+    expect(within(card()).getByText(warning,{exact:false})).toBeTruthy();
+    expect(within(card()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name:new RegExp(choice)}));await vi.advanceTimersByTimeAsync(800);});
+    const confirmation=within(card()).getByRole('region',{name:'Confirm a choice with consequences'});
+    expect(confirmation.textContent).toContain(choice);
+    expect(confirmation.textContent).toContain(command==='claude'?'pre-approved permissions':'repository root shown above');
+    expect(sent()).toEqual([]);
+    await act(async()=>{fireEvent.click(within(confirmation).getByRole('button',{name:'Yes, choose it'}));await vi.advanceTimersByTimeAsync(2000);});
+    expect(actions().find(action=>action.kind==='bind')).toMatchObject({source:{agent:command,path:'',view:'dialog',inlineImages:false}});
+    expect(sent().at(-1)).toMatchObject({source:{view:'dialog'},input:{kind:'pick',rows:0,enter:true}});
+    expect((sent()[0].input as {seen:string[]}).seen.join('\n')).toContain(warning);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+  });
+  it('keeps a clipped first-run trust warning read-only inside Agent view',async()=>{
+    await fresh(onTmux(dialogScreen('claude-2.1.326-firstrun-trust-permissions-clipped')),'claude');
+    expect(within(card()).getByRole('status').textContent).toBe('This folder-trust warning is incomplete. Approval stays unavailable until the whole warning is visible.');
+    expect(within(card()).queryByRole('button',{name:/I trust/})).toBeNull();
+    expect(within(card()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    expect(sent()).toEqual([]);
+  });
   it('sends no key once the pane runs another program than the agent the card was read for',async()=>{
     const screenOf=await fresh(onTmux(dialogScreen('claude-2.1.326-firstrun-theme')),'claude');
     screenOf.program.command='zsh';

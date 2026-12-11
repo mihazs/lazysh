@@ -1,0 +1,13 @@
+ source project, or work from your
+ team). If not, take a moment to review
+ what's in this folder first.
+
+ Claude Code'll be able to read, edit,
+ and execute files here.
+
+@rows claude-2.1.326-firstrun-trust-permissions 14-14 1:6,2,1
+@rows claude-2.1.326-firstrun-trust-permissions 15-15
+@rows claude-2.1.326-firstrun-trust-permissions 16-16 1:6,5,1
+
+@rows claude-2.1.326-firstrun-trust-permissions 18-18 1:4,1
+@rows claude-2.1.326-firstrun-trust-permissions 19-24

@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {liftDialog, none, type Lift, type LiftedDialog} from './agentDialogLift';
 import {liftCodexDialog} from './agentDialogLiftCodex';
+import {liftFolderTrust} from './agentDialogLiftTrust';
 import {readCodexAsyncScreen} from './agentDialogLiftCodexAsync';
 import {liftOpenCodeDialog} from './agentDialogLiftOpenCode';
 import {dialogCopy} from './agentDialogScreen';
@@ -80,7 +81,7 @@ const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' 
   if (!danger) return undefined;
   if (id === 'bypass-permissions') return 'agentPickerDangerBypass';
   if (id === 'mcp-approval' && /all future/.test(label)) return 'agentPickerDangerMcpFuture';
-  if (id === 'folder-trust' && danger === 'dangerous') return 'agentPickerDangerTrustHooks';
+  if (id === 'folder-trust') return danger === 'dangerous' ? 'agentPickerDangerTrustHooks' : 'agentPickerDangerTrustFolder';
   return danger === 'dangerous' ? 'agentPickerDangerDangerous' : 'agentPickerDangerCaution';
 };
 
@@ -104,6 +105,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const ownCard = (waiting === 'approval' && agent === 'Claude Code') || (questionCard && (waiting === 'question' || !!questionScreen(agent, screenRows)));
   const control = useComposerControl(sessionId);
   const dialog = lift.kind === 'dialog' ? lift.dialog : undefined;
+  const folderTrust = dialog?.id === 'folder-trust';
+  const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
   const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
   // A queue is an asynchronous prompt, not a dialog consuming the main composer.
   const open = shown && lift.kind !== 'none' && asyncForm?.kind !== 'queue';
@@ -216,7 +219,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const consequence = picked?.remember ? undefined : picked?.installs ? 'agentPickerInstall' : consequenceKey(dialog?.id, picked?.danger, picked?.label);
   const actions = [
     ...live && !dialog?.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
-    ...asyncQuestion ? reconnect : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
+    ...(asyncQuestion || folderTrust) ? reconnect : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet' as const, onClick: onShowTerminal}],
   ];
   if (asyncForm) {
     const alert = phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined;
@@ -234,7 +237,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     id: update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
     options: order.map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, ...(live || dialog.asyncQuestion) ? {disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)} : {}};}),
-    hints: [...dialog.asyncQuestion && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t('agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
+    hints: [...dialog.asyncQuestion && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], note: !dialog.asyncQuestion && !live ? t(folderTrust ? 'agentTrustUnavailable' : 'agentPickerTerminalOnly') : undefined, status: dialog.asyncQuestion ? asyncStatus : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,
     children: confirm !== undefined && dialog.options[confirm] && <section className="agent-dialog-confirm" aria-label={t(picked?.installs ? 'agentPickerInstallTitle' : consequence ? 'agentPickerDangerTitle' : 'agentPickerRememberTitle')}>
       <p>{t(consequence ?? 'agentPickerRemember')}</p>
@@ -246,7 +249,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     </section>,
   }}/>;
   // A check list or a text box of the typed model is a form of its own; a box that takes a secret says so and sends nothing.
-  const form = shown && !ownCard && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
+  const form = shown && !ownCard && !incompleteTrust && terminal && hasDialogProfile(agent) && lift.kind === 'unliftable' ? readForm(terminal, agent as DialogAgent) : undefined;
   if (terminal && form && (form.kind === 'multi' || form.kind === 'input')) return <AgentFormDock sessionId={sessionId} terminal={terminal} agent={agent as DialogAgent} dialog={form} answerable={answerable} guard={guard} fresh={fresh} onShowTerminal={onShowTerminal}/>;
   // A dialog that cannot be read exactly, a menu the agent reported that is not on screen, or an approval or plan decision of an
   // agent whose dialogs were never captured (Grok Build, Gemini CLI, OpenCode): the terminal has it.
@@ -258,8 +261,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     children: <pre className="agent-dialog-screen">{question}</pre>, actions: reconnect,
   }}/>;
   if (shown && !ownCard && (lift.kind === 'unliftable' || waiting === 'menu' || unreadable)) return <DialogDock sessionId={sessionId} dialog={{
-    id: 'terminal', title: t('agentPickerTitle'), fresh, status: t('agentWaitingInTerminal'),
-    children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onShowTerminal}],
+    id: incompleteTrust ? 'folder-trust-incomplete' : 'terminal', title: t('agentPickerTitle'), fresh, status: t(incompleteTrust ? 'agentTrustIncomplete' : 'agentWaitingInTerminal'),
+    children: question && <pre className="agent-dialog-screen">{question}</pre>, actions: incompleteTrust ? [] : [{id: 'terminal', label: t('agentViewShowTerminal'), tone: 'quiet', onClick: onShowTerminal}],
   }}/>;
   return null;
 }

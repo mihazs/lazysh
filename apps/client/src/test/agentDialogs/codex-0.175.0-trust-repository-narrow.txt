@@ -1,0 +1,11 @@
+  Folder access
+  /tmp/owned-trust/codex-narrow/projec
+  t/nested
+  Note: You’re in a subdirectory of a
+  Git project. Trusting will apply to
+  the repository root:
+  /tmp/owned-trust/codex-narrow/projec
+  t
+@rows codex-0.174.0-trust 5-7 2:6,7,4,5,5,6,6,1
+@rows codex-0.174.0-trust 9-10
+@rows codex-0.174.0-trust 12-12
