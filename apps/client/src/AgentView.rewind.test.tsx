@@ -119,17 +119,16 @@ describe('rewinding a Codex conversation from the Agent view in a Zellij pane',(
     expect(host.keys).toEqual([]);
     expect(screen.getByRole('alert').textContent).toBe('Clear the agent\'s input box first. Nothing was pressed.');
   });
-  it('highlights the earlier Claude prompt and leaves confirmation to the terminal; only a manually restored prompt goes in the composer',async()=>{
+  it('keeps Claude rewind native read-only on Zellij until its exact restore guard exists',async()=>{
     const host=codex('Claude Code'),shown=vi.fn();
     await mount(shown);
-    await click(edit('alpha'));
-    expect(host.keys).toEqual(['claude_open','claude_open','claude_back','claude_back']);
-    expect(host.selected).toBe(0);
-    expect(shown).toHaveBeenCalledOnce();
-    // The person restores that conversation in the terminal, which returns its prompt to the input box.
-    host.pane='reverted'; await advance(4000);
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(claudeWords[0]);
-    expect(host.keys).toEqual(['claude_open','claude_open','claude_back','claude_back']);
+    expect(edit('alpha')).toBeNull();
+    host.pane='transcript';await advance(4000);
+    const choice=screen.getByRole('button',{name:claudeWords[0]});
+    expect(choice).toHaveProperty('disabled',true);
+    expect(host.keys).toEqual([]);
+    expect(shown).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
   it('does not offer a Claude rewind while the agent works',async()=>{
     codex('Claude Code','working');

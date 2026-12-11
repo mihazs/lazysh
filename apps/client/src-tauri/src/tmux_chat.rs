@@ -11,6 +11,11 @@ use lazysh_common::codex_blocking_question::{
     BlockingQuestion,
 };
 use serde::Deserialize;
+#[path = "claude_rewind.rs"]
+mod claude_rewind;
+#[cfg(test)]
+#[path = "claude_rewind_fixture_data.rs"]
+mod rewind_fixture_data;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -160,12 +165,15 @@ pub(crate) fn input_guard(
     }
     if let Some(cursor) = editor_cursor {
         pane_checks.extend([
-            "#{==:#{cursor_flag},1}".into(),
+            format!("#{{==:#{{cursor_flag}},{}}}", u8::from(cursor.visible)),
             format!("#{{==:#{{cursor_x}},{}}}", cursor.x),
             format!("#{{==:#{{cursor_y}},{}}}", cursor.y),
             format!("#{{==:#{{pane_width}},{}}}", cursor.width),
             format!("#{{==:#{{pane_height}},{}}}", cursor.height),
         ]);
+        if !cursor.visible {
+            pane_checks.push("#{==:#{pane_current_command},claude}".into());
+        }
     }
     let all = |checks: Vec<String>| {
         checks
@@ -391,8 +399,35 @@ pub enum Input {
         key: RewindKey,
         seen: Vec<String>,
     },
+    /// A semantic Claude picker or restore operation, only on the exact selected row.
+    ClaudeRewind {
+        key: ClaudeRewindAction,
+        seen: Vec<String>,
+    },
 }
-/// The closed key set of a rewind. Claude has no Enter: its separate restore confirmation always belongs to the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeRewindAction {
+    Up,
+    Down,
+    Choose,
+    Dismiss,
+    RestoreConversation,
+    RestoreBoth,
+    RestoreCode,
+    CancelRestore,
+}
+impl ClaudeRewindAction {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Up => "Up",
+            Self::Down => "Down",
+            Self::Dismiss => "Escape",
+            _ => "Enter",
+        }
+    }
+}
+/// Opening and preselecting a rewind never automatically chooses a Claude restore.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RewindKey {
@@ -528,6 +563,7 @@ fn edited_other(seen: &[String]) -> Option<(usize, usize, &str)> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EditorCursor {
+    visible: bool,
     x: usize,
     y: usize,
     width: usize,
@@ -535,6 +571,9 @@ pub(crate) struct EditorCursor {
 }
 impl EditorCursor {
     fn parse(rows: &[String]) -> Option<Self> {
+        Self::parse_flag(rows, true)
+    }
+    fn parse_flag(rows: &[String], visible: bool) -> Option<Self> {
         let [row] = rows else {
             return None;
         };
@@ -542,13 +581,14 @@ impl EditorCursor {
         let [flag, x, y, width, height] = fields.as_slice() else {
             return None;
         };
-        if *flag != "1" {
+        if *flag != if visible { "1" } else { "0" } {
             return None;
         }
         let [x, y, width, height] =
             [*x, *y, *width, *height].map(|v| v.parse::<u16>().ok().map(usize::from));
         let (x, y, width, height) = (x?, y?, width?, height?);
         (x < width && y < height).then_some(Self {
+            visible,
             x,
             y,
             width,
@@ -598,6 +638,9 @@ pub struct AsyncOtherEditor {
 /// Whether `screen` shows `seen` as one run of rows exactly once (compared without trailing blanks): a dialog that is gone,
 /// changed, or drawn twice is not the one the card was read from.
 fn shows_once(screen: &[String], seen: &[String]) -> bool {
+    seen_start(screen, seen).is_some()
+}
+fn seen_start(screen: &[String], seen: &[String]) -> Option<usize> {
     let rows = |rows: &[String]| {
         rows.iter()
             .map(|row| row.trim_end().to_owned())
@@ -605,20 +648,19 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
     };
     let (screen, seen) = (rows(screen), rows(seen));
     if seen.is_empty() {
-        return false;
+        return None;
     }
     let mut matches = screen
         .windows(seen.len())
         .enumerate()
         .filter(|(_, run)| *run == seen);
-    let Some((start, _)) = matches.next() else {
-        return false;
-    };
-    matches.next().is_none()
+    let (start, _) = matches.next()?;
+    (matches.next().is_none()
         && blocking_question_tail_complete(
             &seen,
             screen[start + seen.len()..].iter().map(String::as_str),
-        )
+        ))
+    .then_some(start)
 }
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";
@@ -775,6 +817,11 @@ impl Input {
             Self::Rewind { key, seen } if !seen_valid(seen) || !rewind_screen_valid(*key, seen) => {
                 return Err(invalid())
             }
+            Self::ClaudeRewind { key, seen }
+                if !seen_valid(seen) || claude_rewind::selected(seen, *key).is_none() =>
+            {
+                return Err(invalid())
+            }
             _ => {}
         }
         Ok(())
@@ -802,6 +849,17 @@ impl Input {
             return Err(invalid());
         }
         if matches!(self, Self::EditAsyncOther { .. }) && source.view != View::Conversation {
+            return Err(invalid());
+        }
+        if matches!(self, Self::ClaudeRewind { .. })
+            && (source.agent != Agent::Claude || source.view != View::Conversation)
+        {
+            return Err(invalid());
+        }
+        // Rewind choices never use a generic option/key action.
+        if source.agent == Agent::Claude
+            && matches!(self, Self::Pick{seen,..}|Self::Dismiss{seen} if seen.first().is_some_and(|row|row.trim()=="Rewind"))
+        {
             return Err(invalid());
         }
         if let Self::Rewind { key, .. } = self {
@@ -922,6 +980,7 @@ impl Input {
                 if *next { "Right" } else { "Left" }
             ),
             Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
+            Self::ClaudeRewind { key, .. } => format!("send-keys -t {pane} {}", key.key()),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -1402,6 +1461,46 @@ impl Control {
         Ok(shows_once(&rows, seen))
     }
     // Same exact bound pane, with the visible caret sampled on both sides of the screen read.
+    async fn observe_claude_rewind(
+        &mut self,
+        pane: &str,
+        seen: &[String],
+        key: ClaudeRewindAction,
+        budget: &mut usize,
+    ) -> Result<Option<EditorCursor>> {
+        let Some(selection) = claude_rewind::selected(seen, key) else {
+            return Ok(None);
+        };
+        if self.pane_program(pane, budget).await? != "claude" {
+            return Ok(None);
+        }
+        let metadata=format!("display-message -p -t {pane} '#{{cursor_flag}}|#{{cursor_x}}|#{{cursor_y}}|#{{pane_width}}|#{{pane_height}}'");
+        let Some(cursor) = EditorCursor::parse_flag(&self.command(&metadata, budget).await?, false)
+        else {
+            return Ok(None);
+        };
+        let capture = format!("capture-pane -p -t {pane}");
+        let proves = |rows: &[String]| {
+            let Some(start) = seen_start(rows, seen) else {
+                return false;
+            };
+            start > 0
+                && rows.len() == cursor.height
+                && claude_rewind::rewind_frame(&rows[start - 1])
+                && rows[start + seen.len()..]
+                    .iter()
+                    .all(|row| row.trim().is_empty())
+                && cursor.y == start + selection.row
+                && selection.column.is_none_or(|column| column == cursor.x)
+        };
+        if !proves(&self.command(&capture, budget).await?)
+            || EditorCursor::parse_flag(&self.command(&metadata, budget).await?, false)
+                != Some(cursor)
+        {
+            return Ok(None);
+        }
+        Ok(proves(&self.command(&capture, budget).await?).then_some(cursor))
+    }
     async fn observe_async_other(
         &mut self,
         pane: &str,
@@ -1583,7 +1682,7 @@ impl Control {
                 }
                 bound.owner.check().map_err(|_| stale())?;
                 lease.check()?;
-                bound.next = bound.next.checked_add(1).ok_or_else(stale)?;
+                let next_operation = bound.next.checked_add(1).ok_or_else(stale)?;
                 #[cfg(test)]
                 if let Some((ready, release)) = self.chat_before_dispatch.take() {
                     let _ = ready.send(());
@@ -1591,6 +1690,20 @@ impl Control {
                     bound.owner.check()?;
                     lease.check()?;
                 }
+                if let Input::ClaudeRewind { key, seen } = &input {
+                    self.chat_ready(&bound.destination, budget).await?;
+                    let Some(cursor) = self
+                        .observe_claude_rewind(&bound.destination.pane_id, seen, *key, budget)
+                        .await?
+                    else {
+                        self.chat = Some(bound);
+                        return Err(screen());
+                    };
+                    editor_cursor = Some(cursor);
+                    bound.owner.check()?;
+                    lease.check()?;
+                }
+                bound.next = next_operation;
                 // Dispatch cutoff: after this write begins, cancellation cannot
                 // recall bytes. A failed/partial response retires the actor.
                 self.chat_dispatch(
@@ -2916,6 +3029,36 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Input>(&wire).is_err(), "{wire}");
         }
+    }
+
+    #[test]
+    fn claude_restore_semantics_are_bound_to_the_conversation_and_never_generic_keys() {
+        let seen = rewind_fixture_data::capture("code")
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let action = Input::ClaudeRewind {
+            key: ClaudeRewindAction::RestoreBoth,
+            seen: seen.clone(),
+        };
+        let mut source = ordinary_source_for(Agent::Claude);
+        source.view = View::Conversation;
+        assert!(action.validate_for(&source).is_ok());
+        assert!(!action.is_key_answer());
+        assert_eq!(action.keys("%1").unwrap(), "send-keys -t %1 Enter");
+        assert!(Input::Pick {
+            rows: 0,
+            enter: true,
+            space: false,
+            across: false,
+            seen
+        }
+        .validate_for(&source)
+        .is_err());
+        source.agent = Agent::Codex;
+        assert!(action.validate_for(&source).is_err());
+        assert!(action.validate_for(&dialog_source(Agent::Claude)).is_err());
     }
 
     #[test]

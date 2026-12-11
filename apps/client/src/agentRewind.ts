@@ -42,7 +42,7 @@ export function readRewind(screen: readonly string[]): RewindScreen {
 export const stepsBack = (prompts: readonly unknown[], index: number) => index >= 0 && index < prompts.length ? prompts.length - 1 - index : -1;
 
 export type RewindFailure = 'busy' | 'draft' | 'screen' | 'refused' | 'unread';
-export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean; /** Claude leaves its highlighted picker to the person; no restore is confirmed. */ terminal?: true} | {ok: false; reason: RewindFailure}>;
+export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean; /** Claude leaves its highlighted picker to the native card; no restore is confirmed. */ picker?: true} | {ok: false; reason: RewindFailure}>;
 type RewindKey = Extract<DialogAnswer, {kind: 'rewind'}>['key'];
 type Dependencies<K extends RewindKey> = Readonly<{
   /** The pane's rows, read again from the host. */ read: () => Promise<readonly string[]>;
@@ -102,7 +102,7 @@ export function readClaudeRewind(screen: readonly string[]): ClaudeRewind {
   return {kind: 'idle', rows: lines.slice(top, lastWhere(lines, line => !!line.trim()) + 1)};
 }
 
-/** Open the recorded Claude 2.1.326 picker, optionally highlight a uniquely named earlier prompt, and leave every Enter and restore decision to the person. */
+/** Open the recorded Claude 2.1.326 picker, optionally highlight a uniquely named earlier prompt, and leave every Enter and restore decision to the native card. */
 export async function rewindClaude({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Dependencies<'claude_open' | 'claude_back'>, steps?: number, expected?: string): Promise<Rewound> {
   const screen = async () => readClaudeRewind(await read());
   const first = await screen();
@@ -116,7 +116,7 @@ export async function rewindClaude({read, answer, pause = ms => new Promise(reso
     for (let attempt = 0; attempt < 60; attempt++) {page = await screen(); if (page.kind === 'list') break; await pause(150);}
   }
   if (page.kind !== 'list') return {ok: false, reason: 'screen'};
-  if (steps === undefined) return {ok: true, terminal: true};
+  if (steps === undefined) return {ok: true, picker: true};
   const start = page.dialog.highlighted, target = start - steps - 1, options = page.dialog.options;
   // A clipped, repeated or different prompt cannot be proved from the visible list. Do not guess its location or move the highlight.
   if (steps < 0 || target < 0 || options[start]?.label !== '(current)' || !expected || normal(options[target]?.label ?? '') !== normal(expected)
@@ -131,5 +131,5 @@ export async function rewindClaude({read, answer, pause = ms => new Promise(reso
     }
     if (page.kind !== 'list' || page.dialog.signature !== before.signature || page.dialog.highlighted !== index) return {ok: false, reason: 'screen'};
   }
-  return {ok: true, terminal: true};
+  return {ok: true, picker: true};
 }

@@ -1,4 +1,5 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
+import {rewindRestoreCapture} from '../src/test/claudeRewindFrames';
 import {openAgentView} from './fixtures/agentViewHost';
 
 /** Codex's input box and transcript as its pane draws them, sized for the fixture terminal (the recorded 100-column screens are read by Vitest). */
@@ -20,7 +21,7 @@ const standIn=(page:Page,draft='')=>page.evaluate(({idle,transcript,words,draft}
     else draw(box('? for shortcuts').map(row=>row.replace('Ask Codex to do anything',`Say ${words[selected]}`)));
   };
 },{idle:idle('? for shortcuts'),transcript,words,draft});
-const keys=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {input?:{kind:string;key?:string;seen?:string[]}}).input?.kind==='rewind'?[(action as {input:{key:string}}).input.key]:[]));
+const keys=(page:Page)=>page.evaluate(()=>window.agentViewDesign.inputs.flatMap(action=>(action as {input?:{kind:string;key?:string;seen?:string[]}}).input?.kind==='rewind'||(action as {input?:{kind:string}}).input?.kind==='claude_rewind'?[(action as {input:{key:string}}).input.key]:[]));
 /** A tap or the pointer over a message shows what it offers. */
 const editOf=async(agent:Locator,word:string)=>{
   const bubble=agent.locator(`[data-message-id="u-${word}"]`);
@@ -84,28 +85,40 @@ test('offers no rewind while the agent works',async({page})=>{
 
 const claudeIdle=(draft='')=>['',rule,`❯ ${draft}`,rule,'  ⏸ manual mode on'];
 const openClaude=(page:Page)=>openAgentView(page,{agent:'claude',state:'done',activity:'idle',messages:messages.slice(0,4),terminal:`\x1b[2J\x1b[H${claudeIdle().join('\r\n')}`});
-/** The recorded Claude picker: its first Escape is silent; its list ends at (current). No programmatic key can confirm the restore. */
-const claudePicker=(page:Page)=>page.evaluate(words=>{
+/** The recorded Claude picker: first Escape is silent, a selected prompt opens a separate explicit restore menu. */
+const claudePicker=(page:Page)=>page.evaluate(({words,restore})=>{
   let opens=0,selected=2;
+  const draw=(rows:string[])=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`);
   const list=()=>['▔'.repeat(30),'   Rewind','','   Restore the code and/or','   conversation to the point','   before…','',...words.flatMap((word,index)=>[`   ${index===selected?'❯':' '} Say ${word}`,'     No code changes','']),`   ${selected===2?'❯':' '} (current)`,'','   Enter to continue · Esc to cancel'];
   window.agentViewDesign.onAction=action=>{
     const input=action.input as {kind?:string;key?:string}|undefined;
-    if(input?.kind!=='rewind')return;
-    if(input.key==='claude_open'){if(++opens<2)return;}
-    else if(input.key==='claude_back')selected--;
-    window.agentViewDesign.screen(`\x1b[2J\x1b[H${list().join('\r\n')}`);
+    if(input?.kind==='rewind'){
+      if(input.key==='claude_open'){if(++opens<2)return;}
+      else if(input.key==='claude_back')selected--;
+      draw(list());
+    }else if(input?.kind==='claude_rewind'){
+      if(input.key==='choose')draw(restore.map(row=>row.replace('plain owned marker',`Say ${words[selected]}`)));
+      else if(input.key==='restore_conversation')draw(['','─'.repeat(30),`❯ Say ${words[selected]}`,'─'.repeat(30),'  ⏸ manual mode on']);
+    }
   };
-},words.slice(0,2));
+},{words:words.slice(0,2),restore:rewindRestoreCapture('claude-2.1.326-rewind-restore-narrow')!});
 
-test('preselects a Claude message without confirming any restore and imports its text after the person restores it',async({page})=>{
+test('preselects a Claude message and explicitly restores the conversation entirely in Agent view',async({page})=>{
   const agent=await openClaude(page);
   await claudePicker(page);
   await (await editOf(agent,'alpha')).click();
   await expect.poll(()=>keys(page)).toEqual(['claude_open','claude_open','claude_back','claude_back']);
-  await expect(agent).not.toBeVisible();
-  // The person chooses Restore conversation in the terminal, not through a lazysh key.
-  await page.evaluate(rows=>window.agentViewDesign.screen(`\x1b[2J\x1b[H${rows.join('\r\n')}`),claudeIdle('Say alpha'));
-  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+  await expect(agent).toBeVisible();
+  const picker=agent.getByRole('region',{name:'Rewind to an earlier message'});
+  await picker.getByRole('button',{name:'Say alpha'}).click();
+  const restore=agent.getByRole('region',{name:'Choose how to restore'});
+  await expect(restore).toBeVisible();
+  await expect.poll(()=>keys(page)).toEqual(['claude_open','claude_open','claude_back','claude_back','choose']);
+  await expect(restore.getByRole('button',{name:'Confirm restore conversation'})).toHaveCount(0);
+  await restore.getByRole('button',{name:'Restore conversation',exact:true}).click();
+  await restore.getByRole('button',{name:'Confirm restore conversation'}).click();
   await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('Say alpha');
-  expect(await keys(page)).toEqual(['claude_open','claude_open','claude_back','claude_back']);
+  expect(await keys(page)).toEqual(['claude_open','claude_open','claude_back','claude_back','choose','restore_conversation']);
+  await expect(restore).toHaveCount(0);
+  await expect(agent.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
 });

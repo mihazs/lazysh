@@ -99,6 +99,7 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
         | Input::SkipAsyncQuestion { .. }
         | Input::ClearAsyncQuestion { .. }
         | Input::EditAsyncOther { .. }
+        | Input::ClaudeRewind { .. }
         | Input::TypeAsyncQuestion { .. }
         | Input::PickBlockingQuestion { .. }
         | Input::NavigateBlockingQuestion { .. }

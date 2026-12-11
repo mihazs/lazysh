@@ -819,7 +819,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const digestReady=!!receiptWindow&&receiptWindow.key===cacheKey&&openedCacheKey.current===cacheKey&&sourceMatches&&shown&&visible&&access.current()&&!error&&!history.newer;
   const promptDigests=useMemo(()=>digestReady&&receiptWindow?latestPromptDigests(receiptWindow):noPromptDigests,[digestReady,receiptWindow]);
   useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text),promptDigests), [onPrompts, promptTexts, queued,promptDigests]);
-  // Codex's rewind: a prompt of the conversation, as many Left presses back from the last prompt as prompts follow it, comes back in the composer.
+  // Count prompts after the chosen one. Claude confirms in its native dock, and Codex returns the draft directly.
   const rewind = useRewind(sessionId, bound?.agent);
   const prompts = useMemo(() => turns.flatMap(turn => turn.prompt ? [turn.prompt] : []), [turns]);
   const pickerOpen=!!rewindPicker;

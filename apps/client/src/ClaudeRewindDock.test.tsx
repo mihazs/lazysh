@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import {afterEach,expect,it,vi} from 'vitest';
+import {act,cleanup,fireEvent,screen,waitFor} from '@testing-library/react';
+import {mountPicker} from './test/mountPicker';
+import {dialogScreen} from './test/agentDialogScreens';
+import {publishComposerControl} from './agentDialogAnswer';
+import {readClaudeRestore} from './claudeRewindRestore';
+import type {DialogAnswer,TerminalControl} from './ChatTerminalInput';
+
+const capture=(name:string)=>dialogScreen('claude-2.1.326-rewind-restore-'+name);
+const full=capture('code'),clipped=capture('code-clipped'),cancel=capture('cancel'),narrow=capture('narrow');
+const button=(name:string)=>screen.getByRole('button',{name}) as HTMLButtonElement;
+const ready=(name:string)=>waitFor(()=>expect(button(name).disabled).toBe(false));
+afterEach(()=>{act(()=>publishComposerControl('s',undefined));cleanup();});
+function mount(rows:string[],allowed=true) {
+  const mounted=mountPicker(rows,{agent:'Claude Code'}),sent:DialogAnswer[]=[];
+  const answer=vi.fn(async(input:DialogAnswer)=>{
+    sent.push(input);
+    if(input.kind==='claude_rewind'&&['restore_both','restore_conversation','restore_code'].includes(input.key))mounted.screenOf.set(dialogScreen('claude-input-empty').map(row=>row.trim()==='❯'?'❯ owned write marker':row));
+    if(input.kind==='claude_rewind'&&input.key==='cancel_restore')mounted.screenOf.set(dialogScreen('claude-2.1.326-rewind-narrow'));
+    return true;
+  });
+  const control:TerminalControl={ready:true,busy:false,failed:false,claudeRewind:allowed,draftEmpty:true,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:vi.fn(async()=>undefined)};
+  act(()=>publishComposerControl('s',control));return {...mounted,sent};
+}
+it('reads only the captured visible Claude restore semantics',()=>{
+  expect(readClaudeRestore(full)).toMatchObject({kind:'restore',selected:0,code:true,fullWarning:true,prompt:'owned write marker'});
+  expect(readClaudeRestore(clipped)).toMatchObject({code:true,fullWarning:false});
+  expect(readClaudeRestore(cancel)).toMatchObject({selected:4,options:[{number:2},{number:3},{number:4},{number:5},{number:6,choice:'cancel'}]});
+  expect(readClaudeRestore(narrow)).toMatchObject({code:false,selected:0,prompt:'plain owned marker'});
+  for(const rows of [full.map(row=>row.replace('Restore code and conversation','Restore code')),full.map(row=>row.replace('owned write marker','owned write marker…')),full.map(row=>row.replace('The code will be restored -1 in owned-note.txt.','The code will be unchanged.'))])expect(readClaudeRestore(rows)).toBeUndefined();
+});
+it('a default highlighted code restore requires a separate explicit native confirmation',async()=>{
+  const {sent}=mount(full);
+  await ready('Restore code and conversation');
+  expect(screen.queryByRole('button',{name:'Confirm restore code and conversation'})).toBeNull();
+  fireEvent.click(button('Restore code and conversation'));
+  await ready('Confirm restore code and conversation');
+  expect(screen.getByText(/Restored files go back whole/)).toBeTruthy();expect(screen.getByText(/Confirm only if you intend/)).toBeTruthy();
+  expect(sent).toEqual([]);
+  fireEvent.click(button('Confirm restore code and conversation'));
+  await waitFor(()=>expect(sent).toEqual([{kind:'claude_rewind',key:'restore_both',seen:expect.arrayContaining(['   ❯ 1. Restore code and conversation'])}]));
+  expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+it('a changed restore screen invalidates confirmation and does not press Enter',async()=>{
+  const {sent,screenOf}=mount(full);
+  await ready('Restore code and conversation');fireEvent.click(button('Restore code and conversation'));
+  await ready('Confirm restore code and conversation');
+  act(()=>screenOf.set(clipped));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'Confirm restore code and conversation'})).toBeNull());
+  await ready('Restore code and conversation');fireEvent.click(button('Restore code and conversation'));
+  await waitFor(()=>expect(screen.getByText('Code restore is unavailable until the full file warning is visible.')).toBeTruthy());
+  expect(sent).toEqual([]);
+});
+it('unverified backends cannot answer even a recognized restore frame',async()=>{
+  const {sent}=mount(full,false);
+  expect(button('Restore code and conversation').disabled).toBe(true);
+  fireEvent.click(button('Restore code and conversation'));
+  expect(sent).toEqual([]);expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+});
+it('Never mind is available only after it is really shown, and returns to the native picker',async()=>{
+  const {sent}=mount(cancel);
+  await ready('Never mind');fireEvent.click(button('Never mind'));
+  await ready('Return to rewind options');fireEvent.click(button('Return to rewind options'));
+  await waitFor(()=>expect(sent).toEqual([{kind:'claude_rewind',key:'cancel_restore',seen:expect.arrayContaining(['   ❯ 6. Never mind'])}]));
+  await ready('first owned marker');
+});
