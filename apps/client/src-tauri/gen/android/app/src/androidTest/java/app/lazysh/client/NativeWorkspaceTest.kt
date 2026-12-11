@@ -4048,9 +4048,12 @@ class NativeWorkspaceTest {
             println("lazysh owned agent session: await held turn and confirmed Stop")
             awaitDocument(scenario, "the held turn is working", "document.querySelector(${JSONObject.quote("$view header")})?.textContent.includes('Working')===true")
             val stop = "$view button.agent-composer-stop"
-            awaitDocument(scenario, "the stop action is ready", "Boolean(document.querySelector(${JSONObject.quote("$stop[aria-label='Request stop']")}) && !document.querySelector(${JSONObject.quote(stop)}).disabled)")
-            // Both touches use the live hit-tested control; a working turn need not make Espresso's looper idle.
-            tapOwnedControl(scenario, "$stop[aria-label='Request stop']", withoutEspresso = true)
+            val requestStop = "$stop[aria-label='Request stop']"
+            val stopDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+            awaitDocument(scenario, "the stop action is ready", "document.querySelector(${JSONObject.quote(requestStop)})?.disabled===false",
+                deadline = stopDeadline)
+            // The new held turn can move Stop between layout and touch; wait for a settled hit within the existing deadline.
+            tapOwnedControl(scenario, requestStop, withoutEspresso = true, stableUntil = stopDeadline)
             val confirm = "$stop[aria-label='Tap again to stop the agent']"
             awaitDocument(scenario, "the stop confirmation is ready", "Boolean(document.querySelector(${JSONObject.quote(confirm)}))",
                 deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3))

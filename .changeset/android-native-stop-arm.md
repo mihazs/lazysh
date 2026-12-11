@@ -2,6 +2,6 @@
 "@lazysh/client": patch
 ---
 
-test(android): use a real hit-tested touch to arm Agent view Stop
+test(android): wait for the live Agent view Stop control to settle before touch
 
-Both steps of the owned Android Stop acceptance now resolve the current visible control through native touch, without requiring an actively working UI to become Espresso-idle. Confirmation, interruption and host receipts remain strict.
+The packaged Android test now uses a stable hit target for the first Stop touch, within its existing readiness deadline. It still requires a separate native confirmation, interruption, and exact host receipts; app behavior is unchanged.
