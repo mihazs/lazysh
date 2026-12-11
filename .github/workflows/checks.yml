@@ -1236,7 +1236,7 @@ jobs:
           esac
           rmux_root=$(mktemp -d "$RUNNER_TEMP/lazysh-rmux-$version-XXXXXX")
           archive="rmux-$version-linux-x86_64"
-          sh .github/scripts/pinned-download.sh "$sha256" "$rmux_root/rmux.tar.gz" --fail --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize "$size" "https://github.com/Helvesec/rmux/releases/download/v$version/$archive.tar.gz"
+          sh .github/scripts/pinned-download.sh "$sha256" "$rmux_root/rmux.tar.gz" --fail --silent --show-error --location --retry 2 --retry-delay 1 --retry-max-time 120 --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 --max-filesize "$size" "https://github.com/Helvesec/rmux/releases/download/v$version/$archive.tar.gz"
           test "$(stat -c%s "$rmux_root/rmux.tar.gz")" -eq "$size"
           printf '%s  %s\n' "$sha256" "$rmux_root/rmux.tar.gz" | sha256sum --check --strict
           tar --extract --gzip --file "$rmux_root/rmux.tar.gz" --directory "$rmux_root" --no-same-owner --no-same-permissions

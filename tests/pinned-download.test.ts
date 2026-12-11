@@ -2,6 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
+import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, relative, resolve } from 'node:path';
 import { gitFixtureRoots, project } from './support/gitFixture';
@@ -192,33 +193,66 @@ test('the Parakeet action supplies Eigen over bounded verified HTTP/1.1 and reje
   expect(await read(githubEnv)).toBe(`LAZYSH_PARAKEET_EIGEN_ARCHIVE=${join(directory, 'lazysh-parakeet-onnxruntime', eigenStep.env.EIGEN_NAME)}\n`);
 });
 
-/** Run the Eigen step with the real curl against a local HTTPS server whose first `dropped` connections are reset. */
-async function fetchEigenThroughDroppedConnections(dropped: number) {
+async function localHttps(reply: RequestListener) {
   const { root: directory } = await roots.create();
-  const key = join(directory, 'key.pem'), cert = join(directory, 'cert.pem'), bin = join(directory, 'bin');
+  const key = join(directory, 'key.pem'), cert = join(directory, 'cert.pem');
   const openssl = Bun.spawn(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
     '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdout: 'ignore', stderr: 'ignore' });
   expect(await openssl.exited).toBe(0);
-  await mkdir(bin);
-  // Trust only the fixture certificate and skip the pinned 5 s retry delay; every other flag is the action's own.
-  await writeFile(join(bin, 'curl'), `#!/bin/sh\nexec "${Bun.which('curl')}" "$@" --cacert "${cert}" --retry-delay 0\n`, { mode: 0o700 });
+  const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, reply).listen(0, '127.0.0.1');
+  await new Promise(done => server.once('listening', done));
+  return { directory, cert, server, origin: `https://localhost:${(server.address() as AddressInfo).port}` };
+}
+
+/** Run the Eigen step with the real curl against a local HTTPS server whose first `dropped` connections are reset. */
+async function fetchEigenThroughDroppedConnections(dropped: number) {
   const versions: string[] = [];
-  const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, (request, response) => {
+  const { directory, cert, server, origin } = await localHttps((request, response) => {
     versions.push(request.httpVersion);
     if (versions.length <= dropped) return request.socket.destroy();
     response.setHeader('Content-Length', pinned.length).end(pinned);
-  }).listen(0, '127.0.0.1');
-  await new Promise(done => server.once('listening', done));
+  });
+  const bin = join(directory, 'bin');
+  await mkdir(bin);
+  // Trust only the fixture certificate and skip the pinned 5 s retry delay; every other flag is the action's own.
+  await writeFile(join(bin, 'curl'), `#!/bin/sh\nexec "${Bun.which('curl')}" "$@" --cacert "${cert}" --retry-delay 0\n`, { mode: 0o700 });
   try {
     const githubEnv = join(directory, 'github-env');
     const child = Bun.spawn(['bash', '-e', '-c', eigenStep.run], { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...eigenStep.env,
       PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: directory, GITHUB_ENV: githubEnv, EIGEN_SHA256: sha, EIGEN_SIZE: String(pinned.length),
-      EIGEN_URL: `https://localhost:${(server.address() as AddressInfo).port}/eigen.tar.gz` } });
+      EIGEN_URL: `${origin}/eigen.tar.gz` } });
     const exit = await child.exited;
     const archive = join(directory, 'lazysh-parakeet-onnxruntime', eigenStep.env.EIGEN_NAME);
     return { exit, versions, archive: await read(archive), env: await read(githubEnv) };
   } finally { server.close(); }
 }
+
+test('the pinned rmux fixture recovers from HTTP 503 within its retry bound and still refuses invalid bytes', async () => {
+  const checks = await document('.github/workflows/checks.yml');
+  const step = checks.jobs['native-linux'].steps.find((entry: any) => entry.name?.startsWith('Install the pinned official rmux 0.10.0 release'));
+  const prefix = step.run.split('\ntar --extract')[0]
+    .replace('8b3c08853b36360843121597c26d5a0bec92f3649700e807b8eea7a2f4c79388', sha)
+    .replace('size=19804406', `size=${pinned.length}`);
+  for (const [failures, served, expectedExit, expectedRequests] of [
+    [1, pinned, 0, 2],
+    [3, pinned, 22, 3],
+    [1, 'pinned fixture bytez', 1, 2],
+  ] as const) {
+    let requests = 0;
+    const { directory, cert, server, origin } = await localHttps((_request, response) => {
+      if (++requests <= failures) return response.writeHead(503).end();
+      response.setHeader('Content-Length', served.length).end(served);
+    });
+    const cache = join(directory, 'cache');
+    try {
+      const command = prefix.replace('https://github.com/Helvesec/rmux/releases/download/v$version/$archive.tar.gz', `${origin}/fixture.tar.gz`);
+      const result = Bun.spawn(['bash', '-e', '-c', command], { cwd: project, stdout: 'pipe', stderr: 'pipe',
+        env: { ...process.env, RUNNER_TEMP: directory, LAZYSH_PINNED_DOWNLOADS: cache, LAZYSH_RMUX_FIXTURE_RELEASE: '0.11.0', CURL_CA_BUNDLE: cert } });
+      expect({exit:await result.exited,requests}).toEqual({exit:expectedExit,requests:expectedRequests});
+      expect(await read(join(cache, sha))).toBe(expectedExit === 0 ? pinned : undefined);
+    } finally { server.close(); }
+  }
+}, 30_000);
 
 test('the Eigen step recovers from reset HTTPS connections within its retry bound and fails once recovery is exhausted', async () => {
   const recovered = await fetchEigenThroughDroppedConnections(3);
