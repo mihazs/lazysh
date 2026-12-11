@@ -6947,11 +6947,11 @@ class NativeWorkspaceTest {
                 return reply
             }
         }
-        /** Polls the host's closed `observe` facts until `accept` holds; the host fails the call itself if an original process is gone. */
-        fun awaitFact(stage: String, seconds: Long, accept: (JSONObject) -> Boolean): JSONObject {
+        /** Polls the host's closed facts until `accept` holds; the host fails the call itself if an original process is gone. */
+        fun awaitFact(stage: String, seconds: Long, action: String = "observe", accept: (JSONObject) -> Boolean): JSONObject {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
             while (true) {
-                val facts = control("observe")
+                val facts = control(action)
                 if (accept(facts)) return facts
                 assertTrue("Owned host fact not reached at $stage: $facts", System.nanoTime() < deadline)
                 Thread.sleep(250)
@@ -7941,7 +7941,9 @@ class NativeWorkspaceTest {
 
                 // History: a real round trip to the service lists the upload; its thumbnail is fetched and decoded natively.
                 click("Refresh upload history")
-                awaitPanel("the history lists the upload", "Array.from(document.querySelectorAll('$panel ul li strong')).map(x=>x.textContent).join()===${JSONObject.quote(name)}")
+                // Upload already puts this row in the local list; its presence cannot prove a history round trip.
+                parity.awaitFact("sharing history request reached the service", 30, action = "share") { it.getJSONObject("requests").getInt("history") > 0 }
+                awaitPanel("the refreshed history lists the upload", "Array.from(document.querySelectorAll('$panel ul li strong')).map(x=>x.textContent).join()===${JSONObject.quote(name)} && Array.from(document.querySelectorAll('$panel button')).some(x=>x.textContent.trim()==='Refresh upload history'&&!x.disabled) && !document.querySelector('$panel [role=alert]')")
                 assertTrue("History read the service", state("after history", 1, 1, 0, 0).getJSONArray("shares").length() == 1)
                 click("Load thumbnail for $name")
                 awaitPanel("the thumbnail shows the uploaded pixels", """(()=>{
