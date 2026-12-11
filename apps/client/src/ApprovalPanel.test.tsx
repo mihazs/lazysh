@@ -34,7 +34,7 @@ it("binds an explicit decision to the exact pending request without terminal inp
   ]);
   fireEvent.click(allow);
   await screen.findByText(
-    "Only requests from a waiting lazysh approval hook can be answered here. Other agent prompts stay in the terminal.",
+    "Only requests from a waiting lazysh approval hook can be answered here.",
   );
   expect(invoke).toHaveBeenLastCalledWith("resolve_agent_approval", {
     sessionId: "ssh1",

@@ -2176,7 +2176,7 @@ export const english = {
   agentsInvalidSession: "Invalid agent session.",
   approvalsTitle: "Pending approvals",
   approvalsRefresh: "Refresh approvals",
-  approvalsHint: "Only requests from a waiting lazysh approval hook can be answered here. Other agent prompts stay in the terminal.",
+  approvalsHint: "Only requests from a waiting lazysh approval hook can be answered here.",
   approvalsExpires: "Expires {{time}}",
   approvalsDeny: "Deny request",
   approvalsAllow: "Allow this request",
