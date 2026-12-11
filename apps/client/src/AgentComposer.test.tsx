@@ -696,6 +696,30 @@ it('runs the chosen paperclip row once and closes the menu: a file or photo pick
   fireEvent.click(clip);expect(screen.queryByRole('group',{name:t('attachmentOptions')})).toBeNull();
 });
 
+it('adds the edited upload prompt to the native draft without staging terminal input',async()=>{
+  await bound(own());const sent=uploads();
+  type('Keep the existing draft');
+  fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));
+  fireEvent.click(screen.getByRole('menuitem',{name:t('attachmentOptions')}));
+  const options=within(screen.getByRole('group',{name:t('attachmentOptions')}));
+  fireEvent.change(options.getByLabelText(t('attachmentChooseLabel')),{target:{files:[attachmentFile(undefined,'notes.txt','text/plain')]}});
+  fireEvent.click(await options.findByRole('button',{name:t('attachmentUpload')}));
+  await options.findByLabelText(t('attachmentHostPath'));
+  fireEvent.click(options.getByText(t('attachmentOtherActions')));
+  expect(options.queryByRole('button',{name:t('attachmentStage')})).toBeNull();
+  const prompt=`Review ${uploaded('notes.txt')} carefully.
+Then summarize.`;
+  fireEvent.change(options.getByLabelText(t('attachmentPrompt')),{target:{value:prompt}});
+  const dispatch=vi.spyOn(window,'dispatchEvent');
+  fireEvent.click(options.getByRole('button',{name:'Add prompt to draft'}));
+  expect(box().value).toBe(`Keep the existing draft
+${prompt}`);
+  expect(document.activeElement).toBe(box());
+  expect(sent).toEqual(['notes.txt']);
+  expect(inputs()).toEqual([]);
+  expect(dispatch.mock.calls.some(([event])=>event.type==='lazysh-prompt-draft')).toBe(false);
+});
+
 it('waits for IME composition to commit before inserting an uploaded file',async()=>{
   await bound(own());const hold:{release?:()=>void}={};uploads(hold);
   fireEvent.click(screen.getByRole('button',{name:t('chatAddAttachment')}));

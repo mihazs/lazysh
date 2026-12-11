@@ -2451,6 +2451,8 @@ const translations = {
   attachmentPasteUnavailable: ["Este caminho enviado não está mais disponível para este terminal. Reabra Anexos e confira antes de colar.", "Esta ruta subida ya no está disponible para esta terminal. Abre Adjuntos de nuevo y revísala antes de pegarla."],
   attachmentPrompt: ["Prompt editável", "Prompt editable"],
   attachmentCopyPrompt: ["Copiar prompt", "Copiar prompt"],
+  attachmentAddPromptToDraft: ["Adicionar prompt ao rascunho", "Añadir indicación al borrador"],
+  attachmentAgentReview: ["Revise o rascunho na visualização do agente antes de enviar.", "Revisa el borrador en la vista del agente antes de enviarlo."],
   attachmentStage: ["Preparar no terminal", "Preparar en el terminal"],
   attachmentReview: ["Revise o rascunho no terminal do agente desejado quando estiver pronto.", "Revisa el borrador en el terminal del agente deseado cuando esté listo."],
   attachmentPromptTemplate: ["Revise o arquivo anexado {{path}}.", "Revisa el archivo adjunto {{path}}."],

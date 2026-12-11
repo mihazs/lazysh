@@ -2452,6 +2452,8 @@ export const english = {
   attachmentPasteUnavailable: "This uploaded path is no longer available for this terminal. Reopen Attachments and review it before pasting.",
   attachmentPrompt: "Editable prompt",
   attachmentCopyPrompt: "Copy prompt",
+  attachmentAddPromptToDraft: "Add prompt to draft",
+  attachmentAgentReview: "Review the draft in Agent view before sending.",
   attachmentStage: "Stage in terminal",
   attachmentReview: "Review the draft in the intended agent terminal when ready.",
   attachmentPromptTemplate: "Please review the attached file {{path}}.",
