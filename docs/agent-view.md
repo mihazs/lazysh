@@ -594,7 +594,7 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   The composer keeps the draft and attachments. Only a fresh, positively verified
   empty editor clears its matching accepted transfer receipt; no automatic Send follows.
   An unverified or already
-  partially mirrored editor keeps the draft natively; no blind resend occurs.
+  partially mirrored editor keeps the draft natively; no blind resend occurs. For a visible normal Claude Code editor whose exact text cannot be verified, explicitly confirm discarding the current editor. The native draft and attachments remain; each clear step proves progress and Send is restored only after a verified empty editor. A separate Send is always required.
   Streaming requires an observable bracketed-paste mode (verified on tmux 3.8;
   tmux 3.4 cannot report it). If the pane cannot prove that mode, the native draft
   stays intact and no staging or editor input occurs. Herdr, Zellij and other
