@@ -70,7 +70,7 @@ export const config: WebdriverIO.Config = {
       // LAZYSH_E2E_HOSTS=ssh,herdr,tmux (default ssh; empty for none). Workers inherit these variables.
       const kinds = hostKinds();
       if (kinds.length) {
-        hosts = await startHosts({adb: adbFor(serial), kinds});
+        hosts = await startHosts({adb: adbFor(serial), serial, kinds});
         process.env[ENDPOINTS_ENV] = hosts.endpointFile;
         process.env.LAZYSH_E2E_NONCE = hosts.nonce;
       }

@@ -98,6 +98,27 @@ test('each owned history worker starts at the newest tail, including retries on 
   } finally { await hosts.stop(); }
 });
 
+test('owned Mosh uses the emulator host address without a TCP reverse and retires only its fixture', async () => {
+  const events: string[] = [];
+  const hosts = await startHosts({adb: adbFor(SERIAL, fake.binary), serial: 'emulator-5580', kinds: ['ssh', 'mosh'], fixtures: {
+    ssh: async () => stub(4211, events, 'ssh'), mosh: async () => stub(4212, events, 'mosh'),
+  }});
+  expect(await readEndpoint('mosh', hosts.endpointFile)).toMatchObject({kind: 'mosh', host: '10.0.2.2', port: 4212});
+  expect(await reverses()).toEqual(['tcp:4211']);
+  await hosts.stop();
+  expect(await reverses()).toEqual([]);
+  expect(events).toEqual(['mosh:stop reverses=0', 'ssh:stop reverses=0']);
+});
+
+test('owned Mosh refuses a non-emulator serial before starting the host', async () => {
+  const events: string[] = [];
+  await expect(startHosts({adb: adbFor(SERIAL, fake.binary), serial: 'physical-phone', kinds: ['mosh'],
+    fixtures: {mosh: async () => { events.push('started'); return stub(4212, events, 'mosh'); }}}))
+    .rejects.toThrow('explicitly selected owned Android emulator');
+  expect(events).toEqual([]);
+  expect(await reverses()).toEqual([]);
+});
+
 test('no live Herdr or tmux variable reaches a fixture child, and the caller gets them back', async () => {
   let childKeys: string[] = [];
   const hosts = await startHosts({adb: adbFor(SERIAL, fake.binary), kinds: ['ssh'], fixtures: {ssh: async () => {
@@ -149,6 +170,7 @@ test('host names carry the run nonce, and the kinds of a run are validated', () 
   expect(hostName('smoke', 'a1b2')).toBe('e2e-a1b2-smoke');
   expect(() => hostName('smoke', undefined)).toThrow('LAZYSH_E2E_NONCE is unset');
   expect(hostKinds('ssh, tmux')).toEqual(['ssh', 'tmux']);
+  expect(hostKinds('mosh')).toEqual(['mosh']);
   expect(hostKinds('tmux,sftp')).toEqual(['tmux', 'sftp']);
   expect(() => hostKinds('ssh,zellij')).toThrow('Unknown LAZYSH_E2E_HOSTS entries: zellij');
 });
@@ -156,6 +178,7 @@ test('host names carry the run nonce, and the kinds of a run are validated', () 
 test('Herdr joins the default hosts only when all three of its binaries are given', () => {
   const tools = {LAZYSH_TEST_HERDR: '/h', LAZYSH_TEST_AGENT_BIN: '/a', LAZYSH_TEST_RECEIVER_BIN: '/r'};
   expect(defaultHostKinds({})).toBe('ssh,sftp');
+  expect(defaultHostKinds({LAZYSH_NATIVE_MOSH_SERVER: '/mosh-server'})).toBe('ssh,sftp,mosh');
   expect(defaultHostKinds({...tools, LAZYSH_TEST_RECEIVER_BIN: ''})).toBe('ssh,sftp');
   expect(defaultHostKinds(tools)).toBe('ssh,sftp,herdr,herdr-agents');
   expect(defaultHostKinds({...tools, LAZYSH_TEST_TMUX: '/tmux'})).toBe('ssh,sftp,herdr,herdr-agents,tmux-launch');

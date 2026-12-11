@@ -2604,6 +2604,8 @@ jobs:
           printf '%s\n' "LAZYSH_TEST_HERDR_GUARDED=$PWD/herdr" >> "$GITHUB_ENV"
       - *android-owned-host-dependencies
       - *android-owned-namespace
+      - name: Select the installed Mosh server for owned Appium tests
+        run: echo "LAZYSH_NATIVE_MOSH_SERVER=/usr/bin/mosh-server" >> "$GITHUB_ENV"
       - name: Install dependencies for the owned New agent tmux fixture
         if: github.event_name != 'pull_request'
         run: sudo sh .github/scripts/apt-install.sh --no-update tmux libevent-dev bison

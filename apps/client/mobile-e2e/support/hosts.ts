@@ -7,11 +7,11 @@ import {TmuxFixture} from '../../../../tests/support/androidTmux';
 import {SshFixture} from '../../../../tests/support/sshFixture';
 import type {Adb} from './device';
 
-// Owned SSH, Herdr and tmux hosts for the suite: the fixtures of the instrumented and desktop suites, started in onPrepare
-// and reached from the guest through `adb reverse`. Nothing here ever touches a personal Herdr, tmux or SSH server.
+// Owned SSH, Mosh, Herdr and tmux hosts for the suite: the fixtures of the instrumented and desktop suites, started in onPrepare
+// and reached from the guest through `adb reverse` (Mosh needs the emulator host address for UDP). Nothing here touches a personal server.
 
-export type HostKind = 'ssh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'tmux' | 'tmux-launch' | 'sftp';
-export const HOST_KINDS: readonly HostKind[] = ['ssh', 'herdr', 'herdr-guarded', 'herdr-agents', 'tmux', 'tmux-launch', 'sftp'];
+export type HostKind = 'ssh' | 'mosh' | 'herdr' | 'herdr-guarded' | 'herdr-agents' | 'tmux' | 'tmux-launch' | 'sftp';
+export const HOST_KINDS: readonly HostKind[] = ['ssh', 'mosh', 'herdr', 'herdr-guarded', 'herdr-agents', 'tmux', 'tmux-launch', 'sftp'];
 /** What a spec needs to reach one owned host. `privateKey` is a secret: never log it or put it on a screen that is captured. */
 export interface Endpoint {kind: HostKind; host: string; port: number; username: string; fingerprint: string; privateKey: string; prompt: string; directory: string}
 export interface Fixture {ssh: Pick<SshFixture, 'port' | 'username' | 'fingerprint' | 'privateKey' | 'prompt' | 'directory'>; stop(): Promise<void>; history?(offset?: number): ReturnType<HerdrFixture['history']>; historyDiagnostic?(): ReturnType<HerdrFixture['historyDiagnostic']>}
@@ -30,6 +30,12 @@ async function startHerdr(binaryVariable?: 'LAZYSH_TEST_HERDR_GUARDED'): Promise
 
 export const defaultFixtures: FixtureFactories = {
   ssh: async () => { const ssh = await SshFixture.start(); return {ssh, stop: () => ssh.stop()}; },
+  mosh: async () => {
+    const moshBinary = process.env.LAZYSH_NATIVE_MOSH_SERVER;
+    if (!moshBinary?.startsWith('/')) throw new Error('An explicit owned Mosh server executable is required');
+    const ssh = await SshFixture.start(undefined, {privateTtyGroup: true, moshBinary, observeMoshBootstraps: true});
+    return {ssh, stop: () => ssh.stop()};
+  },
   herdr: startHerdr,
   'herdr-guarded': () => startHerdr('LAZYSH_TEST_HERDR_GUARDED'),
   // Stock Herdr with a Codex conversation, a blocked and a Claude agent, and a recorded account report (see `agentsFixture`).
@@ -93,11 +99,12 @@ export async function failedHerdrHistory(hosts: OwnedHosts | undefined, exitCode
 
 export interface StartOptions {
   adb: Adb;
+  serial?: string;
   kinds: readonly HostKind[];
   fixtures?: FixtureFactories;
 }
 
-export async function startHosts({adb, kinds, fixtures = defaultFixtures}: StartOptions): Promise<OwnedHosts> {
+export async function startHosts({adb, serial, kinds, fixtures = defaultFixtures}: StartOptions): Promise<OwnedHosts> {
   const saved = Object.fromEntries(LIVE_VARIABLES.map(name => [name, process.env[name]]));
   for (const name of LIVE_VARIABLES) delete process.env[name];
   const directory = await mkdtemp(join(tmpdir(), 'lazysh-mobile-e2e-run-'));
@@ -116,15 +123,19 @@ export async function startHosts({adb, kinds, fixtures = defaultFixtures}: Start
     await chmod(directory, 0o700);
     const endpoints: Partial<Record<HostKind, Endpoint>> = {};
     for (const kind of kinds) {
+      // An adb reverse is TCP-only; Mosh's SSH bootstrap and UDP datagrams need the actual emulator host.
+      if (kind === 'mosh' && !/^emulator-[0-9]{4,5}$/.test(serial ?? '')) throw new Error('Mosh acceptance requires an explicitly selected owned Android emulator');
       const start = fixtures[kind];
       if (!start) throw new Error(`No fixture for the ${kind} host`);
       const fixture = await start();
       started.push([kind, fixture]);
       const {ssh} = fixture;
-      // --no-rebind: never replace a forward somebody else owns.
-      await adb('reverse', '--no-rebind', `tcp:${ssh.port}`, `tcp:${ssh.port}`);
-      reversed.push(ssh.port);
-      endpoints[kind] = {kind, host: '127.0.0.1', port: ssh.port, username: ssh.username, fingerprint: ssh.fingerprint, privateKey: ssh.privateKey, prompt: ssh.prompt, directory: ssh.directory};
+      if (kind !== 'mosh') {
+        // --no-rebind: never replace a forward somebody else owns.
+        await adb('reverse', '--no-rebind', `tcp:${ssh.port}`, `tcp:${ssh.port}`);
+        reversed.push(ssh.port);
+      }
+      endpoints[kind] = {kind, host: kind === 'mosh' ? '10.0.2.2' : '127.0.0.1', port: ssh.port, username: ssh.username, fingerprint: ssh.fingerprint, privateKey: ssh.privateKey, prompt: ssh.prompt, directory: ssh.directory};
     }
     const endpointFile = join(directory, 'endpoints.json');
     await writeFile(endpointFile, JSON.stringify({nonce, endpoints}), {mode: 0o600});
@@ -157,6 +168,7 @@ export const hostName = (label: string, nonce = runNonce()) => `e2e-${nonce}-${l
 /** The hosts a run starts when LAZYSH_E2E_HOSTS is unset: SSH and SFTP, plus Herdr (stock, and the guarded build when given) when its owned binaries are given (the Agent view journey needs it) and the tmux launcher when its owned binaries are provided. */
 export const defaultHostKinds = (env: NodeJS.ProcessEnv = process.env) => {
   const kinds: HostKind[] = ['ssh', 'sftp'];
+  if (env.LAZYSH_NATIVE_MOSH_SERVER) kinds.push('mosh');
   if (env.LAZYSH_TEST_AGENT_BIN && env.LAZYSH_TEST_RECEIVER_BIN) {
     if (env.LAZYSH_TEST_HERDR) kinds.push('herdr', 'herdr-agents');
     if (env.LAZYSH_TEST_HERDR_GUARDED) kinds.push('herdr-guarded');

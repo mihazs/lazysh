@@ -28,7 +28,7 @@ export async function connectOwnedHost(options: {kind?: HostKind; label?: string
 /** From an open Add host editor: fills in the owned endpoint, saves it, signs in with its key and trusts the fingerprint it shows. */
 export async function fillAndConnect(name: string, endpoint: Endpoint, remember = false) {
   await HostEditor.fill({name, hostname: endpoint.host, port: endpoint.port, username: endpoint.username});
-  await HostEditor.useSsh();
+  await HostEditor.useTransport(endpoint.kind === 'mosh' ? 'mosh' : 'ssh');
   await HostEditor.saveHost();
   await HostsList.connectTo(name);
   await ConnectDialog.signIn(endpoint.privateKey, remember);

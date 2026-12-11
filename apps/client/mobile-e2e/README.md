@@ -30,6 +30,9 @@ Before the first spec the launcher starts owned hosts from `tests/support` and f
 (these need `LAZYSH_TEST_HERDR`, `LAZYSH_TEST_AGENT_BIN` and `LAZYSH_TEST_RECEIVER_BIN`, or `LAZYSH_TEST_TMUX`), or empty for
 none. Set `LAZYSH_TEST_HERDR_GUARDED` to add the separate `herdr-guarded` host. That host also needs the companion and receiver
 binaries. Appium CI verifies both Herdr artifacts from the same run and starts the stock and guarded endpoints independently.
+Set `LAZYSH_NATIVE_MOSH_SERVER` to the absolute path of the installed Mosh server to add the owned `mosh` host (CI sets it).
+Its SSH bootstrap and UDP stream go directly through the explicitly selected Android emulator’s host loopback address
+(`10.0.2.2`); no TCP reverse is created for it. The Mosh keyboard-resize spec requires that host, not a physical or Waydroid guest.
 The endpoint, fingerprint and private key are in a mode-0600 file in a per-run mode-0700 directory
 (`LAZYSH_E2E_ENDPOINTS`); they are never logged, and the Appium log filters redact clipboard content and key blocks.
 
