@@ -1,0 +1,2 @@
+- preserve exact prompt receipts in bounded Claude Code and Codex history
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.41.0
