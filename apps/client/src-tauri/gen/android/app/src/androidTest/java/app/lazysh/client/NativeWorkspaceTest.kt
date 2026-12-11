@@ -290,13 +290,16 @@ class NativeWorkspaceTest {
         return true
     }
 
+    private fun dispatchEvaluation(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long, receive: (String) -> Unit): Boolean =
+        NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
+            dispatchEvaluationIfPresent(activity.window.decorView, expression, receive)
+        } == true
+
     private fun evaluateIfPresent(
         scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000,
         unavailableIfCallbackMissed: Boolean = false,
     ): String? = awaitWebViewReadback(timeoutMillis, unavailableIfCallbackMissed) { receive ->
-        NativeActivityFixture.onActivity(scenario, timeoutMillis) { activity ->
-            dispatchEvaluationIfPresent(activity.window.decorView, expression, receive)
-        } == true
+        dispatchEvaluation(scenario, expression, timeoutMillis, receive)
     }
 
     private fun evaluate(scenario: ActivityScenario<MainActivity>, expression: String, timeoutMillis: Long = 30_000): String =
@@ -4046,9 +4049,8 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "the held turn is working", "document.querySelector(${JSONObject.quote("$view header")})?.textContent.includes('Working')===true")
             val stop = "$view button.agent-composer-stop"
             awaitDocument(scenario, "the stop action is ready", "Boolean(document.querySelector(${JSONObject.quote("$stop[aria-label='Request stop']")}) && !document.querySelector(${JSONObject.quote(stop)}).disabled)")
-            // The confirmation is short-lived; the second touch re-resolves the current hit-tested control, not a stale WebElement.
-            val stopButton = onWebView().withElement(findElement(Locator.CSS_SELECTOR, stop))
-            stopButton.perform(webScrollIntoView()).perform(webClick())
+            // Both touches use the live hit-tested control; a working turn need not make Espresso's looper idle.
+            tapOwnedControl(scenario, "$stop[aria-label='Request stop']", withoutEspresso = true)
             val confirm = "$stop[aria-label='Tap again to stop the agent']"
             awaitDocument(scenario, "the stop confirmation is ready", "Boolean(document.querySelector(${JSONObject.quote(confirm)}))",
                 deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3))
@@ -4823,15 +4825,18 @@ class NativeWorkspaceTest {
                     .put("windowFocused", web?.hasWindowFocus()).put("textEditor", web?.onCheckIsTextEditor())
                     .put("attached", web?.isAttachedToWindow).put("imeVisible", SoftKeyboard.visible(activity.window)).toString()
             }
-            val dom = evaluateIfPresent(scenario, """
+            val expression = """
                 (()=>{const f=document.querySelector(${JSONObject.quote(selector)}),r=f?.getBoundingClientRect(),a=document.activeElement;
                   if(!f||!r)return {present:false,active:a?.tagName};
                   const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
                   return {present:true,focused:a===f,active:a?.tagName,disabled:f.disabled,readOnly:f.readOnly,
                     hidden:Boolean(f.closest('[hidden],[inert]')),hit:Boolean(hit&&f.contains(hit)),bounds:[r.left,r.top,r.right,r.bottom],
                     viewport:[innerWidth,innerHeight,visualViewport?.height,visualViewport?.offsetTop],draftLength:f.value.length};})()
-            """, budget)
-            return "native=$native dom=$dom"
+            """
+            val dom = observePasteFocusReadback(budget) { receive -> dispatchEvaluation(scenario, expression, budget, receive) }
+            val evidence = "native=${native ?: "unavailable"} dom=${dom.value ?: "unavailable"} dispatchConfirmed=${dom.dispatchConfirmed} callback=${dom.value != null} domMs=${dom.elapsedMillis}"
+            if (dom.value == null) println("lazysh owned paste focus diagnostic unavailable: phase=$phase $evidence")
+            return evidence
         }
         fun mark(next: String) { phase = next; phaseStarted = System.nanoTime() }
         fun requireTime() {
@@ -4855,6 +4860,7 @@ class NativeWorkspaceTest {
         requireTime()
         focusMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - phaseStarted)
         if (withoutEspresso) beforeTouch = pasteFocusEvidence(remaining().coerceAtMost(250))
+        requireTime()
         mark("dom-click")
         if (withoutEspresso) tapOwnedControl(scenario, selector, true, stableUntil = pasteDeadline)
         else onWebView().withElement(findElement(Locator.CSS_SELECTOR, selector)).perform(webClick())

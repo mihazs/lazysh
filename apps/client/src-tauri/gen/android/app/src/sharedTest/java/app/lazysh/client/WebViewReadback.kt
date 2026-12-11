@@ -20,3 +20,15 @@ internal fun awaitWebViewReadback(
     }
     return result.get()
 }
+
+/** A paste-focus diagnostic is evidence, not the later strict focus/readback assertion. */
+internal data class PasteFocusReadback(val value: String?, val dispatchConfirmed: Boolean, val elapsedMillis: Long)
+
+internal fun observePasteFocusReadback(timeoutMillis: Long, dispatch: ((String) -> Unit) -> Boolean): PasteFocusReadback {
+    val started = System.nanoTime()
+    var dispatched = false
+    val value = awaitWebViewReadback(timeoutMillis, true) { receive ->
+        dispatch(receive).also { dispatched = it }
+    }
+    return PasteFocusReadback(value, dispatched, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started))
+}
