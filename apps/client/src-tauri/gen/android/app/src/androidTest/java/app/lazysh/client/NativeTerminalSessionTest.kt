@@ -328,8 +328,8 @@ class NativeTerminalSessionTest {
         }
         try {
             val (x, y, width) = printAtTop(line)
-            fun selectWord() {
-                assertEquals("the long press reached the native pane", true, device.swipe(x, y, x, y, 150))
+            fun selectWord(atX: Int = x, atY: Int = y) {
+                assertEquals("the long press reached the native pane", true, device.swipe(atX, atY, atX, atY, 150))
                 until("both native selection handles", 15, "document.querySelectorAll('[data-selection-handle]').length === 2")
             }
             selectWord()
@@ -344,6 +344,49 @@ class NativeTerminalSessionTest {
             device.waitForIdle()
             copySelection(line)
             evidence.put("nativeSelectionHandleCopy", true)
+            until("the copied range to close", 15, "!document.querySelector('.terminal-selection-tools')")
+
+            // A keyboard visibility change must not act as an outside tap or change the selected text.
+            val imeSetting = "show_ime_with_hard_keyboard"
+            val previousIme = shell("settings get secure $imeSetting").decodeToString().trim()
+            fun keyboardVisible() = ui { activity -> SoftKeyboard.visible(activity.window) }
+            try {
+                shell("settings put secure $imeSetting 1")
+                val beforeHide = coreGrid(id)
+                val wasVisible = keyboardVisible()
+                ui { activity -> SoftKeyboard.set(activity.window, false) }
+                PageDriver.poll("the keyboard to hide before selection", 30) {
+                    (!keyboardVisible() && (!wasVisible || coreGrid(id).second > beforeHide.second)).takeIf { it }
+                }
+                val (selectionX, selectionY) = printAtTop(line)
+                selectWord(selectionX, selectionY)
+                val unoccluded = coreGrid(id)
+                val editor = terminalEditor()
+                ui { activity -> editor.requestFocus(); SoftKeyboard.set(activity.window, true) }
+                PageDriver.poll("the real keyboard to reduce the selected terminal grid", 30) {
+                    (keyboardVisible() && coreGrid(id).second < unoccluded.second).takeIf { it }
+                }
+                // The previous clipboard contains the full line, so stale clipboard text cannot pass this assertion.
+                copySelection(marker)
+                evidence.put("nativeSelectionCopyAfterKeyboardOpen", true)
+                until("the resized word selection to close", 15, "!document.querySelector('.terminal-selection-tools')")
+
+                ui { activity -> editor.requestFocus(); SoftKeyboard.set(activity.window, true) }
+                PageDriver.poll("the keyboard to show before selecting again", 30) { keyboardVisible().takeIf { it } }
+                val (closeX, closeY, closeWidth) = printAtTop(line)
+                selectWord(closeX + ((marker.length + 1) * closeWidth).roundToInt(), closeY)
+                val occluded = coreGrid(id)
+                ui { activity -> SoftKeyboard.set(activity.window, false) }
+                PageDriver.poll("hiding the keyboard to give the selected terminal rows back", 30) {
+                    (!keyboardVisible() && coreGrid(id).second > occluded.second).takeIf { it }
+                }
+                copySelection("next")
+                evidence.put("nativeSelectionCopyAfterKeyboardClose", true)
+            } finally {
+                ui { activity -> SoftKeyboard.set(activity.window, false) }
+                shell("settings ${if (previousIme == "null") "delete secure $imeSetting" else "put secure $imeSetting $previousIme"}")
+                PageDriver.poll("the keyboard to return to hidden", 30) { (!keyboardVisible()).takeIf { it } }
+            }
 
             val url = "https://example.com/lazysh"
             val (linkX, linkY) = printAtTop(url)
