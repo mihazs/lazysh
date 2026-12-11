@@ -1,0 +1,6 @@
+- use the supported Windows account command in the older companion probe
+- preserve the full initial launch text when it exceeds the command argument limit
+- keep server setup open when clicked as the connection settles
+- require actual guest keyboard keys in native acceptance
+- avoid a quality drop while a borderline frame acknowledgement is in flight
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.43.4

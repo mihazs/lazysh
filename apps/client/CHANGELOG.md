@@ -1,5 +1,74 @@
 # @lazysh/client
 
+## 2.43.4
+
+### Patch Changes
+
+- test(tmux): retain the exact class of a reporting-fixture submission mismatch ([#4637](https://github.com/mihazs/lazysh/pull/4637))
+
+  <details><summary>Details</summary>
+
+  A failed owned tmux prompt replay now names only bounded match counts, expected prompt positions, and readiness/hold transition counts. The exact delivery, key, pane and lifecycle assertions are unchanged; this retains evidence without exposing input.
+
+  </details>
+- test(android): exercise Share link copy with an actual focused user gesture ([#4638](https://github.com/mihazs/lazysh/pull/4638))
+
+  <details><summary>Details</summary>
+
+  The owned share-service acceptance now taps its exact visible Copy button and verifies a trusted, active, focused browser click before checking the system clipboard and the existing recipient/service receipts. A synthetic WebView click is not accepted as physical input.
+
+  </details>
+- fix(test): use the supported Windows account command in the older companion probe ([#4640](https://github.com/mihazs/lazysh/pull/4640))
+
+  <details><summary>Details</summary>
+
+  The owned Windows OpenSSH acceptance fixture uses System32 whoami without
+  format switches so it can verify the same account under both Windows shells.
+
+  </details>
+- fix(agents): preserve the full initial launch text when it exceeds the command argument limit ([#4634](https://github.com/mihazs/lazysh/pull/4634))
+
+  <details><summary>Details</summary>
+
+  The native launcher no longer silently clips pasted text at 2,000 characters. Review retains the entire text and reports the existing UTF-8 byte limit without sending a launch request. Arbitrary-size initial draft handoff is a separate follow-up.
+
+  </details>
+- fix(herdr): keep server setup open when clicked as the connection settles ([#4647](https://github.com/mihazs/lazysh/pull/4647))
+
+  <details><summary>Details</summary>
+
+  Healthy navigation still starts with setup collapsed. An explicit open now survives the first server update; switching hosts or servers still resets to that connection's defaults.
+
+  </details>
+- fix(test): require actual guest keyboard keys in native acceptance ([#4466](https://github.com/mihazs/lazysh/pull/4466))
+
+  <details><summary>Details</summary>
+
+  The native keyboard-open test now distinguishes visible IME insets from a software keyboard whose keys are exposed. The owned-emulator run uses the existing reversible keyboard preparation; app input behavior is unchanged.
+
+  </details>
+- test(herdr): verify desktop draft recovery when a stock Herdr server is replaced ([#4649](https://github.com/mihazs/lazysh/pull/4649))
+
+  <details><summary>Details</summary>
+
+  Exercise a confirmed send against a replacement server with the same pane ID. The old confirmation is retired, the draft stays in Chat, and neither server receives the draft. No default or runtime behavior changes.
+
+  </details>
+- test(android): verify imported CJK font cell alignment and wide-character wrap ([#4433](https://github.com/mihazs/lazysh/pull/4433))
+
+  <details><summary>Details</summary>
+
+  Measure the actual Android WebView screenshot of the selected fixture font and all mixed-width rows.
+
+  </details>
+- test(agents): exercise local Agent view switching and launch review on desktop and phone ([#4633](https://github.com/mihazs/lazysh/pull/4633))
+
+  <details><summary>Details</summary>
+
+  Browser checks now cover exact local tmux prompt receipt and retained terminal history, plus reviewed existing-folder, new-folder and worktree launches into a new local Agent view.
+
+  </details>
+
 ## 2.43.3
 
 ### Patch Changes
