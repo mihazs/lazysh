@@ -370,21 +370,27 @@ fn exact_claude_prompt_receipts_survive_clipping_queue_and_branch_selection() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("owned.jsonl");
     let text = receipt_prompt();
-    let clipped_collision = format!("{text}!");
+    let clipped_collision = text.replace('Ω', "Ψ");
     let trailing = "  Same words \t\n";
     let mut records = vec![
         message("first", None, "user", &text),
         message("reply", Some("first"), "assistant", "reply"),
         message("abandoned", Some("reply"), "user", &clipped_collision),
-        message("same", Some("reply"), "user", &text),
-        message("last", Some("same"), "user", trailing),
     ];
-    records.push(queue_operation("enqueue", &text, "2026-11-11T10:00:00Z"));
     write(&path, &records);
+    let abandoned = conversation(&path, TranscriptAgent::Claude, 1).unwrap();
     let start =
         conversation_window(&path, TranscriptAgent::Claude, 1, false, &Window::Start).unwrap();
     assert_eq!(ids(&start), ["first"]);
     assert_exact_receipt(&start.messages[0], &text);
+    assert_eq!(abandoned.messages[0]["blocks"], start.messages[0]["blocks"]);
+    assert_ne!(abandoned.messages[0]["promptSha256"], RECEIPT_SHA256);
+    records.extend([
+        message("same", Some("reply"), "user", &text),
+        message("last", Some("same"), "user", trailing),
+        queue_operation("enqueue", &text, "2026-11-11T10:00:00Z"),
+    ]);
+    write(&path, &records);
     let tail = conversation(&path, TranscriptAgent::Claude, 50).unwrap();
     assert_eq!(tail.branch_id.as_deref(), Some("last"));
     assert!(!ids(&tail).contains(&"abandoned"));
