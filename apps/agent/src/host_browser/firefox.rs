@@ -657,7 +657,8 @@ impl<'l, 'a> Stream<'l, 'a> {
         loop {
             let now = Instant::now();
             if !self.paused {
-                if let Some(screencast) = self.ladder.tick(now) {
+                if let Some(screencast) = self.ladder.tick(now, || self.outbox.has_pending_frame())
+                {
                     self.fit(screencast)?;
                 }
             }

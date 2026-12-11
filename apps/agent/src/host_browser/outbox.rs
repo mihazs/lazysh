@@ -79,6 +79,11 @@ impl Outbox {
             }
         });
     }
+    /// A real frame can still be waiting for the writer or its device acknowledgement.
+    pub fn has_pending_frame(&self) -> bool {
+        let slots = self.slots();
+        slots.in_flight > 0 || slots.frame.is_some()
+    }
     /// The device decoded one frame; `false` when none was waiting for it, which is not a delivery.
     pub fn ack(&self) -> bool {
         let mut acknowledged = false;
@@ -211,6 +216,23 @@ mod tests {
         );
         let (tag, _) = wire::read(&mut input, wire::MAX_JPEG).unwrap().unwrap();
         assert_eq!(tag, wire::FRAME);
+    }
+
+    #[test]
+    fn pending_frame_covers_the_writer_and_ack_slots_but_not_controls() {
+        let outbox = Outbox::default();
+        outbox.control(json!({"type":"state","state":"running"}));
+        assert!(!outbox.has_pending_frame());
+        outbox.frame(&frame(1));
+        assert!(outbox.has_pending_frame());
+        outbox.slots().next().unwrap(); // control
+        outbox.slots().next().unwrap(); // frame in flight
+        assert!(outbox.has_pending_frame());
+        assert!(outbox.ack());
+        assert!(!outbox.has_pending_frame());
+        outbox.frame(&frame(2));
+        outbox.pause(true);
+        assert!(!outbox.has_pending_frame());
     }
 
     #[test]
