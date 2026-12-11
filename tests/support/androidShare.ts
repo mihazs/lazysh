@@ -30,7 +30,7 @@ export class ShareService {
     private readonly requests:Counters) {}
 
   /** Builds `lazysh-share` from this checkout (or uses LAZYSH_TEST_SHARE_BIN), then starts it behind the TLS front. */
-  static async start(root=resolve(import.meta.dir,'../..')) {
+  static async start(root=resolve(import.meta.dir,'../..'),historyDelayMs=0) {
     let binary=process.env.LAZYSH_TEST_SHARE_BIN;
     if(!binary) {
       await new OwnedProcess('cargo',['build','--locked','-p','lazysh-share'],root).finish('build the real share service',900_000);
@@ -64,8 +64,13 @@ export class ShareService {
         check();
       });
       const requests:Counters={upload:0,history:0,download:0,delete:0};
-      front=createTlsServer({key,cert:leaf},(incoming,response)=>{
-        if(!incoming.headers['x-owned-probe'])count(requests,`${incoming.method} ${(incoming.url??'').split('?')[0]}`);
+      front=createTlsServer({key,cert:leaf},async(incoming,response)=>{
+        const target=`${incoming.method} ${(incoming.url??'').split('?')[0]}`;
+        if(!incoming.headers['x-owned-probe']){
+          // Exercise the native UI's history wait with a real delayed upstream request, not a cached row.
+          if(target==='GET /v1/shares'&&historyDelayMs>0)await Bun.sleep(historyDelayMs);
+          count(requests,target);
+        }
         const upstream=httpRequest({host:'127.0.0.1',port:backend,method:incoming.method,path:incoming.url,headers:incoming.headers},reply=>{
           response.writeHead(reply.statusCode??502,reply.headers);reply.pipe(response);
         });
