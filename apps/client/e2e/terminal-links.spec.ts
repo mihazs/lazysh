@@ -4,7 +4,7 @@ import {test} from './fixtures/terminalBackend';
 import {nativeBinary,open,output,readClipboard,tap} from './fixtures/clipboardTerminal';
 import {onAdapter,screenText,terminalBounds,terminalCell,terminalSize} from './fixtures/terminalState';
 import {touchscreen} from './fixtures/touchscreen';
-import {shrinkVisualViewport} from './fixtures/visualViewport';
+import {shrinkTerminalForKeyboard} from './fixtures/visualViewport';
 
 test.use({syntheticBackend:!!nativeBinary});
 const opened=(page:Page)=>page.evaluate(()=>window.simpleShortcutOpened);
@@ -126,12 +126,7 @@ test.describe('touch and hold shows the same menu',()=>{
     await screenWith(page,`see ${url}\r\nplain WORD here\r\n`);
     // Emulating a touch screen changes the desktop layout, so it is on before anything is measured.
     const touch=await touchscreen(page,testInfo);
-    await onAdapter(page,adapter=>adapter.focus());
-    const full=(await terminalBounds(page))!.height;
-    await shrinkVisualViewport(page,320);
-    // The terminal follows the keyboard; the menu must not move it any further.
-    await expect.poll(async()=>(await terminalBounds(page))!.height).toBeLessThan(full);
-    const before=await terminalBounds(page);
+    const before=await shrinkTerminalForKeyboard(page,320);
     await hold(page,touch,0,12);
     await expect(menu(page)).toBeVisible();
     await expect(menu(page)).toHaveAccessibleName(url);
