@@ -491,8 +491,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // OpenCode's source is its database and the session in it, with no previews to ask for.
   const watchTarget = useMemo<WatchTarget | undefined>(() => bound && conversation && sourceMatches && ['claude','codex','opencode'].includes(bound.agent) && (bound.agent!=='opencode' || (!!bound.transcriptSessionId && !bound.herdr))
     ? bound.herdr ? {kind:'herdr',agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : bound.reference ? {kind:'reference',agent:bound.agent,reference:bound.path,...(inlineImages?{inlineImages:true}:{}),...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : {kind:'path',agent:bound.agent,path:bound.path,...(bound.agent==='opencode'?{transcriptSessionId:bound.transcriptSessionId}:inlineImages?{inlineImages:true}:{}),...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : undefined, [bound,conversation,sourceMatches,inlineImages]);
+  const watchRevision = useRef(0);
   const watch = useTranscriptWatch<Message>({enabled:!!watchTarget && following && visible && shown && !!access.current(),sessionId,
     target:watchTarget ?? {kind:'path',agent:'',path:''},lease:access,invoke,parsePage:parseWatchPage,onOp:op=>{
+      watchRevision.current++;
       if(onPrompts&&cacheKey&&openedCacheKey.current===cacheKey&&watchTarget&&['claude','codex'].includes(watchTarget.agent)){
         const messages=receiptMessages(op.messages), queued=op.queued&&receiptQueue(op.queued);
         setReceiptWindow(previous=>{
@@ -648,6 +650,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     flight.current = true;
     automaticRequest.current = automatic;
     const current = ++request.current;
+    const watched = watchRevision.current;
+    // Even a stream that has gone down again may have delivered a newer page during report validation.
+    const currentPage = () => currentRequest(current) && (reset || slice || (!watchLive.current && watchRevision.current === watched))
+      && (!automatic || !historyRef.current.newer);
     // The end this read serves: its spinner shows there, and a failure stops reading further there until Retry.
     const end = slice?.kind === 'before' ? 'older' : slice?.kind === 'after' ? 'newer' : undefined;
     setBusy(true);
@@ -678,11 +684,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
           ...(!replace && (source.agent === "antigravity-jsonl" || source.checkpointed) ? { checkpoint } : {}),
         })),
       );
-      // A stream that went live while this poll was out is newer than the page.
-      if (!currentRequest(current) || (watchLive.current && !reset && !slice) || (automatic && historyRef.current.newer)) return;
+      if (!currentPage()) return;
       if (bound?.report) {
         await validateReport();
-        if (!currentRequest(current)) return;
+        if (!currentPage()) return;
       }
       if (!source.inlineImages && page.messages.some(message=>message.blocks.some(block=>block.imagePreview!==undefined)))
         throw new LocalUiError('chatImageInvalid');

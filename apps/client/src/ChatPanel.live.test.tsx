@@ -6,6 +6,7 @@ import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import {opencodeDatabase,opencodePage,opencodeSession,opencodeToolPage,opencodeToolSession} from './test/opencodeRecorded';
 import {openFolds} from './test/openFolds';
+import {tmuxChatSnapshot} from './test/tmuxChat';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn(),Channel:class{onmessage:((event:unknown)=>void)|undefined;}}));
 
 // Counts how often each message body is rendered: an update must not re-render the unchanged ones.
@@ -302,6 +303,40 @@ describe('when the stream cannot be had',()=>{
     // Streaming now: a later update of the same host does not reopen it.
     await goLive();await updated('host');await advance(0);expect(starts).toHaveLength(2);
   });
+  it.each(['live','lost'] as const)('does not let an older reported poll restore a running turn after the %s watch takes over during report validation',async(state)=>{
+    const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedId='owned-session';
+    const report={sessionId:reportedId,agent:'Claude Code',paneId:'%3'};
+    const second=text('p2','user','Next question'),draft=text('a2','assistant','Next answer, part one');
+    poll={...polled(...first,second),activity:'working'};
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    let checks=0,release:(()=>void)|undefined;
+    vi.mocked(invoke).mockImplementation(async(command,args,options)=>{
+      if(command==='tmux_chat')return tmuxChatSnapshot;
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{...report,project:'/work',state:'done',summary:'Done',eventCount:1,updatedAt:new Date().toISOString()}]};
+      if(command==='agent_reported_history_reference'){
+        // First read's final guard, then the poll's guards before and after its page read.
+        if(++checks===3)await new Promise<void>(resolve=>{release=resolve;});
+        return {schemaVersion:1,sessionId:reportedId,status:'available',reference,paneId:'%3',reportedAt:new Date().toISOString()};
+      }
+      return fallback(command,args,options);
+    });
+    render(<ChatPanel sessionId="host" bound={{agent:'claude',path:reference,reference:true,report}} timeline liveState={{state:'idle'}}/>);
+    await advance(0);expect(checks).toBe(1);
+    await advance(2000);expect(checks).toBe(3);expect(release).toBeTypeOf('function');
+    // The old working page already arrived, but its report validation is still waiting.
+    await send(hello);await send(snapshot(1,1,[...first,second,draft].map(message=>entry(message))));
+    expect(screen.getByText('Next answer, part one')).toBeTruthy();
+    expect(document.querySelectorAll('.agent-turn[data-running=true]')).toHaveLength(0);
+    if(state==='lost')await act(async()=>{channel.onmessage({type:'closed',reason:'disconnected'});});
+    await act(async()=>{release!();});
+    // No activity field: the watch's last state was already clear.
+    if(state==='live')await send(delta(1,2,[entry(text('a2','assistant','Next answer, done'),2)]));
+    expect(screen.getAllByRole('region',{name:'Turn'})).toHaveLength(2);
+    expect(screen.getByText('Answer')).toBeTruthy();
+    expect(screen.getByText(state==='live'?'Next answer, done':'Next answer, part one')).toBeTruthy();
+    expect(document.querySelectorAll('.agent-turn[data-running=true]')).toHaveLength(0);
+  });
+
   it('keeps the background-work panel current from the stream: a snapshot carries the work, a delta that changes it replaces it and one that does not leaves it',async()=>{
     render_();await advance(0);await send(hello);
     const task=(state:string)=>({id:'b1',kind:'shell',title:'Wait for CI',state,events:[],startedAt:new Date().toISOString()});

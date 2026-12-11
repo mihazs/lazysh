@@ -3928,9 +3928,11 @@ class NativeWorkspaceTest {
             scenario, "[role='group'][aria-label='Session view'] button[aria-label='$name']", withoutEspresso = true,
         )
         fun turnTexts() = "Array.from(document.querySelectorAll(${JSONObject.quote(turns)})).map(x=>x.textContent)"
-        fun observeAgentView(remaining: Long) = evaluate(scenario, """JSON.stringify({view:!!document.querySelector(${JSONObject.quote(view)}),
-            header:(document.querySelector(${JSONObject.quote("$view header")})?.textContent??'').slice(0,80),
-            turns:${turnTexts()}.map(x=>x.slice(0,80)),pane:!!($pane)})""", remaining)
+        val turnObservation = InstrumentationRegistry.getInstrumentation().context.assets.open("owned-agent-turn.js")
+            .use { it.readNBytes(4097) }.also { require(it.size <= 4096) { "Owned Agent turn observation bound" } }.toString(Charsets.UTF_8)
+        fun observeAgentView(remaining: Long) = evaluate(scenario, """(()=>{$turnObservation
+            return JSON.stringify(ownedAgentTurnObservation(${JSONObject.quote(view)},${JSONObject.quote(turns)},!!($pane),
+              ${JSONObject.quote(hold)},${JSONObject.quote(sent)},${JSONObject.quote(typed)}));})()""", remaining)
         // Terminal: the one original xterm node is visible again with the scroll height it had before the Agent view.
         fun terminalOriginal(height: String) = """(()=>{const node=document.querySelector('.xterm[data-agent-view-original]'),shown=node?.closest('.terminal-pane');
             return !!shown && shown.style.display!=='none' && !document.querySelector(${JSONObject.quote(view)}) &&
