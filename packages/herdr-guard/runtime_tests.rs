@@ -43,6 +43,7 @@ async fn same_terminal_id_replacement_invalidates_the_prepared_guard() {
         pane: "pane".into(),
         terminal: terminal.to_string(),
         runtime_generation: runtimes.generation(&terminal).unwrap(),
+        dialog_process: None,
         viewport: Viewport {
             x: 0,
             y: 0,

@@ -1375,6 +1375,124 @@ struct Display {
     bytes: Vec<u8>,
     failed: bool,
 }
+/// A named foreground process in an owned pane emits the same trust dialog twice, as a user
+/// declining one new process and starting another can. No provider or real folder trust changes.
+#[test]
+fn fresh_trust_receipt_expires_when_the_foreground_agent_changes_but_the_screen_does_not() {
+    let mut fixture = Fixture::new();
+    let program = fixture.base.join("claude");
+    let editor = fixture.base.join("owned-trust.py");
+    let screen = fixture.base.join("owned-trust.txt");
+    let seen = [
+        "Accessing workspace:",
+        "",
+        "/owned",
+        "",
+        "Quick safety check: Is this a project you trust?",
+        "",
+        "❯ No, exit",
+        "  Yes, I trust this folder",
+        "",
+        "Enter to confirm · Esc to cancel",
+    ];
+    fs::write(&screen, seen.join("\r\n")).unwrap();
+    fs::write(
+        &editor,
+        r#"import os,sys,tty
+tty.setraw(0)
+os.write(1,b"\x1b[2J\x1b[H"+open(sys.argv[1],"rb").read())
+with open("guard-generation","ab") as f:f.write(b"x")
+with open("guard-ready","wb"):pass
+with open("guard-bytes","ab",buffering=0) as log:
+    while True:
+        key=os.read(0,1)
+        if not key:break
+        log.write(key)
+        if key==b"\r":break
+"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("/usr/bin/python3", &program).unwrap();
+    let launch = format!(
+        "'{}' '{}' '{}'",
+        program.display(),
+        editor.display(),
+        screen.display()
+    );
+    fixture.start_with("left", &format!("{launch}; {launch}; "));
+    let mut original = Peer::attach(&fixture, "left", &"11".repeat(32));
+    let prepare = |original: &mut Peer, agent: &str| {
+        original.preparation += 1;
+        fixture.api("left","lazysh.guard.prepare",json!({"boot":original.ownership["boot"],"ownership":original.ownership["ownership"],"preparation":original.preparation,"source":SOURCE,"dialog_agent":agent}))
+    };
+    assert_eq!(
+        prepare(&mut original, "codex")["error"]["code"],
+        "guard_stale"
+    );
+    let prepared = prepare(&mut original, "claude");
+    assert!(prepared.get("error").is_none(), "fresh dialog preparation");
+    let binding = prepared["result"]["guard"].clone();
+    assert_eq!(binding["target"]["dialog_process"][0], "claude");
+    // The existing read-only pane capture works before there is an agent report.
+    let read = fixture
+        .command("left")
+        .args([
+            "pane",
+            "read",
+            binding["target"]["pane"].as_str().unwrap(),
+            "--source",
+            "visible",
+            "--format",
+            "ansi",
+        ])
+        .output()
+        .unwrap();
+    assert!(read.status.success());
+    assert!(String::from_utf8_lossy(&read.stdout).contains("Accessing workspace:"));
+
+    let bad = fixture.api(
+        "left",
+        "lazysh.guard.input",
+        input(&binding, 1, Some("not a dialog key")),
+    );
+    assert_eq!(bad["error"]["code"], "guard_invalid");
+    // The first, safe decline is chosen explicitly. There is no automatic answer.
+    let choice = json!({"kind":"pick","rows":0,"enter":true,"seen":seen});
+    let pending = fixture.request(
+        "left",
+        "lazysh.guard.input",
+        answer(&binding, 1, choice.clone()),
+    );
+    let challenge = original.next_control("lazysh.guard.challenge.v1");
+    original.commit(&challenge);
+    assert!(Fixture::answer(pending).get("error").is_none());
+    wait_bytes(&fixture, "left", b"\r");
+    let generation = fixture.base.join("left/guard-generation");
+    let deadline = Instant::now() + BOUND;
+    while fs::read(&generation).unwrap().len() != 2 {
+        assert!(
+            Instant::now() < deadline,
+            "second owned agent did not start"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    // Identical rows, pane, PTY generation and agent label do not prove the original process.
+    let stale = fixture.api("left", "lazysh.guard.input", answer(&binding, 2, choice));
+    assert_eq!(stale["error"]["code"], "guard_stale");
+    assert_eq!(fixture.bytes("left"), b"\r");
+    let replacement = prepare(&mut original, "claude");
+    assert!(replacement.get("error").is_none());
+    let target = &replacement["result"]["guard"]["target"];
+    assert_eq!(
+        target["runtime_generation"],
+        binding["target"]["runtime_generation"]
+    );
+    assert_ne!(
+        target["dialog_process"],
+        binding["target"]["dialog_process"]
+    );
+}
+
 struct TerminalClient {
     _master: Box<dyn MasterPty + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,

@@ -19,7 +19,7 @@ import {agentSwitchShortcut,useCapturedShortcut} from './keyboard';
 import {focusedPane,type LinkedAgent} from './herdrPaneLink';
 import AgentApprovalDock from './AgentApprovalDock';
 import AgentOpenCodeDock from './AgentOpenCodeDock';
-import AgentFreshInput from './AgentFreshInput';
+import AgentFreshInput,{matchesFreshPane} from './AgentFreshInput';
 import AgentAntigravity from './AgentAntigravity';
 import AgentPickerDock, {hasDialogProfile, type ScreenSource} from './AgentPickerDock';
 import AgentHistory from './AgentHistory';
@@ -32,7 +32,7 @@ import {useAgentModelPicker} from './useAgentModelPicker';
 import {useNames} from './agentSessionNames';
 import {reportKey} from './agentReports';
 import {conversationAgents, conversationSource, recordsAgents} from './agentConversationSource';
-import {parseTerminalSnapshot, type TerminalInputLabels, type ZellijTarget} from './ChatTerminalInput';
+import {parseHerdrObserved, parseTerminalSnapshot, type TerminalInputLabels, type ZellijTarget} from './ChatTerminalInput';
 import {herdrPaneIdentity,onServer,zellijPane} from './agentPaneIdentity';
 import {StatusRing, herdrTones, reportedTones} from './AgentStatus';
 import {herdrStatusKeys, useHerdrNavigation, type LiveAgent} from './useHerdrNavigation';
@@ -458,8 +458,20 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   // the card reads the terminal's screen, for an agent the pane names itself or a report names without a conversation. Read-only until the host can prove the pane.
   const freshAgent = tmux && !herdrSession && !zellijSession && !selected && !reader && !records
     ? binding.kind === 'partial' ? (hasDialogProfile(binding.row.agent) ? binding.row.agent : undefined) : binding.kind === 'none' && paneCommand ? paneAgents[paneCommand] : undefined : undefined;
+  const freshHerdrAgent=pending && (focus?.agent?.agent==='claude'||focus?.agent?.agent==='codex') ? focus.agent : undefined;
+  const freshHerdrName=freshHerdrAgent?.agent==='claude'?'claude':freshHerdrAgent?.agent==='codex'?'codex':undefined;
+  const freshHerdr = useMemo(()=>freshHerdrName && freshHerdrAgent && navigation.data?.server ? {herdrSession:navigation.data.server,workspace:freshHerdrAgent.workspace_id,tab:freshHerdrAgent.tab_id,pane:freshHerdrAgent.pane_id,terminal:freshHerdrAgent.terminal_id,agent:freshHerdrName} as const:undefined,
+    [freshHerdrName,navigation.data?.server,freshHerdrAgent?.workspace_id,freshHerdrAgent?.tab_id,freshHerdrAgent?.pane_id,freshHerdrAgent?.terminal_id]);
+  const freshHerdrScreen=useMemo(()=>freshHerdr && hostScreen(async()=>hostRead(await invoke('herdr_fresh_agent_screen',{sessionId,target:freshHerdr}))),[freshHerdr,sessionId,invoke]);
+  const freshHerdrGuard=useCallback(async()=>{
+    if(!freshHerdr || !shown || !access.current())return false;
+    try {const at=parseHerdrObserved(await invoke('herdr_chat',{sessionId,action:{kind:'observe'}}),freshHerdr.herdrSession);
+      return !!at && matchesFreshPane(freshHerdr,at) && access.current();
+    }catch{return false;}
+  },[freshHerdr,shown,access,invoke,sessionId]);
+  const tmuxFreshTarget=useMemo(()=>paneId?{paneId}:undefined,[paneId]);
   const dockRef = useCallback((element: HTMLDivElement | null) => {publishDockSlot(sessionId, element ?? undefined);}, [sessionId]);
-  const freshDialog = useDialogOpen(sessionId) && !!freshAgent;
+  const freshDialog = useDialogOpen(sessionId) && (!!freshAgent || !!freshHerdr);
   // The card answers through a dialog-only input bound to the pane the host named, and every key re-checks that this pane still runs the agent the card was read for.
   const freshName = freshAgent === agentNames.claude ? 'claude' : freshAgent === agentNames.codex ? 'codex' : undefined;
   const freshBound = !!freshName && !!paneId && terminalInput?.backend === 'tmux' && paneAgents[paneCommand ?? ''] === freshAgent;
@@ -538,7 +550,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {waitingCount>0 && <p role="status">{t('agentWaitingCount', {waiting: formatNumber(waitingCount)})}</p>}
       {unavailable && <p role="alert">{t('agentViewSessionUnavailable')}</p>}
       {queue.map(session=><button type="button" key={session.sessionId} disabled={selecting} data-waiting={waitingKind(session)} onClick={()=>void openSession(session)}>{(names[reportKey(session)] ?? session.title) && <>{names[reportKey(session)] ?? session.title} · </>}{session.agent} · {session.project} · {waitingKind(session) ? <WaitingLabel row={session} now={now}/> : <>{t('agentViewLastReportedState', {state:t(reportedStateNames[session.state])})} · {formatRelativeTime(session.updatedAt)}</>}</button>)}</section>}
-    {pending && focus?.agent && <div className="agent-empty" role="status">
+    {pending && focus?.agent && !freshDialog && <div className="agent-empty" role="status">
       <MessageSquare size={32} aria-hidden="true"/><strong>{t('agentEmptyTitle')}</strong><p>{t('agentFreshHint',{agent:agentNames[focus.agent.agent as 'claude'|'codex']})}</p>
     </div>}
     {listing && fresh && !choosing && focus && !empty && <p role="status">{focus.agent ? t('agentViewPaneNoConversation',{agent:focus.agent.agent ?? focus.agent.name ?? ''}) : t('agentViewPaneNoAgent')}</p>}
@@ -560,7 +572,9 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {zellijAgent && row && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen && (zellijReadable || zellijAgent.agent==='codex')} asyncOnly={!zellijReadable} terminal={zellijView} agent={row.agent} answerable={hasDialogProfile(row.agent)} guard={zellijHere} waiting={waiting} />}
     {reader && !selected && !zellijAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={row?.agent} answerable={tmux && hasDialogProfile(row?.agent) && !!row?.paneId} guard={paneGuard} waiting={waiting} />}
     {freshAgent && <AgentPickerDock sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={terminal} agent={freshAgent} answerable={freshBound} guard={freshGuard} fresh />}
-    {freshBound && freshName && paneId && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} paneId={paneId} labels={terminalInput} access={access} invoke={invoke} />}
+    {freshHerdr && <AgentPickerDock key={`fresh-dialog:${focus?.key}`} sessionId={sessionId} shown={shown && fresh && !childOpen} terminal={freshHerdrScreen} agent={agentNames[freshHerdr.agent]} guard={freshHerdrGuard} answerable={terminalInput?.backend==='herdr'} fresh trustOnly/>}
+    {!childOpen && freshHerdr && terminalInput?.backend==='herdr' && <AgentFreshInput key={`fresh-input:${focus?.key}`} sessionId={sessionId} agent={freshHerdr.agent} target={freshHerdr} labels={terminalInput} access={access} invoke={invoke}/>}
+    {!childOpen && freshBound && freshName && tmuxFreshTarget && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} target={tmuxFreshTarget} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onTurnWorking={setTurnWorking} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
       rewindPicker={rewindFor && rewindFor===rewindSource?{close:()=>setRewindFor(undefined),draftKey:draftKey(hostKey??sessionId,kept.agent,kept.report?.sessionId??kept.path)}:undefined}

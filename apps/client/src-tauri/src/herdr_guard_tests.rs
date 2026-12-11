@@ -64,6 +64,25 @@ fn target() -> Target {
 }
 
 #[test]
+fn fresh_dialog_requires_positive_private_process_proof_and_never_exports_it() {
+    let fresh: Source = serde_json::from_value(
+        json!({"agent":"claude","path":"","view":"dialog","inlineImages":false}),
+    )
+    .unwrap();
+    let mut prepared = target();
+    assert!(!prepared.proves_source(&fresh)); // Old running guard returns only the ordinary target.
+    prepared.dialog_process = Some(("codex".into(), 2, 3, 4));
+    assert!(!prepared.proves_source(&fresh));
+    prepared.dialog_process = Some(("claude".into(), 2, 3, 4));
+    assert!(prepared.proves_source(&fresh));
+    assert!(!prepared.proves_source(&source("ordinary-session")));
+    let public = serde_json::to_value(prepared.public()).unwrap();
+    assert!(public.get("dialog_process").is_none() && public.get("dialogProcess").is_none());
+    prepared.dialog_process.as_mut().unwrap().3 = 0;
+    assert!(!prepared.proves_source(&fresh));
+}
+
+#[test]
 fn observed_reply_names_the_attached_server_beside_the_exact_destination() {
     let value = serde_json::to_value(Reply::Observed {
         server: "original".into(),
@@ -582,12 +601,25 @@ fn the_herdr_guard_takes_dialog_answers_with_a_closed_key_set_and_nothing_else()
     ] {
         assert!(valid("records", answer.clone()), "{answer}");
     }
-    // A pane with no transcript is tied to its agent only by the program it runs, which the guard does not read.
+    // A transcript-less dialog can pick or dismiss only; the exact program/target and trust block are rechecked on the managed host.
     let dialog = json!({"kind":"input","receipt":"22345678-1234-4234-8234-123456789abc",
         "source":{"agent":"claude","path":"","view":"dialog","inlineImages":false},"operation":1,
         "input":{"kind":"dismiss","seen":block}});
-    let action: Action = serde_json::from_value(dialog).unwrap();
-    assert!(matches!(action.validate(), Err(Fault::Invalid)));
+    let action: Action = serde_json::from_value(dialog.clone()).unwrap();
+    assert!(action.validate().is_ok());
+    for answer in [
+        json!({"kind":"send","text":"no prompt"}),
+        json!({"kind":"request_stop"}),
+        json!({"kind":"select","option":1,"of":2}),
+        json!({"kind":"pick","rows":1,"enter":false,"space":true,"seen":block}),
+    ] {
+        let mut denied = dialog.clone();
+        denied["input"] = answer;
+        assert!(matches!(
+            serde_json::from_value::<Action>(denied).unwrap().validate(),
+            Err(Fault::Invalid)
+        ));
+    }
     for answer in [
         json!({"kind":"select","option":3,"of":2}),
         json!({"kind":"select","option":1,"of":10}),

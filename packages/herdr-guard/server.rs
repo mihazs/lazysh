@@ -37,14 +37,16 @@ impl HeadlessServer {
     pub(super) fn guard_target(
         &self,
         client_id: u64,
+        dialog_agent: Option<DialogAgent>,
     ) -> Option<crate::guarded_input::protocol::Target> {
-        self.guard_display_target(client_id, false)
+        self.guard_display_target(client_id, false, dialog_agent)
     }
 
     fn guard_display_target(
         &self,
         client_id: u64,
         allow_history: bool,
+        dialog_agent: Option<DialogAgent>,
     ) -> Option<crate::guarded_input::protocol::Target> {
         use crate::guarded_input::protocol::{Target, Viewport};
         if self.shutting_down || self.handoff_in_progress {
@@ -139,6 +141,10 @@ impl HeadlessServer {
             pane: pane_id,
             terminal,
             runtime_generation,
+            dialog_process: match dialog_agent {
+                Some(agent) => Some(dialog_process(runtime.child_pid()?, agent)?),
+                None => None,
+            },
             viewport: Viewport {
                 x: info.inner_rect.x,
                 y: info.inner_rect.y,
@@ -152,10 +158,36 @@ impl HeadlessServer {
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::protocol::{
-    observed_async_other, observed_empty_other_for_text, shows_once, Cancellation, ClientChallenge,
-    Commit, DialogKey, Input, OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
+    fresh_trust_at_end, observed_async_other, observed_empty_other_for_text, shows_once,
+    Cancellation, ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess, Input,
+    OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
+
+/// The foreground process must still belong to this pane and have its original start token.
+#[cfg(unix)]
+fn dialog_process(shell: u32, agent: DialogAgent) -> Option<DialogProcess> {
+    use crate::{detect, platform};
+    let job = detect::foreground_job(shell)?;
+    let (kind, _, pid) = detect::identify_agent_process_in_job(&job)?;
+    let expected = match agent {
+        DialogAgent::Claude => detect::Agent::Claude,
+        DialogAgent::Codex => detect::Agent::Codex,
+    };
+    if kind != expected {
+        return None;
+    }
+    let start = platform::process_start_token(pid)?;
+    let group = job.process_group_id;
+    (platform::live_pane_process_group(shell, pid, start) == Some(group)
+        && detect::foreground_process_group_id(shell) == Some(group))
+    .then_some((agent, group, pid, start))
+}
+
+#[cfg(not(unix))]
+fn dialog_process(_shell: u32, _agent: DialogAgent) -> Option<DialogProcess> {
+    None
+}
 
 pub(super) struct PendingReply {
     sender: std::sync::mpsc::Sender<String>,
@@ -165,6 +197,7 @@ pub(super) struct PendingReply {
     boot: Secret,
     receipt: Secret,
     challenge: Secret,
+    dialog_agent: Option<DialogAgent>,
 }
 
 fn response(id: String, outcome: Result<ResponseResult, &'static str>) -> String {
@@ -285,7 +318,10 @@ impl HeadlessServer {
                 .and_then(|registry| {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
-                .and_then(|client| self.guard_display_target(client, true).ok_or("guard_stale"))
+                .and_then(|client| {
+                    self.guard_display_target(client, true, None)
+                        .ok_or("guard_stale")
+                })
                 .map(|target| ResponseResult::GuardObserved {
                     guard: crate::guarded_input::protocol::ObservedReply { target },
                 }),
@@ -305,7 +341,9 @@ impl HeadlessServer {
                             )
                         })
                         .and_then(|(client, target)| {
-                            if self.guard_display_target(client, true).as_ref() != Some(&target) {
+                            if self.guard_display_target(client, true, None).as_ref()
+                                != Some(&target)
+                            {
                                 return Err("guard_stale");
                             }
                             let (workspace, pane) =
@@ -342,7 +380,7 @@ impl HeadlessServer {
                         })
                         .and_then(|client| {
                             let current = self
-                                .guard_display_target(client, true)
+                                .guard_display_target(client, true, None)
                                 .ok_or("guard_stale")?;
                             if current != params.target {
                                 return Err("guard_stale");
@@ -395,7 +433,7 @@ impl HeadlessServer {
                     .and_then(|client| {
                         // Spending the number and retiring the prior B precedes
                         // lookup, so a failed explicit preparation cannot replay it.
-                        let target = self.guard_target(client);
+                        let target = self.guard_target(client, params.dialog_agent);
                         self.guarded_input
                             .as_mut()
                             .ok_or("guard_unavailable")?
@@ -475,10 +513,20 @@ impl HeadlessServer {
                                 boot: challenge.boot.clone(),
                                 receipt: params.receipt,
                                 challenge: challenge.nonce.clone(),
+                                dialog_agent: challenge
+                                    .target
+                                    .dialog_process
+                                    .map(|process| process.0),
                             },
                         );
                         if params.cancellation.cancelled()
-                            || self.guard_target(client).as_ref() != Some(&challenge.target)
+                            || self
+                                .guard_target(
+                                    client,
+                                    challenge.target.dialog_process.map(|process| process.0),
+                                )
+                                .as_ref()
+                                != Some(&challenge.target)
                         {
                             self.guard_finish(client, Err("guard_stale"));
                         } else {
@@ -539,7 +587,11 @@ impl HeadlessServer {
             self.guard_finish(client, Err("guard_stale"));
             return;
         }
-        let Some(target) = self.guard_target(client) else {
+        let dialog_agent = self
+            .guard_replies
+            .get(&client)
+            .and_then(|pending| pending.dialog_agent);
+        let Some(target) = self.guard_target(client, dialog_agent) else {
             self.guard_finish(client, Err("guard_stale"));
             return;
         };
@@ -575,10 +627,11 @@ impl HeadlessServer {
                 {
                     return Err("guard_stale");
                 }
-            } else if input
-                .seen()
-                .is_some_and(|seen| !shows_once(&runtime.visible_text(), seen))
-            {
+            } else if input.seen().is_some_and(|seen| {
+                let screen = runtime.visible_text();
+                !shows_once(&screen, seen)
+                    || (target.dialog_process.is_some() && !fresh_trust_at_end(&screen, seen))
+            }) {
                 return Err("guard_stale");
             }
             let keys = input.dialog_keys();
@@ -605,6 +658,15 @@ impl HeadlessServer {
                     .collect(),
                 _ => return Err("guard_invalid"),
             };
+            if let Some(expected) = target.dialog_process {
+                if runtime
+                    .child_pid()
+                    .and_then(|shell| dialog_process(shell, expected.0))
+                    != Some(expected)
+                {
+                    return Err("guard_stale");
+                }
+            }
             runtime
                 .try_send_bytes(bytes::Bytes::from(bytes))
                 .map_err(|_| "guard_uncertain")

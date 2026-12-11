@@ -9,6 +9,7 @@ pub(crate) fn target() -> Target {
         pane: "pane".into(),
         terminal: "terminal".into(),
         runtime_generation: 1,
+        dialog_process: None,
         viewport: Viewport {
             x: 0,
             y: 0,
