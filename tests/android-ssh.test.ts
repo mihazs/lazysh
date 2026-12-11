@@ -1672,6 +1672,35 @@ test('Herdr visual observations bound rectangles and counts and discard private 
 });
 
 
+
+test('owned hosts drawer distinguishes a logically closed mobile slide-out from one current touch target',async()=>{
+  const kotlin=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
+  const selector='owned close control';
+  const visibleBody=kotlin.match(/private fun workspaceElementVisible\([^\n]* = """([\s\S]*?)"""/)![1];
+  const visible=(touchable=false)=>visibleBody.replaceAll('${JSONObject.quote(selector)}',JSON.stringify(selector)).replaceAll('$touchable',String(touchable));
+  const body=kotlin.match(/private fun workspaceDrawerState\([^\n]* = """([\s\S]*?)"""/)?.[1];
+  // The parent selected the visible rectangle and clicked it, even while the drawer could not receive a hit.
+  const expression=body?.replaceAll('${JSONObject.quote(selector)}',JSON.stringify(selector))
+    .replaceAll('${workspaceElementVisible(selector)}',visible()).replaceAll('${workspaceElementVisible(selector, true)}',visible(true)) ?? `(${visible()})?'ready':'closed'`;
+  const state={open:false,hasDrawer:true,visible:true,hit:false,disabled:false,inert:true,animating:true,count:1,width:390};
+  const bounds={left:20,top:20,right:64,bottom:64,width:44,height:44};
+  const button={get disabled(){return state.disabled;},getClientRects:()=>state.visible?[bounds]:[],getBoundingClientRect:()=>bounds,closest:()=>state.inert?{}:null,contains:(target:unknown)=>target===button};
+  const drawer={classList:{contains:()=>state.open},getAnimations:()=>state.animating?[{playState:'running'}]:[]};
+  const document={querySelector:(query:string)=>query==='.sidebar'?(state.hasDrawer?drawer:null):state.count?button:null,
+    querySelectorAll:()=>Array(state.count).fill(button),elementFromPoint:()=>state.hit?button:null};
+  const observe=()=>Function('document','innerWidth','innerHeight','getComputedStyle',`return (${expression})`)(document,state.width,800,()=>({visibility:'visible'}));
+  expect(observe()).toBe('closed'); // the slide-out still has a visible rectangle, but pointer-events/inert already forbid a tap.
+  Object.assign(state,{open:true,hit:true,inert:false});expect(observe()).toBe('waiting'); // active opening animation
+  state.animating=false;expect(observe()).toBe('ready');
+  state.hit=false;expect(observe()).toBe('waiting');
+  Object.assign(state,{hit:true,disabled:true});expect(observe()).toBe('waiting');
+  Object.assign(state,{disabled:false,inert:true});expect(observe()).toBe('waiting');
+  Object.assign(state,{inert:false,count:2});expect(observe()).toBe('waiting');
+  Object.assign(state,{count:1,hasDrawer:false});expect(observe()).toBe('waiting');
+  Object.assign(state,{hasDrawer:true,width:900,open:false,visible:true});expect(observe()).toBe('ready'); // permanent wide sidebar
+  state.visible=false;expect(observe()).toBe('closed');
+});
+
 async function companionReadinessFixture(expected='Update companion',expectedOutcome='installed') {
   const kotlin=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
   const source=kotlin.match(/val companionReadinessObservation = """([\s\S]*?)"""/);

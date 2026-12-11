@@ -2192,13 +2192,34 @@ class NativeWorkspaceTest {
         sessionView(scenario, "Agents")
     }
 
+    /** A phone drawer closes before its slide-out rectangle leaves the viewport; only an open, settled and hit-testable target may receive a tap. */
+    private fun workspaceDrawerState(selector: String) = """
+        (()=>{const drawer=document.querySelector('.sidebar');if(!drawer)return 'waiting';
+          const phone=innerWidth<=600;if(phone&&!drawer.classList.contains('sidebar-open'))return 'closed';
+          if(!(${workspaceElementVisible(selector)}))return phone?'waiting':'closed';
+          const controls=document.querySelectorAll(${JSONObject.quote(selector)});if(controls.length!==1)return 'waiting';
+          const control=controls[0];if(control.disabled||control.closest('[inert],[hidden]')||drawer.getAnimations().some(a=>a.playState==='running'))return 'waiting';
+          return (${workspaceElementVisible(selector, true)})?'ready':'waiting';})()
+    """
+
     /** An open hosts drawer makes the workspace inert, and an earlier case on the shared activity can leave it open. */
     private fun closeHostsDrawer(scenario: ActivityScenario<MainActivity>, stage: String) {
         val closeHosts = ".workspace-destination-heading button[aria-label='Return to terminal'], .sidebar > .brand:not([hidden]) button[aria-label='Close hosts']"
-        if (evaluate(scenario, workspaceElementVisible(closeHosts)) == "true") {
-            onWebView().withElement(findElement(Locator.CSS_SELECTOR, closeHosts)).perform(webClick())
-            awaitDocument(scenario, stage, "!" + workspaceElementVisible(closeHosts))
+        val state = workspaceDrawerState(closeHosts)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+        val observe = touchObservation(scenario, closeHosts)
+        awaitDocument(scenario, "$stage: closed or touchable drawer", "($state)!=='waiting'", deadline, observe = observe)
+        val before = evaluate(scenario, state)
+        if (before == JSONObject.quote("closed")) return
+        assertEquals("Owned drawer must be ready before the one tap", JSONObject.quote("ready"), before)
+        try {
+            tapOwnedControl(scenario, closeHosts, withoutEspresso = true)
+        } catch (failure: Throwable) {
+            if (runCatching { evaluate(scenario, state, 1_000) }.getOrNull() == JSONObject.quote("closed")) return
+            runCatching { failure.addSuppressed(IllegalStateException("$stage: ${observe(1_000)}")) }
+            throw failure
         }
+        awaitDocument(scenario, stage, "($state)==='closed'", deadline, observe = observe)
     }
 
     private fun openWorkspaceTools(scenario: ActivityScenario<MainActivity>, deadline: Long) {
