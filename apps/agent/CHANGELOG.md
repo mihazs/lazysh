@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.43.4
+
+### Patch Changes
+
+- fix(browser): avoid a quality drop while a borderline frame acknowledgement is in flight ([#4624](https://github.com/mihazs/lazysh/pull/4624))
+
+  <details><summary>Details</summary>
+
+  Automatic browser quality still requires 80% of the useful frame rate. When one actual pending acknowledgement would satisfy that threshold, the relay allows at most another 100 ms before deciding, rather than dropping quality at the window boundary.
+
+  </details>
+
 ## 2.43.3
 
 No changes in this release.

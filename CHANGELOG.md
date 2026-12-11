@@ -10,6 +10,24 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.43.4] - 2026-12-11
+
+### Fixed
+
+- **test:** use the supported Windows account command in the older companion probe ([#4640](https://github.com/mihazs/lazysh/pull/4640))
+- **agents:** preserve the full initial launch text when it exceeds the command argument limit ([#4634](https://github.com/mihazs/lazysh/pull/4634))
+- **herdr:** keep server setup open when clicked as the connection settles ([#4647](https://github.com/mihazs/lazysh/pull/4647))
+- **test:** require actual guest keyboard keys in native acceptance ([#4466](https://github.com/mihazs/lazysh/pull/4466))
+- **browser:** avoid a quality drop while a borderline frame acknowledgement is in flight ([#4624](https://github.com/mihazs/lazysh/pull/4624))
+
+### Under the hood
+
+- **tmux:** retain the exact class of a reporting-fixture submission mismatch ([#4637](https://github.com/mihazs/lazysh/pull/4637))
+- **android:** exercise Share link copy with an actual focused user gesture ([#4638](https://github.com/mihazs/lazysh/pull/4638))
+- **herdr:** verify desktop draft recovery when a stock Herdr server is replaced ([#4649](https://github.com/mihazs/lazysh/pull/4649))
+- **android:** verify imported CJK font cell alignment and wide-character wrap ([#4433](https://github.com/mihazs/lazysh/pull/4433))
+- **agents:** exercise local Agent view switching and launch review on desktop and phone ([#4633](https://github.com/mihazs/lazysh/pull/4633))
+
 ## [2.43.3] - 2026-12-11
 
 ### Fixed
