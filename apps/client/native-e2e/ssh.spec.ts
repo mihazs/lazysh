@@ -431,8 +431,21 @@ it.skipIf(!process.env.LAZYSH_TEST_HERDR_STOCK)('sends confirmed Chat input to a
   expect(focused).toBe(navigation.shell.paneId);
   await send.click();await browser.waitUntil(async()=>await draft.getValue()==='',{timeout:20_000});
   await (await browser.$('button=Send Escape to pane')).click();
-  await herdr.expectNavigationBytes(Buffer.from(text+'\r\x1b'));
+  const delivered=Buffer.from(text+'\r\x1b');
+  await herdr.expectNavigationBytes(delivered);
   expect(JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.focused_pane_id).toBe(focused);
+  gui.stage='owned stock RPC replacement with a confirmed draft';
+  const retained='this draft must not reach a different server';
+  await draft.setValue(retained);
+  await herdr.withReplacementSocket(async()=>{
+    await send.click();
+    const retired=await browser.$('section[aria-label="Terminal input"] p[role="alert"]');
+    await retired.waitForDisplayed({timeout:20_000});
+    expect(await retired.getText()).toContain('ended or was replaced');
+    expect(await draft.getValue()).toBe(retained);
+    expect(await send.isExisting()).toBe(false);
+    await herdr.expectNavigationBytes(delivered);
+  });
   expect(await gui.appOwner()).toEqual(owner);
   await disconnectOwnedSsh(gui,terminal,`Owned SSH GUI host / ${herdr.name}`);
 });
