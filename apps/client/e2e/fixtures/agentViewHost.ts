@@ -4,6 +4,8 @@ import {tmuxChatBound,tmuxChatSnapshot} from '../../src/test/tmuxChat';
 import {opencodeDiscovery,opencodePage,opencodeSession} from '../../src/test/opencodeRecorded';
 
 export type AgentViewOptions={
+  /** Restore an attached local tmux session instead of the synthetic SSH host. */
+  local?:boolean;
   agent?:'claude'|'codex'|'opencode';
   messages:unknown[];
   state?:'working'|'needs_attention'|'done';
@@ -28,7 +30,7 @@ export type AgentViewOptions={
   /** The pane redraws this many ms after a key (a slow link), not at once. */
   slow?:number;
 };
-declare global {interface Window {agentViewDesign:{inputs:{kind:string;input?:{kind:string;text?:string}}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
+declare global {interface Window {agentViewDesign:{connectionCalls:string[];inputs:{kind:string;input?:{kind:string;text?:string}}[];/** The `terminal_tab_run` and `terminal_tab_focus` calls; the run answers when `finishTab` is called. */tabCalls:{command:string;args:unknown}[];finishTab:()=>void;/** What the fixture's input box holds (`box` option); `typeInTerminal` is a person typing in it in the terminal. */box:string;typeInTerminal:(text:string)=>void;/** Draws raw terminal output, such as a dialog. */screen:(data:string)=>void;/** Sends a frame down the open live stream, as the companion's watch would. */emit:(frame:unknown)=>void;/** Called with every `tmux_chat` action: a stand-in agent that reacts to the keys the app presses. */onAction?:(action:{kind:string;input?:unknown})=>void}}}
 const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';
 
 /** The real app on a synthetic host: one tmux terminal whose pane a hook report ties to a recorded conversation, shown in the Agent view. */
@@ -39,21 +41,24 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
     const rule='─'.repeat(30);
     const draw=(text:string)=>`\x1b[2J\x1b[H${(opencode?['','┃',...(text||'Ask anything…').split('\n').map(line=>`┃  ${line}`),'┃','┃  Build · Big Pickle OpenCode',`╹${'▀'.repeat(29)}`]:['',rule,`❯ ${text}`,rule,'  ⏵⏵ auto mode on']).join('\r\n')}`;
     let output:(data:string)=>void=()=>{throw new Error('The terminal is not attached yet');};
-    const design=window.agentViewDesign={inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
+    const design=window.agentViewDesign={connectionCalls:[],inputs:[],tabCalls:[],finishTab:()=>{},box:options.box??'',screen:data=>output(data),typeInTerminal:text=>{design.box=text;output(draw(text));},emit:()=>{throw new Error('The live stream is not open yet');}};
     let connections=0;
     // Keep the top bar so the same header shows on a phone and on the desktop project.
     localStorage.setItem('lazysh.show-top-bar.v1','true');
     if(options.theme)localStorage.setItem('lazysh.preferences.v1',JSON.stringify({version:1,appTheme:options.theme}));
-    localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'tmux',name:'work'}}]));
+    localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{...(options.local?{local:true}:{hostId:'fixture'}),attached:{kind:'tmux',name:'work'}}]));
     window.nativeFixtureInvoke=async(command,args)=>{
       switch(command) {
         case 'list_hosts':return [{id:'fixture',name:'Fixture',hostname:'fixture.invalid',username:'owner',port:22}];
-        case 'local_capability':case 'apple_status_capability':return {available:false,reason:'Synthetic Agent view fixture.'};
+        case 'local_capability':return options.local?{available:true,reason:'Synthetic local tmux',targets:[{id:'default',label:'sh',tools:{tmux:true,companion:true}}]}:{available:false,reason:'Synthetic Agent view fixture.'};
+        case 'apple_status_capability':return {available:false,reason:'Synthetic Agent view fixture.'};
         case 'transport_capabilities':return {mosh:false,et:false};
         case 'has_credentials':return false;
-        case 'connect':return {sessionId:`ssh-${++connections}`};
-        case 'attach_tmux':{
-          const session=`display-${String(args.name)}`,events=args.events as {onmessage:(event:unknown)=>void};
+        case 'connect':design.connectionCalls.push(command);return {sessionId:`ssh-${++connections}`};
+        case 'local_connect':case 'attach_tmux':{
+          design.connectionCalls.push(command);
+          if(command==='local_connect' && (!options.local || (args.attach as {kind?:string;name?:string})?.kind!=='tmux' || (args.attach as {name?:string})?.name!=='work'))throw new Error('Unexpected local attachment');
+          const session=options.local?'local:12345678-1234-4234-8234-123456789abc':`display-${String(args.name)}`,events=args.events as {onmessage:(event:unknown)=>void};
           output=data=>events.onmessage({type:'data',data:[...new TextEncoder().encode(data)]});
           setTimeout(()=>output(options.box!==undefined?draw(options.box):options.terminal??'$ claude\r\n'));
           return {sessionId:session};
@@ -94,7 +99,8 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
           return 'watch-1';
         }
         case 'multiplexer_tree':return {tmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'tmux',version:'3.4',support:'full',missing:[]}],sessions:[]};
-        case 'resize':case 'ack_output':case 'disconnect':case 'cancel_credential_auth':case 'agent_watch_stop':return undefined;
+        case 'disconnect':case 'local_disconnect':design.connectionCalls.push(command);return;
+        case 'resize':case 'ack_output':case 'local_resize':case 'local_ack':case 'cancel_credential_auth':case 'agent_watch_stop':return undefined;
         default:if(command.startsWith('plugin:event|'))return undefined;throw new Error(`Unexpected Agent view fixture command: ${command}`);
       }
     };
@@ -102,7 +108,7 @@ export async function openAgentView(page:Page,options:AgentViewOptions):Promise<
   await page.goto('/');
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   // A phone has no tab strip: the restored session is the one shown.
-  await page.getByRole('tab',{name:'Fixture / work',exact:true}).click({timeout:2000}).catch(()=>undefined);
+  await page.getByRole('tab',{name:options.local?'Local terminal / work':'Fixture / work',exact:true}).click({timeout:2000}).catch(()=>undefined);
   await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
   const agent=page.getByRole('region',{name:'Agent view',exact:true}).and(page.locator(':visible'));
   // A conversation with messages has turns; an empty one has its timeline and the composer.
