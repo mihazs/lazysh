@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 
 /**
  * The real UI of the app as a user reaches a native terminal session, driven in the process (the page with DOM events, the surface with
@@ -243,8 +244,15 @@ internal class NativeSessionDriver {
         val input = terminalEditor()
         ui {
             val connection = checkNotNull(input.onCreateInputConnection(EditorInfo()))
-            connection.commitText(command, 1)
-            if (enter) connection.commitText("\n", 1)
+            val accepted = connection.commitText(command, 1)
+            val receipt = JSONObject().put("length", command.length).put("textAccepted", accepted).put("enterRequested", enter)
+            evidence.put("lastNativeInput", receipt)
+            assertTrue("the native editor accepted the text commit", accepted)
+            if (enter) {
+                val entered = connection.commitText("\n", 1)
+                receipt.put("enterAccepted", entered)
+                assertTrue("the native editor accepted the Enter commit", entered)
+            }
         }
     }
 
