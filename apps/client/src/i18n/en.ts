@@ -3003,6 +3003,8 @@ export const english = {
   agentStreamReceiptAwaited: "The transfer reached the agent input. Send remains blocked until the conversation confirms it.",
   agentDiscardCurrentInput: "Discard current agent input",
   agentDiscardCurrentInputWarning: "Codex shows a pasted-content token of {{provided}} characters. This discards whatever is currently in Codex’s input, including any different text edited there since the refusal. Your native draft stays here. Nothing is submitted.",
+  agentDiscardClaudeInputWarning: "This discards whatever is currently in Claude Code’s input, including hidden or different text. Your full native draft stays here. Nothing is submitted.",
+  agentDiscardClaudeInputWorking: "Clearing the current Claude editor. Your draft stays here.",
   agentDiscardCurrentInputConfirm: "Discard current input",
   agentDiscardCurrentInputCancel: "Keep agent input",
   agentDiscardCurrentInputUnverified: "The discard is not verified. Your draft is kept; Send remains blocked.",

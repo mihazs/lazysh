@@ -138,6 +138,64 @@ async fn probe(text: &str, expected: &[u8]) {
 
 #[tokio::test]
 #[ignore = "requires owned OpenSSH, tmux and Python 3"]
+async fn real_tmux_claude_discard_steps_never_send_or_clear_changed_editor() {
+    for (text, expected, rejected) in [
+        (
+            "clear:alpha\nbeta",
+            b"\x05\x15\x05\x15\x05\x15".as_slice(),
+            false,
+        ),
+        (
+            "clear:[Pasted text #1 +9 lines]",
+            b"\x05\x15".as_slice(),
+            false,
+        ),
+        ("clear:change:alpha", b"\x05".as_slice(), true),
+    ] {
+        let f = Fixture::new().await;
+        let servers = NamedServers::chat_a(&f);
+        let editor = start_editor(&f, &servers, text, "claude", true).await;
+        let receipt = editor.bind().await;
+        let rule = "─".repeat(80);
+        let mut operation = 1;
+        for _ in 0..4 {
+            let pane = servers.direct("chat-a", &["capture-pane", "-p", "-t", "%0"]);
+            let rows = pane.lines().map(str::trim_end).collect::<Vec<_>>();
+            let rules = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| **row == rule)
+                .map(|(at, _)| at)
+                .collect::<Vec<_>>();
+            let [top, bottom] = rules.as_slice() else {
+                panic!("expected normal editor: {pane}");
+            };
+            let seen = rows[*top..=*bottom + 1].to_vec();
+            if seen == [rule.as_str(), "❯", rule.as_str(), "  ⏸ manual mode on"] {
+                break;
+            }
+            let reply = editor
+                .call(
+                    &receipt,
+                    operation,
+                    json!({"kind":"discard_claude_input_step","seen":seen}),
+                )
+                .await;
+            if rejected {
+                assert!(reply.is_err());
+                break;
+            }
+            operation += 1;
+            assert_eq!(reply.unwrap()["nextOperation"], operation);
+        }
+        chat_fixture_bytes(&editor.log, expected).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(fs::read(&editor.log).unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires owned OpenSSH, tmux and Python 3"]
 async fn real_tmux_streams_one_large_prompt_and_cleans_refused_or_cancelled_stages() {
     for (profile, repeat, case) in [
         ("claude", 18, "submit"),

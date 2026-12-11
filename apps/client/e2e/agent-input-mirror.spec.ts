@@ -88,6 +88,22 @@ test('keeps the draft and never retypes it when the guarded mirrored send is ref
   await expect(field).toHaveValue('owned mirror');
 });
 
+test('explicitly discards a multiline Claude editor natively and sends the preserved draft only on a new press',async({page})=>{
+  const text='owned first\nsecond line';
+  const agent=await openAgentView(page,{messages:[],box:text,echoStream:true});
+  const field=composer(agent),send=agent.getByRole('button',{name:'Send to the agent'});
+  await expect(field).toHaveValue(text);await expect(send).toBeEnabled();await send.click();
+  await agent.getByRole('button',{name:'Discard current agent input'}).click();
+  await expect(agent.getByText(/discards whatever is currently in Claude Code/)).toBeVisible();
+  expect(await writes(page)).toEqual([]);
+  await agent.getByRole('button',{name:'Discard current input',exact:true}).click();
+  await expect.poll(()=>box(page)).toBe('');await expect(send).toBeEnabled();
+  expect(await writes(page)).toEqual(Array(3).fill('discard_claude_input_step'));
+  await expect(field).toHaveValue(text);
+  expect(await page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([]);
+  await send.click();await expect.poll(()=>page.evaluate(()=>window.agentViewDesign.submitted)).toEqual([text]);await expect(field).toHaveValue('');
+});
+
 test('writes an edited OpenCode draft into the tmux box without Enter',async({page})=>{
   const agent=await openAgentView(page,{agent:'opencode',messages:[],box:'hello wor'});
   const field=composer(agent);

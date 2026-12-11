@@ -4,7 +4,7 @@ use super::*;
 mod rejected_codex_input;
 #[cfg(test)]
 use crate::claude_rewind_fixture_data as rewind_fixture_data;
-use lazysh_common::claude_mirrored_prompt::VirtualCaret;
+use lazysh_common::claude_mirrored_prompt::{claude_discard_editor, VirtualCaret};
 use lazysh_common::codex_async_question::{
     async_editable_editor, async_editor_accepts_edit, async_editor_text_fits,
     async_editor_text_requires_proof, async_navigation_seen, async_other_editor, async_queue_seen,
@@ -347,6 +347,10 @@ pub enum Input {
     },
     /// Final paste and Enter into the exact empty editor seen by the native composer.
     CommitPrompt {
+        seen: Vec<String>,
+    },
+    /// One explicitly confirmed clear step of the visible current Claude editor.
+    DiscardClaudeInputStep {
         seen: Vec<String>,
     },
     /// Explicitly discard the current opaque Codex editor, not the native draft.
@@ -835,7 +839,7 @@ impl Input {
                 return Err(invalid());
             }
         }
-        if let Self::CommitPrompt { seen } = self {
+        if let Self::CommitPrompt { seen } | Self::DiscardClaudeInputStep { seen } = self {
             if !seen_valid(seen) {
                 return Err(invalid());
             }
@@ -956,8 +960,10 @@ impl Input {
     /// A key profile belongs to one agent: its bytes are never sent to another program.
     pub(crate) fn validate_for(&self, source: &Source) -> Result<()> {
         self.validate()?;
-        if matches!(self, Self::SubmitMirroredPrompt { .. })
-            && (source.agent != Agent::Claude || source.view != View::Conversation)
+        if matches!(
+            self,
+            Self::SubmitMirroredPrompt { .. } | Self::DiscardClaudeInputStep { .. }
+        ) && (source.agent != Agent::Claude || source.view != View::Conversation)
         {
             return Err(invalid());
         }
@@ -1152,6 +1158,7 @@ impl Input {
             | Self::StagePrompt { .. }
             | Self::CommitPrompt { .. }
             | Self::DiscardRejectedCodex { .. }
+            | Self::DiscardClaudeInputStep { .. }
             | Self::CancelPrompt {} => return Err(invalid()),
             Self::CycleMode {} => format!("send-keys -t {pane} -H 1b 5b 5a"),
             Self::Clear { lines, end } => format!(
@@ -1878,9 +1885,10 @@ impl Control {
             .ok_or_else(stale)
     }
 
-    async fn observe_rejected_screen(
+    async fn observe_prompt_screen(
         &mut self,
         pane: &str,
+        agent: &Agent,
         budget: &mut usize,
     ) -> Result<
         Option<(
@@ -1889,10 +1897,9 @@ impl Control {
             Vec<String>,
         )>,
     > {
-        if self.pane_program(pane, budget).await? != "codex" {
+        if Some(self.pane_program(pane, budget).await?.as_str()) != agent.pane_program() {
             return Ok(None);
         }
-        let agent = &Agent::Codex;
         let Some(caret) = self.prompt_caret(pane, agent, budget).await? else {
             return Ok(None);
         };
@@ -1924,7 +1931,9 @@ impl Control {
         budget: &mut usize,
     ) -> Result<bool> {
         let pane = bound.destination.pane_id.clone();
-        let Some((caret, current, styled)) = self.observe_rejected_screen(&pane, budget).await?
+        let Some((caret, current, styled)) = self
+            .observe_prompt_screen(&pane, &Agent::Codex, budget)
+            .await?
         else {
             return Ok(false);
         };
@@ -1938,7 +1947,9 @@ impl Control {
         self.mirrored_prompt_key(&bound.destination, &Agent::Codex, caret, "C-e", budget)
             .await?;
         self.ready_with_stage(bound, budget).await?;
-        let Some((moved, next, restyled)) = self.observe_rejected_screen(&pane, budget).await?
+        let Some((moved, next, restyled)) = self
+            .observe_prompt_screen(&pane, &Agent::Codex, budget)
+            .await?
         else {
             return Err(stale());
         };
@@ -1953,7 +1964,10 @@ impl Control {
         self.mirrored_prompt_key(&bound.destination, &Agent::Codex, moved, "C-u", budget)
             .await?;
         self.ready_with_stage(bound, budget).await?;
-        let Some((after, empty, _)) = self.observe_rejected_screen(&pane, budget).await? else {
+        let Some((after, empty, _)) = self
+            .observe_prompt_screen(&pane, &Agent::Codex, budget)
+            .await?
+        else {
             return Err(stale());
         };
         if after != (VirtualCaret { x: 2, ..caret })
@@ -1971,6 +1985,77 @@ impl Control {
             return Err(stale());
         }
         Ok(true)
+    }
+
+    // One bounded pair per request, with fresh host screen after each key. A changed target,
+    // non-idle or clipped editor, or anything other than strict shrinkage stops the recovery.
+    async fn discard_claude_input_step(
+        &mut self,
+        bound: &mut Receipt,
+        lease: &AccessLease,
+        seen: &[String],
+        budget: &mut usize,
+    ) -> Result<bool> {
+        let pane = bound.destination.pane_id.clone();
+        let Some((caret, current, _)) = self
+            .observe_prompt_screen(&pane, &Agent::Claude, budget)
+            .await?
+        else {
+            return Ok(false);
+        };
+        let Some(editor) = claude_discard_editor(&current, caret)
+            .filter(|editor| !editor.body.is_empty() && editor.seen == seen)
+        else {
+            return Ok(false);
+        };
+        bound.owner.check()?;
+        lease.check()?;
+        self.mirrored_prompt_key(&bound.destination, &Agent::Claude, caret, "C-e", budget)
+            .await?;
+        self.ready_with_stage(bound, budget).await?;
+        let Some((moved, next, _)) = self
+            .observe_prompt_screen(&pane, &Agent::Claude, budget)
+            .await?
+        else {
+            return Err(stale());
+        };
+        if moved
+            != (VirtualCaret {
+                x: editor.end,
+                ..caret
+            })
+            || claude_discard_editor(&next, moved).as_ref() != Some(&editor)
+        {
+            return Err(stale());
+        }
+        bound.owner.check()?;
+        lease.check()?;
+        self.mirrored_prompt_key(&bound.destination, &Agent::Claude, moved, "C-u", budget)
+            .await?;
+        self.ready_with_stage(bound, budget).await?;
+        // Only reads may be repeated while waiting for the editor to repaint. Never repeat a key.
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let Some((after, screen, _)) = self
+                .observe_prompt_screen(&pane, &Agent::Claude, budget)
+                .await?
+            else {
+                return Err(stale());
+            };
+            let Some(current) = claude_discard_editor(&screen, after) else {
+                return Err(stale());
+            };
+            if caret.width != after.width || caret.height != after.height {
+                return Err(stale());
+            }
+            if editor.shrinks_to(&current) {
+                return Ok(true);
+            }
+            if editor != current {
+                return Err(stale());
+            }
+        }
+        Err(stale())
     }
 
     async fn discard_prompt(
@@ -2302,6 +2387,15 @@ impl Control {
                     }
                     Input::CancelPrompt {} => {
                         self.discard_prompt(bound.staged.take(), budget).await?
+                    }
+                    Input::DiscardClaudeInputStep { seen } => {
+                        if !self
+                            .discard_claude_input_step(&mut bound, lease, seen, budget)
+                            .await?
+                        {
+                            self.chat = Some(bound);
+                            return Err(screen());
+                        }
                     }
                     Input::DiscardRejectedCodex {
                         seen,
