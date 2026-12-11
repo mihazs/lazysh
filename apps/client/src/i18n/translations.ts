@@ -2836,6 +2836,8 @@ const translations = {
   agentAnswerSubmit: ["Enviar resposta", "Enviar respuesta"],
   agentAnswerOther: ["Ou digite sua própria resposta", "O escribe tu propia respuesta"],
   agentAnswerSendOther: ["Enviar resposta digitada", "Enviar respuesta escrita"],
+  agentQuestionWaitingLive: ["Nenhuma pergunta ativa está visível. Aguardando o agente atualizar este registro.", "No hay una pregunta activa visible. Esperando a que el agente actualice este registro."],
+  agentQuestionReceiptPending: ["Resposta enviada. Aguardando o agente registrá-la.", "Respuesta enviada. Esperando a que el agente la registre."],
   agentAnswerSent: ["Enviado ao terminal. A resposta aparece aqui quando o agente a registrar.", "Enviado al terminal. La respuesta aparece aquí cuando el agente la registre."],
   agentQuestionStep: ["Pergunta {{n}} de {{m}}", "Pregunta {{n}} de {{m}}"],
   agentQuestionYours: ["sua resposta", "tu respuesta"],

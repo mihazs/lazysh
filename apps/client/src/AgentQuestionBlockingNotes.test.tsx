@@ -62,6 +62,25 @@ it.each([['Green',2,'Your notes','Mosaic',false],['None of the above',3,'Custom 
   expect(sent[3]).toEqual({kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining([`  › ${text}`])});
   expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
 });
+it('keeps an acknowledged note docked until a delayed positive ordinary editor, not a same or unreadable screen',async()=>{
+  const {terminal,sent}=mount(written,()=>undefined);
+  await ready('Submit answer');fireEvent.click(button('Submit answer'));
+  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('The dialog is still open'),{timeout:5000});
+  expect(button('Submit answer').disabled).toBe(false);
+  act(()=>terminal.set(['unrecognized redraw']));
+  await waitFor(()=>expect(screen.getByText('The question is not recognized yet. Waiting for a live update.')).toBeTruthy());
+  expect(button('Submit answer').disabled).toBe(true);
+  expect(screen.queryByText('Answer submitted. Waiting for the agent to record it.')).toBeNull();
+  act(()=>terminal.set(dialogScreen('codex-input-empty')));
+  await screen.findByText('Answer submitted. Waiting for the agent to record it.');
+  expect(screen.queryByRole('button',{name:'Submit answer'})).toBeNull();
+  // A late redraw of the old page cannot turn the inline receipt into another input target.
+  act(()=>terminal.set(written));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  expect(screen.queryByRole('button',{name:'Submit answer'})).toBeNull();
+  expect(sent).toEqual([{kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
+},10000);
+
 it('does not press Enter when the native note did not echo exactly',async()=>{
   const {sent}=mount(empty,body=>body.kind==='type_blocking_notes'?marked(written,2).map(row=>row.replace('Violet','Wrong')):undefined);
   const field=await screen.findByRole('textbox',{name:'Your notes'}) as HTMLInputElement;

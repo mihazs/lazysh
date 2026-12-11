@@ -1012,21 +1012,32 @@ async function expectNativeAsyncInputs(page:Page,agent:Locator,expected:readonly
   await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
 }
 
-for(const recorded of [true,false])test(`answers the live Codex blocking question with native custom notes (recorded=${recorded})`,async({page})=>{
+for(const mode of ['recorded','standalone','late'] as const)test(`answers the live Codex blocking question with native custom notes (${mode})`,async({page})=>{
+  const recorded=mode==='recorded',keepDraft=mode!=='standalone';
   await open(page);
-  await claudeHere(page,{as:{name:'Codex',agent:'codex',session:'codex-thread'},state:'working',transcript:{activity:'waiting',messages:[
-    {id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]},
-    ...recorded?[{id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'request_user_input',text:'{}',card:{kind:'question',questions:[{question:'Which color should we choose?',multiple:false,options:[{label:'Red',description:'Choose red.'},{label:'Green',description:'Choose green.'}]}]}}]}]:[]]}});
+  if(keepDraft){
+    await showAgent(page);
+    await draftOf(page).fill('Keep my unsent prompt');
+    await draftOf(page).focus();
+  }
+  const prompt={id:'p',role:'user',blocks:[{type:'text',text:'Ask me a question'}]};
+  const question={id:'a',role:'assistant',blocks:[{type:'tool_use',id:'q1',name:'request_user_input',text:'{}',card:{kind:'question',questions:[{question:'Which color should we choose?',multiple:false,options:[{label:'Red',description:'Choose red.'},{label:'Green',description:'Choose green.'}]}]}}]};
+  const report=(messages:object[])=>claudeHere(page,{as:{name:'Codex',agent:'codex',session:'codex-thread'},state:'working',transcript:{activity:'waiting',messages}});
+  await report(recorded?[prompt,question]:[prompt]);
+  if(keepDraft)await expect(agentView(page).getByText('Ask me a question',{exact:true})).toBeVisible({timeout:10000});
+  if(recorded)await expect(agentView(page).getByText(/Answer it below, where the message box was/)).toBeVisible();
   const capture=(name:string)=>readFileSync(new URL(`../src/test/agentDialogs/codex-0.175.0-blocking-${name}.txt`,import.meta.url),'utf8').trimEnd().split('\n');
   const marked=(rows:string[])=>rows.map(row=>row.replace(/^ {2}[› ] (\d)\. /,(_,n:string)=>`  ${n==='3'?'›':' '} ${n}. `));
   const notes=marked(capture('empty')).map(row=>!recorded&&/^ {2}─+$/.test(row)?'':row);
+  // The actual rule-less editor capture, without the wide warning row that wraps on a phone.
+  const idle=readFileSync(new URL('../src/test/agentDialogs/codex-input-ruleless-empty.txt',import.meta.url),'utf8').trimEnd().split('\n').slice(-4).map(row=>row.split(/ {8,}/)[0]);
   await drawForm(page,capture('choices'),`
     if(input.kind==='pick_blocking_question'&&!input.enter)draw(${JSON.stringify(marked(capture('choices')))});
     if(input.kind==='toggle_blocking_notes')draw(${JSON.stringify(notes)});
     if(input.kind==='type_blocking_notes')draw(${JSON.stringify(notes.map(row=>row.replace('Add notes','Violet')))}.map(row=>row.replace('Violet',input.text)));
-    if(input.kind==='pick_blocking_question'&&input.enter)draw(['› Ask Codex to do anything']);
+    if(input.kind==='pick_blocking_question'&&input.enter)draw(${JSON.stringify(idle)});
   `);
-  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  if(!keepDraft)await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   const agent=agentView(page),card=agent.getByRole('region',{name:'Question',exact:true});
   const note=card.getByRole('button',{name:'Add notes or custom answer'});await expect(note).toBeEnabled();await note.click();
   await card.getByRole('button',{name:'None of the above',exact:true}).click();
@@ -1034,6 +1045,31 @@ for(const recorded of [true,false])test(`answers the live Codex blocking questio
   await card.getByRole('button',{name:'Submit answer',exact:true}).click();
   await expect.poll(async()=>(await typedInputs(page)).length).toBe(4);
   await expectNativeAsyncInputs(page,agent,[{kind:'pick_blocking_question',rows:2,enter:false,seen:expect.any(Array)},{kind:'toggle_blocking_notes',seen:expect.any(Array)},{kind:'type_blocking_notes',text:'Violet',seen:expect.any(Array)},{kind:'pick_blocking_question',rows:0,enter:true,seen:expect.arrayContaining(['  › Violet'])}]);
+  if(mode==='late'){
+    // The independent screen-only picker closed before the companion exposed the request.
+    await expect(card).toHaveCount(0);
+    await report([prompt,question]);
+    await expect(agent.getByRole('article',{name:'assistant'}).getByRole('heading',{name:'Question'})).toBeVisible({timeout:10000});
+  }
+  if(keepDraft){
+    await expect(draftOf(page)).toBeVisible();
+    await expect(card.getByRole('button',{name:'Add notes or custom answer'})).toHaveCount(0);
+    await expect(draftOf(page)).toHaveValue('Keep my unsent prompt');
+    await expect(draftOf(page)).toBeFocused();
+  }
+  if(recorded){
+    await expect(agent.getByText('Answer submitted. Waiting for the agent to record it.')).toBeVisible();
+    await report([prompt,question,{id:'r',role:'tool',blocks:[{type:'tool_result',id:'q1',text:JSON.stringify({answers:{color:{answers:['Violet']}}})}]}]);
+    await expect(agent.getByText('Violet',{exact:true})).toBeVisible({timeout:10000});
+    await expect(draftOf(page)).toHaveValue('Keep my unsent prompt');
+  }
+  if(mode==='late'){
+    await expect(agent.getByText('No live question is visible. Waiting for the agent to update this record.')).toBeVisible();
+    await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeDisabled();
+    await drawForm(page,capture('choices'));
+    await expect(card.getByRole('button',{name:'Add notes or custom answer'})).toBeEnabled();
+    expect(await typedInputs(page)).toHaveLength(4);
+  }
 });
 
 test('navigates and answers native Codex blocking pages including the explicit unanswered confirmation',async({page})=>{

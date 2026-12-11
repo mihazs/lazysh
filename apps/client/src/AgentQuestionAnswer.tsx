@@ -1,9 +1,10 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import type {ScreenSource} from './AgentPickerDock';
 import {pageBlock, questionPage, readScreen, reviewAnswers, rowsNow, type QuestionPage} from './agentQuestionPage';
 import type {DialogAnswer, DialogAnswerer} from './ChatTerminalInput';
 import DialogDock, {type DockAction} from './AgentDialogDock';
 import {t} from './i18n/core';
+import {readInputBox} from './agentInputLift';
 import {useComposerControl} from './agentDialogAnswer';
 import {nativeDialogStatus,reconnectDialog} from './AgentFormDock';
 import CodexBlockingNotesDock from './CodexBlockingNotesDock';
@@ -33,7 +34,8 @@ export function givenAnswers(text: string | undefined, questions: readonly Quest
 }
 
 /** What the agent recorded for the question: each answer, with typed ones marked, or the result text as it is. */
-export function QuestionReceipt({questions, result}: {questions: readonly Question[]; result?: string}) {
+export function QuestionReceipt({questions, result, pending}: {questions: readonly Question[]; result?: string; pending?: 'submitted'|'live'}) {
+  if(pending)return <div className="chat-question-receipt"><p>{questions.map(title).join(' · ')}</p><p role="status">{t(pending==='submitted'?'agentQuestionReceiptPending':'agentQuestionWaitingLive')}</p></div>;
   const given = givenAnswers(result, questions);
   if (given) return <ul className="chat-question-receipt">{given.map((entry, index) => {
     const labels = questions[index].options.map(option => option.label);
@@ -41,6 +43,10 @@ export function QuestionReceipt({questions, result}: {questions: readonly Questi
     return <li key={index}><span>{title(questions[index])}</span> <strong>{entry.answer}</strong>{typed && <small> · {t('agentQuestionYours')}</small>}</li>;
   })}</ul>;
   return <p className="chat-question-receipt">{result?.trim() ? result.trim().slice(0, 500) : t('chatQuestionAnswered')}</p>;
+}
+
+export function QuestionDockPrompt({questions,dock}: {questions:readonly Question[];dock?:string}) {
+  return dock?<p className="chat-question-docked">{questions.map(question=>question.question).join(' · ')} {t('agentDialogDocked')}</p>:null;
 }
 
 /** A question without a verified native answer target: the options once, without input authority. */
@@ -64,12 +70,15 @@ export function QuestionReadOnly({questions, dock}: {questions: readonly Questio
  * (several questions, or a multi-select). Pages already sent stay above as one line each. The answer is recorded when the agent's transcript shows it.
  * With the pane's `screen` the card follows the page the terminal shows (also one the person moved in the terminal), sends nothing to a page it is not on,
  * and stops with a message when a key leaves the terminal on the same page. Without one it counts the pages itself. */
-export default function QuestionAnswers({questions, answerer, blockingAnswerer, keys = 'claude', screen, dock}: {questions: readonly Question[]; answerer?: DialogAnswerer; blockingAnswerer?:DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string}) {
+export default function QuestionAnswers({questions, answerer, blockingAnswerer, keys = 'claude', screen, dock, onClosed}: {questions: readonly Question[]; answerer?: DialogAnswerer; blockingAnswerer?:DialogAnswerer; keys?: QuestionKeys; screen?: ScreenSource; /** The Agent view session whose dialog dock shows the question in place of the message box. */ dock?: string; onClosed?:()=>void}) {
   const control=useComposerControl(dock??'');
   const available=!!answerer&&!control?.busy;
   const connectionStatus=!answerer?nativeDialogStatus(control,!control?.ready,false):control?.busy?t('agentAsyncQuestionBusy'):undefined;
   const reconnect=reconnectDialog(control);
-  const [codexRows,setCodexRows]=useState<readonly string[]>([]);
+  const [reading,setReading]=useState<{source:ScreenSource;rows:readonly string[]}>();
+  const codexRows=reading?.source===screen?reading?.rows??[]:[];
+  const [acceptedOn,setAcceptedOn]=useState<ScreenSource>();
+  const [closedOn,setClosedOn]=useState<ScreenSource>();
   const lastBlocking=useRef<BlockingNotesScreen|undefined>(undefined);
   const [index, setIndex] = useState(0);
   const [sent, setSent] = useState<Readonly<Record<number, string>>>({});
@@ -92,7 +101,7 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
     const follow = () => {
       timer = undefined;
       const rows=rowsNow(screen);
-      if(keys==='codex')setCodexRows(rows);
+      if(keys==='codex')setReading({source:screen,rows});
       const page = questionPage(keys,rows,questions);
       setKnown(page !== undefined);
       if (page === undefined || flying.current) return;
@@ -102,6 +111,13 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
     const subscription = screen.subscribe(() => {timer ??= setTimeout(follow, 150);}, ['output']);
     return () => {subscription.dispose(); clearTimeout(timer);};
   }, [screen, keys, questions]);
+  const ordinaryEditor=keys==='codex'&&!!screen&&reading?.source===screen&&
+    readInputBox('Codex',reading.rows,undefined,undefined,screen.size?.().columns).box.kind!=='unknown';
+  // The transcript can lag the live editor. Only an acknowledged answer from this record can retire its identity.
+  useEffect(()=>{
+    if(!screen||acceptedOn!==screen||closedOn===screen||!ordinaryEditor)return;
+    setClosedOn(screen);onClosed?.();
+  },[screen,acceptedOn,closedOn,ordinaryEditor,onClosed]);
   /** Before a key: false (and the card moves to the page the terminal shows) when the terminal is not on `expected`. */
   const onPage = async (expected: QuestionPage) => {
     if (!screen) return true;
@@ -165,10 +181,14 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
   if(exactBlocking)lastBlocking.current=exactBlocking;
   const lastBlock=lastBlocking.current;
   const blockingSupported=!!lastBlock&&control?.blockingNotes===true&&(lastBlock.page?.total===1||control.blockingPages===true);
-  if(keys==='codex'&&screen&&lastBlock&&matchesBlocking(lastBlock)&&(blockingSupported||exactBlocking?.notes||exactBlocking?.confirmation!==undefined))return <CodexBlockingNotesDock block={exactBlocking} last={lastBlock} screen={screen} dock={dock} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&!control?.busy} noteSupported={blockingSupported} connectionStatus={blockingAnswerer?(control?.busy?t('agentAsyncQuestionBusy'):undefined):connectionStatus} reconnect={reconnect}/>;
-  if(keys==='codex'&&codexNotesVisible(codexRows))return <QuestionReadOnly questions={questions} dock={dock}/>;
-  const unavailableNotes=!!exactBlocking&&!blockingSupported&&!exactBlocking.notes;
-  if (review) return <DialogDock sessionId={dock} dialog={{
+  if(screen&&closedOn===screen)return <QuestionReceipt questions={questions} pending="submitted"/>;
+  // A request that arrives after a screen-only answer may have no result yet. Do not dock it on a proven ordinary
+  // editor or assume its identity from an earlier answer; keep following the live screen in case a new question opens.
+  if(ordinaryEditor)return <QuestionReceipt questions={questions} pending={acceptedOn===screen?'submitted':'live'}/>;
+  let content:ReactNode;
+  if(keys==='codex'&&screen&&lastBlock&&matchesBlocking(lastBlock)&&(blockingSupported||exactBlocking?.notes||exactBlocking?.confirmation!==undefined))content=<CodexBlockingNotesDock block={exactBlocking} last={lastBlock} screen={screen} dock={dock} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&!control?.busy} noteSupported={blockingSupported} onSubmitted={setAcceptedOn} connectionStatus={blockingAnswerer?(control?.busy?t('agentAsyncQuestionBusy'):undefined):connectionStatus} reconnect={reconnect}/>;
+  else if(keys==='codex'&&codexNotesVisible(codexRows))content=<QuestionReadOnly questions={questions} dock={dock}/>;
+  else if (review) content=<DialogDock sessionId={dock} dialog={{
     id: 'question', title: t('agentQuestionReview'), label: t('chatQuestionTitle'), progress: pages > 1 ? {page: pages, pages} : undefined,
     // The answers the terminal lists, not only the lines this card sent (an answer given or changed in the terminal shows too).
     body: listed.length ? listed : sentLines,
@@ -182,12 +202,16 @@ export default function QuestionAnswers({questions, answerer, blockingAnswerer, 
       try {if (await answerer({kind: 'select', option: 1, of: 2})) {setSubmitted(true); setReviewing('idle');} else setReviewing('failed');} finally {flying.current = false;}
     }}, ...nav,...reconnect],
   }}/>;
-  return <QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} available={available} connectionStatus={connectionStatus??(unavailableNotes?t('agentBlockingNotesUnavailable'):undefined)} review={hasReview && last} typed={keys === 'claude'}
+  else {
+    const unavailableNotes=!!exactBlocking&&!blockingSupported&&!exactBlocking.notes;
+    content=<QuestionAnswer key={index} dock={dock} question={questions[index]} answerer={answerer} available={available} connectionStatus={connectionStatus??(unavailableNotes?t('agentBlockingNotesUnavailable'):undefined)} review={hasReview && last} typed={keys === 'claude'}
     before={() => onPage(index)} fly={on => {flying.current = on;}}
     after={async () => last ? true : await reached(index + 1, index)}
     reviewReady={() => reached('review', index)}
     onSent={line => {setSent({...sent, [index]: `${title(questions[index])} ${line}`}); if (!last) setIndex(index + 1);}}
     progress={pages > 1 ? {page: index + 1, pages} : undefined} sent={sentLines} nav={[...nav,...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}}]:[],...reconnect]} note={moved} cancelled={moving === 'cancelled'} blocked={blocked}/>;
+  }
+  return <><QuestionDockPrompt questions={questions} dock={dock}/>{content}</>;
 }
 
 function QuestionAnswer({question, answerer, available, connectionStatus, review, typed, before, fly, after, reviewReady, onSent, progress, sent, dock, nav, note, cancelled, blocked}: {question: Question; answerer?: DialogAnswerer; available:boolean; connectionStatus?:string; review: boolean; typed: boolean;

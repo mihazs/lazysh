@@ -11,8 +11,8 @@ const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const exact=(a:BlockingNotesScreen,b:BlockingNotesScreen)=>a.rows.length===b.rows.length&&a.rows.every((row,index)=>row===b.rows[index]);
 
 /** Codex's separate blocking notes editor. Only a proven current question can move, toggle, type, or submit. */
-export default function CodexBlockingNotesDock({block,last,screen,dock,answerer,available,noteSupported,connectionStatus,reconnect}: {
-  block?:BlockingNotesScreen;last:BlockingNotesScreen;screen:ScreenSource;dock?:string;answerer?:DialogAnswerer;available:boolean;noteSupported:boolean;connectionStatus?:string;reconnect:readonly {id:string;label:string;disabled?:boolean;onClick:()=>void}[];
+export default function CodexBlockingNotesDock({block,last,screen,dock,answerer,available,noteSupported,connectionStatus,reconnect,onSubmitted}: {
+  block?:BlockingNotesScreen;last:BlockingNotesScreen;screen:ScreenSource;dock?:string;answerer?:DialogAnswerer;available:boolean;noteSupported:boolean;connectionStatus?:string;reconnect:readonly {id:string;label:string;disabled?:boolean;onClick:()=>void}[];onSubmitted?:(source?:ScreenSource)=>void;
 }) {
   const [noteMode,setNoteMode]=useState(false),[phase,setPhase]=useState<Phase>('idle'),[armedIdentity,setArmedIdentity]=useState<string>();
   const flight=useRef(false);
@@ -22,7 +22,7 @@ export default function CodexBlockingNotesDock({block,last,screen,dock,answerer,
   async function act(action:'choose'|'open'|'clear'|'type'|'submit'|'navigate',choice?:number,text?:string) {
     const {block:shown,screen:source,answerer:answer,available:ready,noteSupported:notes}=current.current;
     if(!shown||!ready||!answer||armedIdentity!==shown.identity||flight.current||(action!=='choose'&&!notes))return;
-    flight.current=true;setPhase('sending');
+    flight.current=true;setPhase('sending');onSubmitted?.(undefined);
     const read=async()=>readCodexBlockingNotes(await readScreen(source));
     const scope=()=>current.current.screen===source&&current.current.block?.identity===shown.identity;
     const wait=async(test:(next:BlockingNotesScreen)=>boolean)=>{
@@ -78,6 +78,8 @@ export default function CodexBlockingNotesDock({block,last,screen,dock,answerer,
         if(!now){setPhase('still');return;}
       } else if(!now.notes||now.value===undefined){setPhase('stale');return;}
       if(!scope()||!await answer({kind:'pick_blocking_question',rows:0,enter:true,seen:now.rows})){setPhase('failed');return;}
+      const final=now.page?.number===now.page?.total&&!!now.page||now.confirmation!==undefined&&now.dialog.options[now.dialog.highlighted]?.label==='Proceed';
+      if(final&&current.current.screen===source)onSubmitted?.(source);
       // An acknowledged Enter is not a receipt; a matching screen can stay open. Never resend it automatically.
       for(let attempt=0;attempt<20;attempt++){
         await pause(150);const next=await read();if(!next||!exact(next,now)){setPhase('idle');return;}

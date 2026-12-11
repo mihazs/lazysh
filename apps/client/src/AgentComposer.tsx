@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type DragEvent} from 'react';
 import {Camera,ClipboardPaste,FilePlus2,LoaderCircle,Maximize2,Minimize2,Paperclip,SendHorizontal,SlidersHorizontal,Square,Terminal} from 'lucide-react';
-import {publishComposerControl,takeRefocus,useDialogOpen,useDocked} from './agentDialogAnswer';
+import {publishComposerControl,takeRefocus,useDialogOpen,useDocked,useQuestionCard} from './agentDialogAnswer';
 import {readClipboardImage,useClipboardPlatform} from './deviceClipboard';
 import AttachmentPanel from './AttachmentPanel';
 import AgentComposerAttachMenu from './AgentComposerAttachMenu';
@@ -148,7 +148,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   // A Zellij host takes input to the pane the agent's report names, and only while that pane still runs this agent.
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
-  const holdSend=useDialogOpen(sessionId) || dialogReported;
+  const questionPending=useQuestionCard(sessionId);
+  const holdSend=useDialogOpen(sessionId) || dialogReported || questionPending;
   // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
   const docked=useDocked(sessionId),wasDocked=useRef(false);
   useEffect(()=>{if(wasDocked.current && !docked && takeRefocus(sessionId))field.current?.focus({preventScroll:true});wasDocked.current=docked;},[docked,sessionId]);
@@ -378,7 +379,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
     {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck'} as const)[mirror.note])}
       {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
-    {holdSend && ready && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
+    {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
     {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}
     {!labels && stage && <p className="agent-composer-note">{t('agentViewStageOnly')}</p>}

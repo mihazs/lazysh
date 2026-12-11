@@ -2837,6 +2837,8 @@ export const english = {
   agentAnswerSubmit: "Send answer",
   agentAnswerOther: "Or type your own answer",
   agentAnswerSendOther: "Send typed answer",
+  agentQuestionWaitingLive: "No live question is visible. Waiting for the agent to update this record.",
+  agentQuestionReceiptPending: "Answer submitted. Waiting for the agent to record it.",
   agentAnswerSent: "Sent to the terminal. The answer shows here when the agent records it.",
   agentQuestionStep: "Question {{n}} of {{m}}",
   agentQuestionYours: "your answer",
