@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,Cpu,Crosshair,Ellipsis,History,Info,ListChecks,List,LogIn,Maximize2,MessageSquare,MessagesSquare,Play,Search,SquarePlus,TerminalSquare,Undo2} from 'lucide-react';
 import AgentMenuItem from './AgentMenuItem';
-import {rewindNotes, useRewind} from './useRewind';
+import {useRewind} from './useRewind';
+import {draftKey} from './agentDrafts';
 import ChatPanel, {type BoundConversation, type BoundRecords} from './ChatPanel';
 import {cachedBinding, forgetBinding, rememberBinding} from './agentConversationCache';
 import {agentNames, storedImages} from './agentImagePreferences';
@@ -383,7 +384,10 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const rewindable = !childOpen && kept?.agent === 'codex' && (tmux || !!zellijAgent || !!herdrAgent) && workState !== 'working' && workState !== 'waiting';
   useEffect(() => {publishRewindGuard(sessionId, rewindable ? rewindGuard : undefined); return () => publishRewindGuard(sessionId, undefined);}, [sessionId, rewindable, rewindGuard]);
   const rewind = useRewind(sessionId);
-  const askRewind = () => {setMenu(false); void rewind.run().then(result => {if (result?.ok) onShowTerminal();});};
+  const [rewindFor,setRewindFor]=useState<string>();
+  const rewindSource=kept && reader && rewindable && shown && fresh ? JSON.stringify([sessionId,kept]) : undefined;
+  useEffect(()=>{if(rewindFor!==rewindSource)setRewindFor(undefined);},[rewindSource,rewindFor]);
+  const askRewind=()=>{setMenu(false);setRewindFor(rewindSource);};
   const zellijAsks = useCallback(async () => await zellijReport() === 'needs_attention', [zellijReport]);
   const zellijHere = useCallback(async () => await zellijReport() !== undefined, [zellijReport]);
   const zellijView = useMemo(() => zellijAgent && hostScreen(async () => hostRead(await invoke('zellij_agent_screen', {sessionId, target: zellijAgent}))), [zellijAgent, invoke, sessionId]);
@@ -496,13 +500,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
       {reader && info?.info && <AgentMenuItem icon={Info} aria-expanded={infoOpen} onClick={()=>{setInfoOpen(true);setMenu(false);}}>{t('agentInfoOpen')}</AgentMenuItem>}
-      {kept?.agent === 'codex' && rewind.available && <AgentMenuItem icon={Undo2} disabled={rewind.busy} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
+      {kept?.agent === 'codex' && rewind.available && <AgentMenuItem icon={Undo2} disabled={!rewindSource || rewindFor===rewindSource} onClick={askRewind}>{t('agentRewind')}</AgentMenuItem>}
       {modelFallback && <AgentMenuItem icon={Cpu} disabled={composerControl.busy || modelAsked || row?.state === 'needs_attention'} onClick={askModel}>{t('agentModelSwitch')}</AgentMenuItem>}
       {reader && <AgentSessionDetails session={info}/>}
       {reader && counts && <p>{t('agentViewUsage', {input: counts('inputTokens'), output: counts('outputTokens'), read: counts('cacheReadTokens'), write: counts('cacheWriteTokens')})}</p>}
     </div>}
-    {rewind.busy && <p role="status">{t('agentRewinding')}</p>}
-    {rewind.note && <p role="alert">{t(rewindNotes[rewind.note])}</p>}
     {launching && launchProps && <AgentLaunchFlow {...launchProps} close={()=>setLaunching(false)}/>}
     {starting && <AgentStarting starting={starting} onShowTerminal={onShowTerminal} onDismiss={()=>setStarting(undefined)}/>}
     {(reader || records) && info?.goal && <details className="agent-goal">
@@ -559,6 +561,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {freshBound && freshName && paneId && terminalInput && <AgentFreshInput sessionId={sessionId} agent={freshName} paneId={paneId} labels={terminalInput} access={access} invoke={invoke} />}
     {kept && <ChatPanel key={`${held ? JSON.stringify(held.conversation) : retained.current?.id}:${images[kept.agent]}`} images={!!images[kept.agent]} sessionId={sessionId} shown={shown && (remembered || reader && fresh)}
       bound={kept} onOpenCompanion={onOpenCompanion} allowStage={false} onBoundInvalid={!selected?()=>setBinding(previous=>previous.kind==='bound' && previous.conversation===kept?{kind:'partial',row:previous.row}:previous):undefined} timeline onOpenTerminal={onShowTerminal} onUsage={trackUsage} onTurnWorking={setTurnWorking} onPrompts={trackPrompts} submission={submission} onSession={setInfo} statusSlot={statusSlot} folder={viewFolder}
+      rewindPicker={rewindFor && rewindFor===rewindSource?{close:()=>setRewindFor(undefined),draftKey:draftKey(hostKey??sessionId,kept.agent,kept.report?.sessionId??kept.path)}:undefined}
       onChildOpen={setChildOpen} modelPicker={modelPicker} modelAction={shown && fresh && !childOpen && modelFallback ? askModel : undefined}
       modelBusy={composerControl?.busy || modelAsked || row?.state === 'needs_attention'} liveState={liveState} reading={reading} onReading={changeReading} />}
     {records && <ChatPanel key={JSON.stringify(records)} sessionId={sessionId} shown={shown && fresh} bound={records} onOpenCompanion={onOpenCompanion} allowStage={false} timeline onOpenTerminal={onShowTerminal} liveState={liveState} onSession={setInfo} folder={viewFolder}

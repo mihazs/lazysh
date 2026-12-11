@@ -41,12 +41,29 @@ test('puts an earlier message in the composer through Esc, Esc, one Left per lat
   await expect(agent.getByRole('alert')).toHaveCount(0);
 });
 
-test('opens Codex\'s rewind from the options and leaves the choice to the terminal',async({page})=>{
+test('chooses and confirms a prompt through the native options chooser',async({page})=>{
   const agent=await open(page);
   await standIn(page);
-  await agent.getByRole('button',{name:'Agent view options'}).click();
-  await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
-  await expect.poll(()=>keys(page)).toEqual(['open','open']);
+  const openChooser=async()=>{
+    await agent.getByRole('button',{name:'Agent view options'}).click();
+    await agent.getByRole('button',{name:'Rewind to an earlier message'}).click();
+    return agent.getByRole('region',{name:'Rewind to an earlier message'});
+  };
+  const chooser=await openChooser();
+  await expect(chooser).toBeVisible();
+  await expect(chooser.getByRole('button',{name:'Say bravo'})).toBeEnabled();
+  expect(await keys(page)).toEqual([]);
+  await chooser.getByRole('button',{name:'Cancel'}).click();
+  await expect(chooser).toHaveCount(0);
+  expect(await keys(page)).toEqual([]);
+  await openChooser();
+  await chooser.getByRole('button',{name:'Say bravo'}).click();
+  expect(await keys(page)).toEqual([]);
+  await chooser.getByRole('button',{name:'Edit and resend from here'}).click();
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue('Say bravo');
+  await expect(chooser).toHaveCount(0);
+  await expect(agent).toBeVisible();
+  expect(await keys(page)).toEqual(['open','open','back','confirm']);
 });
 
 test('says why nothing was pressed when the agent input box holds a draft',async({page})=>{
