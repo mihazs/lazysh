@@ -197,6 +197,7 @@
     "allow-herdr-pane-input",
     "allow-herdr-agent-input",
     "allow-herdr-agent-screen",
+    "allow-herdr-fresh-agent-screen",
     "allow-agent-snapshot",
     "allow-agent-reported-history",
     "allow-agent-relay-resolve",
