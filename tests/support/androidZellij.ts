@@ -1,5 +1,6 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {SshFixture,companionFixtureBudget} from './sshFixture';
 
 type ActiveTab=0|1|null;
@@ -22,7 +23,7 @@ export function zellijActiveTab(text:string):ActiveTab {
 async function readSettled<T>(read:()=>Promise<string>,parse:(text:string)=>T,attempts=10):Promise<T> {
   for(let attempt=1;;attempt++) {
     try{return parse(await read());}
-    catch(error){if(attempt>=attempts)throw error;await Bun.sleep(25);}
+    catch(error){if(attempt>=attempts)throw error;await delay(25);}
   }
 }
 export function zellijActiveTabSettled(read:()=>Promise<string>,attempts?:number) {
@@ -67,7 +68,7 @@ export class ZellijFixture {
       while(true) {
         if(await owned.read().then(()=>true,()=>false))break;
         if(performance.now()>=deadline)throw new Error('Owned Zellij startup deadline');
-        await Bun.sleep(50);
+        await delay(50);
       }
       for(const name of tabNames)await owned.waitStarted(name,deadline);
       return owned;
@@ -80,7 +81,7 @@ export class ZellijFixture {
   private async waitStarted(name:(typeof tabNames)[number],deadline:number) {
     while(await readFile(this.starts(name),'utf8').catch(()=>'')!=='started\n') {
       if(performance.now()>=deadline)throw new Error('Owned Zellij pane start unavailable');
-      await Bun.sleep(25);
+      await delay(25);
     }
   }
   private read() {return zellijActiveTabSettled(()=>this.ssh.zellij(['--session',this.name,'action','list-tabs','--json']));}
@@ -99,7 +100,7 @@ export class ZellijFixture {
     while(true) {
       await this.observe();
       if(this.history.at(-1)===null || performance.now()>=deadline)break;
-      await Bun.sleep(25);
+      await delay(25);
     }
     if(!zellijTabHistoryVerified(this.history))throw new Error('Owned Zellij attach, numbered tabs and detach were not observed');
     // The original command panes ran exactly once: no detach, reattach or tab switch restarted them.
