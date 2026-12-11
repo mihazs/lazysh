@@ -14,7 +14,7 @@ vi.mock('react-markdown',()=>({default:({children}:{children:string})=>{markdown
 
 type Channel={onmessage:(event:unknown)=>void};
 const text=(id:string,role:string,value:string)=>({id,role,blocks:[{type:'text',text:value}]});
-const entry=(message:ReturnType<typeof text>,rev=1)=>({id:message.id,rev,message});
+const entry=(message:ReturnType<typeof text>&{promptSha256?:string},rev=1)=>({id:message.id,rev,message});
 const polled=(...messages:unknown[])=>({schemaVersion:1,agent:'claude',view:'active_branch',messages,nextOffset:0,hasMore:false});
 let channel:Channel,starts:unknown[],stops:unknown[],watchFails:boolean,pollFails:boolean,poll:unknown;
 const calls=(name:string)=>vi.mocked(invoke).mock.calls.filter(([command])=>command===name).map(([,args])=>args);
@@ -48,6 +48,27 @@ beforeEach(()=>{
   });
 });
 afterEach(()=>{cleanup();vi.useRealTimers();});
+
+it('reports exact receipt identities from newest watch frames and replaces them on a branch change',async()=>{
+  const hash='a'.repeat(64), other='b'.repeat(64), onPrompts=vi.fn<(...args:unknown[])=>void>();
+  const prompt={...first[0],promptSha256:hash}, next={...text('p2','user','Same clipped text'),promptSha256:hash};
+  const bound={agent:'claude' as const,path:'/host/session.jsonl'};
+  poll=polled(prompt,first[1]);
+  const view=render(<ChatPanel sessionId="host" bound={bound} timeline onPrompts={onPrompts}/>);
+  const proof=()=>onPrompts.mock.lastCall?.[2];
+  await advance(0);
+  expect(proof()).toEqual({latest:true,prompts:[{id:'p1',sha256:hash}],messageIds:['p1','a1'],queued:[]});
+  await send(hello);
+  await send({...snapshot(1,1,[entry(prompt),entry(first[1])]),queued:[{text:'queued',promptSha256:other}]});
+  await send(delta(1,2,[entry(next)]));
+  expect(proof()).toEqual({latest:true,prompts:[{id:'p1',sha256:hash},{id:'p2',sha256:hash}],messageIds:['p1','a1','p2'],queued:[other]});
+  await send(delta(1,3,[],{drops:['p1']}));
+  expect(proof()).toEqual({latest:true,prompts:[{id:'p2',sha256:hash}],messageIds:['a1','p2'],queued:[other]});
+  await send(snapshot(2,4,[entry({...text('new','user','New branch'),promptSha256:other})]));
+  expect(proof()).toEqual({latest:true,prompts:[{id:'new',sha256:other}],messageIds:['new'],queued:[]});
+  view.rerender(<ChatPanel sessionId="host" bound={bound} timeline shown={false} onPrompts={onPrompts}/>);
+  await advance(0);expect(proof()).toEqual({latest:false,prompts:[],messageIds:[],queued:[]});
+});
 
 describe('a conversation bound by the companion reference',()=>{
   const reference='4e0da3cb-f6d1-468c-89fb-52d2602bd310';

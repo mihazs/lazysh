@@ -1,7 +1,8 @@
 //! Bounded turn and item locations for an exact Codex conversation projection.
 use super::super::{Error, Result, TranscriptAgent};
 use super::{
-    canonical, collab_line, legacy, legacy_suppressed_item, pending_question, required, Projection,
+    canonical_event, collab_line, legacy, legacy_suppressed_item, pending_question, required,
+    Projection,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -361,7 +362,7 @@ impl Index {
                 return Err(Error::InvalidEvent);
             }
             (
-                canonical(&event["item"], &value["timestamp"], images)?,
+                canonical_event(event, &value["timestamp"], images)?,
                 Kind::Canonical,
             )
         } else {
@@ -439,7 +440,7 @@ pub(crate) fn materialize(
             &value["payload"]["goal"],
             &value["timestamp"],
         ),
-        Kind::Canonical => canonical(&value["payload"]["item"], &value["timestamp"], images)?,
+        Kind::Canonical => canonical_event(&value["payload"], &value["timestamp"], images)?,
         Kind::Legacy => legacy(&value["payload"], key, &value["timestamp"], images)?,
         Kind::Collab => collab_line(&value["payload"], &value["timestamp"], true),
     }
@@ -730,7 +731,7 @@ mod tests {
         for options in [json!(["Red", null]), json!(["x".repeat(4097)])] {
             let mut invalid = valid.clone();
             invalid["payload"]["item"]["questions"][0]["options"] = options;
-            let message = canonical(&invalid["payload"]["item"], &Value::Null, false)
+            let message = canonical_event(&invalid["payload"], &Value::Null, false)
                 .unwrap()
                 .unwrap();
             assert!(message["blocks"][0].get("recordedAsyncQuestions").is_none());

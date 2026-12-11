@@ -65,6 +65,12 @@ function classify(source: string): Verdict {
   return {text};
 }
 
+/** Whitespace is allowed verbatim, but transformed harness content cannot prove exact input. */
+export function isPlainReceiptText(text:string):boolean {
+  const verdict=classify(text);
+  return 'text' in verdict && verdict.text===text.trim() && !text.includes('<pasted_content');
+}
+
 /** User records shown as people wrote them, as one compact event, or dropped; redacted (empty) thinking is dropped too.
  * Anything else passes through untouched. */
 export function projectMessages<M extends Shape>(messages: M[]): (M & {event?: InjectedEvent})[] {

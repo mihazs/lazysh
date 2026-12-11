@@ -343,6 +343,183 @@ fn codex_text(page: &lazysh_agent::transcript::TranscriptPage) -> String {
         .collect::<Vec<_>>()
         .join("|")
 }
+// Observed Claude 2.1.326 persisted this exact privately submitted 396,033-byte prompt, despite drawing a paste token.
+fn receipt_prompt() -> String {
+    format!(
+        "owned receipt start\n{}tail exact Ω",
+        "  synthetic Unicode 🐙 界 [literal text]\n".repeat(9000)
+    )
+}
+const RECEIPT_SHA256: &str = "379bac78cc3651c125bfcc408a189a7815f370d5fb42958dc580ade10ee4af2a";
+
+fn assert_exact_receipt(message: &Value, text: &str) {
+    use sha2::{Digest, Sha256};
+    let display = message["blocks"][0]["text"].as_str().unwrap();
+    assert_ne!(display, text);
+    assert!(display.len() <= 262_144 && display.contains("more bytes not shown"));
+    assert_eq!(message["promptSha256"], RECEIPT_SHA256);
+    assert_ne!(
+        message["promptSha256"],
+        format!("{:x}", Sha256::digest(display.as_bytes()))
+    );
+}
+
+#[test]
+fn exact_claude_prompt_receipts_survive_clipping_queue_and_branch_selection() {
+    use lazysh_agent::transcript::{conversation_window, window::Window};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("owned.jsonl");
+    let text = receipt_prompt();
+    let clipped_collision = format!("{}!", &text);
+    let trailing = "  Same words \t\n";
+    let mut records = vec![
+        message("first", None, "user", &text),
+        message("reply", Some("first"), "assistant", "reply"),
+        message("abandoned", Some("reply"), "user", &clipped_collision),
+        message("same", Some("reply"), "user", &text),
+        message("last", Some("same"), "user", trailing),
+    ];
+    records.push(queue_operation("enqueue", &text, "2026-11-11T10:00:00Z"));
+    write(&path, &records);
+    let start =
+        conversation_window(&path, TranscriptAgent::Claude, 1, false, &Window::Start).unwrap();
+    assert_eq!(ids(&start), ["first"]);
+    assert_exact_receipt(&start.messages[0], &text);
+    let tail = conversation(&path, TranscriptAgent::Claude, 50).unwrap();
+    assert_eq!(tail.branch_id.as_deref(), Some("last"));
+    assert!(!ids(&tail).contains(&"abandoned"));
+    assert!(serde_json::to_vec(&tail.messages).unwrap().len() <= 512 * 1024);
+    assert_exact_receipt(
+        tail.messages.iter().find(|m| m["id"] == "same").unwrap(),
+        &text,
+    );
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        tail.messages.last().unwrap()["promptSha256"],
+        format!("{:x}", Sha256::digest(trailing.as_bytes()))
+    );
+    assert!(tail.queued[0]["text"].as_str().unwrap().len() <= 4096);
+    assert_eq!(tail.queued[0]["promptSha256"], RECEIPT_SHA256);
+}
+
+#[test]
+fn exact_codex_prompt_receipts_use_the_completed_canonical_or_legacy_user_item() {
+    let text = receipt_prompt();
+    for mode in ["legacy", "paginated"] {
+        let mut records = vec![
+            codex_meta("11111111-1111-4111-8111-111111111111", mode),
+            codex_turn("one"),
+        ];
+        if mode == "paginated" {
+            records.push(codex_item("one", "UserMessage", "prompt", &text));
+            records.push(codex_item("one", "AgentMessage", "answer", "reply"));
+        } else {
+            records.push(codex_event("user_message", json!({"message":text})));
+            records.push(codex_event("agent_message", json!({"message":"reply"})));
+        }
+        // Raw model context does not count as another receipt.
+        records.push(codex_record(
+            "response_item",
+            json!({"type":"message","role":"user","content":[{"type":"input_text","text":text}]}),
+        ));
+        let (_dir, path) = if mode == "paginated" {
+            codex_ordered(records)
+        } else {
+            codex_file(&records)
+        };
+        let page = conversation(&path, TranscriptAgent::Codex, 100).unwrap();
+        assert_eq!(page.messages.len(), 2);
+        assert!(serde_json::to_vec(&page.messages).unwrap().len() <= 512 * 1024);
+        assert_exact_receipt(&page.messages[0], &text);
+        assert!(page.messages[1].get("promptSha256").is_none());
+    }
+}
+
+#[test]
+fn prompt_receipts_omit_harness_events_and_ambiguous_raw_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("owned.jsonl");
+    let mut summary = message("summary", None, "user", "context");
+    summary["isCompactSummary"] = json!(true);
+    let raw = |id: &str, parent: &str, content: Value| json!({"type":"user","uuid":id,"parentUuid":parent,"message":{"content":content}});
+    write(
+        &path,
+        &[
+            summary,
+            message(
+                "injected",
+                Some("summary"),
+                "user",
+                "<task-notification>done</task-notification>",
+            ),
+            raw(
+                "multi",
+                "injected",
+                json!([{"type":"text","text":"one"},{"type":"text","text":"two"}]),
+            ),
+            raw(
+                "unknown",
+                "multi",
+                json!([{"type":"text","text":"one"},{"type":"unknown","text":"two"}]),
+            ),
+            raw(
+                "tool",
+                "unknown",
+                json!([{"type":"tool_result","tool_use_id":"call","content":"one"}]),
+            ),
+            message(
+                "paste",
+                Some("tool"),
+                "user",
+                "<pasted_content id=\"x\">one</pasted_content id=\"x\">",
+            ),
+            raw("plain", "paste", json!([{"type":"text","text":"one \t"}])),
+        ],
+    );
+    let page = conversation(&path, TranscriptAgent::Claude, 50).unwrap();
+    assert_eq!(
+        page.messages
+            .iter()
+            .filter_map(|m| m.get("promptSha256").map(|_| m["id"].as_str().unwrap()))
+            .collect::<Vec<_>>(),
+        ["plain"]
+    );
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        page.messages.last().unwrap()["promptSha256"],
+        format!("{:x}", Sha256::digest(b"one \t"))
+    );
+
+    let mut started = codex_item("turn", "UserMessage", "item", "incomplete");
+    started["payload"]["type"] = json!("item_started");
+    let mut multi = codex_item("turn", "UserMessage", "multi", "one");
+    multi["payload"]["item"]["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"image","image_url":"opaque"}));
+    let (_dir, path) = codex_ordered(vec![
+        codex_meta("11111111-1111-4111-8111-111111111111", "paginated"),
+        codex_turn("turn"),
+        started,
+        multi,
+    ]);
+    let page = conversation(&path, TranscriptAgent::Codex, 50).unwrap();
+    assert!(page
+        .messages
+        .iter()
+        .all(|m| m.get("promptSha256").is_none()));
+    let (_dir, path) = codex_file(&[
+        codex_meta("11111111-1111-4111-8111-111111111111", "legacy"),
+        codex_turn("turn"),
+        codex_event(
+            "user_message",
+            json!({"message":"one","local_images":["opaque"]}),
+        ),
+    ]);
+    let page = conversation(&path, TranscriptAgent::Codex, 50).unwrap();
+    assert!(page.messages[0].get("promptSha256").is_none());
+}
+
 #[test]
 fn codex_recorded_async_questions_are_history_with_stable_ids_in_both_modes() {
     const THREAD: &str = "11111111-1111-4111-8111-111111111111";

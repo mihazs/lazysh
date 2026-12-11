@@ -57,6 +57,24 @@ const open = async () => {
   await screen.findByText(`message ${TOTAL - 1}`);
 };
 
+it('does not add an older duplicate prompt receipt to the latest verified frontier while paging',async()=>{
+  TOTAL=75;
+  const hash='a'.repeat(64), onPrompts=vi.fn<(...args:unknown[])=>void>();
+  const pages=vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async(command,args)=>{
+    const page=await pages(command,args) as ReturnType<typeof host>;
+    return command==='agent_transcript'?{...page,messages:page.messages.map(message=>['m0','m74'].includes(message.id)?{...message,promptSha256:hash}:message)}:page;
+  });
+  render(<ChatPanel sessionId="host" bound={{agent:'claude',path:'/host/session.jsonl'}} onPrompts={onPrompts}/>);
+  await screen.findByText('message 74');
+  const proof=()=>onPrompts.mock.lastCall?.[2] as {latest:boolean;prompts:unknown[];messageIds:string[]};
+  expect(proof()).toMatchObject({latest:true,prompts:[{id:'m74',sha256:hash}]});
+  scrollAway();fireEvent.click(screen.getByRole('button',{name:'Load earlier messages'}));
+  await screen.findByText('message 0');
+  expect(proof()).toMatchObject({latest:true,prompts:[{id:'m74',sha256:hash}]});
+  expect(proof().messageIds).not.toContain('m0');
+});
+
 describe('reading a 12k message session from the Agent view', () => {
   it('opts into Codex history paging and reaches the start', async () => {
     TOTAL = 75;

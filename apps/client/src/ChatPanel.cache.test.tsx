@@ -26,6 +26,19 @@ function host(pages: unknown[], hold = false) {
 beforeEach(()=>{vi.useFakeTimers();vi.mocked(invoke).mockReset();chatFollowAccess();forgetConversations();release=undefined;Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});});
 afterEach(()=>{cleanup();vi.useRealTimers();});
 
+it('does not offer cached prompt digests as receipt evidence before the source is freshly read',async()=>{
+  const hash='a'.repeat(64), next='b'.repeat(64), onPrompts=vi.fn<(...args:unknown[])=>void>();
+  const receipt=(id:string,sha256:string)=>({...bubble(id,'user',id),promptSha256:sha256});
+  const openReceipt=()=>render(<ChatPanel sessionId="first" bound={{agent:'claude',path:'/host/a.jsonl'}} timeline onPrompts={onPrompts}/>);
+  host([pageOf(receipt('cached',hash))]);openReceipt();await settle();
+  expect(onPrompts.mock.lastCall?.[2]).toMatchObject({latest:true,prompts:[{id:'cached',sha256:hash}]});
+  cleanup();host([pageOf(receipt('fresh',next))],true);openReceipt();await settle();
+  expect(screen.getByText('cached')).toBeTruthy();
+  expect(onPrompts.mock.lastCall?.[2]).toMatchObject({latest:false,prompts:[],messageIds:[]});
+  release!();await settle();
+  expect(onPrompts.mock.lastCall?.[2]).toMatchObject({latest:true,prompts:[{id:'fresh',sha256:next}]});
+});
+
 describe('coming back to a conversation',()=>{
   it('shows the last known messages before the host answers, then replaces them with its answer',async()=>{
     host([pageOf(bubble('p','user','Old question'),bubble('a','assistant','Old answer'))]);

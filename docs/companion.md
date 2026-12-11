@@ -290,6 +290,18 @@ two agents take none: a mismatch is a usage error. The frames are the ones above
 OpenCode V1 user and V1/V2 assistant subtask parts show their agent and description
 in conversation history. The prompt and command are not included; synthetic parts remain hidden.
 
+A Claude Code or Codex active-branch user message can carry an optional
+`promptSha256`: 64 lowercase hexadecimal digits for the SHA-256 of the complete
+persisted UTF-8 prompt before display clipping, without trimming, whitespace
+normalization or reordering. A Claude queued prompt can carry the same field before
+its text is cut to 4096 bytes. Unknown or transformed content, incomplete Codex items,
+and prompts whose source has multiple or non-text parts have no exact receipt.
+The field follows the message's existing stable ID in bounded pages and stream
+snapshots/deltas; it does not change schema version or page/display bounds.
+An older companion may omit it. The client admits only valid metadata in the
+corresponding user-message/queue context and keeps receipt evidence from the newest
+verified window separate from cached or older display pages.
+
 Every 250 ms (`--interval-ms`) it opens the file and compares identity, length and
 modification time. Only a change re-projects the conversation with the same bounded readers
 as the paged commands (the last `--limit` messages of the recorded branch, at most 512 KiB, a

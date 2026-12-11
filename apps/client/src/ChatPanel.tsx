@@ -27,9 +27,10 @@ import RecordedImagePreview from './RecordedImagePreview';
 import {captureScrollPosition,restoreScrollPosition,type ScrollPosition} from './scrollReturn';
 import {useTranscriptWatch,type WatchTarget} from './useTranscriptWatch';
 import {applyWatchOp} from './transcriptWatch';
-import {projectMessages,recordedEventKinds,subAgentEventKinds,type InjectedEvent} from './chatInjected';
+import {isPlainReceiptText,projectMessages,recordedEventKinds,subAgentEventKinds,type InjectedEvent} from './chatInjected';
 import {ChatRich} from './ChatRich';
 import AgentQueued,{parseQueued,type Queued} from './AgentQueued';
+import {latestPromptDigests,noPromptDigests,promptSha256,receiptMessages,receiptQueue,type PromptDigests,type ReceiptWindow} from './agentPromptDigests';
 import {placePage,windowArguments,WINDOW_CAP,type WindowRequest} from './historyWindow';
 import ChatHistoryEdge,{useSelectionIn} from './ChatHistoryEdge';
 import AgentStatusPanel from './AgentStatusPanel';
@@ -70,6 +71,8 @@ type Message = {
   record?: { source: string; type: string; status: string; stepIndex?: number; exitCode?: number; errorCode?: number; truncatedFields: string[] };
   timestamp?: string;
   blocks: Block[];
+  /** Exact persisted user text, independent of the display block cut. */
+  promptSha256?: string;
   usage?: Record<string, number | string>;
   /** Set by the client for a record the harness wrote; shown as one compact row instead of a bubble. */
   event?: InjectedEvent;
@@ -117,7 +120,7 @@ export function parseTranscript(value: unknown): Page {
   )) throw new LocalUiError('chatUnsupportedResponse');
   if (page.hasNewer !== undefined && (typeof page.hasNewer !== 'boolean' || page.view !== 'active_branch')) throw new LocalUiError('chatUnsupportedResponse');
   page.activity = parseActivity(page.activity, page.agent, page.view);
-  page.queued = parseQueued(page.queued);
+  page.queued = parseQueued(page.queued,page.agent==='claude'&&page.view==='active_branch');
   page.work = parseWork(page.work);
   page.session = parseSession(page.session);
   if (page.agent === "antigravity-jsonl") {
@@ -186,6 +189,12 @@ export function parseTranscript(value: unknown): Page {
         && !(['pi','senpi'].includes(page.agent) && page.view === 'record_stream' && message.role === 'tool'))
         || block.type !== 'tool_result' || typeof block.isError !== 'boolean'))
         throw new LocalUiError('chatInvalidToolError');
+    }
+    if(message.promptSha256!==undefined) {
+      const [block]=message.blocks;
+      const digest=page.view==='active_branch'&&['claude','codex'].includes(page.agent)&&message.role==='user'&&message.blocks.length===1
+        &&block.type==='text'&&!block.card&&typeof block.text==='string'&&isPlainReceiptText(block.text)?promptSha256(message.promptSha256):undefined;
+      if(digest)message.promptSha256=digest;else delete message.promptSha256;
     }
     if (
       message.usage &&
@@ -274,7 +283,7 @@ export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: R
 
 /** `shown` false keeps an opened reader, its position and the unsent draft while another session view is in front.
  * `bound` opens and follows that conversation without the picker; `timeline` groups messages by turn. */
-export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,enterThread }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[])=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** Shows a sub-agent (by its thread id) in the agent's own terminal: the reason it could not, or nothing once it did. */enterThread?:(thread:string)=>Promise<string|undefined> }) {
+export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,enterThread }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** Shows a sub-agent (by its thread id) in the agent's own terminal: the reason it could not, or nothing once it did. */enterThread?:(thread:string)=>Promise<string|undefined> }) {
   useUi();
   const [access]=useState(()=>reportedHistory?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(access),[access]);
@@ -333,6 +342,8 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   },[opened,bound]);
   const terminalInputKey=JSON.stringify([previewSource,transcriptSessionId]);
   const [messages, setMessages] = useState<Message[]>([]);
+  // A receipt tracks the newest verified page/stream, never the older messages added by display paging or the cached view.
+  const [receiptWindow,setReceiptWindow]=useState<ReceiptWindow>();
   // `paging` is false against a companion that predates whole-session reading: the view keeps the latest window only.
   const [history, setHistory] = useState(NO_HISTORY);
   const messagesRef = useRef(messages); messagesRef.current = messages;
@@ -443,7 +454,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   // Same rule as the preview reset above: no no-op setState per keystroke of the path field.
   useEffect(() => {if(following)setFollowing(false); followRef.current = false; request.current++;}, [agent,path,view,transcriptSessionId,inlineImages]);
   useEffect(() => {
-    if (!access.current()) {setAttachmentOpen(false);setFollowing(false); followRef.current = false; request.current++;}
+    if (!access.current()) {setReceiptWindow(undefined);setAttachmentOpen(false);setFollowing(false); followRef.current = false; request.current++;}
   }, [accessState.epoch,access]);
   useEffect(() => {
     const visibility = () => {
@@ -475,6 +486,16 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     ? bound.herdr ? {kind:'herdr',agent:bound.agent,agentSessionId:bound.path,...bound.herdr,...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : bound.reference ? {kind:'reference',agent:bound.agent,reference:bound.path,...(inlineImages?{inlineImages:true}:{}),...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : {kind:'path',agent:bound.agent,path:bound.path,...(bound.agent==='opencode'?{transcriptSessionId:bound.transcriptSessionId}:inlineImages?{inlineImages:true}:{}),...(bound.agent==='codex'?{allowLargeHistory:true}:{})} : undefined, [bound,conversation,sourceMatches,inlineImages]);
   const watch = useTranscriptWatch<Message>({enabled:!!watchTarget && following && visible && shown && !!access.current(),sessionId,
     target:watchTarget ?? {kind:'path',agent:'',path:''},lease:access,invoke,parsePage:parseWatchPage,onOp:op=>{
+      if(onPrompts&&cacheKey&&openedCacheKey.current===cacheKey&&watchTarget&&['claude','codex'].includes(watchTarget.agent)){
+        const messages=receiptMessages(op.messages), queued=op.queued&&receiptQueue(op.queued);
+        setReceiptWindow(previous=>{
+          if(op.kind==='replace')return {key:cacheKey,messages,queued:queued??[]};
+          if(previous?.key!==cacheKey)return previous;
+          const drops=op.drops??[];
+          if(!drops.every((id,index)=>previous.messages[index]?.id===id))return undefined;
+          return {key:cacheKey,messages:applyWatchOp(previous.messages.slice(drops.length),{...op,messages},100),queued:queued??previous.queued};
+        });
+      }
       // The window is away from the newest messages: they are read back by Jump to latest, not patched in.
       if(historyRef.current.newer){
         if(op.kind==='replace')setSession(op.session);else if(op.session)setSession(op.session.value);
@@ -499,6 +520,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       if(op.kind==='replace')setSession(op.session);else if(op.session)setSession(op.session.value);
       setUpdated(Date.now());
     }});
+  useEffect(()=>{if(!shown||!visible||watch.state==='stale')setReceiptWindow(undefined);},[shown,visible,watch.state]);
   /** Puts a page into the window of the session that is held, and keeps the turn at the top of the view where it is. */
   function place(request: WindowRequest, page: Message[], more = {older: false, newer: false}, fresh = false) {
     const next = placePage({messages: messagesRef.current, older: historyRef.current.older, newer: historyRef.current.newer}, request, {messages: page, ...more}, fresh);
@@ -674,6 +696,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       setOffset(page.nextOffset);
       setCheckpoint(page.checkpoint);
       setMore(page.hasMore);
+      if (onPrompts&&cacheKey&&replace&&(!slice||slice.kind==='tail'))
+        setReceiptWindow(page.view==='active_branch'&&['claude','codex'].includes(page.agent)&&!page.hasNewer
+          ?{key:cacheKey,messages:receiptMessages(page.messages),queued:receiptQueue(page.queued??[])}:undefined);
       if (replace && (!slice || slice.kind === 'tail')) {setActivity(page.activity);setQueued(page.queued ?? []);setWork(page.work);setSession(page.session);}
       // A records page names only the mode its own records changed; the earlier one stays until a page reports another.
       // The goal is the state at the end of the records, so the page that reaches it without one means the goal ended.
@@ -695,6 +720,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       });
     } catch (e) {
       if (currentRequest(current)) {
+        if(!slice||slice.kind==='tail')setReceiptWindow(undefined);
         // A companion that predates whole-session reading rejects the window flags; what is loaded stays readable.
         const tooLarge = /\bTooLarge\b/.test(errorMessage(e));
         const cause = source.agent === "antigravity-jsonl" && errorMessage(e).includes("TranscriptChanged")
@@ -751,7 +777,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const liveCalls = useMemo(() => new Set(activity === 'working' || activity === 'waiting' ? turns.at(-1)?.activity.flatMap(message => message.blocks).filter(block => block.type === 'tool_use' && block.id).map(block => block.id!) : []), [activity, turns]);
   // What the person typed, for the composer's receipts: harness events and tool results are not prompts.
   const promptTexts = useMemo(() => flow.filter(message => message.role === 'user' && !message.event).map(message => message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n')).filter(Boolean), [flow]);
-  useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text)), [onPrompts, promptTexts, queued]);
+  const digestReady=!!receiptWindow&&receiptWindow.key===cacheKey&&openedCacheKey.current===cacheKey&&sourceMatches&&shown&&visible&&access.current()&&!error&&!history.newer;
+  const promptDigests=useMemo(()=>digestReady&&receiptWindow?latestPromptDigests(receiptWindow):noPromptDigests,[digestReady,receiptWindow]);
+  useEffect(() => onPrompts?.(promptTexts, queued.map(item=>item.text),promptDigests), [onPrompts, promptTexts, queued,promptDigests]);
   // Codex's rewind: a prompt of the conversation, as many Left presses back from the last prompt as prompts follow it, comes back in the composer.
   const rewind = useRewind(sessionId);
   const prompts = useMemo(() => turns.flatMap(turn => turn.prompt ? [turn.prompt] : []), [turns]);

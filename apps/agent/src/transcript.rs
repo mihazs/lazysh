@@ -38,6 +38,7 @@ pub use herdr_session::{
     read_herdr_conversation, read_herdr_conversation_window, read_herdr_conversation_window_large,
 };
 mod interaction;
+mod prompt_receipt;
 pub use grok_checkpoint::read_page as read_checkpointed_grok;
 mod jcode;
 mod kimi_code_journal;
