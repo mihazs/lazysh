@@ -439,7 +439,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if (!shown) request.current++;
     if (bound && (path !== bound.path || agent !== bound.agent || transcriptSessionId !== (bound.transcriptSessionId ?? ''))) {
       request.current++; setFollowing(false); followRef.current = false;
-      setPath(bound.path); setAgent(bound.agent); setTranscriptSessionId(bound.transcriptSessionId ?? ''); setOpened(undefined); setMessages([]); setHistory(NO_HISTORY); setActivity(undefined); setQueued([]); setWork(undefined);
+      setPath(bound.path); setAgent(bound.agent); setTranscriptSessionId(bound.transcriptSessionId ?? ''); setOpened(undefined); setReceiptWindow(undefined); setMessages([]); setHistory(NO_HISTORY); setActivity(undefined); setQueued([]); setWork(undefined);
       setOffset(0); setCheckpoint(undefined); setMore(false); setError('');
     }
   }, [shown, bound, path, agent, transcriptSessionId]);
@@ -447,7 +447,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   useEffect(() => {
     if(initialReported && initialReported.sessionId!==sessionId && path===initialReported.path)setPath('');
     setAttachmentOpen(false);setDraftHelpOpen(false);draftRevision.current++;setDraft(''); setDraftStatus(''); composing.current = false;setCompositionActive(false);
-    setOpened(undefined); setMessages([]); setHistory(NO_HISTORY); setActivity(undefined); setQueued([]); setWork(undefined); setOffset(0); setCheckpoint(undefined); setMore(false);
+    setOpened(undefined); setReceiptWindow(undefined); setMessages([]); setHistory(NO_HISTORY); setActivity(undefined); setQueued([]); setWork(undefined); setOffset(0); setCheckpoint(undefined); setMore(false);
     setFollowing(false); request.current++;
     return () => {request.current++;};
   }, [sessionId]);

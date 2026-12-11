@@ -370,7 +370,7 @@ fn exact_claude_prompt_receipts_survive_clipping_queue_and_branch_selection() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("owned.jsonl");
     let text = receipt_prompt();
-    let clipped_collision = format!("{}!", &text);
+    let clipped_collision = format!("{text}!");
     let trailing = "  Same words \t\n";
     let mut records = vec![
         message("first", None, "user", &text),
