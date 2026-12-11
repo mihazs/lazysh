@@ -1,5 +1,38 @@
 # @lazysh/client
 
+## 2.40.1
+
+### Patch Changes
+
+- fix(agents): keep a fresh composer open when another tmux server reuses its pane number ([#4548](https://github.com/mihazs/lazysh/pull/4548))
+
+  <details><summary>Details</summary>
+
+  Recheck the conversation within the attached tmux server so an unrelated pane with the same numeric ID does not repeatedly interrupt the draft or focus.
+
+  </details>
+- docs(sync): record verified Android credential sync opt-in ([#4570](https://github.com/mihazs/lazysh/pull/4570))
+
+  <details><summary>Details</summary>
+
+  The Android parity matrix now records the passing hosted owned HTTPS WebDAV test for explicit opt-in, encrypted upload and disable. No credential behavior or defaults changed.
+
+  </details>
+- fix(release): allow more time for public asset propagation before verifying Herdr ([#4535](https://github.com/mihazs/lazysh/pull/4535))
+
+  <details><summary>Details</summary>
+
+  The post-publication check now allows a bounded two-minute backoff per public resource and identifies a persistent failure by its public path and attempt count. Asset, digest and source identity checks remain unchanged.
+
+  </details>
+- test(android): cancel unfinished native workspace carousel gestures ([#4539](https://github.com/mihazs/lazysh/pull/4539))
+
+  <details><summary>Details</summary>
+
+  The owned Android acceptance performs a bounded real finger stream and releases its own pointer on failure, retaining the primary error. Page selection and transport assertions stay unchanged.
+
+  </details>
+
 ## 2.40.0
 
 ### Minor Changes

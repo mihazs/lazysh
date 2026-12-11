@@ -10,6 +10,22 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.40.1] - 2026-12-11
+
+### Fixed
+
+- **agents:** keep a fresh composer open when another tmux server reuses its pane number ([#4548](https://github.com/mihazs/lazysh/pull/4548))
+- **release:** allow more time for public asset propagation before verifying Herdr ([#4535](https://github.com/mihazs/lazysh/pull/4535))
+- **test:** wait for a complete owned browser debug-port marker ([#4551](https://github.com/mihazs/lazysh/pull/4551))
+
+### Documentation
+
+- **sync:** record verified Android credential sync opt-in ([#4570](https://github.com/mihazs/lazysh/pull/4570))
+
+### Under the hood
+
+- **android:** cancel unfinished native workspace carousel gestures ([#4539](https://github.com/mihazs/lazysh/pull/4539))
+
 ## [2.40.0] - 2026-12-10
 
 ### New
