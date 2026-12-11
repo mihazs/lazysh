@@ -83,6 +83,7 @@ impl Relay {
     fn start(state: &Path, envs: &[(&str, &Path)], options: &[&str]) -> Self {
         let mut child = agent(state)
             .envs(envs.iter().copied())
+            .env("LAZYSH_TEST_QUALITY_RECEIPT", "1")
             .args(["host-browser", "serve"])
             .args(options)
             .stdin(Stdio::piped())
@@ -238,6 +239,21 @@ impl Relay {
     fn stop(mut self) {
         self.close_input();
         assert!(self.exit().success());
+    }
+    /// Read only the bounded numeric decision records after retiring this owned process.
+    fn quality_receipts(&mut self) -> Vec<String> {
+        self.close_input();
+        self.exit();
+        let mut text = String::new();
+        std::io::Read::read_to_string(
+            &mut std::io::Read::take(self.child.stderr.take().unwrap(), 8192),
+            &mut text,
+        )
+        .unwrap();
+        text.lines()
+            .filter(|line| line.starts_with("quality-window "))
+            .map(str::to_owned)
+            .collect()
     }
     fn signal(&self, signal: i32) {
         // SAFETY: the pid is the relay this test spawned.
@@ -1098,6 +1114,7 @@ struct LinkTiming {
     max_frame_gap: Duration,
     max_ack_delay: Duration,
     max_in_flight: usize,
+    quality_samples: Vec<(Duration, usize, usize, usize)>,
 }
 
 /// The client's side of a shaped link, for `wait`: each frame takes its size at `mbps` to arrive behind the ones
@@ -1128,7 +1145,18 @@ fn over_link(
                 due.push_back((free + round_trip, sequence));
                 timing.max_in_flight = timing.max_in_flight.max(due.len());
             }
-            Some(Message::Json(message)) => controls.push((start.elapsed(), message)),
+            Some(Message::Json(message)) => {
+                let at = start.elapsed();
+                if message["type"] == "quality" && timing.quality_samples.len() < 16 {
+                    timing.quality_samples.push((
+                        at,
+                        timing.frames,
+                        timing.acknowledgements,
+                        due.len(),
+                    ));
+                }
+                controls.push((at, message));
+            }
             None => {}
         }
         while due.front().is_some_and(|(at, _)| *at <= Instant::now()) {
@@ -1159,6 +1187,17 @@ fn assert_settles_on(
 ) {
     let (controls, timing) = over_link(relay, mbps, round_trip, wait);
     let rungs = rungs(&controls);
+    // Keep the original requirements, and retain the controller's actual failing windows before asserting.
+    let failed = rungs
+        .last()
+        .is_none_or(|(at, last)| last != rung || *at > Duration::from_secs(5))
+        || first_step
+            && rungs
+                .get(1)
+                .is_none_or(|(at, _)| *at > Duration::from_millis(1500));
+    if failed {
+        eprintln!("quality decision receipts: {:?}", relay.quality_receipts());
+    }
     let (settled, last) = rungs.last().unwrap();
     assert_eq!(last, rung, "{rungs:?}; {timing:?}");
     assert!(*settled <= Duration::from_secs(5), "{rungs:?}; {timing:?}");
@@ -1169,6 +1208,34 @@ fn assert_settles_on(
             "{rungs:?}; {timing:?}"
         );
     }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_slow_owned_link_retains_the_controller_window_and_client_delivery_counts() {
+    let fixture = Fixture::enabled();
+    let mut relay = fixture.serve("animate", "Chrome/120.0.0.0");
+    relay.open("about:blank");
+    relay.next("state");
+    let (controls, timing) = over_link(
+        &mut relay,
+        1000.0,
+        Duration::from_secs(3600),
+        Duration::from_secs(3),
+    );
+    let receipts = relay.quality_receipts();
+    assert_eq!(timing.acknowledgements, 0);
+    assert!(timing
+        .quality_samples
+        .iter()
+        .any(|(_, frames, acks, pending)| *frames > 0 && *acks == 0 && *pending > 0));
+    assert_eq!(rungs(&controls).last().unwrap().1, "minimal");
+    assert_eq!(receipts.len(), 3, "{receipts:?}");
+    assert!(
+        receipts[0].starts_with("quality-window rung=High elapsed_ns=")
+            && receipts[0].ends_with("delivered=0"),
+        "{receipts:?}"
+    );
 }
 
 /// A page that changes 60 times a second, seen over a link: the rung the stream settles on, and how soon.
