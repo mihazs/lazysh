@@ -1,0 +1,2 @@
+- add editable attachment prompts to the Agent view draft directly
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.43.5

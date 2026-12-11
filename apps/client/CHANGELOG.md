@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.43.5
+
+### Patch Changes
+
+- fix(agents): add editable attachment prompts to the Agent view draft directly ([#4663](https://github.com/mihazs/lazysh/pull/4663))
+
+  <details><summary>Details</summary>
+
+  Attachment options append the reviewed prompt to the current Agent view draft instead of staging it in Terminal. Nothing is sent until you press Send.
+
+  </details>
+
 ## 2.43.4
 
 ### Patch Changes
