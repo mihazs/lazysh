@@ -2,4 +2,4 @@
 "@lazysh/client": patch
 ---
 
-fix(test): focus native Android paste fields with one real hit-tested tap
+fix(test): focus the reporting Agent composer with one real Android tap
