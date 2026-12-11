@@ -393,16 +393,12 @@ pub async fn zellij_jump_tabs(
         })
         .await
 }
-/// The terminal pane the attached client has focused: the first row of `list-clients` (`CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND`).
-fn client_focus(listing: &str) -> Option<u32> {
-    listing
-        .lines()
-        .nth(1)?
-        .split_whitespace()
-        .nth(1)?
-        .strip_prefix("terminal_")?
-        .parse()
-        .ok()
+/// The client and its focused terminal pane from the first row of `list-clients`.
+fn client_focus(listing: &str) -> Option<(u32, u32)> {
+    let mut row = listing.lines().nth(1)?.split_whitespace();
+    let client = row.next()?.parse().ok()?;
+    let pane = row.next()?.strip_prefix("terminal_")?.parse().ok()?;
+    Some((client, pane))
 }
 /// Focuses one terminal pane of the attached terminal. Zellij's own `action focus-pane-id` does not: from the command line
 /// it moves the focus of the command's own client, which no terminal shows (measured on 0.46.0: the attached client keeps
@@ -420,21 +416,24 @@ where
         session_command(session, args.iter().map(|arg| (*arg).to_owned()).collect()).map(&run)
     };
     let focus = || async { Ok::<_, SshError>(client_focus(&call(&["list-clients"])?.await?)) };
-    // Zellij applies a command asynchronously: wait for the focus to leave `before`.
-    let settle = |before: Option<u32>| async move {
-        let mut now = before;
-        for _ in 0..25 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            now = focus().await?;
-            if now != before {
-                break;
-            }
-        }
-        Ok::<_, SshError>(now)
+    let unreachable = || {
+        SshError::new(
+            "zellij_pane_unreachable",
+            "Zellij could not focus that pane",
+        )
     };
     let protocol = || SshError::new("zellij_protocol", "Zellij returned an unreadable pane list");
-    let rows: Vec<serde_json::Value> =
-        serde_json::from_str(&call(&["list-panes", "--json"])?.await?).map_err(|_| protocol())?;
+    let panes = || async { call(&["list-panes", "--json"])?.await };
+    let mut listing = panes().await?;
+    // A busy Zellij can answer an empty successful read; no action is authorized until a pane list is readable.
+    for _ in 0..25 {
+        if !listing.trim().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        listing = panes().await?;
+    }
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&listing).map_err(|_| protocol())?;
     let terminals = || {
         rows.iter()
             .filter(|row| row["is_plugin"] == false && row["is_suppressed"] != true)
@@ -446,26 +445,48 @@ where
     };
     let tab = tab_of(pane)
         .ok_or_else(|| SshError::new("zellij_pane_gone", "Zellij has no pane with that number"))?;
-    let mut now = focus().await?;
-    if now.and_then(tab_of) != Some(tab) {
+    let mut initial = focus().await?;
+    for _ in 0..25 {
+        if initial.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        initial = focus().await?;
+    }
+    let (client, mut now) = initial.ok_or_else(unreachable)?;
+    // A successful but empty listing is not movement; wait for the same client on a changed pane in the target tab.
+    let moved_in_tab = |before| async move {
+        for _ in 0..25 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            if let Some((seen_client, now)) = focus().await? {
+                if seen_client != client {
+                    return Err(unreachable());
+                }
+                if now != before {
+                    return (tab_of(now) == Some(tab))
+                        .then_some(now)
+                        .ok_or_else(unreachable);
+                }
+            }
+        }
+        Err(unreachable())
+    };
+    if tab_of(now) != Some(tab) {
         // `go-to-tab` counts tabs from 1.
         call(&["go-to-tab", &(tab + 1).to_string()])?.await?;
-        now = settle(now).await?;
+        now = moved_in_tab(now).await?;
     }
     for _ in 0..terminals().filter(|row| row["tab_position"] == tab).count() {
-        if now == Some(pane) {
+        if now == pane {
             return Ok(());
         }
         call(&["focus-next-pane"])?.await?;
-        now = settle(now).await?;
+        now = moved_in_tab(now).await?;
     }
-    if now == Some(pane) {
+    if now == pane {
         Ok(())
     } else {
-        Err(SshError::new(
-            "zellij_pane_unreachable",
-            "Zellij could not focus that pane",
-        ))
+        Err(unreachable())
     }
 }
 #[tauri::command]
@@ -911,6 +932,10 @@ mod tests {
         focus: Vec<usize>,
         active: usize,
         attached: bool,
+        client_id: u32,
+        missing_while_pending: bool,
+        empty_pane_reads: usize,
+        empty_client_reads: usize,
         pending: Option<(String, u8)>,
         calls: Vec<String>,
     }
@@ -922,6 +947,10 @@ mod tests {
                 focus,
                 active: 0,
                 attached: true,
+                client_id: 1,
+                missing_while_pending: false,
+                empty_pane_reads: 0,
+                empty_client_reads: 0,
                 pending: None,
                 calls: Vec::new(),
             }
@@ -938,6 +967,10 @@ mod tests {
             self.calls.push(verb.clone());
             match verb.as_str() {
                 "list-panes --json" => {
+                    if self.empty_pane_reads > 0 {
+                        self.empty_pane_reads -= 1;
+                        return Ok(String::new());
+                    }
                     let mut rows = vec![
                         r#"{"id":0,"is_plugin":true,"is_suppressed":true,"tab_position":0}"#
                             .to_owned(),
@@ -948,9 +981,16 @@ mod tests {
                     Ok(format!("[{}]", rows.join(",")))
                 }
                 "list-clients" => {
+                    if self.empty_client_reads > 0 {
+                        self.empty_client_reads -= 1;
+                        return Ok("CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n".into());
+                    }
                     if let Some((action, wait)) = self.pending.take() {
                         if wait > 0 {
                             self.pending = Some((action, wait - 1));
+                            if self.missing_while_pending {
+                                return Ok("CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n".into());
+                            }
                         } else if let Some(index) = action.strip_prefix("go-to-tab ") {
                             self.active = index.parse::<usize>().unwrap() - 1;
                         } else {
@@ -959,7 +999,7 @@ mod tests {
                         }
                     }
                     Ok(if self.attached {
-                        format!("CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n1          terminal_{}     N/A\n", self.focused())
+                        format!("CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n{}          terminal_{}     N/A\n", self.client_id, self.focused())
                     } else {
                         "CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n".into()
                     })
@@ -1011,6 +1051,96 @@ mod tests {
         );
     }
     #[tokio::test(start_paused = true)]
+    async fn empty_initial_reads_are_retried_before_sending_a_focus_key() {
+        for (empty_pane_reads, empty_client_reads, expected) in [
+            (
+                1,
+                0,
+                [
+                    "list-panes --json",
+                    "list-panes --json",
+                    "list-clients",
+                    "focus-next-pane",
+                ],
+            ),
+            (
+                0,
+                1,
+                [
+                    "list-panes --json",
+                    "list-clients",
+                    "list-clients",
+                    "focus-next-pane",
+                ],
+            ),
+        ] {
+            let fake = std::cell::RefCell::new(FakeZellij::new(vec![vec![0, 1]]));
+            fake.borrow_mut().empty_pane_reads = empty_pane_reads;
+            fake.borrow_mut().empty_client_reads = empty_client_reads;
+            focus_fake(&fake, "work", 1).await.unwrap();
+            let fake = fake.borrow();
+            assert_eq!(fake.focused(), 1);
+            assert_eq!(&fake.calls[..4], expected.as_slice());
+        }
+        let empty = std::cell::RefCell::new(FakeZellij::new(vec![vec![0, 1]]));
+        empty.borrow_mut().empty_pane_reads = 100;
+        let error = focus_fake(&empty, "work", 1).await.unwrap_err();
+        assert_eq!(error.kind(), "zellij_protocol");
+        assert_eq!(empty.borrow().calls.len(), 26);
+        assert!(empty
+            .borrow()
+            .calls
+            .iter()
+            .all(|call| call == "list-panes --json"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn missing_readback_is_not_a_focus_change_or_permission_for_a_second_key() {
+        let fake = std::cell::RefCell::new(FakeZellij::new(vec![vec![0, 1]]));
+        fake.borrow_mut().missing_while_pending = true;
+        focus_fake(&fake, "work", 1).await.unwrap();
+        let fake = fake.borrow();
+        assert_eq!(fake.focused(), 1);
+        assert_eq!(
+            fake.calls
+                .iter()
+                .filter(|call| *call == "focus-next-pane")
+                .count(),
+            1
+        );
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_disappears_or_is_replaced_after_a_focus_key_never_gets_another_key() {
+        for replaced in [false, true] {
+            let fake = std::cell::RefCell::new(FakeZellij::new(vec![vec![0, 1]]));
+            let error = focus_pane("work", 1, |command| {
+                let mut fake = fake.borrow_mut();
+                let command = command.render();
+                let result = fake.run(&command);
+                if command.ends_with("action focus-next-pane") {
+                    if replaced {
+                        fake.client_id = 2;
+                    } else {
+                        fake.attached = false;
+                    }
+                }
+                async move { result }
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(error.kind(), "zellij_pane_unreachable");
+            assert_eq!(
+                fake.borrow()
+                    .calls
+                    .iter()
+                    .filter(|call| *call == "focus-next-pane")
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn refuses_a_pane_that_has_gone_and_gives_up_on_a_client_that_never_moves() {
         let fake = std::cell::RefCell::new(FakeZellij::new(vec![vec![0, 1], vec![2]]));
         let error = focus_fake(&fake, "work", 9).await.unwrap_err();
@@ -1022,8 +1152,12 @@ mod tests {
             .any(|call| call.starts_with("focus") || call.starts_with("go-to")));
         // No attached client reports a pane, so nothing can be focused: the call ends instead of cycling for ever.
         fake.borrow_mut().attached = false;
+        let before = fake.borrow().calls.len();
         let error = focus_fake(&fake, "work", 2).await.unwrap_err();
         assert_eq!(error.kind(), "zellij_pane_unreachable");
+        assert!(!fake.borrow().calls[before..]
+            .iter()
+            .any(|call| call.starts_with("focus-") || call.starts_with("go-to-")));
         assert!(
             fake.borrow().calls.len() < 80,
             "{}",
@@ -1040,11 +1174,12 @@ mod tests {
         let listing = |row: &str| format!("CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n{row}\n");
         assert_eq!(
             client_focus(&listing("1          terminal_12     N/A")),
-            Some(12)
+            Some((1, 12))
         );
         for bad in [
             "",
             "CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n",
+            &listing("not-a-client terminal_12 N/A"),
             &listing("1  plugin_3  N/A"),
             &listing("1  terminal_x  N/A"),
             &listing("1  terminal_-1  N/A"),
@@ -1636,7 +1771,7 @@ mod tests {
                         "zellij --session={} action list-clients",
                         quote(&name)
                     )))
-                    .map(u64::from)
+                    .map(|(_, pane)| u64::from(pane))
                     .ok_or_else(|| "no focused pane reported".to_string())
                 },
                 &|pane| pane == expected,
