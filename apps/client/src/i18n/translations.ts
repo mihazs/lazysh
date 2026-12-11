@@ -2872,7 +2872,7 @@ const translations = {
   agentPickerDangerTrustHooks: ["Os hooks e os servidores MCP desta pasta serão carregados e executarão comandos neste computador. Será escolhido:", "Los hooks y los servidores MCP de esta carpeta se cargarán y ejecutarán comandos en este equipo. Se elegirá:"],
   agentPickerDangerDangerous: ["Isto remove uma proteção: o agente age sem perguntar antes. Será escolhido:", "Esto quita una protección: el agente actúa sin preguntar antes. Se elegirá:"],
   agentPickerDangerCaution: ["Isto muda o que o agente pode fazer ou carregar. Será escolhido:", "Esto cambia lo que el agente puede hacer o cargar. Se elegirá:"],
-  agentPickerInstallNote: ["Atualizar instala uma nova versão do agente e pede que você o reinicie. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente y te pide reiniciarlo. No se instala nada hasta que confirmes."],
+  agentPickerInstallNote: ["Atualizar instala uma nova versão do agente. Nada é instalado até você confirmar.", "Actualizar instala una nueva versión del agente. No se instala nada hasta que confirmes."],
   agentPickerInstallTitle: ["Confirme uma atualização", "Confirma una actualización"],
   agentPickerInstall: ["Isto instala uma nova versão do agente. Será escolhido:", "Esto instala una nueva versión del agente. Se elegirá:"],
   agentPickerInstallApply: ["Instalar a atualização", "Instalar la actualización"],

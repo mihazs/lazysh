@@ -17,6 +17,8 @@ export type DockDialog = Readonly<{
   /** The page of a dialog that has several, shown as "2 of 3". */ progress?: Readonly<{page: number; pages: number}>;
   body?: readonly string[];
   options?: readonly DockOption[];
+  /** An update dialog focuses its first safe option when it becomes answerable. */
+  focusFirstOption?: boolean;
   /** Options are checkboxes, answered together by an action. */ multiple?: boolean;
   /** The free-text answer ("Other…"); the field belongs to the dialog's page. */ other?: Readonly<{label: string; submit: string; disabled?: boolean; onSubmit: (text: string) => void}>;
   /** Plain lines under the options, `note` a remark about the dialog, `status` progress and `alert` a failure. */ hints?: readonly string[]; note?: string; status?: string; alert?: string;
@@ -49,10 +51,12 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
   const name = useId();
   const section = useRef<HTMLElement>(null);
   // The message box is about to be hidden: a keyboard that was in it continues in the dialog, and a soft keyboard closes.
+  const firstReady = dialog.focusFirstOption && !!options[0]?.onSelect && !options[0].disabled;
   useEffect(() => {
+    if (firstReady) {section.current?.querySelector<HTMLButtonElement>('.agent-dialog-options button:not(:disabled)')?.focus({preventScroll: true}); return;}
     const active = document.activeElement;
     if (docked && (!active || active === document.body || active.closest('.agent-composer'))) section.current?.focus({preventScroll: true});
-  }, [docked, id]);
+  }, [docked, id, firstReady]);
   const digit = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || typing(event.target)) return;
     const option = /^[1-9]$/.test(event.key) ? options[Number(event.key) - 1] : undefined;

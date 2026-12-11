@@ -44,6 +44,7 @@ it('shows Update available with Skip and Update, never marks Update as chosen, a
   expect(option('Update').getAttribute('aria-current')).toBeNull();
   expect(option('Skip').getAttribute('aria-current')).toBeNull();
   expect(card.textContent).toContain(t('agentPickerInstallNote'));
+  await waitFor(() => expect(document.activeElement).toBe(option('Skip')));
 });
 
 it('answers Skip with Left, reads the highlight back from the colours, then presses Enter', async () => {
@@ -60,6 +61,8 @@ it('sends nothing for Update until the person confirms that it installs a new ve
   fireEvent.click(option('Update'));
   const confirm = screen.getByRole('region', {name: t('agentPickerInstallTitle')});
   expect(confirm.textContent).toContain(t('agentPickerInstall'));
+  await act(async () => {fireEvent.click(option('Update'));});
+  expect(keys()).toEqual([]);
   fireEvent.click(within(confirm).getByRole('button', {name: t('agentPickerRememberCancel')}));
   expect(keys()).toEqual([]);
   fireEvent.click(option('Update'));
