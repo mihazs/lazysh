@@ -1873,17 +1873,18 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
   const end=source.indexOf('  } finally {\n    await moshWitness?.stop();',start);
   expect(start>0 && end>start).toBe(true);
   const body=source.slice(start+'  } catch(error) {'.length,end);
-  const names=['herdr','tmux','zellij','sharedHerdr','moshWitness','navigationScreenshots','root','dpad','ime','companion','attachments','moshBackground','deniedNotification','crashes','observeImeReceiverWire','imeWireAtFailure','imeDirectory','fixture','hostAdbServerIdentity','adb','serial','hostServerBefore','packageExitInfo','emulatorContinuity','reverse','retainedPackages','ownedAndroidPackagePresence','before','keyboard','timing','gradleFailureClasses','reportInstrumentationFailures','gradle','recorded','compareEmulatorContinuity','compareHostAdbServer','mkdir','writeFile','join','resultDirectory'];
+  const names=['herdr','tmux','nativeTmux','zellij','sharedHerdr','moshWitness','navigationScreenshots','root','dpad','ime','companion','attachments','moshBackground','deniedNotification','crashes','observeImeReceiverWire','imeWireAtFailure','imeDirectory','fixture','hostAdbServerIdentity','adb','serial','hostServerBefore','packageExitInfo','emulatorContinuity','reverse','retainedPackages','ownedAndroidPackagePresence','before','keyboard','timing','gradleFailureClasses','reportInstrumentationFailures','gradle','recorded','compareEmulatorContinuity','compareHostAdbServer','mkdir','writeFile','join','resultDirectory','readdir','readFile'];
   const compiled=new Bun.Transpiler({loader:'ts'}).transformSync(`async function run(context){const {${names.join(',')}}=context;let primary=false;try{throw context.failure;}catch(error){${body}}}`);
   const run=Function(compiled+';return run;')() as (context:Record<string,unknown>)=>Promise<void>;
   const directory=await mkdtemp(join(tmpdir(),'lazysh-ime-handler-')),nonce='0'.repeat(32),imeDirectory=join(directory,'ime'),wire=imeExpectedWire(nonce);
   const logger=spyOn(console,'error').mockImplementation(()=>{}),reported:string[]=[];
   try {
     await mkdir(imeDirectory);await writeFile(join(imeDirectory,'received-bytes'),wire,{mode:0o600});
-    for(const mode of ['available','missing','write-failure','observer-failure','non-ime']) {
-      const root=join(directory,mode),failure=new Error('private-primary'),ime=mode!=='non-ime';let observations=0;
+    for(const mode of ['available','missing','write-failure','observer-failure','non-ime','native-copy','native-copy-failure','agent-copy']) {
+      const root=join(directory,mode),failure=new Error('private-primary'),nativeTmux=mode.startsWith('native-copy'),agentTmux=mode==='agent-copy',ime=mode!=='non-ime' && !nativeTmux && !agentTmux;let observations=0;
       const imeWireAtFailure=mode==='available'?{state:'available',byteLength:7,exactExpectedMatch:false,fixedPrefixMatchLength:7}:undefined;
-      const context={root,recorded:false,imeWireAtFailure,resultDirectory:join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui'),imeDirectory:mode==='missing'?join(directory,'absent'):imeDirectory,ime,fixture:{nonce,port:1},failure,mkdir,join,
+      const tmux=nativeTmux||agentTmux?{binary:'tmux',diagnostic:()=>undefined,nativeCopyDiagnostic:async()=>{if(mode==='native-copy-failure')throw new Error('private-buffer');return {newest:'exact'};},reportingAgentCopyDiagnostic:async()=>agentTmux?{copiedPromptWord:true}:undefined,reportingAgentDiagnostic:async()=>agentTmux?{ready:true,keys:0,enters:0,prompts:[]}:undefined}:undefined;
+      const context={root,recorded:false,tmux,nativeTmux,readdir,readFile,imeWireAtFailure,resultDirectory:join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui'),imeDirectory:mode==='missing'?join(directory,'absent'):imeDirectory,ime,fixture:{nonce,port:1,directory},failure,mkdir,join,
         observeImeReceiverWire:async(path:string,value:string)=>{observations++;if(mode==='observer-failure')throw new Error('private-observer');return observeImeReceiverWire(path,value);},
         hostAdbServerIdentity:async()=>({}),packageExitInfo:async()=>({}),emulatorContinuity:async()=>({}),
         timing:{gradleStartMs:0},gradleFailureClasses:()=>({}),reportInstrumentationFailures:async(results:string)=>{reported.push(results);},compareEmulatorContinuity:()=>({}),compareHostAdbServer:()=> 'same',
@@ -1894,11 +1895,14 @@ test.skipIf(typeof process.getuid!=='function')('actual Android failure handler 
       if(['write-failure','observer-failure'].includes(mode))continue;
       const receipt=JSON.parse(await readFile(join(root,'apps/client/src-tauri/gen/android/app/build/outputs/androidTest-results',ime?'ssh-ime-ui':'ssh-ui','package-exit.json'),'utf8'));
       expect(receipt.imeWireAtFailure).toEqual(imeWireAtFailure);
-      if(mode==='non-ime')expect(Object.hasOwn(receipt,'imeWire')).toBe(false);
+      if(!ime)expect(Object.hasOwn(receipt,'imeWire')).toBe(false);
       else expect(receipt.imeWire).toEqual(mode==='missing'?{state:'unavailable'}:{state:'available',byteLength:wire.length,exactExpectedMatch:true,fixedPrefixMatchLength:wire.length});
+      expect(receipt.tmuxAgentCopy).toEqual(agentTmux?{copiedPromptWord:true}:undefined);
+      expect(receipt.tmuxAgentPrompt).toEqual(agentTmux?{ready:true,keys:0,enters:0,prompts:[]}:undefined);
+      expect(receipt.nativeTmuxCopy).toEqual(nativeTmux?(mode==='native-copy'?{newest:'exact'}:{state:'unavailable'}):undefined);
       expect(JSON.stringify(receipt)).not.toMatch(/private|owned-current|00000000|received-bytes/);
     }
-    expect(logger.mock.calls.every(call=>call.length===1&&call[0]==='Owned Android SSH exit diagnostics unavailable')).toBe(true);
+    expect(logger.mock.calls.every(call=>call.length===1&&['Owned Android SSH exit diagnostics unavailable','Owned native tmux copy buffer receipt {"newest":"exact"}','Owned native tmux copy buffer receipt {"state":"unavailable"}','Owned tmux reporting agent copy evidence '+JSON.stringify({copiedPromptWord:true}),'Owned tmux failure prompt receipt '+JSON.stringify({ready:true,keys:0,enters:0,prompts:[]})].includes(call[0]))).toBe(true);
   } finally {logger.mockRestore();await rm(directory,{recursive:true,force:true});}
 });
 

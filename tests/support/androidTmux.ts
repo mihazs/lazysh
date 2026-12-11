@@ -595,6 +595,12 @@ time.sleep(3600)
   }
   private readonly agentFile=(name:string)=>readFile(join(this.ssh.directory,name),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
   private agentLog() {return this.agentFile('agent.log');}
+  async nativeCopyDiagnostic() {
+    const marker=this.windows[0].marker;
+    // tmux's 50-byte buffer sample escapes the newline; the owned marker fits in it.
+    const matches=await this.run(['list-buffers','-F',`#{&&:#{==:#{buffer_size},${Buffer.byteLength(marker)+1}},#{==:#{buffer_sample},${marker}\\n}}`]);
+    return {newest:matches.startsWith('1\n')?'exact':matches.startsWith('0\n')?'different':'absent'};
+  }
   async reportingAgentCopyDiagnostic() {
     if(!this.agent)return;
     const tag=this.ssh.nonce.slice(0,8);
