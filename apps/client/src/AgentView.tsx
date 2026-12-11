@@ -69,7 +69,7 @@ function StartButtons({sessionId}:{sessionId:string}) {
 type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords} | {kind: 'bound'; row: AgentSession; conversation: BoundConversation};
 /** The program a tmux pane runs while its agent has not reported yet (`#{pane_current_command}`, as the host reads it), by the agent whose dialogs the card reads. */
 const paneAgents: Readonly<Record<string, string>> = {claude: 'Claude Code', codex: 'Codex'};
-const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId;
+const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId && left.report?.paneServer === right.report?.paneServer;
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
  * It never writes to the terminal; input goes through the confirmed input or Stage like Chat. */
@@ -174,7 +174,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
             const found = await conversationSource(invoke, sessionId, (agent ?? recordsAgent)!, row.sessionId);
             // The report's own pane is the evidence for OpenCode; Claude Code and Codex also name it in the reported history.
             if (found && (found.paneId === undefined || found.paneId === pane)) {
-              const source = {path: found.path,...(found.reference ? {reference: true as const} : {}),...(found.transcriptSessionId ? {transcriptSessionId: found.transcriptSessionId} : {}),report:{sessionId:row.sessionId,agent:row.agent,paneId:pane}};
+              const source = {path: found.path,...(found.reference ? {reference: true as const} : {}),...(found.transcriptSessionId ? {transcriptSessionId: found.transcriptSessionId} : {}),report:{sessionId:row.sessionId,agent:row.agent,paneId:pane,paneServer}};
               if (agent) conversation=Object.freeze({agent, ...source}); else if (recordsAgent) records=Object.freeze({agent: recordsAgent, ...source});
             }
           } catch { /* A detected agent remains visible when its history is unavailable. */ }

@@ -452,6 +452,36 @@ it('ignores a report of another tmux server for the same pane id and binds the o
   expect(screen.getByText(/^The last Claude Code report names this pane/)).toBeTruthy();
 });
 
+it('keeps a fresh composer focused across report checks when another tmux server reuses its pane number',async()=>{
+  const own={...row('Codex','%3'),paneServer:'tmux:work'};
+  const other={...row('Claude Code','%3'),paneServer:'tmux:default'};
+  const reports=[own,other];
+  host('codex',reports,'available',[[],turn('First prompt','First answer')]);
+  render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+  await advance(0);
+  const editor=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+  expect(screen.getByText('No messages yet')).toBeTruthy();
+  editor.focus();fireEvent.change(editor,{target:{value:'Keep my draft'}});
+  editor.setSelectionRange(5,5);
+  await advance(16_000);
+  expect(screen.getByText('First prompt')).toBeTruthy();
+  expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(editor);
+  expect(document.activeElement).toBe(editor);expect(editor.value).toBe('Keep my draft');expect(editor.selectionStart).toBe(5);
+  expect(calls('tmux_chat').filter(args=>(args as {action:{kind:string}}).action.kind==='bind')).toHaveLength(1);
+  // A second report on the attached server, unlike the other server, is ambiguous.
+  reports.push({...other,sessionId:'duplicate-session',paneServer:'tmux:work'});
+  await advance(10_000);
+  expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+});
+
+it('still refuses a duplicate conversation ID reported by another tmux server',async()=>{
+  const own={...row('Codex','%3'),paneServer:'tmux:work'};
+  host('codex',[own,{...own,paneServer:'tmux:default'}],'available',[[]]);
+  render(<AgentView sessionId="ssh" shown tmux paneServer="tmux:work" terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);
+  await advance(0);
+  expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+});
+
 it('labels a detected agent without a reported conversation as partial and never reads a transcript',async()=>{
   host('codex',[{...row('Codex','%3','needs_attention'),summary:'Turn failed'}],'missing',[[]]);
   render(<AgentView sessionId="ssh" shown tmux onShowTerminal={()=>{}}/>);

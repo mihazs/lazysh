@@ -6,7 +6,7 @@ import './AgentChrome.css';
 import './ChatPanel.css';
 import {shellPath} from './attachment';
 import {endComposition} from './endComposition';
-import {launchedTerminalPane,zellijPane} from './agentPaneIdentity';
+import {launchedTerminalPane,onServer,zellijPane} from './agentPaneIdentity';
 import ChatTerminalInput,{parseTerminalSnapshot,validTerminalSource,type TerminalSource,type TerminalInputLabels} from './ChatTerminalInput';
 import ChatHerdrPaneInput from './ChatHerdrPaneInput';
 import {parseSnapshot,type ReportedHistorySource} from './AgentPanel';
@@ -268,7 +268,7 @@ const NO_HISTORY = {paging: false, older: false, newer: false, ended: false};
 type Edges = {loading?: 'older' | 'newer'; older?: UiErrorCause; newer?: UiErrorCause};
 
 /** A conversation the Agent view found for its pane from hook reports. */
-export type BoundConversation = Readonly<{agent: ConversationAgent; path: string; /** `path` is the companion's opaque reference to the reported conversation, not a host path. */reference?: true; /** OpenCode keeps every session in one database: the id picks the session. */transcriptSessionId?: string; herdr?: {herdrSession:string;paneId:string;terminalId:string};report?: {sessionId:string;agent:string;paneId?:string}}>;
+export type BoundConversation = Readonly<{agent: ConversationAgent; path: string; /** `path` is the companion's opaque reference to the reported conversation, not a host path. */reference?: true; /** OpenCode keeps every session in one database: the id picks the session. */transcriptSessionId?: string; herdr?: {herdrSession:string;paneId:string;terminalId:string};report?: {sessionId:string;agent:string;paneId?:string;/** Attached server scope of an automatically followed pane. */paneServer?:string}}>;
 /** The records of a records-only adapter for the session a hook reported: read-only, never a conversation the view takes input for. */
 export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: RecordsAgent}>;
 
@@ -590,7 +590,10 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       if (!still()) return;
       if (snapshot !== undefined && parseTerminalSnapshot(snapshot).destination.paneId !== report.paneId) throw new LocalUiError('chatChanged');
       const rows = parseSnapshot(reports), matches = rows.filter(row => row.sessionId === report.sessionId);
-      if (matches.length !== 1 || matches[0].agent !== report.agent || (report.paneId && (matches[0].paneId !== report.paneId || rows.filter(row => row.paneId === report.paneId).length !== 1))) throw new LocalUiError('chatChanged');
+      if (matches.length !== 1 || matches[0].agent !== report.agent) throw new LocalUiError('chatChanged');
+      // Session IDs must stay unique globally, but numeric pane IDs are only unique within a server.
+      if (report.paneId && (!onServer(matches[0],report.paneServer) || matches[0].paneId !== report.paneId
+        || rows.filter(row => row.paneId === report.paneId && onServer(row,report.paneServer)).length !== 1)) throw new LocalUiError('chatChanged');
       if (!source || source.path !== bound.path || source.transcriptSessionId !== bound.transcriptSessionId || (report.paneId && source.paneId !== undefined && source.paneId !== report.paneId)) throw new LocalUiError('chatChanged');
     } catch (error) {if (still()) onBoundInvalid?.(); throw error;}
   }
