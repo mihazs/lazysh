@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
     master,slave=pty.openpty()
     env={k:v for k,v in os.environ.items() if not k.startswith('HERDR_') and k not in ('TMUX','TMUX_PANE')}
     env['HOME']=root
+    env['LC_ALL']='C.UTF-8'
     child=subprocess.Popen(['/bin/bash',sys.argv[1],os.path.join(root,'session.jsonl'),log,sys.argv[2],root,sys.argv[3]],stdin=slave,stdout=slave,stderr=slave,env=env,start_new_session=True)
     os.close(slave)
     def rows():
@@ -69,6 +70,18 @@ test.skipIf(process.platform!=='linux')('the stand-in handles Escape, stops a he
         result=wait(lambda x:'SUBMIT next prompt' in x)
         print(json.dumps([s for s in result if s in ('INTERRUPT','HOLD','HOLD_ENDED') or s.startswith(('SUBMIT ','MODE '))]))
 `)).toEqual(['INTERRUPT','SUBMIT add a test','SUBMIT paste text','MODE accept edits on','INTERRUPT','SUBMIT hold task','HOLD','INTERRUPT','SUBMIT next prompt']);
+},15_000);
+
+test.skipIf(process.platform!=='linux')('the stand-in distinguishes a partial timed read from an idle tick without recording its bytes',async()=>{
+  expect(await drive(`    try:
+        wait(lambda x:'READY' in x)
+        time.sleep(.25)
+        os.write(master,b'\\xc3')
+        wait(lambda x:'READ_TIMEOUT other' in x)
+        os.write(master,b'\\x1b[Z')
+        result=wait(lambda x:'MODE accept edits on' in x)
+        print(json.dumps([s for s in result if s.startswith(('READ_TIMEOUT ', 'MODE '))]))
+`)).toEqual(['READ_TIMEOUT other','MODE accept edits on']);
 },15_000);
 
 test.skipIf(process.platform!=='linux')('the stand-in queues a prompt typed during a held turn and takes it once the turn ends',async()=>{
