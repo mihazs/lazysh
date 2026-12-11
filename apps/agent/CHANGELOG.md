@@ -1,5 +1,9 @@
 # @lazysh/agent
 
+## 2.42.0
+
+No changes in this release.
+
 ## 2.41.1
 
 ### Patch Changes
