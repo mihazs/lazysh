@@ -28,31 +28,31 @@ describe('#1214 private keyboard mode', () => {
   let name: string;
   before(async () => { name = await connectOwnedHost(); });
   after(resetApp);
-  beforeEach(async () => { await Preferences.open('Keyboard and gestures'); await Preferences.setPrivateKeyboard(false); await Preferences.close(); });
+  beforeEach(async () => { await Preferences.open('Keyboard and gestures','input'); await Preferences.setPrivateKeyboard(false); await Preferences.close(); });
 
   it('is offered on Android, off by default, and leaves the terminal input with the keyboard\'s ordinary setup', async () => {
-    await Preferences.open('Keyboard and gestures');
+    await Preferences.open('Keyboard and gestures','input');
     expect(await Preferences.isPrivateKeyboardOn()).toBe(false);
     await Preferences.close();
     await focusTerminal(name, false);
   });
 
   it('gives the focused terminal input private keyboard options once it is switched on', async () => {
-    await Preferences.open('Keyboard and gestures');
+    await Preferences.open('Keyboard and gestures','input');
     await Preferences.setPrivateKeyboard(true);
     await Preferences.close();
     await focusTerminal(name, true);
   });
 
   it('stops reporting private options when it is switched off, without reconnecting the terminal', async () => {
-    await Preferences.open('Keyboard and gestures');
+    await Preferences.open('Keyboard and gestures','input');
     await Preferences.setPrivateKeyboard(true);
     await Preferences.close();
     await focusTerminal(name, true);
     await Terminal.type(name, 'echo KEPT_$$_SESSION');
     await Toolbar.press('enter');
     await Terminal.textEventually(name, /KEPT_\d+_SESSION/);
-    await Preferences.open('Keyboard and gestures');
+    await Preferences.open('Keyboard and gestures','input');
     await Preferences.setPrivateKeyboard(false);
     await Preferences.close();
     await focusTerminal(name, false);
@@ -61,7 +61,7 @@ describe('#1214 private keyboard mode', () => {
   });
 
   it('keeps the choice across an app restart and applies it to the next terminal', async () => {
-    await Preferences.open('Keyboard and gestures');
+    await Preferences.open('Keyboard and gestures','input');
     await Preferences.setPrivateKeyboard(true);
     await Preferences.close();
     await relaunchApp();
@@ -73,10 +73,10 @@ describe('#1214 private keyboard mode', () => {
   });
 
   it('is cleared by Reset preferences', async () => {
-    await Preferences.open('Keyboard and gestures');
+    await Preferences.open('Keyboard and gestures','input');
     await Preferences.setPrivateKeyboard(true);
     await Preferences.close();
-    await Preferences.open('Reset settings');
+    await Preferences.open('Reset settings','reset');
     await Preferences.reset();
     await Preferences.close();
     await focusTerminal(name, false);
