@@ -209,6 +209,17 @@ impl Ladder {
         let second = Duration::from_secs(1).as_nanos();
         let wanted = (u128::from(self.produced) * second).min(USEFUL_FPS * elapsed);
         let fits = 100 * u128::from(self.delivered) * second >= FIT_PERCENT * wanted;
+        // Numeric-only receipt for the owned integration harness, never on a release build.
+        #[cfg(debug_assertions)]
+        if !fits
+            && self.rung.lower().is_some()
+            && std::env::var_os("LAZYSH_TEST_QUALITY_RECEIPT").is_some()
+        {
+            eprintln!(
+                "quality-window rung={:?} elapsed_ns={elapsed} produced={} delivered={}",
+                self.rung, self.produced, self.delivered,
+            );
+        }
         self.restart(now);
         if !fits {
             self.settled = now;
