@@ -1,6 +1,6 @@
 {
   "name": "@lazysh/agent",
-  "version": "2.42.1",
+  "version": "2.42.2",
   "private": true,
   "license": "GPL-3.0-or-later",
   "dependencies": {

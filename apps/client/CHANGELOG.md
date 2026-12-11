@@ -1,5 +1,67 @@
 # @lazysh/client
 
+## 2.42.2
+
+### Patch Changes
+
+- fix(test): wait for the real Android share-history request after Refresh ([#4448](https://github.com/mihazs/lazysh/pull/4448))
+
+  <details><summary>Details</summary>
+
+  The owned Android acceptance delays the history request and verifies its actual receipt, instead of treating the cached upload row as evidence that Refresh finished. No app or sharing-service defaults change.
+
+  </details>
+- fix(test): keep Zellij lifecycle assertions on readable state snapshots ([#4459](https://github.com/mihazs/lazysh/pull/4459))
+
+  <details><summary>Details</summary>
+
+  The existing real Zellij acceptance retains its exact pane and tab assertions without redundant one-shot reads on a busy runner. No user-facing terminal behavior changes.
+
+  </details>
+- test(android): make owned tmux clipboard and AUTO fallback consent checks deterministic ([#4580](https://github.com/mihazs/lazysh/pull/4580))
+
+  <details><summary>Details</summary>
+
+  The owned tmux input fixture waits for a stable keyboard and viewport before its real clipboard consent touch. The owned AUTO fallback test explicitly records a host-specific declined setup preference before verifying the original SSH transport, shell and fallback notice. Production consent defaults are unchanged.
+
+  </details>
+- fix(agents): retain large native composer drafts without clipping ([#4550](https://github.com/mihazs/lazysh/pull/4550))
+
+  <details><summary>Details</summary>
+
+  The Agent composer no longer cuts off typed or pasted text, discards large saved drafts, or rejects attachment insertion at a fixed character count. If draft storage is full, recent changes stay in the current app page and a warning remains until storage can be updated. Existing transport byte limits still apply, with a native retained-draft notice rather than a request to use Terminal.
+
+  </details>
+- fix(test): keep Android workspace actions independent of idle animations ([#4440](https://github.com/mihazs/lazysh/pull/4440))
+
+  <details><summary>Details</summary>
+
+  The owned stock Herdr Chat case now verifies the explicitly confirmed pane and exact receiver bytes.
+
+  </details>
+- fix(agents): require explicit confirmation for risky dialog choices and focus Skip on updates ([#4387](https://github.com/mihazs/lazysh/pull/4387))
+
+  <details><summary>Details</summary>
+
+  A repeated tap or number shortcut only keeps the warning open. The update card lists Skip first and focuses it without changing the agent’s own highlight; the installer is never marked as chosen.
+
+  </details>
+- test(android): distinguish missing native tmux copy bytes from clipboard request failures ([#4473](https://github.com/mihazs/lazysh/pull/4473))
+- fix(agents): keep recorded Codex sub-agent conversations and parent drafts separate ([#4585](https://github.com/mihazs/lazysh/pull/4585))
+
+  <details><summary>Details</summary>
+
+  A Codex sub-agent opens its positively linked recorded conversation in Agent view instead of switching the terminal. While reading a child or workflow the parent composer and action authority are held, preserving the draft and native Back navigation. Unlinked threads show their unavailable state without a Terminal action. Live child input remains a separate guarded capability.
+
+  </details>
+- fix(agents): keep native control recovery and unavailable-content states in Agent view ([#4584](https://github.com/mihazs/lazysh/pull/4584))
+
+  <details><summary>Details</summary>
+
+  The existing model, permission-mode, task stop, recorded API error, session information and content cards explain the actual native state. Unconfirmed actions stay unconfirmed; no model or task result is guessed. The Agent view no longer asks the person to use Terminal as recovery for those controls or unavailable records. The independent Terminal view and legacy Chat remain unchanged.
+
+  </details>
+
 ## 2.42.1
 
 ### Patch Changes

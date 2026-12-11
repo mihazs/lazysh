@@ -1,0 +1,7 @@
+- wait for the real Android share-history request after Refresh
+- keep Zellij lifecycle assertions on readable state snapshots
+- retain large native composer drafts without clipping
+- keep Android workspace actions independent of idle animations
+- require explicit confirmation for risky dialog choices and focus Skip on updates
+- keep recorded Codex sub-agent conversations and parent drafts separate
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.42.2
