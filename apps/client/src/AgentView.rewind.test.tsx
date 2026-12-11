@@ -2,7 +2,7 @@
 import AgentView from './AgentView';
 import {describe,expect,it,vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
-import {act,fireEvent,render,screen} from '@testing-library/react';
+import {act,fireEvent,render,screen,within} from '@testing-library/react';
 import {advance,calls,useAgentViewHarness} from './test/agentViewHarness';
 import {dialogScreen} from './test/agentDialogScreens';
 vi.mock('@tauri-apps/api/core',async original=>({...await original<typeof import('@tauri-apps/api/core')>(),invoke:vi.fn()}));
@@ -40,6 +40,11 @@ function codex(agent:'Codex'|'Claude Code'='Codex',state='done') {
 const mount=async(onShowTerminal=()=>{})=>{render(<AgentView sessionId="ssh" shown tmux={false} zellijSession="work" terminalInput={{backend:'zellij',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={onShowTerminal}/>);await advance(0);await advance(0);await advance(3000);await advance(400);};
 const edit=(word:string)=>document.querySelector<HTMLButtonElement>(`[data-message-id="u-${word}"] button[aria-label="Edit and resend from here"]`);
 const click=(button:HTMLElement|null)=>act(async()=>{fireEvent.click(button!);await vi.advanceTimersByTimeAsync(5000);});
+const openChooser=async()=>{
+  fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));
+  await click(screen.getByRole('button',{name:'Rewind to an earlier message'}));
+  return screen.getByRole('region',{name:'Rewind to an earlier message'});
+};
 
 describe('rewinding a Codex conversation from the Agent view in a Zellij pane',()=>{
   it('puts the chosen earlier message in the composer after Esc, Esc, one Left per later message and Enter',async()=>{
@@ -61,14 +66,46 @@ describe('rewinding a Codex conversation from the Agent view in a Zellij pane',(
     expect(host.keys).toEqual(['open','open','back','confirm']);
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(prompt('bravo'));
   });
-  it('opens Codex\'s own rewind from Rewind in the options and leaves the choice to the person in the terminal',async()=>{
+  it('chooses a recorded earlier prompt in Agent view without switching to Terminal',async()=>{
     const host=codex(),shown=vi.fn();
     await mount(shown);
-    fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));
-    await click(screen.getByRole('button',{name:'Rewind to an earlier message'}));
-    expect(host.keys).toEqual(['open','open']);
-    expect(shown).toHaveBeenCalledOnce();
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+    const chooser=await openChooser();
+    expect(host.keys).toEqual([]);
+    expect(chooser.textContent).not.toContain('Rewind is held');
+    await click(within(chooser).getByRole('button',{name:prompt('bravo')}));
+    expect(host.keys).toEqual([]);
+    await click(within(chooser).getByRole('button',{name:'Edit and resend from here'}));
+    expect(host.keys).toEqual(['open','open','back','confirm']);
+    expect(shown).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region',{name:'Rewind to an earlier message'})).toBeNull();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(prompt('bravo'));
+  });
+  it('cancels the native chooser without pressing anything',async()=>{
+    const host=codex(),shown=vi.fn();await mount(shown);
+    await openChooser();
+    await click(screen.getByRole('button',{name:'Cancel'}));
+    expect(host.keys).toEqual([]);expect(shown).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region',{name:'Rewind to an earlier message'})).toBeNull();
+  });
+  it('retains a local unfinished draft instead of issuing rewind keys',async()=>{
+    const host=codex(),shown=vi.fn();await mount(shown);
+    const box=screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(box,{target:{value:'keep my unsent note'}});
+    const chooser=await openChooser();
+    await click(within(chooser).getByRole('button',{name:prompt('bravo')}));
+    await click(within(chooser).getByRole('button',{name:'Edit and resend from here'}));
+    expect(within(chooser).getByRole('alert').textContent).toBe("Clear the agent's input box first. Nothing was pressed.");
+    expect(host.keys).toEqual([]);expect(shown).not.toHaveBeenCalled();
+    await click(within(chooser).getByRole('button',{name:'Cancel'}));
+    expect(box.value).toBe('keep my unsent note');
+  });
+  it('withdraws the chooser when the followed agent starts working before confirmation',async()=>{
+    const host=codex();await mount();
+    const chooser=await openChooser();
+    await click(within(chooser).getByRole('button',{name:prompt('bravo')}));
+    host.state='working';await advance(6000);
+    expect(screen.queryByRole('region',{name:'Rewind to an earlier message'})).toBeNull();
+    expect(host.keys).toEqual([]);
   });
   it('says what is wrong and presses nothing when the agent input box holds a draft',async()=>{
     const host=codex();host.draft=true;
