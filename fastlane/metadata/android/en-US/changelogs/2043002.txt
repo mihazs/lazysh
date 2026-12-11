@@ -1,0 +1,2 @@
+- close only a settled owned Android hosts drawer
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.43.2

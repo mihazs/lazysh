@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.43.2
+
+### Patch Changes
+
+- fix(test): close only a settled owned Android hosts drawer ([#4615](https://github.com/mihazs/lazysh/pull/4615))
+
+  <details><summary>Details</summary>
+
+  Native acceptance now distinguishes the logically closed slide-out from one visible, settled and hit-testable drawer control. It performs one real touch only, retaining bounded hit evidence when the drawer cannot be closed.
+
+  </details>
+
 ## 2.43.1
 
 ### Patch Changes
