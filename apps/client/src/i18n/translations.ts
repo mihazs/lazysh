@@ -2886,6 +2886,8 @@ const translations = {
   agentDialogUnavailable: ["Esta conexão ainda não pode responder a esta caixa de diálogo com segurança.", "Esta conexión aún no puede responder a este diálogo de forma segura."],
   agentDialogDisconnected: ["A conexão de entrada da caixa de diálogo foi perdida.", "Se perdió la conexión de entrada del diálogo."],
   agentDialogReconnect: ["Reconectar controles da caixa de diálogo", "Reconectar los controles del diálogo"],
+  agentPickerModelAbove: ["Mais modelos acima", "Más modelos arriba"],
+  agentPickerModelBelow: ["Mais modelos abaixo", "Más modelos abajo"],
   agentPickerMore: ["Somente as opções visíveis podem ser selecionadas aqui.", "Solo se pueden seleccionar aquí las opciones visibles."],
   agentPickerCancel: ["Cancelar o diálogo", "Cancelar el diálogo"],
   agentPickerRememberTitle: ["Confirme uma escolha que fica guardada", "Confirma una elección que se guarda"],

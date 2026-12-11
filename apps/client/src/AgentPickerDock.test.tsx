@@ -489,22 +489,54 @@ it('answers the /model picker Claude Code 2.1.326 draws, with the keys a person 
   expect(keys()).toEqual([{kind: 'pick', rows: -2, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
 });
 
-it('shows the window of Codex 0.172.0\'s /model list, says more rows are in the terminal, and answers a row of it with the arrows and Enter', async () => {
-  let at = 1;
+const modelAbove = 'More models above', modelBelow = 'More models below';
+const modelNavigation = (name: string) => screen.queryByRole<HTMLButtonElement>('button', {name});
+async function moveModels(name: string) {
+  await waitFor(() => expect(modelNavigation(name)?.disabled).toBe(false));
+  fireEvent.click(modelNavigation(name)!);
+}
+
+it('browses hidden Codex model options in Agent view and confirms only an explicit choice', async () => {
+  let at = 1, first = 1;
   answers.length = 0;
   bindTo(vi.fn(async (body: DialogAnswer) => {
     answers.push(body);
-    if (body.kind === 'pick' && !body.enter) {at += body.rows; screenOf.set(codexModelWindow(1, at));} else screenOf.set(closed);
+    if (body.kind === 'pick' && !body.enter) {
+      at += body.rows;
+      first = Math.min(at, Math.max(first, at - 7));
+      screenOf.set(codexModelWindow(first, at));
+    } else screenOf.set(closed);
     return true;
   }));
-  mount(codexModelWindow(1, at), {agent: 'Codex'});
+  mount(codexModelWindow(first, at), {agent: 'Codex'});
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('heading', {name: 'Select Model and Effort'})).toBeTruthy();
   expect(within(card).getAllByRole('button').filter(button => /^GPT/.test(button.textContent ?? ''))).toHaveLength(8);
-  expect(card.textContent).toContain(t('agentPickerMore'));
+  expect(modelNavigation(modelAbove)).toBeNull();
+  expect(within(card).queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
+  expect(card.textContent).not.toContain(t('agentPickerMore'));
   expect(option('GPT-6.2-Sol').getAttribute('aria-current')).toBe('true');
-  await chooseAndClose('GPT-6.1-Sol');
-  expect(keys()).toEqual([{kind: 'pick', rows: 3, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
+  await moveModels(modelBelow);
+  await waitFor(() => expect(modelNavigation(modelAbove)).not.toBeNull());
+  expect(keys()).toEqual([{kind: 'pick', rows: 8, enter: false}]);
+  await moveModels(modelAbove);
+  await waitFor(() => expect(modelNavigation(modelAbove)).toBeNull());
+  expect(option('GPT-6.2-Sol').getAttribute('aria-current')).toBe('true');
+  await moveModels(modelBelow);
+  await moveModels(modelBelow);
+  await waitFor(() => expect(modelNavigation(modelBelow)).toBeNull());
+  const choice = within(card).getByRole('button', {current: true}).getAttribute('aria-label')!;
+  await chooseAndClose(choice);
+  expect(keys()).toEqual([8, -8, 8, 1].map(rows => ({kind: 'pick', rows, enter: false})).concat({kind: 'pick', rows: 0, enter: true}));
+});
+
+it('refuses a Codex model navigation request when the live window moves during its pane guard', async () => {
+  const guard = vi.fn(async () => {screenOf.set(codexModelWindow(2, 9)); return true;});
+  mount(codexModelWindow(1, 1), {agent: 'Codex', guard});
+  await moveModels(modelBelow);
+  await waitFor(() => expect(modelNavigation(modelAbove)).not.toBeNull());
+  expect(guard).toHaveBeenCalledTimes(1);
+  expect(keys()).toEqual([]);
 });
 
 it.each([
