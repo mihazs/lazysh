@@ -1995,10 +1995,10 @@ class NativeWorkspaceTest {
     /**
      * closeSoftKeyboard only requests the hide, and the emulator's IME animation can stall: a measurement or a finger tap taken while
      * the page still resizes lands on content that moves. Hides the keyboard through the window controller (no Back key) and returns
-     * once it is gone and the layout and visual viewport heights have held for a second; a keyboard that never leaves is only logged, the
-     * caller's own wait then reports the geometry.
+     * once it is gone and the layout and visual viewport heights have held for a second. Returns false and logs
+     * on timeout; callers that must have settled geometry before a touch check the result.
      */
-    private fun awaitKeyboardSettled(scenario: ActivityScenario<MainActivity>, stage: String) {
+    private fun awaitKeyboardSettled(scenario: ActivityScenario<MainActivity>, stage: String): Boolean {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
         var layout = ""
         var heldSince = System.nanoTime()
@@ -2009,10 +2009,11 @@ class NativeWorkspaceTest {
             val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1)
             val sample = evaluateIfPresent(scenario, "JSON.stringify([innerHeight,window.visualViewport?.height,window.visualViewport?.offsetTop])", remaining) ?: ""
             if (shown != false || sample.isEmpty() || sample != layout) { layout = sample; heldSince = System.nanoTime() }
-            else if (System.nanoTime() - heldSince >= TimeUnit.SECONDS.toNanos(1)) return
+            else if (System.nanoTime() - heldSince >= TimeUnit.SECONDS.toNanos(1)) return true
             Thread.sleep(200)
         }
         println("lazysh keyboard did not settle at $stage: layout=$layout")
+        return false
     }
 
     /** Why an element is not touchable: its box, the layout and visual viewports, what is hit at its centre and which ancestors are inert. */
@@ -3894,10 +3895,10 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "tmux copy reaches the remote clipboard request",
             "Array.from(document.querySelectorAll('[role=region]')).some(x=>x.getAttribute('aria-label')==='Remote clipboard request' && x.textContent.includes(${JSONObject.quote(marker)}))")
         assertTrue("The copied line must not reach the clipboard before Allow", copied() != line)
-        // navigator.clipboard.writeText needs the user activation of a real touch, which a scripted click does not give.
-        closeSoftKeyboard()
+        // A real touch is required for clipboard access. Measure only after the IME and viewport stop moving.
         awaitConsentClipboardWrite(scenario, "the copied tmux line", line, marker, ::copied) {
-            tap("Array.from(document.querySelectorAll('button')).filter(x=>x.textContent.trim()==='Allow this copy')")
+            assertTrue("The keyboard and viewport settled before the clipboard consent tap", awaitKeyboardSettled(scenario, "tmux clipboard consent"))
+            tap("Array.from(document.querySelectorAll('.terminal-consent[aria-label=\"Remote clipboard request\"] button')).filter(x=>x.textContent.trim()==='Allow this copy')")
         }
         // With the IME and consent open, the native viewport can shrink to a blank row.
         awaitCopyMode(false)
@@ -7660,6 +7661,8 @@ class NativeWorkspaceTest {
         ownedParityCase(listOf(name)) { scenario, parity ->
             val port = parity.port("transport")
             addOwnedHost(scenario, name, "127.0.0.1", parity.username, port)
+            evaluate(scenario, PageDriver.declineHostSetupScript(name))
+            awaitDocument(scenario, "first-connect setup card answered for the owned host", "window.__lazyshHostSetupSeeded===true")
             openOwnedConnect(scenario, name)
             chooseOwnedTransport(scenario, parity, "auto")
             // Neither helper exists on the host: both bootstraps exit at once instead of hanging on a shell.
