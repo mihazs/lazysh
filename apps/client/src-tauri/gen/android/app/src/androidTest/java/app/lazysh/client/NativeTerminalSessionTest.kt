@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebMessage
@@ -1565,7 +1566,7 @@ class NativeTerminalSessionTest {
                 .lineSequence().map(String::trim).last { Regex("native-mosh:\\d+").matches(it) }.substringAfter(':')
             val portrait = assertThePaneHoldsItsGrid(id, "mosh-portrait", "ma")
             device.setOrientationLeft()
-            awaitTheGridToFollow(id, true, portrait)
+            awaitTheGridToFollow(id, true, portrait, "rotate-landscape")
             val landscape = assertThePaneHoldsItsGrid(id, "mosh-landscape", "mb")
             assertTrue("Mosh changed columns and rows in landscape", landscape.first > portrait.first && landscape.second < portrait.second)
             typeIntoTheSurface("printf 'rotated-%s:%s\\n' mosh \"\$\$\"")
@@ -1621,7 +1622,10 @@ class NativeTerminalSessionTest {
             val decor = activity.window.decorView
             val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
             val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+            val content = activity.findViewById<View>(android.R.id.content)
+            val webView = EdgeGestureExclusion.webView(decor)
             "imeVisible=${insets?.isVisible(ime)} imeBottom=${insets?.getInsets(ime)?.bottom} decor=${decor.width}x${decor.height}" +
+                " contentPaddingBottom=${content?.paddingBottom} webView=${webView?.width}x${webView?.height}" +
                 (view?.let { v -> IntArray(2).also(v::getLocationOnScreen).let { " surface@${it[0]},${it[1]} ${v.width}x${v.height}" } } ?: " no surface")
         }
         val anchor = js("(() => { const r = document.querySelector(${quoted(nativePane)})?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height, window.innerHeight, window.devicePixelRatio].join(' ') : 'no anchor'; })()")
@@ -1629,12 +1633,20 @@ class NativeTerminalSessionTest {
     }
 
     /** Waits for the window orientation and a new grid. The keyboard can make a portrait surface wider than it is tall. */
-    private fun NativeSessionDriver.awaitTheGridToFollow(session: String, landscape: Boolean, previous: Pair<Int, Int>) =
-        PageDriver.poll("the pane to be ${if (landscape) "landscape" else "portrait"} with a new grid", 90) {
-            val view = surfaceView()
-            val sideways = ui { activity -> activity.window.decorView.let { it.width > it.height } }
-            if (view != null && sideways == landscape && coreGrid(session) != previous) true else null
+    private fun NativeSessionDriver.awaitTheGridToFollow(session: String, landscape: Boolean, previous: Pair<Int, Int>, stage: String) {
+        try {
+            PageDriver.poll("the pane to be ${if (landscape) "landscape" else "portrait"} with a new grid", 90) {
+                val view = surfaceView()
+                val sideways = ui { activity -> activity.window.decorView.let { it.width > it.height } }
+                if (view != null && sideways == landscape && coreGrid(session) != previous) true else null
+            }
+        } catch (error: AssertionError) {
+            val state = runCatching { paneState(session) }.getOrNull() ?: "unavailable"
+            val failureState = "$stage previous=$previous $state"
+            evidence.put("gridTransitionFailure", failureState)
+            throw AssertionError("${error.message}; $failureState", error)
         }
+    }
 
     /**
      * The native pane follows the device (#2502): a rotation, the soft keyboard and a recreated Activity each leave the grid the core holds at the
@@ -1654,11 +1666,11 @@ class NativeTerminalSessionTest {
 
             // A rotation: the window turns, the pane is placed again at its new size and the core is refitted to it.
             device.setOrientationLeft()
-            awaitTheGridToFollow(id, true, portrait)
+            awaitTheGridToFollow(id, true, portrait, "rotate-landscape")
             val landscape = assertThePaneHoldsItsGrid(id, "landscape", "pb")
             assertTrue("landscape is wider than portrait ($landscape, $portrait)", landscape.first > portrait.first && landscape.second < portrait.second)
             device.setOrientationNatural()
-            awaitTheGridToFollow(id, false, landscape)
+            awaitTheGridToFollow(id, false, landscape, "rotate-portrait")
             val portraitAgain = assertThePaneHoldsItsGrid(id, "portrait-again", "pc")
 
             // The soft keyboard shows over the lower part of the window: the pane gives way, and its last row stays above the keyboard.
@@ -1671,8 +1683,7 @@ class NativeTerminalSessionTest {
             ui { activity -> input.requestFocus(); SoftKeyboard.set(activity.window, true) }
             PageDriver.poll("the soft keyboard to show", 60) { ui { activity -> SoftKeyboard.visible(activity.window) }.takeIf { it } }
             evidence.put("keyboardShown", paneState(id))
-            try { awaitTheGridToFollow(id, false, portraitAgain) }
-            catch (error: AssertionError) { throw AssertionError("${error.message}; ${paneState(id)}", error) }
+            awaitTheGridToFollow(id, false, portraitAgain, "keyboard-show")
             val withKeyboard = assertThePaneHoldsItsGrid(id, "keyboard", "pd")
             assertTrue("the keyboard took rows from the pane ($withKeyboard, $portraitAgain)", withKeyboard.second < portraitAgain.second)
             val paneView = checkNotNull(surfaceView())
@@ -1689,9 +1700,10 @@ class NativeTerminalSessionTest {
             assertTrue("the last row of the pane is drawn", ink(last, (withKeyboard.second - 1) * cell.second until withKeyboard.second * cell.second) > 0)
             ui { activity -> SoftKeyboard.set(activity.window, false) }
             PageDriver.poll("the soft keyboard to hide", 60) { ui { activity -> SoftKeyboard.visible(activity.window) }.takeIf { !it } }
-            awaitTheGridToFollow(id, false, withKeyboard)
+            awaitTheGridToFollow(id, false, withKeyboard, "keyboard-hide")
             val withoutKeyboard = assertThePaneHoldsItsGrid(id, "keyboard-away", "pe")
             assertTrue("hiding the keyboard gives rows back", withoutKeyboard.second > withKeyboard.second)
+            evidence.put("keyboardHidden", paneState(id))
 
             // Renderer replacement retires its sessions. Reconnect through the new page with fresh SSH authentication.
             typeIntoTheSurface("echo before-recreate")
