@@ -91,6 +91,9 @@ hook() {
   [[ $report == report ]] || return 0
   printf '{"hook_event_name":"%s","session_id":"5f0c1d2e-0000-4000-8000-0000000000aa","transcript_path":"%s","cwd":"/work/fixture"%s}' "$1" "$transcript" "$2" |
     LAZYSH_STATE_DIR=$state "$companion" ingest --agent claude --reported-history
+  local result=$?
+  note "CLAUDE_REPORT_EXIT $1 $result"
+  return "$result"
 }
 # A TUI shows what was submitted; this one does so only when it reports, so the other cases keep their pane unchanged.
 shown() { [[ -z $report ]] || printf '\r\n> %s\r\n' "${1//$'\n'/$'\r\n'}"; }
