@@ -65,6 +65,18 @@ test('header inbox shows unread attention and clears it when archived',async({pa
   await expect(button).toBeFocused();
 });
 
+test('inbox Usage without a connected session explains the absence and returns to notifications',async({page})=>{
+  const inbox=await openInbox(page,inboxRows(),true);
+  await inbox.getByRole('checkbox',{name:'Show read',exact:true}).check();
+  const dialog=page.getByRole('dialog',{name:'Notification inbox',exact:true});
+  await dialog.getByRole('button',{name:'Usage',exact:true}).click();
+  await expect(dialog.getByRole('status')).toHaveText('Account usage is unavailable while host tools are disconnected.');
+  await expect(dialog.getByRole('region',{name:'AI account usage'})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Agent inbox',exact:true}).click();
+  await expect(inbox).toBeVisible();
+  await expect(inbox.getByRole('checkbox',{name:'Show read',exact:true})).toBeChecked();
+});
+
 test('header inbox is disabled with a reason in a browser preview',async({page})=>{
   await page.goto('/');
   const button=page.getByRole('button',{name:'Notification inbox',exact:true});

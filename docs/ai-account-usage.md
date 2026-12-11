@@ -1,6 +1,6 @@
 # AI account usage
 
-The compact terminal status button opens live provider quotas, balances, reset times and banked reset credits. Recorded transcript token counters remain in the separate transcript usage inspector.
+The compact terminal status button opens live provider quotas, balances, reset times and banked reset credits. The **Notification inbox → Usage** choice opens the same current-session panels without leaving the inbox, including when the status usage item is hidden. Recorded transcript token counters remain in the separate transcript usage inspector.
 
 ## The status bar follows the current agent
 
