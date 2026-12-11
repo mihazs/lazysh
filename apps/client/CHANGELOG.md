@@ -1,5 +1,110 @@
 # @lazysh/client
 
+## 2.43.1
+
+### Patch Changes
+
+- fix(test): run the Linux-backed WSL fixture on the Linux test host ([#4452](https://github.com/mihazs/lazysh/pull/4452))
+
+  <details><summary>Details</summary>
+
+  Keep all Linux fixture and platform-neutral target assertions; macOS runs its own native PTY acceptance, not a simulated Linux distribution. No runtime defaults change.
+
+  </details>
+- test(rmux): verify bound display Jump To on phone and desktop ([#4471](https://github.com/mihazs/lazysh/pull/4471))
+- test(android): verify live UnifiedPush dialogs after Activity recreation ([#4428](https://github.com/mihazs/lazysh/pull/4428))
+
+  <details><summary>Details</summary>
+
+  The owned ntfy acceptance now opens both secure native dialogs against a new Activity, preserving registration, encrypted event delivery and cleanup checks.
+
+  </details>
+- test(android): check hardware Agents and Workspaces shortcuts return to the terminal ([#4436](https://github.com/mihazs/lazysh/pull/4436))
+- fix(agents): choose a Codex rewind prompt in Agent view ([#4599](https://github.com/mihazs/lazysh/pull/4599))
+
+  <details><summary>Details</summary>
+
+  The options menu opens a native chooser instead of switching to Terminal. Choosing and confirming a recent verified prompt reuses guarded rewind and readback; cancelling before confirmation sends nothing, and a retained draft or changed conversation holds further input.
+
+  </details>
+- fix(test): use portable timers in the shared Zellij acceptance fixture ([#4609](https://github.com/mihazs/lazysh/pull/4609))
+
+  <details><summary>Details</summary>
+
+  The Node native GUI and Bun Android host checks share the same bounded Zellij waits without changing their deadlines or pane assertions.
+
+  </details>
+- fix(test): retain connection form errors during native host-key review ([#4613](https://github.com/mihazs/lazysh/pull/4613))
+
+  <details><summary>Details</summary>
+
+  The owned Appium host-key wait now observes a visible idle connection failure as it happens and records only its existing structured reason. The review deadline, exact fingerprint comparison and credential redaction remain unchanged.
+
+  </details>
+- fix(herdr): refuse to recreate a vanished managed Herdr session ([#4490](https://github.com/mihazs/lazysh/pull/4490))
+
+  <details><summary>Details</summary>
+
+  Existing-only SSH and Mosh attachments use the managed client's guarded no-autostart path even if its server vanishes after preflight. Explicit Open and system Herdr retain their current behavior.
+
+  </details>
+- test(agents): retain Claude fixture hook exit status when native conversation follow fails ([#4610](https://github.com/mihazs/lazysh/pull/4610))
+
+  <details><summary>Details</summary>
+
+  The bounded synthetic receipt distinguishes a failed hook invocation from a successful invocation whose conversation did not appear. It does not retain hook payloads or change product behavior.
+
+  </details>
+- test(android): verify app gestures beside Android system navigation ([#4427](https://github.com/mihazs/lazysh/pull/4427))
+
+  <details><summary>Details</summary>
+
+  The real Appium suite measures Android 13 and 36 gesture inset formats and verifies both navigation modes without persistent gesture lines, restoring device state afterwards.
+
+  </details>
+- fix(agents): show OpenCode response and tool failures natively in Agent view ([#4616](https://github.com/mihazs/lazysh/pull/4616))
+
+  <details><summary>Details</summary>
+
+  Recorded provider/authentication and opaque tool failures use native status and failed-tool cards, including older companion placeholders. Raw private provider error objects remain unavailable, and the user is not directed to Terminal or automatically retried.
+
+  </details>
+- fix(ci): retry transient pinned rmux fixture downloads ([#4471](https://github.com/mihazs/lazysh/pull/4471))
+
+  <details><summary>Details</summary>
+
+  The shared fixture retries transient HTTP failures at most twice, retaining HTTPS, size limits, exact digest and wire-version verification.
+
+  </details>
+- fix(zellij): wait for confirmed pane focus before sending another key ([#4461](https://github.com/mihazs/lazysh/pull/4461))
+
+  <details><summary>Details</summary>
+
+  Busy Zellij sessions may briefly return an empty pane or client list. Retry the read without changing focus; only send the next focus key after the same attached client reports movement.
+
+  </details>
+- test(android): retain native grid and editor input failure evidence ([#4621](https://github.com/mihazs/lazysh/pull/4621))
+
+  <details><summary>Details</summary>
+
+  Record the exact stage, keyboard inset, content padding, WebView, native surface and core grid if a resize fails. Record native editor text and Enter admission without contents, and never press Enter after a refused text commit. No product behavior or existing acceptance deadline is changed.
+
+  </details>
+- test(android): verify native selection survives keyboard resizing ([#4432](https://github.com/mihazs/lazysh/pull/4432))
+
+  <details><summary>Details</summary>
+
+  Open and close the real Android keyboard while selecting terminal text and verify that Copy returns the original selection.
+
+  </details>
+- fix(test): pin the local Zellij fixture and host actions to the same CLI ([#4619](https://github.com/mihazs/lazysh/pull/4619))
+
+  <details><summary>Details</summary>
+
+  Verify the adopted local host uses the same Zellij version as the owned display before running the existing tab-switch acceptance. Production login PATH behavior is unchanged.
+
+  </details>
+
 ## 2.43.0
 
 ### Minor Changes

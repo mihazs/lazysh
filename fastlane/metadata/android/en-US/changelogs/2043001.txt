@@ -1,0 +1,8 @@
+- run the Linux-backed WSL fixture on the Linux test host
+- choose a Codex rewind prompt in Agent view
+- use portable timers in the shared Zellij acceptance fixture
+- retain connection form errors during native host-key review
+- refuse to recreate a vanished managed Herdr session
+- show OpenCode response and tool failures natively in Agent view
+- retry transient pinned rmux fixture downloads
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.43.1
