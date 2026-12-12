@@ -314,6 +314,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const [completed, setCompleted] = useState(0);
   const messageList = useRef<HTMLDivElement>(null);
   const atLatestRef = useRef(true);
+  const latestScrollTop = useRef<number | undefined>(undefined);
   const [atLatest, setAtLatest] = useState(true);
   const [agent, setAgent] = useState<string>(bound?.agent ?? "claude");
   const [path, setPath] = useState(bound?.path ?? initialReported?.path ?? "");
@@ -504,7 +505,11 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   }
   function scrollToLatest() {
     atLatestRef.current = true; setAtLatest(true);
-    if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
+    const list = messageList.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+      latestScrollTop.current = list.scrollTop;
+    }
   }
   // Away from the newest page (after Jump to start), the newest messages have to be read back first.
   function jumpToLatest() {if (historyRef.current.newer) {scrollTo.current = 'bottom'; void read(true);} else scrollToLatest();}
@@ -586,6 +591,20 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     if(scrollTo.current==='top' && list){scrollTo.current=undefined;atLatestRef.current=false;setAtLatest(false);list.scrollTop=0;}
     else if(scrollTo.current==='bottom' && list && !historyRef.current.newer){scrollTo.current=undefined;scrollToLatest();}
   },[messages]);
+  useLayoutEffect(()=>{
+    const list=messageList.current;
+    if(!timeline || !shown || reading?.search || !list || typeof ResizeObserver==='undefined')return;
+    // Restoring the composer can shrink the timeline without changing any messages.
+    let height=list.clientHeight;
+    const observer=new ResizeObserver(()=>{
+      const next=list.clientHeight;
+      if(next===height)return;
+      height=next;
+      if(height && atLatestRef.current && !historyRef.current.newer)scrollToLatest();
+    });
+    observer.observe(list);
+    return()=>observer.disconnect();
+  },[timeline,shown,reading?.search]);
   const [updated,setUpdated] = useState(Date.now);
   const readSubmission = useRef(submission);
   useEffect(() => {
@@ -1118,7 +1137,13 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {timeline && reading?.search && onReading && <AgentSearch messages={searchable} query={reading.query} list={messageList} onQuery={query => onReading({...reading, query})} onClose={() => onReading({...reading, search: false, query: ''})} />}
       <div ref={messageList} className={`chat-messages${followable ? ' chat-conversation-messages' : ''}`} role={followable ? 'region' : undefined} aria-label={followable ? t(recorded ? 'chatRecordedRegion' : 'chatConversation') : undefined} tabIndex={followable ? 0 : undefined} onScroll={() => {
         const element = messageList.current;
-        if (element) {const latest = element.scrollHeight - element.clientHeight - element.scrollTop <= 24; atLatestRef.current = latest; setAtLatest(latest);}
+        const jumpedTo = latestScrollTop.current;
+        latestScrollTop.current = undefined;
+        // A queued event from our own jump can arrive after the composer has resized the list.
+        if (element && element.scrollTop !== jumpedTo) {
+          const latest = element.scrollHeight - element.clientHeight - element.scrollTop <= 24;
+          atLatestRef.current = latest; setAtLatest(latest);
+        }
       }}>
         {opened?.view === 'conversation' && <ChatHistoryEdge edge="top" root={messageList} more={history.older} first={messages.length > 0} busy={busy} loading={edges.loading === 'older'} paused={selecting} error={edges.older} revision={completed} onMore={loadOlder} />}
         {timeline ? turns.map((turn, index) => <section key={turn.key} data-anchor={turn.key} data-running={turnRunning && index === turns.length - 1 || undefined} className="agent-turn" aria-label={t('agentViewTurn')}>
