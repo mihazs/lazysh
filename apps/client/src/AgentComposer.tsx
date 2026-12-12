@@ -89,7 +89,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const [compositionActive,setCompositionActive]=useState(false);
   const [attachmentOpen,setAttachmentOpen]=useState(false);
   const [terminalOpen,setTerminalOpen]=useState(false);
-  const [started,setStarted]=useState<{name:string;tab?:string}>();
+  const [started,setStarted]=useState<{scope:string;name:string;tab?:string}>();
+  const terminalScope=JSON.stringify([key,quickTerminal?.multiplexer.kind,quickTerminal?.multiplexer.name,quickTerminal?.workspace]);
   const terminalButton=useRef<HTMLButtonElement>(null),clipButton=useRef<HTMLButtonElement>(null),fileInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
   const [attachmentOptions,setAttachmentOptions]=useState(false);
   const [clipboardError,setClipboardError]=useState<UiErrorCause>('');
@@ -326,7 +327,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       }}/>
     </div>}
     {terminalOpen && quickTerminal && access.current() && <AgentComposerTerminal sessionId={sessionId} invoke={invoke} access={access} cwd={cwd} target={quickTerminal}
-      onStarted={result=>{setStarted(result);setTerminalOpen(false);}} onClose={()=>{setTerminalOpen(false);terminalButton.current?.focus({preventScroll:true});}}/>}
+      onStarted={result=>{setStarted({...result,scope:terminalScope});setTerminalOpen(false);}} onClose={()=>{setTerminalOpen(false);terminalButton.current?.focus({preventScroll:true});}}/>}
     {popup && <AgentComposerPalette id={paletteId} className={historyOpen?'agent-composer-history':undefined} label={popup.label} items={popup.items} active={Math.min(slashIndex,popup.items.length-1)} onPick={popup.pick} onHover={setSlashIndex}/>}
     {mode && <span className="agent-composer-mode" data-mode={mode}>{t(mode==='bash'?'agentModeBash':'agentModeMemory')}</span>}
     {attach.list.length>0 && <AgentComposerChips attachments={attach.list} onRemove={attach.remove}/>}
@@ -378,7 +379,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
         onSubmitted?.();
       }}
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
-    {started && quickTerminal && <QuickTerminalStarted sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
+    {shown && access.current() && started?.scope===terminalScope && quickTerminal && <QuickTerminalStarted key={terminalScope} sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
     {picker && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!blocked&&!uncertainDraft?retry:undefined} onReconnect={reconnect}
       onDismiss={()=>setDismissed(problem)}/>}
