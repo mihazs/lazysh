@@ -2658,6 +2658,38 @@ describe('coming back to a terminal whose pane was bound',()=>{
     expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
   });
 
+  it.each(['available','missing'] as const)('keeps the latest binding when a closed view returns source status %s',async status=>{
+    const retired={...row('Claude Code','%3'),sessionId:'retired-session'};
+    host('claude',[retired],'available',[turn('Retired prompt','Retired answer')]);
+    const oldHost=vi.mocked(invoke).getMockImplementation()!;
+    let finishRetired:((value:unknown)=>void)|undefined;
+    vi.mocked(invoke).mockImplementation((command,args,options)=>command==='agent_reported_history_reference'
+      ?new Promise(resolve=>{finishRetired=resolve;}):oldHost(command,args,options));
+    await mountTmux();
+    expect(finishRetired).toBeTypeOf('function');
+    cleanup();
+
+    host('claude',[row('Claude Code','%3')],'available',[turn('Current prompt','Current answer')]);
+    await mountTmux();
+    expect(screen.getByText('Current answer')).toBeTruthy();
+
+    finishRetired!({schemaVersion:1,sessionId:retired.sessionId,status,...(status==='available'?{reference:nextReference,reportedAt:'2026-11-09T10:00:00Z',paneId:'%3'}:{})});
+    await advance(0);
+    cleanup();
+
+    const currentHost=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command,args,options)=>{
+      if(command==='agent_snapshot')return new Promise(()=>{});
+      if(command==='agent_reported_conversation' && (args as {reference:string}).reference===nextReference)
+        return Promise.resolve(page('claude',turn('Retired prompt','Retired answer')));
+      return currentHost(command,args,options);
+    });
+    await mountTmux();
+    expect(screen.queryByText('Retired answer')).toBeNull();
+    expect(screen.getByText('Current answer')).toBeTruthy();
+    expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeNull();
+  });
+
   it('shows nothing of the old conversation once the pane no longer holds an agent',async()=>{
     host('claude',[row('Claude Code','%3')],'available',[turn('First prompt','First answer')]);
     await mountTmux();
