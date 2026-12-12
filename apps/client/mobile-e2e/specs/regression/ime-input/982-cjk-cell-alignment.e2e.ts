@@ -4,8 +4,10 @@ import Preferences from '../../../pageobjects/components/preferences.component';
 import {connectOwnedHost} from '../../../pageobjects/connect-owned-host';
 import Terminal from '../../../pageobjects/terminal.page';
 import {resetApp} from '../../../support/app';
+import {stageCjkRows} from '../../../support/cjk-rows';
 import {inNative, inWebView} from '../../../support/contexts';
 import {screenBox} from '../../../support/gestures';
+import {readEndpoint} from '../../../support/hosts';
 import {usePhoneScreen} from '../../../support/screen';
 
 type PixelRow = {x: number; y: number; height: number; cells: number; glyphs: number[]};
@@ -58,7 +60,6 @@ async function pixelRows(png: string, cellPixels: number, rows: PixelRow[]) {
 }
 
 const fixture = (name: string) => readFileSync(new URL(`../../../../e2e/fixtures/${name}`, import.meta.url)).toString('base64');
-const redText = (text: string) => `\\033[31m${Array.from(Buffer.from(text), byte => `\\${byte.toString(8).padStart(3, '0')}`).join('')}\\033[0m`;
 
 /** Feed the file input of the real preferences page, which imports and selects through its font store. */
 async function selectFixtureFonts() {
@@ -131,11 +132,13 @@ describe('#982 Android WebView CJK cell alignment', () => {
   it('draws the selected box fallback in every mixed row and wraps a wide glyph from the last column', async () => {
     await selectFixtureFonts();
     await Terminal.tapScreen(name);
-    const first = `ab${redText('あ')}c${redText('漢字')}d${redText('한Ａ')}e`;
-    const second = `${redText('漢字')}ab${redText('あ')}`;
-    // Use the remote PTY's real column count rather than assuming a desktop-sized grid.
-    await Terminal.run(`set -- $(stty size); printf '\\033[2J\\033[H\\n\\n${first}\\n${second}\\n'; printf '%*s' "$(($2-1))" '' | tr ' ' a; printf '${redText('あ')}\\n'`);
-    await Terminal.textEventually(name, /abあc漢字d한Ａe/);
+    const payload = await stageCjkRows((await readEndpoint()).directory);
+    try {
+      await Terminal.run(payload.command);
+      await Terminal.textEventually(name, /abあc漢字d한Ａe/);
+    } finally {
+      await payload.remove();
+    }
     await inWebView(async () => {
       const geometry = await browser.execute(() => {
         const screen = document.querySelector('.xterm-screen')!.getBoundingClientRect();
