@@ -1,0 +1,4 @@
+- answer first-run folder trust in Agent view on managed Herdr
+- preserve the full draft of a typed dialog answer
+- show the fresh Herdr agent screen in Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.45.0
