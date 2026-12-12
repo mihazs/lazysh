@@ -163,6 +163,10 @@ while true; do
   if [[ -n $pending ]]; then key=$pending; pending=''; status=0
   else IFS= read -rsn1 -d '' -t 0.2 key; status=$?; fi
   if ((status > 128)); then
+    # Bash can return bytes on timeout that the stand-in did not process.
+    if [[ -n $report && -n $key ]]; then
+      if [[ $key == $'\e' ]]; then note 'READ_TIMEOUT escape'; else note 'READ_TIMEOUT other'; fi
+    fi
     # No key: the background command the agent started finishes on its own a moment later, or, for a `hold` prompt, when a test writes `$log.end`.
     now=$((${EPOCHREALTIME/./} / 1000))
     if [[ -e $log.end ]]; then rm -f "$log.end"; ((due)) && due=1; ((sub_due)) && sub_due=1; fi

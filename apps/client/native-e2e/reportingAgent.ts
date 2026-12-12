@@ -55,8 +55,13 @@ export abstract class ReportingAgent {
     catch(error) {
       // The stand-in logs key codes from this owned test pane, not the SSH key used to connect.
       try {
-        const keys=await this.keys(),submitted=await this.submitted();
-        console.info('Owned reporting agent input state',JSON.stringify({keyCount:keys.length,recentKeyCodes:keys.slice(-64).filter(key=>/^\d{1,3}$/.test(key)),submittedCount:submitted.length,renderer:this.promptTrace}));
+        const keys=await this.keys(),rows=await this.log();
+        console.info('Owned reporting agent input state',JSON.stringify({
+          keyCount:keys.length,recentKeyCodes:keys.slice(-64).filter(key=>/^\d{1,3}$/.test(key)),
+          submittedCount:rows.filter(row=>row.startsWith('SUBMIT ')).length,
+          readTimeout:{escape:rows.includes('READ_TIMEOUT escape'),other:rows.includes('READ_TIMEOUT other')},
+          renderer:this.promptTrace,
+        }));
       } catch { /* Keep the original wait failure if diagnostics fail. */ }
       throw error;
     }
