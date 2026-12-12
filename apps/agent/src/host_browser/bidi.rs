@@ -226,21 +226,41 @@ mod tests {
         bytes
     }
 
-    /// A server that reads the upgrade request, answers it with `accept` (the `Sec-WebSocket-Accept` header lines
-    /// for the key it saw), runs `then` with its end of the socket, and returns the request it saw.
-    fn serve_accepting(
-        accept: impl FnOnce(&str) -> String + Send + 'static,
-        then: impl FnOnce(&mut TcpStream) + Send + 'static,
+    fn read_upgrade_request(stream: &TcpStream) -> String {
+        // Closing with unread request bytes can reset the connection.
+        stream.set_read_timeout(Some(CONNECT_TIMEOUT)).unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut request = String::new();
+        while !request.ends_with("\r\n\r\n") {
+            assert_ne!(
+                reader.read_line(&mut request).unwrap(),
+                0,
+                "incomplete upgrade request"
+            );
+        }
+        stream.set_read_timeout(None).unwrap();
+        request
+    }
+
+    fn serve_upgrade(
+        respond: impl FnOnce(&mut TcpStream, &str) + Send + 'static,
     ) -> (u16, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut request = String::new();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            while !request.ends_with("\r\n\r\n") {
-                reader.read_line(&mut request).unwrap();
-            }
+            let request = read_upgrade_request(&stream);
+            respond(&mut stream, &request);
+            request
+        });
+        (port, server)
+    }
+
+    fn serve_accepting(
+        accept: impl FnOnce(&str) -> String + Send + 'static,
+        then: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> (u16, std::thread::JoinHandle<String>) {
+        serve_upgrade(move |stream, request| {
             let key = request
                 .lines()
                 .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
@@ -250,10 +270,8 @@ mod tests {
                 accept(key)
             );
             stream.write_all(head.as_bytes()).unwrap();
-            then(&mut stream);
-            request
-        });
-        (port, server)
+            then(stream);
+        })
     }
 
     /// The same, answering as a WebSocket server does.
@@ -306,32 +324,23 @@ mod tests {
 
     #[test]
     fn a_refused_upgrade_is_an_error() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
+        let (port, server) = serve_upgrade(|stream, _| {
+            stream
+                .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                .unwrap();
         });
         assert_eq!(connect(port, "/session").err().unwrap().kind(), REFUSED);
+        server.join().unwrap();
     }
 
     #[test]
     fn a_peer_that_closes_without_answering_is_not_a_refusal() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            // Read the whole request first: closing with it unread would reset the connection instead of ending it.
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
-            let mut line = String::new();
-            while reader.read_line(&mut line).is_ok_and(|read| read > 0)
-                && !line.ends_with("\r\n\r\n")
-            {}
-        });
+        let (port, server) = serve_upgrade(|_, _| {});
         assert_eq!(
             connect(port, "/session").err().unwrap().kind(),
             ErrorKind::UnexpectedEof
         );
+        server.join().unwrap();
     }
 
     #[test]
