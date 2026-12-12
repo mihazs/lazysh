@@ -402,10 +402,10 @@ const views = () => [
   { id: "hostBrowser" as const, label: t("appHostBrowser"), Icon: AppWindow },
 ];
 
-/** Confirmed input is offered for native tmux and Herdr terminals, and for Zellij only to the Agent view, which names the pane. */
-function terminalInputFor(session:LiveSession, tools?:MultiplexerTool[], zellij=false) {
+/** Confirmed input is offered for native tmux and Herdr terminals, and for Zellij and bound rmux only to the Agent view, which names the pane. */
+function terminalInputFor(session:LiveSession, tools?:MultiplexerTool[], agentView=false) {
   const kind=session.attached?.kind;
-  return native && (kind==='tmux' || kind==='herdr' || (zellij && kind==='zellij')) && tools?.some(tool=>tool.kind===kind && !tool.missing.includes('confirmedInput')) ? {backend:kind,hostLabel:session.destination,terminalLabel:session.name,...(kind==='herdr'?{herdrSession:session.attached!.name}:{})} : undefined;
+  return native && (kind==='tmux' || kind==='herdr' || (agentView && (kind==='zellij' || kind==='rmux'))) && tools?.some(tool=>tool.kind===kind && !tool.missing.includes('confirmedInput')) ? {backend:kind,hostLabel:session.destination,terminalLabel:session.name,...(kind==='herdr'?{herdrSession:session.attached!.name}:{})} : undefined;
 }
 function Dialog({
   title,
