@@ -126,7 +126,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const readable=shown && navigation.data!==hiddenData.current && navigation.lease.current();
   const focus=herdrSession && readable && !navigation.agentFailure ? focusedPane(navigation.data) : undefined;
   const fresh=!herdrSession || !!focus;
-  const lastFocus=useRef<string|undefined>(undefined);
+  const lastFocus=useRef<{key:string;sessionId:string;server:string}|undefined>(undefined);
   // A terminal whose focused Herdr pane was linked to a conversation before starts from that link (memory only, like the messages):
   // its conversation is read read-only until the first live reading of the focused pane confirms or drops it.
   const herdrKey=`herdr:${sessionId}`;
@@ -135,7 +135,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   if(focus || navigation.agentFailure)unchecked.current=false;
   if(!herdrSession)linkedRef.current=undefined;
   else if(focus){
-    lastFocus.current=focus.key;
+    lastFocus.current={key:focus.key,sessionId,server:herdrSession};
     const next=focus.link && navigation.data ? herdrSelection(focus.link,navigation.data.server,{place:focus.place,linked:true}) : undefined;
     if(JSON.stringify(next)!==JSON.stringify(linkedRef.current)){linkedRef.current=next;if(next)rememberBinding(herdrKey,next);else forgetBinding(herdrKey);}
   }
@@ -246,7 +246,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     } catch {if(owns())setUnavailable(true);}
     finally {if(owns())setSelecting(false);}
   }
-  const manual=picked && (!herdrSession || picked.focusKey===lastFocus.current) ? picked : undefined;
+  const manual=picked && (!herdrSession || picked.focusKey===lastFocus.current?.key) ? picked : undefined;
   // Without a fresh read of the focused pane nothing is known to belong to it, so no link is shown.
   const linkedKept=herdrSession?linkedRef.current:undefined;
   const linked=fresh?linkedKept:undefined;
@@ -256,7 +256,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const row = selected ? selected.row : (binding.kind === 'bound' || binding.kind === 'partial' ? binding.row : undefined);
   const conversation=selected?.conversation ?? (binding.kind==='bound'?binding.conversation:undefined);
   const reader=!!conversation;
-  const rechecking=!selected && binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope && access.current();
+  // Only a link verified by this view can keep its editor during a failed focus read.
+  const recheckingHerdr=!!herdrSession && !selected && !fresh && !choosing && !!linkedKept?.linked
+    && navigation.failure?.host===sessionId && lastFocus.current?.sessionId===sessionId
+    && lastFocus.current.server===herdrSession && access.current();
+  const rechecking=recheckingHerdr || (!selected && binding.kind==='rechecking' && !!directScope && binding.tmuxEvidence?.scope===directScope && access.current());
   // Before the first check of a remembered binding its conversation is shown (and read), nothing else.
   const remembered=!reader && !selected && (herdrSession ? unchecked.current && !!linkedKept : binding.kind==='finding' && !!retained.current);
   // A records-only adapter's records stay read-only: no composer, no dock and no header tools, which are for a conversation the view follows.
@@ -435,7 +439,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const onChoose = (live:Parameters<NonNullable<Parameters<typeof HerdrAgentsPanel>[0]['onChooseSession']>>[0],server:string)=>{
     request.current++;setSelecting(false);setUnavailable(false);
     const target={kind:'pane' as const,workspace:live.workspace_id,tab:live.tab_id,pane:live.pane_id,terminal:live.terminal_id};
-    setPicked(herdrSelection(live,server,{focusKey:lastFocus.current,enter:{server,target}}));
+    setPicked(herdrSelection(live,server,{focusKey:lastFocus.current?.key,enter:{server,target}}));
     focusPane(server,target);
   };
   // Switching agents here also focuses its pane, so the terminal follows and the pane's own composer shows; a refused focus leaves the view as it was.
@@ -563,7 +567,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {resuming && launchProps && <AgentResume {...launchProps} request={resuming} close={()=>setResuming(undefined)}
       onCreated={(id,started)=>{created(id,started);request.current++;setPicked(undefined);setChoosing(false);}}/>}
     {history && <AgentHistory sessionId={sessionId} folder={history} invoke={invoke} onClose={()=>setHistory(undefined)}
-      onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
+      onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current?.key,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
     {infoOpen && reader && info?.info && <AgentInfoSheet info={info.info} onClose={()=>setInfoOpen(false)}/>}
     {(herdrSession ? !fresh && !manual && navigation.busy && !navigation.data?.loaded : binding.kind === 'finding') && !selected && !remembered && <p role="status">{t('agentViewFinding')}</p>}
     {rechecking && <p role="status">{t('agentViewRecheckingDraft')}</p>}
@@ -619,7 +623,13 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {/* The dialog dock: an open dialog of the agent is drawn here, and the message box under it is hidden until it is answered. */}
     <div className="agent-dialog-dock" ref={dockRef}/>
     {modelAsked && <p role="status" className="agent-composer-note">{t('agentModelAsked')}</p>}
-    {kept && (reader || rechecking) && !selected?.history && <AgentComposer key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId} conversation={kept} access={access} invoke={invoke} shown={shown && fresh && !childOpen} rechecking={rechecking} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts} onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking} cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal} quickTerminal={quickTerminal} screen={rechecking?undefined:paneScreen} />}
+    {kept && (reader || rechecking) && !selected?.history && <AgentComposer
+      key={`composer:${held ? JSON.stringify(held.conversation) : retained.current?.id}`} sessionId={sessionId} hostId={hostKey ?? sessionId}
+      conversation={kept} access={access} invoke={invoke} shown={shown && (fresh || rechecking) && !childOpen}
+      rechecking={rechecking} labels={composerLabels} proof={proof} stage={!selected || isLinked} prompts={prompts} queuedPrompts={queuedPrompts}
+      onSubmitted={()=>setSubmission(value=>value+1)} holdSend={!!waiting && waiting!=='unknown'} running={turnWorking}
+      cwd={selected ? selected.cwd ?? selected.row?.project : row?.project} roster={info?.info} onOpenTerminal={onShowTerminal}
+      quickTerminal={recheckingHerdr ? undefined : quickTerminal} screen={rechecking ? undefined : paneScreen} />}
     {/* The workflow strip, model chip, counters and Working row render here, under the message field. */}
     <div className="agent-view-status" ref={setStatusSlot} hidden={childOpen}/>
   </section>;

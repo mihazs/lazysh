@@ -2672,13 +2672,16 @@ describe('coming back to a terminal whose pane was bound',()=>{
 describe('coming back to a Herdr terminal whose focused pane was linked to a conversation',()=>{
   const first={...herdrNavigationTree.agents[0],agent_session:{source:'herdr:codex',agent:'codex',kind:'id',value:'session-one'}};
   const guard=()=>({...herdrTarget,pane:'w2E:pF',terminal:'term-one'});
-  let tree:unknown,held=false;const waiting:(()=>void)[]=[];
+  let tree:unknown,held=false,unavailable=false;const waiting:(()=>void)[]=[];
   const mountHerdr=async()=>{render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);};
   beforeEach(()=>{
-    held=false;waiting.length=0;tree={...herdrNavigationTree,agents:[first]};
+    held=false;unavailable=false;waiting.length=0;tree={...herdrNavigationTree,agents:[first]};
     vi.mocked(invoke).mockImplementation(async(command,args)=>{
       if(command==='multiplexer_sessions')return [{name:'owned'}];
-      if(command==='herdr_tree')return held?new Promise(resolve=>waiting.push(()=>resolve(tree))):tree;
+      if(command==='herdr_tree'){
+        if(unavailable)throw new Error('Owned Herdr tree unavailable');
+        return held?new Promise(resolve=>waiting.push(()=>resolve(tree))):tree;
+      }
       if(command==='herdr_chat')return guardedHerdrChat(args,guard);
       if(command==='agent_herdr_conversation')return page('codex',turn('Prompt','Verified answer'));
       throw new Error('unavailable');
@@ -2700,6 +2703,40 @@ describe('coming back to a Herdr terminal whose focused pane was linked to a con
     expect(calls('agent_herdr_conversation').length).toBeGreaterThan(0);
     await answer();
     expect(screen.queryByRole('textbox',{name:'Draft for this terminal'})).toBeTruthy();
+  });
+
+  it('keeps the same live composer while its Herdr binding is rechecked',async()=>{
+    await mountHerdr();
+    const draft=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    const send=()=>screen.getByRole<HTMLButtonElement>('button',{name:'Send to the agent'});
+    draft.focus();
+    fireEvent.change(draft,{target:{value:'keep my draft'}});
+    draft.setSelectionRange(4,4);
+    expect(send().disabled).toBe(false);
+
+    unavailable=true;await advance(3000);
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.selectionStart).toBe(4);
+    expect(send().disabled).toBe(true);
+    fireEvent.change(draft,{target:{value:'keep editing the draft'}});
+    fireEvent.submit(draft.form!);
+    expect(calls('herdr_chat').some(args=>(args as {action:{kind:string}}).action.kind==='input')).toBe(false);
+
+    unavailable=false;await advance(3000);
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.value).toBe('keep editing the draft');
+    expect(send().disabled).toBe(false);
+
+    unavailable=true;await advance(3000);
+    tree={...herdrNavigationTree,agents:[{...first,agent_session:{...first.agent_session,value:'session-two'}}]};
+    unavailable=false;await advance(3000);
+    const next=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    expect(next).not.toBe(draft);
+    expect(next.value).toBe('');
+    tree={...herdrNavigationTree,agents:[first]};await advance(3000);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'}).value).toBe('keep editing the draft');
   });
 
   it('shows nothing of the old conversation once the focused pane holds no agent',async()=>{
