@@ -1668,6 +1668,8 @@ test('whole-value native clipboard paste selects existing text before paste with
   expect(body).toMatch(/if \(withoutEspresso\) tapOwnedControl\(scenario, selector, true, stableUntil = pasteDeadline\)\s*else onWebView\(\)/);
   expect(body).toContain('withoutEspresso: Boolean = false');
   expect(source).toContain('now - stableSince >= TimeUnit.MILLISECONDS.toNanos(300)');
+  const tap=source.match(/private fun tapOwnedControl\([\s\S]*?\n    }/)![0];
+  expect(tap).toMatch(/val sample = evaluateIfPresent\(\s*scenario, position,\s*TimeUnit.NANOSECONDS.toMillis\(stableUntil - System.nanoTime\(\)\).coerceIn\(1, 250\),\s*unavailableIfCallbackMissed = true,?\s*\)/);
   expect(source).toContain('Owned tap target did not settle within the input deadline');
   expect(source.includes('pasteOwnedText(scenario, composer, text, label, withoutEspresso = true)')).toBe(true);
   expect(body).toMatch(/else onWebView\(\).*webClick\(\)\)\s*requireTime\(\)/);

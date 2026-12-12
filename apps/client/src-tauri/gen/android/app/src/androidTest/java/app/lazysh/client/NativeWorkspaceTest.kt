@@ -5353,7 +5353,11 @@ class NativeWorkspaceTest {
                     val stableMs = if (status == "hit") TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stableSince) else 0L
                     "Owned tap target did not settle within the input deadline: state=$status stableMs=$stableMs"
                 }
-                val sample = evaluateIfPresent(scenario, position, TimeUnit.NANOSECONDS.toMillis(stableUntil - System.nanoTime()).coerceIn(1, 250))
+                val sample = evaluateIfPresent(
+                    scenario, position,
+                    TimeUnit.NANOSECONDS.toMillis(stableUntil - System.nanoTime()).coerceIn(1, 250),
+                    unavailableIfCallbackMissed = true,
+                )
                 val now = System.nanoTime()
                 status = sampleStatus(sample)
                 if (status != "hit" || sample != previous) stableSince = now
