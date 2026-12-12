@@ -23,8 +23,8 @@ let screenOf: ReturnType<typeof fakeTerminal>;
 let ahead = 0;
 /** The bound input of a pane running the picker: arrow keys move the highlight on screen, Enter and Escape close it. */
 /** Publishes a bound input whose answers are `answer`, as the composer of a pane would. */
-function bindTo(answer: TerminalControl['answer']) {
-  const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined)};
+function bindTo(answer: TerminalControl['answer'],freshTheme?:boolean) {
+  const control = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined),freshTheme};
   act(() => publishComposerControl('s', control));
 }
 function bind(react = true) {
@@ -582,6 +582,27 @@ it('answers a first-run page of a fresh agent with one Enter on the highlighted 
   await waitFor(() => expect(keys()).toEqual([{kind: 'pick', rows: 0, enter: true}]));
   // The keys carry the rows the card read, which the host compares with the pane before it presses anything.
   expect(answers[0]).toMatchObject({seen: expect.arrayContaining([' Choose the text style that looks best with your terminal'])});
+});
+it.each([true,false])('uses the live managed guard capability for a first-run Claude theme (supported: %s)',async supported=>{
+  const theme=fixture('claude-2.1.326-firstrun-theme');
+  const moved=theme.map(row=>row.replace(' ❯ ✔ Auto','   ✔ Auto').replace(/^     Dark mode$/,' ❯   Dark mode'));
+  bindTo(async body=>{
+    answers.push(body);
+    screenOf.set(body.kind==='pick'&&!body.enter?moved:closed);
+    return true;
+  },supported);
+  mount(theme,{fresh:true,managedFresh:true});
+  const dark=await screen.findByRole<HTMLButtonElement>('button',{name:'Dark mode'});
+  if(!supported){
+    expect(dark.disabled).toBe(true);
+    fireEvent.click(dark);
+    expect(keys()).toEqual([]);
+    return;
+  }
+  await waitFor(()=>expect(dark.disabled).toBe(false));
+  fireEvent.click(dark);
+  await waitFor(()=>expect(screen.queryByRole('region')).toBeNull());
+  expect(keys()).toEqual([{kind:'pick',rows:1,enter:false},{kind:'pick',rows:0,enter:true}]);
 });
 it.each([
   ['bypass', 'Yes, I accept', 'agentPickerDangerBypass', 1],

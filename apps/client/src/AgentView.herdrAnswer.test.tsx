@@ -13,7 +13,7 @@ const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
+type Host={pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;freshTheme?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
@@ -28,7 +28,13 @@ function herdr(host:Partial<Host>={}) {
     if(command==='agent_approvals')return {schemaVersion:1,requests:state.requests};
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
     // The guard is the same one the composer binds to; a stock host has none.
-    if(command==='herdr_chat'){if(state.guard&&!state.session&&(args as {action:{kind:string}}).action.kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
+    if(command==='herdr_chat'){
+      const {kind}=(args as {action:{kind:string}}).action;
+      if(kind==='fresh_theme_capability'&&state.guard){
+        if(!state.freshTheme)throw {kind:'herdr_chat_unavailable',message:'older guard'};
+        return {kind,supported:true};
+      }
+      if(state.guard&&!state.session&&kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
       if(state.guard && reply.kind==='delivered')state.press?.((args as {action:{input:{kind:string}}}).action.input);
       return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply;}
     if(command==='herdr_agent_screen'||command==='herdr_fresh_agent_screen')return state.screen;
@@ -40,10 +46,27 @@ function herdr(host:Partial<Host>={}) {
 const mount=async()=>{render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);await advance(0);};
 const keys=()=>calls('herdr_agent_input').map(args=>withoutSeen((args as {input:object}).input));
 
-describe('folder trust before a Herdr transcript exists',()=>{
+describe('startup dialogs before a Herdr transcript exists',()=>{
   const actions=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;source?:object;input?:object}}).action);
   const inputs=()=>actions().filter(action=>action.kind==='input');
   const dock=()=>screen.getByRole('region',{name:'Dialog in the terminal'});
+  it.each([true,false])('qualifies a fresh theme against the live managed guard (supported: %s)',async supported=>{
+    const rows=dialogScreen('claude-2.1.326-firstrun-theme');
+    const host=herdr({guard:true,freshTheme:supported,session:undefined,messages:[],screen:rows});
+    host.press=input=>{
+      if(input.enter)host.screen=[];
+      else if(input.rows===1)host.screen=rows.map(row=>row.replace(' ❯ ✔ Auto','   ✔ Auto').replace(/^     Dark mode$/,' ❯   Dark mode'));
+    };
+    await mount();await advance(3400);await advance(400);
+    expect(actions().some(action=>action.kind==='fresh_theme_capability')).toBe(true);
+    const choice=within(dock()).getByRole<HTMLButtonElement>('button',{name:'Dark mode'});
+    expect(choice.disabled).toBe(!supported);
+    expect(calls('agent_herdr_conversation')).toEqual([]);
+    expect(within(dock()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    await act(async()=>{fireEvent.click(choice);await vi.advanceTimersByTimeAsync(3400);});
+    expect(inputs().map(action=>withoutSeen(action.input!))).toEqual(supported?[{kind:'pick',rows:1,enter:false},{kind:'pick',rows:0,enter:true}]:[]);
+    expect(calls('herdr_agent_input')).toEqual([]);
+  });
   it('shows the Claude trust card, confirms the hook risk and transitions to the real conversation',async()=>{
     const rows=dialogScreen('claude-2.1.326-firstrun-trust-hooks');
     const host=herdr({guard:true,session:undefined,messages:[],screen:rows});

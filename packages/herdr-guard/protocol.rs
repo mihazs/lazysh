@@ -250,6 +250,77 @@ fn seen_valid(seen: &[String]) -> bool {
 }
 
 impl Input {
+    /// Fresh receipts admit only the recorded startup dialogs of their named process.
+    pub(crate) fn fresh_dialog_action(&self, agent: DialogAgent) -> bool {
+        self.fresh_trust_action(agent)
+            || (agent == DialogAgent::Claude && self.fresh_claude_theme())
+    }
+
+    fn fresh_claude_theme(&self) -> bool {
+        let Self::Pick {
+            rows: steps,
+            enter,
+            space: false,
+            seen,
+        } = self
+        else {
+            return false;
+        };
+        let labels = [
+            "Auto (match terminal)",
+            "Dark mode",
+            "Light mode",
+            "Dark mode (colorblind-friendly)",
+            "Light mode (colorblind-friendly)",
+            "Dark mode (ANSI colors only)",
+            "Light mode (ANSI colors only)",
+        ];
+        let rows: Vec<_> = seen
+            .iter()
+            .map(|row| row.trim())
+            .filter(|row| !row.is_empty())
+            .collect();
+        let Some(start) = rows.len().checked_sub(labels.len()) else {
+            return false;
+        };
+        let Some((&"To change this later, run /theme", heading)) = rows[..start].split_last()
+        else {
+            return false;
+        };
+        if heading.join(" ") != "Choose the text style that looks best with your terminal" {
+            return false;
+        }
+        let mut highlighted = None;
+        let mut saved = 0;
+        for (index, (row, label)) in rows[start..].iter().zip(labels).enumerate() {
+            let mut text = *row;
+            if let Some(rest) = text.strip_prefix("❯ ") {
+                if highlighted.replace(index).is_some() {
+                    return false;
+                }
+                text = rest.trim_start();
+            }
+            if let Some(rest) = text.strip_prefix("✔ ") {
+                saved += 1;
+                text = rest;
+            }
+            if text != label {
+                return false;
+            }
+        }
+        saved == 1
+            && highlighted.is_some_and(|index| {
+                if *enter {
+                    *steps == 0
+                } else {
+                    *steps != 0
+                        && index
+                            .checked_add_signed(isize::from(*steps))
+                            .is_some_and(|next| next < labels.len())
+                }
+            })
+    }
+
     /// A fresh dialog receipt can only move between or activate the two recorded trust choices.
     pub(crate) fn fresh_trust_action(&self, agent: DialogAgent) -> bool {
         let Some(seen) = self.seen() else {
@@ -477,8 +548,8 @@ pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
         && blocking_question_tail_complete(seen, rows[start + seen.len()..].iter().copied())
 }
 
-/// A trust block is live only at the end of the visible screen, not an earlier output above the new prompt.
-pub(crate) fn fresh_trust_at_end(screen: &str, seen: &[String]) -> bool {
+/// A startup block is live only at the end of the visible screen.
+pub(crate) fn fresh_dialog_at_end(screen: &str, seen: &[String]) -> bool {
     if seen.is_empty() {
         return false;
     }
@@ -764,11 +835,59 @@ mod tests {
         }
         .fresh_trust_action(DialogAgent::Codex));
         let screen = format!("earlier output\n{}\n   \n", seen.join("\n"));
-        assert!(fresh_trust_at_end(&screen, &seen));
-        assert!(!fresh_trust_at_end(&format!("{screen}› New prompt"), &seen));
+        assert!(fresh_dialog_at_end(&screen, &seen));
+        assert!(!fresh_dialog_at_end(
+            &format!("{screen}› New prompt"),
+            &seen
+        ));
         let mut changed = seen.clone();
         changed[4] = "  2. Do something else".into();
         assert!(!Input::Dismiss { seen: changed }.fresh_trust_action(DialogAgent::Codex));
+    }
+
+    #[test]
+    fn fresh_theme_moves_only_inside_the_recorded_startup_picker() {
+        let seen = [
+            " Choose the text style that looks best with",
+            " your terminal",
+            " To change this later, run /theme",
+            "",
+            " ❯ ✔ Auto (match terminal)",
+            "     Dark mode",
+            "     Light mode",
+            "     Dark mode (colorblind-friendly)",
+            "     Light mode (colorblind-friendly)",
+            "     Dark mode (ANSI colors only)",
+            "     Light mode (ANSI colors only)",
+        ]
+        .map(String::from)
+        .to_vec();
+        let pick = |rows, enter, seen: Vec<String>| Input::Pick {
+            rows,
+            enter,
+            space: false,
+            seen,
+        };
+        assert!(pick(1, false, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(pick(0, true, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(1, true, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(-1, false, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(7, false, seen.clone()).fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(0, true, seen.clone()).fresh_dialog_action(DialogAgent::Codex));
+        assert!(!Input::Dismiss { seen: seen.clone() }.fresh_dialog_action(DialogAgent::Claude));
+        assert!(!pick(0, true, seen[..seen.len() - 1].to_vec())
+            .fresh_dialog_action(DialogAgent::Claude));
+        let screen = seen.join("\n");
+        assert!(fresh_dialog_at_end(&screen, &seen));
+        assert!(!fresh_dialog_at_end(
+            &format!("{screen}\nNext screen"),
+            &seen
+        ));
+        let mut changed = seen;
+        changed[5] = " ❯   Dark mode".into();
+        assert!(!pick(0, true, changed.clone()).fresh_dialog_action(DialogAgent::Claude));
+        changed[4] = "   ✔ Auto (match terminal)".into();
+        assert!(pick(-1, false, changed).fresh_dialog_action(DialogAgent::Claude));
     }
 
     #[test]
@@ -1182,6 +1301,7 @@ macro_rules! guard_methods {
             | Method::GuardBlockingQuestionCapability(_)
             | Method::GuardBlockingQuestionPagesCapability(_)
             | Method::GuardAsyncOtherCapability(_)
+            | Method::GuardFreshThemeCapability(_)
             | Method::GuardObserveAsyncOther(_)
             | Method::GuardScrollHistory(_)
     };

@@ -1379,22 +1379,51 @@ struct Display {
 /// declining one new process and starting another can. No provider or real folder trust changes.
 #[test]
 fn fresh_trust_receipt_expires_when_the_foreground_agent_changes_but_the_screen_does_not() {
+    fresh_dialog_through_process_replacement(false);
+}
+
+#[test]
+fn fresh_theme_receipt_selects_only_the_live_foreground_agent() {
+    fresh_dialog_through_process_replacement(true);
+}
+
+fn fresh_dialog_through_process_replacement(theme: bool) {
     let mut fixture = Fixture::new();
     let program = fixture.base.join("claude");
     let editor = fixture.base.join("owned-trust.py");
     let screen = fixture.base.join("owned-trust.txt");
-    let seen = [
-        "Accessing workspace:",
-        "",
-        "/owned",
-        "",
-        "Quick safety check: Is this a project you trust?",
-        "",
-        "❯ No, exit",
-        "  Yes, I trust this folder",
-        "",
-        "Enter to confirm · Esc to cancel",
-    ];
+    let title = if theme {
+        " Choose the text style that looks best with your terminal"
+    } else {
+        "Accessing workspace:"
+    };
+    let seen = if theme {
+        [
+            title,
+            " To change this later, run /theme",
+            "",
+            "   ✔ Auto (match terminal)",
+            " ❯   Dark mode",
+            "     Light mode",
+            "     Dark mode (colorblind-friendly)",
+            "     Light mode (colorblind-friendly)",
+            "     Dark mode (ANSI colors only)",
+            "     Light mode (ANSI colors only)",
+        ]
+    } else {
+        [
+            title,
+            "",
+            "/owned",
+            "",
+            "Quick safety check: Is this a project you trust?",
+            "",
+            "❯ No, exit",
+            "  Yes, I trust this folder",
+            "",
+            "Enter to confirm · Esc to cancel",
+        ]
+    };
     fs::write(&screen, seen.join("\r\n")).unwrap();
     fs::write(
         &editor,
@@ -1448,7 +1477,7 @@ with open("guard-bytes","ab",buffering=0) as log:
         .output()
         .unwrap();
     assert!(read.status.success());
-    assert!(String::from_utf8_lossy(&read.stdout).contains("Accessing workspace:"));
+    assert!(String::from_utf8_lossy(&read.stdout).contains(title));
 
     let bad = fixture.api(
         "left",
@@ -1456,8 +1485,21 @@ with open("guard-bytes","ab",buffering=0) as log:
         input(&binding, 1, Some("not a dialog key")),
     );
     assert_eq!(bad["error"]["code"], "guard_invalid");
-    // The first, safe decline is chosen explicitly. There is no automatic answer.
+    // A visible theme or the safe decline is chosen explicitly.
     let choice = json!({"kind":"pick","rows":0,"enter":true,"seen":seen});
+    if theme {
+        let capability = fixture.api(
+            "left",
+            "lazysh.guard.fresh_theme_capability",
+            json!({
+                "boot":original.ownership["boot"],"ownership":original.ownership["ownership"]
+            }),
+        );
+        assert_eq!(
+            capability["result"],
+            json!({"type":"guard_fresh_theme_capability","supported":true})
+        );
+    }
     let pending = fixture.request(
         "left",
         "lazysh.guard.input",

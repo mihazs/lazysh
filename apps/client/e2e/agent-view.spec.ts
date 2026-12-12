@@ -1607,7 +1607,7 @@ function herdrSuggestion() {
 
 /** Stock Herdr host: six live agents (one per workspace `w0`..`w5`), fifty ended hook reports without pane identity, and a companion that may predate conversation reading.
  * `focus` is the focused pane (`w2:p1`); the page can move it later through `herdrFixture.focus`. `agents` limits how many agents run. */
-async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean}={}) {
+async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:string;agents?:number;launch?:boolean;waits?:boolean;dialog?:boolean;titled?:boolean;suggestion?:boolean;freshTheme?:{initial:string[];highlighted:string[]}}={}) {
   await installBaseHost(page);
   await page.addInitScript(({companion,rich,richConversation,start})=>{
     localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'herdr',name:'owned'}}]));
@@ -1622,7 +1622,7 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
       return {workspaces:base.map((pane,index)=>({workspace_id:pane.workspace_id,label:`[${index+1}] project-${index}`,focused:pane.workspace_id===focus.split(':')[0],agent_status:pane.agent_status})),
         tabs:[...base,shell].map((pane,index)=>({workspace_id:pane.workspace_id,tab_id:pane.tab_id,label:`tab ${index}`,number:1,focused:pane.pane_id===focus,agent_status:pane.agent_status})),panes,
         agents:base.slice(0,count).map((pane,index)=>({terminal_id:pane.terminal_id,workspace_id:pane.workspace_id,tab_id:pane.tab_id,pane_id:pane.pane_id,name:null,agent:'claude',agent_status:pane.agent_status,
-          agent_session:{source:'herdr:claude',agent:'claude',kind:'id',value:`0000000${index}-0000-4000-8000-000000000000`}}))};
+          ...!start.freshTheme&&{agent_session:{source:'herdr:claude',agent:'claude',kind:'id',value:`0000000${index}-0000-4000-8000-000000000000`}}}))};
     };
     const ended=Array.from({length:50},(_,index)=>({sessionId:`ended-${index}`,agent:'Claude Code',project:`/home/owner/old-${index}`,state:'done',updatedAt:new Date().toISOString(),summary:'Session ended',paneId:null,eventCount:3}));
     // The companion's reports of the live sessions carry their titles, all in one folder.
@@ -1631,6 +1631,7 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
     type Fixture={conversations:unknown[];entered:unknown[];focus:string;inputs:unknown[];history:unknown[];plans:unknown[];created:unknown[];inputError?:unknown};
     (window as unknown as {herdrFixture:Fixture}).herdrFixture={conversations:[],entered:[],history:[],plans:[],created:[],focus:start.focus??'',inputs:[]};
     const record=(window as unknown as {herdrFixture:Fixture}).herdrFixture;
+    let themeRows=start.freshTheme?.initial;
     window.nativeFixtureInvoke=async(command,args)=>{
       const base=window.agentViewBase(command);if(base)return base.value;
       if(command==='attach_multiplexer')return {sessionId:'display-owned'};
@@ -1651,7 +1652,26 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
         return {steps:[{stage:'terminal',argv:[],command:`'sh' '-c' 'cd "$1" && shift && exec "$@"' 'sh' '${target.directory}' 'env' 'LAZYSH_TERMINAL=${terminalId}' '${agent.kind}' '--resume' '${agent.resume}'`}]};
       }
       // Stock Herdr has no guard: the status says so and every guarded call is refused. Only its own agent commands deliver input.
-      if(command==='herdr_chat'){if((args.action as {kind:string}).kind==='status')return {kind:'status',available:false};throw {kind:'herdr_chat_unavailable',message:'no guard'};}
+      if(command==='herdr_fresh_agent_screen'&&start.freshTheme)return themeRows??[];
+      if(command==='herdr_chat'){
+        const action=args.action as {kind:string;operation?:number;input?:{kind:string;rows:number;enter:boolean}};
+        if(action.kind==='status')return {kind:'status',available:!!start.freshTheme};
+        if(start.freshTheme){
+          const destination={workspace:'w2',tab:'w2:t1',pane:'w2:p1',terminal:'term-2',runtimeGeneration:'7',viewport:{x:0,y:1,width:80,height:30}};
+          if(action.kind==='observe')return {kind:'observed',server:'owned',destination};
+          if(action.kind==='prepare')return {kind:'prepared',candidate:'32345678-1234-4234-8234-123456789abc',destination};
+          if(action.kind==='confirm')return {kind:'bound',receipt:'42345678-1234-4234-8234-123456789abc',destination,nextOperation:1};
+          if(action.kind==='capabilities')return {kind:'capabilities',pickSpace:true,asyncQuestions:true,advancedAsyncQuestions:true};
+          if(action.kind==='fresh_theme_capability')return {kind:action.kind,supported:true};
+          if(action.kind==='release')return {kind:'released'};
+          if(action.kind==='input'&&action.input?.kind==='pick'){
+            record.inputs.push(action.input);
+            themeRows=action.input.enter?[]:start.freshTheme.highlighted;
+            return {kind:'delivered',nextOperation:action.operation!+1};
+          }
+        }
+        throw {kind:'herdr_chat_unavailable',message:'no guard'};
+      }
       if(command==='herdr_agent_input'){if(record.inputError)throw record.inputError;record.inputs.push({target:args.target,input:args.input});return;}
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:reports};
       if(command==='agent_approvals')return {schemaVersion:1,requests:[]};
@@ -1683,6 +1703,26 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
 }
 const herdrFixture=(page:Page)=>page.evaluate(()=>(window as unknown as {herdrFixture:{conversations:unknown[];entered:unknown[];inputs:unknown[];plans:{request:unknown}[];created:unknown[]}}).herdrFixture);
 const focusPane=(page:Page,pane:string)=>page.evaluate(pane=>{(window as unknown as {herdrFixture:{focus:string}}).herdrFixture.focus=pane;},pane);
+
+test('chooses a Claude theme before managed Herdr has a conversation',async({page})=>{
+  const narrow=(page.viewportSize()?.width??0)<500;
+  const initial=dialogScreen('claude-2.1.326-firstrun-theme').flatMap(row=>narrow&&row.startsWith(' Choose the text style')
+    ? [' Choose the text style that looks best with',' your terminal'] : [row]);
+  const highlighted=initial.map(row=>row.replace(' ❯ ✔ Auto','   ✔ Auto').replace(/^     Dark mode$/,' ❯   Dark mode'));
+  await openHerdr(page,true,false,{focus:'w2:p1',freshTheme:{initial,highlighted}});
+  const card=agentView(page).getByRole('region',{name:'Dialog in the terminal',exact:true});
+  const dark=card.getByRole('button',{name:'Dark mode',exact:true});
+  await expect(dark).toBeEnabled({timeout:10000});
+  await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  expect((await herdrFixture(page)).conversations).toEqual([]);
+  expect((await herdrFixture(page)).inputs).toEqual([]);
+  await dark.click();
+  await expect(card).toHaveCount(0,{timeout:10000});
+  expect((await herdrFixture(page)).inputs).toEqual([
+    {kind:'pick',rows:1,enter:false,seen:expect.any(Array)},
+    {kind:'pick',rows:0,enter:true,seen:expect.arrayContaining([' ❯   Dark mode'])},
+  ]);
+});
 
 test('the Agent view can take the whole window and give it back, remembering the choice',async({page})=>{
   await openHerdr(page,true);

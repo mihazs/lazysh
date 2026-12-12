@@ -91,8 +91,8 @@ const consequenceKey = (id: string | undefined, danger: 'caution' | 'dangerous' 
 /** The list dialog the agent has open (/model, the trust prompt, plan approval, a /resume or /rewind list), as large buttons. A choice
  * moves the highlight with arrow keys and presses Enter, as a person would, only after the screen is read again and is still this dialog.
  * A dialog it cannot read exactly stays visible as a native read-only card; no guessed keys. */
-export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, trustOnly}: {
-  sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean; trustOnly?: boolean;
+export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Claude Code', answerable: canAnswer, guard, waiting, fresh, asyncOnly, managedFresh}: {
+  sessionId: string; shown: boolean; terminal?: ScreenSource; answerable: boolean; asyncOnly?: boolean; managedFresh?: boolean;
   /** The agent running in the pane, whose dialogs the screen is read for. */ agent?: string;
   /** Re-checks that the bound pane is still the one the agent's report names. */ guard: () => Promise<boolean>;
   /** The type of interaction reported by the agent, when available. */
@@ -100,7 +100,6 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean;
 }) {
   const {lift: screenLift, rows: screenRows} = useScreenLift(terminal, shown, agent);
-  const answerable=canAnswer && (!trustOnly || (screenLift.kind==='dialog' && screenLift.dialog.id==='folder-trust'));
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
   const blockingScreen=shown&&agent==='Codex'?readCodexBlockingNotes(screenRows):undefined;
   const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion)) ? none : screenLift;
@@ -112,6 +111,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const blockingAnswerer=useBlockingQuestionAnswerer(sessionId);
   const dialog = lift.kind === 'dialog' ? lift.dialog : undefined;
   const folderTrust = dialog?.id === 'folder-trust';
+  const freshTheme=fresh&&agent==='Claude Code'&&dialog?.id==='theme'&&dialog.noCancel&&dialog.options.length===7&&control?.freshTheme;
+  const answerable=canAnswer&&(!managedFresh||folderTrust||!!freshTheme);
   const incompleteTrust = lift.kind === 'unliftable' && (agent === 'Claude Code' || agent === 'Codex') && liftFolderTrust(agent === 'Codex' ? 'codex' : 'claude', screenRows)?.kind === 'unliftable';
   const asyncForm = asyncScreen?.kind === 'queue' || asyncScreen?.kind === 'text' ? asyncScreen : undefined;
   // A queue is an asynchronous prompt, not a dialog consuming the main composer.
