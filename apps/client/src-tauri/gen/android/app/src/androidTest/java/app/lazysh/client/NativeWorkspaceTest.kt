@@ -4984,6 +4984,34 @@ class NativeWorkspaceTest {
         awaitDocument(scenario, "stock pane send completed", "document.querySelector('form.chat-composer textarea')?.value==='' && document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes('Text and Enter queued')")
         click("Send Escape to pane")
         awaitDocument(scenario, "stock pane Escape completed", "document.querySelector(\"section[aria-label='Terminal input']\")?.textContent.includes('Escape queued')")
+        val retained = "OWNED_RETAINED_$nonce"
+        val composer = "form.chat-composer textarea"
+        pasteOwnedText(scenario, composer, retained, label, withoutEspresso = true); hideKeyboard()
+        require(Regex("[a-f0-9]+").matches(nonce))
+        val checkpoint = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "stock-herdr-$nonce")
+        check(checkpoint.mkdir()) { "Fresh owned stock Herdr checkpoint required" }
+        fun mark(stage: String) = check(java.io.File(checkpoint, stage).createNewFile())
+        fun awaitHost(stage: String) {
+            val until = android.os.SystemClock.elapsedRealtime() + 25_000
+            while (!java.io.File(checkpoint, stage).isFile && android.os.SystemClock.elapsedRealtime() < until)
+                android.os.SystemClock.sleep(40)
+            check(java.io.File(checkpoint, stage).isFile) { "Owned stock Herdr checkpoint missing: $stage" }
+        }
+        try {
+            mark("ready")
+            awaitHost("armed")
+            click("Send to pane")
+            awaitDocument(scenario, "replaced stock Herdr confirmation retired without losing the draft", """
+                document.querySelector("section[aria-label='Terminal input'] p[role='alert']")?.textContent.includes('ended or was replaced') &&
+                document.querySelector(${JSONObject.quote(composer)})?.value===${JSONObject.quote(retained)} &&
+                !Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Send to pane')
+            """.trimIndent())
+            mark("finished")
+            awaitHost("restored")
+        } finally {
+            for (stage in listOf("ready", "armed", "finished", "restored")) java.io.File(checkpoint, stage).delete()
+            check(checkpoint.delete()) { "Owned stock Herdr checkpoint did not clean up" }
+        }
         endOwnedConnection(scenario, child)
         awaitDocument(scenario, "original parent remains after stock display detach",
             "document.querySelectorAll('.session-tabs [role=tab]').length===1 && document.querySelector('.session-tabs [role=tab][aria-selected=true]')?.textContent.trim()===${JSONObject.quote(parent)}")
