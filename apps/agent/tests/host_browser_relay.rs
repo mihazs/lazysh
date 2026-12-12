@@ -1619,6 +1619,67 @@ fn real_browser_kept_profile_persists_until_cleared() {
     assert!(cleared(&clear_data(&fixture.state)));
 }
 
+/// A failure receipt for the owned Data saver test, with no URL, title, or input copied into it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct DataSaverProgress {
+    fixture_seen: bool,
+    fixture_scrolled: bool,
+    minimal_pinned: bool,
+    load_failed: bool,
+    refused: bool,
+    closed: bool,
+}
+impl DataSaverProgress {
+    fn observe(&mut self, message: &Value) {
+        match message["type"].as_str() {
+            Some("page") => match message["title"].as_str() {
+                Some("clicks=0;scroll=0;text=[]") => self.fixture_seen = true,
+                Some("clicks=0;scroll=1;text=[]") => {
+                    self.fixture_seen = true;
+                    self.fixture_scrolled = true;
+                }
+                _ => {}
+            },
+            Some("quality") if message["rung"] == "minimal" && message["pinned"] == true => {
+                self.minimal_pinned = true;
+            }
+            Some("loadFailed") => self.load_failed = true,
+            Some("refused") => self.refused = true,
+            Some("closed") => self.closed = true,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn data_saver_progress_only_records_observed_phases() {
+    let mut progress = DataSaverProgress::default();
+    progress.observe(&json!({"type": "page", "title": "unexpected", "url": "not recorded"}));
+    progress.observe(&json!({"type": "quality", "rung": "minimal", "pinned": false}));
+    assert_eq!(progress, DataSaverProgress::default());
+    for message in [
+        json!({"type": "page", "title": "clicks=0;scroll=1;text=[]"}),
+        json!({"type": "quality", "rung": "minimal", "pinned": true}),
+        json!({"type": "quality", "rung": "high", "pinned": false}),
+        json!({"type": "loadFailed", "url": "not recorded"}),
+        json!({"type": "refused", "reason": "not recorded"}),
+        json!({"type": "closed", "reason": "not recorded"}),
+    ] {
+        progress.observe(&message);
+    }
+    assert_eq!(
+        progress,
+        DataSaverProgress {
+            fixture_seen: true,
+            fixture_scrolled: true,
+            minimal_pinned: true,
+            load_failed: true,
+            refused: true,
+            closed: true,
+        }
+    );
+}
+
 /// The real browser honors a restart with other parameters: after Data saver its frames are 75 percent of the
 /// width. A screencast sends a frame when the page changes, so the page is scrolled until one arrives.
 #[test]
@@ -1631,17 +1692,20 @@ fn a_real_browser_sends_the_smaller_frames_the_lowest_rung_asks_for() {
     relay.send(json!({"type": "quality", "rung": "minimal"}));
     let deadline = Instant::now() + WAIT * 2;
     let mut widths = Vec::new();
+    let mut progress = DataSaverProgress::default();
     while widths.last() != Some(&309) {
         assert!(
             Instant::now() < deadline,
-            "frame widths after Data saver: {widths:?}"
+            "frame widths after Data saver: {widths:?}; {progress:?}"
         );
         relay.send(json!({"type": "wheel", "x": 10, "y": 20, "deltaX": 0, "deltaY": 120}));
-        if let Some(Message::Frame { sequence, jpeg, .. }) =
-            relay.within(Duration::from_millis(500))
-        {
-            relay.send(json!({"type": "ack", "sequence": sequence}));
-            widths.push(image::load_from_memory(&jpeg).unwrap().width());
+        match relay.within(Duration::from_millis(500)) {
+            Some(Message::Frame { sequence, jpeg, .. }) => {
+                relay.send(json!({"type": "ack", "sequence": sequence}));
+                widths.push(image::load_from_memory(&jpeg).unwrap().width());
+            }
+            Some(Message::Json(message)) => progress.observe(&message),
+            None => {}
         }
     }
     relay.stop();
