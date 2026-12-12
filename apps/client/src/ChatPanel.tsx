@@ -315,6 +315,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
   const [completed, setCompleted] = useState(0);
   const messageList = useRef<HTMLDivElement>(null);
   const atLatestRef = useRef(true);
+  const observedListHeight = useRef<number | undefined>(undefined);
   const latestScrollTop = useRef<number | undefined>(undefined);
   const [atLatest, setAtLatest] = useState(true);
   const [agent, setAgent] = useState<string>(bound?.agent ?? "claude");
@@ -596,15 +597,15 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     const list=messageList.current;
     if(!timeline || !shown || reading?.search || !list || typeof ResizeObserver==='undefined')return;
     // Restoring the composer can shrink the timeline without changing any messages.
-    let height=list.clientHeight;
+    observedListHeight.current=list.clientHeight;
     const observer=new ResizeObserver(()=>{
       const next=list.clientHeight;
-      if(next===height)return;
-      height=next;
-      if(height && atLatestRef.current && !historyRef.current.newer)scrollToLatest();
+      if(next===observedListHeight.current)return;
+      observedListHeight.current=next;
+      if(next && atLatestRef.current && !historyRef.current.newer)scrollToLatest();
     });
     observer.observe(list);
-    return()=>observer.disconnect();
+    return()=>{observer.disconnect();observedListHeight.current=undefined;};
   },[timeline,shown,reading?.search]);
   const [updated,setUpdated] = useState(Date.now);
   const readSubmission = useRef(submission);
@@ -1176,7 +1177,9 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
         const jumpedTo = latestScrollTop.current;
         latestScrollTop.current = undefined;
         // A queued event from our own jump can arrive after the composer has resized the list.
-        if (element && element.scrollTop !== jumpedTo) {
+        // A resize can clamp the scroll position before the observer sees the new height.
+        const resizing = observedListHeight.current !== undefined && element?.clientHeight !== observedListHeight.current;
+        if (element && element.scrollTop !== jumpedTo && !(resizing && atLatestRef.current)) {
           const latest = element.scrollHeight - element.clientHeight - element.scrollTop <= 24;
           atLatestRef.current = latest; setAtLatest(latest);
         }

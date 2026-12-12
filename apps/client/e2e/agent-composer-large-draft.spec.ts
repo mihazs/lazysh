@@ -66,7 +66,7 @@ test('migrates a saved draft before opening the editor and persists clearing it'
 
 for(const position of ['latest','older'] as const)test(`preserves the ${position} reading position when retrying draft storage`,async({page})=>{
   const text='draft to keep while storage recovers';
-  await page.addInitScript(value=>{
+  await page.addInitScript(({value,position})=>{
     const key=JSON.stringify(['fixture','claude','design-thread']);
     localStorage.setItem('lazysh.agentDrafts.v1',JSON.stringify({[key]:{text:value,attachments:[],at:Date.now()}}));
     const original=IDBFactory.prototype.open;
@@ -74,8 +74,26 @@ for(const position of ['latest','older'] as const)test(`preserves the ${position
       if(name==='lazysh-agent-drafts-v1')throw new DOMException('unavailable','SecurityError');
       return original.call(this,name,version);
     };
-    window.addEventListener('owned:draft-storage-restored',()=>{IDBFactory.prototype.open=original;});
-  },text);
+    let deferredResize:(()=>void)|undefined;
+    let deferResize=false;
+    if(position==='latest'){
+      const NativeResizeObserver=window.ResizeObserver;
+      window.ResizeObserver=class extends NativeResizeObserver {
+        constructor(callback:ResizeObserverCallback){
+          super((entries,observer)=>{
+            if(deferResize && entries.some(entry=>entry.target.classList.contains('chat-messages'))){
+              deferredResize=()=>callback(entries,observer);
+            }else callback(entries,observer);
+          });
+        }
+      };
+    }
+    window.addEventListener('owned:draft-storage-restored',()=>{
+      IDBFactory.prototype.open=original;
+      deferResize=position==='latest';
+    });
+    window.addEventListener('owned:chat-resize-delivered',()=>{deferResize=false;deferredResize?.();});
+  },{value:text,position});
   const agent=await openAgentView(page,{messages:designMessages,box:''});
   const list=agent.locator('.chat-messages');
   const distance=()=>list.evaluate(node=>node.scrollHeight-node.clientHeight-node.scrollTop);
@@ -90,8 +108,15 @@ for(const position of ['latest','older'] as const)test(`preserves the ${position
   await page.evaluate(()=>window.dispatchEvent(new Event('owned:draft-storage-restored')));
   await agent.getByRole('button',{name:'Retry',exact:true}).click();
   await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue(text);
-  if(position==='latest')await expect.poll(distance).toBeLessThanOrEqual(1);
-  else {
+  if(position==='latest'){
+    // WebKit can deliver a clamp from a transient height before the final resize.
+    await list.evaluate(node=>{
+      node.scrollTop=node.scrollHeight-node.clientHeight-62;
+      node.dispatchEvent(new Event('scroll'));
+      window.dispatchEvent(new Event('owned:chat-resize-delivered'));
+    });
+    await expect.poll(distance).toBeLessThanOrEqual(1);
+  }else {
     await expect(agent.getByRole('button',{name:'Jump to latest'})).toBeVisible();
     expect(await list.evaluate(node=>node.scrollTop)).toBe(0);
   }
