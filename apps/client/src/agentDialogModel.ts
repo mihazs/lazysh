@@ -117,12 +117,13 @@ function multiOf(agent: DialogAgent, screen: readonly string[]): AgentDialog | u
   const marked = items.findIndex(item => item[1]), onSubmit = !!submitRow?.trimStart().startsWith('❯');
   if (!items.length || items.length > 12 || !submitRow || (marked >= 0) === onSubmit) return undefined;
   const [title = '', ...body] = rows.slice(0, first).map(line => line.trim()).filter(Boolean);
-  const submit = clip(submitRow.replace(/^\s*❯?\s*/, '').trim());
+  const submitLabel = submitRow.replace(/^\s*❯?\s*/, '').trim();
+  const submit = clip(submitLabel);
   const {id, danger} = classify(agent, title, body, [...items.map(item => item[3]), submit]);
   const options = items.map(item => ({label: clip(item[3]), danger: 'none' as Danger, checked: item[2] !== ' '}));
   const hint = [lines[footer].trim()];
   return {agent, kind: 'multi', id: id ?? 'list', title: clip(title), body: body.map(clip), options, selected: marked >= 0 ? marked : options.length, submit: {label: submit, danger: danger(submit)}, cancel: true,
-    danger: danger(submit), hint, text: textOf(agent, screen), rows: Object.freeze(lines.slice(top + 1, footer + 1)), signature: JSON.stringify([title, body, options.map(option => option.label), hint])};
+    danger: danger(submit), hint, text: textOf(agent, screen), rows: Object.freeze(lines.slice(top + 1, footer + 1)), signature: JSON.stringify([title, body, items.map(item => item[3]), submitLabel, hint])};
 }
 
 /** A text box (`╭──╮`, `│ text │`, `╰──╯`) under its heading, with the rows that say how to leave under it. `secret`: it takes a key, a token or a code. */

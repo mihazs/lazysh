@@ -1270,12 +1270,15 @@ test('ticks the project MCP servers of a check list with the arrows and Space, r
   await open(page);await asClaude(page);
   const agent=await showAgent(page);
   // The TUI reacts to the keys the guarded input delivers: arrows move the highlight, Space ticks, Enter on the confirming row closes the list.
-  await page.evaluate(()=>{(window as unknown as {mcp:{ticked:boolean[];at:number}}).mcp={ticked:[true,true],at:0};});
+  await page.evaluate(()=>{(window as unknown as {mcp:{ticked:boolean[];at:number;changeOnMove:boolean}}).mcp={ticked:[true,true],at:0,changeOnMove:false};});
   const screen=`const state=window.mcp;const rule='─'.repeat(32);
     const draw2=()=>draw([rule,'  2 new MCP servers found in this project','  Select any you wish to enable.','',...['demo','demo2'].map((name,index)=>(state.at===index?'  ❯ ':'    ')+'['+(state.ticked[index]?'✔':' ')+'] '+name),(state.at===2?'  ❯    ':'       ')+'Enable selected',' Space to select · Esc to reject all']);
     if(input.kind!=='pick')return;
     if(input.enter){draw(['> start','$ ']);return;}
-    state.at+=input.rows;if(input.space)state.ticked[state.at]=!state.ticked[state.at];draw2();`;
+    state.at+=input.rows;
+    if(input.space)state.ticked[state.at]=!state.ticked[state.at];
+    if(state.changeOnMove&&!input.space){state.ticked[1]=false;state.changeOnMove=false;}
+    draw2();`;
   await drawForm(page,['─'.repeat(32),'  2 new MCP servers found in this project','  Select any you wish to enable.','','  ❯ [✔] demo','    [✔] demo2','       Enable selected',' Space to select · Esc to reject all'],screen);
   const card=formCard(agent,'2 new MCP servers found in this project');
   const second=card.getByRole('checkbox',{name:'demo2'});
@@ -1288,7 +1291,40 @@ test('ticks the project MCP servers of a check list with the arrows and Space, r
   await second.click();
   await expect(second).not.toBeChecked();
   expect(await sent()).toEqual([{kind:'pick',rows:1,enter:false,space:true,seen:expect.any(Array)}]);
-  await card.getByRole('button',{name:'Enable selected'}).click();
+  const enable=card.getByRole('button',{name:'Enable selected'});
+  const confirm=card.getByRole('region',{name:'Confirm a choice with consequences'});
+  const onlyToggle=[{kind:'pick',rows:1,enter:false,space:true,seen:expect.any(Array)}];
+  await enable.click();
+  await expect(confirm.getByText('demo',{exact:true})).toBeVisible();
+  await expect(confirm.getByText('demo2',{exact:true})).toHaveCount(0);
+  expect(await sent()).toEqual(onlyToggle);
+  await confirm.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(confirm).toHaveCount(0);
+  expect(await sent()).toEqual(onlyToggle);
+
+  await enable.click();
+  await page.evaluate(()=>{
+    const current=window as unknown as {mcp:{ticked:boolean[]};drawForm:(rows:string[])=>void};
+    current.mcp.ticked[1]=true;
+    current.drawForm(['─'.repeat(32),'  2 new MCP servers found in this project','  Select any you wish to enable.','','    [✔] demo','  ❯ [✔] demo2','       Enable selected',' Space to select · Esc to reject all']);
+  });
+  await expect(second).toBeChecked();
+  await expect(confirm).toHaveCount(0);
+  expect(await sent()).toEqual(onlyToggle);
+
+  await enable.click();
+  await expect(confirm.getByText('demo2',{exact:true})).toBeVisible();
+  expect(await sent()).toEqual(onlyToggle);
+  await page.evaluate(()=>{(window as unknown as {mcp:{changeOnMove:boolean}}).mcp.changeOnMove=true;});
+  await confirm.getByRole('button',{name:'Yes, choose it',exact:true}).click();
+  await expect(second).not.toBeChecked();
+  await expect(enable).toBeEnabled({timeout:8000});
+  expect(await sent()).toEqual([...onlyToggle,{kind:'pick',rows:1,enter:false,seen:expect.any(Array)}]);
+
+  await enable.click();
+  await expect(confirm.getByText('demo',{exact:true})).toBeVisible();
+  await expect(confirm.getByText('demo2',{exact:true})).toHaveCount(0);
+  await confirm.getByRole('button',{name:'Yes, choose it',exact:true}).click();
   await expect(card).toHaveCount(0,{timeout:8000});
   // The highlight is on the confirming row (read back) before the one Enter; no other key was sent.
   expect((await sent()).slice(1)).toEqual([{kind:'pick',rows:1,enter:false,seen:expect.any(Array)},{kind:'pick',rows:0,enter:true,seen:expect.any(Array)}]);

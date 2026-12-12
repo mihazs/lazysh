@@ -37,9 +37,12 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
   const control = useComposerControl(sessionId);
   const [phase, setPhase] = useState<Phase>('idle');
   const [readyFor, setReadyFor] = useState<string>();
+  const [approval, setApproval] = useState<AgentDialog>();
   const {signature, kind} = dialog;
   // A tap that landed as the dialog appeared, or as it changed under the finger, must not answer.
-  useEffect(() => {setReadyFor(undefined); setPhase('idle'); const timer = setTimeout(() => setReadyFor(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
+  useEffect(() => {setReadyFor(undefined); setApproval(undefined); setPhase('idle'); const timer = setTimeout(() => setReadyFor(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
+  const confirming = approval && same(approval, dialog) ? approval : undefined;
+  useEffect(() => {if (approval && !confirming) setApproval(undefined);}, [approval, confirming]);
   const live = !!control?.ready && !control.busy && answerable;
   const checklist=kind==='multi', canToggle=control?.pickSpace!==false;
   const busy = readyFor !== signature || phase === 'sending' || !live;
@@ -47,25 +50,43 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
   latest.current = {control, dialog};
 
   /** One step on the dialog as it is now: refused (`stale`) unless the screen still shows the dialog that was tapped. `done` reads the result back. */
-  async function act(step: (now: AgentDialog) => DialogAnswer[], done: (now?: AgentDialog) => boolean, failed: Phase = 'still') {
+  async function act(step: (now: AgentDialog) => DialogAnswer[] | undefined, done: (now?: AgentDialog) => boolean, failed: Phase = 'still', approved?: AgentDialog) {
     const {control: bound, dialog: shown} = latest.current;
-    if (!answerable || !bound?.ready || bound.busy || readyFor!==signature || phase === 'sending') return;
+    if (!answerable || !bound?.ready || bound.busy || readyFor!==signature || phase === 'sending') return false;
     setPhase('sending');
     const read = async () => {await terminal.readAgain?.(); return readForm(terminal, agent);};
     const settles = async () => {for (let attempt = 0; attempt < 20; attempt++) {await pause(150); if (done(await read())) return true;} return false;};
     const now = await read();
-    if (!now || !same(shown, now) || !await guard()) {setPhase('stale'); return;}
-    for (const answer of step(now)) if (!await bound.answer(answer)) {setPhase(same(shown, await read()) ? 'failed' : 'stale'); return;}
-    setPhase(await settles() ? 'idle' : failed);
+    if (!now || !same(shown, now) || (approved && !same(approved, now)) || !await guard()) {setPhase('stale'); return false;}
+    const answers = step(now);
+    if (!answers) {setPhase('notMoved'); return false;}
+    for (const answer of answers) if (!await bound.answer(answer)) {setPhase(same(shown, await read()) ? 'failed' : 'stale'); return false;}
+    const verified = await settles();
+    setPhase(verified ? 'idle' : failed);
+    return verified;
   }
-  const toggle = (index: number) => {if(!canToggle)return;return act(now => [{kind: 'pick', rows: index - now.selected, enter: false, space: true, seen: now.rows}], now => now?.options[index]?.checked !== dialog.options[index]?.checked, 'notTicked');};
-  const submit = async () => {
-    // The highlight goes to the confirming row first and is read back; Enter is pressed only once the screen shows it there.
-    const last = dialog.options.length;
-    if (dialog.selected !== last) await act(now => [{kind: 'pick', rows: last - now.selected, enter: false, seen: now.rows}], now => now?.selected === last, 'notMoved');
-    const now = readForm(terminal, agent);
-    if (now?.selected === last && same(dialog, now)) await act(then => [{kind: 'pick', rows: 0, enter: true, seen: then.rows}], now => !now || now.kind !== kind);
+  const toggle = (index: number) => {
+    if (!canToggle) return;
+    setApproval(undefined);
+    return act(now => [{kind: 'pick', rows: index - now.selected, enter: false, space: true, seen: now.rows}], now => !!now && now.options[index]?.checked !== dialog.options[index]?.checked, 'notTicked');
   };
+  async function submit(approved: AgentDialog) {
+    setApproval(undefined);
+    const last = approved.options.length;
+    if (approved.selected !== last && !await act(
+      now => now.selected === last ? [] : [{kind: 'pick', rows: last - now.selected, enter: false, seen: now.rows}],
+      now => now?.selected === last && same(approved, now), 'notMoved', approved,
+    )) return;
+    await act(
+      now => now.selected === last ? [{kind: 'pick', rows: 0, enter: true, seen: now.rows}] : undefined,
+      now => !now || now.kind !== kind, 'still', approved,
+    );
+  }
+  function reviewSubmission() {
+    if (busy) return;
+    if (dialog.submit?.danger !== 'none' && dialog.options.some(option => option.checked)) setApproval(dialog);
+    else void submit(dialog);
+  }
   const send = (text: string) => {if(control?.dialogText===false)return;return act(() => [{kind: 'type', text}], now => !now || now.kind !== 'input');};
   const cancel = () => act(now => [{kind: 'dismiss', seen: now.rows}], now => !now || now.kind !== kind);
   const field = dialog.input;
@@ -78,8 +99,16 @@ export default function AgentFormDock({sessionId, terminal, agent, dialog, answe
       : undefined,
     status: !field?.secret&&!checklist ? nativeDialogStatus(control,answerable&&control?.dialogText!==false,phase==='sending') : undefined,
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined,
+    children: confirming && <section className="agent-dialog-confirm" aria-label={t('agentPickerDangerTitle')}>
+      <p>{t('agentFormMcpConfirm')}</p>
+      <ul>{confirming.options.filter(option => option.checked).map((option, index) => <li key={index}>{option.label}</li>)}</ul>
+      <div className="button-row">
+        <button type="button" onClick={() => setApproval(undefined)}>{t('agentPickerRememberCancel')}</button>
+        <button type="button" disabled={busy} onClick={() => void submit(confirming)}>{t('agentPickerDangerApply')}</button>
+      </div>
+    </section>,
     actions: [
-      ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy, onClick: () => void submit()}] : [],
+      ...dialog.submit && (live||checklist) ? [{id: 'submit', label: dialog.submit.label, tone: 'primary' as const, disabled: busy || !!confirming, onClick: reviewSubmission}] : [],
       ...(live||checklist||!field?.secret) && dialog.cancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void cancel()}] : [],
       ...!field?.secret ? reconnectDialog(control) : [],
     ],
