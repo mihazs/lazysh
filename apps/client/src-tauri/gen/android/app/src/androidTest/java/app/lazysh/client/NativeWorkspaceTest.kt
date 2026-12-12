@@ -9433,7 +9433,10 @@ class NativeWorkspaceTest {
 
     private class DpadRead(private val until: Long, private val post: (Runnable) -> Boolean,
         private val now: () -> Long = System::nanoTime) {
-        fun value(dispatch: ((Result<String>) -> Unit) -> Unit): String {
+        fun value(sample: ((queuedNanos: Long?, totalNanos: Long) -> Unit)? = null,
+            dispatch: ((Result<String>) -> Unit) -> Unit): String {
+            val started = if (sample != null) now() else 0L
+            val queued = sample?.let { AtomicReference<Long?>() }
             val active = java.util.concurrent.atomic.AtomicBoolean(true)
             val result = AtomicReference<Result<String>?>(null)
             val completed = CountDownLatch(1)
@@ -9444,14 +9447,34 @@ class NativeWorkspaceTest {
                 check(now() < until) { "Owned D-pad read has no remaining budget" }
                 check(post(Runnable {
                     if (!active.get() || now() >= until) return@Runnable
+                    queued?.set(now() - started)
                     try { dispatch(::receive) } catch (error: Throwable) { receive(Result.failure(error)) }
                 })) { "Owned D-pad read dispatch rejected" }
                 check(completed.await((until-now()).coerceAtLeast(0), TimeUnit.NANOSECONDS) && now() < until) {
                     "Owned D-pad queue/callback exceeded its original read budget"
                 }
                 return checkNotNull(result.get()).getOrThrow()
-            } finally { active.set(false) }
+            } finally {
+                active.set(false)
+                sample?.invoke(queued?.get(), now() - started)
+            }
         }
+    }
+
+    @Test fun dpadReadRecordsQueueAndReturnWithoutRepeatingTheRead() {
+        var clock = 10L
+        var observed: Pair<Long?, Long>? = null
+        val sample: (Long?, Long) -> Unit = { queue, total -> observed = queue to total }
+        val read = DpadRead(100, { clock = 40; it.run(); true }, { clock })
+        assertEquals("owned", read.value(sample) { receive ->
+            clock = 70
+            receive(Result.success("owned"))
+        })
+        assertEquals(30L to 60L, observed)
+
+        val rejected = DpadRead(100, { clock = 80; false }, { clock })
+        assertTrue(runCatching { rejected.value(sample) { error("must not run") } }.isFailure)
+        assertEquals(null to 10L, observed)
     }
 
     @Test fun dpadReadBoundsQueuedMissingLateAndStaleCallbacks() {
@@ -9960,6 +9983,16 @@ class NativeWorkspaceTest {
             var fingerFailure: Throwable? = null
             var currentPhase = "up"
             var lastCounts: IntArray? = null
+            data class Reads(var count: Int = 0, var notDispatched: Int = 0,
+                var total: Long = 0, var maxQueue: Long = 0, var maxTotal: Long = 0)
+            val readTimes = linkedMapOf<String, Reads>()
+            val sampleRead: (Long?, Long) -> Unit = { queued, total ->
+                val phase = readTimes.getOrPut(currentPhase) { Reads() }
+                phase.count++
+                phase.total += total
+                phase.maxTotal = maxOf(phase.maxTotal, total)
+                if (queued == null) phase.notDispatched++ else phase.maxQueue = maxOf(phase.maxQueue, queued)
+            }
             val dom=OwnedDpadDomObservation(nonce) { expression,timeout -> evaluate(scenario,expression,timeout) }
             val readOwner = UUID.randomUUID().toString()
             val bindingExpression = """
@@ -9973,7 +10006,8 @@ class NativeWorkspaceTest {
                   return owned?.owner==='${readOwner}'&&owned.document===document&&pads.length===1&&owned.pad===pads[0]&&
                     owned.pad.isConnected&&owned.screen===document.querySelector('.terminal-canvas .xterm-screen')&&owned.screen.isConnected;})()
             """.trimIndent()
-            fun heldRead(expression: String, until: Long = minOf(deadline,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(remaining())), bound: Boolean = true): String {
+            fun heldRead(expression: String, until: Long = minOf(deadline,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(remaining())),
+                bound: Boolean = true, measure: Boolean = false): String {
                 fun owner() {
                     val activity=readActivity.get()
                     check(!activity.isFinishing&&!activity.isDestroyed&&activity.window===readWindow.get()&&
@@ -9982,7 +10016,7 @@ class NativeWorkspaceTest {
                         "Owned D-pad read lost its original native owner"
                     }
                 }
-                return DpadRead(until,{ web.post(it) }).value { receive ->
+                return DpadRead(until,{ web.post(it) }).value(if (measure) sampleRead else null) { receive ->
                     owner()
                     val source=if(bound) "(()=>{if(!($guardExpression))return null;return ($expression);})()" else expression
                     web.evaluateJavascript(source) { value -> receive(runCatching { owner();value }) }
@@ -10001,7 +10035,7 @@ class NativeWorkspaceTest {
                 } finally {event.recycle()}
             }
             fun counts(): IntArray {
-                val rows=JSONArray(heldRead(countExpression))
+                val rows=JSONArray(heldRead(countExpression, measure = true))
                 require(rows.length()==4) { "Owned D-pad count observation invalid" }
                 return IntArray(4) { rows.getInt(it).also { value->require(value in 0..32) } }
                     .also { lastCounts=it.copyOf() }
@@ -10042,7 +10076,7 @@ class NativeWorkspaceTest {
                 }
                 currentPhase="neutral"
                 dispatch(android.view.MotionEvent.ACTION_MOVE)
-                while(heldRead("(()=>{const buttons=document.querySelectorAll('.terminal-dpad button[data-dpad-direction]');return buttons.length===4&&Array.from(buttons).every(x=>!x.style.outline);})()")!="true")Thread.sleep(10)
+                while(heldRead("(()=>{const buttons=document.querySelectorAll('.terminal-dpad button[data-dpad-direction]');return buttons.length===4&&Array.from(buttons).every(x=>!x.style.outline);})()", measure = true)!="true")Thread.sleep(10)
                 markPhase(currentPhase)
                 pause("neutral-settle");stopped=counts();pause("neutral-stability")
                 assertArrayEquals("Dead-zone output must stop",stopped,counts())
@@ -10075,6 +10109,16 @@ class NativeWorkspaceTest {
                     require(counts==null || (counts.size==4 && counts.all { it in 0..32 }))
                     failure.addSuppressed(AssertionError("D-pad gesture state[phase=$currentPhase lastCounts=${counts?.joinToString(",") ?: "unavailable"}]"))
                 }.onFailure { runCatching { failure.addSuppressed(AssertionError("D-pad gesture state[unavailable]")) } }
+                runCatching {
+                    fun Long.millis() = TimeUnit.NANOSECONDS.toMillis(this)
+                    val timing = JSONObject()
+                    for ((phase, reads) in readTimes) {
+                        timing.put(phase, JSONObject().put("count", reads.count).put("notDispatched", reads.notDispatched)
+                            .put("totalMs", reads.total.millis()).put("maxQueueMs", reads.maxQueue.millis())
+                            .put("maxReadMs", reads.maxTotal.millis()))
+                    }
+                    failure.addSuppressed(AssertionError("D-pad phase read timing[$timing]"))
+                }.onFailure { runCatching { failure.addSuppressed(AssertionError("D-pad phase read timing[unavailable]")) } }
                 runCatching {
                     val summary=observer?.failureSummary() ?: "{\"state\":\"unavailable\"}"
                     failure.addSuppressed(AssertionError("D-pad completed Window dispatch[$summary]"))
