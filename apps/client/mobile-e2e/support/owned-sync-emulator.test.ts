@@ -4,7 +4,7 @@ import type {attestQrCamera} from '../../../../tests/support/androidQrOwnership'
 import {spawnSync} from 'node:child_process';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -90,13 +90,21 @@ test('a real WDIO worker sends no session request when pre-session admission fai
     const helper = pathToFileURL(join(import.meta.dir, 'owned-sync-emulator.ts')).href;
     const hosts = pathToFileURL(join(import.meta.dir, 'hosts.ts')).href;
     const historySpec = join(dir, '1402-herdr-finger-history.e2e.ts');
+    const refusedHistory = join(dir, 'history-reset-refused');
     await writeFile(historySpec, "describe('history gate', () => { it('would create a session', () => {}); });\n");
     const run = async (selected: string, fail: boolean, historyReady?: boolean) => {
-      await writeFile(config, `import {failClosedBeforeSession, prepareSyncDevice} from ${JSON.stringify(helper)};\nimport {HERDR_HISTORY_READY_ENV, requireHerdrHistoryBaseline} from ${JSON.stringify(hosts)};\nexport const config = {
-        runner: 'local', framework: 'mocha', reporters: [], logLevel: 'error', hostname: '127.0.0.1', port: ${port}, path: '/',
+      await writeFile(config, `import {writeFileSync} from 'node:fs';\nimport {failClosedBeforeSession, prepareSyncDevice} from ${JSON.stringify(helper)};\nimport {HERDR_HISTORY_READY_ENV, requireHerdrHistoryBaseline} from ${JSON.stringify(hosts)};\nexport const config = {
+        runner: 'local', framework: 'mocha', reporters: [], logLevel: 'silent', hostname: '127.0.0.1', port: ${port}, path: '/',
         connectionRetryCount: 0, connectionRetryTimeout: 1000, specs: [${JSON.stringify(spec)}],
         capabilities: [{browserName: 'chrome'}], maxInstances: 1,
-        onWorkerStart: cid => {delete process.env[HERDR_HISTORY_READY_ENV]; ${historyReady === true ? 'process.env[HERDR_HISTORY_READY_ENV] = cid;' : historyReady === false ? "throw new Error('owned reset failed');" : ''}},
+        onWorkerStart: cid => {
+          delete process.env[HERDR_HISTORY_READY_ENV];
+          if (${historyReady === false}) {
+            writeFileSync(${JSON.stringify(refusedHistory)}, cid);
+            throw new Error('owned reset failed');
+          }
+          if (${historyReady === true}) process.env[HERDR_HISTORY_READY_ENV] = cid;
+        },
         beforeSession: (_config, _caps, specs) => failClosedBeforeSession(async () => {
           requireHerdrHistoryBaseline(specs); await prepareSyncDevice({}, specs, [], async () => {}); ${fail ? "throw new Error('lost');" : ''} }) };\n`);
       const child = spawn(join(root, 'node_modules/.bin/wdio'), ['run', config, '--spec', selected], {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
@@ -121,7 +129,7 @@ test('a real WDIO worker sends no session request when pre-session admission fai
     expect(requests).toEqual([]);
     const historyRefused = await run(historySpec, false, false);
     expect(historyRefused.code).toBe(1);
-    expect(historyRefused.output).toContain('owned reset failed');
+    expect(await readFile(refusedHistory, 'utf8')).toMatch(/^0-\d+$/);
     expect(historyRefused.output).toContain('refusing to start the session');
     expect(requests).toEqual([]);
     expect((await run(historySpec, false, true)).code).toBe(1);
