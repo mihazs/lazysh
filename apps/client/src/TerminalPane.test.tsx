@@ -667,11 +667,46 @@ function dpadControls() {
   return {pad,arrow,point,down,move,up,advance,bytes};
 }
 describe('expanded D-pad pointer ownership',()=>{
-  it('repeats a shifted native D-pad hold and resets the modifier on release',async()=>{
+  async function mountNativeDpad(toolbar:typeof defaults.toolbar) {
     mocks.invoke.mockResolvedValue({});
-    savePreferences({...defaults,toolbar:['dpad','shift']});
+    savePreferences({...defaults,toolbar});
     const adapter=await openNativeTerminalAdapter(createHeadlessCore({rows:4,columns:20,feed:true}));
     render(<TerminalPane session={{id:'ssh',name:'Host',connected:true,adapter} as unknown as LiveSession} active reportError={vi.fn()} />);
+    return adapter;
+  }
+
+  it('drops deferred repeats from earlier holds, even when panning back to the same direction',async()=>{
+    const adapter=await mountNativeDpad(['dpad']);
+    const deferred:(()=>Promise<void>)[]=[];
+    adapter.afterSurfaceInput=action=>{deferred.push(action);return true;};
+
+    vi.useFakeTimers();
+    try {
+      const pad=dpadControls();
+      pad.down();
+      pad.advance(400);
+      pad.move(100,140);
+      pad.advance(80);
+      pad.move(100,100);
+      pad.move(100,65);
+      pad.advance(80);
+      expect(deferred).toHaveLength(3);
+      await act(async()=>{for(const action of deferred.splice(0))await action();});
+      expect(pad.bytes()).toEqual(['\x1b[A']);
+      const [, , repeatCurrent] = mocks.write.mock.lastCall!;
+      expect(repeatCurrent()).toBe(true);
+
+      pad.advance(80);
+      expect(deferred).toHaveLength(1);
+      pad.up();
+      expect(repeatCurrent()).toBe(false);
+      await act(async()=>{await deferred[0]();});
+      expect(pad.bytes()).toEqual(['\x1b[A']);
+    } finally {vi.useRealTimers();}
+  });
+
+  it('repeats a shifted native D-pad hold and resets the modifier on release',async()=>{
+    await mountNativeDpad(['dpad','shift']);
     vi.useFakeTimers();
     try {
       const pad=dpadControls();
