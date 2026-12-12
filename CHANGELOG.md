@@ -10,6 +10,38 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.44.0] - 2026-12-12
+
+### New
+
+- **agents:** navigate and skip Codex follow-up questions in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** answer multi-page Codex blocking questions natively ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **herdr:** answer Codex blocking notes with guarded native controls ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **herdr:** answer native checklists with guarded checkbox changes ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** edit an existing Codex custom answer natively on tmux ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** answer Codex blocking notes and custom choices in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** answer Codex's asynchronous Other choice in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **herdr:** edit existing Codex custom answers natively on managed hosts ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+### Fixed
+
+- **agents:** keep composer recovery and drafts in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** keep unsupported dialogs and startup states in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** keep native recorded question controls when input disconnects ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** keep Codex answer controls usable if the question remains open ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** refresh Agent activity reports without switching to Terminal ([#4651](https://github.com/mihazs/lazysh/pull/4651))
+- **agents:** keep unavailable OpenCode requests in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** keep recognized dialogs native while their input connection changes ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** stop directing users to Terminal from the native approval panel ([#4661](https://github.com/mihazs/lazysh/pull/4661))
+- **agents:** distinguish an empty Codex Other placeholder from a typed literal answer ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **agents:** restore the native composer after a Codex question leaves the screen ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **test:** allow real browser startup before validating its debug marker ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+### Under the hood
+
+- **zellij:** require a readable client count before native workspace restore ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+- **android:** distinguish the native PTY probe echo from an unreadable size reply ([#4668](https://github.com/mihazs/lazysh/pull/4668))
+
 ## [2.43.5] - 2026-12-11
 
 ### Fixed

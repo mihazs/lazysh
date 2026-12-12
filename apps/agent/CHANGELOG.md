@@ -1,5 +1,17 @@
 # @lazysh/agent
 
+## 2.44.0
+
+### Patch Changes
+
+- fix(test): allow real browser startup before validating its debug marker ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  The owned browser attach fixture uses the real startup budget and reports an exited child, missing marker or incomplete marker without changing endpoint validation or attachment behavior.
+
+  </details>
+
 ## 2.43.5
 
 No changes in this release.
