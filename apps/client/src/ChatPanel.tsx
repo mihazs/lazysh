@@ -52,7 +52,7 @@ import {AgentSearch,CopyButton,matchingIds,messageMarkdown,type Reading} from '.
 import {stepsBack} from './agentRewind';
 import {rewindNotes, useRewind} from './useRewind';
 import DialogDock from './AgentDialogDock';
-import {readDraft} from './agentDrafts';
+import {draftIsEmpty} from './agentDrafts';
 import {cachedConversation,conversationKey,rememberConversation} from './agentConversationCache';
 
 const plainPrompt=(message:Message)=>message.blocks.filter(block => block.type === 'text' && !block.card).map(block => block.text ?? '').join('\n');
@@ -862,7 +862,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
     const result=await rewind.cancel(rewindRecovery,()=>currentRecoverySource.current===recoverySource&&access.current());
     return result?.ok===true;
   };
-  const editFrom = async (message: Message,stillCurrent?:()=>boolean) => {
+  const editFrom = async (message: Message,stillCurrent?:()=>boolean|Promise<boolean>) => {
     const text = plainPrompt(message);
     const steps = stepsBack(prompts, prompts.findIndex(prompt => prompt.id === message.id));
     if (steps < 0 || !text.trim() || composing.current) return;
@@ -1122,7 +1122,7 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {rewindPicker && nativeInput && <RewindChooser sessionId={sessionId} picker={rewindPicker}
         available={!!pickerProof} busy={rewind.busy}
         note={rewind.note && t(rewindNotes[rewind.note])} prompts={rewindChoices} onCancel={async()=>{if(!rewind.note||await recoverRewind())rewindPicker.close();}}
-        onConfirm={async message=>{const result=await editFrom(message,()=>!!pickerProof&&currentPickerProof.current===pickerProof&&!readDraft(rewindPicker.draftKey));if(result?.ok && result.same)rewindPicker.close();}}/>}
+        onConfirm={async message=>{const result=await editFrom(message,async()=>!!pickerProof&&await draftIsEmpty(rewindPicker.draftKey)&&currentPickerProof.current===pickerProof);if(result?.ok && result.same)rewindPicker.close();}}/>}
       {!rewindPicker && rewindHolding &&
         <DialogDock sessionId={sessionId} dialog={{id:'codex-rewind-recovery',title:t('agentRewind'),allowStop:false,
           status:rewind.busy?t('agentRewinding'):undefined,alert:rewind.note&&t(rewindNotes[rewind.note]),
@@ -1223,12 +1223,16 @@ function RewindChooser({sessionId,picker,available,busy,note,prompts,onConfirm,o
   const [choice,setChoice]=useState<{id:string;steps:number;text:string}>();
   const [draftHeld,setDraftHeld]=useState(false);
   const chosen=prompts.find(prompt=>prompt.message.id===choice?.id&&prompt.steps===choice.steps&&prompt.text===choice.text);
-  const hasDraft=()=>!!readDraft(picker.draftKey);
-  const blocked=!available||busy||!!note;
-  const confirm=()=>{
+  const [checking,setChecking]=useState(false);
+  const blocked=!available||busy||!!note||checking;
+  const confirm=async()=>{
     if(blocked||!chosen?.text.trim())return;
-    if(hasDraft()){setDraftHeld(true);return;}
-    setDraftHeld(false);void onConfirm(chosen.message);
+    setChecking(true);
+    try {
+      const empty=await draftIsEmpty(picker.draftKey);
+      setDraftHeld(!empty);
+      if(empty)await onConfirm(chosen.message);
+    } finally {setChecking(false);}
   };
   return <DialogDock sessionId={sessionId} dialog={{
     id:'codex-rewind-chooser',title:t('agentRewind'),allowStop:false,
@@ -1236,6 +1240,6 @@ function RewindChooser({sessionId,picker,available,busy,note,prompts,onConfirm,o
     options:prompts.filter(prompt=>prompt.text.trim()).map(({message,text,steps})=>({label:text,current:chosen?.message.id===message.id,disabled:blocked,onSelect:()=>{setChoice({id:message.id,steps,text});setDraftHeld(false);}})),
     status:busy?t('agentRewinding'):!available?t('agentRewindUnavailable'):undefined,
     alert:draftHeld?t('agentRewindDraft'):note,
-    actions:[{id:'cancel',label:t('appCancel'),disabled:busy,onClick:()=>void onCancel()},{id:'rewind',label:t('agentRewindEdit'),tone:'primary',disabled:blocked||!chosen?.text.trim(),onClick:confirm}]
+    actions:[{id:'cancel',label:t('appCancel'),disabled:busy||checking,onClick:()=>void onCancel()},{id:'rewind',label:t('agentRewindEdit'),tone:'primary',disabled:blocked||!chosen?.text.trim(),onClick:()=>void confirm()}]
   }}/>;
 }
