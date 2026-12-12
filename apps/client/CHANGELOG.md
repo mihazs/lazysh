@@ -1,5 +1,153 @@
 # @lazysh/client
 
+## 2.44.0
+
+### Minor Changes
+
+- feat(agents): navigate and skip Codex follow-up questions in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Previous, Next, Back to main prompt, and Skip use the actions advertised by the exact live Codex question on tmux and updated managed Herdr. An already typed single-line answer can also be submitted unchanged or cleared and replaced. None of these actions sends a new prompt or requires opening Terminal.
+
+  </details>
+- feat(agents): answer multi-page Codex blocking questions natively ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Navigate questions, add notes or custom answers, and explicitly review unanswered questions without leaving Agent view. Multi-page guarded controls require a supporting running host; older managed guards keep their single-question functionality.
+
+  </details>
+- feat(herdr): answer Codex blocking notes with guarded native controls ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  A managed Herdr host that advertises the blocking-question capability supports native Codex custom answers and notes without leaving Agent view. Older hosts retain ordinary input and never receive unsupported notes keys.
+
+  </details>
+- feat(herdr): answer native checklists with guarded checkbox changes ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  The running managed Herdr guard advertises its supported checkbox and Codex question actions. Native controls stay in Agent view; unsupported actions remain disabled without requiring a switch to Terminal. Older guarded hosts retain ordinary input.
+
+  </details>
+- feat(agents): edit an existing Codex custom answer natively on tmux ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Recognize a verified single-line edited Other answer, move its caret to the end before clearing or submitting, and retain the question in Agent view. Unknown focus or wrapped values remain read-only; no generic choice key or automatic retry is sent.
+
+  </details>
+- feat(agents): answer Codex blocking notes and custom choices in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  For a verified single Codex blocking question on tmux, choose an option with a note or a custom answer in the native question card. The dedicated guarded key profile reads the selected option and typed note back before submitting, even while the agent report is Working. Changed or unsupported notes remain read-only in place.
+
+  </details>
+- feat(agents): answer Codex's asynchronous Other choice in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Enter a short custom answer directly in the follow-up card on tmux and updated managed Herdr. The app verifies the selected Other editor and its exact echoed answer before submitting once.
+
+  </details>
+- feat(herdr): edit existing Codex custom answers natively on managed hosts ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Updated managed Herdr guards verify the live caret of a complete single-line Other answer before moving to its end, clearing or submitting it. Older guards retain ordinary question controls without admitting unsupported editor keys; ambiguous or wrapped answers stay read-only.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): keep composer recovery and drafts in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  A refused, unavailable or uncertain input no longer offers Stage or Open terminal. Reconnect checks the native connection without resending or mirroring the retained draft, and confirmed retries remain explicit. Unsupported transports keep an unsent native draft until input is verified.
+
+  </details>
+- fix(agents): keep unsupported dialogs and startup states in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Unknown dialogs and secure prompts remain native read-only without asking the user to switch to Terminal. Native reconnect, launch, session and history controls stay in place; secrets are not collected through ordinary input.
+
+  </details>
+- fix(agents): keep native recorded question controls when input disconnects ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Single supported pending questions retain their native options, checkbox selections and unsent text while the input binding is busy or disconnected. Reconnect does not send anything. Ambiguous or unsupported calls remain read-only in Agent view rather than directing users to Terminal.
+
+  </details>
+- fix(agents): keep Codex answer controls usable if the question remains open ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  An acknowledged Enter is followed by a bounded live-screen check. If the question did not advance, the native card reports that it is still open and never repeats the key automatically.
+
+  </details>
+- test(zellij): require a readable client count before native workspace restore ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  The desktop acceptance fixture now uses the existing bounded read of the attached-client list. A temporarily empty response is not a client count: genuine zero, one and multiple-client observations keep their exact assertions.
+
+  </details>
+- fix(agents): refresh Agent activity reports without switching to Terminal ([#4651](https://github.com/mihazs/lazysh/pull/4651))
+
+  <details><summary>Details</summary>
+
+  The selected report shows its last reported state and can be refreshed from Activity. Refresh retrieves the same host's report; it doesn't imply live process state or open the Terminal.
+
+  </details>
+- test(android): distinguish the native PTY probe echo from an unreadable size reply ([#4668](https://github.com/mihazs/lazysh/pull/4668))
+
+  <details><summary>Details</summary>
+
+  Owned terminal-session diagnostics classify visible probe output without sending the command again or logging terminal text.
+
+  </details>
+- fix(agents): keep unavailable OpenCode requests in Agent view ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Unsupported requests remain read-only. When the waiting request cannot be verified, its native dock shows a held status until the service can positively list the request; no terminal handoff or guessed approval.
+
+  </details>
+- fix(agents): keep recognized dialogs native while their input connection changes ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  Recognized agent menus, checklists and ordinary text forms no longer direct users to Terminal. The same native controls and form draft stay visible while input is busy or disconnected; reconnecting does not send any key or draft. Unsupported secret and startup-only text input are still refused safely.
+
+  </details>
+- fix(agents): stop directing users to Terminal from the native approval panel ([#4661](https://github.com/mihazs/lazysh/pull/4661))
+
+  <details><summary>Details</summary>
+
+  The native panel still explains that it only answers waiting approval hooks.
+
+  </details>
+- fix(agents): distinguish an empty Codex Other placeholder from a typed literal answer ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  The native custom choice uses live faint/style and caret readback before writing, clearing or submitting. Literal Other answers remain editable and are submitted once. Unsupported older managed guards keep ordinary choices and text questions but cannot type into an unverified custom-choice editor; no Terminal handoff or automatic retry.
+
+  </details>
+- fix(agents): restore the native composer after a Codex question leaves the screen ([#4526](https://github.com/mihazs/lazysh/pull/4526))
+
+  <details><summary>Details</summary>
+
+  A final acknowledged native blocking-question answer followed by a recognized ordinary input editor now releases the question dock without waiting for the transcript receipt. A later request-only record is shown inline when its question is not on the live screen; regular Send remains held until its pending status is resolved. Neither path repeats an answer or switches views.
+
+  </details>
+
 ## 2.43.5
 
 ### Patch Changes

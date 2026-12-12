@@ -1,0 +1,8 @@
+- navigate and skip Codex follow-up questions in Agent view
+- answer multi-page Codex blocking questions natively
+- answer Codex blocking notes with guarded native controls
+- answer native checklists with guarded checkbox changes
+- edit an existing Codex custom answer natively on tmux
+- answer Codex blocking notes and custom choices in Agent view
+- answer Codex's asynchronous Other choice in Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.44.0
