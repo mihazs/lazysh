@@ -216,7 +216,7 @@ export default function TerminalPane({ session, active, swiping = false, typingA
   const [pasteBusy, setPasteBusy] = useState(false);
   const pasteView = useRef({active, connected: session.connected, id: session.id, adapter: session.adapter});
   pasteView.current = {active, connected: session.connected, id: session.id, adapter: session.adapter};
-  function writeInput(caller: InputCaller, data: string | string[], owner = inputOwner.current) {
+  function writeInput(caller: InputCaller, data: string | string[], owner = inputOwner.current, repeatCurrent?:()=>boolean) {
     // Toolbar keys and chords are typing too (keyboard input is seen as key events; wheel reports and gestures are not typing).
     if (caller === 'named-key' || caller === 'chord') markTyping();
     const snapshot = () => {
@@ -226,7 +226,8 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     };
     const dispatch = snapshot();
     const utf16Units = Math.min(65536, typeof data === 'string' ? data.length : data.reduce((size, step) => Math.min(65536, size + step.length), 0));
-    const pending = typeof data === 'string' ? api.write(session.id, data) : api.writeSequence(session.id, data);
+    const pending = typeof data !== 'string' ? api.writeSequence(session.id, data)
+      : repeatCurrent ? api.write(session.id, data, repeatCurrent) : api.write(session.id, data);
     return pending.catch(error => {
       const kind = error && typeof error === 'object' && 'kind' in error ? error.kind : undefined;
       const cause = kind === 'backpressure' ? 'queue-full' : kind === 'input_closed' ? 'channel-closed' : 'other';
@@ -1029,16 +1030,17 @@ export default function TerminalPane({ session, active, swiping = false, typingA
     if (!current() || document.hidden) return false;
     const adapter = session.adapter;
     const heldShift = repeatShift.current;
+    // Keep the repeat's owner through both the native surface and the bridge's admission queue.
+    const canDispatch = () => session.adapter === adapter && current() && !document.hidden && (!repeatOwner || repeat.current === repeatOwner);
     const dispatch = () => {
-      // Android may defer this write behind native input while the repeat owner changes.
-      if (session.adapter !== adapter || !current() || document.hidden || (repeatOwner && repeat.current !== repeatOwner)) return;
+      if (!canDispatch()) return;
       const state = modifierState.current;
       const prefix = `${state.ctrl || physical?.ctrlKey ? "Ctrl+" : ""}${state.meta || physical?.altKey ? "Alt+" : ""}${((heldShift ?? state.shift) && key.length > 1) || physical?.shiftKey ? "Shift+" : ""}`;
       try {
         const sequence = key.length === 1 ? modifiedTerminalText(key, state.ctrl || !!physical?.ctrlKey, state.meta || !!physical?.altKey) : parseChord(`${prefix}${key}`);
         // Application cursor-key mode (DECCKM) sends the unmodified cursor keys as SS3 sequences, as xterm does.
         const input = adapter.modes().applicationCursorKeys ? sequence.replace(/^\x1b\[([ABCDHF])$/, "\x1bO$1") : sequence;
-        const pending = writeInput('named-key', input, expectedOwner).catch(error => reportError(captureUiError(error)));
+        const pending = writeInput('named-key', input, expectedOwner, repeatOwner ? canDispatch : undefined).catch(error => reportError(captureUiError(error)));
         followLive();
         consumeModifiers();
         focusTerminal();

@@ -693,10 +693,13 @@ describe('expanded D-pad pointer ownership',()=>{
       expect(deferred).toHaveLength(3);
       await act(async()=>{for(const action of deferred.splice(0))await action();});
       expect(pad.bytes()).toEqual(['\x1b[A']);
+      const [, , repeatCurrent] = mocks.write.mock.lastCall!;
+      expect(repeatCurrent()).toBe(true);
 
       pad.advance(80);
       expect(deferred).toHaveLength(1);
       pad.up();
+      expect(repeatCurrent()).toBe(false);
       await act(async()=>{await deferred[0]();});
       expect(pad.bytes()).toEqual(['\x1b[A']);
     } finally {vi.useRealTimers();}
