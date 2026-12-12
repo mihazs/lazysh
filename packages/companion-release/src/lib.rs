@@ -10,7 +10,7 @@ mod metadata;
 #[cfg(feature = "test-support")]
 pub mod fake;
 
-pub use error::{Detail, Error, Kind, Result};
+pub use error::{Detail, Error, Kind, Lookup, Result};
 #[cfg(feature = "test-endpoint")]
 pub use http::Endpoint;
 pub use http::{valid_etag, Body, Checked, Config, Download, Publisher, Which};

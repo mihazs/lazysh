@@ -53,6 +53,7 @@ async fn run_with(
             error,
             phase: work.phase,
             detail: work.detail,
+            lookup: work.lookup,
         }),
     })
 }
@@ -79,7 +80,7 @@ async fn perform(
     let selection = publisher
         .select(&unix.target())
         .await
-        .map_err(|error| release::selection_error(error, &mut work.detail))?;
+        .map_err(|error| release::selection_error(error, &mut work.detail, &mut work.lookup))?;
     reject_newer(
         &version(host, lease, unix.command("lazysh-agent --version")?).await?,
         &selection.version,

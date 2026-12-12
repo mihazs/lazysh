@@ -190,6 +190,26 @@ it('retires pending failure observations with their source and ignores late clea
   expect(installed).not.toHaveBeenCalled();
 });
 
+it('keeps the fixed companion lookup stage alongside a connect failure',async()=>{
+  const base={kind:'companion_release_unavailable',phase:'checkingRelease',detail:'connect'};
+  install.mockRejectedValue({...base,lookup:'manifest'});
+  render(<CompanionInstallPanel sessionId="lookup-failure" onInstalled={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Install companion'}));await act(async()=>{});
+  const panel=screen.getByText('Host companion installation').closest('details')!;
+  expect(panel.dataset).toMatchObject({installLookup:'manifest',installDetail:'connect'});
+  expect(screen.getByRole('alert').textContent).toBe('This device could not complete the connection to the companion release server.');
+  for(const error of [
+    {...base,lookup:'manifest\n'},
+    {...base,lookup:'https://private.example'},
+    {...base,lookup:'release',phase:'verifying'},
+    {...base,lookup:'tag',kind:'ssh_error'},
+  ])expect(companionInstallFailure(error)).not.toHaveProperty('lookup');
+  install.mockRejectedValue(base);
+  fireEvent.click(screen.getByRole('button',{name:'Install companion'}));await act(async()=>{});
+  expect(panel.dataset.installLookup).toBeUndefined();
+  expect(screen.getByRole('alert').textContent).toContain('connection to the companion release server');
+});
+
 it('projects only complete tag recheck codes at the matching native failure boundary',async()=>{
   const base={kind:'companion_release_unavailable',phase:'verifying'};
   const codes=['body','json','ref','type','sha','status:100','status:403','status:429','status:599','status:other',
