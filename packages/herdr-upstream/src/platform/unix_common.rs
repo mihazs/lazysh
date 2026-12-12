@@ -452,26 +452,11 @@ pub(crate) fn remote_bridge_endpoint_path(readable_name: &str, short_name: &str)
 }
 
 pub(crate) fn remote_reattach_program(program: &str) -> String {
-    shell_quote(if program.is_empty() { "herdr" } else { program })
+    remote_reattach_argument(if program.is_empty() { "herdr" } else { program })
 }
 
 pub(crate) fn remote_reattach_argument(value: &str) -> String {
-    shell_quote(value)
-}
-
-fn shell_quote(value: &str) -> String {
-    if !value.is_empty()
-        && value.chars().all(|ch| {
-            ch.is_ascii_alphanumeric()
-                || matches!(
-                    ch,
-                    '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-'
-                )
-        })
-    {
-        return value.to_string();
-    }
-    format!("'{}'", value.replace('\'', "'\\''"))
+    crate::remote::shell_quote(value)
 }
 
 fn fits_unix_socket_path(path: &Path) -> bool {
