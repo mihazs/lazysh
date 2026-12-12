@@ -2640,9 +2640,9 @@ test('shows model, plan mode and context left in one header row without taking c
 });
 
 /** A host with Zellij 0.45.1 and one Claude Code agent in pane 7 of session `work`. Zellij is never restored, so the session is attached from Sessions. */
-async function openZellij(page:Page,testInfo:{project:{name:string}}) {
+async function openZellij(page:Page,testInfo:{project:{name:string}}, messages?:object[]) {
   await installBaseHost(page);
-  await page.addInitScript(()=>{
+  await page.addInitScript(messages=>{
     type Zellij={inputs:unknown[];tmuxCalls:number;inputError?:unknown;state:string;screen:string[];onKeys?:(input:Record<string,unknown>)=>void};
     const record:Zellij=(window as unknown as {zellijFixture:Zellij}).zellijFixture={inputs:[],tmuxCalls:0,state:'working',screen:[]};
     window.nativeFixtureInvoke=async(command,args)=>{
@@ -2659,20 +2659,35 @@ async function openZellij(page:Page,testInfo:{project:{name:string}}) {
       if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:'claude-thread',agent:'Claude Code',project:'/work',state:record.state,updatedAt:new Date().toISOString(),summary:'Working',paneId:'zellij:work:7',eventCount:4},
         {sessionId:'other-thread',agent:'Codex',project:'/other',state:'done',updatedAt:new Date().toISOString(),summary:'Done',paneId:'zellij:another:1',eventCount:2}]};
       if(command==='agent_reported_history_reference')return {schemaVersion:1,sessionId:String(args.agentSessionId),status:'available',reference:'4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedAt:'2026-11-09T10:00:00Z',paneId:'zellij:work:7'};
-      if(command==='agent_reported_conversation')return {schemaVersion:1,agent:'claude',view:'active_branch',nextOffset:0,hasMore:false,messages:[
+      if(command==='agent_reported_conversation')return {schemaVersion:1,agent:'claude',view:'active_branch',nextOffset:0,hasMore:false,messages:messages??[
         {id:'p',role:'user',blocks:[{type:'text',text:'Explain the build'}]},{id:'a',role:'assistant',blocks:[{type:'text',text:'The build uses Vite.'}]}]};
       if(command==='agent_watch_start')throw new Error('The channel could not open');
       if(command==='agent_watch_stop')return;
       if(command==='list_directory')return [];
       throw new Error(`Unexpected Zellij fixture command: ${command}`);
     };
-  });
+  },messages);
   await connectHost(page,'Fixture',testInfo.project.name==='phone');
   await (await workspaceControl(page,'Sessions')).click();
   await page.getByRole('button',{name:'List zellij sessions',exact:true}).click();await page.getByRole('button',{name:'Attach zellij work',exact:true}).click();
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
 }
 const zellijFixture=(page:Page)=>page.evaluate(()=>(window as unknown as {zellijFixture:{inputs:unknown[];tmuxCalls:number}}).zellijFixture);
+
+test('Zellij: the recorded Claude question follows its live page while the report says Working', async ({page},testInfo) => {
+  await openZellij(page,testInfo,askMessages([colorQuestion,sizeQuestion]));
+  const card = agentView(page).getByRole('region',{name:'Question',exact:true});
+  await expect(card.getByRole('button',{name:'Blue',exact:true})).toBeVisible();
+  await page.evaluate(rows => {
+    (window as unknown as {zellijFixture:{screen:string[]}}).zellijFixture.screen = rows;
+  },dialogScreen('claude-2.1.326-question-2-page2'));
+  const small = card.getByRole('button',{name:'Small',exact:true});
+  await expect(small).toBeVisible({timeout:8000});
+  await expect(card.getByRole('button',{name:'Show terminal'})).toHaveCount(0);
+  await small.click();
+  await expect(card.getByRole('alert')).toContainText('not sent');
+  expect((await zellijFixture(page)).inputs).toEqual([]);
+});
 
 test('Zellij: the Agent view follows the agent of the attached session and sends and stops through Zellij, and a pane that no longer runs it shows one notice',async({page},testInfo)=>{
   await openZellij(page,testInfo);

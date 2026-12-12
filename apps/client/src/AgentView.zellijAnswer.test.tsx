@@ -81,6 +81,23 @@ describe('a dialog open in the pane of the agent followed in Zellij',()=>{
 describe('the open question of the agent followed in Zellij',()=>{
   const card=()=>screen.getByRole('region',{name:'Question'});
   const click=async(name:string)=>{await act(async()=>{fireEvent.click(within(card()).getByRole('button',{name}));await vi.advanceTimersByTimeAsync(0);});};
+  it('follows the recorded Claude question page while Zellij still reports Working without sending keys', async () => {
+    const size = {question:'Pick a size', multiple:false, options:[{label:'Small'},{label:'Large'}]};
+    const host = zellij({state:'working', messages:ask([color,size]), screen:dialogScreen('claude-2.1.326-question-2-page1')});
+    await mount();
+    await advance(400);
+    expect(within(card()).getByRole('button',{name:'Blue'})).toBeTruthy();
+    host.screen = dialogScreen('claude-2.1.326-question-2-page2');
+    await advance(3200);
+    expect(within(card()).getByRole('button',{name:'Small'})).toBeTruthy();
+    expect(within(card()).queryByRole('button',{name:'Blue'})).toBeNull();
+    expect(calls('zellij_agent_screen')).toContainEqual({sessionId:'ssh',target:target('claude')});
+    expect(within(card()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    await advance(400);
+    await click('Small');
+    expect(within(card()).getByRole('alert').textContent).toContain('not sent');
+    expect(keys()).toEqual([]);
+  });
   it('sends the digit of the chosen option once through Zellij\'s own pane input',async()=>{
     zellij({messages:ask([color])});
     await mount();await advance(400);
