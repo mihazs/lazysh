@@ -158,10 +158,10 @@ async function submitOther(answer:TerminalControl['answer'],inspect=inspectOther
   fireEvent.click(button('Submit answer'));
 }
 
-it('answers the native custom Other choice and submits only the exact echoed value',async()=>{
+it.each(['Mosaic','café 日本'])('answers the native custom Other choice %s only after an exact echo',async(value)=>{
   const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
   const other=dialogScreen('codex-0.175.0-async-other');
-  const echoed=dialogScreen('codex-0.175.0-async-other-typed');
+  const echoed=dialogScreen('codex-0.175.0-async-other-typed').map(row=>row.replace('Mosaic',value));
   const sequence:DialogAnswer[]=[];
   const answer=async(body:DialogAnswer)=>{
     sequence.push(body);
@@ -170,11 +170,11 @@ it('answers the native custom Other choice and submits only the exact echoed val
     else if(body.kind==='edit_async_other'&&body.key==='submit') mounted.screenOf.set(text);
     return true;
   };
-  await submitOther(answer);
+  await submitOther(answer,inspectOther,value);
   await screen.findByText('What name should we use?',{}, {timeout:4000});
   expect(sequence.map(input=>input.kind)).toEqual(['pick','type_async_question','edit_async_other']);
   expect(sequence[0]).toMatchObject({rows:2,enter:false});
-  expect(sequence[1]).toMatchObject({text:'Mosaic',seen:other.slice(0,-1)});
+  expect(sequence[1]).toMatchObject({text:value,seen:other.slice(0,-1)});
   expect(sequence[2]).toEqual({kind:'edit_async_other',key:'submit',seen:echoed.slice(0,-1)});
   expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
 });

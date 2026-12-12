@@ -2795,6 +2795,21 @@ mod tests {
             .validate()
             .is_err());
         }
+        let unicode = Input::TypeAsyncQuestion {
+            text: "café 日本".into(),
+            seen: include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other.txt")
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+        };
+        let hex = "63 61 66 c3 a9 20 e6 97 a5 e6 9c ac";
+        assert_eq!(
+            unicode.keys("%1").unwrap(),
+            format!("send-keys -t %1 -H {hex}")
+        );
+        if let Some(bytes) = bytes_received_by_a_real_pane(unicode, 12) {
+            assert_eq!(bytes, hex);
+        }
         let edited =
             include_str!("../../src/test/agentDialogs/codex-0.175.0-async-other-typed.txt");
         assert!(Input::TypeAsyncQuestion {
