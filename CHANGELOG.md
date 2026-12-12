@@ -10,6 +10,20 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.44.2] - 2026-12-12
+
+### Fixed
+
+- **terminal:** preserve keyboard input order during native queue admission ([#4606](https://github.com/mihazs/lazysh/pull/4606))
+
+### Under the hood
+
+- **agents:** distinguish a missing report from a wrong pane in native tests ([#4656](https://github.com/mihazs/lazysh/pull/4656))
+- **android:** verify a full Agent view session on an owned tmux pane ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+- **android:** wait for the restored native Agent composer touch target ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+- **android:** wait for the live Agent view Stop control to settle before touch ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+- **android:** keep optional paste-focus evidence separate from strict input validation ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+
 ## [2.44.1] - 2026-12-12
 
 ### Fixed
