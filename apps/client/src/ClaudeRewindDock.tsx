@@ -21,17 +21,20 @@ const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 /** The first Enter opens Claude's separate restore choice. A second Enter is never inferred from the selected prompt. */
 export default function ClaudeRewindDock({rows,screen,sessionId,guard,control,answerable,onResult}:{rows:readonly string[];screen:ScreenSource;sessionId:string;guard:()=>Promise<boolean>;control?:TerminalControl;answerable:boolean;onResult:(source:ScreenSource,note?:'different'|'unread')=>void}) {
   const frame=frameOf(rows),signature=frame&&JSON.stringify(seen(frame));
-  const [ready,setReady]=useState<string>(),[phase,setPhase]=useState<Phase>('idle'),[armed,setArmed]=useState<{signature:string;choice:RestoreChoice;screen:ScreenSource;guard:()=>Promise<boolean>}>();
+  const [ready,setReady]=useState<string>(),[phase,setPhase]=useState<Phase>('idle'),[armed,setArmed]=useState<{signature:string;choice:RestoreChoice;sessionId:string;screen:ScreenSource;guard:()=>Promise<boolean>}>();
   const flying=useRef(false);
-  const latest=useRef({screen,guard,control,answerable});latest.current={screen,guard,control,answerable};
-  useEffect(()=>{setReady(undefined);setArmed(old=>old&&old.signature===signature&&old.screen===screen&&old.guard===guard?old:undefined);if(!signature)return;const timer=setTimeout(()=>setReady(signature),400);return()=>clearTimeout(timer);},[signature,screen,guard,sessionId]);
+  const live={sessionId,screen,guard,control,answerable};
+  const latest=useRef(live);latest.current=live;
+  const matches=(source:{sessionId:string;screen:ScreenSource;guard:()=>Promise<boolean>})=>source.sessionId===sessionId&&source.screen===screen&&source.guard===guard;
+  useEffect(()=>{setReady(undefined);setArmed(old=>old&&old.signature===signature&&matches(old)?old:undefined);if(!signature)return;const timer=setTimeout(()=>setReady(signature),400);return()=>clearTimeout(timer);},[signature,screen,guard,sessionId]);
   const supported=!!control?.claudeRewind&&answerable;
   const busy=!frame||!supported||!control?.ready||control.draftEmpty!==true||!!control.busy||flying.current||phase==='sending'||ready!==signature;
-  const current=()=>latest.current.screen===screen&&latest.current.guard===guard&&latest.current.answerable&&latest.current.control?.ready&&latest.current.control.claudeRewind;
+  const current=()=>matches(latest.current)&&latest.current.answerable&&latest.current.control?.ready&&latest.current.control.claudeRewind;
   const read=async()=>frameOf(await readScreen(screen));
   const send=async(before:Frame,key:Key)=>{
     if(!current()||!exact(before,await read())||!await guard()||!current()||!exact(before,await read()))return false;
-    return latest.current.control!.answer({kind:'claude_rewind',key,seen:seen(before)});
+    const active=latest.current.control;
+    return !!active&&active.draftEmpty===true&&current()&&await active.answer({kind:'claude_rewind',key,seen:seen(before)});
   };
   const settled=async(check:(next:Frame)=>boolean)=>{
     for(let n=0;n<20;n++){await pause(150);if(!current())return;const next=await read();if(next&&check(next))return next;}
@@ -47,7 +50,7 @@ export default function ClaudeRewindDock({rows,screen,sessionId,guard,control,an
         setPhase(now.kind==='list'&&await send(now,'dismiss')?'idle':'failed');return;
       }
       if(kind==='confirm'){
-        if(now.kind!=='restore'||approval?.signature!==JSON.stringify(now.rows)||approval.screen!==screen||approval.guard!==guard||approval.choice!==now.options[now.selected].choice){setPhase('stale');return;}
+        if(now.kind!=='restore'||approval?.signature!==JSON.stringify(now.rows)||!matches(approval)||approval.choice!==now.options[now.selected].choice){setPhase('stale');return;}
         const choice=approval.choice,key=choiceKeys[choice];
         if(!key||(risky(choice)&&!now.fullWarning)||!await send(now,key)){setPhase('failed');return;}
         if(choice==='cancel'){
@@ -89,7 +92,7 @@ export default function ClaudeRewindDock({rows,screen,sessionId,guard,control,an
       if(now.kind!=='restore'){setPhase('stale');return;}
       if(kind==='select'){
         const choice=now.options[now.selected].choice;
-        if(choiceKeys[choice]&&(!risky(choice)||now.fullWarning))setArmed({signature:JSON.stringify(now.rows),choice,screen,guard});
+        if(choiceKeys[choice]&&(!risky(choice)||now.fullWarning))setArmed({signature:JSON.stringify(now.rows),choice,sessionId,screen,guard});
       }
       setPhase('idle');
     } catch {setPhase('failed');} finally {flying.current=false;}
@@ -97,7 +100,7 @@ export default function ClaudeRewindDock({rows,screen,sessionId,guard,control,an
   const reconnect=reconnectDialog(control),status=nativeDialogStatus(control,supported,phase==='sending');
   if(!frame)return <DialogDock sessionId={sessionId} dialog={{id:'claude-rewind-unknown',title:t('agentRewind'),status:t('agentDialogUnrecognized'),children:<pre className="agent-dialog-screen">{rows.join('\n')}</pre>,actions:reconnect}}/>;
   if(frame.kind==='list')return <DialogDock sessionId={sessionId} dialog={{id:'claude-rewind-list',title:t('agentRewind'),body:frame.dialog.body,options:frame.dialog.options.map((option,index)=>({...option,current:index===frame.dialog.highlighted,disabled:busy||option.label==='(current)',onSelect:()=>void act('select',index)})),status,alert:phase!=='idle'&&phase!=='sending'?phaseNote(phase):undefined,actions:[{id:'cancel',label:t('agentPickerCancel'),disabled:busy,onClick:()=>void act('dismiss')},...reconnect]}}/>;
-  const selected=frame.options[frame.selected],confirmed=!!armed&&armed.signature===signature&&armed.choice===selected.choice;
+  const selected=frame.options[frame.selected],confirmed=!!armed&&armed.signature===signature&&armed.choice===selected.choice&&matches(armed);
   const finalLabels={both:'agentRewindConfirmBoth',conversation:'agentRewindConfirmConversation',code:'agentRewindConfirmCode',cancel:'agentRewindCancelRestore'} as const;
   const actions:DockAction[]=[
     ...selected.number>1?[{id:'previous',label:t('agentRewindPreviousOption'),disabled:busy,onClick:()=>void act('move',selected.number-1)}]:[],

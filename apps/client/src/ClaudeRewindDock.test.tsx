@@ -21,7 +21,7 @@ function mount(rows:string[],allowed=true) {
     return true;
   });
   const control:TerminalControl={ready:true,busy:false,failed:false,claudeRewind:allowed,draftEmpty:true,send:vi.fn(),stop:vi.fn(),retry:vi.fn(),answer,cycleMode:vi.fn(async()=>undefined)};
-  act(()=>publishComposerControl('s',control));return {...mounted,sent};
+  act(()=>publishComposerControl('s',control));return {...mounted,sent,control};
 }
 it('reads only the captured visible Claude restore semantics',()=>{
   expect(readClaudeRestore(full)).toMatchObject({kind:'restore',selected:0,code:true,fullWarning:true,prompt:'owned write marker'});
@@ -50,6 +50,20 @@ it('a changed restore screen invalidates confirmation and does not press Enter',
   await waitFor(()=>expect(screen.queryByRole('button',{name:'Confirm restore code and conversation'})).toBeNull());
   await ready('Restore code and conversation');fireEvent.click(button('Restore code and conversation'));
   await waitFor(()=>expect(screen.getByText('Code restore is unavailable until the full file warning is visible.')).toBeTruthy());
+  expect(sent).toEqual([]);
+});
+it('an edited draft during the final restore read prevents Enter',async()=>{
+  const {sent,screenOf,control}=mount(full);
+  await ready('Restore code and conversation');fireEvent.click(button('Restore code and conversation'));
+  await ready('Confirm restore code and conversation');
+  let finishRead!:()=>void;
+  const finalRead=new Promise<void>(resolve=>{finishRead=resolve;});
+  const readAgain=vi.fn<()=>Promise<void>>().mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockReturnValueOnce(finalRead);
+  screenOf.terminal.readAgain=readAgain;
+  fireEvent.click(button('Confirm restore code and conversation'));
+  await waitFor(()=>expect(readAgain).toHaveBeenCalledTimes(3));
+  await act(async()=>{publishComposerControl('s',{...control,draftEmpty:false});});
+  await act(async()=>{finishRead();});
   expect(sent).toEqual([]);
 });
 it('unverified backends cannot answer even a recognized restore frame',async()=>{
