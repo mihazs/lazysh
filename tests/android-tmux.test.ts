@@ -808,11 +808,23 @@ test('the tmux failure receipt separates typing, submission and pane echo withou
   const keys=[...codes(hold),'13',...codes(typed)].join('\n');
   expect(reportingAgentReceipt(`READY\nSUBMIT ${hold}\nSUBMIT unexpected`,keys,`> ${sent}`,[hold,sent,typed])).toEqual({
     ready:true, keys:27, enters:1, prompts:[
-      {typed:true,submitted:1,echoed:0},
-      {typed:false,submitted:0,echoed:1},
-      {typed:true,submitted:0,echoed:0},
+      {typed:true,submitted:1,echoed:0,frame:{keys:13,entered:true,outerEscapes:false,prefix:13,suffix:0}},
+      {typed:false,submitted:0,echoed:1,frame:{keys:13,entered:false,outerEscapes:false,prefix:0,suffix:9}},
+      {typed:true,submitted:0,echoed:0,frame:{keys:0,entered:false,outerEscapes:false,prefix:0,suffix:0}},
     ],
   });
+});
+
+test('the owned tmux receipt distinguishes a missing first key from a substituted middle key',()=>{
+  const prompt='type ab12cd34';
+  const keys=['27',...codes(prompt.slice(1)),'27','13',...codes('type abX2cd34'),'10'].join('\n');
+  const receipt=reportingAgentReceipt('READY',keys,'',[prompt,prompt]);
+  expect(receipt.prompts.map(({frame})=>frame)).toEqual([
+    {keys:12,entered:true,outerEscapes:true,prefix:0,suffix:12},
+    {keys:13,entered:true,outerEscapes:false,prefix:7,suffix:5},
+  ]);
+  expect(JSON.stringify(receipt)).not.toContain('ab12cd34');
+  expect(JSON.stringify(receipt)).not.toContain('abX2cd34');
 });
 
 // The real stand-in agent reports to the real companion from a real tmux pane, as it will for the packaged app.
@@ -838,10 +850,10 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX || !proc
     await wait(async()=>(await log()).includes('\nHOLD\n'));
     await wait(async()=>(await keys(`${tmux} capture-pane -p -J ${target}`)).includes('esc to interrupt'));
     expect(await keys(`${tmux} capture-pane -p -J ${target}`)).toContain(`> ${agent!.hold}`);
+    const untouched={typed:false,submitted:0,echoed:0,frame:{keys:0,entered:false,outerEscapes:false,prefix:0,suffix:0}};
     expect(await owned.reportingAgentDiagnostic()).toEqual({ready:true,keys:14,enters:1,prompts:[
-      {typed:true,submitted:1,echoed:1},
-      {typed:false,submitted:0,echoed:0},
-      {typed:false,submitted:0,echoed:0},
+      {typed:true,submitted:1,echoed:1,frame:{keys:13,entered:true,outerEscapes:false,prefix:13,suffix:0}},
+      untouched,untouched,
     ]});
     await keys(`${tmux} resize-window ${target} -a`);
     await keys(`${tmux} set-buffer '${agent!.sent}' && ${tmux} paste-buffer -p ${target} && ${tmux} send-keys ${target} Enter`);

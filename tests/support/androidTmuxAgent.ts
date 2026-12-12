@@ -35,9 +35,22 @@ const lines=(text:string)=>text.split('\n').filter(Boolean);
 export function reportingAgentReceipt(log:string,keys:string,pane:string,prompts:readonly string[]) {
   const rows=lines(log),keyRows=lines(keys);
   const received=keyRows.map(key=>/^[0-9]{1,3}$/.test(key)?String.fromCharCode(Number(key)):'\ufffd').join('');
-  return {ready:rows.includes('READY'),keys:keyRows.length,enters:keyRows.filter(key=>key==='13' || key==='10').length,
-    prompts:prompts.map(prompt=>({typed:received.includes(prompt),submitted:rows.filter(row=>row===`SUBMIT ${prompt}`).length,
-      echoed:pane.split(`> ${prompt}`).length-1}))};
+  const enters=keyRows.flatMap((key,index)=>key==='13'||key==='10'?[index]:[]);
+  let start=0;
+  return {ready:rows.includes('READY'),keys:keyRows.length,enters:enters.length,
+    prompts:prompts.map((prompt,index)=>{
+      // Compare ordered Enter-delimited receiver frames; do not publish codes or fixture text.
+      const enter=enters[index],end=enter??keyRows.length;
+      const outerEscapes=end-start>=2&&keyRows[start]==='27'&&keyRows[end-1]==='27';
+      const frame=keyRows.slice(start+Number(outerEscapes),end-Number(outerEscapes)),expected=codes(prompt);
+      start=enter===undefined?keyRows.length:enter+1;
+      const length=Math.min(frame.length,expected.length);
+      let prefix=0,suffix=0;
+      while(prefix<length&&frame[prefix]===expected[prefix])prefix++;
+      while(prefix+suffix<length&&frame.at(-1-suffix)===expected.at(-1-suffix))suffix++;
+      return {typed:received.includes(prompt),submitted:rows.filter(row=>row===`SUBMIT ${prompt}`).length,
+        echoed:pane.split(`> ${prompt}`).length-1,frame:{keys:frame.length,entered:enter!==undefined,outerEscapes,prefix,suffix}};
+    })};
 }
 
 /**
