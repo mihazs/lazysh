@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {act, cleanup, configure, fireEvent, screen, waitFor} from '@testing-library/react';
+import {act, cleanup, configure, fireEvent, screen, waitFor, within} from '@testing-library/react';
 import {publishComposerControl} from './agentDialogAnswer';
 import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 import {t} from './i18n/core';
@@ -57,6 +57,10 @@ it('confirms the ticked servers: the highlight goes to the confirming row and is
   const confirm = await screen.findByRole('button', {name: 'Enable selected'});
   await ready(confirm);
   fireEvent.click(confirm);
+  const review = within(await screen.findByRole('region', {name: t('agentPickerDangerTitle')}));
+  expect(review.getAllByRole('listitem').map(item => item.textContent)).toEqual(['demo']);
+  expect(answers).toEqual([]);
+  fireEvent.click(review.getByRole('button', {name: t('agentPickerDangerApply')}));
   await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
   expect(answers.map(body => body.kind === 'pick' ? [body.rows, body.enter, body.space] : body)).toEqual([[2, false, undefined], [0, true, undefined]]);
 });
