@@ -1226,6 +1226,7 @@ mod tests {
                 .env("XDG_RUNTIME_DIR", &self.home)
                 .env("XDG_CACHE_HOME", &self.home)
                 .env("XDG_CONFIG_HOME", &self.home)
+                .env("TMPDIR", &self.home)
                 .output();
             if let Some(client) = self.client.as_mut() {
                 let _ = client.kill();
@@ -1271,6 +1272,23 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n")
     }
+
+    #[cfg(unix)]
+    fn owned_zellij_log(home: &std::path::Path) -> std::io::Result<String> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        const LIMIT: u64 = 8192;
+        // Zellij 0.45.1 roots its normal client/server log in TMPDIR, beneath the real UID.
+        let uid = unsafe { libc::getuid() };
+        let mut file =
+            std::fs::File::open(home.join(format!("zellij-{uid}/zellij-log/zellij.log")))?;
+        file.seek(SeekFrom::Start(
+            file.metadata()?.len().saturating_sub(LIMIT),
+        ))?;
+        let mut bytes = Vec::new();
+        file.take(LIMIT).read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
     #[cfg(unix)]
     #[tokio::test]
     #[ignore = "requires zellij on PATH; runs an isolated temporary session"]
@@ -1281,8 +1299,15 @@ mod tests {
         use std::sync::{Arc, Mutex};
         use tauri::Manager;
         let home = Isolated::new();
-        let (app, id) = home.session_on_process_path().await;
-        let fixture_version = home.command("zellij").arg("--version").output().unwrap();
+        let tmp = home.path().to_str().unwrap();
+        let path = std::env::var("PATH").unwrap();
+        let (app, id) = home.session_with(&[("PATH", &path), ("TMPDIR", tmp)]).await;
+        let command = || {
+            let mut command = home.command("zellij");
+            command.env("TMPDIR", tmp);
+            command
+        };
+        let fixture_version = command().arg("--version").output().unwrap();
         assert!(fixture_version.status.success());
         let host = Host::resolve(&app.state(), &app.state(), &id, &lease())
             .await
@@ -1297,8 +1322,7 @@ mod tests {
             "the real local host and owned Zellij display use the same executable version"
         );
         let name = format!("ls-{}", uuid::Uuid::new_v4().simple());
-        let created = home
-            .command("zellij")
+        let created = command()
             .args(["attach", "--create-background", &name])
             .output()
             .unwrap();
@@ -1309,8 +1333,15 @@ mod tests {
             client: None,
             drain: None,
         };
-        let zellij = |args: &[&str]| home.command("zellij").args(args).output().unwrap();
-        let state = || session_state(zellij, &name);
+        let zellij = |args: &[&str]| command().args(args).output().unwrap();
+        let state = || {
+            let log = owned_zellij_log(home.path());
+            let state = session_state(zellij, &name);
+            match log {
+                Ok(log) => format!("{state}\nOwned Zellij log tail:\n{log}"),
+                Err(error) => format!("{state}\nOwned Zellij log unavailable: {error}"),
+            }
+        };
         let listed = until("a listed session", state, || async {
             let sessions = ok(crate::multiplexer::multiplexer_sessions(
                 app.state(),
@@ -1332,7 +1363,7 @@ mod tests {
         // The client gives the headless session focus state: only an attached client has an active tab.
         let (pty, mut builder) = zellij_client();
         builder.args(["attach", &name]);
-        for (key, value) in home.command("zellij").get_envs() {
+        for (key, value) in command().get_envs() {
             match value {
                 Some(value) => builder.env(key, value),
                 None => builder.env_remove(key),
