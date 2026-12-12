@@ -113,7 +113,12 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
       const turn = turning.current;
       if (turn) {
         const arrived = index === turn.index && Math.abs(node.scrollLeft - index * node.clientWidth) < 1;
-        if (!arrived && performance.now() < turn.until) return;
+        const remaining = turn.until - performance.now();
+        if (!arrived && remaining > 0) {
+          // A stalled animation may send no more scroll events.
+          timer = window.setTimeout(settle, Math.ceil(remaining));
+          return;
+        }
         turning.current = null;
       }
       if (index !== currentRef.current) select(index);
