@@ -1379,3 +1379,35 @@ it('keeps manual destination errors native without a terminal handoff',async()=>
   expect(within(notice).getByRole('button',{name:t('agentReceiptInputReconnect')})).toBeTruthy();
   expect(box().value).toBe('manual draft');expect(inputs()).toEqual([]);
 });
+
+it('mirrors a ten-line Claude draft in guarded chunks and holds Send until readback completes',async()=>{
+  const rowsFor=(value:string)=>{const lines=value.split('\n').map((line,index)=>index===0?`❯ ${line}`:`  ${line}`);return [...Array(50-lines.length-3).fill(''),'─'.repeat(100),...lines,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];};
+  const caret={x:2,y:47};
+  const pane=paneScreen(rowsFor(''),undefined,caret);let shown='';
+  vi.mocked(invoke).mockImplementation((command,args)=>{
+    const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
+    if(input?.kind==='insert'){
+      shown+=input.text;
+      caret.x=2+shown.slice(shown.lastIndexOf('\n')+1).length;
+      pane.show(rowsFor(shown));
+    }
+    return tmuxChatReply(command,args);
+  });
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/long-chunks.jsonl')});
+  const draft=Array.from({length:10},(_,i)=>`Owned draft line ${i+1}`).join('\n');type(draft);
+  expect(await screen.findByText(t('agentMirrorSyncing'))).toBeTruthy();
+  expect(sendButton().disabled).toBe(true);
+  await waitFor(()=>expect(screen.queryByText(t('agentMirrorSyncing'))).toBeNull(),{timeout:5000});
+  expect(shown).toBe(draft);
+  expect(inputs().map(action=>(action.input as {kind:string}).kind)).toEqual(Array(5).fill('insert'));
+  expect(box().value).toBe(draft);
+});
+
+it('keeps a clipped long Claude draft in the native composer without writing any prefix',async()=>{
+  const pane=paneScreen([...Array(45).fill(''),...claudeBox('')]);
+  mount({screen:pane.source,conversation:mirrorOf('/mirror/long-clipped.jsonl')});
+  const draft=('This is an owned synthetic prose draft that stays in the composer. '.repeat(40)).slice(0,2000).trimEnd();
+  type(draft);
+  expect(await screen.findByText(t('agentMirrorUnverified'))).toBeTruthy();
+  expect(box().value).toBe(draft);expect(inputs()).toEqual([]);
+});

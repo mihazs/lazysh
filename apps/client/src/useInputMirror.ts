@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {readScreenBox, type InputBox} from './agentInputLift';
+import {claudeBoxViewport,readScreenBox, type InputBox} from './agentInputLift';
 import type {ScreenSource} from './AgentPickerDock';
 
 /** What each conversation's composer and the agent's input box last agreed on, as text: it outlives the composer, as its draft does. */
@@ -21,9 +21,42 @@ const until = async (read: () => InputBox, wait: Wait, done: (box: InputBox) => 
   return false;
 };
 const textOf = (box: InputBox) => box.kind === 'text' ? box.text : '';
-export type WriteOutcome = 'synced' | 'skipped' | 'stuck' | 'failed' | 'unreadable';
+export type WriteOutcome = 'synced' | 'skipped' | 'stuck' | 'failed' | 'unreadable' | 'unverified';
 /** The most clear rounds (Ctrl+E, then Ctrl+U for each line and break) one write makes: each one removes at least a line, and a round that changes nothing is tried once more. */
 const clearRounds = 4;
+// Claude Code 2.1.326 collapses >800 chars or >3 lines. Leave margin, and split inside text, never at a newline or trailing blank.
+const claudeNeedsChunks=(text:string)=>text.length>650||text.split('\n').length>3;
+function claudeChunks(text:string):string[]|undefined {
+  if(!claudeNeedsChunks(text))return [text];
+  // shortcut: plain pane rows cannot verify a long draft with wide characters or ambiguous whitespace.
+  if(!/^[ -ɏ\n]+$/.test(text)||text.trim()!==text||/ $/m.test(text))return undefined;
+  const parts:string[]=[];
+  for(let start=0;start<text.length;){
+    let end=Math.min(start+650,text.length),breaks=0;
+    for(let at=start;at<end;at++)if(text[at]==='\n'&&++breaks===3){end=at;break;}
+    if(end<text.length)while(end>start&&(/\s/.test(text[end])||/\s/.test(text[end-1])))end--;
+    if(end===start)return undefined;
+    parts.push(text.slice(start,end));start=end;
+  }
+  return parts;
+}
+
+// Conservative capacity estimate; every actual prefix must still read back exactly.
+function claudeFits(text:string,viewport:{columns:number;rows:number}):boolean {
+  const width=viewport.columns-4;
+  let rows=0;
+  if(width<2)return false;
+  for(const line of text.split('\n')){
+    let used=0;rows++;
+    for(const word of line.split(' ')){
+      if(word.length>=width)return false;
+      const next=used+1+word.length;
+      if(next>=width){rows++;used=word.length;}else used=next;
+    }
+  }
+  return rows<=viewport.rows;
+}
+
 /** Makes the agent's input box hold `text` (Agent to TUI). Fails closed: a box that cannot be lifted, that shows a recalled history entry, or that holds text
  * typed there since the last sync (`last`), is left as it is; a box that does not empty after the clear rounds is not written to. Nothing is submitted.
  * Text the box already holds, with the caret at its end, is not cleared: only what the composer added is pasted and the box is read back (a mismatch clears and pastes the whole text).
@@ -31,29 +64,53 @@ const clearRounds = 4;
  * Text that two rounds do not move, or that is not a part of what was cleared and stays, is the agent's own suggestion drawn back into the emptied box (Claude Code does,
  * and a screen with no faint cells reads it as text): it is typed over by the paste, and the paste is read back. `onBox` is told what the box holds after each round, so the caller's record never differs from it.
  * shortcut: a box that swallows the keys looks the same as a suggestion; the read back after the paste then says `stuck`, with the pasted text mixed into it. */
-export async function replaceBox({read, writer, text, last, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onBox}: {
-  read: () => InputBox; writer: BoxWriter; text: string; last: string; wait?: Wait; onBox?: (text: string) => void;
+export async function replaceBox({read, writer, text, last, agent, viewport, current=()=>true, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onBox}: {
+  read: () => InputBox; writer: BoxWriter; text: string; last: string; agent?:string; viewport?:{columns:number;rows:number}; current?:()=>boolean; wait?: Wait; onBox?: (text: string) => void;
 }): Promise<WriteOutcome> {
   let box = read();
   if (box.kind === 'unknown' || box.kind === 'text' && box.history) return 'unreadable';
   let shown = textOf(box);
   if (shown === text) return 'synced';
   if (shown !== last) return 'skipped';
+  const claude=agent==='Claude Code', full=claude?claudeChunks(text):[text];
+  if(!full||(claude&&full.length>1&&viewport&&!claudeFits(text,viewport)))return 'unverified';
+  const chunked=full.length>1;
+  if(chunked&&box.kind==='text'&&box.caret===undefined)return 'unverified';
+  const pasteChunks=async(prefix:string,parts:readonly string[]):Promise<WriteOutcome>=>{
+    const exact=(now:InputBox)=>now.kind==='text'&&!now.history&&now.text===prefix&&now.caret===prefix.length;
+    for(const [index,part] of parts.entries()){
+      if(!current())return 'skipped';
+      if((index>0||!!prefix)&&!exact(read()))return 'unverified';
+      if(!await writer.insert(part))return 'failed';
+      prefix+=part;
+      if(!await until(read,wait,exact))return 'unverified';
+      onBox?.(prefix);
+    }
+    return 'synced';
+  };
   const atEnd = box.kind === 'text' && (box.caret === undefined || box.caret >= shown.length);
-  if (shown && atEnd && text.startsWith(shown)) {
-    if (!await writer.insert(text.slice(shown.length))) return 'failed';
-    if (await until(read, wait, now => textOf(now) === text)) return 'synced';
-    // The box is not what was pasted: whatever it holds now is cleared and the whole text pasted, unless it was typed in.
-    box = read();
-    if (box.kind === 'unknown' || box.kind === 'text' && box.history) return 'unreadable';
-    shown = textOf(box);
-    if (shown === text) return 'synced';
-    if (!shown.startsWith(last) || !text.startsWith(shown)) return 'skipped';
-    onBox?.(shown);
+  const suffix=text.slice(shown.length);
+  if (shown && atEnd && text.startsWith(shown) && (!claude||!suffix.startsWith('\n'))) {
+    if(claude&&(chunked||claudeNeedsChunks(suffix))){
+      const chunks=claudeChunks(suffix);
+      if(chunks)return pasteChunks(shown,chunks);
+      // A suffix starting in whitespace may be valid as part of the whole draft.
+    } else {
+      if (!await writer.insert(suffix)) return 'failed';
+      if (await until(read, wait, now => textOf(now) === text)) return 'synced';
+      // The box is not what was pasted: whatever it holds now is cleared and the whole text pasted, unless it was typed in.
+      box = read();
+      if (box.kind === 'unknown' || box.kind === 'text' && box.history) return 'unreadable';
+      shown = textOf(box);
+      if (shown === text) return 'synced';
+      if (!shown.startsWith(last) || !text.startsWith(shown)) return 'skipped';
+      onBox?.(shown);
+    }
   }
   let inert = false;
   for (let round = 0, unmoved = 0; shown; round++) {
     if (round === clearRounds) return 'stuck';
+    if(chunked&&!current())return 'skipped';
     if (!await writer.clear(shown.split('\n').length, true)) return 'failed';
     if (await until(read, wait, now => now.kind === 'empty')) {onBox?.(''); break;}
     // What is left: text a caret that was not at the end, or a box taller than the rows cleared, left behind (a part of what was shown, cleared once more), or text that came
@@ -67,12 +124,13 @@ export async function replaceBox({read, writer, text, last, wait = ms => new Pro
     onBox?.(left);
   }
   if (!text) return 'synced';
+  if(chunked)return pasteChunks('',full);
   if (!await writer.insert(text)) return 'failed';
   return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
 }
 
 /** What the line under the field says: text taken, a write running, or why one did not happen (`other` text in the box, the terminal `failed` to take it, the box would not empty). */
-export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck';
+export type MirrorNote = 'synced' | 'syncing' | 'other' | 'failed' | 'stuck' | 'unverified';
 /** One reading of the agent's input box against the composer draft and the text both last held: the view the person typed in last wins.
  * The box is taken into the composer only when the composer holds nothing typed since (it is empty or still the last text), and a box
  * that is unchanged since the last sync never overwrites the composer. `unknown` changes nothing. */
@@ -95,7 +153,7 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   /** Puts the text into the composer, caret where the terminal's caret was (else at its end). */ adopt: (text: string, caret?: number) => void;
 }): {note: MirrorNote; retry?: () => void} | undefined {
   // `taken` is the text last put into the composer, `problem` why the box does not hold the draft, `syncing` that a write is running.
-  const [state, setState] = useState<{key: string; taken?: string; problem?: 'other' | 'failed' | 'stuck'; syncing?: true}>({key: mirrorKey});
+  const [state, setState] = useState<{key: string; taken?: string; problem?: 'other' | 'failed' | 'stuck' | 'unverified'; syncing?: true}>({key: mirrorKey});
   const retrying = useRef(false);
   const writing = useRef(false);
   /** The draft last written (or refused): one try for each text, so a refusal is not repeated until the person types on. A write the host failed
@@ -103,8 +161,8 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
   const tried = useRef<{key: string; draft: string; retries: number} | undefined>(undefined);
   const again = useRef(false);
   const [written, setWritten] = useState(0);
-  const latest = useRef({draft, hold, paused, adopt, mirrorKey});
-  latest.current = {draft, hold, paused, adopt, mirrorKey};
+  const latest = useRef({draft, hold, paused, adopt, mirrorKey,screen});
+  latest.current = {draft, hold, paused, adopt, mirrorKey,screen};
   const read = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     if (!screen?.readRows || !agent || !active) {read.current = undefined; return;}
@@ -151,7 +209,7 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       const read = () => readScreenBox(screen!, agent!).box;
       // What the box holds after the write, as the clear rounds left it: the record of the last sync never differs from it.
       let boxText = synced.get(mirrorKey) ?? '';
-      void replaceBox({read, writer: writerForKey, text: draft, last: boxText, onBox: now => synced.set(mirrorKey, boxText = now)})
+      void replaceBox({read, writer: writerForKey, text: draft, last: boxText, agent,viewport:agent==='Claude Code'?claudeBoxViewport(screen!):undefined,current:()=>latest.current.screen===screen&&latest.current.mirrorKey===mirrorKey&&latest.current.draft===draft&&!latest.current.hold&&!latest.current.paused,onBox: now => synced.set(mirrorKey, boxText = now)})
         .catch(() => 'failed' as const).then(outcome => {
           writing.current = false;
           // A write the host failed is tried again, a pause apart, before the line says so.
@@ -163,7 +221,7 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
             return;
           }
           // A box that cannot be lifted (no agent screen there yet, a recalled history entry) is not "other text in the box": no note.
-          const problem = ({skipped: 'other', failed: 'failed', stuck: 'stuck'} as const)[outcome as 'skipped' | 'failed' | 'stuck'];
+          const problem = ({skipped: 'other', failed: 'failed', stuck: 'stuck', unverified:'unverified'} as const)[outcome as 'skipped' | 'failed' | 'stuck' | 'unverified'];
           // An emptied draft over a box that shows its agent's suggestion again: the box holds that, and it is not taken as a draft.
           if (outcome === 'synced') synced.set(mirrorKey, draft || boxText);
           setState({key: mirrorKey, problem});

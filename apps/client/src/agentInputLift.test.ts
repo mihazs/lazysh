@@ -19,6 +19,11 @@ describe('liftInputBox on recorded screens', () => {
     expect(claude('claude-input-lines')).toEqual({kind: 'text', text: 'line one\nline two'});
     expect(codex('codex-input-lines')).toEqual({kind: 'text', text: `hello wor ${wrapped}\nline two`});
   });
+  it('reads the exact captured bounded-paste prose across Claude’s actual soft wrap margin',()=>{
+    const wide=Array.from({length:60},(_,i)=>`Section ${i+1} contains synthetic reference ${(i+1)*37} and remains unsent.`).join(' ').slice(0,2000).trimEnd();
+    expect(claude('claude-input-long-visible-140')).toEqual({kind:'text',text:wide});
+    expect(claude('claude-input-long-ten-lines')).toEqual({kind:'text',text:Array.from({length:10},(_,index)=>`Line ${index+1}: this is the owned draft.`).join('\n')});
+  });
   it('reads a box that shows the editor hint on its status row, and a recalled history entry', () => {
     expect(claude('claude-input-lines-editor-hint')).toEqual({kind: 'text', text: 'line one\nline two\nline threeor'});
     expect(claude('claude-input-history')).toEqual({kind: 'text', text: 'second old prompt that is long enough', history: true});

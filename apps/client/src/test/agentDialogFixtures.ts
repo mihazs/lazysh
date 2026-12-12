@@ -56,6 +56,8 @@ export const fixtures: readonly Fixture[] = [
   none('claude-input-history', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-lines-editor-hint', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
+  none('claude-input-long-ten-lines', 'Claude Code', '2.1.326', 'ten synthetic lines after bounded native mirroring (#4372)'),
+  none('claude-input-long-visible-140', 'Claude Code', '2.1.326', '2,000-character synthetic prose fully visible at 140 columns (#4372)'),
   none('claude-input-typed', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   none('claude-input-wrapped', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
   choice('codex-0.172.0-model-scrolled', 'Codex', '0.172.0', 'model', 'none', 8, 7),

@@ -1,4 +1,4 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {mirrorStep,replaceBox} from './useInputMirror';
 import type {InputBox} from './agentInputLift';
 
@@ -116,4 +116,64 @@ it('replaceBox tells what each round left in the box, so a later write is not re
   const box=live(text('a\nb\nc'),{clear:lines=>lines===3?text('c'):{kind:'empty'}});
   expect(await box.run('new','a\nb\nc',value=>kept.push(value))).toBe('synced');
   expect(kept).toEqual(['c','']);
+});
+
+it.each([
+  ['ten lines',Array.from({length:10},(_,index)=>`Line ${index+1}: this is the owned draft.`).join('\n')],
+  ['two thousand characters',('This is an owned synthetic prose draft that stays in the composer. '.repeat(40)).slice(0,2000).trimEnd()],
+])('mirrors Claude %s inline without a pasted text token',async(_,draft)=>{
+  let current:InputBox={kind:'empty'};
+  const inserted:string[]=[];
+  const writer={
+    clear:async()=>{current={kind:'empty'};return true;},
+    insert:async(value:string)=>{
+      inserted.push(value);
+      if(value.length>800||value.split('\n').length>3||value.startsWith('\n')) current={kind:'unknown'};
+      else {
+        const echoed=(current.kind==='text'?current.text:'')+value;
+        current={...text(echoed),caret:echoed.length};
+      }
+      return true;
+    },
+  };
+  expect(await replaceBox({read:()=>current,writer,text:draft,last:'',agent:'Claude Code',viewport:{columns:140,rows:20},wait:idle})).toBe('synced');
+  expect(current).toEqual({...text(draft),caret:draft.length});
+  expect(inserted.length).toBeGreaterThan(1);
+  expect(inserted.join('')).toBe(draft);
+});
+
+it('does not insert another Claude draft chunk without exact prefix readback',async()=>{
+  const draft='owned text '.repeat(200).trimEnd();
+  let writes=0;
+  const writer={clear:async()=>true,insert:async()=>{writes++;return true;}};
+  expect(await replaceBox({read:()=>({kind:'empty'}),writer,text:draft,last:'',agent:'Claude Code',wait:idle})).toBe('unverified');
+  expect(writes).toBe(1);
+});
+
+it.each(['','owned text '])('halts long mirroring without a visible caret after prefix %j',async(initial)=>{
+  const draft='owned text '.repeat(140).trimEnd();
+  let shown=initial;
+  const writer={clear:vi.fn(async()=>true),insert:vi.fn(async(value:string)=>{shown+=value;return true;})};
+  expect(await replaceBox({read:()=>shown?text(shown):{kind:'empty'},writer,text:draft,last:initial,agent:'Claude Code',wait:idle})).toBe('unverified');
+  expect(writer.insert).toHaveBeenCalledTimes(initial?0:1);
+  expect(writer.clear).not.toHaveBeenCalled();
+});
+
+
+it('keeps a too-tall Claude draft native without starting an unverifiable partial paste',async()=>{
+  const draft=('This is an owned synthetic prose draft that stays in the composer. '.repeat(40)).slice(0,2000).trimEnd();
+  const writer={clear:vi.fn(async()=>true),insert:vi.fn(async()=>true)};
+  expect(await replaceBox({read:()=>({kind:'empty'}),writer,text:draft,last:'',agent:'Claude Code',viewport:{columns:100,rows:20},wait:idle})).toBe('unverified');
+  expect(writer.insert).not.toHaveBeenCalled();expect(writer.clear).not.toHaveBeenCalled();
+});
+
+
+it('halts chunked Claude mirroring when the draft changes after a confirmed prefix',async()=>{
+  const draft='owned text '.repeat(200).trimEnd();
+  let shown='',current=true;
+  const writer={clear:async()=>true,insert:vi.fn(async(value:string)=>{shown+=value;current=false;return true;})};
+  const onBox=vi.fn();
+  expect(await replaceBox({read:()=>shown?{...text(shown),caret:shown.length}:{kind:'empty'},writer,text:draft,last:'',agent:'Claude Code',current:()=>current,wait:idle,onBox})).toBe('skipped');
+  expect(writer.insert).toHaveBeenCalledOnce();
+  expect(onBox).toHaveBeenCalledExactlyOnceWith(shown);
 });
