@@ -5009,9 +5009,9 @@ class NativeWorkspaceTest {
     @Test fun ownedMoshSurvivesBusyBackgroundThroughRealUi() = ownedSshUi(false, false, true)
     @Test fun ownedMoshUploadsLargeClipboardImageThroughRealUi() = ownedSshUi(false, requireAttachments = true)
     @Test fun ownedTmuxThroughRealUi() = ownedSshUi(false, requireTmux = true)
-    @Test fun ownedTmuxAgentViewThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = true)
-
-    @Test fun ownedTmuxAgentSessionThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = true, requireTmuxAgentSession = true)
+    @Test fun ownedTmuxAgentViewThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = "report")
+    @Test fun ownedTmuxOpenCodeAgentViewThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = "opencode")
+    @Test fun ownedTmuxAgentSessionThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxAgent = "report", requireTmuxAgentSession = true)
     @Test fun ownedTmuxApprovalOpenTerminalThroughRealUi() = ownedSshUi(false, requireTmux = true, requireTmuxApprovals = true)
     @Test fun ownedTmuxControlsWithNativeEngine() {
         Os.setenv("LAZYSH_NATIVE_TERMINAL_SOFTWARE_GPU", "1", true)
@@ -6191,10 +6191,11 @@ class NativeWorkspaceTest {
         closeSoftKeyboard()
     }
 
-    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: Boolean = false, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false, requireStockChat: Boolean = false, requireTmuxAgentSession: Boolean = false) {
-        require(!requireTmuxApprovals || (requireTmux && !nativeTmux && !requireTmuxAgent)) { "Owned tmux approvals mode requires the packaged tmux fixture" }
+    private fun ownedSshUi(requireHerdr: Boolean, requireCompanion: Boolean = false, requireMoshBackground: Boolean = false, requireHerdrMosh: Boolean = false, requireSharedHerdr: Boolean = false, requireAttachments: Boolean = false, requireIme: Boolean = false, requireDpad: Boolean = false, requireRecorded: Boolean = false, requireTmux: Boolean = false, requireDeniedNotification: Boolean = false, requireZellij: Boolean = false, nativeTmux: Boolean = false, nativeZellij: Boolean = false, requireTmuxAgent: String? = null, nativeHerdr: Boolean = false, requireTmuxApprovals: Boolean = false, requireStockChat: Boolean = false, requireTmuxAgentSession: Boolean = false) {
+        require(!requireTmuxApprovals || (requireTmux && !nativeTmux && requireTmuxAgent == null)) { "Owned tmux approvals mode requires the packaged tmux fixture" }
+        require(requireTmuxAgent == null || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
         require(!requireStockChat || (requireSharedHerdr && !nativeHerdr)) { "Stock Chat requires the xterm shared Herdr fixture" }
-        require(!requireTmuxAgent || (requireTmux && !nativeTmux)) { "Owned tmux agent mode requires the packaged tmux fixture" }
+        require(!requireTmuxAgentSession || requireTmuxAgent == "report") { "Whole session requires the reporting agent fixture" }
         require(!requireZellij || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded && !requireTmux)) { "Owned Zellij mode must be isolated" }
         require(!requireTmux || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad && !requireRecorded)) { "Owned tmux mode must be isolated" }
         require(!requireRecorded || (!requireHerdr && !requireCompanion && !requireMoshBackground && !requireHerdrMosh && !requireSharedHerdr && !requireAttachments && !requireIme && !requireDpad)) { "Recorded conversation mode must be isolated" }
@@ -6836,10 +6837,10 @@ class NativeWorkspaceTest {
                         return true;
                     })()""")
                     val tmux = fixture.getJSONObject("tmux")
-                    require(requireTmuxAgent == tmux.has("agent")) { "Owned tmux agent fixture mode mismatch" }
+                    require(requireTmuxAgent == tmux.optJSONObject("agent")?.getString("flavour")) { "Owned tmux agent fixture mode mismatch" }
                     require(requireTmuxAgentSession == (tmux.optJSONObject("agent")?.has("sessionSeed") == true)) { "Owned tmux agent session fixture mode mismatch" }
                     require(requireTmuxApprovals == tmux.has("approvals")) { "Owned tmux approvals fixture mode mismatch" }
-                    if (requireTmuxApprovals) verifyOwnedTmuxApprovalOpenTerminal(scenario, tmux, name) else if (requireTmuxAgent) verifyOwnedTmuxAgentView(scenario, tmux, name, label) else {
+                    if (requireTmuxApprovals) verifyOwnedTmuxApprovalOpenTerminal(scenario, tmux, name) else if (requireTmuxAgent != null) verifyOwnedTmuxAgentView(scenario, tmux, name, label) else {
                         verifyOwnedTmux(scenario, tmux, name, nonce, label, nativeTmux || nativeRmux)
                         if (!nativeTmux && !nativeRmux) verifyOwnedTmuxDefault(scenario, fixture, name, label)
                     }

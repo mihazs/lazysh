@@ -1438,8 +1438,7 @@ Tests assert behaviour, not source text.
   OpenCode runs in CI, which does not have the binary; its own screen, dialogs and database writes
   are not reproduced), and Herdr's state for the Herdr one comes from the drawn hint, not from
   Claude's own hooks: provider behaviour, macOS, Windows and Android are not covered by these
-  specs. The Android instrumentation case for the Claude-style agent is below. Still to add: the
-  Android case for OpenCode.
+  specs. The Android instrumentation cases are below.
 - **Android** (`NativeWorkspaceTest`): the same fixture over the real UI whenever
   native input, back navigation, IME or attachments are involved. `ownedTmuxAgentViewThroughRealUi`
   (`native-android-tmux`, host test `actual Android Agent view follows a reporting agent pane ...`)
@@ -1455,6 +1454,11 @@ Tests assert behaviour, not source text.
   view switch), the pane showing each prompt once, one display client attached and detached, and
   the original server and pane processes alive throughout. The pane identity, scrollback length and
   cursor are not sampled at the moment of the switch on Android, as the native Linux case does.
+  `ownedTmuxOpenCodeAgentViewThroughRealUi` uses the same packaged flow with the OpenCode
+  stand-in and its SQLite database. The host requires a single bracketed paste and Enter from
+  the composer and plain keys for both typed prompts. Both stand-ins passed the host readback
+  on tmux 3.8. The packaged OpenCode case also passed on a private API 36 x86_64 emulator
+  with a real OpenSSH host and tmux 3.8 (2026-12-10); hosted main and physical-device acceptance remain pending.
 - **Co-existence cases, required in every slice**:
   1. Switch Terminal → Agent → Terminal while a turn is running; the connection id,
      PTY and scrollback length are unchanged and no bytes were written by the switch.

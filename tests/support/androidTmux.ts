@@ -3,12 +3,12 @@ import {chmod,lstat,mkdir,open,readdir,readFile,readlink,realpath,writeFile} fro
 import {setTimeout as delay} from 'node:timers/promises';
 import {OwnedProcess,descendants,identity,type OwnedPid} from './ownedProcess';
 import {SshFixture,stopOwnedTree} from './sshFixture';
-import {agentSessionPrompts,reportingAgentDeliveredOnce,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript,reportingAgentSessionDeliveredOnce} from './androidTmuxAgent';
+import {agentSessionPrompts,reportingAgentSessionDeliveredOnce,reportingAgentDeliveredOnce,reportingAgentForms,reportingAgentPrompts,reportingAgentReceipt,reportingAgentScript,reportingAgentTranscript,type ReportingAgentFlavour} from './androidTmuxAgent';
 
 type OwnedChat={transcript:string;record:string;draft:string;window:'alpha'};
 export const agentLaunchLog='agent-launches';
 export const agentLaunchRepository='launch/repo';
-type OwnedAgent=ReturnType<typeof reportingAgentPrompts>;
+type OwnedAgent=ReturnType<typeof reportingAgentPrompts>&{flavour:ReportingAgentFlavour};
 /** The waiting requests: `pane` is beta's pane on the owned server, `other` a pane of a second server whose pane id equals alpha's. */
 type OwnedApprovals={pane:string;other:string;pids:number[]};
 export const approvalOtherServer='other';
@@ -271,7 +271,7 @@ export class TmuxFixture {
    * With `reporting` too, window alpha runs the hook-reporting stand-in agent instead of `sleep`, so the Agent view binds to a real pane.
    * With `approvals` the companion holds two waiting permission requests, one from beta's pane and one from a second owned server.
    */
-  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting:boolean|'session'=false,launch=false,approvals=false) {
+  static async start(binary?:string,agent?:string,kind:MuxBinary='tmux',reporting:ReportingAgentFlavour|'session'|false=false,launch=false,approvals=false) {
     binary??=process.env[muxVariable[kind]];
     if(agent!==undefined && !isAbsolute(agent))throw new Error('Explicit current-source companion required');
     if(agent!==undefined && kind!=='tmux')throw new Error('Owned companion requires pinned tmux');
@@ -299,12 +299,12 @@ export class TmuxFixture {
       if(kind==='tmux')await owned.run(['set-option','-g','allow-passthrough','on']);
       // Copy mode takes plain keys (k, V, Enter) whatever the host's EDITOR would have chosen.
       await owned.run(['set-option','-gw','mode-keys','vi']);
-      if(reporting)owned.agent=await owned.prepareAgent();
+      if(reporting)owned.agent=await owned.prepareAgent(reporting==='session'?'report':reporting);
       for(const [index,name] of [[0,'alpha'],[1,'beta']] as const) {
         // beta stays an interactive shell, so the app can print a passthrough sequence there; alpha only waits.
         // Keep the complete rmux marker within the narrow 40-column PTY.
         const markerNonce=kind==='rmux'?ssh.nonce.slice(0,24):ssh.nonce;
-        const marker=`${flavour.marker}_${name.toUpperCase()}_${markerNonce}`,command=reporting && index===0?owned.agentCommand():`printf '%s\\n' '${marker}'; exec ${kind==='tmux' && name==='beta'?'/bin/sh -i':'sleep 3600'}`;
+        const marker=`${flavour.marker}_${name.toUpperCase()}_${markerNonce}`,command=reporting && index===0?owned.agentCommand(reporting==='session'?'report':reporting):`printf '%s\\n' '${marker}'; exec ${kind==='tmux' && name==='beta'?'/bin/sh -i':'sleep 3600'}`;
         await owned.run(index===0?['new-session','-d','-s',owned.name,'-n',name,'-x','80','-y','24','-c',ssh.directory,command]
           :['new-window','-d','-t',`=${owned.name}:${index}`,'-n',name,'-c',ssh.directory,command]);
         owned.windows.push({windowId:'',index,name,marker,paneId:'',pane:{pid:0,parent:0,start:'',state:''}});
@@ -566,11 +566,12 @@ export class TmuxFixture {
     if(code==='deadline')await stopOwnedTree(this.other,'tmux',true);
   }
   /** The stand-in agent, its fixed prompts and the companion's own state directory, which the app's companion reads over SSH too. */
-  private async prepareAgent() {
+  private async prepareAgent(flavour:ReportingAgentFlavour) {
     const directory=this.ssh.directory;
+    if(flavour==='opencode')await new OwnedProcess('sqlite3',['-version'],directory,{PATH:'/usr/bin:/bin',HOME:directory}).finish('owned OpenCode sqlite3 prerequisite',5000);
     await writeFile(join(directory,'agent.sh'),await readFile(reportingAgentScript),{mode:0o700,flag:'wx'});
     await chmod(join(directory,'agent.sh'),0o700);
-    return reportingAgentPrompts(this.ssh.nonce);
+    return {...reportingAgentPrompts(this.ssh.nonce),flavour};
   }
   private async prepareLaunch() {
     const directory=this.ssh.directory,repository=join(directory,'launch','repo');
@@ -599,10 +600,10 @@ print('AGENT_STUB '+os.path.basename(os.getcwd()),flush=True)
 time.sleep(3600)
 `,{mode:0o700,flag:'wx'});
   }
-  private agentCommand() {
-    const directory=this.ssh.directory,[agent,log,companion]=['session.jsonl','agent.log','bin/lazysh-agent'].map(name=>`'${join(directory,name)}'`);
+  private agentCommand(flavour:ReportingAgentFlavour) {
+    const directory=this.ssh.directory,[agent,log,companion]=[reportingAgentTranscript(flavour),'agent.log','bin/lazysh-agent'].map(name=>`'${join(directory,name)}'`);
     // The companion's default state directory under the fixture's XDG_STATE_HOME; the app's companion reads the same one.
-    return `exec bash '${join(directory,'agent.sh')}' ${agent} ${log} ${companion} '${join(directory,'state/lazysh')}' report`;
+    return `exec bash '${join(directory,'agent.sh')}' ${agent} ${log} ${companion} '${join(directory,'state/lazysh')}' ${flavour}`;
   }
   private readonly agentFile=(name:string)=>readFile(join(this.ssh.directory,name),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
   private agentLog() {return this.agentFile('agent.log');}
@@ -648,8 +649,9 @@ time.sleep(3600)
     await this.untilDetached();
     if(!tmuxAttachHistoryVerified(this.history,1))throw new Error('Owned tmux agent display was not attached exactly once and then detached');
     const pane=await this.run(['capture-pane','-p','-J',...(this.sessionSeed?['-S','-']:[]),'-t',alpha.paneId]);
-    const verify=this.sessionSeed?reportingAgentSessionDeliveredOnce:reportingAgentDeliveredOnce;
-    verify(await this.agentLog(),await this.agentFile('agent.log.keys'),pane,this.sessionSeed?[this.sessionSeed]:[agent.hold,agent.sent,agent.typed]);
+    const log=await this.agentLog(),keys=await this.agentFile('agent.log.keys');
+    if(this.sessionSeed)reportingAgentSessionDeliveredOnce(log,keys,pane,[this.sessionSeed]);
+    else reportingAgentDeliveredOnce(log,keys,pane,[agent.hold,agent.sent,agent.typed],reportingAgentForms(agent.flavour));
   }
   /** After the run: the confirmed draft is in the original pane only (by pane id), once, and that pane is the same process. */
   async verifyChatInput() {
