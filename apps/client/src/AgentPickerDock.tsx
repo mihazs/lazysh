@@ -131,8 +131,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     !control?.ready ? t('agentAsyncQuestionBinding') : (asyncForm?.kind==='text'||dialog?.asyncQuestion)&&!control.advancedAsyncQuestions ? t('agentAsyncQuestionAdvancedUnavailable') : undefined;
   const reconnect = reconnectDialog(control,asyncQuestion || asyncScreen?.kind==='unknown').map(action=>({...action,disabled:action.disabled||otherFlight.current}));
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
-  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
-  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown};
+  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown,answerable});
+  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown,answerable};
 
   const editedValue=dialog?codexEditedOtherValue(dialog):undefined;
   const editedRows=editedValue&&dialog?JSON.stringify(dialog.rows):undefined;
@@ -287,6 +287,59 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     finish('still');
   }
 
+  /** The two /memory pointers describe focus independently. Move one row and require
+   * the exact same group identity and expected pointer before any next key. */
+  async function focusMemory(target?:number) {
+    const {dialog:before,terminal:screen,control:bound}=latest.current;
+    const memory=before?.memory;
+    if(!screen||!before||!memory||!bound?.memoryFocus||busy||otherFlight.current)return;
+    const file=target!==undefined;
+    if(file&&(memory.focus!=='files'||memory.clipped||target<0||target>=memory.files.length))return;
+    const scope=()=>latest.current.answerable&&latest.current.shown&&latest.current.terminal===screen&&latest.current.guard===guard&&latest.current.sessionId===sessionId&&latest.current.control?.memoryFocus;
+    const read=()=>{const result=readLift(screen,agent);return result.kind==='dialog'?result.dialog:undefined;};
+    const same=(one:LiftedDialog,two:LiftedDialog|undefined)=>JSON.stringify(one.rows)===JSON.stringify(two?.rows);
+    otherFlight.current=true;setPhase('sending');
+    let outcome:Phase='failed';
+    try{
+      let now=before;
+      const direction=file?(target<memory.selectedFile?-1:1):memory.focus==='files'?-1:1;
+      const count=file?Math.abs(target-memory.selectedFile):direction===-1?memory.selectedFile+1:1;
+      for(let index=0;index<count;index++){
+        await screen.readAgain?.();
+        if(!scope()||!same(now,read())||!await guard()||!scope()||!same(now,read())){outcome='stale';return;}
+        const control=latest.current.control;
+        if(!control?.ready||control.busy||!await control.answer({kind:'pick',rows:direction,enter:false,seen:now.rows})){outcome='failed';return;}
+        const previous=now.memory!;
+        const focus=file?'files':direction===1?'files':previous.selectedFile===0?'toggle':'files';
+        const selected=file?previous.selectedFile+direction:direction===1?0:Math.max(0,previous.selectedFile-1);
+        let advanced=false;
+        for(let attempt=0;attempt<20;attempt++){
+          await pause(150);await screen.readAgain?.();
+          if(!scope()){outcome='stale';return;}
+          const next=read();
+          if(same(now,next))continue;
+          if(!next?.memory||next.memory.identity!==memory.identity||next.memory.focus!==focus||next.memory.selectedFile!==selected){outcome='stale';return;}
+          now=next;advanced=true;break;
+        }
+        if(!advanced){outcome='notMoved';return;}
+      }
+      if(file){
+        await screen.readAgain?.();
+        if(!scope()||!same(now,read())||!await guard()||!scope()||!same(now,read())){outcome='stale';return;}
+        const control=latest.current.control;
+        if(!control?.ready||control.busy||!await control.answer({kind:'pick',rows:0,enter:true,seen:now.rows})){outcome='failed';return;}
+        for(let attempt=0;attempt<20;attempt++){
+          await pause(150);await screen.readAgain?.();
+          if(!scope())return;
+          if(!same(now,read())){outcome='idle';return;}
+        }
+        outcome='still';return;
+      }
+      outcome='idle';
+    }catch{/* No uncertain step is replayed. */}
+    finally{otherFlight.current=false;setPhase(scope()?outcome:'idle');}
+  }
+
   /** Chooses one option, or cancels the dialog (no target), only while the screen still shows the dialog the person chose from. Moving the highlight
    * comes first and is read back: Enter is pressed only once the dialog shows the chosen option highlighted. Each key carries the rows of the dialog
    * as just read, and the host reads the pane again right before pressing it: a pane that no longer shows exactly that dialog gets nothing. */
@@ -296,6 +349,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const page = typeof selection === 'string' ? selection : undefined;
     if (page && (busy || !before?.modelScroll?.[page])) return;
     if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
+    if(before.memory&&target!==undefined&&(!bound.memoryFocus||(before.memory.clipped&&!before.toggle)))return;
     const custom = customText !== undefined;
     if (custom && (!bound.inspectAsyncOther || !bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
     if(customText!==undefined&&(/[^ -~]/.test(customText)||customText.trim()!==customText)){setPhase('failed');return;}
@@ -323,6 +377,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     tapped = dialogNow();
     if (!current() || latest.current.control !== bound || !tapped) {finish('stale'); return;}
     confirmed = tapped;
+    if (before.toggle && target !== undefined) {
+      if (!await bound.answer({kind: 'pick', rows: 0, enter: false, space: true, seen: tapped.rows})) {refused(); return;}
+      finish(await settles(() => {const now = readLift(screen, agent); return now.kind === 'dialog' && now.dialog.toggle !== undefined && now.dialog.toggle !== before.toggle;}) ? 'idle' : 'still');
+      return;
+    }
     if (page && JSON.stringify(tapped.rows) !== JSON.stringify(before.rows)) {finish('stale'); return;}
     // Paging stops at the first unseen row; choosing a model is a separate action.
     const rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
@@ -374,7 +433,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const confirm = confirmation?.signature === signature ? confirmation?.index : undefined;
   useEffect(() => setConfirmation(undefined), [signature]);
   // An option that keeps a permission rule, installs a new version, or that the model rates caution or dangerous, is never one tap: it first shows what it keeps or causes.
-  const choose = (index: number) => {const picked = dialog?.options[index]; if (picked?.remember || picked?.installs || picked?.danger) {if (signature) setConfirmation({signature, index});} else {setConfirmation(undefined); void answer(index);}};
+  const choose = (index: number) => {if(dialog?.memory?.focus==='files'){void focusMemory(index);return;}const picked = dialog?.options[index]; if (picked?.remember || picked?.installs || picked?.danger) {if (signature) setConfirmation({signature, index});} else {setConfirmation(undefined); void answer(index);}};
   const update = dialog?.id === 'update';
   const order = dialog?.options.map((_, index) => index) ?? [];
   if (update && dialog) {
@@ -395,6 +454,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     ...dialog?.modelScroll?.previous ? [{id: 'model-previous', label: t('agentPickerModelAbove'), disabled: busy, onClick: () => void answer('previous')}] : [],
     ...dialog?.modelScroll?.next ? [{id: 'model-next', label: t('agentPickerModelBelow'), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
+    ...dialog?.memory?[{id:'memory-focus',label:t(dialog.memory.focus==='files'?'agentPickerFocusMemoryToggle':'agentPickerFocusMemoryFiles'),disabled:busy||!control?.memoryFocus,onClick:()=>void focusMemory()}]:[],
     ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
@@ -431,7 +491,11 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: option.label, detail: option.detail, current: index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
+    options: dialog.memory?.clipped&&!dialog.toggle?dialog.memory.files.map(file=>({...file})): [
+      ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : option.label, detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
+      ...dialog.memory?.focus==='toggle'?dialog.memory.files.map(file=>({...file})):[],
+    ],
+    note:dialog.memory?.clipped?t('agentPickerMemoryClipped'):dialog.memory&&!control?.memoryFocus?t('agentPickerMemoryFocusUnavailable'):undefined,
     other: customChoice ? {label:t('agentAsyncQuestionCustomAnswer'),submit:t('agentAsyncQuestionSubmit'),disabled:busy||!customReady,onSubmit:text=>void answer(dialog.options.length-1,text)} : undefined,
     hints: [...unavailableNotes?[t('agentBlockingNotesUnavailable')]:[], ...dialog.asyncQuestion && !customChoice && dialog.options.some(option => /^Other(?: \(write an answer\))?$/.test(option.label)) ? [t('agentAsyncQuestionCustomUnavailable')] : [], ...dialog.options.some(option => option.installs) ? [t('agentPickerInstallNote')] : [], ...dialog.more && !dialog.modelScroll ? [t('agentPickerMore')] : [], ...dialog.hint.length ? [dialog.hint.join(' ')] : []], status: dialog.asyncQuestion ? asyncStatus??(customChoice&&!customReady?t('agentAsyncQuestionCustomUnavailable'):undefined) : folderTrust && !live ? t('agentTrustUnavailable') : nativeDialogStatus(control,answerable,phase==='sending'),
     alert: phase !== 'idle' && phase !== 'sending' ? phaseNote(phase) : undefined, actions,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {codexModelWindow, dialogScreen, fakeTerminal, memoryToggleScreen, modelScreen, onTmux} from './test/agentDialogScreens';
+import {codexModelWindow, dialogScreen, fakeTerminal, memoryFocusScreen, memoryToggleScreen, modelScreen, onTmux} from './test/agentDialogScreens';
 import {mountPicker} from './test/mountPicker';
 import {act, cleanup, configure, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import AgentPickerDock from './AgentPickerDock';
@@ -24,7 +24,7 @@ let ahead = 0;
 /** The bound input of a pane running the picker: arrow keys move the highlight on screen, Enter and Escape close it. */
 /** Publishes a bound input whose answers are `answer`, as the composer of a pane would. */
 function bindTo(answer: TerminalControl['answer']) {
-  const control: TerminalControl = {ready: true, busy: false, failed: false, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined)};
+  const control: TerminalControl = {ready: true, busy: false, failed: false, memoryFocus:true, send: vi.fn(), stop: vi.fn(), retry: vi.fn(), answer, cycleMode: vi.fn(async () => undefined)};
   act(() => publishComposerControl('s', control));
 }
 function bind(react = true) {
@@ -77,13 +77,102 @@ it('moves the highlight, reads it back, and only then presses Enter, once', asyn
   expect(modelRows(model(5))).not.toEqual(modelRows(model(4)));
 });
 
+const expectStalePick = async (name: string) => {
+  fireEvent.click(option(name));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
+  expect(keys()).toEqual([]);
+};
+
 it('does not select a memory file if focus moves onto the Auto-memory toggle after the card was drawn', async () => {
   mount(onTmux(fixture('claude-2.1.326-memory-project')));
   await waitFor(() => expect(option('Project instructions').disabled).toBe(false));
   screenOf.set(onTmux(memoryToggleScreen()), false);
-  fireEvent.click(option('Project instructions'));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
-  expect(keys()).toEqual([]);
+  await expectStalePick('Project instructions');
+});
+
+it.each([true, false])('sends one guarded Space on the focused memory toggle (initially on: %s)', async enabled => {
+  mount(onTmux(memoryToggleScreen(enabled)));
+  bindTo(async body => {answers.push(body); screenOf.set(onTmux(memoryToggleScreen(!enabled))); return true;});
+  const action = enabled ? 'Turn Auto-memory off' : 'Turn Auto-memory on';
+  await waitFor(() => expect(option(action).disabled).toBe(false));
+  fireEvent.click(option(action));
+  await waitFor(() => expect(option(enabled ? 'Turn Auto-memory on' : 'Turn Auto-memory off')).toBeTruthy());
+  expect(answers).toEqual([{kind: 'pick', rows: 0, enter: false, space: true, seen: expect.arrayContaining([`   ❯ Auto-memory  ${enabled ? 'on' : 'off'}`, '   ↑/↓ to navigate · Space to toggle · Esc to close'])}]);
+});
+
+it.each([false, true])('refuses a stale memory toggle (file focus: %s)', async fileFocus => {
+  mount(onTmux(memoryToggleScreen()));
+  await waitFor(() => expect(option('Turn Auto-memory off').disabled).toBe(false));
+  screenOf.set(onTmux(fileFocus ? fixture('claude-2.1.326-memory') : memoryToggleScreen(false)), false);
+  await expectStalePick('Turn Auto-memory off');
+});
+
+it('moves from the last memory file to the switch with one verified key per row, showing both groups', async () => {
+  let selected=2,focus:'files'|'toggle'='files';
+  const rows=()=>onTmux(memoryFocusScreen(focus,selected));
+  const {guard}=mount(rows());
+  bindTo(async body=>{
+    answers.push(body);
+    expect(body.kind).toBe('pick');
+    if(body.kind!=='pick')return false;
+    expect(body).toMatchObject({rows:focus==='files'?-1:1,enter:false});
+    expect(body.seen).toContain(rows().find(row=>row.includes('to close')));
+    if(focus==='toggle')focus='files';else if(selected>0)selected--;else focus='toggle';
+    screenOf.set(rows());return true;
+  });
+  await waitFor(()=>expect(option('Focus Auto-memory').disabled).toBe(false));
+  fireEvent.click(option('Focus Auto-memory'));
+  await waitFor(()=>expect(option('Turn Auto-memory off').disabled).toBe(false));
+  expect(screen.getByText('Project instructions')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Project instructions'})).toBeNull();
+  expect(keys()).toEqual(Array(3).fill({kind:'pick',rows:-1,enter:false}));
+  expect(guard).toHaveBeenCalledTimes(3);
+  fireEvent.click(option('Focus memory files'));
+  await waitFor(()=>expect(option('User instructions').disabled).toBe(false));
+  expect(keys().at(-1)).toEqual({kind:'pick',rows:1,enter:false});
+});
+
+it('opens a memory file only after verifying each intermediate selected row', async () => {
+  let selected=2;
+  mount(onTmux(memoryFocusScreen('files',selected)));
+  bindTo(async body=>{
+    answers.push(body);
+    if(body.kind!=='pick')return false;
+    if(body.enter){expect(selected).toBe(0);screenOf.set(closed);}
+    else {expect(body.rows).toBe(-1);screenOf.set(onTmux(memoryFocusScreen('files',--selected)));}
+    return true;
+  });
+  await chooseAndClose('User instructions');
+  expect(keys()).toEqual([{kind:'pick',rows:-1,enter:false},{kind:'pick',rows:-1,enter:false},{kind:'pick',rows:0,enter:true}]);
+});
+
+it('stops memory focus movement if the next guarded row is not the expected transition', async () => {
+  mount(onTmux(memoryFocusScreen('files',2)));
+  bindTo(async body=>{answers.push(body);screenOf.set(onTmux(memoryFocusScreen('files',1).map(row=>row.replace('Checked in at ./CLAUDE.md','Checked in at ./other/CLAUDE.md'))));return true;});
+  await waitFor(()=>expect(option('Focus Auto-memory').disabled).toBe(false));
+  fireEvent.click(option('Focus Auto-memory'));
+  await waitFor(()=>expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
+  expect(keys()).toEqual([{kind:'pick',rows:-1,enter:false}]);
+});
+
+it('toggles Auto-memory from the captured narrow layout while clipped files remain read-only', async () => {
+  mount(onTmux(memoryFocusScreen('files',0,true)));
+  bindTo(async body=>{
+    answers.push(body);
+    const rows=memoryFocusScreen('toggle',0,true);
+    screenOf.set(onTmux(body.kind==='pick'&&body.space?rows.map(row=>row.replace('Auto-memory  on','Auto-memory  off')):rows));
+    return true;
+  });
+  await waitFor(()=>expect(option('Focus Auto-memory').disabled).toBe(false));
+  expect(screen.getByText('User instructi…')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'User instructi…'})).toBeNull();
+  fireEvent.click(option('Focus Auto-memory'));
+  await waitFor(()=>expect(option('Turn Auto-memory off').disabled).toBe(false));
+  fireEvent.click(option('Turn Auto-memory off'));
+  await waitFor(()=>expect(option('Turn Auto-memory on').disabled).toBe(false));
+  expect(screen.queryByRole('button',{name:'User instructi…'})).toBeNull();
+  expect(keys()).toEqual([{kind:'pick',rows:-1,enter:false},{kind:'pick',rows:0,enter:false}]);
+  expect(answers[1]).toMatchObject({space:true,seen:expect.arrayContaining(['   Space to toggle · Esc to close'])});
 });
 
 it('presses Enter alone for the option that is already highlighted, and picks with a digit on a desktop keyboard', async () => {
@@ -117,9 +206,7 @@ it.each([
   await waitFor(() => expect(option('Sonnet').disabled).toBe(false));
   // The change reaches the screen without the output signal reaching the card, as when the agent redraws under a finger.
   change(screenOf, guard);
-  fireEvent.click(option('Sonnet'));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
-  expect(keys()).toEqual([]);
+  await expectStalePick('Sonnet');
 });
 
 it.each([

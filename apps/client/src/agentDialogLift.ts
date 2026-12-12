@@ -5,6 +5,8 @@ import {liftFolderTrust} from './agentDialogLiftTrust';
  * Display only, and fail closed: a screen that is not one whole, simple list dialog (a second list, tabs, check boxes, a text
  * field, a footer this profile does not know, another agent's dialog) is `unliftable`, and the caller points to the terminal
  * instead of guessing. The shapes were captured from Claude Code 2.1.318 in a real tmux pane (`src/test/agentDialogs`). */
+type MemoryFile = Readonly<{label:string;detail?:string}>;
+export type MemoryFocus = Readonly<{focus:'files'|'toggle';value:'on'|'off';files:readonly MemoryFile[];selectedFile:number;clipped:boolean;identity:string}>;
 export type LiftedDialog = Readonly<{
   title: string;
   /** Text between the title and the options, such as the folder a trust prompt asks about. */
@@ -22,6 +24,10 @@ export type LiftedDialog = Readonly<{
   asyncQuestion?: true;
   /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
+  /** A focused memory switch: Space requests this new value, never Enter. */
+  toggle?: 'on' | 'off';
+  /** Both focus groups remain visible; a clipped file path never grants a select/toggle action. */
+  memory?: MemoryFocus;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
   more?: true;
   /** The recognized Codex model picker advertises additional rows in either direction. */
@@ -157,13 +163,58 @@ function liftFirstRun(lines: readonly string[]): Lift | undefined {
 
 /** Claude Code's read-only list panes (`/hooks`, `/release-notes`) whose footer says `Enter to view`: a title under the top rule, text, then rows of which exactly one carries `❯`.
  * Rows that are not options are headings (`/hooks` names the event over its hooks), kept as the detail of the options under them. Fail closed like `liftDialog`: any other row is `unliftable`.
- * `/memory` draws two pointers; its footer distinguishes the file list (Enter) from the toggle (Space). Only the file list is answerable. Tabbed panes keep the terminal text. */
+ * `/memory` draws two pointers; its footer distinguishes the file list (Enter) from the toggle (Space). The focus footer determines which action is answerable. Tabbed panes keep the terminal text. */
 type Pane = Readonly<{title: RegExp; option: RegExp}>;
-const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/},
-  {title: /^Memory$/, option: /^(?:(?:User|Project) instructions {2,}Saved in \S.*|(?:\/|~\/|\.\/)\S.*\/CLAUDE\.md|Open auto-memory folder)$/}];
+const panes: readonly Pane[] = [{title: /^Hooks$/, option: /^(?:\[[^\]]+\] \S.*|All events)$/}, {title: /^Release notes$/, option: /^(?:Show all|Version \S+)\b.*$/}];
 const paneFooter = /\bEnter to view\b.*\bEsc to close\b/, paneRow = /^ {2}(❯)? ?(\S.*)$/, hiddenRows = /^[↑↓] \d+ more$/;
-const memoryFooter = /^\s*↑\/↓ to navigate · (Enter to select|Space to toggle) · Esc to close$/;
+const memoryFooter = /^\s*(↑\/↓ to navigate · )?(Enter to select|Space to toggle) · Esc to close$/;
 const paneLimits = {options: 20, body: 4, below: 2};
+const memoryFile = /^(?:(?:User|Project) instructions {2,}(?:Saved in|Checked in at) \S.*|(?:\/|~\/|\.\/)\S.*\/CLAUDE\.md|Open auto-memory folder)$/;
+const memoryLink = 'https://code.claude.com/docs/en/memory';
+const knownPrefix=(text:string,whole:string)=>text===whole||(text.length>=8&&text.endsWith('…')&&whole.startsWith(text.slice(0,-1)));
+
+/** The narrow instruction rows are clipped prefixes. Claude can add or remove its full folder row after toggling. */
+function narrowMemoryFiles(files:readonly MemoryFile[]):boolean {
+  const folder=files[2];
+  return (files.length===2||files.length===3&&folder.label==='Open auto-memory folder'&&!folder.detail)&&
+    (['User','Project'] as const).every((owner,index)=>{
+      const file=files[index], target=owner==='User'?'~/.claude/CLAUDE.md':'./CLAUDE.md';
+      return knownPrefix(file.label,`${owner} instructions`)&&['Saved in','Checked in at'].some(prefix=>knownPrefix(file.detail??'',`${prefix} ${target}`));
+    });
+}
+
+function liftMemory(lines:readonly string[], titleRow:number, end:number):Lift {
+  const footer=memoryFooter.exec(lines[end]), column=indent(lines[titleRow]);
+  if(!footer||column<2||column>3)return unliftable;
+  const [toggle,...rest]=lines.slice(titleRow+1,end).filter(Boolean).map(row=>row.slice(column-2));
+  const value=/^  ❯ Auto-memory {2,}(on|off)$/.exec(toggle??'')?.[1] as MemoryFocus['value']|undefined;
+  const linkAt=rest.findIndex(row=>row.startsWith('  Learn more:'));
+  if(!value||linkAt<0)return unliftable;
+  const fileRows=rest.slice(0,linkAt), linkRows=rest.slice(linkAt);
+  const url=linkRows.map((row,index)=>index===0?row.slice('  Learn more:'.length).trim():row.trim()).join('');
+  const narrow=!footer[1];
+  if(url!==memoryLink||linkRows.length>(narrow?2:1))return unliftable;
+  const files:MemoryFile[]=[], identityRows:string[]=[];
+  let selectedFile=-1;
+  for(const row of fileRows){
+    const file=/^ {2}(❯ |  )(\S.*)$/.exec(row);
+    if(!file)return unliftable;
+    if(file[1]==='❯ '){if(selectedFile>=0)return unliftable;selectedFile=files.length;}
+    const [label,...detail]=file[2].split(/ {2,}/);
+    identityRows.push(file[2]);
+    files.push({label, ...(detail.length?{detail:detail.join(' · ')}:{})});
+  }
+  if(selectedFile<0||files.length<2||files.length>paneLimits.options||!(narrow?narrowMemoryFiles(files):identityRows.every(row=>memoryFile.test(row))))return unliftable;
+  const clipped=narrow||identityRows.some(row=>row.includes('…')||row.length>limits.text);
+  const focus=footer[2]==='Space to toggle'?'toggle':'files';
+  const identity=JSON.stringify([lines[titleRow],toggle,identityRows,linkRows,narrow]);
+  const shownFiles=Object.freeze(files.map(file=>({label:clip(file.label),...(file.detail?{detail:clip(file.detail)}:{})})));
+  const memory:MemoryFocus=Object.freeze({focus,value,files:shownFiles,selectedFile,clipped,identity});
+  const toggleTarget=focus==='toggle'?(value==='on'?'off':'on'):undefined;
+  return {kind:'dialog',dialog:Object.freeze({title:'Memory',body:[toggle.trim().slice(2),`Learn more: ${url}`],options:toggleTarget?[{label:`Turn Auto-memory ${toggleTarget}`}]:shownFiles,
+    highlighted:toggleTarget?0:selectedFile,hint:[lines[end].trim()],memory,...toggleTarget?{toggle:toggleTarget}:{},
+    signature:JSON.stringify([identity,focus,...focus==='toggle'?[selectedFile]:[]]),rows:Object.freeze(lines.slice(titleRow,end+1))})};
+}
 
 /** `undefined`: the screen is not one of these panes. */
 function liftPane(screen: readonly string[]): Lift | undefined {
@@ -172,32 +223,23 @@ function liftPane(screen: readonly string[]): Lift | undefined {
   const top = lastWhere(lines, (line, index) => index < end && rule.test(line.trim()));
   if (end < 0 || top < 0 || lines.slice(end + 1).filter(Boolean).length > paneLimits.below) return undefined;
   const titleRow = lines.findIndex((line, index) => index > top && line.trim());
-  const pane = panes.find(candidate => candidate.title.test(lines[titleRow]?.trim() ?? ''));
-  if (!pane) return undefined;
-  const memory = lines[titleRow].trim() === 'Memory';
-  if (memory ? memoryFooter.exec(lines[end])?.[1] !== 'Enter to select' : !paneFooter.test(lines[end])) return unliftable;
-  const body: string[] = [], options: {label: string; detail?: string}[] = [];
-  let list = lines.slice(titleRow + 1, end);
-  if (memory) {
-    // The unchanged pointer on the toggle is not a file selection; preserve the original guard rows including the footer.
-    const column = indent(lines[titleRow]);
-    const [toggle, ...rest] = list.filter(Boolean).map(row => row.slice(column - 2));
-    const link = rest.pop();
-    if (column < 2 || column > 3 || !/^  ❯ Auto-memory {2,}(?:on|off)$/.test(toggle ?? '') || link !== '  Learn more: https://code.claude.com/docs/en/memory') return unliftable;
-    body.push(toggle.trim().slice(2), link.trim());
-    list = rest;
-  }
+  if(lines[titleRow]?.trim()==='Memory')return liftMemory(lines,titleRow,end);
+  const pane=panes.find(candidate=>candidate.title.test(lines[titleRow]?.trim()??''));
+  if(!pane)return undefined;
+  if(!paneFooter.test(lines[end]))return unliftable;
+  const body:string[]=[],options:{label:string;detail?:string}[]=[];
+  const list=lines.slice(titleRow+1,end);
   let heading = '', highlighted = -1, more = false;
   for (const row of list) {
     const found = paneRow.exec(row.replace(/^ {4}(?=\S)/, '  '));
     if (!row.trim()) {heading = ''; continue;}
     if (!found) return unliftable;
     const text = found[2];
-    if (hiddenRows.test(text)) {if (memory) return unliftable; more = true; continue;}
+    if (hiddenRows.test(text)) {more = true; continue;}
     if (!pane.option.test(text)) {
       // A heading sits at the option column, over the options up to the next blank row; text above the list sits at the title's.
       const heads = /^ {4}\S/.test(row);
-      if (memory || found[1] || (!heads && options.length)) return unliftable;
+      if (found[1] || (!heads && options.length)) return unliftable;
       if (heads) heading = text.split(/ {2,}/)[0]; else body.push(text);
       continue;
     }
@@ -207,6 +249,8 @@ function liftPane(screen: readonly string[]): Lift | undefined {
   }
   if (options.length < 2 || options.length > paneLimits.options || body.length > paneLimits.body || highlighted < 0) return unliftable;
   const title = clip(lines[titleRow].trim()), hint = [lines[end].trim()];
-  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint, ...(more ? {more: true as const} : {}),
+  return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip),
+    options: Object.freeze(options), highlighted, hint,
+    ...(more ? {more: true as const} : {}),
     signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, end + 1))})};
 }
