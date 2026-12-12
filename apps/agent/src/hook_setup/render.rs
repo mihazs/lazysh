@@ -21,6 +21,7 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
         return Ok(Entry {
             event: event.into(),
             group,
+            created_event: false,
         });
     }
     let common = matches!(
@@ -97,6 +98,7 @@ pub(super) fn v1_entry(agent: Agent, binary: &Path, event: &str) -> Result<Entry
     Ok(Entry {
         event: event.into(),
         group,
+        created_event: false,
     })
 }
 
