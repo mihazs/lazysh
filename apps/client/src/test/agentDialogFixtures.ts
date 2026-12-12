@@ -1,4 +1,5 @@
 import {readdirSync} from 'node:fs';
+import {rewindRestoreNames} from './claudeRewindFrames';
 import type {Danger, DialogAgent} from '../agentDialogModel';
 import {sharedGuardDialogCaptures, sharedGuardDialogName} from './agentDialogScreens';
 
@@ -67,6 +68,11 @@ export const fixtures: readonly Fixture[] = [
   choice('claude-2.1.326-release-notes-tall-scrolled', 'Claude Code', '2.1.326', 'release-notes', 'none', 38, 37),
   choice('claude-2.1.326-resume-list', 'Claude Code', '2.1.326', 'resume', 'none', 3, 0),
   choice('claude-2.1.326-rewind', 'Claude Code', '2.1.326', 'rewind', 'none', 2, 1),
+  choice('claude-2.1.326-rewind-narrow', 'Claude Code', '2.1.326', 'rewind', 'none', 3, 2),
+  none('claude-2.1.326-rewind-restore-code', 'Claude Code', '2.1.326', 'semantic rewind chooser reads the code impact'),
+  none('claude-2.1.326-rewind-restore-code-clipped', 'Claude Code', '2.1.326', 'semantic rewind chooser refuses incomplete code impact'),
+  none('claude-2.1.326-rewind-restore-cancel', 'Claude Code', '2.1.326', 'semantic rewind chooser reads visible Never mind'),
+  none('claude-2.1.326-rewind-restore-narrow', 'Claude Code', '2.1.326', 'the native rewind chooser owns the exact conversation-only restore'),
   none('claude-2.1.326-suggestion.ansi', 'Claude Code', '2.1.326', 'the composer input box with a faint suggested next prompt, as SGR escapes: read by the composer placeholder (#4120)'),
   none('claude-2.1.326-suggestion-accepted.ansi', 'Claude Code', '2.1.326', 'the composer input box after the suggestion is accepted, as SGR escapes: read by the composer placeholder (#4120)'),
   none('claude-caret-lines', 'Claude Code', 'unrecorded', 'the composer input box, no dialog'),
@@ -203,4 +209,4 @@ export const fixtures: readonly Fixture[] = [
 /** The files of the corpus that no entry names, and the entries whose file is missing: both mean the registry and the recorded screens no longer agree. */
 export const unregistered = (files: readonly string[], registry: readonly Fixture[] = fixtures) => files.filter(file => !registry.some(entry => `${entry.file}.txt` === file));
 export const missing = (files: readonly string[], registry: readonly Fixture[] = fixtures) => registry.filter(entry => !files.includes(`${entry.file}.txt`)).map(entry => entry.file);
-export const corpus = () => [...readdirSync('src/test/agentDialogs'), ...readdirSync(sharedGuardDialogCaptures).filter(file => sharedGuardDialogName.test(file.replace(/\.txt$/, '')))].filter(file => file.endsWith('.txt')).sort();
+export const corpus = () => [...readdirSync('src/test/agentDialogs'), ...readdirSync(sharedGuardDialogCaptures).filter(file => sharedGuardDialogName.test(file.replace(/\.txt$/, ''))), ...rewindRestoreNames.map(name => `${name}.txt`)].filter(file => file.endsWith('.txt')).sort();

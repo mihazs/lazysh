@@ -18,6 +18,8 @@ mod auth_listeners;
 mod auth_tunnel;
 mod bindings;
 mod browser_watch;
+#[cfg(test)]
+mod claude_rewind_fixture_data;
 mod clipboard;
 mod codex_native;
 mod companion;

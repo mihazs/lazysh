@@ -1,0 +1,17 @@
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ◐ medium · /effort ▔
+   Rewind
+
+   Restore the code and/or conversation
+   to the point before…
+
+     first owned marker
+     No code changes
+
+     second owned marker
+     No code changes
+
+   ❯ (current)
+
+
+
+   Enter to continue · Esc to cancel
