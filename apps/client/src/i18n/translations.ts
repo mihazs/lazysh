@@ -2941,6 +2941,8 @@ const translations = {
   agentComposerAnswerFirst: ["O agente espera a sua resposta. Responda primeiro: uma mensagem enviada agora iria para o diálogo dele.", "El agente espera tu respuesta. Responde primero: un mensaje enviado ahora iría a su diálogo."],
   agentComposerInvalidDraft: ["O rascunho contém caracteres não suportados. Seu rascunho foi mantido aqui.", "El borrador contiene caracteres no compatibles. Tu borrador se mantiene aquí."],
   agentDraftStorageFailed: ["Não foi possível atualizar o armazenamento dos rascunhos. As últimas alterações estão mantidas apenas nesta página.", "No se pudo actualizar el almacenamiento de borradores. Los cambios recientes se conservan solo en esta página."],
+  agentDraftLoading: ["Carregando seu rascunho salvo…", "Cargando tu borrador guardado…"],
+  agentDraftLoadFailed: ["Não foi possível carregar os rascunhos salvos com segurança. Tente novamente para abrir o editor.", "No se pudieron cargar los borradores guardados de forma segura. Vuelve a intentarlo para abrir el editor."],
   agentMirrorSynced: ["Espelhado do terminal. Continue digitando para seguir o texto.", "Reflejado desde la terminal. Sigue escribiendo para continuarlo."],
   agentMirrorSyncing: ["Sincronizando…", "Sincronizando…"],
   agentMirrorFailed: ["Não espelhado: o terminal não aceitou o texto.", "No reflejado: la terminal no aceptó el texto."],
