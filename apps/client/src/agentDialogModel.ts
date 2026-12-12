@@ -58,6 +58,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'resume', when: /^Resume session$/},
   {agent: 'Claude Code', id: 'rewind', when: /^Rewind$/},
   {agent: 'Claude Code', id: 'export', when: /^Export conversation$/},
+  {agent: 'Claude Code', id: 'claude-settings', when: /^Settings$/},
   {agent: 'Claude Code', id: 'hooks', when: /^Hooks$/},
   {agent: 'Claude Code', id: 'claude-hook-events', when: /^Hook events$/},
   {agent: 'Claude Code', id: 'claude-hook-matchers', when: /^[A-Z][A-Za-z]+ - Matchers$/},
@@ -101,7 +102,7 @@ const frameRow = /^(?:[─▔]{20,}|.*\S ▔)$/;
 function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly string[]): AgentDialog {
   const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label), lifted.id);
   const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
-  return {agent, kind: lifted.statusTabs ? 'tabs' : 'choice', id: lifted.statusTabs ? 'codex-status' : id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
+  return {agent, kind: lifted.statusTabs || id === 'claude-settings' ? 'tabs' : 'choice', id: lifted.statusTabs ? 'codex-status' : id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
     hint: lifted.hint, ...(lifted.memory?{memory:lifted.memory}:{}), ...(lifted.toggle ? {toggle: lifted.toggle} : {}), ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
 }
 
