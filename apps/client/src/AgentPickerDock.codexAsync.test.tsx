@@ -80,6 +80,34 @@ it('keeps ordinary choices native when the running guard lacks advanced question
   expect(answer).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['page','1 of 2','2 of 2'],
+  ['other option','1. Red','1. Blue'],
+])('does not submit a Codex choice after the %s changes during movement',async(_,before,after)=>{
+  vi.useFakeTimers();
+  try {
+    const mounted=mountPicker(choice,{agent:'Codex',asyncOnly:true});
+    const answer=vi.fn(async(body:DialogAnswer)=>{
+      if(body.kind==='pick'&&!body.enter)mounted.screenOf.set(choice.map(row=>row
+        .replace('  › 1. Red','    1. Red').replace('    2. Green','  › 2. Green').replace(before,after)));
+      return true;
+    });
+    act(()=>publishComposerControl('s',control(answer)));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(400);});
+    expect(button('Green').disabled).toBe(false);
+    fireEvent.click(button('Green'));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3500);});
+    expect(answer.mock.calls.map(([input])=>input)).toEqual([{kind:'pick',rows:1,enter:false,seen:choice.slice(0,-1)}]);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(400);});
+    expect(button('Green').disabled).toBe(false);
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+    fireEvent.click(button('Green'));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3500);});
+    expect(answer.mock.calls[1]?.[0]).toMatchObject({kind:'pick',rows:0,enter:true});
+    expect(answer).toHaveBeenCalledTimes(2);
+  } finally {vi.useRealTimers();}
+});
+
 it('does not submit when the typed response differs from what the pane shows',async()=>{
   const mounted=mountPicker(text,{agent:'Codex'});
   const answer=vi.fn(async(body:DialogAnswer)=>{

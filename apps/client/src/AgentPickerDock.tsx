@@ -300,7 +300,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (custom && (!bound.inspectAsyncOther || !bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
     if(customText!==undefined&&(/[^ -~]/.test(customText)||customText.trim()!==customText)){setPhase('failed');return;}
     const sequence = ++answerSequence.current;
-    const current = () => answerSequence.current === sequence && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.dialog?.signature === before.signature;
+    const current = () => answerSequence.current === sequence && latest.current.shown && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.dialog?.signature === before.signature;
     const finish = (next: Phase) => {if (current()) setPhase(next);};
     setPhase('sending');
     const dialogNow = () => {const now = readLift(screen, agent); return now.kind === 'dialog' && now.dialog.signature === before.signature && now.dialog.highlighted === before.highlighted ? now.dialog : undefined;};
@@ -308,12 +308,17 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     // A list that scrolls as the highlight moves shows other rows, so the chosen option is found by what it says, not by its place.
     const chosen = target === undefined ? undefined : before.options[target];
     const twins = before.options.filter(option => option.label === chosen?.label && option.detail === chosen?.detail).length > 1;
+    const requireSameDialog = before.asyncQuestion || before.id === 'approval';
     // The dialog as the screen was read at the tap, and later as read back with the chosen option highlighted: what each key is sent to.
     await screen.readAgain?.();
     let tapped = dialogNow();
     let confirmed = tapped ?? before;
+    let replaced = false;
     const highlightsChosen = () => {const now = readLift(screen, agent); const row = now.kind === 'dialog' ? now.dialog.options[now.dialog.highlighted] : undefined;
-      const same = now.kind === 'dialog' && now.dialog.title === before.title && (!custom || now.dialog.signature===before.signature) && row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
+      if (requireSameDialog && now.kind === 'dialog' && now.dialog.signature !== before.signature) replaced = true;
+      const same = now.kind === 'dialog' && now.dialog.title === before.title &&
+        !replaced &&
+        row?.label === chosen?.label && row?.detail === chosen?.detail && (!twins || now.dialog.highlighted === target);
       if (same) confirmed = now.dialog;
       return same;};
     const settles = async (test: () => boolean) => {for (let attempt = 0; attempt < 20; attempt++) {await pause(150); await screen.readAgain?.(); if (test()) return true;} return false;};
@@ -328,9 +333,10 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const rows = page === 'next' ? tapped.options.length - tapped.highlighted : page === 'previous' ? -1 - tapped.highlighted : target === undefined ? 0 : target - tapped.highlighted;
     if (rows !== 0) {
       if (!await bound.answer({kind: 'pick', rows, enter: false, ...tapped.across ? {across: true} : {}, seen: tapped.rows})) {refused(); return;}
-      if (!await settles(page ? () => !onScreen() : highlightsChosen)) {finish('notMoved'); return;}
+      if (!await settles(page ? () => !onScreen() : () => highlightsChosen() || replaced)) {finish('notMoved'); return;}
     }
     if (page) {finish('idle'); return;}
+    if (replaced) {finish('stale'); return;}
     if (customText !== undefined) {
       // The expected echo changes the option label and signature; hold the dock and require the exact new row instead.
       otherFlight.current=true;
@@ -366,6 +372,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       finally {otherFlight.current=false;setPhase(scope()?outcome:'idle');}
       return;
     }
+    if (target !== undefined && requireSameDialog && (!await guard() || !current() || !highlightsChosen())) {finish('stale'); return;}
     if (!await bound.answer(target === undefined ? {kind: 'dismiss', seen: confirmed.rows} : {kind: 'pick', rows: 0, enter: true, seen: confirmed.rows})) {refused(); return;}
     // The card is gone once the dialog closes; one that is still open says so.
     finish(await settles(() => !onScreen() && !highlightsChosen()) ? 'idle' : 'still');
