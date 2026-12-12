@@ -80,7 +80,7 @@ export function readCodexAsyncScreen(screen: readonly string[]): CodexAsyncScree
 /** A possible single-line edited Other. Only the host's visible-caret proof makes it editable. */
 export function codexEditedOtherValue(dialog:LiftedDialog):string|undefined {
   const index=dialog.options.length-1,value=dialog.options[index]?.label;
-  if(!dialog.asyncQuestion||dialog.highlighted!==index||!value||value==='Other (write an answer)'||/[^ -~]/.test(value)||value.trim()!==value)return undefined;
+  if(!dialog.asyncQuestion||dialog.highlighted!==index||!value||value==='Other (write an answer)'||/\p{Cc}/u.test(value)||value.trim()!==value)return undefined;
   const row=dialog.rows.indexOf(`  › ${index+1}. ${value}`),foot=dialog.rows.findIndex(line=>/^ {2}enter submit\b/.test(line));
   if(row<0||foot<=row||dialog.rows.slice(row+1,foot).some(Boolean))return undefined;
   return value;
