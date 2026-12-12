@@ -2891,6 +2891,8 @@ const translations = {
   agentDialogReconnect: ["Reconectar controles da caixa de diálogo", "Reconectar los controles del diálogo"],
   agentPickerModelAbove: ["Mais modelos acima", "Más modelos arriba"],
   agentPickerModelBelow: ["Mais modelos abaixo", "Más modelos abajo"],
+  agentPickerVersionAbove: ["Mais versões acima", "Más versiones arriba"],
+  agentPickerVersionBelow: ["Mais versões abaixo", "Más versiones abajo"],
   agentPickerMore: ["Somente as opções visíveis podem ser selecionadas aqui.", "Solo se pueden seleccionar aquí las opciones visibles."],
   agentPickerCancel: ["Cancelar o diálogo", "Cancelar el diálogo"],
   agentPickerRememberTitle: ["Confirme uma escolha que fica guardada", "Confirma una elección que se guarda"],

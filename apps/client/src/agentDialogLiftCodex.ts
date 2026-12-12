@@ -174,7 +174,7 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
     return {label: clip(name), ...(note ? {detail: clip(note)} : {}), ...(remembers.test(name) ? {remember: true as const} : {})};
   });
   const hint = question ? [] : [lines[footer!].trim()];
-  const modelScroll = title === 'Select Model and Effort' && hint[0] === 'enter select · esc back' ? {previous: above, next: below} : undefined;
+  const listScroll = title === 'Select Model and Effort' && hint[0] === 'enter select · esc back' ? {previous: above, next: below} : undefined;
   return {kind: 'dialog', dialog: Object.freeze({title: clip(title), body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
-    ...(question ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), ...(modelScroll ? {modelScroll} : {}), signature: JSON.stringify([title, body, options, hint, question, modelScroll]), rows: Object.freeze(lines.slice(start, last! + 1))})};
+    ...(question ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), ...(listScroll ? {listScroll} : {}), signature: JSON.stringify([title, body, options, hint, question, listScroll]), rows: Object.freeze(lines.slice(start, last! + 1))})};
 }

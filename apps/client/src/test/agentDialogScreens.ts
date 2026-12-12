@@ -29,7 +29,7 @@ export const runsOn = (screen: readonly string[], block: readonly string[]) => {
 export function fakeTerminal(initial: string[]) {
   let rows = initial;
   const listeners = new Set<() => void>();
-  const terminal: ScreenSource = {readRows: (first, count) => Array.from({length: count}, (_, row) => rows[first + row] ?? ''), viewport: () => ({top: 0, rows: 40, length: 40, following: true}),
+  const terminal: ScreenSource = {readRows: (first, count) => Array.from({length: count}, (_, row) => rows[first + row] ?? ''), viewport: () => {const height = Math.max(40, rows.length); return {top: 0, rows: height, length: height, following: true};},
     subscribe: listener => {const notify = () => listener({type: 'output'}); listeners.add(notify); return {dispose: () => {listeners.delete(notify);}};}};
   return {terminal, set: (next: string[], notify = true) => {rows = next; if (notify) listeners.forEach(listener => listener());}};
 }
