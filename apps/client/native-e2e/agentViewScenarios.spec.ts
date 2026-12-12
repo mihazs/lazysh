@@ -19,7 +19,8 @@ it.each(['present','missing','empty','tmux probe rejected'])('retains the origin
   const agent={browser,gui,log,reportBindingEvidence} as unknown as ReportingAgent;
   const tmux=logState==='tmux probe rejected';
   if(tmux)Object.setPrototypeOf(agent,TmuxReportingAgent.prototype);
-  const failure=await showAgent(agent,'held prompt').catch(error=>error as Error);
+  const expected=tmux?'Answered: held prompt':'held prompt';
+  const failure=await showAgent(agent,expected).catch(error=>error as Error);
   expect(failure).toBeInstanceOf(Error);
   expect((failure as Error).cause).toBe(primary);
   expect((failure as Error).message).toContain('original invalid driver session');
