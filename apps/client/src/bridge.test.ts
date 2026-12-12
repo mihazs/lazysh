@@ -125,9 +125,25 @@ it('does not dispatch a queued suffix after a failed native admission and allows
   expect(invoke).toHaveBeenCalledTimes(1);
   await api.write(id,'fresh');expect(invoke).toHaveBeenCalledTimes(2);
 });
+it('delivers a burst of terminal keys exactly once before Enter during a slow admission',async()=>{
+  const delayed=delayedAdmission(),id='ordered-key-burst';
+  const text='Ab_09 漢😀!'.repeat(180);
+  const keys=Array.from(text,char=>api.write(id,char));
+  const receipts=Promise.allSettled([...keys,api.writeSequence(id,['\x02','T']),api.write(id,'\r')]);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  delayed.resolve();
+  expect((await receipts).filter(result=>result.status==='rejected')).toHaveLength(0);
+  const payloads=invoke.mock.calls.map(([,args])=>args);
+  expect(payloads.slice(-2).map(({data,steps})=>[data,steps])).toEqual([['',['\x02','T']],['\r',undefined]]);
+  const typed=payloads.slice(0,-2).map(({data})=>data);
+  expect(typed.join('')).toBe(text);
+  expect(typed.length).toBeGreaterThan(2);
+  expect(typed.every(data=>data.length<=1024)).toBe(true);
+});
 it('bounds queued native admissions and refuses the remaining burst after overflow',async()=>{
   const delayed=delayedAdmission(),id='ordered-capacity';
-  const pending=Array.from({length:32},()=>api.write(id,'x'));
+  // Control keys continue to use individual queue slots.
+  const pending=Array.from({length:32},()=>api.write(id,'\x13'));
   await expect(api.write(id,'overflow')).rejects.toMatchObject({kind:'backpressure'});
   expect(invoke).toHaveBeenCalledTimes(1);
   delayed.resolve();await pending[0];
@@ -295,7 +311,7 @@ it('never reauthorizes queued terminal input across access replacement',async()=
   const unlocked={initialized:true,supported:true,enabled:true,locked:false,reason:'',generation:String(generation),nonce:'d'.repeat(64)};
   applyAccessStatus(unlocked);
   const delayed=delayedAdmission(),id='ordered-access';
-  const pending=Promise.allSettled([api.write(id,'old'),api.writeSequence(id,['old suffix','\r'])]);
+  const pending=Promise.allSettled([api.write(id,'old'),api.write(id,'a'),api.write(id,'b'),api.writeSequence(id,['old suffix','\r'])]);
   applyAccessStatus({...unlocked,locked:true,generation:String(generation+1n),nonce:undefined});
   applyAccessStatus({...unlocked,generation:String(generation+2n),nonce:'e'.repeat(64)});
   await api.write(id,'fresh');
