@@ -298,7 +298,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
     const custom = customText !== undefined;
     if (custom && (!bound.inspectAsyncOther || !bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
-    if(customText!==undefined&&(/[^ -~]/.test(customText)||customText.trim()!==customText)){setPhase('failed');return;}
+    if(customText!==undefined&&(/\p{Cc}/u.test(customText)||customText.trim()!==customText)){setPhase('failed');return;}
     const sequence = ++answerSequence.current;
     const current = () => answerSequence.current === sequence && latest.current.terminal === screen && latest.current.guard === guard && latest.current.sessionId === sessionId && latest.current.dialog?.signature === before.signature;
     const finish = (next: Phase) => {if (current()) setPhase(next);};

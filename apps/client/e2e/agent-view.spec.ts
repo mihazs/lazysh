@@ -1178,23 +1178,23 @@ test('clears an existing Codex Other answer only after native caret readback',as
     {kind:'type_async_question',text:'Violet',seen:expect.any(Array)},{kind:'edit_async_other',key:'submit',seen:expect.any(Array)}]);
 });
 
-test('writes a custom Codex Other answer and confirms the exact echoed choice without Terminal',async({page})=>{
+for(const value of ['Mosaic','café 日本'])test(`writes a custom Codex Other answer "${value}" and confirms the exact echoed choice without Terminal`,async({page})=>{
   await open(page);
   const agent=await showAgent(page);
   await mockOtherProof(page);
   await drawForm(page,codexAsyncCapture('choice'),`
     if(input.kind==='pick'&&!input.enter)draw(${JSON.stringify(codexAsyncCapture('other'))});
-    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed'))});
+    if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('other-typed').map(row=>row.replace('Mosaic',value)))});
     if(input.kind==='edit_async_other'&&input.key==='submit')draw(${JSON.stringify(codexAsyncCapture('text'))});
   `);
   const custom=agent.getByRole('textbox',{name:'Custom answer'});
   await expect(custom).toBeEnabled({timeout:10_000});
-  await custom.fill('Mosaic');
+  await custom.fill(value);
   await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
   await expect(agent.getByRole('heading',{name:'What name should we use?'})).toBeVisible({timeout:10_000});
   await expectNativeAsyncInputs(page,agent,[
     {kind:'pick',rows:2,enter:false,seen:expect.any(Array)},
-    {kind:'type_async_question',text:'Mosaic',seen:expect.any(Array)},
+    {kind:'type_async_question',text:value,seen:expect.any(Array)},
     {kind:'edit_async_other',key:'submit',seen:expect.any(Array)},
   ]);
 });

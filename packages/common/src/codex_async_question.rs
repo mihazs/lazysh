@@ -1,4 +1,6 @@
 // Copyright 2026 lazysh contributors. SPDX-License-Identifier: Apache-2.0
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
 /// Codex 0.175's asynchronous question stack; these are not the blocking question's keys.
 pub fn async_queue_seen(seen: &[String]) -> bool {
     let [header, count, hint] = seen else {
@@ -39,6 +41,23 @@ pub fn async_text_seen(seen: &[String]) -> bool {
     async_footer(&seen[placeholder + 1..])
 }
 
+// The terminal ink map has one entry per scalar. Refuse zero-width and composed clusters
+// until the screen reader can prove how those clusters occupy the live editor.
+fn other_cell_width(value: &str) -> Option<usize> {
+    let mut cells = 0;
+    for character in value.chars() {
+        if character.is_whitespace() && character != ' ' {
+            return None;
+        }
+        let width = character.width()?;
+        if width == 0 {
+            return None;
+        }
+        cells += width;
+    }
+    (cells == value.width()).then_some(cells)
+}
+
 /// Exact selected final numbered row; without a live visible caret this is not proof of an edited Other.
 pub fn async_other_row(seen: &[String]) -> Option<(usize, usize, &str)> {
     if seen
@@ -57,8 +76,7 @@ pub fn async_other_row(seen: &[String]) -> Option<(usize, usize, &str)> {
         || number != ordinal.to_string()
         || value.is_empty()
         || value.trim() != value
-        || !value.is_ascii()
-        || value.chars().any(char::is_control)
+        || other_cell_width(value).is_none()
     {
         return None;
     }
@@ -101,16 +119,15 @@ pub fn async_other_seen(seen: &[String]) -> bool {
     async_other_row(seen).is_some_and(|(_, _, value)| value == "Other")
 }
 
-/// Never start a custom choice that could leave an unobservable wrapped or non-ASCII draft.
+/// Reserve room even when the terminal assigns two cells to ambiguous-width glyphs.
 pub fn async_other_text_fits(seen: &[String], value: &str, width: usize) -> bool {
     async_other_row(seen).is_some_and(|(_, prefix, label)| {
         label == "Other"
             && !value.is_empty()
             && value != "Other (write an answer)"
             && value.trim() == value
-            && value.is_ascii()
-            && !value.chars().any(char::is_control)
-            && prefix + value.len() < width
+            && other_cell_width(value)
+                .is_some_and(|cells| prefix + cells.max(value.width_cjk()) < width)
     })
 }
 
@@ -129,7 +146,7 @@ pub struct AsyncOtherCaret {
 }
 
 /// Both guarded hosts use the same exact visible row and terminal-cell proof.
-/// The value is ASCII and one line, so its byte length is also its cell width.
+/// The ink map counts scalars, while the caret advances in terminal cells.
 pub fn async_other_editor<'a>(
     screen: &[String],
     ink: &[String],
@@ -137,7 +154,7 @@ pub fn async_other_editor<'a>(
     caret: AsyncOtherCaret,
 ) -> Option<(&'a str, bool)> {
     let (row, prefix, value) = async_edited_other(seen)?;
-    let end = prefix + value.len();
+    let end = prefix + other_cell_width(value)?;
     if !caret.visible
         || caret.x >= caret.width
         || caret.y >= caret.height
@@ -156,14 +173,17 @@ pub fn async_other_editor<'a>(
     if matches.next().is_some() || start + row != caret.y {
         return None;
     }
-    let style = ink.get(caret.y)?.as_bytes().get(prefix..end)?;
+    let style = ink
+        .get(caret.y)?
+        .as_bytes()
+        .get(prefix..prefix + value.chars().count())?;
     if value == "Other" && style.iter().all(|&cell| cell == b'f') {
         return (caret.x == prefix).then_some(("", true));
     }
     style
         .iter()
-        .zip(value.bytes())
-        .all(|(&cell, byte)| cell == if byte == b' ' { b' ' } else { b't' })
+        .zip(value.chars())
+        .all(|(&cell, character)| cell == if character == ' ' { b' ' } else { b't' })
         .then_some((value, caret.x == end))
 }
 
@@ -270,9 +290,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn literal_other_is_distinct_from_the_faint_empty_placeholder_even_at_the_same_caret() {
-        let form = [
+    fn selected_other() -> [String; 10] {
+        [
             "• Queued follow-up inputs",
             "",
             "  1 of 2",
@@ -284,7 +303,12 @@ mod tests {
             "",
             "  enter submit   ^] skip   shift+→ main prompt",
         ]
-        .map(str::to_owned);
+        .map(str::to_owned)
+    }
+
+    #[test]
+    fn literal_other_is_distinct_from_the_faint_empty_placeholder_even_at_the_same_caret() {
+        let form = selected_other();
         let classify = |style: &str, x| {
             let mut styled = form.clone();
             styled[7] = format!("  › 3. {style}");
@@ -306,7 +330,6 @@ mod tests {
         assert!(async_other_text_fits(&form, "Other", 13));
         for (value, width) in [
             ("Other", 12),
-            ("界", 100),
             (" Other", 100),
             ("Other ", 100),
             ("Other (write an answer)", 100),
@@ -318,6 +341,40 @@ mod tests {
         }
         assert_eq!(classify("\x1b[2mOther", 12), None);
         assert_eq!(classify("\x1b[2mO\x1b[0mther", 7), None);
+    }
+
+    #[test]
+    fn unicode_other_requires_an_exact_styled_row_and_the_right_cell_boundary() {
+        let mut seen = selected_other();
+        let row = seen.iter().position(|line| line == "  › 3. Other").unwrap();
+        let value = "café 日本";
+        assert!(async_other_text_fits(&seen, value, 30));
+        assert!(!async_other_text_fits(&seen, value, 16));
+        assert!(!async_other_text_fits(&seen, "a\u{200d}b", 30));
+        seen[row] = format!("  › 3. {value}");
+        let mut screen = super::super::terminal_ink::HostScreen::parse(&seen.join("\n"));
+        screen.rows.resize(seen.len(), String::new());
+        let caret = AsyncOtherCaret {
+            x: 16,
+            y: row,
+            width: 30,
+            height: seen.len(),
+            visible: true,
+        };
+        let prove = |screen: &super::super::terminal_ink::HostScreen, caret| {
+            async_other_editor(&screen.rows, &screen.ink, &seen, caret)
+        };
+        assert_eq!(prove(&screen, caret), Some((value, true)));
+        assert_eq!(
+            prove(&screen, AsyncOtherCaret { x: 14, ..caret }),
+            Some((value, false))
+        );
+        let faint = super::super::terminal_ink::HostScreen::parse(
+            &seen
+                .join("\n")
+                .replace(value, &format!("\x1b[2m{value}\x1b[0m")),
+        );
+        assert_eq!(prove(&faint, caret), None);
     }
 
     #[test]
