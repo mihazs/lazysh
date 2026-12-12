@@ -11,11 +11,11 @@ import {t,useUi} from './i18n/core';
 
 export const startAgents={claude:'Claude Code',codex:'Codex',agy:'Antigravity'} as const;
 type StartAgent=keyof typeof startAgents;
-/** The command staged for review: it changes into the chosen folder, then starts the agent there with the chosen arguments. */
+/** The command shown for review: it changes into the chosen folder, then starts the agent there with the chosen arguments. */
 export const startCommand=(agent:StartAgent,directory:string,yolo=false,args:readonly string[]=[])=>`cd ${shellPath(directory)} && ${agentCommand(agent,yolo,args)}`;
 
-/** Stages an agent command in a folder of the host: choose the agent and folder, review the exact command, then stage it in the terminal composer. It never runs from here. */
-export default function AgentStartFolder({sessionId,invoke,recent,disabled,onStaged}:{sessionId:string;invoke:ReturnType<typeof bindProtectedInvoke>;recent:readonly string[];disabled:boolean;onStaged:()=>void}) {
+/** Read-only launch review for a host without a supported native launcher. It never writes to the current pane. */
+export default function AgentStartFolder({sessionId,invoke,recent,disabled}:{sessionId:string;invoke:ReturnType<typeof bindProtectedInvoke>;recent:readonly string[];disabled:boolean}) {
   useUi();
   const [open,setOpen]=useState(false);
   const [agent,setAgent]=useState<StartAgent>('claude');
@@ -52,7 +52,7 @@ export default function AgentStartFolder({sessionId,invoke,recent,disabled,onSta
         <pre className="herdr-create-output"><code>{command}</code></pre>
         {options.yolo && yoloFlags[agent] && <YoloNote agent={agent} name={startAgents[agent]}/>}
         <div className="dialog-actions"><button type="button" className="subtle-button" onClick={()=>setCommand(undefined)}>{t('navigationBack')}</button>
-          <button type="button" className="primary-button" onClick={()=>{window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text:command}}));close();onStaged();}}>{t('agentViewStartFolderStage')}</button></div>
+          <button type="button" className="primary-button" disabled>{t('agentViewStartFolderUnavailable')}</button></div>
       </div>}
     </Modal>}
   </>;

@@ -604,12 +604,12 @@ previews keep the inert renderer (`ChatMarkdown`) because they show untrusted fi
 
 | Situation | Agent view shows |
 | --- | --- |
-| No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **Start Claude Code** and **Start Codex**, which stage the command in the terminal composer, and **New agent** under tmux, Zellij or in a plain shell, where it opens a new terminal session (see [New agent](#new-agent)); the last-reported list when other panes have agents. |
+| No agent detected in the pane (tmux, Zellij or a plain shell) | "No agent conversation for this terminal", **New agent** uses reviewed native launch under tmux, Zellij or in a new child session (see [New agent](#new-agent)); the last-reported list when other panes have agents. |
 | Herdr: the focused pane runs an agent with one reported conversation | That conversation, opened by itself and re-linked when focus or the agent changes. |
 | A tmux or Zellij pane whose agent has reported its session but has written no message yet (just started) | The normal chat: header with the state, the empty card ("No messages yet"), and the composer at the bottom. The first message appears in place when the agent writes its transcript. The list of last-reported sessions is not shown instead of the chat for a pane with a known agent; it stays under **Last-reported agent sessions** in the options. With the keyboard up the card shrinks to its title. The companion answers a read of a reported transcript that does not exist yet with an empty conversation; a companion that predates this shows the read error until the first message. |
 | Herdr: the focused pane runs Claude Code or Codex that has not reported a session yet | The same empty card with "Waiting for {agent} to start its live session", no list of agents and no composer (Herdr's guarded input needs the reported session as proof). The next 3 s read opens the linked conversation; **Choose another agent** in the options lists the live agents. |
 | Herdr: the focused pane runs no agent, others do | The live agents of the server, with the reason; a pick is marked **Not this pane** and dropped when focus moves. |
-| Herdr: no agent runs | "No agent is running in this session", **Start Claude Code**, **Start Codex**, **Start an agent** (the workspace launcher), **Start in a new worktree**. Without the launcher (a host companion that predates it), **Start in a folder** replaces the last two launcher buttons. |
+| Herdr: no agent runs | "No agent is running in this session", **Start an agent** (the workspace launcher), **Start in a new worktree**. Without the workspace launcher, **New agent** uses a reviewed child session where supported; otherwise **Start in a folder** is review-only. |
 | Agent detected, a records-only adapter whose records name the reported session (GitHub Copilot CLI, Kimi CLI, Droid) | The records of that session, read-only in the timeline under a partial label ("Partial: these are the records Kimi CLI wrote for this pane, read-only, so they can lag behind the terminal and leave out what it does not record. Native actions require a verified live conversation."), with the agent's last reported hook state in the header. No composer and no dialog answers; the records are read again every 5 seconds, straight away while pages remain. The adapter's discovery has to name the session id the hook reported, exactly once: when it names none, or two files claim it, the row below applies. Tmux and Zellij panes only: under Herdr the view follows Herdr's own agent list, which has no records-only conversations. |
 | Agent detected, no reader in this view (Grok Build, every other records-only adapter, hook-only agents) | The agent's name and last reported hook state, labelled as state only ("This view shows only the last reported state of Pi. Its native conversation is not available yet."), with no composer and no transcript read. An agent the view can read whose history is not reported says to turn on reported history in the companion instead. Records of an adapter not named above stay in the Chat tool view. |
 | A freshly started agent (tmux; no hook report and no transcript yet) shows a first-run dialog: Claude Code's text style page, the API key and Bypass Permissions approvals, Codex's sign-in pages and folder trust | The dialog card fills the view in place of "No agent conversation for this terminal", with the options as large full-width buttons that answer through a dialog-only binding (only `pick` and `dismiss`, only while the pane still runs the agent and shows the dialog) with native reconnect when a binding is lost, scrolling inside the card, so none sits under a keyboard. A recognized secret field or unknown list remains a native read-only card: the former does not collect a credential, the latter shows its current bounded rows. The text returns when no dialog is open. Herdr and Zellij show no card here yet. See **First-run dialogs** below. |
@@ -651,16 +651,14 @@ Not covered: names for the notification inbox rows (they come from their own jou
   yes. It shows the exact commands for review before anything runs; once created, the Agent view
   focuses the new workspace and links to its agent as soon as Herdr reports the session. See
   [Herdr spaces](multiplexers.md#create-workspaces-worktrees-and-agents) for the dialog's branch, base and path rules.
-- **Start in a folder** (Herdr without the launcher only; every other session offers [New agent](#new-agent) instead): choose Claude
+- **Start in a folder** (only when there is no supported native launch path; otherwise [New agent](#new-agent)): choose Claude
   Code, Codex or Antigravity and a host folder (typed, a known folder, or browsed over SFTP). The review step shows
   the exact command, `cd '<folder>' && claude`, `… && codex` or `… && agy` with the folder shell-quoted, and
-  **Stage in the terminal** puts it in the terminal composer and shows the terminal. Nothing runs
-  until you send it there; no multiplexer window or pane is created, so this starts the agent in the
-  pane you are in.
+  the review is read-only with **Native launch unavailable**. Nothing is staged or executed; no current-pane input is sent.
 
   The dialog also takes **Arguments** (optional) and offers **YOLO** for Claude Code and Codex. Spaces separate arguments, quotes
   group one that holds spaces and a backslash escapes the next character; at most 32 arguments of 512
-  bytes, without line breaks or control characters. Every argument is quoted again in the staged
+  bytes, without line breaks or control characters. Every argument is quoted again in the reviewed
   command, so `;`, `&&`, `$(…)` and `*` reach the agent as text and never run. **YOLO** starts off, unless you
   ticked **Remember for this agent** next to it (see below); ticking it adds the agent's own flag that turns its approval prompts off, in
   front of your arguments, and the review step shows it in the command and says what it does. It is
@@ -776,9 +774,7 @@ directory, so nothing is typed or chosen again:
 The host checks the agent and the folder first, so a missing agent or a folder that no longer exists
 stops the launch before a window, pane or workspace is created. After the launch the view leaves the
 read-only session and follows the new agent like any other (see above); the pane the user was in is
-never touched, so Resume is also offered over a pane that already runs an agent. Without a launcher
-(a plain shell, or a Herdr without it) **Resume in the terminal** keeps staging the command in the
-terminal composer for review, and is still not offered over a running agent.
+never touched, so Resume is also offered over a pane that already runs an agent. When a multiplexer launcher is not available but a native child terminal can open (plain SSH/local, or an older Herdr host), **Resume in a new session** shows the validated command, starts a new child with a fresh hook correlation ID, and opens its Agent view after explicit confirmation. The original session is untouched. Without a supported native launcher, resume remains read-only.
 
 ### Run a command in a new terminal tab
 
@@ -806,8 +802,7 @@ tmux and Zellij start the command as the first process of the tab rather than ty
 before a slow shell has started are lost. The command therefore does not appear in the shell's history.
 Herdr has no such start, so its `pane run` is the one step that can fail after the tab exists.
 
-The button is not offered without a multiplexer (a plain shell), for a session that can neither take input
-nor be staged, or while access is locked, and a Herdr view without a workspace for the followed or focused
+The button is not offered without a multiplexer (a plain shell), for a conversation ineligible for a live composer, or while access is locked, and a Herdr view without a workspace for the followed or focused
 pane has none either. The host refuses before anything runs: an empty command, one with a line break or any
 other control character (NUL included), one over 4,096 bytes, one starting with `-`, a folder that is not an
 absolute path without `.` or `..`, and a name with a backslash. Not covered: plain shell sessions, command

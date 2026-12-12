@@ -1638,6 +1638,11 @@ async function openHerdr(page:Page,companion:boolean,rich=false,start:{focus?:st
           {stage:'agent',argv:[],command:`'herdr' 'agent' 'start' '${agent.name}' '--kind' '${agent.kind}' '--' '--resume' '${agent.resume}'`}]};
       }
       if(command==='herdr_workspace_create'){record.created.push(args);return {workspaceId:'w9',paneId:'w9:p1'};}
+      if(command==='terminal_launch_plan'){
+        record.plans.push(args);
+        const {target,agent,terminalId}=args.request as {target:{directory:string};agent:{kind:string;resume:string};terminalId:string};
+        return {steps:[{stage:'terminal',argv:[],command:`'sh' '-c' 'cd "$1" && shift && exec "$@"' 'sh' '${target.directory}' 'env' 'LAZYSH_TERMINAL=${terminalId}' '${agent.kind}' '--resume' '${agent.resume}'`}]};
+      }
       // Stock Herdr has no guard: the status says so and every guarded call is refused. Only its own agent commands deliver input.
       if(command==='herdr_chat'){if((args.action as {kind:string}).kind==='status')return {kind:'status',available:false};throw {kind:'herdr_chat_unavailable',message:'no guard'};}
       if(command==='herdr_agent_input'){if(record.inputError)throw record.inputError;record.inputs.push({target:args.target,input:args.input});return;}
@@ -2030,7 +2035,7 @@ test('Herdr: with no agent running the Agent view offers to start one through th
   const agent=agentView(page);
   await expect(agent.getByText('No agent is running in this session.',{exact:true})).toBeVisible();
   await expect(agent.locator('article.agent-card')).toHaveCount(0);
-  await expect(agent.getByRole('button',{name:'Start Claude Code',exact:true})).toBeVisible();
+  await expect(agent.getByRole('button',{name:'Start Claude Code',exact:true})).toHaveCount(0);
   await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
   await agent.getByRole('button',{name:'Start an agent',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'New Herdr workspace'});
@@ -2039,7 +2044,7 @@ test('Herdr: with no agent running the Agent view offers to start one through th
   expect((await herdrFixture(page)).entered).toEqual([]);
 });
 
-test('Herdr without the launcher: the earlier sessions of the pane folder open read-only, and Resume stages the agent command in the terminal for review',async({page})=>{
+test('Herdr without the launcher: the earlier sessions of the pane folder open read-only, and native resume reviews a new child session without staging',async({page})=>{
   await openHerdr(page,true,false,{focus:'w0:p2',agents:0,launch:false});
   const agent=agentView(page);
   await page.evaluate(()=>{const drafts:unknown[]=[];(window as unknown as {drafts:unknown[]}).drafts=drafts;window.addEventListener('lazysh-prompt-draft',event=>drafts.push((event as CustomEvent).detail));});
@@ -2060,8 +2065,16 @@ test('Herdr without the launcher: the earlier sessions of the pane folder open r
   await expect(agent.locator('header')).toContainText('Claude Code · Add dark mode');
   await expect(agent.locator('header')).not.toContainText('Not this pane');
   await agent.getByRole('button',{name:'Agent view options',exact:true}).click();
-  await agent.getByRole('button',{name:'Resume in the terminal',exact:true}).click();
-  expect(await page.evaluate(()=>(window as unknown as {drafts:unknown[]}).drafts)).toEqual([{sessionId:'display-owned',text:'claude --resume 11111111-1111-4111-8111-111111111111'}]);
+  await expect(agent.getByRole('button',{name:'Resume in the terminal',exact:true})).toHaveCount(0);
+  await expect(agent.getByText('An earlier session, read-only. Resume opens a new Agent view session once you review the commands.')).toBeVisible();
+  await agent.getByRole('button',{name:'Resume in a new session',exact:true}).click();
+  const review=page.getByRole('dialog',{name:'Resume in a new session',exact:true});
+  await expect(review.locator('ol code').last()).toContainText("'claude' '--resume' '11111111-1111-4111-8111-111111111111'");
+  expect((await herdrFixture(page)).plans.at(-1)).toMatchObject({request:{target:{directory:'/home/owner/dev/project-0'},agent:{kind:'claude',resume:'11111111-1111-4111-8111-111111111111'},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)}});
+  await review.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect((await herdrFixture(page)).created).toEqual([]);
+  await expect(switcher(page).getByRole('button',{name:'Agent',exact:true})).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>(window as unknown as {drafts:unknown[]}).drafts)).toEqual([]);
 });
 
 test('Herdr with the launcher: Resume shows the commands, then starts the resume command in a new workspace and follows it',async({page})=>{

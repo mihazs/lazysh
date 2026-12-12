@@ -81,9 +81,10 @@ export function resumeRequest(agent:'claude'|'codex',id:string,folder:string):Re
   return {target:{type:'directory',label:validLabel(label)?label:agent,directory:folder},agent:{kind:agent,name:agentName(agent),resume:id}};
 }
 /** Resumes an earlier session in a new pane: the dialog opens on the review of the exact commands, and nothing runs before they are confirmed. */
-export function AgentResume({multiplexer,request,close,...props}:Pick<Shared,'sessionId'|'lease'|'onCreated'>&{multiplexer:{kind:'herdr'|'tmux'|'zellij';name:string};request:Request;close:()=>void}) {
+export function AgentResume({multiplexer,openTerminal,request,close,...props}:LaunchProps&{request:Request;close:()=>void}) {
   useUi();
-  return <CreateFlow {...props} {...flowHost(multiplexer)} disabled={false} resume={request} close={close}/>;
+  const [reviewRequest]=useState(()=>openTerminal?{...request,terminalId:newTerminalId()}:request);
+  return <CreateFlow {...props} {...(multiplexer?flowHost(multiplexer):{server:''})} openTerminal={openTerminal} disabled={false} resume={reviewRequest} close={close}/>;
 }
 /** A space's overflow menu, opened by its button or a long press; "New worktree" needs a reported directory, which the dialog checks is in a Git repository. Escape is handled while capturing so the phone sidebar's own Escape (close the sidebar) never sees it. */
 export function HerdrSpaceActions({workspace,open,onOpenChange,...props}:Shared&{tree:HerdrTree;workspace:{workspace_id:string;label:string};open:boolean;onOpenChange:(open:boolean)=>void}) {
@@ -250,7 +251,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
     } catch(error){if(owns()){setProblem(captureUiError(error));setPhase('review');}}
     finally{running.current=false;}
   }
-  const title=resume?t('agentHistoryResumeNew'):launcher?t('agentLaunchTitle'):source?t('herdrCreateWorktree',{name:source.label}):t('herdrNewWorkspace');
+  const title=resume?t(openTerminal?'agentHistoryResumeChild':'agentHistoryResumeNew'):launcher?t('agentLaunchTitle'):source?t('herdrCreateWorktree',{name:source.label}):t('herdrNewWorkspace');
   const agentFields=<>
     {kinds?.state==='loading' && busy(t('herdrCreateDetecting'))}
     {kinds?.state==='failed' && <p className="inline-error" role="alert">{uiErrorText(kinds.cause)}</p>}
@@ -317,7 +318,7 @@ function CreateFlow({sessionId,server,lease,tree,reports,projects:known,source,o
       {review.request.agent?<p className="muted">{review.request.placement?t('agentLaunchNoteTab'):stepNote}</p>:<p><strong>{t('herdrCreateNoAgentNote')}</strong></p>}
       {phase==='running' && busy(t('herdrCreateRunning'))}
       {problem && <div role="alert"><p>{t('herdrCreateFailedNothing')}</p><pre className="herdr-create-output">{uiErrorText(problem)}</pre></div>}
-      <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running'} aria-busy={phase==='running'} onClick={()=>void confirm()}>{phase==='running'?<><Spinner/>{t('herdrCreateStarting')}</>:t(resume?'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
+      <div className="dialog-actions"><button type="button" className="subtle-button" disabled={phase==='running'} onClick={()=>{if(resume)close();else{setPhase('form');setProblem('');}}}>{t(resume?'appCancel':'navigationBack')}</button><button type="button" className="primary-button" disabled={phase==='running'} aria-busy={phase==='running'} onClick={()=>void confirm()}>{phase==='running'?<><Spinner/>{t('herdrCreateStarting')}</>:t(resume?openTerminal?'agentHistoryResumeChild':'agentResumeConfirm':review.request.agent?'herdrCreateConfirmAgent':'herdrCreateConfirm')}</button></div>
     </div>}
     {phase==='result' && outcome?.failure && <div className="form-stack herdr-create-review" role="alert">
       {outcome.folder && <p>{t('agentLaunchKeptFolder',{path:outcome.folder})}</p>}

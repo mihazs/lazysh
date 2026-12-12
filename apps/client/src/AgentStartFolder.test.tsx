@@ -7,7 +7,7 @@ const staged=vi.fn(),shown=vi.fn(),invoke=vi.fn();
 beforeEach(()=>{localStorage.clear();staged.mockReset();shown.mockReset();window.addEventListener('lazysh-prompt-draft',staged);});
 afterEach(()=>{window.removeEventListener('lazysh-prompt-draft',staged);cleanup();});
 const open=()=>{
-  render(<AgentStartFolder sessionId="ssh" invoke={invoke} recent={[]} disabled={false} onStaged={shown}/>);
+  render(<AgentStartFolder sessionId="ssh" invoke={invoke} recent={[]} disabled={false}/>);
   fireEvent.click(screen.getByRole('button',{name:'Start in a folder'}));
   return screen.getByRole('dialog',{name:'Start in a folder'});
 };
@@ -24,9 +24,8 @@ it('starts with YOLO off and shows the exact command with the arguments as quote
   review(dialog);
   expect(within(dialog).getByText(`cd '/work/app' && claude --model opus 'two words' '$(touch x);'`)).toBeTruthy();
   expect(within(dialog).queryByRole('note')).toBeNull();
-  fireEvent.click(within(dialog).getByRole('button',{name:'Stage in the terminal'}));
-  expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:`cd '/work/app' && claude --model opus 'two words' '$(touch x);'`});
-  expect(shown).toHaveBeenCalledTimes(1);
+  expect(within(dialog).getByRole('button',{name:'Native launch unavailable'})).toHaveProperty('disabled',true);
+  expect(staged).not.toHaveBeenCalled();expect(shown).not.toHaveBeenCalled();
 });
 
 it('adds the chosen agent\'s verified flag when YOLO is ticked, says what it turns off, and resets it when the agent changes',()=>{
@@ -68,7 +67,7 @@ it('forgets the choices when the dialog closes, so YOLO never carries over to th
   expect((within(screen.getByRole('dialog')).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
 });
 
-it('stages the reviewed Antigravity command with quoted arguments',()=>{
+it('shows the reviewed Antigravity command with quoted arguments without staging',()=>{
   const dialog=open();
   fireEvent.click(within(dialog).getByRole('radio',{name:'Antigravity'}));
   expect(within(dialog).queryByRole('checkbox')).toBeNull();
@@ -76,8 +75,8 @@ it('stages the reviewed Antigravity command with quoted arguments',()=>{
   review(dialog);
   const command = `cd '/work/my project' && agy --model 'two words' '$(touch x);'`;
   expect(within(dialog).getByText(command)).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole('button',{name:'Stage in the terminal'}));
-  expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:command});
+  expect(within(dialog).getByRole('button',{name:'Native launch unavailable'})).toHaveProperty('disabled',true);
+  expect(staged).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
 });
 

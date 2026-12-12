@@ -12,7 +12,7 @@ import {AgentLaunch,AgentLaunchFlow,AgentResume,HerdrWorkspaceCreate,HerdrWorktr
 import AgentStartFolder from './AgentStartFolder';
 import AgentStarting from './AgentStarting';
 import {startingDone,type Starting} from './startingProgress';
-import {knownDirectories,resumeCommand,validAbsolutePath,validSessionId} from './herdrCreate';
+import {knownDirectories,validAbsolutePath,validSessionId} from './herdrCreate';
 import {herdrFocusAction} from './multiplexerTabs';
 import AgentSwitcher from './AgentSwitcher';
 import {agentSwitchShortcut,useCapturedShortcut} from './keyboard';
@@ -62,10 +62,6 @@ function herdrSelection(row:LinkedAgent,server:string,extra:Partial<Selection>):
   return {cwd:row.cwd ?? undefined,title:[agentNames[agent],row.cwd && pathBasename(row.cwd)].filter(Boolean).join(' · '),status:row.agent_status,
     conversation:Object.freeze({agent,path:row.agent_session.value,herdr:{herdrSession:server,paneId:row.pane_id,terminalId:row.terminal_id}}),...extra};
 }
-/** Start Claude Code or Codex in the terminal you are in: the command is staged for review in the terminal composer, never run from here. */
-function StartButtons({sessionId}:{sessionId:string}) {
-  return <>{(['claude','codex'] as const).map(agent=><button type="button" key={agent} onClick={()=>window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text:agent}}))}>{t('agentViewStartNamed',{agent:agentNames[agent]})}</button>)}</>;
-}
 /** `partial` is an agent the view names but cannot follow as a conversation; `records` is what a records-only adapter wrote for that session, shown read-only. */
 type Binding = {kind: 'finding'} | {kind: 'none'} | {kind: 'partial'; row: AgentSession; records?: BoundRecords} | {kind: 'bound'; row: AgentSession; conversation: BoundConversation};
 /** The program a tmux pane runs while its agent has not reported yet (`#{pane_current_command}`, as the host reads it), by the agent whose dialogs the card reads. */
@@ -73,7 +69,7 @@ const paneAgents: Readonly<Record<string, string>> = {claude: 'Claude Code', cod
 const sameSource = (left: BoundConversation | BoundRecords | undefined, right: BoundConversation | BoundRecords) => !!left && left.path === right.path && left.agent === right.agent && left.report?.sessionId === right.report?.sessionId && left.report?.paneId === right.report?.paneId && left.report?.paneServer === right.report?.paneServer;
 
 /** Another view of the same live session: the agent conversation that hook reports tie to this terminal's pane.
- * It never writes to the terminal; input goes through the confirmed input or Stage like Chat. */
+ * It never writes unconfirmed input; native actions use the bound or reviewed launch path. */
 export default function AgentView({sessionId, hostKey, shown, full, onToggleFull, tmux, paneServer, tmuxSession, zellijSession, launchedTerminal, herdrSession, herdrLaunch, terminalInput, terminal, images: imagePreferences, onShowTerminal, onEnterHerdr, onOpenCompanion, onOpenCompanionUpdate, onOpenTerminal}: {
   sessionId: string; /** The saved host, whose names for sessions apply; the session itself when absent. */hostKey?: string; shown: boolean; /** The Agent view has the whole window: the app bars around it are hidden. */full?: boolean; onToggleFull?: () => void; tmux: boolean; /** `tmux:<label>` of the attached server: a report of another server is not this terminal's. */paneServer?: string; /** The tmux session the terminal is attached to: the New agent flow opens its windows there. */tmuxSession?: string; /** The Zellij session the terminal is attached to: an agent report that names one of its panes ties the conversation to it. */zellijSession?: string; /** The identifier `LAZYSH_TERMINAL` carried when this terminal was started by New agent without a multiplexer: the one report that names it is this terminal's. */launchedTerminal?: string; herdrSession?: string; herdrLaunch?: boolean; terminalInput?: TerminalInputLabels; /** The session's terminal, whose screen shows a dialog no hook or transcript describes. */ terminal?: ScreenSource; onShowTerminal: () => void;
   images?: ReturnType<typeof storedImages>;
@@ -426,11 +422,12 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
   const empty=!!focus && !!navigation.data?.server && navigation.data.rows.length===0;
   const focusCreated=(workspace:string)=>void invoke('herdr_action',{sessionId,name:navigation.data!.server,action:{type:'focusWorkspace',target:workspace}}).catch(()=>undefined);
   const known=knownDirectories(navigation.data?.snapshot,sessions.map(session=>session.project));
-  const startFolder=<AgentStartFolder sessionId={sessionId} invoke={invoke} recent={known} disabled={!shown} onStaged={onShowTerminal}/>;
+  const startFolder=<AgentStartFolder sessionId={sessionId} invoke={invoke} recent={known} disabled={!shown}/>;
   // The session's multiplexer starts the agent, or a plain SSH session opens a new terminal.
   const multiplexer=tmux && tmuxSession ? {kind:'tmux' as const,name:tmuxSession} : zellijSession ? {kind:'zellij' as const,name:zellijSession} : herdrSession && herdrLaunch ? {kind:'herdr' as const,name:navigation.data?.server ?? herdrSession} : undefined;
-  // An earlier session continues in a new pane of the session's multiplexer when its folder is a valid host path.
-  const resumable=!!multiplexer && !!selected?.history && !!selected.resume && !!selected.cwd && validAbsolutePath(selected.cwd);
+  const launch=multiplexer ? {multiplexer} : onOpenTerminal ? {openTerminal:onOpenTerminal} : undefined;
+  // Resume uses a reviewed new pane or a new child session, never the current pane.
+  const resumable=!!launch && !!selected?.history && !!selected.resume && !!selected.cwd && validAbsolutePath(selected.cwd);
   // A launched agent shows as starting until the view follows an agent in another pane than the one it followed at the launch.
   const followedPane=herdrSession ? focus?.key : binding.kind==='bound' || binding.kind==='partial' ? binding.row.paneId ?? undefined : undefined;
   const seenPane=herdrSession ? focus?.agent ? focus.key : undefined : followedPane;
@@ -440,7 +437,6 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     if(multiplexer?.kind==='herdr')focusCreated(id);
     if(started?.agent)setStarting({...started,since:Date.now(),before:followedPane});
   };
-  const launch=multiplexer ? {multiplexer} : !tmux && !zellijSession && !herdrSession && onOpenTerminal ? {openTerminal:onOpenTerminal} : undefined;
   const launchProps=launch && {sessionId,lease:access,...launch,tree:navigation.data?.snapshot,projects:known,onCreated:created};
   // A tab for a one-off command is made in the same multiplexer; Herdr also names the workspace of the followed pane (else the focused one).
   const herdrPanes=navigation.data?.snapshot?.panes;
@@ -492,9 +488,8 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {herdrSession && (selected?.linked || pending) && <AgentMenuItem icon={ListChecks} onClick={()=>{setChoosing(true);setMenu(false);}}>{t('agentViewChooseAgent')}</AgentMenuItem>}
       {herdrSession && !selected && linked && <AgentMenuItem icon={Crosshair} onClick={()=>{setChoosing(false);setMenu(false);}}>{t('agentViewThisPane')}</AgentMenuItem>}
       {selected?.history && <AgentMenuItem icon={ArrowLeft} onClick={()=>{request.current++;setPicked(undefined);setHistory(selected.cwd);setMenu(false);}}>{t('agentHistoryBack')}</AgentMenuItem>}
-      {/* Resume runs the agent's own command in a new pane of the multiplexer once the commands are reviewed. Without a launcher it stages the command in the terminal composer, like Start, and is never offered over a running agent. */}
-      {resumable && <AgentMenuItem icon={Play} onClick={()=>{setResuming(resumeRequest(selected.resume!.agent,selected.resume!.id,selected.cwd!));setMenu(false);}}>{t('agentHistoryResumeNew')}</AgentMenuItem>}
-      {selected?.history && selected.resume && !resumable && !paneHasAgent && <AgentMenuItem icon={Play} onClick={()=>{window.dispatchEvent(new CustomEvent('lazysh-prompt-draft',{detail:{sessionId,text:resumeCommand(selected.resume!.agent,selected.resume!.id)}}));setMenu(false);onShowTerminal();}}>{t('agentHistoryResume')}</AgentMenuItem>}
+      {/* Resume runs the agent's own command in a new pane of the multiplexer once the commands are reviewed. Without a reviewed native launcher, history stays read-only. */}
+      {resumable && <AgentMenuItem icon={Play} onClick={()=>{setResuming(resumeRequest(selected.resume!.agent,selected.resume!.id,selected.cwd!));setMenu(false);}}>{t(launch?.openTerminal?'agentHistoryResumeChild':'agentHistoryResumeNew')}</AgentMenuItem>}
       {selected && !selected.linked && <AgentMenuItem icon={ArrowLeft} onClick={back}>{t(herdrSession && linked ? 'agentViewThisPane' : 'agentViewBackSessions')}</AgentMenuItem>}
       {onToggleFull && <AgentMenuItem icon={Maximize2} aria-pressed={!!full} onClick={()=>{onToggleFull();setMenu(false);}}>{t('agentViewFull')}</AgentMenuItem>}
       {reader && viewFolder && !selected?.history && <AgentMenuItem icon={History} onClick={()=>{setHistory(viewFolder);setMenu(false);}}>{t('agentHistoryOpen')}</AgentMenuItem>}
@@ -502,7 +497,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {reader && <AgentMenuItem icon={MessagesSquare} aria-pressed={!reading.full} onClick={()=>changeReading({...reading,full:!reading.full})}>{t('agentConversationOnly')}</AgentMenuItem>}
       {/* The safety rule is unchanged: a shown conversation grants no terminal input beyond the confirmed-input flow. */}
       {selected?.linked && <p>{t('agentViewLinkedNote',{place:selected.place??''})}</p>}
-      {selected && !selected.linked && <p>{t(selected.history ? resumable ? 'agentHistoryReadOnlyLaunch' : 'agentHistoryReadOnly' : 'agentViewSelectedNoStage')}</p>}
+      {selected && !selected.linked && <p>{t(selected.history ? resumable ? launch?.openTerminal?'agentHistoryReadOnlyChild':'agentHistoryReadOnlyLaunch' : 'agentHistoryReadOnly' : 'agentViewSelectedNoStage')}</p>}
       {selected?.history && selected.resume && !resumable && paneHasAgent && <p>{t('agentHistoryResumeBusy')}</p>}
       {selected && !selected.linked && selected.conversation.herdr && <p>{t('agentsHerdrSessionNotice')}</p>}
       {reader && !selected && !terminalInput && <p>{t('agentViewStageOnly')}</p>}
@@ -521,7 +516,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {info.goal.timeUsedSeconds !== undefined && <p>{t('agentGoalTime', {minutes: formatNumber(Math.floor(info.goal.timeUsedSeconds / 60))})}</p>}
       {info.goal.updatedAt && <time dateTime={info.goal.updatedAt}>{formatRelativeTime(info.goal.updatedAt, now)}</time>}
     </details>}
-    {resuming && multiplexer && <AgentResume sessionId={sessionId} lease={access} multiplexer={multiplexer} request={resuming} close={()=>setResuming(undefined)}
+    {resuming && launchProps && <AgentResume {...launchProps} request={resuming} close={()=>setResuming(undefined)}
       onCreated={(id,started)=>{created(id,started);request.current++;setPicked(undefined);setChoosing(false);}}/>}
     {history && <AgentHistory sessionId={sessionId} folder={history} invoke={invoke} onClose={()=>setHistory(undefined)}
       onOpen={item=>{request.current++;setHistory(undefined);setPicked({history:true,cwd:history,focusKey:lastFocus.current,resume:validSessionId(item.sessionId)?{agent:item.agent,id:item.sessionId}:undefined,title:[agentNames[item.agent],item.title ?? item.sessionId.slice(0,8)].join(' · '),conversation:Object.freeze({agent:item.agent,path:item.path})});}}/>}
@@ -532,7 +527,7 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
       {modelKind === 'cline' && <AgentModelChip session={{}} picker={modelPicker} agent="Cline" />}
       <p>{binding.kind === 'partial' ? t(binding.records ? 'agentViewPartialRecords' : binding.row.agent in conversationAgents ? 'agentViewPartial' : 'agentViewPartialState', {agent: binding.row.agent}) : t('agentViewNoConversation')}</p>
       {shown && access.current() && binding.kind==='partial' && binding.row.agent==='Antigravity' && validAbsolutePath(binding.row.project) && <AgentAntigravity key={JSON.stringify([sessionId,binding.row.sessionId,binding.row.paneId,binding.row.project])} hostSession={sessionId} cwd={binding.row.project} owner={JSON.stringify([binding.row.sessionId,binding.row.paneId])} access={access} invoke={invoke}/>}
-      {binding.kind === 'none' && <div className="button-row"><StartButtons sessionId={sessionId}/>{launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}</div>}
+      {binding.kind === 'none' && <div className="button-row">{launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}</div>}
     </div>}
     {!selected && !herdrSession && (binding.kind==='none' || choosing) && access.current() && sessions.length>0 && <section className="agent-view-picker" aria-label={t('agentViewSessions')}><h3>{t('agentViewSessions')}</h3>
       {waitingCount>0 && <p role="status">{t('agentWaitingCount', {waiting: formatNumber(waitingCount)})}</p>}
@@ -545,12 +540,11 @@ export default function AgentView({sessionId, hostKey, shown, full, onToggleFull
     {listing && empty && navigation.data && <section className="agent-view-fallback" aria-label={t('agentViewStartAgent')}>
       <p>{t('agentViewNoAgentRunning')}</p>
       <div className="button-row">
-        <StartButtons sessionId={sessionId}/>
         {viewFolder && !history && <button type="button" onClick={()=>setHistory(viewFolder)}>{t('agentHistoryOpen')}</button>}
         {herdrLaunch ? <>
           <HerdrWorkspaceCreate sessionId={sessionId} server={navigation.data.server} lease={navigation.lease} tree={navigation.data.snapshot} disabled={!shown} label={t('agentViewStartAgent')} agentFirst onCreated={focusCreated}/>
           {navigation.data.snapshot && <HerdrWorktreeCreate sessionId={sessionId} server={navigation.data.server} lease={navigation.lease} tree={navigation.data.snapshot} disabled={!shown} label={t('agentViewStartWorktree')} onCreated={focusCreated}/>}
-        </> : startFolder}
+        </> : launchProps ? <AgentLaunch {...launchProps} disabled={!shown} label={t('agentViewNewAgent')}/> : startFolder}
       </div>
     </section>}
     {listing && !empty && <HerdrAgentsPanel sessionId={sessionId} herdrSession={herdrSession} visible={shown} navigation={navigation} onEnterHerdr={onEnterHerdr} onChooseSession={onChoose} />}

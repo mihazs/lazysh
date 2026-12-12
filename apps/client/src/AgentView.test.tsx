@@ -64,7 +64,7 @@ const guardedHerdrChat=async(args:unknown,guard:()=>unknown)=>{
 };
 const advance=async(ms:number)=>{await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});};
 /** The tmux pane the hook reports tie to a conversation, mounted and settled. */
-const mountTmux=async(tmuxSession?:string)=>{render(<AgentView sessionId="ssh" shown tmux tmuxSession={tmuxSession} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);};
+const mountTmux=async(tmuxSession?:string,onOpenTerminal?:Parameters<typeof AgentView>[0]['onOpenTerminal'])=>{render(<AgentView sessionId="ssh" shown tmux tmuxSession={tmuxSession} terminalInput={{backend:'tmux',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}} onOpenTerminal={onOpenTerminal}/>);await advance(0);};
 beforeEach(()=>{localStorage.clear();vi.useFakeTimers();vi.mocked(invoke).mockReset();modelHost=()=>{throw new Error("error: unrecognized subcommand 'models'");};access();Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});});
 afterEach(()=>{cleanup();vi.useRealTimers();});
 
@@ -463,10 +463,10 @@ it('shows the fallback without a transcript picker when no hook report names thi
   expect(calls('agent_reported_history_reference')).toEqual([]);expect(transcriptReads()).toEqual([]);
   expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();expect(showTerminal).not.toHaveBeenCalled();
   expect(screen.queryByRole('button',{name:'Choose transcript'})).toBeNull();
-  // No agent in this pane: starting one stages its command in the terminal composer for review; nothing is sent from here.
+  // No native launcher in this fixture: the folder review is native and cannot stage or run a command.
   const staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged);
-  fireEvent.click(screen.getByRole('button',{name:'Start Claude Code'}));
-  expect(staged).toHaveBeenCalledTimes(1);expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:'claude'});
+  expect(screen.queryByRole('button',{name:'Start Claude Code'})).toBeNull();expect(screen.getByRole('button',{name:'Start in a folder'})).toBeTruthy();
+  expect(staged).not.toHaveBeenCalled();
   window.removeEventListener('lazysh-prompt-draft',staged);
   expect(calls('tmux_chat').every(args=>(args as {action:{kind:string}}).action.kind==='snapshot')).toBe(true);
 });
@@ -1135,13 +1135,12 @@ it('drops a hand-picked conversation when focus moves to another pane',async()=>
   expect(screen.queryByText('Not this pane')).toBeNull();
 });
 
-it('offers to start an agent when none runs, staging the command for review instead of running it',async()=>{
+it('offers native launch review when no agent runs, without staging a command',async()=>{
   const state={focus:'w2E:p3',agents:[] as string[]};server(state);
   const shown=vi.fn(),staged=vi.fn();window.addEventListener('lazysh-prompt-draft',staged);
   render(view({herdrLaunch:true,onShowTerminal:shown}));await advance(0);
   expect(screen.getByText('No agent is running in this session.')).toBeTruthy();expect(screen.queryByRole('region',{name:'Live Herdr agents'})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Start Codex'}));
-  expect(staged).toHaveBeenCalledTimes(1);expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:'codex'});
+  expect(screen.queryByRole('button',{name:'Start Codex'})).toBeNull();expect(staged).not.toHaveBeenCalled();
   window.removeEventListener('lazysh-prompt-draft',staged);
   expect(calls('herdr_action')).toEqual([]);expect(calls('agent_herdr_conversation')).toEqual([]);
   // The launcher flow of the Herdr workspace dialog opens with "start an agent" already chosen.
@@ -1609,7 +1608,7 @@ describe('earlier sessions',()=>{
     ?[{agent,sessionId:'11111111-1111-4111-8111-111111111111',path:'/home/owner/.claude/projects/-work/11111111.jsonl',title:'Add dark mode',modifiedAt:new Date(Date.now()-3_600_000).toISOString(),bytes:900},
       {agent:'codex',sessionId:'wrong-agent',path:'/x.jsonl',modifiedAt:new Date().toISOString(),bytes:1},{agent,sessionId:'bad',path:'/y.jsonl',modifiedAt:'not a date',bytes:1}]
     :[{agent,sessionId:'019aaaaa-0000-7000-8000-000000000000',path:'/home/owner/.codex/sessions/2026/11/rollout-a.jsonl',modifiedAt:new Date(Date.now()-60_000).toISOString(),bytes:500}]});
-  const mount=async(history:(agent:string)=>unknown|Promise<unknown>=sessions,tmuxSession?:string)=>{
+  const mount=async(history:(agent:string)=>unknown|Promise<unknown>=sessions,tmuxSession?:string,onOpenTerminal?:Parameters<typeof AgentView>[0]['onOpenTerminal'])=>{
     host('claude',[row('Claude Code','%3')],'available',[turn('Plan the work','Here is the plan.')]);
     const answers:Record<string,(args:{agent:string;path:string})=>unknown>={
       agent_approvals:()=>({schemaVersion:1,requests:[]}),
@@ -1621,7 +1620,7 @@ describe('earlier sessions',()=>{
       if(command==='agent_transcript'&&given.path.endsWith('rollout-a.jsonl'))return page('codex',turn('Earlier prompt','Earlier answer'));
       return answers[command]?answers[command](given):base(command,args);
     });
-    await mountTmux(tmuxSession);
+    await mountTmux(tmuxSession,onOpenTerminal);
   };
 
   it('lists both agents newest first for the folder, opens one read-only without a composer, and goes back to the list',async()=>{
@@ -1650,6 +1649,25 @@ describe('earlier sessions',()=>{
     expect(menu.queryByRole('button',{name:'Resume in the terminal'})).toBeNull();
     expect(menu.getByText(/An agent is running in this pane, so Resume is not offered here/)).toBeTruthy();
     expect(staged).not.toHaveBeenCalled();window.removeEventListener('lazysh-prompt-draft',staged);
+  });
+
+  it('resumes the exact earlier session in a reviewed native child without typing into the occupied pane',async()=>{
+    const openTerminal=vi.fn().mockResolvedValue(undefined),staged=vi.fn();
+    window.addEventListener('lazysh-prompt-draft',staged);
+    try{
+      await mount(sessions,undefined,openTerminal);
+      answering({terminal_launch_plan:()=>({steps:[{stage:'terminal',argv:['codex','resume'],command:"'codex' 'resume' '019aaaaa-0000-7000-8000-000000000000'"}]}),terminal_launch_prepare:()=>({})});
+      fireEvent.click(within(options()).getByRole('button',{name:'Earlier sessions'}));await advance(0);
+      fireEvent.click(screen.getByText(/Codex · 019aaaaa/));await advance(0);
+      fireEvent.click(within(options()).getByRole('button',{name:'Resume in a new session'}));await advance(0);
+      const dialog=within(screen.getByRole('dialog',{name:'Resume in a new session'}));
+      const request=(calls('terminal_launch_plan')[0] as {request:unknown}).request;
+      expect(request).toMatchObject({target:{type:'directory',directory:'/work'},agent:{kind:'codex',resume:'019aaaaa-0000-7000-8000-000000000000'},terminalId:expect.stringMatching(/^[0-9a-f]{32}$/)});
+      expect(openTerminal).not.toHaveBeenCalled();expect(calls('terminal_launch_prepare')).toEqual([]);
+      fireEvent.click(dialog.getByRole('button',{name:'Resume in a new session'}));await advance(0);
+      expect(calls('terminal_launch_prepare')).toEqual([{sessionId:'ssh',request}]);expect(openTerminal).toHaveBeenCalledExactlyOnceWith(request);
+      expect(staged).not.toHaveBeenCalled();expect(calls('tmux_chat').filter(a=>(a as {action:{kind:string}}).action.kind==='input')).toEqual([]);
+    }finally{window.removeEventListener('lazysh-prompt-draft',staged);}
   });
 
   describe('with a launcher',()=>{
@@ -2411,17 +2429,16 @@ describe('starting an agent from the empty state',()=>{
     };
     const folder=(dialog:HTMLElement)=>within(dialog).getByLabelText('Herdr project directory');
 
-    it('shows the exact command for the chosen agent and folder, and only stages it in the terminal composer',async()=>{
+    it('shows the exact command for the chosen agent and folder, without any current-pane stage or execute action',async()=>{
       const dialog=await mountEmpty();
       fireEvent.click(within(dialog).getByRole('radio',{name:'Codex'}));
       typing(folder(dialog),"/work/it's $(here)");
       fireEvent.click(within(dialog).getByRole('button',{name:'Review command'}));
       expect(within(dialog).getByText("cd '/work/it'\\''s $(here)' && codex")).toBeTruthy();
       expect(staged).not.toHaveBeenCalled();
-      fireEvent.click(within(dialog).getByRole('button',{name:'Stage in the terminal'}));
-      expect(staged).toHaveBeenCalledTimes(1);
-      expect((staged.mock.calls[0][0] as CustomEvent).detail).toEqual({sessionId:'ssh',text:"cd '/work/it'\\''s $(here)' && codex"});
-      expect(shown).toHaveBeenCalledTimes(1);expect(screen.queryByRole('dialog')).toBeNull();
+      expect(within(dialog).getByRole('button',{name:'Native launch unavailable'})).toHaveProperty('disabled',true);
+      expect(staged).not.toHaveBeenCalled();expect(shown).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog',{name:'Start in a folder'})).toBeTruthy();
       expect(calls('tmux_chat').every(args=>(args as {action:{kind:string}}).action.kind==='snapshot')).toBe(true);
     });
 
