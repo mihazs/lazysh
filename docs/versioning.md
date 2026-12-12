@@ -7,7 +7,7 @@ does not publish packages or installers. Merging the reviewed version transition
 to main starts the [verified GitHub publication workflow](release-tag-gate.md).
 Registry and application-store distribution remain separate.
 
-Every completed milestone must lead to a published version. Delivery includes
+Every completed user-facing milestone must lead to a published version. Delivery includes
 the version PR, successful publication gates, and verification of the public
 release and all expected assets. Link the released version from the milestone's
 issue and project card; a fragment, merge or tag alone is not a release. This
@@ -23,14 +23,12 @@ entries](../CONTRIBUTING.md#changelog-entries)). A separate root `CHANGELOG.md`
 the release section when the version is prepared. Select an affected owned
 package; the fixed group releases together. The pre-commit hook lints only the
 staged fragments; fragments written before the format are not rejected, because
-the generator derives a headline and a type from their text. Internal/test-only
-follow-up changes can use an
-empty changeset (`bun run changeset --empty`) when covered by a planned release.
-A completed milestone must have a real version bump, including at least a patch
-fragment for an internal/test-only milestone. No registry configuration is needed.
-An empty-only plan does not create a version PR: fragments remain until a real
-release fragment arrives, and the workflow checks planned releases rather than
-the number of fragment files.
+the generator derives a headline and a type from their text.
+
+Test-only changes, including fixtures and test infrastructure, carry no Changesets
+fragment or version bump. They can be included in a later product release. A
+user-facing PR that includes tests still adds its product fragment. An empty-only
+plan leaves its fragments pending until a fragment requires a version bump.
 
 ## Release notes and changelogs
 
