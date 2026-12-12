@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.44.3] - 2026-12-12
+
+### Fixed
+
+- **companion:** preserve install exit codes over Windows PowerShell SSH ([#4648](https://github.com/mihazs/lazysh/pull/4648))
+
+### Under the hood
+
+- **android:** report the extra tmux window's last observed state on failure ([#4685](https://github.com/mihazs/lazysh/pull/4685))
+
 ## [2.44.2] - 2026-12-12
 
 ### Fixed
