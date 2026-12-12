@@ -41,6 +41,10 @@ fn command(target: &StockTarget, input: &Input) -> Option<String> {
     let rest = match input {
         // Rewind is Codex's: its keys are never sent to another agent's pane.
         Input::Rewind { .. } if target.agent != "codex" => return None,
+        Input::Rewind {
+            key: RewindKey::Cancel,
+            ..
+        } => return None,
         Input::Send { text } => format!("agent prompt {} {}", quote(&target.pane), quote(text)),
         // Cancelling a dialog is the same Escape; only tmux reads the pane again before it.
         Input::RequestStop
@@ -397,6 +401,10 @@ mod tests {
             );
             assert_eq!(command(&target(), &input), None);
         }
+        assert_eq!(
+            command(&codex, &Input::rewind_for_test(RewindKey::Cancel)),
+            None
+        );
     }
     #[test]
     fn a_typed_answer_is_one_literal_line_and_its_enter_never_a_prompt() {

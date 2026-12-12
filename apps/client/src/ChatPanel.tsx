@@ -297,7 +297,7 @@ export type BoundRecords = Readonly<Omit<BoundConversation, 'agent'> & {agent: R
 
 /** `shown` false keeps an opened reader, its position and the unsent draft while another session view is in front.
  * `bound` opens and follows that conversation without the picker; `timeline` groups messages by turn. */
-export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,onChildOpen,childReader=false,rewindPicker }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** The top-level reader holds its parent input while a child or workflow is visible. */onChildOpen?:(open:boolean)=>void;childReader?:boolean;rewindPicker?:{close:()=>void;draftKey:string} }) {
+export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,terminalInput,shown=true,bound,timeline=false,onTurnStart,onUsage,onTurnWorking,allowStage=true,onBoundInvalid,onOpenCompanion,onPrompts,submission=0,images=false,onSession,liveState,reading,onReading,modelAction,modelBusy,modelPicker,statusSlot,folder,onChildOpen,childReader=false,rewindPicker,rewindRecovery=false }: { sessionId: string; onOpenTerminal?: () => void;reportedHistory?:ReportedHistorySource;terminalInput?:TerminalInputLabels;shown?:boolean;bound?:BoundConversation|BoundRecords;timeline?:boolean;onTurnStart?:(timestamp?:string)=>void;onUsage?:(usage?:Record<string,number|string>)=>void;onTurnWorking?:(working:boolean)=>void;allowStage?:boolean;onBoundInvalid?:()=>void;onOpenCompanion?:()=>void;onPrompts?:(prompts:string[],queued:string[],digests:PromptDigests)=>void;submission?:number;images?:boolean;onSession?:(session?:AgentSessionInfo)=>void;liveState?:LiveState;reading?:Reading;onReading?:(reading:Reading)=>void;modelAction?:()=>void;modelBusy?:boolean;modelPicker?:AgentModelPicker;statusSlot?:HTMLElement|null;folder?:string;/** The top-level reader holds its parent input while a child or workflow is visible. */onChildOpen?:(open:boolean)=>void;childReader?:boolean;rewindPicker?:{close:()=>void;draftKey:string};rewindRecovery?:boolean }) {
   useUi();
   const [access]=useState(()=>reportedHistory?.lease ?? captureAccess());
   const invoke=useMemo(()=>bindProtectedInvoke(access),[access]);
@@ -833,6 +833,14 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
 
   const pickerProof=rewindPicker&&nativeInput&&rewind.available&&promptDigests.latest&&!stale&&!composing.current&&rewindChoices.length?JSON.stringify([cacheKey,promptDigests.messageIds]):undefined;
   const currentPickerProof=useRef(pickerProof);currentPickerProof.current=pickerProof;
+  const recoverySource=shown&&nativeInput&&bound?.agent==='codex'&&sourceMatches?cacheKey:undefined;
+  const currentRecoverySource=useRef(recoverySource);currentRecoverySource.current=recoverySource;
+  const rewindHolding=!!recoverySource&&(rewind.busy||!!rewind.note&&['screen','refused','unread','recovery'].includes(rewind.note));
+  const recoverRewind=async()=>{
+    if(!recoverySource)return false;
+    const result=await rewind.cancel(rewindRecovery,()=>currentRecoverySource.current===recoverySource&&access.current());
+    return result?.ok===true;
+  };
   const editFrom = async (message: Message,stillCurrent?:()=>boolean) => {
     const text = plainPrompt(message);
     const steps = stepsBack(prompts, prompts.findIndex(prompt => prompt.id === message.id));
@@ -1088,10 +1096,13 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
       {bound && busy && !opened && !error && <p role="status">{t("chatReading")}</p>}
       {rewindPicker && nativeInput && <RewindChooser sessionId={sessionId} picker={rewindPicker}
         available={!!pickerProof} busy={rewind.busy}
-        note={rewind.note && t(rewindNotes[rewind.note])} prompts={rewindChoices}
+        note={rewind.note && t(rewindNotes[rewind.note])} prompts={rewindChoices} onCancel={async()=>{if(!rewind.note||await recoverRewind())rewindPicker.close();}}
         onConfirm={async message=>{const result=await editFrom(message,()=>!!pickerProof&&currentPickerProof.current===pickerProof&&!readDraft(rewindPicker.draftKey));if(result?.ok && result.same)rewindPicker.close();}}/>}
-      {!rewindPicker && rewind.busy && <p role="status">{t('agentRewinding')}</p>}
-      {!rewindPicker && rewind.note && <p role="alert">{t(rewindNotes[rewind.note])}</p>}
+      {!rewindPicker && rewindHolding &&
+        <DialogDock sessionId={sessionId} dialog={{id:'codex-rewind-recovery',title:t('agentRewind'),allowStop:false,
+          status:rewind.busy?t('agentRewinding'):undefined,alert:rewind.note&&t(rewindNotes[rewind.note]),
+          actions:[{id:'recover',label:t('agentRewindRecover'),disabled:rewind.busy,onClick:()=>void recoverRewind()}]}}/>}
+      {!rewindPicker && rewind.note && !rewindHolding && <p role="alert">{t(rewindNotes[rewind.note])}</p>}
       {opened && !bound && (
         <p>
           <code>{opened.path}</code> ·{" "}
@@ -1183,23 +1194,23 @@ export default function ChatPanel({ sessionId, onOpenTerminal,reportedHistory,te
 }
 
 /** The native picker makes no host requests until an explicit prompt and confirmation. */
-function RewindChooser({sessionId,picker,available,busy,note,prompts,onConfirm}:{sessionId:string;picker:{close:()=>void;draftKey:string};available:boolean;busy:boolean;note?:string;prompts:readonly {message:Message;text:string;steps:number}[];onConfirm:(message:Message)=>Promise<void>}) {
+function RewindChooser({sessionId,picker,available,busy,note,prompts,onConfirm,onCancel}:{sessionId:string;picker:{close:()=>void;draftKey:string};available:boolean;busy:boolean;note?:string;prompts:readonly {message:Message;text:string;steps:number}[];onConfirm:(message:Message)=>Promise<void>;onCancel:()=>Promise<void>}) {
   const [choice,setChoice]=useState<{id:string;steps:number;text:string}>();
   const [draftHeld,setDraftHeld]=useState(false);
   const chosen=prompts.find(prompt=>prompt.message.id===choice?.id&&prompt.steps===choice.steps&&prompt.text===choice.text);
   const hasDraft=()=>!!readDraft(picker.draftKey);
-  const blocked=!available||busy;
+  const blocked=!available||busy||!!note;
   const confirm=()=>{
     if(blocked||!chosen?.text.trim())return;
     if(hasDraft()){setDraftHeld(true);return;}
     setDraftHeld(false);void onConfirm(chosen.message);
   };
   return <DialogDock sessionId={sessionId} dialog={{
-    id:'codex-rewind-chooser',title:t('agentRewind'),
+    id:'codex-rewind-chooser',title:t('agentRewind'),allowStop:false,
     body:[t('agentRewindChoose')],
     options:prompts.filter(prompt=>prompt.text.trim()).map(({message,text,steps})=>({label:text,current:chosen?.message.id===message.id,disabled:blocked,onSelect:()=>{setChoice({id:message.id,steps,text});setDraftHeld(false);}})),
     status:busy?t('agentRewinding'):!available?t('agentRewindUnavailable'):undefined,
     alert:draftHeld?t('agentRewindDraft'):note,
-    actions:[{id:'cancel',label:t('appCancel'),disabled:busy,onClick:picker.close},{id:'rewind',label:t('agentRewindEdit'),tone:'primary',disabled:blocked||!chosen?.text.trim(),onClick:confirm}]
+    actions:[{id:'cancel',label:t('appCancel'),disabled:busy,onClick:()=>void onCancel()},{id:'rewind',label:t('agentRewindEdit'),tone:'primary',disabled:blocked||!chosen?.text.trim(),onClick:confirm}]
   }}/>;
 }
