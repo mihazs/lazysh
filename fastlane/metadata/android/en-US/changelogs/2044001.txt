@@ -1,0 +1,2 @@
+- keep Android companion acceptance on the same verified public release
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.44.1
