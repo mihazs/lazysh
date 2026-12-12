@@ -1,3 +1,4 @@
+// Modified by lazysh: track the exact process generation on detected exits.
 //! Internal app events delivered via channel.
 //!
 //! Background tasks (PTY child watchers, future hook listeners, etc.) send
@@ -99,6 +100,12 @@ pub enum AppEvent {
         visible_blocker: bool,
         visible_working: bool,
         process_exited: bool,
+        observed_at: Instant,
+    },
+    TrackedAgentExit {
+        pane_id: PaneId,
+        agent: Agent,
+        process: crate::guarded_input::session_generation::ProcessGeneration,
         observed_at: Instant,
     },
     /// Hook-authoritative agent state was reported for a pane.
