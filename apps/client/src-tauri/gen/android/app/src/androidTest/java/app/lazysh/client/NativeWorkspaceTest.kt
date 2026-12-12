@@ -2078,12 +2078,77 @@ class NativeWorkspaceTest {
         }
     }
 
+    // A delivered UP can advertise a different endpoint from the last processed MOVE.
+    private val workspaceSwipeProbe = """
+        (track=>{
+          window.__lazyshOwnedSwipe?.controller.abort();
+          const controller=new AbortController(),options={capture:true,passive:true,signal:controller.signal};
+          const round=n=>Math.round(n*100)/100, start=round(track.scrollLeft);
+          const sample={hit:null,moves:0,moveX:null,end:null,liftX:null,liftScroll:null,start,min:start,max:start};
+          window.__lazyshOwnedSwipe={sample,controller};
+          let finger=null,downX;
+          document.addEventListener('touchstart',event=>{
+            if(sample.hit!==null||event.changedTouches.length!==1)return;
+            const touch=event.changedTouches[0]; finger=touch.identifier;downX=touch.clientX;
+            sample.hit=track.contains(event.target);
+          },options);
+          for(const type of ['touchmove','touchend','touchcancel'])document.addEventListener(type,event=>{
+            if(finger===null)return;
+            const touch=Array.from(event.changedTouches).find(value=>value.identifier===finger);
+            if(!touch)return;
+            const x=round(touch.clientX-downX);
+            if(type==='touchmove'){sample.moves=Math.min(32,sample.moves+1);sample.moveX=x;}
+            else{sample.end=type==='touchend'?'up':'cancel';sample.liftX=x;sample.liftScroll=round(track.scrollLeft);finger=null;}
+          },options);
+          track.addEventListener('scroll',()=>{
+            const pos=round(track.scrollLeft);sample.min=Math.min(sample.min,pos);sample.max=Math.max(sample.max,pos);
+          },options);
+          const expiry=setTimeout(()=>controller.abort(),5000);
+          controller.signal.addEventListener('abort',()=>clearTimeout(expiry),{once:true});
+        })
+    """
+
+    @Test fun workspaceSwipeReceiptSeparatesFingerAndScrollTravel() {
+        val scenario = NativeActivityFixture.scenario
+        awaitDocument(scenario, "workspace swipe probe ready", "!!document.body")
+        val measured = JSONArray(evaluate(scenario, """
+            (()=>{const track=document.createElement('div'),page=document.createElement('div');
+              track.style.cssText='position:fixed;width:100px;overflow-x:auto';page.style.cssText='width:400px;height:10px';
+              track.append(page);document.body.append(track);track.scrollLeft=100;
+              try{
+                const before=track.scrollLeft;
+                $workspaceSwipeProbe(track);
+                const touch=(type,x)=>page.dispatchEvent(new TouchEvent(type,{bubbles:true,
+                  changedTouches:[new Touch({identifier:1,target:page,clientX:x})]}));
+                touch('touchstart',20);
+                touch('touchmove',50);track.scrollLeft=80;track.dispatchEvent(new Event('scroll'));
+                touch('touchend',70);
+                return [window.__lazyshOwnedSwipe.sample,before,track.scrollLeft];
+              }finally{window.__lazyshOwnedSwipe?.controller.abort();delete window.__lazyshOwnedSwipe;track.remove();}
+            })()
+        """))
+        val result = measured.getJSONObject(0)
+        val before = measured.getDouble(1)
+        val after = measured.getDouble(2)
+        assertTrue("The scroll track actually moved separately from the touch", before > after)
+        assertTrue(result.getBoolean("hit"))
+        assertEquals(1, result.getInt("moves"))
+        assertEquals(30, result.getInt("moveX"))
+        assertEquals("up", result.getString("end"))
+        assertEquals(50, result.getInt("liftX"))
+        assertEquals(after, result.getDouble("liftScroll"), 0.005)
+        assertEquals(before, result.getDouble("start"), 0.005)
+        assertEquals(after, result.getDouble("min"), 0.005)
+        assertEquals(before, result.getDouble("max"), 0.005)
+    }
+
     /** One real finger swipe across the Workspace tools carousel, towards the next or previous page. */
     private fun swipeWorkspaceToolPages(scenario: ActivityScenario<MainActivity>, menu: String, forward: Boolean, deadline: Long) {
         val geometry = JSONArray(evaluate(scenario, """
             (()=>{const track=document.querySelector(${JSONObject.quote("$menu .workspace-tools-track")}),r=track.getBoundingClientRect();
               const y=r.top+Math.min(r.height/2,60),points=[r.left+r.width*.15,r.left+r.width*.85];
               if(!points.every(x=>track.contains(document.elementFromPoint(x,y))))return null;
+              $workspaceSwipeProbe(track);
               return [r.left,r.width,y,innerWidth];})()
         """))
         val (from, to) = if (forward) 0.85 to 0.15 else 0.15 to 0.85
@@ -2285,10 +2350,10 @@ class NativeWorkspaceTest {
             val remaining = if (offset > 0) offset - 1 else offset + 1
             awaitDocument(scenario, "workspace tools page swiped", "$pageOffset===$remaining && $settled && $indicated", deadline = deadline,
                 observe = { timeout ->
-                    val value = evaluateIfPresent(scenario, "[$pageOffset,$settled,$indicated,$geometry]", timeout)
+                    val value = evaluateIfPresent(scenario, "[$pageOffset,$settled,$indicated,$geometry,window.__lazyshOwnedSwipe?.sample]", timeout)
                     val parts = JSONArray(value)
                     val observedOffset = parts.getInt(0).coerceIn(-4, 4)
-                    "offset=$observedOffset; expected=$remaining; settled=${parts.getBoolean(1)}; indicated=${parts.getBoolean(2)}; geometry=${parts.optJSONObject(3)}"
+                    "offset=$observedOffset; expected=$remaining; settled=${parts.getBoolean(1)}; indicated=${parts.getBoolean(2)}; swipe=${parts.optJSONObject(4)}; geometry=${parts.optJSONObject(3)}"
                 })
         }
         val target = "Array.from(document.querySelectorAll(${JSONObject.quote("$menu button")})).filter(b=>b.textContent.trim()===${JSONObject.quote(text)})"
