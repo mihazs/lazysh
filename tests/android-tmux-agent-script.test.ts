@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='lazysh-owned-agent-') as root:
     os.close(slave)
     def rows():
         try:
-            with open(log) as f: return f.read().splitlines()
+            with open(log,errors='replace') as f: return f.read().splitlines()
         except FileNotFoundError: return []
     def wait(predicate):
         deadline=time.monotonic()+5
@@ -72,16 +72,17 @@ test.skipIf(process.platform!=='linux')('the stand-in handles Escape, stops a he
 `)).toEqual(['INTERRUPT','SUBMIT add a test','SUBMIT paste text','MODE accept edits on','INTERRUPT','SUBMIT hold task','HOLD','INTERRUPT','SUBMIT next prompt']);
 },15_000);
 
-test.skipIf(process.platform!=='linux')('the stand-in distinguishes a partial timed read from an idle tick without recording its bytes',async()=>{
+test.skipIf(process.platform!=='linux')('the stand-in keeps a split UTF-8 prompt when a timed read returns data',async()=>{
   expect(await drive(`    try:
         wait(lambda x:'READY' in x)
-        time.sleep(.25)
-        os.write(master,b'\\xc3')
-        wait(lambda x:'READ_TIMEOUT other' in x)
         os.write(master,b'\\x1b[Z')
-        result=wait(lambda x:'MODE accept edits on' in x)
-        print(json.dumps([s for s in result if s.startswith(('READ_TIMEOUT ', 'MODE '))]))
-`)).toEqual(['READ_TIMEOUT other','MODE accept edits on']);
+        wait(lambda x:'MODE accept edits on' in x)
+        os.write(master,b'caf\\xc3')
+        wait(lambda x:'READ_TIMEOUT other' in x)
+        os.write(master,b'\\xa9 layout\\r')
+        result=wait(lambda x:any(s.startswith('SUBMIT ') for s in x))
+        print(json.dumps([s for s in result if s.startswith(('READ_TIMEOUT ', 'MODE ', 'SUBMIT '))]))
+`)).toEqual(['MODE accept edits on','READ_TIMEOUT other','SUBMIT café layout']);
 },15_000);
 
 test.skipIf(process.platform!=='linux')('the stand-in queues a prompt typed during a held turn and takes it once the turn ends',async()=>{
