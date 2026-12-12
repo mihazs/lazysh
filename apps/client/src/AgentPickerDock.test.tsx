@@ -617,6 +617,49 @@ it('browses hidden Codex model options in Agent view and confirms only an explic
   expect(keys()).toEqual([8, -8, 8, 1].map(rows => ({kind: 'pick', rows, enter: false})).concat({kind: 'pick', rows: 0, enter: true}));
 });
 
+it('browses empty Claude hook events entirely in Agent view', async () => {
+  const hooks = 'claude-2.1.326-hooks-empty-40';
+  const events = 'claude-2.1.326-hook-events-40';
+  const nextPage = 'claude-2.1.326-hook-events-scrolled';
+  const matcher = 'claude-2.1.326-hook-matchers-40';
+  const transitions = [events, matcher, events, nextPage, events, hooks];
+  const set = (file: string) => screenOf.set(onTmux(fixture(file)));
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    set(transitions[answers.length - 1]);
+    return true;
+  }));
+  mount(onTmux(fixture(hooks)));
+  await browsePicker('All events');
+  await waitFor(() => expect(option('PreToolUse').disabled).toBe(false));
+  fireEvent.click(option('PreToolUse'));
+  expect(await screen.findByText('No hooks for this event yet')).toBeTruthy();
+  await browsePicker(t('navigationBack'));
+  await browsePicker(t('agentPickerHookEventsBelow'));
+  await waitFor(() => expect(option('UserPromptSubmit').getAttribute('aria-current')).toBe('true'));
+  await browsePicker(t('agentPickerHookEventsAbove'));
+  await waitFor(() => expect(option('PreToolUse').getAttribute('aria-current')).toBe('true'));
+  await browsePicker(t('navigationBack'));
+  expect(await screen.findByRole('button', {name: 'All events'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
+  expect(keys()).toEqual([
+    {kind: 'pick', rows: 0, enter: true}, {kind: 'pick', rows: 0, enter: true},
+    expect.objectContaining({kind: 'dismiss'}), {kind: 'pick', rows: 6, enter: false},
+    {kind: 'pick', rows: -6, enter: false}, expect.objectContaining({kind: 'dismiss'}),
+  ]);
+});
+
+it.each([40, 100])('refuses a Claude hook event after the terminal changes at %s columns', async width => {
+  const rows = fixture(`claude-2.1.326-hook-events-${width}`);
+  mount(onTmux(rows));
+  await waitFor(() => expect(option('PreToolUse').disabled).toBe(false));
+  screenOf.set(onTmux(rows.map(row => row.replace('33 events · 0 with hooks', '33 events · 1 with hooks'))), false);
+  fireEvent.click(option('PreToolUse'));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentPickerStale'));
+  expect(keys()).toEqual([]);
+});
+
 it.each([
   ['model',codexModelWindow(1,1),codexModelWindow(2,9),modelBelow,'GPT-5.6-Terra'],
   ['theme',fixture('codex-0.174.0-theme'),fixture('codex-0.175.0-theme-next'),'More themes below','coldark-cold'],
