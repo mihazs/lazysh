@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it, vi} from 'vitest';
-import {act, cleanup, render, screen, within} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {WorkspaceToolsCarousel, type WorkspaceToolPage} from './WorkspaceToolsCarousel';
 
@@ -63,6 +63,19 @@ it('finishes a control turn through a late scrollend from the previous turn unti
     track.scrollLeft = width;
     fire(new Event('scrollend'));
     expect(shown()).toBe('b, 2 of 4');
+
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'performance']});
+    try {
+      fireEvent.click(screen.getByRole('tab', {name: 'c'}));
+      track.scrollLeft = 2 * width - width / 3;
+      fire(new Event('scrollend'));
+      expect(track.scrollLeft).toBe(500);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(shown()).toBe('c, 3 of 4');
+      expect(track.scrollLeft).toBe(2 * width);
+    } finally {
+      vi.useRealTimers();
+    }
   } finally {
     clientWidth.mockRestore();
     for (const [name, descriptor] of Object.entries(original)) {
