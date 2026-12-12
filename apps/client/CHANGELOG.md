@@ -1,5 +1,34 @@
 # @lazysh/client
 
+## 2.45.0
+
+### Minor Changes
+
+- feat(agents): answer first-run folder trust in Agent view on managed Herdr ([#4686](https://github.com/mihazs/lazysh/pull/4686))
+
+  <details><summary>Details</summary>
+
+  An unlinked Claude Code or Codex pane now shows the folder trust choices before it reports a conversation. Current managed Unix guards verify the exact live foreground agent, pane generation and trust screen before each choice. Trust always requires an explicit second confirmation; unsupported hosts keep the native choices read-only.
+
+  </details>
+
+### Patch Changes
+
+- fix(agents): preserve the full draft of a typed dialog answer ([#4682](https://github.com/mihazs/lazysh/pull/4682))
+
+  <details><summary>Details</summary>
+
+  The native field keeps the whole answer, including a large paste. It explains the existing typed-action limit before sending anything instead of cutting off the answer.
+
+  </details>
+- fix(agents): show the fresh Herdr agent screen in Agent view ([#4686](https://github.com/mihazs/lazysh/pull/4686))
+
+  <details><summary>Details</summary>
+
+  Folder trust and the first prompt can now read the verified new pane without switching to Terminal. Existing access and pane-identity checks still apply.
+
+  </details>
+
 ## 2.44.4
 
 ### Patch Changes
