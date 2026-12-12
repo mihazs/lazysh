@@ -1219,9 +1219,9 @@ conversation binds and the view used to say only "No agent conversation for this
   `Yes, I accept`, folder trust that loads hooks and MCP servers, `Use this and all future MCP servers`, a custom API key, Codex Full Access and trust) is never answered by one tap: the first tap
   opens **Confirm a choice with consequences**, a note that names what the choice does and the row's own text, with **Back** and **Yes, choose it**, and sends no key. The card never moves the TUI's
   highlight before the second tap and never preselects the safe row: the highlight shown is the one the TUI draws. The answer is read back from the screen as for any other row. English, Portuguese and Spanish.
-  The project MCP multi-select is not lifted yet and stays in the terminal.
-- **Still read-only.** Herdr and Zellij read the agent pane through the host and need a pane without a session id first, so a fresh pane there shows no card yet. Pages that take text, multi-selects and unknown footers stay in
-  the terminal. The remaining slice of [#3670](https://github.com/mihazs/lazysh/issues/3670) is the Codex hook-review dialog, which was not captured.
+  The project MCP multi-select is not lifted yet and stays native read-only.
+- **Folder trust before a Herdr session report.** The focused unlinked Claude Code or Codex pane is read through its exact workspace/tab/pane/terminal identity, with no invented session ID. Updated managed Unix Herdr guards prepare a dialog-only receipt whose destination also names the live foreground agent process and its start token. The guard rechecks the same process, terminal generation and complete current trust block before each movement or activation; a dialog belonging to an old process, changed rows, other pane, or another agent gets no key. A trust choice always needs the explicit second confirmation. After answering, the view waits for the real session report and follows that conversation.
+- **Still read-only.** Stock and older managed Herdr guards can render the known first-run dialog but cannot answer without that positive process proof; Windows cached foreground observations are not sufficient. Other first-run dialog types on Herdr and unlinked Zellij remain tracked by [#3670](https://github.com/mihazs/lazysh/issues/3670). Pages with unsupported input stay native read-only, not a request to change views.
 
 ### OpenCode modals
 

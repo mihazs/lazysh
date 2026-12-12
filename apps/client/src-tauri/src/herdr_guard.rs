@@ -54,6 +54,8 @@ struct Target {
     pane: String,
     terminal: String,
     runtime_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dialog_process: Option<(String, u32, u32, u64)>,
     viewport: Viewport,
 }
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -71,7 +73,20 @@ impl Target {
             self.runtime_generation,
             self.viewport.width,
             self.viewport.height,
-        )
+        ) && self
+            .dialog_process
+            .as_ref()
+            .is_none_or(|(agent, group, pid, start)| {
+                matches!(agent.as_str(), "claude" | "codex") && *group > 0 && *pid > 0 && *start > 0
+            })
+    }
+    fn proves_source(&self, source: &Source) -> bool {
+        self.valid()
+            && self
+                .dialog_process
+                .as_ref()
+                .map(|(agent, _, _, _)| agent.as_str())
+                == source.dialog_agent()
     }
     fn public(&self) -> Destination {
         Destination {
@@ -861,6 +876,9 @@ pub enum Action {
 /// Only the managed host guard can insert into the verified runtime. A dialog answer is a closed set of keys it writes
 /// itself, and `pick` and `dismiss` only while the pane still shows the dialog they were read from.
 fn guarded_input(input: &Input, source: &Source) -> WireOutcome<()> {
+    if source.dialog_agent().is_some() && matches!(input, Input::Pick { space: true, .. }) {
+        return Err(Fault::Invalid);
+    }
     match input {
         // Side-by-side arrows are not part of this guarded protocol. Space needs running-server feature proof.
         Input::Pick { across: true, .. } => return Err(Fault::Invalid),
@@ -933,10 +951,6 @@ impl Action {
             } if token(receipt) && *operation > 0 && *operation < u32::MAX => {
                 source.validate().map_err(|_| Fault::Invalid)?;
                 guarded_input(input, source)?;
-                // A transcript-less dialog view is tied to its agent only by the program the pane runs, which the guard does not read.
-                if source.is_dialog() {
-                    return Err(Fault::Invalid);
-                }
                 Ok(())
             }
             _ => Err(Fault::Invalid),
@@ -1014,6 +1028,8 @@ struct Prepare<'a> {
     ownership: &'a Secret,
     preparation: u64,
     source: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dialog_agent: Option<&'static str>,
 }
 #[derive(Serialize)]
 struct Observe<'a> {
@@ -1052,6 +1068,7 @@ impl Destination {
             pane: self.pane.clone(),
             terminal: self.terminal.clone(),
             runtime_generation: generation,
+            dialog_process: None,
             viewport: self.viewport.clone(),
         };
         if !target.valid() {
@@ -1132,6 +1149,7 @@ impl Control {
             ownership: &self.startup.ownership,
             preparation: self.preparation,
             source: &source_digest,
+            dialog_agent: source.dialog_agent(),
         };
         let result = rpc(
             &self.route,
@@ -1148,7 +1166,7 @@ impl Control {
                 if guard.boot == self.startup.boot
                     && guard.preparation == self.preparation
                     && guard.source == source_digest
-                    && guard.target.valid() =>
+                    && guard.target.proves_source(&source) =>
             {
                 lease.check().map_err(|_| Fault::Stale)?;
                 Ok(Bound {

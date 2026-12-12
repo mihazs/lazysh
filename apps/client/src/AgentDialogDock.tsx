@@ -117,7 +117,7 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
     <footer className="agent-dialog-actions">
       {dialog.actions?.map(action => <button key={action.id} type="button" className={action.tone === 'primary' ? 'primary-button' : undefined} disabled={action.disabled} onClick={action.onClick}>{action.label}</button>)}
       {/* A turn can keep running behind a dialog, so the way to interrupt it stays, as on the message box it replaces. */}
-      {docked && control?.ready && <button type="button" className="agent-dialog-stop" data-armed={armed || undefined} disabled={control.busy}
+      {docked && !dialog.fresh && control?.ready && <button type="button" className="agent-dialog-stop" data-armed={armed || undefined} disabled={control.busy}
         onClick={() => {if (armed) {setArmed(false); control.stop();} else setArmed(true);}}><Square size={16} aria-hidden="true"/>{t(armed ? 'agentComposerStopConfirm' : 'chatTerminalStop')}</button>}
     </footer>
   </section>;

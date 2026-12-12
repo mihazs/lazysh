@@ -304,6 +304,13 @@ impl Registry {
             owner.binding.take();
             return Err("guard_stale");
         }
+        if binding
+            .target
+            .dialog_process
+            .is_some_and(|process| !input.fresh_trust_action(process.0))
+        {
+            return Err("guard_invalid");
+        }
         binding.next_operation += 1;
         let nonce = match Secret::generate() {
             Ok(nonce) => nonce,

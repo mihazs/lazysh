@@ -55,6 +55,17 @@ impl TryFrom<String> for Secret {
 mod hex_digest;
 pub(crate) use hex_digest::valid_sha256 as canonical_digest;
 
+/// A dialog-only preparation names the expected program, never a transcript or user-supplied PID.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DialogAgent {
+    Claude,
+    Codex,
+}
+
+/// The live agent process in the pane's foreground job (kind, group, PID, start token).
+pub(crate) type DialogProcess = (DialogAgent, u32, u32, u64);
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
@@ -63,6 +74,8 @@ pub struct Target {
     pub(crate) pane: String,
     pub(crate) terminal: String,
     pub(crate) runtime_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dialog_process: Option<DialogProcess>,
     pub(crate) viewport: Viewport,
 }
 
@@ -85,7 +98,9 @@ impl Target {
             self.runtime_generation,
             self.viewport.width,
             self.viewport.height,
-        )
+        ) && self
+            .dialog_process
+            .is_none_or(|(_, group, pid, start)| group > 0 && pid > 0 && start > 0)
     }
 }
 
@@ -235,6 +250,73 @@ fn seen_valid(seen: &[String]) -> bool {
 }
 
 impl Input {
+    /// A fresh dialog receipt can only move between or activate the two recorded trust choices.
+    pub(crate) fn fresh_trust_action(&self, agent: DialogAgent) -> bool {
+        let Some(seen) = self.seen() else {
+            return false;
+        };
+        let rows = seen
+            .iter()
+            .map(|row| row.trim())
+            .filter(|row| !row.is_empty())
+            .collect::<Vec<_>>();
+        let [title, body @ .., first, second, footer] = rows.as_slice() else {
+            return false;
+        };
+        let (wanted_title, wanted_first, wanted_second, wanted_footer, marker, body_prefix) =
+            match agent {
+                DialogAgent::Claude => (
+                    "Accessing workspace:",
+                    "No, exit",
+                    "Yes, I trust this folder",
+                    "Enter to confirm · Esc to cancel",
+                    '❯',
+                    "Quick safety check:",
+                ),
+                DialogAgent::Codex => (
+                    "Folder access",
+                    "1. Trust and continue",
+                    "2. Back to Agent Command Center",
+                    "enter continue · esc back · ^c quit",
+                    '›',
+                    "Trust this folder?",
+                ),
+            };
+        if *title != wanted_title
+            || *footer != wanted_footer
+            || !body.iter().any(|row| row.starts_with(body_prefix))
+            || body.iter().any(|row| row.starts_with(marker))
+        {
+            return false;
+        }
+        let marked = |row: &str| row.starts_with(marker);
+        let label = |row: &str, expected: &str| {
+            row.strip_prefix(marker).unwrap_or(row).trim_start() == expected
+        };
+        if !label(first, wanted_first)
+            || !label(second, wanted_second)
+            || marked(first) == marked(second)
+        {
+            return false;
+        }
+        match self {
+            Self::Pick {
+                rows: 0,
+                enter: true,
+                space: false,
+                ..
+            }
+            | Self::Dismiss { .. } => true,
+            Self::Pick {
+                rows,
+                enter: false,
+                space: false,
+                ..
+            } => *rows == if marked(first) { 1 } else { -1 },
+            _ => false,
+        }
+    }
+
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Send { text } | Self::Insert { text } => {
@@ -393,6 +475,23 @@ pub(crate) fn shows_once(screen: &str, seen: &[String]) -> bool {
     };
     matches.next().is_none()
         && blocking_question_tail_complete(seen, rows[start + seen.len()..].iter().copied())
+}
+
+/// A trust block is live only at the end of the visible screen, not an earlier output above the new prompt.
+pub(crate) fn fresh_trust_at_end(screen: &str, seen: &[String]) -> bool {
+    if seen.is_empty() {
+        return false;
+    }
+    let mut rows = screen.lines().map(str::trim_end).collect::<Vec<_>>();
+    while rows.last() == Some(&"") {
+        rows.pop();
+    }
+    rows.len().checked_sub(seen.len()).is_some_and(|start| {
+        rows[start..]
+            .iter()
+            .zip(seen)
+            .all(|(row, want)| *row == want.trim_end())
+    })
 }
 
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, &'static str> {
@@ -635,6 +734,41 @@ mod tests {
         let mut blank = seen;
         blank[4] = "  Type your answer".into();
         assert!(!Input::ClearAsyncQuestion { seen: blank }.valid());
+    }
+
+    #[test]
+    fn fresh_trust_only_accepts_recorded_choices_and_the_live_screen_tail() {
+        let seen = [
+            "Folder access",
+            "/owned",
+            "Trust this folder? Codex can read, edit, and run files here",
+            "› 1. Trust and continue",
+            "  2. Back to Agent Command Center",
+            "enter continue · esc back · ^c quit",
+        ]
+        .map(String::from)
+        .to_vec();
+        let pick = |rows, enter| Input::Pick {
+            rows,
+            enter,
+            space: false,
+            seen: seen.clone(),
+        };
+        assert!(pick(1, false).fresh_trust_action(DialogAgent::Codex));
+        assert!(pick(0, true).fresh_trust_action(DialogAgent::Codex));
+        assert!(!pick(1, true).fresh_trust_action(DialogAgent::Codex));
+        assert!(!pick(-1, false).fresh_trust_action(DialogAgent::Codex));
+        assert!(!pick(0, true).fresh_trust_action(DialogAgent::Claude));
+        assert!(!Input::Send {
+            text: "prompt".into()
+        }
+        .fresh_trust_action(DialogAgent::Codex));
+        let screen = format!("earlier output\n{}\n   \n", seen.join("\n"));
+        assert!(fresh_trust_at_end(&screen, &seen));
+        assert!(!fresh_trust_at_end(&format!("{screen}› New prompt"), &seen));
+        let mut changed = seen.clone();
+        changed[4] = "  2. Do something else".into();
+        assert!(!Input::Dismiss { seen: changed }.fresh_trust_action(DialogAgent::Codex));
     }
 
     #[test]
@@ -930,6 +1064,8 @@ guard_parameters! { PrepareParams {
     pub(crate) ownership: Secret,
     pub(crate) preparation: u64,
     pub(crate) source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dialog_agent: Option<DialogAgent>,
     #[serde(skip)]
     #[schemars(skip)]
     pub(crate) cancellation: Cancellation,

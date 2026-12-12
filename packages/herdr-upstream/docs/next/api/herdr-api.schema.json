@@ -1797,6 +1797,14 @@
           ],
           "type": "object"
         },
+        "DialogAgent": {
+          "description": "A dialog-only preparation names the expected program, never a transcript or user-supplied PID.",
+          "enum": [
+            "claude",
+            "codex"
+          ],
+          "type": "string"
+        },
         "EmptyParams": {
           "type": "object"
         },
@@ -4335,6 +4343,16 @@
             "boot": {
               "$ref": "#/schemas/request/$defs/Secret"
             },
+            "dialog_agent": {
+              "anyOf": [
+                {
+                  "$ref": "#/schemas/request/$defs/DialogAgent"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "ownership": {
               "$ref": "#/schemas/request/$defs/Secret"
             },
@@ -4977,6 +4995,34 @@
         "Target": {
           "additionalProperties": false,
           "properties": {
+            "dialog_process": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "$ref": "#/schemas/request/$defs/DialogAgent"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "pane": {
               "type": "string"
             },
@@ -7700,6 +7746,14 @@
             "applied",
             "partial",
             "failed"
+          ],
+          "type": "string"
+        },
+        "DialogAgent": {
+          "description": "A dialog-only preparation names the expected program, never a transcript or user-supplied PID.",
+          "enum": [
+            "claude",
+            "codex"
           ],
           "type": "string"
         },
@@ -11709,6 +11763,34 @@
         "Target": {
           "additionalProperties": false,
           "properties": {
+            "dialog_process": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "$ref": "#/schemas/success_response/$defs/DialogAgent"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "pane": {
               "type": "string"
             },

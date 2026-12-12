@@ -407,6 +407,7 @@ pub fn run() {
                 herdr_pane_input::herdr_pane_input,
                 herdr_stock_input::herdr_agent_input,
                 herdr_stock_input::herdr_agent_screen,
+                herdr::herdr_fresh_agent_screen,
                 zellij_input::zellij_agent_input,
                 zellij_input::zellij_agent_screen,
                 pty_foreground::pty_foreground_proof,

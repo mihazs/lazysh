@@ -84,6 +84,13 @@ impl Source {
     pub(crate) fn is_dialog(&self) -> bool {
         self.view == View::Dialog
     }
+    pub(crate) fn dialog_agent(&self) -> Option<&'static str> {
+        if self.is_dialog() {
+            self.agent.pane_program()
+        } else {
+            None
+        }
+    }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.view == View::Dialog {
             // No transcript: nothing but the agent names what the pane runs.

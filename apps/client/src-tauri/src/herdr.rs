@@ -682,6 +682,104 @@ fn conversation_page(raw: &str, agent: &str) -> Result<serde_json::Value> {
     Ok(page)
 }
 
+/// Display-only identity of an unlinked agent; no transcript means no session authority.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FreshPaneTarget {
+    herdr_session: String,
+    workspace: String,
+    tab: String,
+    pane: String,
+    terminal: String,
+    agent: String,
+}
+impl FreshPaneTarget {
+    fn matches(&self, tree: &HerdrTree) -> bool {
+        let mut agents = tree
+            .agents
+            .iter()
+            .flatten()
+            .filter(|row| row.pane_id == self.pane);
+        let mut panes = tree.panes.iter().filter(|row| row.pane_id == self.pane);
+        agents.next().is_some_and(|row| {
+            row.workspace_id == self.workspace
+                && row.tab_id == self.tab
+                && row.terminal_id == self.terminal
+                && row.agent.as_deref() == Some(self.agent.as_str())
+                && row.agent_session.is_none()
+        }) && agents.next().is_none()
+            && panes.next().is_some_and(|row| {
+                row.workspace_id == self.workspace
+                    && row.tab_id == self.tab
+                    && row.terminal_id.as_deref() == Some(self.terminal.as_str())
+            })
+            && panes.next().is_none()
+    }
+    async fn check(&self, host: &Host, access: &AccessLease) -> Result<()> {
+        target(&self.workspace, None)?;
+        target(&self.tab, Some('t'))?;
+        target(&self.pane, Some('p'))?;
+        text(&self.terminal, 256)?;
+        if matches!(self.agent.as_str(), "claude" | "codex")
+            && self.matches(&read_tree(host, &self.herdr_session, access).await?)
+        {
+            Ok(())
+        } else {
+            Err(SshError::new(
+                "herdr_target_missing",
+                "The fresh agent pane is no longer available",
+            ))
+        }
+    }
+}
+
+/// Reads the exact unlinked pane for display, never as authority to dispatch input.
+#[tauri::command]
+pub async fn herdr_fresh_agent_screen(
+    state: State<'_, AppState>,
+    local: State<'_, LocalState>,
+    session_id: String,
+    target: FreshPaneTarget,
+    access: AccessLease,
+) -> crate::ssh::AccessResult<crate::agent_screen::HostScreen> {
+    access
+        .run(async {
+            let host = Host::resolve(&state, &local, &session_id, &access).await?;
+            target.check(&host, &access).await?;
+            let output = host
+                .run(
+                    &access,
+                    &command(
+                        &target.herdr_session,
+                        &[
+                            "pane",
+                            "read",
+                            &target.pane,
+                            "--source",
+                            "visible",
+                            "--format",
+                            "ansi",
+                        ],
+                    )?,
+                )
+                .await?;
+            target.check(&host, &access).await?;
+            match &host {
+                Host::Remote(session)
+                    if !std::sync::Arc::ptr_eq(session, &state.session(&session_id).await?) =>
+                {
+                    return Err(SshError::new(
+                        "herdr_target_missing",
+                        "The fresh agent pane changed",
+                    ));
+                }
+                _ => {}
+            }
+            Ok(crate::agent_screen::HostScreen::parse(&output))
+        })
+        .await
+}
+
 /// Fails unless the live Herdr tree still names this pane's one agent session.
 pub(crate) async fn check_selected(
     session: &crate::ssh::Session,
@@ -990,6 +1088,25 @@ mod tests {
             "agents":[{"terminal_id":"terminal-3","workspace_id":"w1","tab_id":"w1:t2","pane_id":"w1:p3","agent":"codex","name":null,"agent_status":"working"}]
         }}})
     }
+    #[test]
+    fn fresh_dialog_capture_requires_the_exact_unlinked_pane_and_agent() {
+        let target:FreshPaneTarget=serde_json::from_value(serde_json::json!({"herdrSession":"owned","workspace":"w1","tab":"w1:t2","pane":"w1:p3","terminal":"terminal-3","agent":"codex"})).unwrap();
+        let mut snapshot = reported_snapshot();
+        assert!(target.matches(&parse(&snapshot.to_string()).unwrap()));
+        snapshot["result"]["snapshot"]["agents"][0]["agent"] = "claude".into();
+        assert!(!target.matches(&parse(&snapshot.to_string()).unwrap()));
+        snapshot["result"]["snapshot"]["agents"][0]["agent"] = "codex".into();
+        snapshot["result"]["snapshot"]["panes"][0]["terminal_id"] = "replacement".into();
+        assert!(parse(&snapshot.to_string()).is_err()); // Inconsistent tree is rejected before the exact match.
+        snapshot["result"]["snapshot"]["agents"][0]["terminal_id"] = "replacement".into();
+        assert!(!target.matches(&parse(&snapshot.to_string()).unwrap()));
+        snapshot["result"]["snapshot"]["panes"][0]["terminal_id"] = "terminal-3".into();
+        snapshot["result"]["snapshot"]["agents"][0]["terminal_id"] = "terminal-3".into();
+        snapshot["result"]["snapshot"]["agents"][0]["agent_session"] =
+            serde_json::json!({"source":"herdr:codex","agent":"codex","kind":"id","value":"real"});
+        assert!(!target.matches(&parse(&snapshot.to_string()).unwrap()));
+    }
+
     #[test]
     fn selected_conversation_requires_one_exact_live_herdr_row() {
         let id = "11111111-1111-4111-8111-111111111111";

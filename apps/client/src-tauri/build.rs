@@ -245,6 +245,7 @@ fn main() {
         "herdr_pane_input",
         "herdr_agent_input",
         "herdr_agent_screen",
+        "herdr_fresh_agent_screen",
         "zellij_agent_input",
         "zellij_agent_screen",
         "pty_foreground_proof",

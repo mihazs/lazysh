@@ -13,25 +13,25 @@ const SESSION='00000001-0000-4000-8000-000000000000';
 useAgentViewHarness();
 
 const request=(id:string,sessionId=SESSION,paneId:string|null=null)=>({id,expectedHash:'a'.repeat(64),agent:'claude',sessionId,project:'/work',paneId,toolName:'Bash',toolInput:{command:`run ${id}`},options:[],createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+300_000).toISOString()});
-type Host={pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
+type Host={pane:string;requests:unknown[];messages:unknown[];waiting:boolean;guard:boolean;session:string|undefined;decided:unknown[];focused:boolean;agent:'claude'|'codex';status:string;screen:string[];summary?:string;reportSession?:string;duplicateReport?:boolean;press?:(input:{kind:string;rows?:number;enter?:boolean})=>void};
 /** The focused Herdr pane runs Claude Code `SESSION`; `pane` is where Herdr says that session runs now, `waiting` what the companion's report of it says. */
 function herdr(host:Partial<Host>={}) {
   const state:Host={pane:'w2E:pF',requests:[],messages:[{id:'p',role:'user',blocks:[{type:'text',text:'Hello'}]}],waiting:true,guard:false,session:SESSION,decided:[],focused:true,agent:'claude',status:'idle',screen:[],...host};
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='multiplexer_sessions')return [{name:'owned'}];
     if(command==='herdr_tree'){
-      const agent={...herdrNavigationTree.agents[0],pane_id:state.pane,agent:state.agent,agent_status:state.status,agent_session:{source:`herdr:${state.agent}`,agent:state.agent,kind:'id',value:state.session}};
+      const agent={...herdrNavigationTree.agents[0],pane_id:state.pane,agent:state.agent,agent_status:state.status,...state.session&&{agent_session:{source:`herdr:${state.agent}`,agent:state.agent,kind:'id',value:state.session}}};
       return {...herdrNavigationTree,panes:herdrNavigationTree.panes.map(pane=>({...pane,focused:state.focused})),agents:[agent]};
     }
     if(command==='agent_herdr_conversation')return {schemaVersion:1,agent:state.agent,view:'active_branch',messages:state.messages,nextOffset:0,hasMore:false,activity:'waiting'};
-    if(command==='agent_snapshot'){const report={sessionId:state.reportSession??SESSION,agent:state.agent==='claude'?'Claude Code':'Codex',project:'/work',state:state.waiting?'needs_attention':'working',updatedAt:new Date().toISOString(),summary:state.summary??'Answer requested',paneId:null,eventCount:3};return {schemaVersion:1,sessions:state.duplicateReport?[report,report]:[report]};}
+    if(command==='agent_snapshot'){if(!state.session)return {schemaVersion:1,sessions:[]};const report={sessionId:state.reportSession??SESSION,agent:state.agent==='claude'?'Claude Code':'Codex',project:'/work',state:state.waiting?'needs_attention':'working',updatedAt:new Date().toISOString(),summary:state.summary??'Answer requested',paneId:null,eventCount:3};return {schemaVersion:1,sessions:state.duplicateReport?[report,report]:[report]};}
     if(command==='agent_approvals')return {schemaVersion:1,requests:state.requests};
     if(command==='resolve_agent_approval'){state.decided.push(args);return {schemaVersion:1,accepted:true};}
     // The guard is the same one the composer binds to; a stock host has none.
-    if(command==='herdr_chat'){const reply=await herdrChatReply(command,args) as {kind:string};
+    if(command==='herdr_chat'){if(state.guard&&!state.session&&(args as {action:{kind:string}}).action.kind==='observe')return {kind:'observed',server:'owned',destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}};const reply=await herdrChatReply(command,args) as {kind:string};
       if(state.guard && reply.kind==='delivered')state.press?.((args as {action:{input:{kind:string}}}).action.input);
-      return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,pane:state.pane,terminal:'term-one'}}:reply;}
-    if(command==='herdr_agent_screen')return state.screen;
+      return !state.guard?(reply.kind==='status'?{kind:'status',available:false}:Promise.reject({kind:'herdr_chat_unavailable',message:'no guard'})):reply.kind==='prepared'?{...herdrPrepared,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply.kind==='bound'?{...herdrBound,destination:{...herdrTarget,workspace:'w2E',tab:'w2E:tC',pane:state.pane,terminal:'term-one'}}:reply;}
+    if(command==='herdr_agent_screen'||command==='herdr_fresh_agent_screen')return state.screen;
     if(command==='herdr_agent_input'){state.press?.((args as {input:{kind:string}}).input);return undefined;}
     throw new Error(`Unexpected ${command}`);
   });
@@ -39,6 +39,72 @@ function herdr(host:Partial<Host>={}) {
 }
 const mount=async()=>{render(<AgentView sessionId="ssh" shown tmux={false} herdrSession="owned" terminalInput={{backend:'herdr',hostLabel:'host',terminalLabel:'work'}} onShowTerminal={()=>{}}/>);await advance(0);await advance(0);};
 const keys=()=>calls('herdr_agent_input').map(args=>withoutSeen((args as {input:object}).input));
+
+describe('folder trust before a Herdr transcript exists',()=>{
+  const actions=()=>calls('herdr_chat').map(args=>(args as {action:{kind:string;source?:object;input?:object}}).action);
+  const inputs=()=>actions().filter(action=>action.kind==='input');
+  const dock=()=>screen.getByRole('region',{name:'Dialog in the terminal'});
+  it('shows the Claude trust card, confirms the hook risk and transitions to the real conversation',async()=>{
+    const rows=dialogScreen('claude-2.1.326-firstrun-trust-hooks');
+    const host=herdr({guard:true,session:undefined,messages:[],screen:rows});
+    host.press=input=>{
+      if(input.kind==='pick'&&input.rows===1)host.screen=rows.map(row=>row.replace('❯ No, exit','  No, exit').replace('  Yes, I trust','❯ Yes, I trust'));
+      if(input.kind==='pick'&&input.enter){host.screen=[];host.session=SESSION;host.waiting=false;}
+    };
+    await mount();await advance(3400);
+    expect(calls('agent_herdr_conversation')).toEqual([]);
+    expect((calls('herdr_fresh_agent_screen')[0] as {target:unknown}).target).toEqual({herdrSession:'owned',workspace:'w2E',tab:'w2E:tC',pane:'w2E:pF',terminal:'term-one',agent:'claude'});
+    expect(actions().find(action=>action.kind==='prepare')?.source).toEqual({agent:'claude',path:'',view:'dialog',inlineImages:false});
+    expect(within(dock()).getByRole('heading',{name:'Accessing workspace:'})).toBeTruthy();
+    expect(within(dock()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    await advance(400);
+    expect(within(dock()).getByRole<HTMLButtonElement>('button',{name:'Yes, I trust this folder'}).disabled).toBe(false);
+    fireEvent.click(within(dock()).getByRole('button',{name:'Yes, I trust this folder'}));
+    expect(inputs()).toEqual([]);
+    const confirm=within(dock()).getByRole('region',{name:'Confirm a choice with consequences'});
+    const apply=within(confirm).getByRole('button',{name:'Yes, choose it'});
+    await act(async()=>{fireEvent.click(apply);await vi.advanceTimersByTimeAsync(3400);});
+    expect(inputs().map(action=>withoutSeen(action.input!))).toEqual([{kind:'pick',rows:1,enter:false},{kind:'pick',rows:0,enter:true}]);
+    expect(calls('herdr_agent_input')).toEqual([]);
+    await advance(3000);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+    expect(calls('agent_herdr_conversation').length).toBeGreaterThan(0);
+    const field=screen.getByRole<HTMLTextAreaElement>('textbox',{name:'Draft for this terminal'});
+    field.focus();fireEvent.change(field,{target:{value:'New draft'}});
+    await advance(6000);
+    expect(screen.getByRole('textbox',{name:'Draft for this terminal'})).toBe(field);
+    expect(field.value).toBe('New draft');expect(document.activeElement).toBe(field);
+  });
+  it('confirms the already-highlighted Codex trust choice without automatically submitting',async()=>{
+    const host=herdr({guard:true,agent:'codex',session:undefined,screen:dialogScreen('codex-0.174.0-trust')});
+    host.press=input=>{if(input.enter){host.screen=[];host.session=SESSION;}};
+    await mount();await advance(3400);await advance(400);
+    fireEvent.click(within(dock()).getByRole('button',{name:'Trust and continue'}));
+    expect(inputs()).toEqual([]);
+    const confirm=within(dock()).getByRole('region',{name:'Confirm a choice with consequences'});
+    await act(async()=>{fireEvent.click(within(confirm).getByRole('button',{name:'Yes, choose it'}));await vi.advanceTimersByTimeAsync(3400);});
+    expect(inputs().map(action=>withoutSeen(action.input!))).toEqual([{kind:'pick',rows:0,enter:true}]);
+    await advance(3000);
+    expect(screen.queryByRole('region',{name:'Dialog in the terminal'})).toBeNull();
+  });
+  it('renders Codex trust controls on a stock host without offering Terminal or sending keys',async()=>{
+    herdr({guard:false,agent:'codex',session:undefined,screen:dialogScreen('codex-0.174.0-trust')});
+    await mount();await advance(3400);await advance(400);
+    expect(within(dock()).getByRole('heading',{name:'Folder access'})).toBeTruthy();
+    expect(within(dock()).getByRole<HTMLButtonElement>('button',{name:'Trust and continue'}).disabled).toBe(true);
+    expect(within(dock()).queryByRole('button',{name:'Show terminal'})).toBeNull();
+    expect(calls('herdr_agent_input')).toEqual([]);expect(inputs()).toEqual([]);
+  });
+  it('does not send a trust key if the attached display has focused elsewhere',async()=>{
+    const host=herdr({guard:true,session:undefined,screen:dialogScreen('codex-0.174.0-trust'),agent:'codex'});
+    await mount();await advance(3400);await advance(400);
+    const decline=within(dock()).getByRole<HTMLButtonElement>('button',{name:'Back to Agent Command Center'});
+    expect(decline.disabled).toBe(false);
+    host.pane='w2E:pG'; // The fresh observe reply changes before the next navigation poll.
+    await act(async()=>{fireEvent.click(decline);await vi.advanceTimersByTimeAsync(0);});
+    expect(inputs()).toEqual([]);
+  });
+});
 
 describe('permission requests of the agent followed in a Herdr pane',()=>{
   const dock=()=>screen.getByRole('region',{name:'Pending approvals'});
