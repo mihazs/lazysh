@@ -1,10 +1,24 @@
 import {readFileSync} from 'node:fs';
 import type {ScreenSource} from '../AgentPickerDock';
 /** Screens captured from Claude Code 2.1.318 in a real 100x40 tmux pane, as the rows tmux drew (`src/test/agentDialogs/*.txt`). */
+const capturedRows = (name: string) => readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n');
 export function dialogScreen(name: string): string[] {
+  const rows = capturedRows(name);
+  if (name.startsWith('claude-2.1.326-memory-toggle-')) {
+    // Actual 2.1.326 captures differ from the recorded file pane only in the divider, indent and these rows.
+    // Keep the deltas instead of duplicating the unchanged lines in three fixture files.
+    const base = dialogScreen('claude-2.1.326-memory').map(row => row && ` ${row}`);
+    if (name.endsWith('-narrow')) {
+      base[0] = '▔'.repeat(44); [base[5], base[6]] = rows;
+      base.splice(9, 3, rows[2], '   https://code.claude.com/docs/en/memory', '', rows[3]);
+    } else {
+      base[0] = '▔'.repeat(100); [base[3], base[11]] = rows;
+    }
+    return base;
+  }
   // A compact capture can reuse unchanged vendor text from an earlier capture: @rows FILE FIRST-LAST
   // (one-based inclusive). An optional INDENT:WORD_COUNTS encodes the *recorded* wrapping, not a guessed reflow.
-  return readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n').flatMap(row => {
+  return rows.flatMap(row => {
     const ref = /^@rows ([\w.-]+) (\d+)-(\d+)(?: (\d+):([\d,]+))?$/.exec(row);
     if (!ref) return [row];
     const reused = dialogScreen(ref[1]).slice(Number(ref[2])-1, Number(ref[3]));
@@ -19,7 +33,20 @@ export const onTmux = (rows: string[]) => [...rows, ...Array(39 - rows.length).f
 /** The /model picker with the highlight on option `to` (1 to 5), as the TUI redraws it after an arrow key. */
 export const modelScreen = (to: number) => onTmux(dialogScreen('model')).map(row => row.replace(/^ {2}❯ (\d)\./, '    $1.').replace(new RegExp(`^ {4}${to}\\.`), `  ❯ ${to}.`));
 /** The two pointers persist when focus moves to Auto-memory; the live 2.1.326 capture changes the key hint to Space. */
-export const memoryToggleScreen = () => dialogScreen('claude-2.1.326-memory-project').map(row => row.replace('     /home/user/.claude/CLAUDE.md', '   ❯ /home/user/.claude/CLAUDE.md').replace('   ❯ Project instructions', '     Project instructions').replace('Enter to select', 'Space to toggle'));
+export const memoryToggleScreen = (enabled = true) => dialogScreen(enabled ? 'claude-2.1.326-memory-toggle-on' : 'claude-2.1.326-memory-toggle-off');
+/** Actual 100×30 (Git project) and 40×24 memory captures: arrows move the file pointer, but only the footer says which group has focus. */
+export function memoryFocusScreen(focus:'files'|'toggle', selected=0, narrow=false) {
+  const rows=memoryToggleScreen();
+  // The fixture was captured in a Git project; at 40 columns both descriptions and the link are cropped/wrapped.
+  rows[6]=rows[6].replace('Saved in','Checked in at');
+  if(narrow){
+    rows[0]=" tmux focus-events off · add 'set -g … ▔";
+    rows[5]='   ❯ User instructi…   Saved in ~/.c…';
+    rows[6]='     Project instru…   Checked in at…';
+    rows.splice(9,1,'   Learn more: https://code.claude.co','   m/docs/en/memory');
+  }
+  return rows.map((row,index)=>index>=5&&index<=7?row.replace(/^ {3}(?:❯ |  )/,index===5+selected?'   ❯ ':'     '):row.includes('Space to toggle')?`   ${narrow?'':'↑/↓ to navigate · '}${focus==='toggle'?'Space to toggle':'Enter to select'} · Esc to close`:row);
+}
 /** How many times `block` is on `screen` as one run of rows, compared without trailing blanks: what the host asks of a pane before it presses a key. */
 export const runsOn = (screen: readonly string[], block: readonly string[]) => {
   const rows = screen.map(row => row.trimEnd());
