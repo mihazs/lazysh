@@ -1,0 +1,2 @@
+- preserve install exit codes over Windows PowerShell SSH
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.44.3

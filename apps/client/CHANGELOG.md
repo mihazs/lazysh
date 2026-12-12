@@ -1,5 +1,18 @@
 # @lazysh/client
 
+## 2.44.3
+
+### Patch Changes
+
+- test(android): report the extra tmux window's last observed state on failure ([#4685](https://github.com/mihazs/lazysh/pull/4685))
+- fix(companion): preserve install exit codes over Windows PowerShell SSH ([#4648](https://github.com/mihazs/lazysh/pull/4648))
+
+  <details><summary>Details</summary>
+
+  The host probe detects when the default shell collapses child exit codes to 1. In that case the command explicitly returns the child code, so a missing companion and a verified download refusal are no longer mistaken for a broken installer.
+
+  </details>
+
 ## 2.44.2
 
 ### Patch Changes
