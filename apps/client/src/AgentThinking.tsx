@@ -29,6 +29,6 @@ export default function AgentThinking({turn}: {turn: Turn}) {
   const seconds = milliseconds === undefined ? undefined : Math.round(milliseconds / 1000);
   return <details className="agent-thinking">
     <summary>{seconds === undefined ? t('agentThinking') : t('agentThoughtFor', {time: seconds < 60 ? `${seconds} s` : formatCountdown(seconds * 1000)})}</summary>
-    {paragraphs.map((text, index) => <ChatMarkdown key={index} text={text} />)}
+    {paragraphs.map((text, index) => <ChatMarkdown key={index} text={text} agentView />)}
   </details>;
 }
