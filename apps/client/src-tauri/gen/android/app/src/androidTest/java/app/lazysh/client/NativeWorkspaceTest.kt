@@ -6693,7 +6693,15 @@ class NativeWorkspaceTest {
                 openNotificationSettingsAfterDenial(scenario)
                 awaitDocument(scenario, "returned to the connected workspace", screenContains(fixture.getString("prompt")))
             }
-            if (requireRecorded) verifyRecordedConversations() else if (requireCompanion) verifyCompanionInstallation() else if (requireHerdrMosh) {
+            if (requireRecorded) verifyRecordedConversations() else if (requireCompanion) {
+                val releasePin = "LAZYSH_TEST_ANDROID_COMPANION_RELEASE"
+                android.system.Os.setenv(releasePin, fixture.getJSONObject("companion").getString("version"), true)
+                try {
+                    verifyCompanionInstallation()
+                } finally {
+                    android.system.Os.unsetenv(releasePin)
+                }
+            } else if (requireHerdrMosh) {
                 awaitDocument(scenario, "saved default Herdr entered through Mosh", """
                     document.querySelectorAll('[role=tab]').length===1 &&
                     document.querySelector('[role=tab]')?.textContent.includes(${JSONObject.quote(connectedName)}) &&

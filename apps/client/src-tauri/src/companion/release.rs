@@ -97,6 +97,19 @@ impl Publisher {
         })
     }
     pub async fn select(&self, target: &str) -> shared::Result<Selection> {
+        // Only the owned debug Android acceptance can select the version its host fixture verified.
+        #[cfg(all(target_os = "android", debug_assertions))]
+        let owned_version = std::env::var("LAZYSH_TEST_ANDROID_COMPANION_RELEASE").ok();
+        #[cfg(not(all(target_os = "android", debug_assertions)))]
+        let owned_version: Option<String> = None;
+        self.select_release(target, owned_version.as_deref()).await
+    }
+
+    async fn select_release(
+        &self,
+        target: &str,
+        owned_version: Option<&str>,
+    ) -> shared::Result<Selection> {
         #[cfg(test)]
         if let Some((selection, _)) = &self.fixture {
             let _ = target;
@@ -119,7 +132,14 @@ impl Publisher {
         ) {
             return Err(shared::Error::unavailable());
         }
-        self.inner.select(target, shared::Which::Stable).await
+        let which = match owned_version {
+            Some(version) if target == "linux-agent-x64" => shared::Which::Tag {
+                version,
+                prerelease: false,
+            },
+            _ => shared::Which::Stable,
+        };
+        self.inner.select(target, which).await
     }
     pub async fn download(&self, selection: &Selection) -> Result<Vec<u8>> {
         #[cfg(test)]
@@ -156,6 +176,41 @@ impl Publisher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owned_android_release_stays_exact_when_latest_advances() {
+        let target = "linux-agent-x64";
+        let first = shared::fake::Release::new("2.43.2").binary(target, b"first");
+        let second = shared::fake::Release::new("2.43.3").binary(target, b"second");
+        let server = shared::fake::Server::start(vec![first.clone()]);
+        let publisher = Publisher {
+            inner: server.publisher(),
+            fixture: None,
+            calls: Default::default(),
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let preflight = runtime.block_on(publisher.select(target)).unwrap();
+        server.publish(vec![first, second]);
+        let owned = runtime
+            .block_on(publisher.select_release(target, Some(&preflight.version)))
+            .unwrap();
+        assert_eq!(owned.version, preflight.version);
+        assert_eq!(
+            runtime.block_on(publisher.download(&owned)).unwrap(),
+            b"first"
+        );
+        assert_eq!(
+            runtime.block_on(publisher.select(target)).unwrap().version,
+            "2.43.3"
+        );
+        assert!(runtime
+            .block_on(publisher.select_release(target, Some("latest")))
+            .is_err());
+        server.fault(Some(shared::fake::Fault::WrongTaggedRelease));
+        assert!(runtime
+            .block_on(publisher.select_release(target, Some("2.43.2")))
+            .is_err());
+    }
 
     #[test]
     fn selection_errors_keep_only_the_closed_publisher_detail() {
