@@ -158,9 +158,9 @@ impl HeadlessServer {
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::protocol::{
-    fresh_trust_at_end, observed_async_other, observed_empty_other_for_text, shows_once,
-    Cancellation, ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess, Input,
-    OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
+    dialog_at_end, observed_async_other, observed_empty_other_for_text, shows_once, Cancellation,
+    ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess, Input, OtherEditKey,
+    PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
 };
 use std::time::Instant;
 
@@ -630,7 +630,8 @@ impl HeadlessServer {
             } else if input.seen().is_some_and(|seen| {
                 let screen = runtime.visible_text();
                 !shows_once(&screen, seen)
-                    || (target.dialog_process.is_some() && !fresh_trust_at_end(&screen, seen))
+                    || ((target.dialog_process.is_some() || input.requires_tail())
+                        && !dialog_at_end(&screen, seen))
             }) {
                 return Err("guard_stale");
             }
@@ -641,8 +642,10 @@ impl HeadlessServer {
                 | Input::Insert { text }
                 | Input::TypeAsyncQuestion { text, .. }
                 | Input::TypeBlockingNotes { text, .. } => {
-                    let mut text = if text.contains(['\n', '\t']) {
-                        crate::server::terminal_attach::paste_payload_for_runtime(runtime, &text)
+                    let slash = submit && text.trim_end_matches(' ') == "/status";
+                    let mut text = if slash || text.contains(['\n', '\t']) {
+                        let text = if slash { "/status" } else { &text };
+                        crate::server::terminal_attach::paste_payload_for_runtime(runtime, text)
                     } else {
                         text
                     };

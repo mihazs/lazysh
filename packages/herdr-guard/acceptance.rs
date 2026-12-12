@@ -725,6 +725,13 @@ impl Peer {
         panic!("owned endpoint barrier deadline");
     }
 
+    fn send_guarded(&mut self, fixture: &Fixture, session: &str, params: Value) -> Value {
+        let pending = fixture.request(session, "lazysh.guard.input", params);
+        let challenge = self.next_control("lazysh.guard.challenge.v1");
+        self.commit(&challenge);
+        Fixture::answer(pending)
+    }
+
     fn commit(&mut self, challenge: &Value) {
         self.control(
             "lazysh.guard.commit.v1",
@@ -1326,14 +1333,7 @@ fn a_dialog_answer_writes_its_keys_once_and_only_while_the_screen_still_shows_th
     let mut operation = 0;
     let mut send = |original: &mut Peer, input: Value| {
         operation += 1;
-        let pending = fixture.request(
-            "left",
-            "lazysh.guard.input",
-            answer(&binding, operation, input),
-        );
-        let challenge = original.next_control("lazysh.guard.challenge.v1");
-        original.commit(&challenge);
-        Fixture::answer(pending)
+        original.send_guarded(&fixture, "left", answer(&binding, operation, input))
     };
     assert!(
         send(&mut original, json!({"kind":"select","option":2,"of":3}))
@@ -1367,6 +1367,39 @@ fn a_dialog_answer_writes_its_keys_once_and_only_while_the_screen_still_shows_th
     let changed = json!({"kind":"pick","rows":1,"enter":true,"seen":["Pick one","1. Yes","2. Maybe","Enter to confirm"]});
     assert!(send(&mut original, changed).get("error").is_some());
     assert_eq!(fixture.bytes("left"), b"2\x1b[B\r\x1b[B\x1b[B\r\x1b ");
+}
+
+#[test]
+fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live_panel() {
+    let mut fixture = Fixture::new();
+    let status = include_str!("fixtures/codex-status-screen.txt");
+    assert!(!status.contains('\''));
+    fixture.start_with("status", &format!("printf '\\033[?2004h%s' '{status}'; "));
+    let mut display = Peer::attach(&fixture, "status", &"17".repeat(32));
+    let binding = display.prepare(&fixture, "status");
+    assert!(display
+        .send_guarded(&fixture, "status", input(&binding, 1, Some("/status ")))
+        .get("error")
+        .is_none());
+    let slash = b"\x1b[200~/status\x1b[201~\r";
+    wait_bytes(&fixture, "status", slash);
+
+    let seen: Vec<_> = status.lines().collect();
+    let pick = json!({"kind":"pick","rows":2,"across":true,"enter":false,"seen":seen});
+    let moved = display.send_guarded(&fixture, "status", answer(&binding, 2, pick.clone()));
+    assert!(
+        moved.get("error").is_none(),
+        "owned status tab move was refused: {}",
+        moved["error"]["message"].as_str().unwrap_or("unclassified")
+    );
+    let keys = [slash.as_slice(), b"\x1b[C\x1b[C"].concat();
+    wait_bytes(&fixture, "status", &keys);
+
+    let mut changed = pick;
+    changed["seen"][4] = json!("  Token usage:  123 total");
+    let rejected = display.send_guarded(&fixture, "status", answer(&binding, 3, changed));
+    assert_eq!(rejected["error"]["message"], "guard_stale");
+    assert_eq!(fixture.bytes("status"), keys);
 }
 
 #[derive(Default)]

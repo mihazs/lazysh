@@ -16,7 +16,7 @@ export type DialogOption = Readonly<{label: string; detail?: string; danger: Dan
 export type AgentDialog = Readonly<{
   agent: DialogAgent;
   /** `choice`: one list, Enter takes the highlighted row. `multi`: check boxes and a row that confirms them. `input`: a text box. `unknown`: shown as the terminal draws it. */
-  kind: 'choice' | 'multi' | 'input' | 'unknown';
+  kind: 'choice' | 'multi' | 'input' | 'tabs' | 'unknown';
   /** Which dialog it is (`folder-trust`, `bypass-permissions`, `permissions`, ...); `list` for a list no rule names, `input` for a text box, `unknown` for `unknown`. */
   id: string;
   title: string;
@@ -97,7 +97,7 @@ const frameRow = /^(?:[─▔]{20,}|.*\S ▔)$/;
 function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly string[]): AgentDialog {
   const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label), lifted.id);
   const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
-  return {agent, kind: 'choice', id: id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
+  return {agent, kind: lifted.statusTabs ? 'tabs' : 'choice', id: lifted.statusTabs ? 'codex-status' : id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
     hint: lifted.hint, ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
 }
 

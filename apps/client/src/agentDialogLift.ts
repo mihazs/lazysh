@@ -22,6 +22,8 @@ export type LiftedDialog = Readonly<{
   asyncQuestion?: true;
   /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
+  /** Horizontal movement activates a status tab immediately, without Enter. */
+  statusTabs?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
   more?: true;
   /** The recognized Codex model picker advertises additional rows in either direction. */
