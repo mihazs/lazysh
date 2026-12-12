@@ -990,8 +990,12 @@ it('takes the text typed in the agent input box into the draft, caret at the end
   pane.show(claudeBox('hello wor'));await settled();expect(box().value).toBe('hello world');
   await waitFor(()=>expect(sendButton().disabled).toBe(false));
   fireEvent.click(sendButton());
+  expect(box().value).toBe('hello world');expect(inputs()).toHaveLength(0);
+  expect(screen.getByText(t('agentMirrorSubmitUnverified'))).toBeTruthy();
+  pane.show(claudeBox('hello world'));await settled();
+  fireEvent.click(sendButton());
   await waitFor(()=>expect(box().value).toBe(''));
-  expect((inputs()[0].input as {text:string}).text).toBe('hello world');
+  expect(inputs()[0].input).toEqual({kind:'submit_mirrored_prompt',text:'hello world',seen:claudeBox('hello world').slice(1)});
   // The box shows the sent text for a moment, then is empty: neither comes back into the composer.
   pane.show(claudeBox('hello world'));await settled();expect(box().value).toBe('');
   pane.show(claudeBox('Try "fix lint errors"'));await settled();expect(box().value).toBe('');

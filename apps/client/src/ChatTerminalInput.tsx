@@ -173,7 +173,9 @@ function nativeFailure(error:unknown,backend:TerminalInputLabels['backend'],stoc
 
 export type TerminalDestination=Destination|HerdrDestination;
 /** What an automatically bound input offers its caller; `send` and `stop` do nothing while `ready` is false. */
-export type TerminalControl=Readonly<{ready:boolean;busy:boolean;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;dialogText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;send:()=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
+export type MirroredPromptSend=Readonly<{text:string;seen:readonly string[]}>;
+type ComposerSend=Readonly<{kind:'submit_mirrored_prompt'}&MirroredPromptSend>;
+export type TerminalControl=Readonly<{ready:boolean;busy:boolean;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;dialogText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;send:(mirrored?:MirroredPromptSend)=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
   /** Why the last bind or send failed, for the caller to present; `uncertain` once writing may have begun. */problem?:TerminalProblem}>;
 export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';raw?:string;uncertain:''|'keys'|'paste'}>;
 
@@ -316,7 +318,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   // Automatic binding runs once per context; after a failure only the explicit Reconnect button tries again.
   useEffect(()=>{if(auto && sourceValid && !snapshot && !binding && !error && !busy && !flight.current)void choose();});
   useEffect(()=>{if(proven && !binding && !busy && !error)void confirm();});
-  const latestInput=useRef<(kind:'send'|'request_stop'|DialogAnswer)=>Promise<boolean>>(async()=>false);
+  const latestInput=useRef<(kind:'send'|'request_stop'|DialogAnswer|ComposerSend)=>Promise<boolean>>(async()=>false);
   const latestInspect=useRef<(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>>(async()=>undefined);
   const landed=useRef<PermissionMode|undefined>(undefined);
   // Retry is one explicit request: bind again, and send the draft once as soon as that binding exists.
@@ -333,7 +335,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
-  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,blockingNotes,blockingPages]);
+  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:mirrored=>void latestInput.current(mirrored?{kind:'submit_mirrored_prompt',...mirrored}:'send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,blockingNotes,blockingPages]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});
@@ -351,9 +353,13 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       return current(original)&&owned.current===permission&&!flight.current?parseAsyncOtherEditor(reply):undefined;
     } catch {return undefined;}
   };
-  async function input(kind:'send'|'request_stop'|DialogAnswer):Promise<boolean> {
+  async function input(kind:'send'|'request_stop'|DialogAnswer|ComposerSend):Promise<boolean> {
     const permission=owned.current,body=typeof kind==='string'?kind==='send'?{kind,text:draft}:{kind}:kind;
     if(flight.current || !permission || !access.current() || composing.current)return false;
+    const composerSend=kind==='send'||body.kind==='submit_mirrored_prompt';
+    if(body.kind==='submit_mirrored_prompt' && (labels.backend!=='tmux'||source.agent!=='claude'||source.view!=='conversation'||permission.stock||body.text!==draft||!validTerminalDraft(body.text)||!body.seen.length)){
+      onFailed?.('refused');return false;
+    }
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
@@ -372,7 +378,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if((body.kind==='clear_input' || body.kind==='insert') && !(labels.backend==='tmux' ? !permission.stock : labels.backend==='zellij' ? !!zellij : !!stock))return false;
     if(body.kind==='insert' && !validTerminalDraft(body.text,draftLimit(labels.backend,true))){setError({key:'chatTerminalInvalidDraft'});return false;}
     if((body.kind==='send' || body.kind==='type') && !validTerminalDraft(body.text,body.kind==='type'?DIALOG_TEXT_BYTES:draftLimit(labels.backend,long))){setError({key:'chatTerminalInvalidDraft'});return false;}
-    const original=context,text=body.kind==='send'?body.text:'',revision=draftRevision;
+    const original=context,text=body.kind==='send'||body.kind==='submit_mirrored_prompt'?body.text:'',revision=draftRevision;
     flight.current=true;setBusy(true);setError(undefined);setStatus('');
     let stocked=false;
     try {
@@ -381,7 +387,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       stocked=!!permission.stock || (labels.backend==='herdr' && !!stock && stockKinds.includes(body.kind));
       // A typed answer is a line and its Enter; only Herdr's own agent input has a kind for it, since its `prompt` refuses a waiting agent. tmux and the guard take it as a send.
       const wire=body.kind==='type' && !stocked?{kind:'send' as const,text:body.text}:body;
-      const reply=stocked?(await stockInput(body),undefined):await call({kind:'input',receipt:permission.receipt,source,operation:permission.nextOperation,input:wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire});
+      const reply=stocked && body.kind!=='submit_mirrored_prompt'?(await stockInput(body),undefined):await call({kind:'input',receipt:permission.receipt,source,operation:permission.nextOperation,input:wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire});
       const cycled=body.kind==='cycle_mode' && !stocked?parseTerminalCycle(reply,permission.nextOperation):undefined;
       const nextOperation=stocked?permission.nextOperation:cycled?cycled.nextOperation:parseTerminalDelivered(reply,permission.nextOperation);
       if(!current(original))return false;
@@ -390,12 +396,12 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       else {const next=Object.freeze({...permission,nextOperation});owned.current=next;setBinding(next);}
       const stop=body.kind==='request_stop';
       setStatus(labels.backend==='herdr'?(stop?'chatHerdrStopRequested':'chatHerdrSent'):(stop?'chatTerminalStopRequested':'chatTerminalSent'));
-      if(kind==='send')onSent(text,revision);
+      if(composerSend)onSent(text,revision);
       return true;
     } catch(error) {
-      if(error instanceof ScreenChanged)return false;
+      if(error instanceof ScreenChanged){if(body.kind==='submit_mirrored_prompt' && current(original))onFailed?.('refused');return false;}
       failed(error,original,true,labels.backend==='tmux' && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
-      if(kind==='send' && current(original))onFailed?.(error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
+      if(composerSend && current(original))onFailed?.(error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
       return false;
     }
     finally {flight.current=false;if(current(original))setBusy(false);}

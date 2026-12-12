@@ -30,7 +30,8 @@ import {useAgentFileSuggestions} from './useAgentFileSuggestions';
 import {canRetry,promptsLike,receiptState,type SendPhase} from './agentSendReceipt';
 import {useNow} from './relativeTime';
 import {agentNames} from './agentImagePreferences';
-import {settleMirror,useInputMirror} from './useInputMirror';
+import {mirrorMayContainDraft,settleMirror,useInputMirror} from './useInputMirror';
+import {claudeMirroredPromptSeen,readScreenBox} from './agentInputLift';
 import {useComposerExpand} from './useComposerExpand';
 import {stopWanted,useStopVisible} from './useStopVisible';
 import {usePromptSuggestion} from './usePromptSuggestion';
@@ -98,6 +99,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   useEffect(()=>{setClipboardBusy(false);setClipboardError('');return ()=>{clipboardRead.current?.abort();clipboardRead.current=null;};},[key]);
   const [control,setControl]=useState<TerminalControl>();
   const [reconnectDraft,setReconnectDraft]=useState<{key:string;draft:string}>();
+  const [mirrorBlocked,setMirrorBlocked]=useState(false);
   // The view answers dialogs through the same bound input.
   useEffect(()=>{publishComposerControl(sessionId,control);return()=>publishComposerControl(sessionId,undefined);},[sessionId,control]);
   const [dismissed,setDismissed]=useState<TerminalProblem>();
@@ -111,11 +113,11 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const wantCaret=useRef<number|undefined>(undefined);
   // Where the terminal's caret was in the text the mirror took: put once the draft shows that text (the draft changes a render later).
   const mirroredCaret=useRef<{text:string;at:number}|undefined>(undefined);
-  const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number}>();
+  const [receipt,setReceipt]=useState<{text:string;phase:SendPhase;at:number;before:number;beforeQueued:number;mirrored?:boolean}>();
   const [stopArmed,setStopArmed]=useState(false);
   // A recalled prompt is shown, not kept: the stored draft stays until the person edits.
   const edit=useCallback((next:string,keep=true)=>{
-    revision.current++;setDraft(next);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
+    revision.current++;setDraft(next);setMirrorBlocked(false);setSlashClosed(false);setHistoryOpen(false);setSlashIndex(0);
     if(!next)clearDraft(storedKey.current);else if(keep && !composing.current)saveDraft(storedKey.current,{text:next});
   },[]);
   useEffect(()=>{
@@ -125,7 +127,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   },[stopArmed]);
   useEffect(()=>{
     current.current=key;storedKey.current=stored;revision.current++;composing.current=false;
-    setCompositionActive(false);setAttachmentOpen(false);setAttachmentOptions(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
+    setCompositionActive(false);setMirrorBlocked(false);setAttachmentOpen(false);setAttachmentOptions(false);setDraft(readDraft(stored)?.text??'');setReceipt(undefined);setStopArmed(false);setHistoryOpen(false);walk.current={index:null,text:''};
   },[key]);
   const attach=useAgentAttachments({key,stored,sessionId,draft,caret,composing,edit,place:position=>{wantCaret.current=position;}});
   // What the agent receives: every token already replaced by the path of its uploaded file.
@@ -159,7 +161,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const boxWriter=useMemo(()=>answer && control?.ready && (guarded || backend==='tmux' && conversation.agent==='opencode') && (backend==='tmux' || (backend==='zellij' && zellij) || (backend==='herdr' && stock)) && text===draft && !queuedPrompts?.length && (!draft || validTerminalDraft(draft,draftLimit(backend,true)))
     ? {clear:(lines:number,end?:true)=>answer({kind:'clear_input',lines,...end&&{end}}),insert:(value:string)=>answer({kind:'insert',text:value})} : undefined,
     [answer,control?.ready,backend,zellij,stock,guarded,conversation.agent,text,draft,queuedPrompts?.length]);
-  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
+  const retainedMirror=receipt?.mirrored && receipt.text===text && (receipt.phase==='refused'||receipt.phase==='unknown');
+  const mirror=useInputMirror({screen,agent:agentNames[conversation.agent],active:shown,mirrorKey:key,draft,hold:holdSend || !!control?.busy || !!retainedMirror || receipt?.phase==='unknown' || (reconnectDraft?.key===key&&reconnectDraft.draft===draft),paused:compositionActive,writer:boxWriter,
     adopt:(text,at)=>{edit(text);wantCaret.current=text.length;mirroredCaret.current=at===undefined ? undefined : {text,at};}});
   // The agent's suggested next prompt, drawn faint in its empty input box: the field's placeholder while the draft is empty, never a draft itself.
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
@@ -172,7 +175,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const uncertainDraft=receipt?.phase==='unknown'&&receipt.text===text;
   const problem=control?.problem;
   const blocked=problem?.key==='chatHerdrBlocked';
-  const sendable=ready && !holdSend && !uncertainDraft && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
+  const sendable=ready && !holdSend && !uncertainDraft && mirror?.note!=='syncing' && !blocked && validTerminalDraft(text,bytes) && !control!.busy && !attach.busy && !clipboardBusy;
   const draftProblem=ready && !!text && !validTerminalDraft(text,bytes)
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
@@ -272,14 +275,24 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   function submit() {
     if(endComposition()){submitAfterComposition.current=submissionTarget;return;}
     if(sendable){
-      setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text)});
-      control!.send();
+      const box=screen && readScreenBox(screen,agentNames[agent]).box;
+      const mirrored=box?.kind==='text'||mirrorMayContainDraft(key);
+      const seen=mirrored && screen && backend==='tmux' && agent==='claude' && text===draft
+        ? claudeMirroredPromptSeen(screen,text) : undefined;
+      if((mirrored || retainedMirror) && !seen){setMirrorBlocked(true);return;}
+      setMirrorBlocked(false);
+      setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text),mirrored:!!seen});
+      control!.send(seen?{text,seen}:undefined);return;
     }
   }
   // One explicit second try: bind again and send the draft once. A draft edited since the failure is put back first.
   function retry() {
     if(!control || holdSend || blocked || uncertainDraft || !validTerminalDraft(text,bytes))return;
     if(receipt && draft!==receipt.text){edit(receipt.text);return;}
+    if(retainedMirror || mirrorMayContainDraft(key) || (screen && readScreenBox(screen,agentNames[agent]).box.kind==='text')){
+      if(control.ready)submit();else control.rebind?.();
+      return;
+    }
     if(validTerminalDraft(text,bytes))setReceipt({text,phase:'pending',at:Date.now(),before:promptsLike(prompts,text),beforeQueued:promptsLike(queuedPrompts,text)});
     control.retry();
   }
@@ -382,6 +395,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     {attach.error && <p role="alert" className="agent-composer-note">{uiErrorText(attach.error)}</p>}
     {mirror && <p role="status" className="agent-composer-note">{t(({synced:'agentMirrorSynced',syncing:'agentMirrorSyncing',other:'agentMirrorSkipped',failed:'agentMirrorFailed',stuck:'agentMirrorStuck'} as const)[mirror.note])}
       {mirror.retry && <> <button type="button" className="subtle-button" onClick={mirror.retry}>{t('agentMirrorRetry')}</button></>}</p>}
+    {mirrorBlocked && <p role="status" className="agent-composer-note">{t('agentMirrorSubmitUnverified')}</p>}
     {holdSend && ready && !questionPending && <p role="status" className="agent-composer-note">{t('agentComposerAnswerFirst')}</p>}
     {storageFailed && <p role="status" className="agent-composer-note">{t('agentDraftStorageFailed')}</p>}
     {draftProblem && <p role="status" className="agent-composer-note">{draftProblem}</p>}

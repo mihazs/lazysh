@@ -2942,6 +2942,7 @@ const translations = {
   agentMirrorSynced: ["Espelhado do terminal. Continue digitando para seguir o texto.", "Reflejado desde la terminal. Sigue escribiendo para continuarlo."],
   agentMirrorSyncing: ["Sincronizando…", "Sincronizando…"],
   agentMirrorFailed: ["Não espelhado: o terminal não aceitou o texto.", "No reflejado: la terminal no aceptó el texto."],
+  agentMirrorSubmitUnverified: ["Seu rascunho está aqui. Ainda não é possível verificar a mensagem do agente para enviar com segurança.", "Tu borrador sigue aquí. Aún no se puede verificar la entrada del agente para enviarlo con seguridad."],
   agentMirrorStuck: ["Não espelhado: a caixa de mensagem do terminal não pôde ser esvaziada.", "No reflejado: no se pudo vaciar el cuadro de mensaje de la terminal."],
   agentMirrorRetry: ["Tentar de novo", "Reintentar"],
   agentMirrorSkipped: ["Não espelhado: a caixa de mensagem do terminal tem outro texto além deste rascunho.", "No reflejado: el cuadro de mensaje de la terminal tiene otro texto además de este borrador."],

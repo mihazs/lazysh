@@ -4,6 +4,9 @@ import type {ScreenSource} from './AgentPickerDock';
 
 /** What each conversation's composer and the agent's input box last agreed on, as text: it outlives the composer, as its draft does. */
 const synced = new Map<string, string>();
+const attempted = new Set<string>();
+/** Risk indicator only, never authority to submit the box. */
+export const mirrorMayContainDraft = (key: string) => attempted.has(key);
 /** The composer sent `text`: the box still showing it for a moment is not something to take back. */
 export const settleMirror = (key: string, text: string) => void synced.set(key, text);
 
@@ -113,7 +116,10 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       timer = undefined;
       const now = latest.current;
       if (gone || now.hold || now.paused || writing.current) return;
-      const step = mirrorStep(readScreenBox(screen, agent).box, now.draft, synced.get(now.mirrorKey) ?? '');
+      const observed = readScreenBox(screen, agent).box;
+      if (observed.kind==='empty') attempted.delete(now.mirrorKey);
+      else if (observed.kind==='text') attempted.add(now.mirrorKey);
+      const step = mirrorStep(observed, now.draft, synced.get(now.mirrorKey) ?? '');
       if (!step) return;
       synced.set(now.mirrorKey, step.last);
       if (step.set !== undefined) now.adopt(step.set, step.caret);
@@ -151,7 +157,11 @@ export function useInputMirror({screen, agent, active, mirrorKey, draft, hold, p
       const read = () => readScreenBox(screen!, agent!).box;
       // What the box holds after the write, as the clear rounds left it: the record of the last sync never differs from it.
       let boxText = synced.get(mirrorKey) ?? '';
-      void replaceBox({read, writer: writerForKey, text: draft, last: boxText, onBox: now => synced.set(mirrorKey, boxText = now)})
+      const writer: BoxWriter = {
+        clear:(lines,end)=>{attempted.add(mirrorKey);return writerForKey.clear(lines,end);},
+        insert:text=>{attempted.add(mirrorKey);return writerForKey.insert(text);},
+      };
+      void replaceBox({read, writer, text: draft, last: boxText, onBox: now => synced.set(mirrorKey, boxText = now)})
         .catch(() => 'failed' as const).then(outcome => {
           writing.current = false;
           // A write the host failed is tried again, a pause apart, before the line says so.

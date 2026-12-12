@@ -1,5 +1,6 @@
 //! Explicit terminal destination authority, never an assertion of agent identity.
 use super::*;
+use lazysh_common::claude_mirrored_prompt::VirtualCaret;
 use lazysh_common::codex_async_question::{
     async_edited_other, async_navigation_seen, async_other_editor, async_other_seen,
     async_other_text_fits, async_queue_seen, async_text_draft_seen, async_text_seen,
@@ -140,6 +141,33 @@ pub(crate) fn input_guard(
     bracketed: bool,
     editor_cursor: Option<EditorCursor>,
 ) -> String {
+    input_guard_for(
+        identity,
+        session,
+        window,
+        pane,
+        bracketed,
+        editor_cursor.map(|c| {
+            (
+                VirtualCaret {
+                    x: c.x,
+                    y: c.y,
+                    width: c.width,
+                    height: c.height,
+                },
+                true,
+            )
+        }),
+    )
+}
+fn input_guard_for(
+    identity: &Identity,
+    session: &str,
+    window: &str,
+    pane: &str,
+    bracketed: bool,
+    caret: Option<(VirtualCaret, bool)>,
+) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
         "#{==:#{client_control_mode},0}".into(),
@@ -158,13 +186,16 @@ pub(crate) fn input_guard(
     if bracketed {
         pane_checks.push("#{==:#{bracket_paste_flag},1}".into());
     }
-    if let Some(cursor) = editor_cursor {
+    if let Some((caret, visible)) = caret {
+        if !visible {
+            pane_checks.push("#{==:#{pane_current_command},claude}".into());
+        }
         pane_checks.extend([
-            "#{==:#{cursor_flag},1}".into(),
-            format!("#{{==:#{{cursor_x}},{}}}", cursor.x),
-            format!("#{{==:#{{cursor_y}},{}}}", cursor.y),
-            format!("#{{==:#{{pane_width}},{}}}", cursor.width),
-            format!("#{{==:#{{pane_height}},{}}}", cursor.height),
+            format!("#{{==:#{{cursor_flag}},{}}}", u8::from(visible)),
+            format!("#{{==:#{{cursor_x}},{}}}", caret.x),
+            format!("#{{==:#{{cursor_y}},{}}}", caret.y),
+            format!("#{{==:#{{pane_width}},{}}}", caret.width),
+            format!("#{{==:#{{pane_height}},{}}}", caret.height),
         ]);
     }
     let all = |checks: Vec<String>| {
@@ -275,6 +306,11 @@ pub enum OtherEditKey {
 pub enum Input {
     Send {
         text: String,
+    },
+    /// Submit an exact already-visible Claude prompt, after the native editor proof. Never type the text again.
+    SubmitMirroredPrompt {
+        text: String,
+        seen: Vec<String>,
     },
     /// Paste a draft into the bound pane without submitting it.
     Insert {
@@ -640,6 +676,15 @@ impl Input {
                 return Err(invalid());
             }
         }
+        if let Self::SubmitMirroredPrompt { text, seen } = self {
+            if !(1..=SEND_MAX).contains(&text.len())
+                || text.trim() != text
+                || !text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+                || !seen_valid(seen)
+            {
+                return Err(invalid());
+            }
+        }
         // Digits 1-9 are the only option keys; a dialog with more options stays in the terminal.
         match self {
             Self::Clear { lines, .. } if !(1..=CLEAR_LINES).contains(lines) => {
@@ -731,6 +776,11 @@ impl Input {
     /// A key profile belongs to one agent: its bytes are never sent to another program.
     pub(crate) fn validate_for(&self, source: &Source) -> Result<()> {
         self.validate()?;
+        if matches!(self, Self::SubmitMirroredPrompt { .. })
+            && (source.agent != Agent::Claude || source.view != View::Conversation)
+        {
+            return Err(invalid());
+        }
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
             return Err(invalid());
         }
@@ -868,6 +918,7 @@ impl Input {
                 if *next { "Right" } else { "Left" }
             ),
             Self::ToggleBlockingNotes { .. } => format!("send-keys -t {pane} Tab"),
+            Self::SubmitMirroredPrompt { .. } => format!("send-keys -t {pane} Enter"),
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
@@ -1372,6 +1423,100 @@ impl Control {
             .await?;
         Ok((before.editor(&again, seen).as_ref() == Some(&editor)).then_some((before, editor)))
     }
+    // Claude's own caret is inverse-video (cursor_flag=0), unlike Codex's physical caret.
+    async fn observe_mirrored_prompt(
+        &mut self,
+        pane: &str,
+        seen: &[String],
+        text: &str,
+        budget: &mut usize,
+    ) -> Result<Option<(VirtualCaret, bool)>> {
+        use lazysh_common::claude_mirrored_prompt::claude_mirrored_prompt;
+        if self.pane_program(pane, budget).await? != "claude" {
+            return Ok(None);
+        }
+        let metadata=format!("display-message -p -t {pane} '#{{cursor_flag}}|#{{cursor_x}}|#{{cursor_y}}|#{{pane_width}}|#{{pane_height}}'");
+        let parse = |rows: &[String]| {
+            let [row] = rows else {
+                return None;
+            };
+            let parts = row.split('|').collect::<Vec<_>>();
+            let ["0", x, y, width, height] = parts.as_slice() else {
+                return None;
+            };
+            let [x, y, width, height] =
+                [*x, *y, *width, *height].map(|part| part.parse::<u16>().ok().map(usize::from));
+            Some(VirtualCaret {
+                x: x?,
+                y: y?,
+                width: width?,
+                height: height?,
+            })
+        };
+        let Some(caret) = parse(&self.command(&metadata, budget).await?) else {
+            return Ok(None);
+        };
+        let capture = format!("capture-pane -ep -t {pane}");
+        let prove = |styled: &[String]| {
+            if styled.len() != caret.height
+                || caret.width > lazysh_common::terminal_ink::SCREEN_COLUMNS
+                || caret.height > lazysh_common::terminal_ink::SCREEN_ROWS
+            {
+                return None;
+            }
+            let screen = lazysh_common::terminal_ink::HostScreen::parse(&styled.join("\n"));
+            let mut rows = screen.rows;
+            let mut ink = screen.ink;
+            rows.resize(caret.height, String::new());
+            ink.resize(caret.height, String::new());
+            claude_mirrored_prompt(
+                &rows,
+                &ink,
+                screen.inverse_cells.as_deref()?,
+                seen,
+                caret,
+                text,
+            )
+        };
+        let first = prove(&self.command(&capture, budget).await?);
+        if first.is_none() || parse(&self.command(&metadata, budget).await?) != Some(caret) {
+            return Ok(None);
+        }
+        let again = prove(&self.command(&capture, budget).await?);
+        Ok(if first == again {
+            first.map(|at_end| (caret, at_end))
+        } else {
+            None
+        })
+    }
+
+    async fn mirrored_prompt_key(
+        &mut self,
+        target: &Destination,
+        caret: VirtualCaret,
+        submit: bool,
+        budget: &mut usize,
+    ) -> Result<()> {
+        let guard = input_guard_for(
+            &self.identity,
+            &target.session_id,
+            &target.window_id,
+            &target.pane_id,
+            false,
+            Some((caret, false)),
+        );
+        let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
+        let key = format!(
+            "send-keys -t {} {}",
+            target.pane_id,
+            if submit { "Enter" } else { "C-e" }
+        );
+        self.marked_command(&guard, &key, &marker, budget)
+            .await?
+            .then_some(())
+            .ok_or_else(stale)
+    }
+
     pub(super) async fn chat_action(
         &mut self,
         lease: &AccessLease,
@@ -1528,7 +1673,7 @@ impl Control {
                 }
                 bound.owner.check().map_err(|_| stale())?;
                 lease.check()?;
-                bound.next = bound.next.checked_add(1).ok_or_else(stale)?;
+                let next_operation = bound.next.checked_add(1).ok_or_else(stale)?;
                 #[cfg(test)]
                 if let Some((ready, release)) = self.chat_before_dispatch.take() {
                     let _ = ready.send(());
@@ -1536,16 +1681,36 @@ impl Control {
                     bound.owner.check()?;
                     lease.check()?;
                 }
-                // Dispatch cutoff: after this write begins, cancellation cannot
-                // recall bytes. A failed/partial response retires the actor.
-                self.chat_dispatch(
-                    &bound.destination,
-                    &bound.source.agent,
-                    &input,
-                    editor_cursor,
-                    budget,
-                )
-                .await?;
+                if let Input::SubmitMirroredPrompt { text, seen } = &input {
+                    // End is necessary even when the visible caret appears at the end: it can hide trailing blanks.
+                    for submit in [false, true] {
+                        self.chat_ready(&bound.destination, budget).await?;
+                        let observed = self
+                            .observe_mirrored_prompt(&bound.destination.pane_id, seen, text, budget)
+                            .await?;
+                        let Some((caret, _)) = observed.filter(|(_, at_end)| !submit || *at_end)
+                        else {
+                            self.chat = Some(bound);
+                            return Err(screen());
+                        };
+                        bound.owner.check()?;
+                        lease.check()?;
+                        self.mirrored_prompt_key(&bound.destination, caret, submit, budget)
+                            .await?;
+                    }
+                } else {
+                    // Dispatch cutoff: after this write begins, cancellation cannot recall bytes.
+                    // A failed/partial response retires the actor.
+                    self.chat_dispatch(
+                        &bound.destination,
+                        &bound.source.agent,
+                        &input,
+                        editor_cursor,
+                        budget,
+                    )
+                    .await?;
+                }
+                bound.next = next_operation;
                 // The key has no echo of its own: the status line is the only proof of where the cycle landed.
                 let mode = match input {
                     Input::CycleMode {} => {
