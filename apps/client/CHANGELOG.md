@@ -1,5 +1,52 @@
 # @lazysh/client
 
+## 2.44.2
+
+### Patch Changes
+
+- test(agents): distinguish a missing report from a wrong pane in native tests ([#4656](https://github.com/mihazs/lazysh/pull/4656))
+
+  <details><summary>Details</summary>
+
+  When an owned tmux Agent view test cannot follow its conversation, its diagnostics now say whether the companion recorded the expected report and whether it names the expected pane and server. The test still requires the conversation to appear.
+
+  </details>
+- test(android): verify a full Agent view session on an owned tmux pane ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+
+  <details><summary>Details</summary>
+
+  The device acceptance covers the question, permission, mode switch, background and sub-agent views, and confirmed Stop as well as exact prompt delivery.
+
+  </details>
+- test(android): wait for the restored native Agent composer touch target ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+
+  <details><summary>Details</summary>
+
+  The complete Agent view emulator regression waits for one hit-tested composer position to settle after returning from a child reader, within its original input deadline. A failure records bounded focus and geometry evidence without draft text; no repeated tap or forced DOM focus.
+
+  </details>
+- fix(terminal): preserve keyboard input order during native queue admission ([#4606](https://github.com/mihazs/lazysh/pull/4606))
+
+  <details><summary>Details</summary>
+
+  Terminal text and key sequences reach the native input queue in renderer order for each session. An earlier refused write stops its queued suffix rather than submitting it out of order.
+
+  </details>
+- test(android): wait for the live Agent view Stop control to settle before touch ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+
+  <details><summary>Details</summary>
+
+  The packaged Android test now uses a stable hit target for the first Stop touch, within its existing readiness deadline. It still requires a separate native confirmation, interruption, and exact host receipts; app behavior is unchanged.
+
+  </details>
+- test(android): keep optional paste-focus evidence separate from strict input validation ([#4426](https://github.com/mihazs/lazysh/pull/4426))
+
+  <details><summary>Details</summary>
+
+  A missed diagnostic-only WebView callback is recorded with its dispatch state and timing. The real focus, five-second input deadline, exact pasted value and Agent view delivery assertions remain strict.
+
+  </details>
+
 ## 2.44.1
 
 ### Patch Changes
