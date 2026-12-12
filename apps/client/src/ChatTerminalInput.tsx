@@ -201,7 +201,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const accessState=useAccessSnapshot();
   const context=JSON.stringify([sessionId,source,labels,stock,zellij]);
   const latest=useRef(context);latest.current=context;
-  const alive=useRef(false),flight=useRef(false);
+  const alive=useRef(false),flight=useRef<symbol|undefined>(undefined);
   const owned=useRef<Binding|undefined>(undefined);
   const [binding,setBinding]=useState<Binding>();
   const [snapshot,setSnapshot]=useState<Snapshot|Prepared>();
@@ -212,6 +212,18 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const [status,setStatus]=useState<''|'chatTerminalSent'|'chatTerminalStopRequested'|'chatHerdrSent'|'chatHerdrStopRequested'>('');
   const sourceValid=validTerminalSource(source);
   const current=(original:string)=>alive.current && latest.current===original && access.current();
+  function beginFlight() {
+    const token=Symbol();
+    flight.current=token;setBusy(true);
+    return {
+      active:()=>flight.current===token && current(context),
+      finish:()=>{
+        if(flight.current!==token)return;
+        flight.current=undefined;
+        if(current(context))setBusy(false);
+      }
+    };
+  }
   async function call(action:Record<string,unknown>):Promise<unknown> {
     // Only this actual native await may interpret native error kinds.
     return invoke(command,{sessionId,action}).catch(error=>{throw nativeFailure(error,labels.backend);});
@@ -226,7 +238,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   }
   useEffect(()=>{
     alive.current=true;setBinding(undefined);setSnapshot(undefined);setError(undefined);setUncertain('');setStatus('');setBusy(false);
-    return()=>{alive.current=false;retire();};
+    return()=>{alive.current=false;flight.current=undefined;retire();};
   },[context,access,invoke,accessState.epoch]);
   function failed(error:unknown,original:string,afterInput=false,pasted=false,stocked=false) {
     if(current(original)) {
@@ -247,8 +259,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     return invoke('herdr_agent_input',{sessionId,target:stock,input}).catch(error=>{throw nativeFailure(error,'herdr',true);});
   }
   async function choose() {
-    if(flight.current || !sourceValid || !access.current())return;
-    const original=context;flight.current=true;retire();setBinding(undefined);setSnapshot(undefined);setError(undefined);setUncertain('');setStatus('');setBusy(true);
+    if(flight.current || !sourceValid || !current(context))return;
+    const task=beginFlight();retire();setBinding(undefined);setSnapshot(undefined);setError(undefined);setUncertain('');setStatus('');
     try {
       if(labels.backend==='zellij') {
         // Nothing to prepare on the host: the pane is named by the agent's own report and the host checks it on every send.
@@ -260,57 +272,57 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         if(!available(await call({kind:'status'}))) {
           // No guard on this host: the exact pane of the followed agent takes the input, and the host re-checks it on every send.
           if(!stock)throw new InputFailure('chatHerdrUnavailable');
-          if(!current(original))return;
+          if(!task.active())return;
           const next=Object.freeze({receipt:'stock',nextOperation:1,stock:true as const});owned.current=next;setBinding(next);
           return;
         }
-        if(!current(original))return;
+        if(!task.active())return;
         const reply=await call({kind:'prepare',source});
         const candidate=reply && typeof reply==='object' && 'candidate' in reply && uuid(reply.candidate)?reply.candidate:undefined;
         try {
           const value=parseHerdrPrepared(reply);
-          if(!current(original)){release(value.candidate);return;}
+          if(!task.active()){release(value.candidate);return;}
           owned.current={receipt:value.candidate,destination:value.destination,nextOperation:0};
           setSnapshot(value);
         } catch(error) {if(candidate)release(candidate);throw error;}
       } else {
         const value=parseTerminalSnapshot(await call({kind:'snapshot'}));
-        if(current(original))setSnapshot(value);
+        if(task.active())setSnapshot(value);
       }
-    } catch(error) {failed(error,original);}
-    finally {flight.current=false;if(current(original))setBusy(false);}
+    } catch(error) {if(task.active())failed(error,context);}
+    finally {task.finish();}
   }
   async function confirm() {
-    if(flight.current || !snapshot || !sourceValid || !access.current())return;
-    const original=context,target=snapshot.destination;flight.current=true;setBusy(true);setError(undefined);
+    if(flight.current || !snapshot || !sourceValid || !current(context))return;
+    const task=beginFlight(),target=snapshot.destination;setError(undefined);
     let candidate:string|undefined;
     try {
       const reply=await call(snapshot.kind==='prepared'?{kind:'confirm',candidate:snapshot.candidate,source}:{kind:'bind',destination:target,source});
       if(reply && typeof reply==='object' && 'receipt' in reply && uuid(reply.receipt))candidate=reply.receipt;
       const value=parseTerminalBinding(reply,target);
-      if(!current(original)){release(value.receipt);return;}
+      if(!task.active()){release(value.receipt);return;}
       let managedFeatures:ManagedFeatures|undefined;
       if(snapshot.kind==='prepared') {
         // The exact running guard, not the installed binary, advertises supported input.
         try {managedFeatures=parseHerdrCapabilities(await call({kind:'capabilities'}));}
         catch {managedFeatures=noManagedFeatures;}
-        if(!current(original)){release(value.receipt);return;}
+        if(!task.active()){release(value.receipt);return;}
         if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
           // The new optional proof leaves the original three strict fields wire-compatible.
           let blockingNotes=false,blockingPages=false,asyncOther=false;
           try {blockingNotes=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_capability'}));}catch {/* An older guard retains its ordinary capabilities. */}
-          if(!current(original)){release(value.receipt);return;}
+          if(!task.active()){release(value.receipt);return;}
           if(blockingNotes)try{blockingPages=parseHerdrBlockingQuestionCapability(await call({kind:'blocking_question_pages_capability'}),'blocking_question_pages_capability');}catch{/* Single-question guards remain usable. */}
-          if(!current(original)){release(value.receipt);return;}
+          if(!task.active()){release(value.receipt);return;}
           if(managedFeatures.advancedAsyncQuestions&&source.view==='conversation')try{asyncOther=parseHerdrBlockingQuestionCapability(await call({kind:'async_other_capability'}),'async_other_capability');}catch{/* Older guards retain ordinary async actions. */}
           managedFeatures=Object.freeze({...managedFeatures,blockingNotes,blockingPages,asyncOther});
         }
       }
-      if(!current(original)){release(value.receipt);return;}
+      if(!task.active()){release(value.receipt);return;}
       const bound=managedFeatures?Object.freeze({...value,managedFeatures}):value;
       owned.current=bound;setBinding(bound);candidate=undefined;
-    } catch(error) {if(candidate)release(candidate);failed(error,original);}
-    finally {flight.current=false;if(current(original))setBusy(false);}
+    } catch(error) {if(candidate)release(candidate);if(task.active())failed(error,context);}
+    finally {task.finish();}
   }
   const auto=!!proves,proven=!!proves && !!snapshot && proves(snapshot.destination);
   // Automatic binding runs once per context; after a failure only the explicit Reconnect button tries again.
@@ -333,7 +345,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
-  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,blockingNotes,blockingPages]);
+  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void latestInput.current('request_stop'),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,blockingNotes,blockingPages]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});
@@ -353,7 +365,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   };
   async function input(kind:'send'|'request_stop'|DialogAnswer):Promise<boolean> {
     const permission=owned.current,body=typeof kind==='string'?kind==='send'?{kind,text:draft}:{kind}:kind;
-    if(flight.current || !permission || !access.current() || composing.current)return false;
+    if(flight.current || !permission || !current(context) || composing.current)return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
@@ -372,8 +384,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     if((body.kind==='clear_input' || body.kind==='insert') && !(labels.backend==='tmux' ? !permission.stock : labels.backend==='zellij' ? !!zellij : !!stock))return false;
     if(body.kind==='insert' && !validTerminalDraft(body.text,draftLimit(labels.backend,true))){setError({key:'chatTerminalInvalidDraft'});return false;}
     if((body.kind==='send' || body.kind==='type') && !validTerminalDraft(body.text,body.kind==='type'?DIALOG_TEXT_BYTES:draftLimit(labels.backend,long))){setError({key:'chatTerminalInvalidDraft'});return false;}
-    const original=context,text=body.kind==='send'?body.text:'',revision=draftRevision;
-    flight.current=true;setBusy(true);setError(undefined);setStatus('');
+    const task=beginFlight(),text=body.kind==='send'?body.text:'',revision=draftRevision;
+    setError(undefined);setStatus('');
     let stocked=false;
     try {
       // A guarded Herdr pane takes the dialog keys through the guard, which writes them to the verified runtime and compares the screen for `pick` and `dismiss`.
@@ -381,33 +393,36 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       stocked=!!permission.stock || (labels.backend==='herdr' && !!stock && stockKinds.includes(body.kind));
       // A typed answer is a line and its Enter; only Herdr's own agent input has a kind for it, since its `prompt` refuses a waiting agent. tmux and the guard take it as a send.
       const wire=body.kind==='type' && !stocked?{kind:'send' as const,text:body.text}:body;
-      const reply=stocked?(await stockInput(body),undefined):await call({kind:'input',receipt:permission.receipt,source,operation:permission.nextOperation,input:wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire});
-      const cycled=body.kind==='cycle_mode' && !stocked?parseTerminalCycle(reply,permission.nextOperation):undefined;
-      const nextOperation=stocked?permission.nextOperation:cycled?cycled.nextOperation:parseTerminalDelivered(reply,permission.nextOperation);
-      if(!current(original))return false;
-      landed.current=cycled?.mode;
-      if(nextOperation===0xffffffff){retire();setBinding(undefined);}
-      else {const next=Object.freeze({...permission,nextOperation});owned.current=next;setBinding(next);}
       const stop=body.kind==='request_stop';
-      setStatus(labels.backend==='herdr'?(stop?'chatHerdrStopRequested':'chatHerdrSent'):(stop?'chatTerminalStopRequested':'chatTerminalSent'));
+      // OpenCode counts two separate Escape dispatches as an interrupt.
+      const steps=stop && source.agent==='opencode'?2:1;
+      let stepBinding=permission;
+      for(let step=0;step<steps;step++){
+        if(step>0){
+          await new Promise(resolve=>setTimeout(resolve,400));
+          if(!task.active() || owned.current!==stepBinding)return false;
+        }
+        const operation=stepBinding.nextOperation;
+        const reply=stocked?(await stockInput(body),undefined):await call({kind:'input',receipt:stepBinding.receipt,source,operation,input:wire.kind==='send' && utf8(wire.text)>SEND_BYTES?{kind:'send_long',text:wire.text}:wire});
+        const cycled=body.kind==='cycle_mode' && !stocked?parseTerminalCycle(reply,operation):undefined;
+        const nextOperation=stocked?operation:cycled?cycled.nextOperation:parseTerminalDelivered(reply,operation);
+        if(!task.active() || owned.current!==stepBinding)return false;
+        landed.current=cycled?.mode;
+        if(nextOperation===0xffffffff){retire();setBinding(undefined);}
+        else {stepBinding=Object.freeze({...stepBinding,nextOperation});owned.current=stepBinding;setBinding(stepBinding);}
+        setStatus(labels.backend==='herdr'?(stop?'chatHerdrStopRequested':'chatHerdrSent'):(stop?'chatTerminalStopRequested':'chatTerminalSent'));
+      }
       if(kind==='send')onSent(text,revision);
       return true;
     } catch(error) {
-      if(error instanceof ScreenChanged)return false;
-      failed(error,original,true,labels.backend==='tmux' && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
-      if(kind==='send' && current(original))onFailed?.(error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
+      if(error instanceof ScreenChanged || !task.active())return false;
+      failed(error,context,true,labels.backend==='tmux' && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
+      if(kind==='send')onFailed?.(error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
       return false;
     }
-    finally {flight.current=false;if(current(original))setBusy(false);}
+    finally {task.finish();}
   }
   latestInput.current=input;
-  /** OpenCode interrupts on a second Escape within a moment of the first ("esc again to interrupt", checked on 2.2.7; both in one
-   * send are read as one key), so Stop is two guarded Escapes with a pause; every other agent takes one. */
-  async function stopAgent() {
-    if(!await latestInput.current('request_stop') || source.agent!=='opencode')return;
-    await new Promise(resolve=>setTimeout(resolve,400));
-    await latestInput.current('request_stop');
-  }
   return <section aria-label={t('chatTerminalTitle')} style={{overflowWrap:'anywhere'}}>
     <h4 hidden={!notes}>{t('chatTerminalTitle')}</h4><p hidden={!notes}>{t(labels.backend==='herdr'?'chatHerdrExplanation':'chatTerminalExplanation')}</p>
     <p hidden={!notes}>{t(labels.backend==='herdr'?'chatHerdrPasteNote':'chatTerminalPasteNote')}</p>

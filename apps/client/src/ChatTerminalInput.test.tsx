@@ -48,6 +48,49 @@ it.each(['one line','first\n\tsecond'])('retains draft and never retries uncerta
   expect(screen.queryByRole('button',{name:t('chatTerminalSend')})).toBeNull();expect(sent).not.toHaveBeenCalled();
   expect(actions().filter(action=>action.kind==='input')).toHaveLength(1);expect(actions().at(-1)).toEqual({kind:'release',receipt});
 });
+const openCodeStopSource={...tmuxChatReaderSource('opencode'),agent:'opencode' as const,transcriptSessionId:'original-opencode',view:'conversation' as const};
+const nativeInputs=()=>actions().filter(action=>action.kind==='input');
+
+it('keeps OpenCode Stop in flight between its two guarded Escapes',async()=>{
+  let control:TerminalControl|undefined;
+  const {props}=fixture({source:openCodeStopSource,onControl:value=>{control=value;}});
+  await confirm();
+  vi.useFakeTimers();
+  try {
+    await act(async()=>{control!.stop();await vi.advanceTimersByTimeAsync(0);});
+    expect(nativeInputs().map(action=>action.input)).toEqual([{kind:'request_stop'}]);
+    // A competing mirror write can still be waiting for its native acknowledgement when the second Escape is due.
+    vi.mocked(invoke).mockImplementation((command,args)=>{
+      const action=(args as {action:{input?:{kind:string}}}).action;
+      return action.input?.kind==='insert'?new Promise(()=>{}):nativeReply(command,args);
+    });
+    await act(async()=>{
+      void control!.answer({kind:'insert',text:'mirror draft'});
+      props.composing.current=true;
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(nativeInputs().map(({receipt,operation,input})=>({receipt,operation,input}))).toEqual(
+      [1,2].map(operation=>({receipt,operation,input:{kind:'request_stop'}})));
+    expect(control!.busy).toBe(false);
+  } finally {vi.useRealTimers();}
+});
+
+it('never sends the second OpenCode Escape to a new binding',async()=>{
+  let control:TerminalControl|undefined;
+  const {props,view}=fixture({source:openCodeStopSource,proves:()=>true,onControl:value=>{control=value;}});
+  await waitFor(()=>expect(control?.ready).toBe(true));
+  vi.useFakeTimers();
+  try {
+    await act(async()=>{control!.stop();await vi.advanceTimersByTimeAsync(0);});
+    const changed={...openCodeStopSource,transcriptSessionId:'different-session'};
+    await act(async()=>{view.rerender(<ChatTerminalInput {...props} source={changed}/>);});
+    expect(control?.ready).toBe(true);
+    expect(actions()).toContainEqual({kind:'bind',destination:target,source:changed});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(400);});
+    expect(nativeInputs()).toEqual([{kind:'input',receipt,operation:1,source:openCodeStopSource,input:{kind:'request_stop'}}]);
+  } finally {vi.useRealTimers();}
+});
+
 it.each(['tmux_chat_invalid','tmux_chat_stale','tmux_chat_busy'])('retires UI authority after native %s without automatic rebind or resend',async kind=>{
   const {sent}=fixture();await confirm();
   vi.mocked(invoke).mockImplementation((command,args)=>((args as {action:{kind:string}}).action.kind==='input')?Promise.reject({kind,message:'Native detail'}):nativeReply(command,args));
