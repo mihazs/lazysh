@@ -74,8 +74,10 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   if (shown !== last) return 'skipped';
   const claude=agent==='Claude Code', full=claude?claudeChunks(text):[text];
   if(!full||(claude&&full.length>1&&viewport&&!claudeFits(text,viewport)))return 'unverified';
+  const chunked=full.length>1;
+  if(chunked&&box.kind==='text'&&box.caret===undefined)return 'unverified';
   const pasteChunks=async(prefix:string,parts:readonly string[]):Promise<WriteOutcome>=>{
-    const exact=(now:InputBox)=>now.kind==='text'&&!now.history&&now.text===prefix&&(now.caret===undefined||now.caret===prefix.length);
+    const exact=(now:InputBox)=>now.kind==='text'&&!now.history&&now.text===prefix&&now.caret===prefix.length;
     for(const [index,part] of parts.entries()){
       if(!current())return 'skipped';
       if((index>0||!!prefix)&&!exact(read()))return 'unverified';
@@ -89,7 +91,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   const atEnd = box.kind === 'text' && (box.caret === undefined || box.caret >= shown.length);
   const suffix=text.slice(shown.length);
   if (shown && atEnd && text.startsWith(shown) && (!claude||!suffix.startsWith('\n'))) {
-    if(claude&&claudeNeedsChunks(suffix)){
+    if(claude&&(chunked||claudeNeedsChunks(suffix))){
       const chunks=claudeChunks(suffix);
       if(chunks)return pasteChunks(shown,chunks);
       // A suffix starting in whitespace may be valid as part of the whole draft.
@@ -108,7 +110,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
   let inert = false;
   for (let round = 0, unmoved = 0; shown; round++) {
     if (round === clearRounds) return 'stuck';
-    if(claude&&full.length>1&&!current())return 'skipped';
+    if(chunked&&!current())return 'skipped';
     if (!await writer.clear(shown.split('\n').length, true)) return 'failed';
     if (await until(read, wait, now => now.kind === 'empty')) {onBox?.(''); break;}
     // What is left: text a caret that was not at the end, or a box taller than the rows cleared, left behind (a part of what was shown, cleared once more), or text that came
@@ -122,7 +124,7 @@ export async function replaceBox({read, writer, text, last, agent, viewport, cur
     onBox?.(left);
   }
   if (!text) return 'synced';
-  if(claude&&full.length>1)return pasteChunks('',full);
+  if(chunked)return pasteChunks('',full);
   if (!await writer.insert(text)) return 'failed';
   return !inert || await until(read, wait, now => textOf(now) === text) ? 'synced' : 'stuck';
 }

@@ -1382,10 +1382,15 @@ it('keeps manual destination errors native without a terminal handoff',async()=>
 
 it('mirrors a ten-line Claude draft in guarded chunks and holds Send until readback completes',async()=>{
   const rowsFor=(value:string)=>{const lines=value.split('\n').map((line,index)=>index===0?`❯ ${line}`:`  ${line}`);return [...Array(50-lines.length-3).fill(''),'─'.repeat(100),...lines,'─'.repeat(100),'  ⏵⏵ auto mode on (shift+tab to cycle)'];};
-  const pane=paneScreen(rowsFor(''));let shown='';
+  const caret={x:2,y:47};
+  const pane=paneScreen(rowsFor(''),undefined,caret);let shown='';
   vi.mocked(invoke).mockImplementation((command,args)=>{
     const input=(args as {action:{input?:{kind:string;text?:string}}}).action.input;
-    if(input?.kind==='insert'){shown+=input.text;pane.show(rowsFor(shown));}
+    if(input?.kind==='insert'){
+      shown+=input.text;
+      caret.x=2+shown.slice(shown.lastIndexOf('\n')+1).length;
+      pane.show(rowsFor(shown));
+    }
     return tmuxChatReply(command,args);
   });
   mount({screen:pane.source,conversation:mirrorOf('/mirror/long-chunks.jsonl')});
