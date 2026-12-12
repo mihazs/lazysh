@@ -490,10 +490,10 @@ it('answers the /model picker Claude Code 2.1.326 draws, with the keys a person 
 });
 
 const modelAbove = 'More models above', modelBelow = 'More models below';
-const modelNavigation = (name: string) => screen.queryByRole<HTMLButtonElement>('button', {name});
-async function moveModels(name: string) {
-  await waitFor(() => expect(modelNavigation(name)?.disabled).toBe(false));
-  fireEvent.click(modelNavigation(name)!);
+const navigationButton = (name: string) => screen.queryByRole<HTMLButtonElement>('button', {name});
+async function clickNavigation(name: string) {
+  await waitFor(() => expect(navigationButton(name)?.disabled).toBe(false));
+  fireEvent.click(navigationButton(name)!);
 }
 
 it('browses hidden Codex model options in Agent view and confirms only an explicit choice', async () => {
@@ -512,29 +512,72 @@ it('browses hidden Codex model options in Agent view and confirms only an explic
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('heading', {name: 'Select Model and Effort'})).toBeTruthy();
   expect(within(card).getAllByRole('button').filter(button => /^GPT/.test(button.textContent ?? ''))).toHaveLength(8);
-  expect(modelNavigation(modelAbove)).toBeNull();
+  expect(navigationButton(modelAbove)).toBeNull();
   expect(within(card).queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
   expect(card.textContent).not.toContain(t('agentPickerMore'));
   expect(option('GPT-6.2-Sol').getAttribute('aria-current')).toBe('true');
-  await moveModels(modelBelow);
-  await waitFor(() => expect(modelNavigation(modelAbove)).not.toBeNull());
+  await clickNavigation(modelBelow);
+  await waitFor(() => expect(navigationButton(modelAbove)).not.toBeNull());
   expect(keys()).toEqual([{kind: 'pick', rows: 8, enter: false}]);
-  await moveModels(modelAbove);
-  await waitFor(() => expect(modelNavigation(modelAbove)).toBeNull());
+  await clickNavigation(modelAbove);
+  await waitFor(() => expect(navigationButton(modelAbove)).toBeNull());
   expect(option('GPT-6.2-Sol').getAttribute('aria-current')).toBe('true');
-  await moveModels(modelBelow);
-  await moveModels(modelBelow);
-  await waitFor(() => expect(modelNavigation(modelBelow)).toBeNull());
+  await clickNavigation(modelBelow);
+  await clickNavigation(modelBelow);
+  await waitFor(() => expect(navigationButton(modelBelow)).toBeNull());
   const choice = within(card).getByRole('button', {current: true}).getAttribute('aria-label')!;
   await chooseAndClose(choice);
   expect(keys()).toEqual([8, -8, 8, 1].map(rows => ({kind: 'pick', rows, enter: false})).concat({kind: 'pick', rows: 0, enter: true}));
 });
 
+it('browses empty Claude hook events entirely in Agent view', async () => {
+  const hooks = 'claude-2.1.326-hooks-empty-40';
+  const events = 'claude-2.1.326-hook-events-40';
+  const nextPage = 'claude-2.1.326-hook-events-scrolled';
+  const matcher = 'claude-2.1.326-hook-matchers-40';
+  const transitions = [events, matcher, events, nextPage, events, hooks];
+  const set = (file: string) => screenOf.set(onTmux(fixture(file)));
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    set(transitions[answers.length - 1]);
+    return true;
+  }));
+  mount(onTmux(fixture(hooks)));
+  await clickNavigation('All events');
+  await waitFor(() => expect(option('PreToolUse').disabled).toBe(false));
+  fireEvent.click(option('PreToolUse'));
+  expect(await screen.findByText('No hooks for this event yet')).toBeTruthy();
+  await clickNavigation(t('navigationBack'));
+  await clickNavigation(t('agentPickerHookEventsBelow'));
+  await waitFor(() => expect(option('UserPromptSubmit').getAttribute('aria-current')).toBe('true'));
+  await clickNavigation(t('agentPickerHookEventsAbove'));
+  await waitFor(() => expect(option('PreToolUse').getAttribute('aria-current')).toBe('true'));
+  await clickNavigation(t('navigationBack'));
+  expect(await screen.findByRole('button', {name: 'All events'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
+  expect(keys()).toEqual([
+    {kind: 'pick', rows: 0, enter: true}, {kind: 'pick', rows: 0, enter: true},
+    expect.objectContaining({kind: 'dismiss'}), {kind: 'pick', rows: 6, enter: false},
+    {kind: 'pick', rows: -6, enter: false}, expect.objectContaining({kind: 'dismiss'}),
+  ]);
+});
+
+it.each([40, 100])('refuses a Claude hook event after the terminal changes at %s columns', async width => {
+  const rows = fixture(`claude-2.1.326-hook-events-${width}`);
+  mount(onTmux(rows));
+  await waitFor(() => expect(option('PreToolUse').disabled).toBe(false));
+  screenOf.set(onTmux(rows.map(row => row.replace('33 events · 0 with hooks', '33 events · 1 with hooks'))), false);
+  fireEvent.click(option('PreToolUse'));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('agentPickerStale'));
+  expect(keys()).toEqual([]);
+});
+
 it('refuses a Codex model navigation request when the live window moves during its pane guard', async () => {
   const guard = vi.fn(async () => {screenOf.set(codexModelWindow(2, 9)); return true;});
   mount(codexModelWindow(1, 1), {agent: 'Codex', guard});
-  await moveModels(modelBelow);
-  await waitFor(() => expect(modelNavigation(modelAbove)).not.toBeNull());
+  await clickNavigation(modelBelow);
+  await waitFor(() => expect(navigationButton(modelAbove)).not.toBeNull());
   expect(guard).toHaveBeenCalledTimes(1);
   expect(keys()).toEqual([]);
 });
