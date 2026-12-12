@@ -1,0 +1,2 @@
+- browse hidden Codex models inside Agent view
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.45.1
