@@ -2850,6 +2850,7 @@ const translations = {
   agentQuestionStalled: ["O agente não passou para a próxima página, então nada mais foi enviado. Aguarde uma atualização.", "El agente no pasó a la página siguiente, así que no se envió nada más. Espera una actualización."],
   agentQuestionReview: ["Revise suas respostas", "Revisa tus respuestas"],
   agentDialogProgress: ["{{n}} de {{m}}", "{{n}} de {{m}}"],
+  agentDialogAnswerTooLong: ["Este diálogo pode enviar no máximo {{limit}} bytes. Seu rascunho completo continua aqui.", "Este diálogo puede enviar como máximo {{limit}} bytes. El borrador completo sigue aquí."],
   agentDialogOtherPlaceholder: ["Outro…", "Otro…"],
   agentDialogDocked: ["Responda abaixo, onde ficava a caixa de mensagem.", "Respóndela abajo, donde estaba el cuadro de mensaje."],
   agentQuestionSubmitAnswers: ["Enviar respostas", "Enviar respuestas"],

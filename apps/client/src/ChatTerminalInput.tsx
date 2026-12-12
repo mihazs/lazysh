@@ -123,6 +123,7 @@ export function validTerminalSource(value:unknown):value is TerminalSource {
 /** What `send` takes in one command; a longer prompt is `send_long`, which only tmux has. */
 export const SEND_BYTES=4096;
 export const LONG_SEND_BYTES=65536;
+export const DIALOG_TEXT_BYTES=1000;
 /** The most a draft may hold for this backend: tmux can paste a long prompt when the caller allows it, a Herdr pane cannot. */
 export const draftLimit=(backend:TerminalInputLabels['backend'],long:boolean)=>long && backend==='tmux'?LONG_SEND_BYTES:SEND_BYTES;
 export function validTerminalDraft(text:string,limit=SEND_BYTES):boolean {
@@ -370,7 +371,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     // The input box is written through tmux's guarded keys and paste buffer, Zellij's pane-checked write and paste, or Herdr's own agent input for its pane target; nothing else has a way in.
     if((body.kind==='clear_input' || body.kind==='insert') && !(labels.backend==='tmux' ? !permission.stock : labels.backend==='zellij' ? !!zellij : !!stock))return false;
     if(body.kind==='insert' && !validTerminalDraft(body.text,draftLimit(labels.backend,true))){setError({key:'chatTerminalInvalidDraft'});return false;}
-    if((body.kind==='send' || body.kind==='type') && !validTerminalDraft(body.text,body.kind==='type'?1000:draftLimit(labels.backend,long))){setError({key:'chatTerminalInvalidDraft'});return false;}
+    if((body.kind==='send' || body.kind==='type') && !validTerminalDraft(body.text,body.kind==='type'?DIALOG_TEXT_BYTES:draftLimit(labels.backend,long))){setError({key:'chatTerminalInvalidDraft'});return false;}
     const original=context,text=body.kind==='send'?body.text:'',revision=draftRevision;
     flight.current=true;setBusy(true);setError(undefined);setStatus('');
     let stocked=false;

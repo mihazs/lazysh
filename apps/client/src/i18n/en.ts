@@ -2851,6 +2851,7 @@ export const english = {
   agentQuestionStalled: "The agent did not move to the next page, so nothing more was sent. Wait for a live update.",
   agentQuestionReview: "Review your answers",
   agentDialogProgress: "{{n}} of {{m}}",
+  agentDialogAnswerTooLong: "This dialog can send at most {{limit}} bytes. Your full draft is still here.",
   agentDialogOtherPlaceholder: "Other…",
   agentDialogDocked: "Answer it below, where the message box was.",
   agentQuestionSubmitAnswers: "Submit answers",
