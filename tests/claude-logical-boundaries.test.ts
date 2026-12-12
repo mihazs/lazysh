@@ -48,6 +48,22 @@ test.skipIf(process.platform!=='linux'||process.env.LAZYSH_TEST_CLAUDE_BOUNDARIE
       return {first,rows:rows.slice(first,bottom)};
     };
     const move=(pane:string,key:string,count=1)=>tm(['send-keys','-t',pane,'-N',String(count),key]);
+    const start=async(pane:string)=>{
+      const home=join(root,pane);
+      await mkdir(home);
+      await writeFile(join(home,'.claude.json'),JSON.stringify({hasCompletedOnboarding:true,theme:'dark',
+        projects:{[work]:{hasTrustDialogAccepted:true,hasCompletedProjectOnboarding:true}}}));
+      tm(['new-session','-d','-s',pane,'-x',String(width),'-y',String(height),'-c',work,
+        '-e',`HOME=${home}`,unshare,...isolated,'--permission-mode','default']);
+      await waitFor('empty ruled editor with bracketed paste',()=>{
+        const current=screen(pane);
+        return current?.rows.length===1&&current.rows[0].trimEnd()==='❯'&&show(pane,'#{bracket_paste_flag}')==='1'?true:undefined;
+      });
+    };
+    const paste=(pane:string,draft:string)=>{
+      tm(['load-buffer','-b','owned','-'],draft);
+      tm(['paste-buffer','-p','-r','-d','-b','owned','-t',pane]);
+    };
     try {
       const version=execFileSync(unshare,[...isolated,'--version'],
         {env:{...env,HOME:root},encoding:'utf8',timeout:3_000}).trim();
@@ -59,18 +75,8 @@ test.skipIf(process.platform!=='linux'||process.env.LAZYSH_TEST_CLAUDE_BOUNDARIE
         spaces:ownedLines[0]+'  '+ownedLines.slice(1).join(' '),
       };
       for(const [pane,draft] of Object.entries(drafts)) {
-        const home=join(root,pane);
-        await mkdir(home);
-        await writeFile(join(home,'.claude.json'),JSON.stringify({hasCompletedOnboarding:true,theme:'dark',
-          projects:{[work]:{hasTrustDialogAccepted:true,hasCompletedProjectOnboarding:true}}}));
-        tm(['new-session','-d','-s',pane,'-x',String(width),'-y',String(height),'-c',work,
-          '-e',`HOME=${home}`,unshare,...isolated,'--permission-mode','default']);
-        await waitFor('empty ruled editor with bracketed paste',()=>{
-          const current=screen(pane);
-          return current?.rows.length===1&&current.rows[0].trimEnd()==='❯'&&show(pane,'#{bracket_paste_flag}')==='1'?true:undefined;
-        });
-        tm(['load-buffer','-b','owned','-'],draft);
-        tm(['paste-buffer','-p','-r','-d','-b','owned','-t',pane]);
+        await start(pane);
+        paste(pane,draft);
         await waitFor('full pasted draft',()=>screen(pane)?.rows.length===ownedLines.length?true:undefined);
       }
 
@@ -127,6 +133,99 @@ test.skipIf(process.platform!=='linux'||process.env.LAZYSH_TEST_CLAUDE_BOUNDARIE
         await observe(pane,'back across wrap',point=>point.x===continuation.x&&point.y===continuation.y);
         await restore(pane,continuation.y);
         expect(screen(pane,true)).toEqual(originalInk);
+      }
+
+      const clippedRows=Array.from({length:24},(_,i)=>`line${String(i+1).padStart(2,'0')}: ${'x'.repeat(45)}`);
+      const stride=clippedRows[0].length+1;
+      const frame=(pane:string)=>{
+        const ansi=tm(['capture-pane','-ep','-t',pane]).trimEnd().split('\n');
+        const plain=(line:string)=>line.replace(/\x1b\[[0-9;]*m/g,'');
+        const lines=ansi.map(plain);
+        const rules=lines.flatMap((line,index)=>/^─+(?: [↑↓] [1-9]\d* more )?─*$/.test(line)?[index]:[]);
+        const [top,bottom]=rules.slice(-2);
+        const caret=cursor(pane);
+        if(top===undefined||bottom<=top+1||!caret||caret.y<=top||caret.y>=bottom)return;
+        const inverse=ansi[caret.y].indexOf('\x1b[7m');
+        // The cursor query can advance before the captured screen repaints.
+        if(inverse<0||plain(ansi[caret.y].slice(0,inverse)).length!==caret.x)return;
+        const above=Number(/↑ (\d+) more/.exec(lines[top])?.[1]??0);
+        const below=Number(/↓ (\d+) more/.exec(lines[bottom])?.[1]??0);
+        // tmux may count the inverse caret painted at End as a trailing blank cell.
+        const visible=lines.slice(top+1,bottom).map(line=>line.slice(2).trimEnd());
+        return {above,below,visible,ink:ansi.slice(top+1,bottom),caret,row:above+caret.y-top-1};
+      };
+      const at=async(pane:string,row:number,x?:number)=>waitFor('logical caret inside clipped editor',()=>{
+        const view=frame(pane);
+        return view?.row===row&&(x===undefined||view.caret.x===x)?view:undefined;
+      });
+      const hiddenGapRow=17; // At 60×24 Claude shows seven of the 24 visual rows.
+      const soft=clippedRows.join(' ');
+      const gap=hiddenGapRow*stride;
+      const clipped={
+        'clipped-soft':soft,
+        'clipped-hard':clippedRows.join('\n'),
+        'clipped-spaces':soft.slice(0,gap)+' '+soft.slice(gap),
+      };
+      for(const [pane,draft] of Object.entries(clipped)){
+        await start(pane);
+        let from=0;
+        // Split inside a word so the paste path cannot strip a leading newline or space.
+        for(let line=2;line<clippedRows.length;line+=2){
+          const end=line*stride+20+Number(pane==='clipped-spaces'&&line>=hiddenGapRow);
+          paste(pane,draft.slice(from,end));
+          await at(pane,line,22);
+          from=end;
+        }
+        paste(pane,draft.slice(from));
+        await at(pane,clippedRows.length-1,stride+1);
+      }
+      const clippedEnd=frame('clipped-soft')!;
+      expect(clippedEnd.above).toBe(hiddenGapRow);
+      expect(clippedEnd.below).toBe(0);
+      expect(frame('clipped-hard')).toEqual(clippedEnd);
+      expect(frame('clipped-spaces')).toEqual(clippedEnd);
+
+      for(const pane of Object.keys(clipped)){
+        const hard=pane==='clipped-hard';
+        const observed=new Map<number,string>();
+        const record=(view:NonNullable<ReturnType<typeof frame>>)=>{
+          expect(view.above+view.visible.length+view.below).toBe(clippedRows.length);
+          view.visible.forEach((row,index)=>{
+            const absolute=view.above+index;
+            expect(observed.get(absolute)??row).toBe(row);
+            observed.set(absolute,row);
+          });
+        };
+        record(clippedEnd);
+        move(pane,'C-a');
+        // The same visible suffix is one logical line in one pane and many in the other.
+        record(await at(pane,hard?clippedEnd.row:0,2));
+        const key=hard?'Up':'Down';
+        for(let offset=1;offset<clippedRows.length;offset++){
+          move(pane,key);
+          const row=hard?clippedEnd.row-offset:offset;
+          record(await at(pane,row));
+          if(hard){
+            move(pane,'C-a');
+            await at(pane,row,2);
+            move(pane,'C-e');
+            await at(pane,row,stride+1);
+          }else if(row===clippedEnd.above){
+            // Cross the wrap that was just above the initial viewport, then return.
+            await at(pane,row,2);
+            move(pane,'Left');
+            record(await at(pane,row-1,stride+1+Number(pane==='clipped-spaces')));
+            move(pane,'Right');
+            await at(pane,row,2);
+          }
+        }
+        expect(clippedRows.map((_,index)=>observed.get(index))).toEqual(clippedRows);
+        if(hard){
+          move(pane,'Down',clippedEnd.row);
+          await at(pane,clippedEnd.row);
+        }
+        move(pane,'C-e');
+        expect(await at(pane,clippedEnd.row,clippedEnd.caret.x)).toEqual(clippedEnd);
       }
     } finally {
       spawnSync(tmux,['-S',socket,'kill-server'],{env,timeout:3_000,stdio:'ignore'});
