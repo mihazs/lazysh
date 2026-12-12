@@ -1207,8 +1207,9 @@ conversation binds and the view used to say only "No agent conversation for this
   a multi-select, and Codex's browser link and API key pages take text: unsupported ones stay native read-only; secure entry and uncovered startup types remain tracked. Codex's update prompt of an npm install (`Update available · 0.174.0 → 0.175.0`, recorded with
   `CODEX_MANAGED_BY_NPM=1` and a `version.json` that names a newer release in a throwaway `CODEX_HOME`, also at 40 columns, where the command wraps and still reads as one label) is a list
   whose first option names the command it runs (`Update now (runs `npm install -g @openai/codex`)`, a `brew` install names its own command) with **Skip** and **Skip until next version**; Update now is a `caution`, is never preselected
-  by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) is a choice with no danger: the filter row, the arrow rows and the syntax preview are not options (a typed
-  filter, which is drawn differently from the placeholder, stays in the terminal). A dialog of Codex that reviews hooks and Claude Code's update
+  by the card and runs nothing until it is tapped, and Esc skips. Codex's `/theme` list (`Select Syntax Theme`) offers **More themes above** and **More themes below** when the picker shows those directions.
+  Browsing moves the highlight to reveal new themes, and a separate choice confirms a theme. The card handles both the side-by-side and narrow diff previews.
+  Native filter input is tracked in #4114. A dialog of Codex that reviews hooks and Claude Code's update
   prompt were not captured and show the banner when their footer is not one of those above.
 - **Answering a fresh pane (tmux).** The Agent view binds `tmux_chat` to the pane with a dialog-only source (`{agent, path: '', view: 'dialog', inlineImages: false}`, agent `claude` or `codex`),
   which has no transcript. The host takes only `pick` and `dismiss` for it and refuses `send`, `send_long`, `insert`, `type`, `select`, `submit`, `back`, `next`, `cycle_mode` and `request_stop` as invalid. Before every key the host reads the
@@ -1278,7 +1279,7 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.174.0 | Folder trust | choice `folder-trust` | caution | yes |
 | Codex (unrecorded version) | `/permissions` (Full Access) | choice `permissions` | dangerous | yes |
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
-| Codex 0.174.0 | `/theme` (Select Syntax Theme, filter row, `↑` and `↓` rows, ` (current)` marker, preview column ignored) | choice `theme` | none | yes (the rest of a long list in the terminal) |
+| Codex 0.174.0 and 0.175.0 | `/theme` (Select Syntax Theme, `↑` and `↓` rows, current marker, wide and narrow previews) | choice `theme` | none | yes, including browsing hidden rows |
 | Codex 0.174.0 | Update available (`Update now (runs ...)`, `Skip`, `Skip until next version`; `enter continue · esc skip`), 100 and 40 columns | choice `update` | caution on Update now | yes |
 | Codex 0.174.0 | `/status`, `/resume` | unknown or none | none | terminal text |
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |

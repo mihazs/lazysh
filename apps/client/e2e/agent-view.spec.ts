@@ -1345,6 +1345,9 @@ for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','
       await expect(confirmation).toContainText('npm install -g @openai/codex');
       expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
       await confirmation.getByRole('button',{name:'Back',exact:true}).click();
+    } else {
+      await expect(card.getByRole('button',{name:'More themes above'})).toBeEnabled();
+      await expect(card.getByRole('button',{name:'More themes below'})).toBeEnabled();
     }
     await expect(card.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
     const box=await card.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
