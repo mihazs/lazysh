@@ -49,6 +49,6 @@ it('reads it from a Herdr or Zellij screen when the host says where the text is 
   expect(readScreenBox(await host({rows,ink}),'Claude Code')).toEqual({box:{kind:'empty'},suggestion:'commit this'});
   // A bare list of rows (a host that sends no styles), and an answer that is not a screen.
   expect(readScreenBox(await host(rows),'Claude Code')).toEqual({box:{kind:'text',text:'commit this'}});
-  expect(hostRead({rows:'x',ink})).toEqual({rows:[],ink:[]});
+  expect(hostRead({rows:'x',ink})).toEqual({rows:[],ink:[],readFailed:true});
   expect(hostRead({rows,ink:[1]})).toEqual({rows,ink:[]});
 });

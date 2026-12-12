@@ -19,6 +19,7 @@ import AgentFormDock, {nativeDialogStatus, phaseNote, readForm, reconnectDialog,
 export type ScreenSource = Pick<TerminalAdapter, 'readRows' | 'readFaintRows' | 'readStyledRows' | 'viewport' | 'subscribe'> & Partial<Pick<TerminalAdapter, 'cursor' | 'size'>> & {
   /** A screen read from the host instead of a live terminal buffer: read it again before deciding from it. */
   readAgain?: () => Promise<void>;
+  readFailed?: () => boolean;
 };
 /** The agents whose dialogs were captured from a real session (`src/test/agentDialogs`): each reads its own screen, and no other agent's dialog is guessed. OpenCode marks its
  * highlight by colour alone, so it is read with the styles of the rows, which only a backend that reads cell styles has: on another it is `unliftable`. */
@@ -46,20 +47,37 @@ const withDanger = (agent: DialogAgent, screen: readonly string[], styled: reado
 const same = (a: Lift, b: Lift) => a.kind === b.kind && (a.kind !== 'dialog' || b.kind !== 'dialog' || JSON.stringify(a.dialog) === JSON.stringify(b.dialog));
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
+type ScreenLift = {lift: Lift; rows: readonly string[]; source?: ScreenSource; agent?: string; readFailed?: true};
+const emptyScreenLift: ScreenLift = {lift: none, rows: []};
+
 /** The dialog the agent has open on the terminal screen, re-read about 150 ms after output while the view is shown. */
-function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agent: string): {lift: Lift; rows: readonly string[]} {
-  const [state, setState] = useState<{lift: Lift; rows: readonly string[]}>({lift: none, rows: []});
+function useScreenLift(terminal: ScreenSource | undefined, active: boolean, agent: string): ScreenLift {
+  const [state, setState] = useState(emptyScreenLift);
   useEffect(() => {
-    if (!terminal || !active) {setState({lift: none, rows: []}); return;}
+    if (!terminal || !active) {setState(emptyScreenLift); return;}
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () => {timer = undefined; const lift = readLift(terminal, agent); const {length, rows} = terminal.viewport();
+    const read = () => {
+      timer = undefined;
+      if (terminal.readFailed?.()) {
+        // The cached form only retains the local answer field. Action guards still read the empty live source.
+        setState(previous => previous.source === terminal && previous.agent === agent && agent === 'Codex' &&
+          readCodexAsyncScreen(previous.rows)?.kind === 'text'
+          ? previous.readFailed ? previous : {...previous, readFailed: true}
+          : emptyScreenLift);
+        return;
+      }
+      const lift = readLift(terminal, agent);
+      const {length, rows} = terminal.viewport();
       const screen = lift.kind === 'unliftable' || (agent==='Codex'&&lift.kind==='dialog'&&lift.dialog.body[0]?.startsWith('Question ')) ? terminal.readRows?.(length - rows, rows) ?? [] : [];
-      setState(previous => same(previous.lift, lift) && JSON.stringify(previous.rows) === JSON.stringify(screen) ? previous : {lift, rows: screen});};
+      setState(previous => previous.source === terminal && previous.agent === agent && !previous.readFailed &&
+        same(previous.lift, lift) && JSON.stringify(previous.rows) === JSON.stringify(screen)
+        ? previous : {lift, rows: screen, source: terminal, agent});
+    };
     read();
     const subscription = terminal.subscribe(() => {timer ??= setTimeout(read, 150);}, ['output']);
     return () => {subscription.dispose(); clearTimeout(timer);};
   }, [terminal, active, agent]);
-  return state;
+  return active && state.source === terminal && state.agent === agent ? state : emptyScreenLift;
 }
 
 /** Display only a recognized question's current screen, without inferring how to answer it. */
@@ -99,8 +117,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   waiting?: 'approval' | 'question' | 'plan' | 'menu' | 'unknown';
   /** The agent has no conversation yet (a first-run dialog): the card is the content of the view, not a dock above a composer. */ fresh?: boolean;
 }) {
-  const {lift: screenLift, rows: screenRows} = useScreenLift(terminal, shown, agent);
-  const answerable=canAnswer && (!trustOnly || (screenLift.kind==='dialog' && screenLift.dialog.id==='folder-trust'));
+  const {lift: screenLift, rows: screenRows, readFailed} = useScreenLift(terminal, shown, agent);
+  const answerable=canAnswer && !readFailed && (!trustOnly || (screenLift.kind==='dialog' && screenLift.dialog.id==='folder-trust'));
   const asyncScreen = shown && agent === 'Codex' ? readCodexAsyncScreen(screenRows) : undefined;
   const blockingScreen=shown&&agent==='Codex'?readCodexBlockingNotes(screenRows):undefined;
   const lift = !shown || (asyncOnly && !asyncScreen && !(screenLift.kind === 'dialog' && screenLift.dialog.asyncQuestion)) ? none : screenLift;
@@ -126,7 +144,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   useEffect(() => {answerSequence.current++; setReadySignature(undefined); if (!otherFlight.current) setPhase('idle'); if (!signature) return; const timer = setTimeout(() => setReadySignature(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
   const asyncQuestion = !!asyncForm || !!dialog?.asyncQuestion;
   const live = !!control?.ready && !control.busy && answerable && (!asyncQuestion || control.asyncQuestions === true);
-  const asyncStatus = !answerable || (control?.ready && !control.asyncQuestions) ? t('agentAsyncQuestionUnavailable') :
+  const asyncStatus = readFailed ? t('agentAsyncQuestionScreenReadFailed') :
+    !answerable || (control?.ready && !control.asyncQuestions) ? t('agentAsyncQuestionUnavailable') :
     (control?.busy || phase === 'sending') ? t('agentAsyncQuestionBusy') : control?.failed ? t('agentAsyncQuestionDisconnected') :
     !control?.ready ? t('agentAsyncQuestionBinding') : (asyncForm?.kind==='text'||dialog?.asyncQuestion)&&!control.advancedAsyncQuestions ? t('agentAsyncQuestionAdvancedUnavailable') : undefined;
   const reconnect = reconnectDialog(control,asyncQuestion || asyncScreen?.kind==='unknown').map(action=>({...action,disabled:action.disabled||otherFlight.current}));

@@ -4,6 +4,7 @@ import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library
 import {publishComposerControl, publishDockSlot, useDocked, useDialogOpen} from './agentDialogAnswer';
 import {mountPicker} from './test/mountPicker';
 import {dialogScreen} from './test/agentDialogScreens';
+import {hostRead,hostScreen} from './agentHerdrAnswer';
 import type {DialogAnswer, TerminalControl} from './ChatTerminalInput';
 
 const queue = dialogScreen('codex-0.175.0-async-queued');
@@ -122,6 +123,36 @@ it('preserves the native text field and draft while a live question binding is b
   act(()=>publishComposerControl('s',control(answer)));
   await waitFor(()=>expect(button('Submit answer').disabled).toBe(false));
   expect(input.value).toBe('Mosaic');
+  expect(answer).not.toHaveBeenCalled();
+});
+
+it('retains a Codex answer draft during a failed host screen read and closes on verified output',async()=>{
+  const read=vi.fn(async()=>hostRead(text));
+  const terminal=hostScreen(read,60_000);
+  const answer=vi.fn(async()=>true);
+  mountPicker([], {agent:'Codex',asyncOnly:true,terminal});
+  render(<HoldProbe/>);
+  act(()=>publishComposerControl('s',control(answer)));
+  const field=await screen.findByRole('textbox',{name:'Your answer'}) as HTMLInputElement;
+  await waitFor(()=>expect(field.disabled).toBe(false));
+  fireEvent.change(field,{target:{value:'Mosaic'}});
+
+  read.mockRejectedValueOnce(new Error('fixture read failed'));
+  await act(()=>terminal.readAgain());
+  await waitFor(()=>expect(screen.getByRole('textbox',{name:'Your answer'})).toHaveProperty('disabled',true));
+  expect(screen.getByRole('status').textContent).toBe('Waiting for a fresh view of this question.');
+  expect(field.value).toBe('Mosaic');
+  expect(screen.getByText('Composer held')).toBeTruthy();
+  fireEvent.click(button('Submit answer'));
+  expect(answer).not.toHaveBeenCalled();
+
+  await act(()=>terminal.readAgain());
+  await waitFor(()=>expect(field.disabled).toBe(false));
+  expect(field.value).toBe('Mosaic');
+  read.mockResolvedValueOnce(hostRead([]));
+  await act(()=>terminal.readAgain());
+  await waitFor(()=>expect(screen.getByText('Composer available')).toBeTruthy());
+  expect(screen.queryByRole('textbox',{name:'Your answer'})).toBeNull();
   expect(answer).not.toHaveBeenCalled();
 });
 

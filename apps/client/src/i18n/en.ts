@@ -2874,6 +2874,7 @@ export const english = {
   agentAsyncQuestionUnavailable: "This connection cannot safely answer this question yet.",
   agentAsyncQuestionBusy: "Waiting for the current input action to finish.",
   agentAsyncQuestionDisconnected: "The question input connection was lost.",
+  agentAsyncQuestionScreenReadFailed: "Waiting for a fresh view of this question.",
   agentAsyncQuestionBinding: "Waiting for the agent's input connection.",
   agentAsyncQuestionReconnect: "Reconnect question controls",
   agentAsyncQuestionClear: "Clear answer",
