@@ -1,7 +1,7 @@
-import {mkdir,symlink,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,it} from 'vitest';
-import {HerdrFixture,herdrTools,waitForHerdrAgent} from '../../../tests/support/androidHerdr';
+import {HerdrFixture,herdrTools} from '../../../tests/support/androidHerdr';
 import {NativeGui} from './fixture';
 import {describeUi,openOwnedSsh,ownedSshGui} from './sshUi';
 
@@ -15,14 +15,9 @@ it('opens an explicitly selected owned Herdr agent session through the native re
   await mkdir(directory,{recursive:true,mode:0o700});
   const records=[{type:'session_meta',payload:{id,history_mode:'legacy'}},{type:'event_msg',payload:{type:'user_message',message:'Owned resolver prompt'}}];
   await writeFile(join(directory,`rollout-2026-11-10T00-00-00-${id}.jsonl`),records.map(row=>JSON.stringify(row)).join('\n')+'\n',{mode:0o600});
-  // Herdr admits official lifecycle reports only while it detects that agent.
-  // A named sleep process is a controlled stand-in; the original receiver remains untouched.
   const pane=JSON.parse(await herdr.run(['tab','create','--workspace',agent.workspaceId,'--cwd',herdr.ssh.directory,'--no-focus'])).result.root_pane.pane_id;
-  const codex=join(herdr.ssh.directory,'bin','codex');await symlink('/bin/sleep',codex);
-  await herdr.run(['pane','run',pane,`exec '${codex}' 180`]);
-  await waitForHerdrAgent(herdr,pane,'codex');
+  await herdr.startCodexReceiver(pane,join(herdr.ssh.directory,'resolver-receiver'),id);
   await herdr.run(['pane','report-agent',pane,'--source','herdr:codex','--agent','codex','--state','working']);
-  await herdr.run(['pane','report-agent-session',pane,'--source','herdr:codex','--agent','codex','--agent-session-id',id]);
   const rows=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
   expect(rows.find((row:{pane_id:string})=>row.pane_id===pane)?.agent_session?.value).toBe(id);
   const gui=fixture.gui=await NativeGui.start();

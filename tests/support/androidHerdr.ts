@@ -100,13 +100,13 @@ export function ownedHerdrStartupPaint(mosh:boolean,navigation:boolean) {
   return mosh?ownedMoshResizePaint():navigation?'':"printf '\\033[2J\\033[HOWNED_QUESTION\\n> OPTION_ONE\\n  OPTION_TWO\\n'; ";
 }
 
-/** Wait for the owned server to detect the stand-in before it accepts an agent session. */
-export async function waitForHerdrAgent(herdr:HerdrFixture,pane:string,agent:string) {
+/** Wait for the owned server to publish the stand-in and, when requested, its session. */
+export async function waitForHerdrAgent(herdr:HerdrFixture,pane:string,agent:string,session?:string) {
   const deadline=Date.now()+10_000;
   for (;;) {
     const rows=JSON.parse(await herdr.run(['api','snapshot'])).result.snapshot.agents;
-    if(rows.some((row:{pane_id:string;agent:string})=>row.pane_id===pane && row.agent===agent))return;
-    if(Date.now()>deadline)throw new Error('Owned agent stand-in was not detected');
+    if(rows.some((row:{pane_id:string;agent:string;agent_session?:{value:string}})=>row.pane_id===pane && row.agent===agent && (session===undefined || row.agent_session?.value===session)))return;
+    if(Date.now()>deadline)throw new Error(session===undefined?'Owned agent stand-in was not detected':'Owned agent session was not published');
     await delay(100);
   }
 }
@@ -221,8 +221,8 @@ export class HerdrFixture {
       throw error;
     }
   }
-  private async startReceiver(pane:string,directory:string,marker?:string,prefix='',executable='owned-terminal-receiver',session=this.name) {
-    const command=prefix+(marker?"printf '\\033[2J\\033[H%s' "+quote(marker)+"; ":'')+'exec '+quote(join(this.ssh.directory,'bin',executable))+' '+quote(directory);
+  private async startReceiver(pane:string,directory:string,marker?:string,prefix='',executable=join(this.ssh.directory,'bin','owned-terminal-receiver'),session=this.name) {
+    const command=prefix+(marker?"printf '\\033[2J\\033[H%s' "+quote(marker)+"; ":'')+'exec '+quote(executable)+' '+quote(directory);
     await this.run(['pane','run',pane,command],session);
     const deadline=performance.now()+3000;
     while(true) {
@@ -234,6 +234,16 @@ export class HerdrFixture {
       if(performance.now()>=deadline)throw new Error('Owned receiver startup deadline');
       await delay(10);
     }
+  }
+  async startCodexReceiver(pane:string,directory:string,session:string,prefix='') {
+    await mkdir(directory,{mode:0o700});
+    const codex=join(directory,'codex');
+    await symlink(join(this.ssh.directory,'bin','owned-terminal-receiver'),codex);
+    const report=prefix+'export LAZYSH_OWNED_CODEX_SESSION='+quote(session)+'; ';
+    const receiver=await this.startReceiver(pane,directory,undefined,report,codex);
+    this.agentReceivers.push(receiver);
+    await waitForHerdrAgent(this,pane,'codex',session);
+    return receiver;
   }
   private async navigationTarget(session=this.name) {
     const snapshot=JSON.parse(await this.run(['api','snapshot'],session))?.result?.snapshot;
@@ -285,13 +295,13 @@ export class HerdrFixture {
       const records=[{type:'session_meta',payload:{id,history_mode:'legacy'}},{type:'event_msg',payload:{type:'user_message',message:agentsFixture.prompt}},{type:'event_msg',payload:{type:'agent_message',message:agentsFixture.reply}}];
       await writeFile(join(sessions,`rollout-2026-11-10T00-00-00-${id}.jsonl`),records.map(row=>JSON.stringify(row)).join('\n')+'\n',{mode:0o600});
     }
-    await symlink(join(bin,'owned-terminal-receiver'),join(bin,'codex'));await symlink('/bin/sleep',join(bin,'claude'));
+    await symlink('/bin/sleep',join(bin,'claude'));
     const startPane=async(agent:'codex'|'claude',session:string,tab:string,focus:boolean,start:(pane:string)=>Promise<unknown>,status?:string)=>{
       const pane=JSON.parse(await this.run(['tab','create','--workspace',workspaceId,'--cwd',ssh.directory,'--label',tab,focus?'--focus':'--no-focus'])).result.root_pane.pane_id as string;
       await start(pane);
       const deadline=Date.now()+10_000;
       while(!JSON.parse(await this.run(['api','snapshot'])).result.snapshot.agents.some((row:{pane_id:string;agent:string})=>row.pane_id===pane && row.agent===agent)) {
-        if(Date.now()>deadline)throw new Error('Owned agent stand-in was not detected');
+        if(Date.now()>deadline)throw new Error(session===undefined?'Owned agent stand-in was not detected':'Owned agent session was not published');
         await delay(100);
       }
       // Herdr reads a blocked title only on a pane in front, so the pane is waited for before the next tab takes the focus.
@@ -300,15 +310,15 @@ export class HerdrFixture {
         await delay(100);
       }
       await this.run(['pane','report-agent',pane,'--source','herdr:'+agent,'--agent',agent,'--state','idle']);
-      await this.run(['pane','report-agent-session',pane,'--source','herdr:'+agent,'--agent',agent,'--agent-session-id',session]);
+      if(agent==='claude')await this.run(['pane','report-agent-session',pane,'--source','herdr:claude','--agent','claude','--agent-session-id',session]);
     };
-    const receiver=(name:string,prefix='')=>async(pane:string)=>{const path=join(ssh.directory,name);await mkdir(path,{mode:0o700});this.agentReceivers.push(await this.startReceiver(pane,path,undefined,prefix,'codex'));};
+    const receiver=(name:string,session:string,prefix='')=>(pane:string)=>this.startCodexReceiver(pane,join(ssh.directory,name),session,prefix);
     // A tab with no agent, to show the bar of a pane that has none.
     await this.run(['tab','create','--workspace',workspaceId,'--cwd',ssh.directory,'--label',agentsFixture.shellTab,'--no-focus']);
     await startPane('claude',agentsFixture.claudeSession,agentsFixture.claudeTab,false,pane=>this.run(['pane','run',pane,`exec ${quote(join(bin,'claude'))} 86400`]));
     // Herdr refuses a prompt for an agent that waits for an answer, which is how a send fails on a real host. Codex says so in its terminal title.
-    await startPane('codex',agentsFixture.blockedSession,agentsFixture.blockedTab,true,receiver(agentsFixture.blockedReceiver,"printf '\\033]0;Action Required\\007'; "),'blocked');
-    await startPane('codex',agentsFixture.codexSession,agentsFixture.codexTab,true,receiver(agentsFixture.receiver));
+    await startPane('codex',agentsFixture.blockedSession,agentsFixture.blockedTab,true,receiver(agentsFixture.blockedReceiver,agentsFixture.blockedSession,"printf '\\033]0;Action Required\\007'; "),'blocked');
+    await startPane('codex',agentsFixture.codexSession,agentsFixture.codexTab,true,receiver(agentsFixture.receiver,agentsFixture.codexSession));
     const config=join(ssh.environment!.XDG_CONFIG_HOME!,'lazysh');await mkdir(config,{recursive:true,mode:0o700});
     await writeFile(join(config,'account-usage.toml'),'# The companion asks the stand-in ai-usagebar, which prints a recorded report, instead of the providers.\n[context]\nenabled = false\n[notifications]\nenabled = false\n',{mode:0o600});
     await writeFile(join(bin,'ai-usagebar'),`#!/bin/sh\n# A report older than ten minutes is stale and the bar adds "stale" to it, so it is stamped when the companion asks, not when the host was set up.\nsed "s/@NOW@/$(date -u +%Y-%m-%dT%H:%M:%SZ)/g" <<'REPORT'\n${JSON.stringify(agentsFixture.usage())}\nREPORT\n`,{mode:0o700});

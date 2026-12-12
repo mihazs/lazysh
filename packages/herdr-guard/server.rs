@@ -167,21 +167,15 @@ use std::time::Instant;
 /// The foreground process must still belong to this pane and have its original start token.
 #[cfg(unix)]
 fn dialog_process(shell: u32, agent: DialogAgent) -> Option<DialogProcess> {
-    use crate::{detect, platform};
-    let job = detect::foreground_job(shell)?;
-    let (kind, _, pid) = detect::identify_agent_process_in_job(&job)?;
+    use crate::detect::Agent;
+    use crate::guarded_input::session_generation::foreground_generation;
+
     let expected = match agent {
-        DialogAgent::Claude => detect::Agent::Claude,
-        DialogAgent::Codex => detect::Agent::Codex,
+        DialogAgent::Claude => Agent::Claude,
+        DialogAgent::Codex => Agent::Codex,
     };
-    if kind != expected {
-        return None;
-    }
-    let start = platform::process_start_token(pid)?;
-    let group = job.process_group_id;
-    (platform::live_pane_process_group(shell, pid, start) == Some(group)
-        && detect::foreground_process_group_id(shell) == Some(group))
-    .then_some((agent, group, pid, start))
+    let (group, process) = foreground_generation(shell, expected)?;
+    Some((agent, group, process.pid, process.start))
 }
 
 #[cfg(not(unix))]

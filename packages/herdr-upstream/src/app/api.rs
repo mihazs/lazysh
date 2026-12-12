@@ -1197,7 +1197,10 @@ impl App {
                 return self.handle_pane_report_agent(request.id, params);
             }
             Method::PaneReportAgentSession(params) => {
-                return self.handle_pane_report_agent_session(request.id, params);
+                return self.handle_pane_report_agent_session(request.id, params, None);
+            }
+            Method::VerifiedCodexSession { params, lineage } => {
+                return self.handle_pane_report_agent_session(request.id, params, Some(lineage));
             }
             Method::PaneReportMetadata(params) => {
                 return self.handle_pane_report_metadata(request.id, params);

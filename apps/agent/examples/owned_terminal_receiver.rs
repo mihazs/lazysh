@@ -214,6 +214,29 @@ mod receiver {
         let mut bytes = output(directory, "received-bytes")?;
         let mut input = io::stdin().lock();
         let _mode = RawMode::new(input.as_raw_fd())?;
+        if let Some(session) = std::env::var_os("LAZYSH_OWNED_CODEX_SESSION") {
+            let pane = std::env::var_os("HERDR_PANE_ID")
+                .ok_or_else(|| io::Error::other("owned Herdr pane is missing"))?;
+            let herdr = std::env::var_os("HERDR_BIN_PATH")
+                .ok_or_else(|| io::Error::other("owned Herdr binary is missing"))?;
+            // Report from the detected foreground receiver, as a real Codex hook does.
+            let status = std::process::Command::new(herdr)
+                .args(["pane", "report-agent-session"])
+                .arg(pane)
+                .args([
+                    "--source",
+                    "herdr:codex",
+                    "--agent",
+                    "codex",
+                    "--agent-session-id",
+                ])
+                .arg(session)
+                .stdout(std::process::Stdio::null())
+                .status()?;
+            if !status.success() {
+                return Err(io::Error::other("owned Codex session report refused"));
+            }
+        }
         let mut pid = output(directory, "receiver-pid")?;
         writeln!(pid, "{}", std::process::id())?;
         let mut terminal = io::stdout().lock();
