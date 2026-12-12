@@ -406,7 +406,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
       id: 'codex-async-queue', title: t('agentAsyncQuestions'), body: [t('agentAsyncQuestionCount', {count: asyncForm.count})],
       status: asyncStatus, alert, actions: [{id: 'open', label: t('agentAsyncQuestionOpen'), disabled: busy, onClick: () => void asyncAnswer()}, ...reconnect],
     }}/>;
-    return <DialogDock key="async-text" sessionId={sessionId} dialog={{
+    return <DialogDock key={asyncForm.questionId} sessionId={sessionId} dialog={{
       id: 'codex-async-text', title: asyncForm.title, body: [...asyncForm.body, ...(asyncForm.value !== undefined ? [asyncForm.value] : [])], label: t('agentAsyncQuestions'),
       other: asyncForm.value === undefined ? {label: t('agentAsyncQuestionText'), submit: t('agentAsyncQuestionSubmit'), disabled: busy, onSubmit: text => void asyncAnswer(text)} : undefined,
       status: asyncStatus, note: asyncForm.value !== undefined ? t('agentAsyncQuestionExistingText') : undefined, alert, actions: [

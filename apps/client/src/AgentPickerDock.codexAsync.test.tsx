@@ -125,6 +125,28 @@ it('preserves the native text field and draft while a live question binding is b
   expect(answer).not.toHaveBeenCalled();
 });
 
+it('starts the next Codex text question with a blank native answer',async()=>{
+  const first=text.map(row=>row.replace('main prompt','main prompt   shift+← next question'));
+  const next=text.map(row=>row.replace('What name should we use?','What size should we use?'));
+  const {screenOf}=mountPicker(first,{agent:'Codex',asyncOnly:true});
+  const answer=vi.fn(async()=>{screenOf.set(next);return true;});
+  act(()=>publishComposerControl('s',control(answer)));
+  const advance=button('Next question');
+  await waitFor(()=>expect(advance.disabled).toBe(false));
+  fireEvent.change(screen.getByRole('textbox',{name:'Your answer'}),{target:{value:'Mosaic'}});
+  const wrapped=first.flatMap(row=>row.replace('   shift+← next question','\n  shift+← next question').split('\n'));
+  act(()=>screenOf.set(wrapped));
+  await waitFor(()=>expect(advance.disabled).toBe(true));
+  await waitFor(()=>expect(advance.disabled).toBe(false));
+  expect(screen.getByRole('textbox',{name:'Your answer'})).toHaveProperty('value','Mosaic');
+  fireEvent.click(advance);
+
+  await screen.findByText('What size should we use?');
+  expect(screen.getByRole('textbox',{name:'Your answer'})).toHaveProperty('value','');
+  expect(button('Submit answer').disabled).toBe(true);
+  expect(answer).toHaveBeenCalledExactlyOnceWith({kind:'navigate_async_question',next:true,seen:expect.any(Array)});
+});
+
 it('reconnects the input binding in the question card without sending or retrying a draft',()=>{
   mountPicker(queue,{agent:'Codex'});
   const answer=vi.fn(async()=>true), rebind=vi.fn(),retry=vi.fn();
