@@ -9,6 +9,7 @@ import {NativeGui} from './fixture';
 import {socketInventory} from './socketOwner';
 import {expectManagedHerdrClient,openOwnedSsh,ownedCompanionSsh,ownedSshGui,typeText} from './sshUi';
 import {tmuxClients} from './tmuxPane';
+import {finishNativeBinding,watchNativeBinding} from './bindingObservation';
 
 type Browser=NonNullable<NativeGui['browser']>;
 type Fixture=ReturnType<typeof ownedSshGui>;
@@ -167,7 +168,15 @@ export abstract class ReportingAgent {
 
 /** The stand-in in a real tmux pane. It runs the real companion's `ingest` hook with the pane's `TMUX_PANE`, so the Agent view binds to its conversation the way it does to a pane of the agent it stands in for: `claude` writes a Claude Code transcript and reports its path (`--reported-history`), `opencode` writes OpenCode 2.2's database under `XDG_DATA_HOME` and reports only its status, which the view matches to the database's session. */
 export class TmuxReportingAgent extends ReportingAgent {
+  private initialPane?:string;
   private constructor(gui:NativeGui,ssh:SshFixture,browser:Browser,terminal:ReportingAgent['terminal'],readonly name:string,private readonly flavour:'claude'|'opencode') {super(gui,ssh,browser,terminal);}
+
+  watchBinding() {
+    if(this.flavour!=='opencode' || !this.initialPane)return false;
+    return this.browser.execute(watchNativeBinding,opencodeSession,this.initialPane).catch(()=>false);
+  }
+
+  finishBinding() {return this.browser.execute(finishNativeBinding).catch(()=>undefined);}
 
   /** Exit zero from ingest does not prove that the report names the pane followed by the GUI. */
   async reportBindingEvidence() {
@@ -209,7 +218,10 @@ export class TmuxReportingAgent extends ReportingAgent {
     gui.stage='owned reporting agent launch';
     await agent.type(`exec bash ${ssh.directory}/launch.sh`);
     await agent.waitFor('READY');
-    expect(Number(await ssh.tmux(['display-message','-p','-t',name,'#{history_size}']))).toBeGreaterThan(0);
+    const [pane,history]=(await ssh.tmux(['display-message','-p','-t',name,'#{pane_id} #{history_size}'])).trim().split(' ');
+    expect(pane).toMatch(/^%\d{1,31}$/);
+    expect(Number(history)).toBeGreaterThan(0);
+    agent.initialPane=pane;
     return agent;
   }
 }
