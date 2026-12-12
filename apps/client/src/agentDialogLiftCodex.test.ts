@@ -221,11 +221,11 @@ describe('liftCodexDialog on the first-run pages of a freshly started Codex (0.1
 });
 
 describe('liftCodexDialog on the /theme picker and the update prompt (Codex 0.174.0)', () => {
-  it('lifts the theme names without their syntax preview, with the hidden rows left to the terminal', () => {
+  it('lifts the theme names and both browse directions without the syntax preview', () => {
     const found = dialog('codex-0.174.0-theme');
     expect(found.body).toEqual(['Move up/down to live preview themes']);
     expect(found.options.map(option => option.label)).toEqual(['base16-eighties-dark', 'base16-mocha-dark', 'base16-ocean-dark', 'base16-ocean-light', 'catppuccin-frappe', 'catppuccin-latte', 'catppuccin-macchiato', 'catppuccin-mocha (current)']);
-    expect([found.highlighted, found.more, found.hint]).toEqual([7, true, ['enter select · esc back']]);
+    expect([found.highlighted, found.listScroll, found.hint]).toEqual([7, {previous: true, next: true}, ['enter select · esc back']]);
     expect(runsOn(onTmux(dialogScreen('codex-0.174.0-theme').slice(12)), found.rows)).toBe(1);
   });
   it('keeps the dialog when the highlight moves, and reads it on a screen where the preview changed', () => {

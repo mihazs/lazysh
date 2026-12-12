@@ -1,0 +1,10 @@
+@rows codex-0.174.0-theme 26-30
+  base16-mocha-dark                                  32 +    let active = users.iter().filter(|u|
+  base16-ocean-dark                                  33      let names: Vec<&str> = users.iter().m
+  base16-ocean-light                                 34 -    format!("{} active: {}", active, name
+  catppuccin-frappe                                  34 +    format!("{active} active users: {}",
+  catppuccin-latte                                   35 +        .trim()
+  catppuccin-macchiato                               36  }
+  catppuccin-mocha (current)
+› coldark-cold
+@rows codex-0.174.0-theme 39-40

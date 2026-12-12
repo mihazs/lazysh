@@ -490,10 +490,10 @@ it('answers the /model picker Claude Code 2.1.326 draws, with the keys a person 
 });
 
 const modelAbove = 'More models above', modelBelow = 'More models below';
-const modelNavigation = (name: string) => screen.queryByRole<HTMLButtonElement>('button', {name});
-async function moveModels(name: string) {
-  await waitFor(() => expect(modelNavigation(name)?.disabled).toBe(false));
-  fireEvent.click(modelNavigation(name)!);
+const pickerNavigation = (name: string) => screen.queryByRole<HTMLButtonElement>('button', {name});
+async function browsePicker(name: string) {
+  await waitFor(() => expect(pickerNavigation(name)?.disabled).toBe(false));
+  fireEvent.click(pickerNavigation(name)!);
 }
 
 it('browses hidden Codex model options in Agent view and confirms only an explicit choice', async () => {
@@ -512,31 +512,51 @@ it('browses hidden Codex model options in Agent view and confirms only an explic
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('heading', {name: 'Select Model and Effort'})).toBeTruthy();
   expect(within(card).getAllByRole('button').filter(button => /^GPT/.test(button.textContent ?? ''))).toHaveLength(8);
-  expect(modelNavigation(modelAbove)).toBeNull();
+  expect(pickerNavigation(modelAbove)).toBeNull();
   expect(within(card).queryByRole('button', {name: t('agentViewShowTerminal')})).toBeNull();
   expect(card.textContent).not.toContain(t('agentPickerMore'));
   expect(option('GPT-6.2-Sol').getAttribute('aria-current')).toBe('true');
-  await moveModels(modelBelow);
-  await waitFor(() => expect(modelNavigation(modelAbove)).not.toBeNull());
+  await browsePicker(modelBelow);
+  await waitFor(() => expect(pickerNavigation(modelAbove)).not.toBeNull());
   expect(keys()).toEqual([{kind: 'pick', rows: 8, enter: false}]);
-  await moveModels(modelAbove);
-  await waitFor(() => expect(modelNavigation(modelAbove)).toBeNull());
+  await browsePicker(modelAbove);
+  await waitFor(() => expect(pickerNavigation(modelAbove)).toBeNull());
   expect(option('GPT-6.2-Sol').getAttribute('aria-current')).toBe('true');
-  await moveModels(modelBelow);
-  await moveModels(modelBelow);
-  await waitFor(() => expect(modelNavigation(modelBelow)).toBeNull());
+  await browsePicker(modelBelow);
+  await browsePicker(modelBelow);
+  await waitFor(() => expect(pickerNavigation(modelBelow)).toBeNull());
   const choice = within(card).getByRole('button', {current: true}).getAttribute('aria-label')!;
   await chooseAndClose(choice);
   expect(keys()).toEqual([8, -8, 8, 1].map(rows => ({kind: 'pick', rows, enter: false})).concat({kind: 'pick', rows: 0, enter: true}));
 });
 
-it('refuses a Codex model navigation request when the live window moves during its pane guard', async () => {
-  const guard = vi.fn(async () => {screenOf.set(codexModelWindow(2, 9)); return true;});
-  mount(codexModelWindow(1, 1), {agent: 'Codex', guard});
-  await moveModels(modelBelow);
-  await waitFor(() => expect(modelNavigation(modelAbove)).not.toBeNull());
+it.each([
+  ['model',codexModelWindow(1,1),codexModelWindow(2,9),modelBelow,'GPT-5.6-Terra'],
+  ['theme',fixture('codex-0.174.0-theme'),fixture('codex-0.175.0-theme-next'),'More themes below','coldark-cold'],
+] as const)('refuses a Codex %s navigation request when the live window moves during its pane guard', async (_,before,after,control,selected) => {
+  const guard = vi.fn(async () => {screenOf.set(after); return true;});
+  mount(before, {agent: 'Codex', guard});
+  await browsePicker(control);
+  await waitFor(() => expect(option(selected).getAttribute('aria-current')).toBe('true'));
   expect(guard).toHaveBeenCalledTimes(1);
   expect(keys()).toEqual([]);
+});
+
+it('browses both ways in the Codex theme picker and confirms only an explicit choice',async()=>{
+  const lower=fixture('codex-0.175.0-theme-next'),upper=fixture('codex-0.175.0-theme-previous');
+  const answer=vi.fn(async(body:DialogAnswer)=>{
+    answers.push(body);
+    if(body.kind==='pick'&&!body.enter)screenOf.set(body.rows>0?lower:upper);
+    else screenOf.set(closed);
+    return true;
+  });
+  bindTo(answer);
+  mount(fixture('codex-0.174.0-theme'),{agent:'Codex'});
+  await browsePicker('More themes below');
+  expect((await screen.findByRole('button',{name:'coldark-cold'})).getAttribute('aria-current')).toBe('true');
+  await browsePicker('More themes above');
+  await chooseAndClose('base16-eighties-dark');
+  expect(keys()).toEqual([1,-8,0].map(rows=>({kind:'pick',rows,enter:rows===0})));
 });
 
 it.each([

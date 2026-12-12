@@ -21,6 +21,7 @@ const welcome = /^ {2}Welcome to Codex\b/, pressRow = /^ {2}Press (?:enter|esc) 
  * Codex 0.174.0's `/theme` picker (`codex-0.174.0-theme.txt`) is an unnumbered list: a title, a hint, a `Type to filter themes...` row, a window of theme names (`›` before the highlighted one, ` (current)` after the saved one)
  * between `↑` and `↓` rows when more exist, and a syntax preview drawn in a column to the right of every row, which is not read. A filter typed into the box is not drawn like the placeholder, so that page stays in the terminal. */
 const themeTitle = /^ {2}Select Syntax Theme$/, themeFilter = /^ {2}Type to filter themes\.\.\.(?: {2,}\S.*)?$/, themeRow = /^([› ]) (\S.*?)(?: {2,}\S.*)?$/, themeArrows = /^[↑↓](?: {2,}\S.*)?$/, previewOnly = /^ {20,}\S/;
+const narrowThemePreview = /^ {2,5}\d+(?: {2,}| [+-] +)\S/;
 /** Any row that offers Enter and Esc, so that a dialog this profile does not know shows the banner instead of nothing. */
 export const keyRow = /^ {1,2}(?:Press )?enter\b.*\besc\b/i;
 const numbered = /^( {0,2})([› ]) (\d{1,2})\. (\S.*)$/;
@@ -66,20 +67,28 @@ function liftWelcome(lines: readonly string[], text: readonly number[]): Lift {
 /** The `/theme` picker, from its title row to its footer. */
 function liftTheme(lines: readonly string[], text: readonly number[], title: number, footer: number): Lift {
   const rows = text.filter(index => index > title && index < footer);
-  const [about, filter, ...list] = rows;
+  const [about, filter, ...bodyRows] = rows;
   if (rows.length < 4 || previewOnly.test(lines[about]) || !themeFilter.test(lines[filter])) return unliftable;
+  // At narrow widths the diff preview sits below the options with a blank row before its line numbers.
+  const preview = bodyRows.findIndex((index, i) => i > 0 && index > bodyRows[i - 1] + 1 && narrowThemePreview.test(lines[index]));
+  if (preview >= 0 && !bodyRows.slice(preview).every(index => narrowThemePreview.test(lines[index]))) return unliftable;
   const items: {label: string; marked: boolean}[] = [];
-  let arrows = 0;
-  for (const index of list) {
+  let previous = false, next = false;
+  for (const index of bodyRows.slice(0, preview < 0 ? undefined : preview)) {
     const row = lines[index], found = themeRow.exec(row);
-    if (themeArrows.test(row)) arrows++;
-    else if (!previewOnly.test(row) && found) items.push({label: found[2], marked: found[1] === '›'});
+    if (themeArrows.test(row)) {
+      if (row.startsWith('↑') && !previous && !items.length) previous = true;
+      else if (row.startsWith('↓') && !next && items.length) next = true;
+      else return unliftable;
+    }
+    else if (!previewOnly.test(row) && found && !next) items.push({label: found[2], marked: found[1] === '›'});
     else if (!previewOnly.test(row)) return unliftable;
   }
-  if (items.length < 2 || items.length > limits.options || items.filter(item => item.marked).length !== 1 || arrows > 2) return unliftable;
+  if (items.length < 2 || items.length > limits.options || items.filter(item => item.marked).length !== 1) return unliftable;
   const hint = [lines[footer].trim()], body = [lines[about].trim()], options = items.map(item => ({label: clip(item.label)}));
+  const listScroll = {previous, next};
   return {kind: 'dialog', dialog: Object.freeze({title: lines[title].trim(), body, options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
-    ...(arrows ? {more: true as const} : {}), signature: JSON.stringify([lines[title].trim(), body, options, hint, 'theme']), rows: Object.freeze(lines.slice(title, footer + 1))})};
+    listScroll, signature: JSON.stringify([lines[title].trim(), body, options, hint, listScroll]), rows: Object.freeze(lines.slice(title, footer + 1))})};
 }
 
 export function liftCodexDialog(screen: readonly string[]): Lift {
@@ -174,7 +183,7 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
     return {label: clip(name), ...(note ? {detail: clip(note)} : {}), ...(remembers.test(name) ? {remember: true as const} : {})};
   });
   const hint = question ? [] : [lines[footer!].trim()];
-  const modelScroll = title === 'Select Model and Effort' && hint[0] === 'enter select · esc back' ? {previous: above, next: below} : undefined;
+  const listScroll = title === 'Select Model and Effort' && hint[0] === 'enter select · esc back' ? {previous: above, next: below} : undefined;
   return {kind: 'dialog', dialog: Object.freeze({title: clip(title), body: body.map(clip), options: Object.freeze(options), highlighted: items.findIndex(item => item.marked), hint,
-    ...(question ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), ...(modelScroll ? {modelScroll} : {}), signature: JSON.stringify([title, body, options, hint, question, modelScroll]), rows: Object.freeze(lines.slice(start, last! + 1))})};
+    ...(question ? {noCancel: true as const} : {}), ...(above || below ? {more: true as const} : {}), ...(listScroll ? {listScroll} : {}), signature: JSON.stringify([title, body, options, hint, question, listScroll]), rows: Object.freeze(lines.slice(start, last! + 1))})};
 }

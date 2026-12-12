@@ -2893,6 +2893,8 @@ export const english = {
   agentDialogReconnect: "Reconnect dialog controls",
   agentPickerModelAbove: "More models above",
   agentPickerModelBelow: "More models below",
+  agentPickerThemeAbove: "More themes above",
+  agentPickerThemeBelow: "More themes below",
   agentPickerMore: "Only the visible options can be selected here.",
   agentPickerCancel: "Cancel the dialog",
   agentPickerRememberTitle: "Confirm a choice that is kept",

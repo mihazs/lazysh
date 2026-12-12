@@ -1,0 +1,18 @@
+@rows codex-0.174.0-theme 26-28
+  Type to filter themes...
+↑
+› catppuccin-mocha (current)
+  coldark-cold
+  coldark-dark
+  curie
+  cushman
+  dali
+  dark-neon
+  davinci
+↓
+
+  12  fn greet(name: &str) -> String {
+  13 -    format!("Hello, {}!", name)
+  13 +    format!("Hello, {name}!")
+  14  }
+@rows codex-0.174.0-theme 40-40

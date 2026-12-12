@@ -24,8 +24,8 @@ export type LiftedDialog = Readonly<{
   across?: true;
   /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
   more?: true;
-  /** The recognized Codex model picker advertises additional rows in either direction. */
-  modelScroll?: Readonly<{previous: boolean; next: boolean}>;
+  /** A recognized Codex picker advertises additional rows in either direction. */
+  listScroll?: Readonly<{previous: boolean; next: boolean}>;
   /** Same title, body, options and footer: the dialog a person saw is the dialog an answer is sent to. */
   signature: string;
   /** The dialog's own rows, from its text down to its footer, as the screen drew them: what the host compares the pane with before a key. */
