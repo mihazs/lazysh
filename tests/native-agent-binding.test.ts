@@ -9,9 +9,15 @@ test('the OpenCode observer compares both native replies without returning raw r
     response({schemaVersion:1,sessions:[{agent:'OpenCode',sessionId:'owned-session',paneId:'%7',paneServer:'tmux:second'}]}),
     response({message:'private fixture report error'},'error'),
   ];
+  const destinations=[
+    response({kind:'destination',destination:{paneId:'%7'}}),
+    response({kind:'tmux_unavailable',message:'private destination detail'},'error'),
+    response({kind:'private-fixture-kind',message:'private destination detail'},'error'),
+    response('App access is locked or this operation belongs to an earlier unlock','error'),
+  ];
   const original=(url:RequestInfo|URL,_init?:RequestInit)=>url==='ipc:agent_snapshot'
     ? snapshots.length?Promise.resolve(snapshots.shift()!):new Promise<Response>(()=>{})
-    : Promise.resolve(response({kind:'destination',destination:{paneId:'%7'}}));
+    : Promise.resolve(destinations.shift()!);
   const host={fetch:original,__TAURI_INTERNALS__:{convertFileSrc:(command:string)=>`ipc:${command}`}};
   const context={window:host,Response};
   const start=runInNewContext(`(${watchNativeBinding.toString()})`,context) as typeof watchNativeBinding;
@@ -37,4 +43,12 @@ test('the OpenCode observer compares both native replies without returning raw r
   const pending=finish();
   expect(pending?.reports).toBe('refused');
   expect(pending?.inFlight).toEqual({reports:true,destination:false});
+
+  for(const refused of ['tmux_unavailable','other','access-changed']) {
+    start('owned-session','%7');
+    const raw=await host.fetch('ipc:tmux_chat',{body:'{"action":{"kind":"snapshot"}}'} as RequestInit);
+    await Bun.sleep(0);
+    expect(raw.bodyUsed).toBe(false);
+    expect(finish()?.destination).toEqual({refused});
+  }
 });

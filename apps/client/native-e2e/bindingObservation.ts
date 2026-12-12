@@ -1,6 +1,6 @@
 type ReplyState='unobserved'|'pending'|'unavailable'|'refused'|'invalid';
 type ReportSummary={rows:number;fixtureReport:'missing'|'duplicate'|'different-pane'|'different-server'|'matching';eligiblePaneMatches:number};
-type BindingObservation={reports:ReplyState|ReportSummary;destination:ReplyState|'matching'|'different';inFlight:{reports:boolean;destination:boolean}};
+type BindingObservation={reports:ReplyState|ReportSummary;destination:ReplyState|'matching'|'different'|{refused:string};inFlight:{reports:boolean;destination:boolean}};
 type WebFetch=(resource:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;
 type ObserverWindow=Omit<Window,'fetch'> & {fetch:WebFetch;ownedBindingObservation?:{result:BindingObservation;stop:()=>void}};
 
@@ -39,6 +39,16 @@ export function watchNativeBinding(expectedSession:string,expectedPane:string) {
     void pending.then(async response=>{
       if(request!==requests[kind])return;
       const outcome=response.headers.get('Tauri-Response');
+      if(outcome==='error' && kind==='destination') {
+        const error=await response.clone().json().catch(()=>null);
+        if(request!==requests.destination)return;
+        const known=['tmux_unavailable','tmux_protocol','tmux_stale','tmux_chat_stale','tmux_chat_invalid','tmux_chat_busy','tmux_pane_gone'];
+        const refused=error==='App access is locked or this operation belongs to an earlier unlock'?'access-changed'
+          : known.includes(error?.kind)?error.kind:'other';
+        result.destination={refused};
+        result.inFlight.destination=false;
+        return;
+      }
       if(outcome!=='ok')return setState(outcome==='error'?'refused':'invalid');
       const value=await response.clone().json();
       if(request!==requests[kind])return;
