@@ -4,7 +4,7 @@ import {chmod,mkdir,readFile,stat,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {NativeGui} from './fixture';
 import type {HerdrFixture} from '../../../tests/support/androidHerdr';
-import {SshFixture} from '../../../tests/support/sshFixture';
+import {SshFixture,moshStartupFailure} from '../../../tests/support/sshFixture';
 import {identity,type OwnedPid} from '../../../tests/support/ownedProcess';
 
 type Terminal=Awaited<ReturnType<NonNullable<NativeGui['browser']>['$']>>;
@@ -163,7 +163,6 @@ export async function trustOwnedHostKey(gui:NativeGui,ssh:SshFixture) {
 }
 // Classify the alert without including text supplied by the remote host in CI logs.
 const connectionErrors: ReadonlyArray<readonly [RegExp, string]> = [
-  [/private Mosh startup receipt|selected display binding/i, 'mosh-display-binding'],
   [/Mosh did not receive an authenticated UDP reply/i, 'mosh-udp'],
   [/Mosh server failed to start|Mosh bootstrap timed out|did not return UTF-8 locale names/i, 'mosh-bootstrap'],
   [/authenticat/i, 'authentication'],
@@ -193,6 +192,8 @@ async function openSsh(gui:NativeGui,ssh:SshFixture,transport:'ssh'|'mosh',port:
     const alert=await browser.$('[role="dialog"] .inline-error[role="alert"]');
     if(await alert.isDisplayed()) {
       const text=await alert.getText();
+      const startup=transport==='mosh'?await moshStartupFailure(text,ssh.directory):undefined;
+      if(startup)throw new Error(`Owned Mosh connection failed (mosh-${startup.stage}, entry=${entry?.kind??'shell'}, bootstrapAttempts=${startup.bootstrapAttempts})`);
       const category=connectionErrors.find(([pattern])=>pattern.test(text))?.[1]??'other';
       throw new Error(`Owned ${transport} connection failed (${category}, entry=${entry?.kind??'shell'})`);
     }
