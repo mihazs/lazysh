@@ -264,6 +264,7 @@ const translations = {
   companionInstallBusy: ["Instalando…", "Instalando…"],
   companionInstallAlreadyRunning: ["Já existe uma instalação em andamento nesta conexão.", "Ya hay una instalación en curso en esta conexión."],
   companionInstallUnsupported: ["A instalação ainda não está disponível para a plataforma deste servidor. Ela exige Linux, macOS ou Windows de 64 bits com OpenSSH.", "La instalación aún no está disponible para la plataforma de este servidor. Requiere Linux, macOS o Windows de 64 bits con OpenSSH."],
+  companionInstallReleaseConnection: ["Este dispositivo não conseguiu completar a conexão com o servidor de versões do companion.", "Este dispositivo no pudo completar la conexión con el servidor de versiones del companion."],
   companionInstallUnavailable: ["A versão atual não oferece um companion compatível.", "La versión actual no incluye un companion compatible."],
   companionInstallNewer: ["O servidor já tem um companion mais recente. Ele foi preservado.", "El servidor ya tiene un companion más reciente. Se ha conservado."],
   companionUpdateRunning: ["Atualizando o companion do servidor para {{version}}…", "Actualizando el companion del servidor a {{version}}…"],

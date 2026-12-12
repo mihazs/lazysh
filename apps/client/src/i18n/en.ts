@@ -260,6 +260,7 @@ export const english = {
   companionInstallBusy: "Installing…",
   companionInstallAlreadyRunning: "Installation is already running on this connection.",
   companionInstallUnsupported: "Installation is not supported on this host platform yet. It needs Linux, macOS or 64-bit Windows with OpenSSH.",
+  companionInstallReleaseConnection: "This device could not complete the connection to the companion release server.",
   companionInstallUnavailable: "The current release has no compatible companion available.",
   companionInstallNewer: "The host already has a newer companion. It has been preserved.",
   companionUpdateRunning: "Updating the host companion to {{version}}…",

@@ -6651,6 +6651,7 @@ class NativeWorkspaceTest {
             awaitDocument(scenario, "owned companion installation visible", present(panel))
             val phases = setOf("detecting", "checkingRelease", "downloading", "uploading", "verifying", "selfTesting", "installing", "checkingInstalled", "cleaningUp", "preflight")
             val failures = setOf("none", "companion_install_busy", "companion_install_unsupported", "companion_release_unavailable", "companion_newer_installed", "companion_installer_invalid", "companion_staging", "companion_install_timeout", "companion_host_network", "companion_host_tool_missing", "companion_verification_failed", "companion_self_test_failed", "companion_rolled_back", "companion_host_busy", "companion_unsafe_location", "disconnected", "app_locked", "ssh_error", "remote_command_failed", "invalid_output", "output_too_large", "timeout")
+            val lookupSteps = setOf("release", "tag", "manifest")
             val selectionDetails = setOf("dns", "connect", "timeout", "tls", "http", "rateLimited", "interrupted", "digestMismatch", "sizeMismatch", "pinMismatch", "redirectRefused", "insecureUrl", "commitMismatch")
             val recheckPattern = Regex("lazysh-tag-recheck-v1:(transport:(timeout|connect|redirect|body|decode|request|other)|status:([1-5][0-9]{2}|other)|body|json|ref|type|sha)")
             for (reused in listOf(false, true)) {
@@ -6698,6 +6699,7 @@ class NativeWorkspaceTest {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(245)
                 var phase = "unavailable"; var failure = "unavailable"; var outcome = "unavailable"; var reason = "unavailable"
                 var recheck = "none"
+                var lookup = "none"
                 var detail = "none"
                 var completedWithinBudget = false
                 while (true) {
@@ -6707,7 +6709,7 @@ class NativeWorkspaceTest {
                         (()=>{const p=document.querySelector('$panel');return {
                           phase:p?.getAttribute('data-install-phase'),failure:p?.getAttribute('data-install-failure'),
                           state:p?.getAttribute('data-install-outcome'),reason:p?.getAttribute('data-install-reason'),
-                          recheck:p?.getAttribute('data-install-recheck'),detail:p?.getAttribute('data-install-detail')};})()
+                          recheck:p?.getAttribute('data-install-recheck'),lookup:p?.getAttribute('data-install-lookup'),detail:p?.getAttribute('data-install-detail')};})()
                     """, remaining.coerceAtMost(1_000))) }.getOrNull()
                     if (sample != null) {
                         phase = sample.optString("phase").takeIf { it in phases } ?: "unavailable"
@@ -6715,6 +6717,7 @@ class NativeWorkspaceTest {
                         outcome = sample.optString("state").takeIf { it in setOf("idle", "pending", "failed", "uncertain", "installed", "reused") } ?: "unavailable"
                         reason = sample.optString("reason").takeIf { it in setOf("none", "committedDurabilityUnknown", "commitResponseLost", "verificationUnavailable") } ?: "unavailable"
                         detail = sample.optString("detail").takeIf { phase == "checkingRelease" && failure == "companion_release_unavailable" && it in selectionDetails } ?: "none"
+                        lookup = sample.optString("lookup").takeIf { phase == "checkingRelease" && failure == "companion_release_unavailable" && it in lookupSteps } ?: "none"
                         recheck = sample.optString("recheck").takeIf { phase == "verifying" && failure == "companion_release_unavailable" && recheckPattern.matches(it) } ?: "none"
                         if (outcome == expected || outcome == "failed" || outcome == "uncertain") {
                             completedWithinBudget = System.nanoTime() < deadline
@@ -6723,7 +6726,7 @@ class NativeWorkspaceTest {
                     }
                     Thread.sleep(200)
                 }
-                val observation = "Owned companion result phase=$phase kind=$failure outcome=$outcome reason=$reason detail=$detail recheck=$recheck"
+                val observation = "Owned companion result phase=$phase kind=$failure outcome=$outcome reason=$reason detail=$detail recheck=$recheck lookup=$lookup"
                 assertTrue(observation, completedWithinBudget)
                 assertEquals(observation, expected, outcome)
                 val text = if (reused) "Host companion $version is already installed." else "Installed host companion $version."
