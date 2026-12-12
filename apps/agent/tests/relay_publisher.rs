@@ -1413,7 +1413,7 @@ async fn flush_one(
         fixture.run(&["relay", "flush"], None).await["relayRecorded"],
         1
     );
-    wait_delivery(&fixture, 1).await;
+    wait_delivery(fixture, 1).await;
     delivery
 }
 
