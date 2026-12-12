@@ -3,8 +3,7 @@ import {liftFolderTrust} from './agentDialogLiftTrust';
 /** A read-only lift of the list dialog Claude Code has open, from the rows of the terminal screen.
  *
  * Display only, and fail closed: a screen that is not one whole, simple list dialog (a second list, tabs, check boxes, a text
- * field, a footer this profile does not know, another agent's dialog) is `unliftable`, and the caller points to the terminal
- * instead of guessing. The shapes were captured from Claude Code 2.1.318 in a real tmux pane (`src/test/agentDialogs`). */
+ * field, a footer this profile does not know, another agent's dialog) is `unliftable` and can be shown read-only. The shapes were captured from Claude Code 2.1.318 in a real tmux pane (`src/test/agentDialogs`). */
 export type LiftedDialog = Readonly<{
   title: string;
   /** Text between the title and the options, such as the folder a trust prompt asks about. */
@@ -22,10 +21,10 @@ export type LiftedDialog = Readonly<{
   asyncQuestion?: true;
   /** The options sit side by side (OpenCode's buttons): Left and Right move the highlight, where a list takes Up and Down. */
   across?: true;
-  /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card says the rest are in the terminal. */
+  /** More rows exist than the list shows (Codex draws `↑` and `↓` rows around a window of its list): the card can indicate that the visible list is partial. */
   more?: true;
-  /** The recognized Codex model picker advertises additional rows in either direction. */
-  modelScroll?: Readonly<{previous: boolean; next: boolean}>;
+  /** A recognized list that can move into additional rows without choosing an option. */
+  listScroll?: Readonly<{previous: boolean; next: boolean}>;
   /** Same title, body, options and footer: the dialog a person saw is the dialog an answer is sent to. */
   signature: string;
   /** The dialog's own rows, from its text down to its footer, as the screen drew them: what the host compares the pane with before a key. */
@@ -174,7 +173,10 @@ function liftPane(screen: readonly string[]): Lift | undefined {
   const titleRow = lines.findIndex((line, index) => index > top && line.trim());
   const pane = panes.find(candidate => candidate.title.test(lines[titleRow]?.trim() ?? ''));
   if (!pane) return undefined;
-  const memory = lines[titleRow].trim() === 'Memory';
+  const title = clip(lines[titleRow].trim()), memory = title === 'Memory', releaseNotes = title === 'Release notes';
+  const inset = releaseNotes ? indent(lines[titleRow]) - 2 : 0;
+  // A pick carries at most 100 exact rows through both tmux and managed Herdr.
+  if (inset < 0 || inset > 1 || (releaseNotes && end - titleRow >= 100)) return unliftable;
   if (memory ? memoryFooter.exec(lines[end])?.[1] !== 'Enter to select' : !paneFooter.test(lines[end])) return unliftable;
   const body: string[] = [], options: {label: string; detail?: string}[] = [];
   let list = lines.slice(titleRow + 1, end);
@@ -188,12 +190,23 @@ function liftPane(screen: readonly string[]): Lift | undefined {
     list = rest;
   }
   let heading = '', highlighted = -1, more = false;
-  for (const row of list) {
+  const listScroll = {previous: false, next: false};
+  for (const line of list) {
+    const row = line.slice(inset);
     const found = paneRow.exec(row.replace(/^ {4}(?=\S)/, '  '));
     if (!row.trim()) {heading = ''; continue;}
-    if (!found) return unliftable;
+    if (!found || (releaseNotes && listScroll.next)) return unliftable;
     const text = found[2];
-    if (hiddenRows.test(text)) {if (memory) return unliftable; more = true; continue;}
+    if (hiddenRows.test(text)) {
+      if (memory || found[1]) return unliftable;
+      if (releaseNotes) {
+        const direction = text.startsWith('↑') ? 'previous' : 'next';
+        if (!/^[↑↓] [1-9]\d* more$/.test(text) || listScroll[direction] || (direction === 'previous') === (options.length > 0)) return unliftable;
+        listScroll[direction] = true;
+      }
+      more = true;
+      continue;
+    }
     if (!pane.option.test(text)) {
       // A heading sits at the option column, over the options up to the next blank row; text above the list sits at the title's.
       const heads = /^ {4}\S/.test(row);
@@ -205,8 +218,8 @@ function liftPane(screen: readonly string[]): Lift | undefined {
     const [label, ...columns] = text.split(/ {2,}/), detail = [heading, ...columns].filter(Boolean).join(' · ');
     options.push({label: clip(label), ...(detail ? {detail: clip(detail)} : {})});
   }
-  if (options.length < 2 || options.length > paneLimits.options || body.length > paneLimits.body || highlighted < 0) return unliftable;
-  const title = clip(lines[titleRow].trim()), hint = [lines[end].trim()];
+  if (options.length < 2 || (!releaseNotes && options.length > paneLimits.options) || body.length > paneLimits.body || highlighted < 0) return unliftable;
+  const hint = [lines[end].trim()];
   return {kind: 'dialog', dialog: Object.freeze({title, body: body.map(clip), options: Object.freeze(options), highlighted, hint, ...(more ? {more: true as const} : {}),
-    signature: JSON.stringify([title, body, options, hint]), rows: Object.freeze(lines.slice(titleRow, end + 1))})};
+    ...(releaseNotes ? {id: 'release-notes', listScroll} : {}), signature: JSON.stringify([title, body, options, hint, ...(releaseNotes ? [listScroll] : [])]), rows: Object.freeze(lines.slice(titleRow, end + 1))})};
 }

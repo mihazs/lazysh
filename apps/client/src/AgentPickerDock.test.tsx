@@ -552,7 +552,65 @@ it.each([
   expect(keys()).toEqual([]);
 });
 
-it('opens a version of /release-notes with the arrows and Enter, and says that more versions are in the terminal', async () => {
+it.each([
+  {width: 'wide', down: 24, up: -23, hidden: 'Version 2.1.303'},
+  {width: 'narrow', down: 22, up: -21, hidden: 'Version 2.1.305'},
+])('browses the recorded $width Claude release-notes list and opens a version only on selection', async ({width, down, up, hidden}) => {
+  const first = fixture(`claude-2.1.326-release-notes-${width}`);
+  const next = fixture(`claude-2.1.326-release-notes-${width}-scrolled`);
+  const back = first.map(row => row.replace('❯ Show all', '  Show all').replace(/^ {5}Version 2\.1\.326/, '   ❯ Version 2.1.326'));
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    if (body.kind === 'pick') screenOf.set(body.enter ? closed : body.rows === down ? next : back);
+    return true;
+  }));
+  mount(first);
+  const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
+  expect(within(card).queryByRole('button', {name: 'More versions above'})).toBeNull();
+  await waitFor(() => expect(option('More versions below').disabled).toBe(false));
+  fireEvent.click(option('More versions below'));
+  await waitFor(() => expect(option(hidden).getAttribute('aria-current')).toBe('true'));
+  expect(keys()).toEqual([{kind: 'pick', rows: down, enter: false}]);
+  await waitFor(() => expect(option('More versions above').disabled).toBe(false));
+  fireEvent.click(option('More versions above'));
+  await waitFor(() => expect(option('Version 2.1.326').getAttribute('aria-current')).toBe('true'));
+  await chooseAndClose('Version 2.1.326');
+  expect(keys()).toEqual([
+    {kind: 'pick', rows: down, enter: false}, {kind: 'pick', rows: up, enter: false}, {kind: 'pick', rows: 0, enter: true},
+  ]);
+  expect(answers.filter(answer => answer.kind === 'pick').map(({seen}) => seen)).toEqual(
+    [first, next, back].map(rows => rows.slice(1, -1))
+  );
+});
+
+it.each([false, true])('splits a tall release-notes move at the guarded key limit (stale intermediate: %s)', async stale => {
+  const first = fixture('claude-2.1.326-release-notes-tall');
+  const intermediate = first.map(row => row.replace('❯ Show all', '  Show all').replace(/^ {5}Version 2\.1\.297/, '   ❯ Version 2.1.297'));
+  const next = fixture('claude-2.1.326-release-notes-tall-scrolled');
+  answers.length = 0;
+  bindTo(vi.fn(async (body: DialogAnswer) => {
+    answers.push(body);
+    if (body.kind === 'pick' && body.rows === 30) screenOf.set(intermediate);
+    else screenOf.set(next);
+    return true;
+  }));
+  const guard = vi.fn(async () => {
+    if (stale && answers.length === 1) screenOf.set(next);
+    return true;
+  });
+  mount(first,{guard});
+  await waitFor(() => expect(option('More versions below').disabled).toBe(false));
+  fireEvent.click(option('More versions below'));
+  await waitFor(() => expect(option('Version 2.1.288').getAttribute('aria-current')).toBe('true'));
+  expect(answers).toEqual([
+    {kind: 'pick', rows: 30, enter: false, seen: first.slice(1, -1)},
+    ...stale ? [] : [{kind: 'pick', rows: 9, enter: false, seen: intermediate.slice(1, -1)}],
+  ]);
+  expect(guard).toHaveBeenCalledTimes(2);
+});
+
+it('opens a visible version of /release-notes with the arrows and Enter', async () => {
   // The recorded screen with the highlight on row `to`, as the TUI redraws it after an arrow key.
   const base = fixture('claude-2.1.326-release-notes').map(row => row.replace(/^ {2}❯ /, '    ')), first = base.findIndex(row => row.startsWith('    Show all'));
   const notes = (to: number) => base.map((row, index) => index === first + to ? row.replace(/^ {4}/, '  ❯ ') : row);
@@ -566,7 +624,7 @@ it('opens a version of /release-notes with the arrows and Enter, and says that m
   mount(notes(at));
   const card = await screen.findByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getByRole('heading', {name: 'Release notes'})).toBeTruthy();
-  expect(card.textContent).toContain(t('agentPickerMore'));
+  expect(card.textContent).not.toContain(t('agentPickerMore'));
   await chooseAndClose('Version 2.1.335');
   expect(keys()).toEqual([{kind: 'pick', rows: 3, enter: false}, {kind: 'pick', rows: 0, enter: true}]);
 });

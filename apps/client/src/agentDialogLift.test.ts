@@ -219,6 +219,11 @@ describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => 
     expect(lift('claude-2.1.326-release-notes')).toMatchObject({kind: 'dialog', dialog: {more: true, highlighted: 0}});
     expect(dialog('claude-2.1.326-hooks').more).toBeUndefined();
   });
+  it('rejects a release-notes marker inside the visible choices or its marked cursor', () => {
+    const rows = screen('claude-2.1.326-release-notes-wide-scrolled');
+    expect(liftDialog(rows.map(row => row.replace('     ↑ 2 more', '   ❯ ↑ 2 more'))).kind).toBe('unliftable');
+    expect(liftDialog(rows.map(row => row.replace('     Version 2.1.324   1 item', '     ↑ 2 more'))).kind).toBe('unliftable');
+  });
   it('reads the memory file list only while the footer says Enter selects a file', () => {
     const found = dialog('claude-2.1.326-memory');
     expect(found.body).toContain('Auto-memory  on');
