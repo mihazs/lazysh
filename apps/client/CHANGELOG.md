@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.45.2
+
+### Patch Changes
+
+- fix(terminal): keep typed keys in order when native input is slow ([#4718](https://github.com/mihazs/lazysh/pull/4718))
+
+  <details><summary>Details</summary>
+
+  Rapid typing in the WebView terminal batches nearby printable keys behind a slow native write. Control keys and paced sequences keep their order and separate delivery.
+
+  </details>
+
 ## 2.45.1
 
 ### Patch Changes
