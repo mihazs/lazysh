@@ -2160,7 +2160,8 @@ test('native D-pad count and neutral observations execute the embedded source wi
   const kotlin=await readFile(join(import.meta.dir,'../apps/client/src-tauri/gen/android/app/src/androidTest/java/app/lazysh/client/NativeWorkspaceTest.kt'),'utf8');
   const body=kotlin.split('private fun verifySshDpadPan(')[1].split('private inner class OwnedRawSshInput(')[0],nonce='0123456789abcdef'.repeat(2);
   const source=body.match(/val countExpression = """([\s\S]*?)"""\.trimIndent\(\)/)![1].replaceAll('${nonce}',nonce);
-  const neutral=body.match(/while\(heldRead\("([^"\n]+)"\)!="true"\)/)![1];
+  const neutral=body.match(/while\(heldRead\("([^"\n]+)",\s*measure\s*=\s*true\)!="true"\)/)?.[1];
+  expect(neutral).toBeDefined();
   let padCount=1,buttonCount=4,outline='',text=`PRIVATE_CONTEXT D_${nonce}_3_2_2_2`;
   const buttons=()=>Array.from({length:buttonCount},()=>({style:{outline}}));
   const pad={querySelectorAll:buttons,isConnected:true},surface={get textContent(){return text;},isConnected:true};
