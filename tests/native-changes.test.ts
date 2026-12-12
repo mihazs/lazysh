@@ -1,4 +1,4 @@
-import { afterAll, expect, setDefaultTimeout, test } from 'bun:test';
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test';
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gitFixtureRoots, project, spawnText as run } from './support/gitFixture';
@@ -6,6 +6,9 @@ import { moonJson } from './support/moon';
 
 // The first moon query on a cold runner can take longer than bun's 5 s default.
 setDefaultTimeout(60_000);
+
+// Build the cold workspace graph before exercising the classifier’s shorter fail-closed timeout.
+beforeAll(async () => { await moonJson(['query', 'projects']); });
 
 const script = join(project, '.github', 'scripts', 'native-changes.sh');
 const workflow = async (name: string) => Bun.YAML.parse(await Bun.file(join(project, '.github', 'workflows', name)).text()) as any;
