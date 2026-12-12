@@ -3,12 +3,12 @@ import {fixtureAdapter} from '../xterm/fixtureAdapter';
 import type {ScreenSource} from '../AgentPickerDock';
 
 /** A styled screen of OpenCode (`src/test/agentDialogs/NAME.txt`, named `….ansi`, tmux `capture-pane -e`, 100 columns) replayed into the xterm.js backend, as the Agent view reads it. Needs the jsdom environment. */
-export const styledScreen = async (name: string): Promise<ScreenSource> => {
+export const styledScreen = async (name: string, cols = 100): Promise<ScreenSource> => {
   const rows = readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').replace(/\n$/, '').split('\n');
-  return fixtureAdapter({id: name, cols: 100, rows: rows.length, scrollback: 0, write: rows.join('\r\n')});
+  return fixtureAdapter({id: name, cols, rows: rows.length, scrollback: 0, write: rows.join('\r\n')});
 };
 /** What the dialog lift is given: the rows of the live screen, and their styles when the backend reads them. */
 export const screenOf = (source: ScreenSource, styles = true) => {
   const {length, rows} = source.viewport(), first = length - rows;
-  return {rows: source.readRows!(first, rows), styled: styles ? (source as {readStyledRows?: (first: number, count: number) => never}).readStyledRows?.(first, rows) : undefined};
+  return {rows: source.readRows!(first, rows), styled: styles ? source.readStyledRows?.(first, rows) : undefined};
 };
