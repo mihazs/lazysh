@@ -173,9 +173,10 @@ const memoryFile = /^(?:(?:User|Project) instructions {2,}(?:Saved in|Checked in
 const memoryLink = 'https://code.claude.com/docs/en/memory';
 const knownPrefix=(text:string,whole:string)=>text===whole||(text.length>=8&&text.endsWith('…')&&whole.startsWith(text.slice(0,-1)));
 
-/** The actual narrow 2.1.326 rows are clipped prefixes, not identities that may be opened. No extra/missing rows or ambiguous pointers. */
+/** The narrow instruction rows are clipped prefixes. Claude can add or remove its full folder row after toggling. */
 function narrowMemoryFiles(files:readonly MemoryFile[]):boolean {
-  return files.length===3&&files[2].label==='Open auto-memory folder'&&!files[2].detail&&
+  const folder=files[2];
+  return (files.length===2||files.length===3&&folder.label==='Open auto-memory folder'&&!folder.detail)&&
     (['User','Project'] as const).every((owner,index)=>{
       const file=files[index], target=owner==='User'?'~/.claude/CLAUDE.md':'./CLAUDE.md';
       return knownPrefix(file.label,`${owner} instructions`)&&['Saved in','Checked in at'].some(prefix=>knownPrefix(file.detail??'',`${prefix} ${target}`));
@@ -209,7 +210,7 @@ function liftMemory(lines:readonly string[], titleRow:number, end:number):Lift {
   const identity=JSON.stringify([lines[titleRow],toggle,identityRows,linkRows,narrow]);
   const shownFiles=Object.freeze(files.map(file=>({label:clip(file.label),...(file.detail?{detail:clip(file.detail)}:{})})));
   const memory:MemoryFocus=Object.freeze({focus,value,files:shownFiles,selectedFile,clipped,identity});
-  const toggleTarget=focus==='toggle'&&!clipped?(value==='on'?'off':'on'):undefined;
+  const toggleTarget=focus==='toggle'?(value==='on'?'off':'on'):undefined;
   return {kind:'dialog',dialog:Object.freeze({title:'Memory',body:[toggle.trim().slice(2),`Learn more: ${url}`],options:toggleTarget?[{label:`Turn Auto-memory ${toggleTarget}`}]:shownFiles,
     highlighted:toggleTarget?0:selectedFile,hint:[lines[end].trim()],memory,...toggleTarget?{toggle:toggleTarget}:{},
     signature:JSON.stringify([identity,focus,...focus==='toggle'?[selectedFile]:[]]),rows:Object.freeze(lines.slice(titleRow,end+1))})};

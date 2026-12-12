@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {keysFor, readDialog, submitKeys, toggleKeys, type AgentDialog} from './agentDialogModel';
 import {corpus, fixtures, isStyled, missing, unregistered} from './test/agentDialogFixtures';
-import {dialogScreen, memoryToggleScreen} from './test/agentDialogScreens';
+import {dialogScreen, memoryFocusScreen, memoryToggleScreen} from './test/agentDialogScreens';
 
 const read = (file: string) => readDialog(file.startsWith('codex') ? 'Codex' : file.startsWith('opencode') ? 'OpenCode' : 'Claude Code', dialogScreen(file));
 /** The screens of the rows of text alone: OpenCode's styled ones are read with their styles in `agentDialogLiftOpenCode.test.ts`. */
@@ -108,6 +108,8 @@ describe('the read-only list panes of Claude Code', () => {
     expect(keysFor(found, 0)).toEqual(['Up', 'Enter']);
     expect(keysFor(found, 3)).toEqual(['Down', 'Down', 'Enter']);
     expect(readDialog('Claude Code', memoryToggleScreen())).toMatchObject({kind: 'choice', toggle: 'off'});
+    expect(keysFor(dialog('claude-2.1.326-memory-toggle-narrow'),0)).toEqual(['Space']);
+    expect(keysFor(readDialog('Claude Code',memoryFocusScreen('files',0,true))!,0)).toEqual([]);
   });
   it('shows terminal text for a pane with a second highlighted row', () => {
     const two = dialogScreen('claude-2.1.326-release-notes').map(row => row.replace('    Version 2.1.335', '  ❯ Version 2.1.335'));

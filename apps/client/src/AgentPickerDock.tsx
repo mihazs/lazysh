@@ -349,7 +349,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     const page = typeof selection === 'string' ? selection : undefined;
     if (page && (busy || !before?.modelScroll?.[page])) return;
     if (!before || !screen || !bound?.ready || !answerable || otherFlight.current || bound.busy || (before.asyncQuestion && !bound.asyncQuestions) || phase === 'sending') return;
-    if(before.memory&&target!==undefined&&(!bound.memoryFocus||before.memory.clipped))return;
+    if(before.memory&&target!==undefined&&(!bound.memoryFocus||(before.memory.clipped&&!before.toggle)))return;
     const custom = customText !== undefined;
     if (custom && (!bound.inspectAsyncOther || !bound.advancedAsyncQuestions || !before.asyncQuestion || target !== before.options.length-1 || before.options[target]?.label !== 'Other' || !customText.trim())) return;
     if(customText!==undefined&&(/[^ -~]/.test(customText)||customText.trim()!==customText)){setPhase('failed');return;}
@@ -491,7 +491,7 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
-    options: dialog.memory?.clipped?dialog.memory.files.map(file=>({...file})): [
+    options: dialog.memory?.clipped&&!dialog.toggle?dialog.memory.files.map(file=>({...file})): [
       ...order.filter(index => !customChoice || index !== dialog.options.length-1).map(index => {const option = dialog.options[index]; return {label: dialog.toggle ? t(dialog.toggle === 'on' ? 'agentPickerMemoryOn' : 'agentPickerMemoryOff') : option.label, detail: option.detail, current: !dialog.toggle && index === dialog.highlighted && !option.installs, disabled: busy || !!(dialog.memory&&!control?.memoryFocus) || !!(dialog.asyncQuestion && index === dialog.options.length - 1 && /^Other(?: \(write an answer\))?$/.test(option.label)), onSelect: () => choose(index)};}),
       ...dialog.memory?.focus==='toggle'?dialog.memory.files.map(file=>({...file})):[],
     ],

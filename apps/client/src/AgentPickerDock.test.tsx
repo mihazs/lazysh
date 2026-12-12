@@ -155,16 +155,24 @@ it('stops memory focus movement if the next guarded row is not the expected tran
   expect(keys()).toEqual([{kind:'pick',rows:-1,enter:false}]);
 });
 
-it('navigates the captured narrow memory groups but never activates clipped files or the switch', async () => {
+it('toggles Auto-memory from the captured narrow layout while clipped files remain read-only', async () => {
   mount(onTmux(memoryFocusScreen('files',0,true)));
-  bindTo(async body=>{answers.push(body);screenOf.set(onTmux(memoryFocusScreen('toggle',0,true)));return true;});
+  bindTo(async body=>{
+    answers.push(body);
+    const rows=memoryFocusScreen('toggle',0,true);
+    screenOf.set(onTmux(body.kind==='pick'&&body.space?rows.map(row=>row.replace('Auto-memory  on','Auto-memory  off')):rows));
+    return true;
+  });
   await waitFor(()=>expect(option('Focus Auto-memory').disabled).toBe(false));
   expect(screen.getByText('User instructi…')).toBeTruthy();
   expect(screen.queryByRole('button',{name:'User instructi…'})).toBeNull();
   fireEvent.click(option('Focus Auto-memory'));
-  await waitFor(()=>expect(option('Focus memory files').disabled).toBe(false));
-  expect(screen.queryByRole('button',{name:'Turn Auto-memory off'})).toBeNull();
-  expect(keys()).toEqual([{kind:'pick',rows:-1,enter:false}]);
+  await waitFor(()=>expect(option('Turn Auto-memory off').disabled).toBe(false));
+  fireEvent.click(option('Turn Auto-memory off'));
+  await waitFor(()=>expect(option('Turn Auto-memory on').disabled).toBe(false));
+  expect(screen.queryByRole('button',{name:'User instructi…'})).toBeNull();
+  expect(keys()).toEqual([{kind:'pick',rows:-1,enter:false},{kind:'pick',rows:0,enter:false}]);
+  expect(answers[1]).toMatchObject({space:true,seen:expect.arrayContaining(['   Space to toggle · Esc to close'])});
 });
 
 it('presses Enter alone for the option that is already highlighted, and picks with a digit on a desktop keyboard', async () => {

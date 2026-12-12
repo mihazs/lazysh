@@ -245,6 +245,11 @@ describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => 
       expect(liftDialog(rows.map(row=>row.replace('Open auto-memory folder','Open another folder'))).kind).toBe('unliftable');
     }
   });
+  it('keeps the narrow Auto-memory switch readable when Claude removes the folder row',()=>{
+    const rows=memoryFocusScreen('toggle',0,true).filter(row=>!row.includes('Open auto-memory folder'));
+    expect(liftDialog(rows)).toMatchObject({kind:'dialog',dialog:{memory:{focus:'toggle',clipped:true,value:'on'},toggle:'off'}});
+    expect(liftDialog(rows.filter(row=>!row.includes('Project instru'))).kind).toBe('unliftable');
+  });
   it('leaves a screen with no highlighted row and a pane with another row to the terminal', () => {
     expect(liftDialog(screen('claude-2.1.326-release-notes').map(row => row.replace('❯ Show all', '  Show all'))).kind).toBe('unliftable');
     expect(liftDialog(screen('claude-2.1.326-hooks').map(row => row.replace('All events', 'Something else'))).kind).toBe('unliftable');

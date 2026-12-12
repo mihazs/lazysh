@@ -156,7 +156,7 @@ export function readDialog(agent: DialogAgent, screen: readonly string[], styled
 const moves = (from: number, to: number, across?: true) => Array<string>(Math.abs(to - from)).fill(to > from ? across ? 'Right' : 'Down' : across ? 'Left' : 'Up');
 /** The keys that choose option `index` of a `choice` dialog: the arrows that move the highlight to it, then Enter (Space for a focused switch). None for another kind or an index outside the list. */
 export const keysFor = (dialog: AgentDialog, index: number): readonly string[] =>
-  dialog.kind === 'choice' && !dialog.memory?.clipped && dialog.selected >= 0 && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index, dialog.across), dialog.toggle ? 'Space' : 'Enter'] : [];
+  dialog.kind === 'choice' && (!dialog.memory?.clipped || dialog.toggle) && dialog.selected >= 0 && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index, dialog.across), dialog.toggle ? 'Space' : 'Enter'] : [];
 /** The keys that tick or untick check box `index` of a `multi` dialog: move to it, then Space. */
 export const toggleKeys = (dialog: AgentDialog, index: number): readonly string[] =>
   dialog.kind === 'multi' && index >= 0 && index < dialog.options.length ? [...moves(dialog.selected, index), 'Space'] : [];

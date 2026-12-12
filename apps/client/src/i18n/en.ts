@@ -2897,7 +2897,7 @@ export const english = {
   agentPickerMemoryOff: "Turn Auto-memory off",
   agentPickerFocusMemoryToggle: "Focus Auto-memory",
   agentPickerFocusMemoryFiles: "Focus memory files",
-  agentPickerMemoryClipped: "The file details are clipped. Activation is unavailable until the complete memory pane is visible.",
+  agentPickerMemoryClipped: "File details are clipped. The memory files are read-only.",
   agentPickerMemoryFocusUnavailable: "This connection cannot verify memory focus changes.",
   agentPickerCancel: "Cancel the dialog",
   agentPickerRememberTitle: "Confirm a choice that is kept",

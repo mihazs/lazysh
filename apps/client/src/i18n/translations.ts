@@ -2896,7 +2896,7 @@ const translations = {
   agentPickerMemoryOff: ["Desativar memória automática", "Desactivar memoria automática"],
   agentPickerFocusMemoryToggle: ["Focar memória automática", "Enfocar memoria automática"],
   agentPickerFocusMemoryFiles: ["Focar arquivos de memória", "Enfocar archivos de memoria"],
-  agentPickerMemoryClipped: ["Os detalhes dos arquivos estão cortados. A ativação fica indisponível até que o painel de memória esteja completo.", "Los detalles de los archivos están recortados. La activación no está disponible hasta que se vea todo el panel de memoria."],
+  agentPickerMemoryClipped: ["Os detalhes estão cortados. Os arquivos de memória são somente leitura.", "Los detalles están recortados. Los archivos de memoria son de solo lectura."],
   agentPickerMemoryFocusUnavailable: ["Esta conexão não consegue verificar mudanças de foco da memória.", "Esta conexión no puede verificar cambios de enfoque de memoria."],
   agentPickerCancel: ["Cancelar o diálogo", "Cancelar el diálogo"],
   agentPickerRememberTitle: ["Confirme uma escolha que fica guardada", "Confirma una elección que se guarda"],
