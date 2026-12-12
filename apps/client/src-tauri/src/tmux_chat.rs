@@ -591,12 +591,19 @@ fn shows_once(screen: &[String], seen: &[String]) -> bool {
     let Some((start, _)) = matches.next() else {
         return false;
     };
+    let tail = &screen[start + seen.len()..];
     matches.next().is_none()
-        && blocking_question_tail_complete(
-            &seen,
-            screen[start + seen.len()..].iter().map(String::as_str),
-        )
+        && (!claude_settings_heading(&seen[0]) || tail.iter().all(String::is_empty))
+        && blocking_question_tail_complete(&seen, tail.iter().map(String::as_str))
 }
+fn claude_settings_heading(row: &str) -> bool {
+    matches!(
+        row.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["Settings", "Status", "Config", "Usage"]
+            | ["Settings", "Status", "Config", "Usage", "Stats"]
+    )
+}
+
 /// The footer of Codex's transcript overlay, which every key past the opening one must be read from.
 const REWIND_FOOTER: &str = "Browsing transcript";
 /// What the rows a rewind key is read from must show: `Open` an idle input box (no turn to interrupt), the others the transcript overlay.
@@ -733,6 +740,23 @@ impl Input {
         self.validate()?;
         if matches!(self, Self::CycleMode {}) && source.agent != Agent::Claude {
             return Err(invalid());
+        }
+        if let Self::Pick {
+            rows,
+            enter,
+            space,
+            across: true,
+            seen,
+        } = self
+        {
+            if source.agent == Agent::Claude
+                && (*enter
+                    || *space
+                    || !matches!(rows, -1 | 1)
+                    || !seen.first().is_some_and(|row| claude_settings_heading(row)))
+            {
+                return Err(invalid());
+            }
         }
         // Rewind is Codex's: its keys are never sent to another program.
         if matches!(
@@ -1964,6 +1988,46 @@ mod tests {
         // Part of a dialog, or a block longer than the screen, is not the dialog.
         assert!(!shows_once(&dialog[..4], &dialog));
         assert!(!shows_once(&dialog, &[]));
+    }
+
+    #[test]
+    fn claude_settings_must_still_end_the_live_pane() {
+        for heading in [
+            "  Settings  Status   Config   Usage",
+            "   Settings  Status   Config   Usage   Stats",
+        ] {
+            let seen = [heading, "  Session", "  Esc to cancel"].map(String::from);
+            let mut visible = vec!["earlier conversation".to_owned()];
+            visible.extend(seen.clone());
+            visible.push("   ".into());
+            assert!(shows_once(&visible, &seen));
+            visible.push("  ❯ A newer prompt".into());
+            assert!(!shows_once(&visible, &seen));
+        }
+    }
+
+    #[test]
+    fn claude_settings_accept_one_horizontal_arrow_for_a_live_tab() {
+        let seen = [
+            "   Settings  Status   Config   Usage   Stats",
+            "   No stats yet",
+            "   Stats appear after your first conversation",
+        ]
+        .map(String::from)
+        .to_vec();
+        let source = ordinary_source_for(Agent::Claude);
+        let pick = |rows, enter, seen| Input::Pick {
+            rows,
+            enter,
+            space: false,
+            across: true,
+            seen,
+        };
+        assert!(pick(1, false, seen.clone()).validate_for(&source).is_ok());
+        assert!(pick(-1, false, seen.clone()).validate_for(&source).is_ok());
+        assert!(pick(2, false, seen.clone()).validate_for(&source).is_err());
+        assert!(pick(1, true, seen).validate_for(&source).is_err());
+        assert!(pick(1, false, dialog()).validate_for(&source).is_err());
     }
 
     /// The text a real tmux pane gives back for a recorded dialog is what the card compared: glyphs, indentation and trailing blanks included.

@@ -1,8 +1,9 @@
 import {clip, lastWhere, rule} from './agentDialogLift';
 import type {StyledRun} from './terminalAdapter';
 
-const tabs = ['Status', 'Config', 'Usage', 'Stats'] as const;
-type SettingsTab = typeof tabs[number];
+export const claudeSettingsTabs = ['Status', 'Config', 'Usage', 'Stats'] as const;
+const claudeSettingsHeader = /^ {2,3}Settings +Status +Config +Usage(?: +Stats)?$/;
+type SettingsTab = typeof claudeSettingsTabs[number];
 
 export type ClaudeSettingsScreen = Readonly<{
   tab: SettingsTab;
@@ -16,7 +17,7 @@ export function readClaudeSettings(
   styled?: readonly (readonly StyledRun[])[],
 ): ClaudeSettingsScreen | undefined {
   const lines = screen.map(row => row.trimEnd());
-  const top = lastWhere(lines, row => /^ {2,3}Settings +Status +Config +Usage(?: +Stats)?$/.test(row));
+  const top = lastWhere(lines, row => claudeSettingsHeader.test(row));
   if (top < 0 || (styled && styled.length !== lines.length)) return undefined;
   const wrapped = !lines[top].endsWith('Stats');
   if (wrapped && lines[top + 1]?.trim() !== 'Stats') return undefined;
@@ -24,7 +25,7 @@ export function readClaudeSettings(
   const tabRows = styled?.slice(top, firstBody);
   if (tabRows?.some((runs, index) => runs.map(run => run.text).join('').trimEnd() !== lines[top + index])) return undefined;
   const selected = tabRows?.flatMap(runs => runs.filter(run => run.bold && run.background && run.text.trim()));
-  const highlighted = selected?.length === 1 ? tabs.find(name => name === selected[0].text.trim()) : undefined;
+  const highlighted = selected?.length === 1 ? claudeSettingsTabs.find(name => name === selected[0].text.trim()) : undefined;
   if (styled && !highlighted) return undefined;
 
   const last = lastWhere(lines, row => !!row && !/^ ?\[[^\]]+\] +\d/.test(row));
@@ -41,7 +42,7 @@ export function readClaudeSettings(
     escapeFooter && ['Session', 'Current session'].includes(content[0]) && starts('Estimated cost:') && starts('Total duration (wall):') && starts('Usage:'),
     joined === 'No stats yet Stats appear after your first conversation' || (end === '↓ stats' && joined.includes('Total tokens:') && joined.includes('Less ░')),
   ];
-  const verified = tabs.filter((_, index) => overview[index]);
+  const verified = claudeSettingsTabs.filter((_, index) => overview[index]);
   // Text-only host captures identify a tab only from a complete, distinctive body.
   if (verified.length > 1 || (highlighted && verified.length && highlighted !== verified[0])) return undefined;
   const tab = highlighted ?? verified[0];

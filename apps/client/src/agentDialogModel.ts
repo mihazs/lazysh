@@ -16,7 +16,7 @@ export type DialogOption = Readonly<{label: string; detail?: string; danger: Dan
 export type AgentDialog = Readonly<{
   agent: DialogAgent;
   /** `choice`: one list, Enter takes the highlighted row. `multi`: check boxes and a row that confirms them. `input`: a text box. `unknown`: shown as the terminal draws it. */
-  kind: 'choice' | 'multi' | 'input' | 'unknown';
+  kind: 'choice' | 'tabs' | 'multi' | 'input' | 'unknown';
   /** Which dialog it is (`folder-trust`, `bypass-permissions`, `permissions`, ...); `list` for a list no rule names, `input` for a text box, `unknown` for `unknown`. */
   id: string;
   title: string;
@@ -56,6 +56,7 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'resume', when: /^Resume session$/},
   {agent: 'Claude Code', id: 'rewind', when: /^Rewind$/},
   {agent: 'Claude Code', id: 'export', when: /^Export conversation$/},
+  {agent: 'Claude Code', id: 'claude-settings', when: /^Settings$/},
   {agent: 'Claude Code', id: 'hooks', when: /^Hooks$/},
   {agent: 'Claude Code', id: 'release-notes', when: /^Release notes$/},
   {agent: 'Claude Code', id: 'memory', when: /^Memory$/},
@@ -97,7 +98,7 @@ const frameRow = /^(?:[─▔]{20,}|.*\S ▔)$/;
 function choiceOf(agent: DialogAgent, lifted: LiftedDialog, screen: readonly string[]): AgentDialog {
   const {id, danger} = classify(agent, lifted.title, lifted.body, lifted.options.map(option => option.label), lifted.id);
   const options = lifted.options.map(option => ({label: option.label, ...(option.detail ? {detail: option.detail} : {}), danger: danger(option.label, option.remember)}));
-  return {agent, kind: 'choice', id: id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
+  return {agent, kind: id === 'claude-settings' ? 'tabs' : 'choice', id: id ?? 'list', title: lifted.title, body: lifted.body, options, selected: lifted.highlighted, cancel: !lifted.noCancel, danger: worst(options.map(option => option.danger)),
     hint: lifted.hint, ...(lifted.across ? {across: true as const} : {}), text: textOf(agent, screen), rows: lifted.rows, signature: lifted.signature};
 }
 

@@ -11,6 +11,7 @@ it.each([
   ['usage', 40, 'Usage', /Estimated cost:.*\$0\.0000/],
   ['stats', 100, 'Stats', /No stats yet/],
   ['stats-wrapped', 40, 'Stats', /No stats yet/],
+  ['stats-populated', 100, 'Stats', /Total tokens: 0/],
 ] as const)('reads the actual selected Claude %s tab at %s columns', async (name, width, tab, body) => {
   const {rows, styled} = screenOf(await settings(name, width));
   const found = readClaudeSettings(rows, styled);

@@ -121,9 +121,13 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   const [readySignature, setReadySignature] = useState<string>();
   const answerSequence = useRef(0);
   const otherFlight = useRef(false);
+  const settingsFlight = useRef<symbol | undefined>(undefined);
+  const [settingsNote, setSettingsNote] = useState<Exclude<Phase, 'sending'>>('idle');
+  useEffect(() => setSettingsNote('idle'), [dialog?.id, terminal, guard, sessionId, shown]);
+  useEffect(() => () => {settingsFlight.current = undefined;}, [terminal, guard, sessionId, shown]);
   const signature = dialog?.signature ?? asyncForm?.signature;
   // A tap that landed as the card appeared, or as the dialog changed under the finger, must not answer.
-  useEffect(() => {answerSequence.current++; setReadySignature(undefined); if (!otherFlight.current) setPhase('idle'); if (!signature) return; const timer = setTimeout(() => setReadySignature(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
+  useEffect(() => {answerSequence.current++; setReadySignature(undefined); if (!otherFlight.current && !settingsFlight.current) setPhase('idle'); if (!signature) return; const timer = setTimeout(() => setReadySignature(signature), 400); return () => clearTimeout(timer);}, [signature, terminal, guard, sessionId]);
   const asyncQuestion = !!asyncForm || !!dialog?.asyncQuestion;
   const live = !!control?.ready && !control.busy && answerable && (!asyncQuestion || control.asyncQuestions === true);
   const asyncStatus = !answerable || (control?.ready && !control.asyncQuestions) ? t('agentAsyncQuestionUnavailable') :
@@ -131,8 +135,8 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     !control?.ready ? t('agentAsyncQuestionBinding') : (asyncForm?.kind==='text'||dialog?.asyncQuestion)&&!control.advancedAsyncQuestions ? t('agentAsyncQuestionAdvancedUnavailable') : undefined;
   const reconnect = reconnectDialog(control,asyncQuestion || asyncScreen?.kind==='unknown').map(action=>({...action,disabled:action.disabled||otherFlight.current}));
   const busy = !signature || readySignature !== signature || phase === 'sending' || !live;
-  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown});
-  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown};
+  const latest = useRef({dialog, asyncForm, terminal, control, guard, sessionId, shown, answerable});
+  latest.current = {dialog, asyncForm, terminal, control, guard, sessionId, shown, answerable};
 
   const editedValue=dialog?codexEditedOtherValue(dialog):undefined;
   const editedRows=editedValue&&dialog?JSON.stringify(dialog.rows):undefined;
@@ -287,6 +291,68 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
     finish('still');
   }
 
+  async function navigateClaudeSettings(target?: number) {
+    const {dialog: initial, terminal: screen, control: bound} = latest.current;
+    if (busy || !latest.current.answerable || settingsFlight.current || initial?.id !== 'claude-settings' || initial.noCancel ||
+      !screen || !bound?.claudeSettingsTabs || target === initial.highlighted) return;
+    const flight = Symbol();
+    settingsFlight.current = flight;
+    setSettingsNote('idle');
+    setPhase('sending');
+    const scoped = () => {
+      const now = latest.current;
+      return settingsFlight.current === flight && now.shown && now.answerable && now.terminal === screen &&
+        now.guard === guard && now.sessionId === sessionId && now.control?.ready && now.control.claudeSettingsTabs;
+    };
+    const readSettings = () => {
+      const read = readLift(screen, agent);
+      return read.kind === 'dialog' && read.dialog.id === 'claude-settings' ? read.dialog : undefined;
+    };
+    const count = initial.options.length;
+    const forward = target === undefined ? 0 : (target - initial.highlighted + count) % count;
+    const direction = forward > count / 2 ? -1 : 1;
+    let prior = initial;
+    let result: Exclude<Phase, 'sending'> = 'stale';
+    try {
+      for (let step = 0; step < count; step++) {
+        await screen.readAgain?.();
+        if (!scoped() || !await guard() || !scoped()) return;
+        const pane = readSettings();
+        if (!pane || pane.signature !== prior.signature || pane.noCancel) return;
+        const active = latest.current.control;
+        if (!active?.ready || active.busy) return;
+        const action: DialogAnswer = target === undefined ? {kind: 'dismiss', seen: pane.rows}
+          : {kind: 'pick', rows: direction, enter: false, across: true, seen: pane.rows};
+        if (!await active.answer(action)) {result = readSettings()?.signature === pane.signature ? 'failed' : 'stale'; return;}
+        const expected = (pane.highlighted + direction + count) % count;
+        let arrived = false;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          await pause(150);
+          await screen.readAgain?.();
+          if (!scoped()) return;
+          const current = readSettings();
+          if (target === undefined && !current) {result = 'idle'; return;}
+          if (!current || current.highlighted === pane.highlighted) continue;
+          if (current.highlighted !== expected) return;
+          if (current.highlighted === target) {result = 'idle'; return;}
+          if (current.noCancel) return;
+          prior = current;
+          arrived = true;
+          break;
+        }
+        if (!arrived) {result = target === undefined ? 'still' : 'notMoved'; return;}
+      }
+    } catch {
+      result = 'failed';
+    } finally {
+      if (settingsFlight.current === flight) {
+        const visible = scoped();
+        settingsFlight.current = undefined;
+        if (visible) {setPhase('idle'); setSettingsNote(result);}
+      }
+    }
+  }
+
   /** Chooses one option, or cancels the dialog (no target), only while the screen still shows the dialog the person chose from. Moving the highlight
    * comes first and is read back: Enter is pressed only once the dialog shows the chosen option highlighted. Each key carries the rows of the dialog
    * as just read, and the host reads the pane again right before pressing it: a pane that no longer shows exactly that dialog gets nothing. */
@@ -428,6 +494,20 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   }}/>;
   const customChoice=dialog?.asyncQuestion && dialog.options.at(-1)?.label==='Other';
   const customReady=!!control?.inspectAsyncOther&&(!editedValue||confirmedOther?.value==='');
+  if (dialog?.id === 'claude-settings' && !ownCard) {
+    const available = !!control?.claudeSettingsTabs && !dialog.noCancel;
+    return <DialogDock sessionId={sessionId} dialog={{
+      id: 'claude-settings', title: t('agentClaudeSettingsTitle'), label: t('agentClaudeSettingsTitle'), fresh,
+      children: <div className="agent-dialog-body">{dialog.body.map((row, index) => <p key={index}>{row}</p>)}</div>,
+      options: dialog.options.map((option, index) => ({
+        label: option.label, current: index === dialog.highlighted, disabled: busy || !available,
+        onSelect: () => void navigateClaudeSettings(index),
+      })),
+      status: available ? nativeDialogStatus(control, answerable, phase === 'sending') : t('agentClaudeSettingsUnavailable'),
+      alert: settingsNote !== 'idle' ? phaseNote(settingsNote) : undefined,
+      actions: [{id: 'close', label: t('agentClaudeSettingsClose'), disabled: busy || !available, onClick: () => void navigateClaudeSettings()}, ...reconnect],
+    }}/>;
+  }
   if (dialog && !(blockingScreen&&ownCard)) return <DialogDock sessionId={sessionId} dialog={{
     id: dialog.asyncQuestion ? 'codex-async-choice:'+dialog.signature : update ? 'update' : 'list', focusFirstOption: update && /^Skip(?:$| )/.test(dialog.options[order[0]]?.label ?? ''), title: dialog.title, label: t(dialog.asyncQuestion ? 'agentAsyncQuestions' : 'agentPickerTitle'), body: dialog.body, fresh,
     // The TUI may start on the option that installs; the card never presents it as chosen.
