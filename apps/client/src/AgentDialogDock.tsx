@@ -1,7 +1,7 @@
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {Square} from 'lucide-react';
-import {publishDocked, useComposerControl, useDockSlot} from './agentDialogAnswer';
+import {publishDocked, requestComposerRefocus, useComposerControl, useDockSlot} from './agentDialogAnswer';
 import {formatNumber,t} from './i18n/core';
 import {DIALOG_TEXT_BYTES} from './ChatTerminalInput';
 import './AgentDialogDock.css';
@@ -100,7 +100,12 @@ export default function DialogDock({sessionId, dialog, pending = true}: {session
         </li>;
       })}</ol>}
       {other && <>
-        <form className="agent-dialog-other" onSubmit={event => {event.preventDefault(); if (canSubmit) other.onSubmit(answer);}}>
+        <form className="agent-dialog-other" onSubmit={event => {
+          event.preventDefault();
+          if (!canSubmit) return;
+          if (docked && section.current?.contains(document.activeElement)) requestComposerRefocus(sessionId);
+          other.onSubmit(answer);
+        }}>
           <input type="text" aria-label={other.label} placeholder={t('agentDialogOtherPlaceholder')} disabled={other.disabled} value={text}
             aria-invalid={tooLong || undefined} aria-describedby={tooLong ? `${name}-answer-length` : undefined} onChange={event => setText(event.target.value)}
             onFocus={event => event.currentTarget.scrollIntoView?.({block: 'nearest'})}/>
