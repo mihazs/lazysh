@@ -25,6 +25,25 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); blobs.length = 0; });
 const open = async (name: string) => fireEvent.click(await screen.findByRole('button', {name: new RegExp(name.replace('.', '\\.'))}));
 
+it('keeps an edited directory when the previous listing finishes', async () => {
+  const {api} = await import('./bridge');
+  let finishListing!: (entries: Awaited<ReturnType<typeof api.listDirectory>>) => void;
+  vi.mocked(api.listDirectory)
+    .mockImplementationOnce(() => new Promise(resolve => { finishListing = resolve; }))
+    .mockResolvedValueOnce([{name: 'notes.txt', isDir: false, size: 16}]);
+  render(<FilesPanel sessionId="ssh1"/>);
+  const directory = screen.getByRole('textbox', {name: 'Remote directory'}) as HTMLInputElement;
+  await waitFor(() => expect(api.listDirectory).toHaveBeenCalledWith('ssh1', '.'));
+  fireEvent.change(directory, {target: {value: '/tmp/local'}});
+  finishListing([{name: 'old directory', isDir: true, size: 0}]);
+  await screen.findByRole('button', {name: 'old directory'});
+  expect(directory.value).toBe('/tmp/local');
+  fireEvent.change(directory, {target: {value: '/tmp/local project'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Open'}));
+  await screen.findByText('notes.txt');
+  expect(api.listDirectory).toHaveBeenLastCalledWith('ssh1', '/tmp/local project');
+});
+
 it('reads raster images through the sniffing native reader and refuses oversize ones before reading', async () => {
   render(<FilesPanel sessionId="ssh1"/>);
   await open('logo.png');

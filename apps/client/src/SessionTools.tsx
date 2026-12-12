@@ -45,10 +45,12 @@ export function FilesPanel({ sessionId, target, onTarget }: { sessionId: string;
   const [upload, setUpload] = useState<File | null>(null);
   const [destination, setDestination] = useState("");
   const request = useRef(0);
+  const draftRevision = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
 
   async function load(next: string): Promise<{dir: string; list: FileEntry[]} | undefined> {
     const current = ++request.current;
+    const revision = draftRevision.current;
     setBusy(true);
     setError("");
     try {
@@ -62,7 +64,7 @@ export function FilesPanel({ sessionId, target, onTarget }: { sessionId: string;
         ),
       );
       setPath(resolved);
-      setDraft(resolved);
+      if (draftRevision.current === revision) setDraft(resolved);
       setContent(null);
       setSelected("");
       return {dir: resolved, list: result};
@@ -159,7 +161,10 @@ export function FilesPanel({ sessionId, target, onTarget }: { sessionId: string;
         <input
           id="remote-path"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            draftRevision.current++;
+            setDraft(e.target.value);
+          }}
           required
         />
         <button className="subtle-button" disabled={busy}>
