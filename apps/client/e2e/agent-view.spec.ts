@@ -171,6 +171,66 @@ async function showAgent(page:Page) {
 }
 const fixture=(page:Page)=>page.evaluate(()=>({...window.agentView,channels:undefined,watch:undefined,emit:undefined,messages:undefined,holdEarlier:undefined}));
 
+test('keeps the bound empty-conversation editor focused across a failed report read',async({page})=>{
+  await open(page);
+  await page.evaluate(()=>{
+    window.agentView.turns=[];
+    const invoke=window.nativeFixtureInvoke;
+    const reads={fail:false,swapPane:false,history:false};
+    (window as unknown as {draftRecheck:typeof reads}).draftRecheck=reads;
+    window.nativeFixtureInvoke=async(command,args)=>{
+      if(command===(reads.history?'agent_reported_history_reference':'agent_snapshot')&&reads.fail)throw new Error('Fixture report read failed');
+      const result=await invoke(command,args);
+      return command==='tmux_chat'&&reads.swapPane&&(args.action as {kind:string})?.kind==='snapshot'
+        ? {...result as object,destination:{...(result as typeof tmuxChatSnapshot).destination,paneId:'%4'}}:result;
+    };
+  });
+  await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
+  const agent=agentView(page);
+  const editor=draftOf(page);
+  const send=agent.getByRole('button',{name:'Send to the agent',exact:true});
+  await editor.fill('Keep this draft');
+  await expect(send).toBeEnabled();
+  await editor.evaluate(node=>{
+    const field=node as HTMLTextAreaElement;
+    field.dataset.recheckOrigin='true';
+    field.setSelectionRange(5,5);
+  });
+
+  const hold=async(fail:boolean,swapPane=false,history=false)=>page.evaluate(next=>{
+    Object.assign((window as unknown as {draftRecheck:object}).draftRecheck,next);
+  },{fail,swapPane,history});
+  const checking=agent.getByText('Rechecking the conversation. You can keep editing your draft.',{exact:true});
+  await hold(true);
+  await expect(checking).toBeVisible({timeout:12000});
+  await expect(editor).toHaveAttribute('data-recheck-origin','true');
+  await expect(editor).toBeFocused();
+  expect(await editor.evaluate(node=>(node as HTMLTextAreaElement).selectionStart)).toBe(5);
+  await page.keyboard.insertText('all of ');
+  await expect(editor).toHaveValue('Keep all of this draft');
+  await expect(send).toBeDisabled();
+  await editor.press('Control+Enter');
+  expect(await typedInputs(page)).toEqual([]);
+
+  await hold(false);
+  await expect(send).toBeEnabled({timeout:12000});
+  await expect(editor).toHaveAttribute('data-recheck-origin','true');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Keep all of this draft');
+
+  await hold(true,false,true);
+  await expect(checking).toBeVisible({timeout:12000});
+  await expect(editor).toHaveAttribute('data-recheck-origin','true');
+  await expect(editor).toBeFocused();
+  await expect(send).toBeDisabled();
+  await hold(true,true,true);
+  await expect(editor).toHaveCount(0,{timeout:12000});
+  expect(await typedInputs(page)).toEqual([]);
+  await hold(false);
+  await expect(editor).toHaveValue('Keep all of this draft',{timeout:12000});
+  await expect(editor).not.toHaveAttribute('data-recheck-origin','true');
+});
+
 test('Transcript returns to the same xterm history position without input or reconnect',async({page})=>{
   await open(page);
   await page.locator('.terminal-pane:visible .xterm').evaluate(node=>node.setAttribute('data-chat-origin',''));
