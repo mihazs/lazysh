@@ -1,4 +1,4 @@
-import {lastWhere} from './agentDialogLift';
+import {lastWhere, liftDialog, rule as claudeRule, type LiftedDialog} from './agentDialogLift';
 import {readInputBox} from './agentInputLift';
 import type {DialogAnswer} from './ChatTerminalInput';
 
@@ -42,17 +42,18 @@ export function readRewind(screen: readonly string[]): RewindScreen {
 export const stepsBack = (prompts: readonly unknown[], index: number) => index >= 0 && index < prompts.length ? prompts.length - 1 - index : -1;
 
 export type RewindFailure = 'busy' | 'draft' | 'screen' | 'refused' | 'unread';
-export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean} | {ok: false; reason: RewindFailure}>;
-type Dependencies = Readonly<{
+export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean; /** Claude leaves its highlighted picker to the native card; no restore is confirmed. */ picker?: true} | {ok: false; reason: RewindFailure}>;
+type RewindKey = Extract<DialogAnswer, {kind: 'rewind'}>['key'];
+type Dependencies<K extends RewindKey> = Readonly<{
   /** The pane's rows, read again from the host. */ read: () => Promise<readonly string[]>;
-  /** One guarded key: false when the host did not press it. */ answer: (answer: Extract<DialogAnswer, {kind: 'rewind'}>) => Promise<boolean>;
+  /** One guarded key: false when the host did not press it. */ answer: (answer: {kind: 'rewind'; key: K; seen: readonly string[]}) => Promise<boolean>;
   pause?: (milliseconds: number) => Promise<void>;
 }>;
 const normal = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** Esc, Esc (leaving the transcript open when `steps` is undefined), then Left once per step and Enter. Each key waits until the screen shows what it should; a screen that does not
  * stops the plan with nothing pressed after it. `expected` is the prompt the steps lead to. */
-export async function rewindCodex({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Dependencies, steps?: number, expected?: string): Promise<Rewound> {
+export async function rewindCodex({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Dependencies<'open' | 'back' | 'confirm'>, steps?: number, expected?: string): Promise<Rewound> {
   const screen = async () => readRewind(await read());
   const settle = async (test: (screen: RewindScreen) => boolean) => {for (let attempt = 0; attempt < 60; attempt++) {const now = await screen(); if (test(now)) return now; await pause(150);} return undefined;};
   const first = await screen();
@@ -83,4 +84,52 @@ export async function rewindCodex({read, answer, pause = ms => new Promise(resol
     await pause(150);
   }
   return {ok: false, reason: 'unread'};
+}
+
+/** Claude Code's picker is distinct from its separate restore confirmation. The latter is never part of this key plan. */
+type ClaudeRewind = {kind: 'idle'; rows: readonly string[]} | {kind: 'list'; dialog: LiftedDialog} | {kind: 'draft' | 'other'};
+export function readClaudeRewind(screen: readonly string[]): ClaudeRewind {
+  const lift = liftDialog(screen);
+  if (lift.kind === 'dialog' && lift.dialog.title === 'Rewind' && lift.dialog.body.join(' ') === 'Restore the code and/or conversation to the point before…' && lift.dialog.hint.at(-1)?.includes('Enter to continue · Esc to cancel')) return {kind: 'list', dialog: lift.dialog};
+  if (lift.kind !== 'none' || screen.some(line => working.test(line))) return {kind: 'other'};
+  const box = readInputBox('Claude Code', screen).box;
+  if (box.kind !== 'empty') return {kind: box.kind === 'text' ? 'draft' : 'other'};
+  const lines = screen.map(line => line.trimEnd());
+  const rules = lines.flatMap((line, index) => claudeRule.test(line.trim()) ? [index] : []);
+  const [top, bottom] = rules.slice(-2);
+  // The empty mark alone, not a typed or suggested prompt, is the screen the host admits.
+  if (rules.length < 2 || bottom !== top + 2 || lines[top + 1].trim() !== '❯') return {kind: 'other'};
+  return {kind: 'idle', rows: lines.slice(top, lastWhere(lines, line => !!line.trim()) + 1)};
+}
+
+/** Open the recorded Claude 2.1.326 picker, optionally highlight a uniquely named earlier prompt, and leave every Enter and restore decision to the native card. */
+export async function rewindClaude({read, answer, pause = ms => new Promise(resolve => setTimeout(resolve, ms))}: Dependencies<'claude_open' | 'claude_back'>, steps?: number, expected?: string): Promise<Rewound> {
+  const screen = async () => readClaudeRewind(await read());
+  const first = await screen();
+  if (first.kind !== 'idle') return {ok: false, reason: first.kind === 'draft' ? 'draft' : 'busy'};
+  if (!await answer({kind: 'rewind', key: 'claude_open', seen: first.rows})) return {ok: false, reason: 'refused'};
+  // Unlike Codex, the first Esc draws no hint; only a still-identical, empty box admits the second.
+  await pause(100);
+  let page = await screen();
+  if (page.kind === 'idle' && JSON.stringify(page.rows) === JSON.stringify(first.rows)) {
+    if (!await answer({kind: 'rewind', key: 'claude_open', seen: page.rows})) return {ok: false, reason: 'refused'};
+    for (let attempt = 0; attempt < 60; attempt++) {page = await screen(); if (page.kind === 'list') break; await pause(150);}
+  }
+  if (page.kind !== 'list') return {ok: false, reason: 'screen'};
+  if (steps === undefined) return {ok: true, picker: true};
+  const start = page.dialog.highlighted, target = start - steps - 1, options = page.dialog.options;
+  // A clipped, repeated or different prompt cannot be proved from the visible list. Do not guess its location or move the highlight.
+  if (steps < 0 || target < 0 || options[start]?.label !== '(current)' || !expected || normal(options[target]?.label ?? '') !== normal(expected)
+      || options.filter(option => normal(option.label) === normal(expected)).length !== 1) return {ok: false, reason: 'screen'};
+  for (let index = start - 1; index >= target; index--) {
+    const before: LiftedDialog = page.dialog;
+    if (!await answer({kind: 'rewind', key: 'claude_back', seen: before.rows})) return {ok: false, reason: 'refused'};
+    for (let attempt = 0; attempt < 60; attempt++) {
+      page = await screen();
+      if (page.kind === 'list' && page.dialog.signature === before.signature && page.dialog.highlighted === index) break;
+      await pause(150);
+    }
+    if (page.kind !== 'list' || page.dialog.signature !== before.signature || page.dialog.highlighted !== index) return {ok: false, reason: 'screen'};
+  }
+  return {ok: true, picker: true};
 }

@@ -13,6 +13,8 @@ type Probe<T> = std::result::Result<T, String>;
 
 #[path = "tmux_agent_session_fixture.rs"]
 mod agent_session;
+#[path = "tmux_claude_rewind_fixture.rs"]
+mod claude_rewind;
 #[path = "tmux_multiline_fixture.rs"]
 mod multiline;
 #[path = "tmux_pane_identity_fixture.rs"]

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {readRewind, rewindCodex, stepsBack} from './agentRewind';
+import {readClaudeRewind, readRewind, rewindClaude, rewindCodex, stepsBack} from './agentRewind';
 import {dialogScreen, runsOn} from './test/agentDialogScreens';
 
 const idle = dialogScreen('codex-input-empty'), hint = dialogScreen('codex-0.174.0-rewind-hint'), transcript = dialogScreen('codex-0.174.0-rewind-transcript'), reverted = dialogScreen('codex-0.174.0-rewind-reverted');
@@ -117,5 +117,50 @@ describe('rewindCodex', () => {
   });
   it('reports a prompt it cannot read instead of guessing it', async () => {
     expect(await rewindCodex(fakeCodex({unreadable: true}), 0)).toEqual({ok: false, reason: 'unread'});
+  });
+});
+
+const claudeIdle = dialogScreen('claude-input-empty'), claudeList = dialogScreen('claude-2.1.326-rewind-narrow');
+const earlier = ['first owned marker', 'second owned marker', '(current)'];
+/** Moves only the selection mark on the recorded list, as the real Up readbacks did. */
+const selectedClaude = (selected: number) => claudeList.map(row => {
+  const index = earlier.indexOf(row.replace('❯', '').trim());
+  return index < 0 ? row : `   ${index === selected ? '❯' : ' '} ${earlier[index]}`;
+});
+function fakeClaude(options: {changed?: boolean; draft?: boolean; repeated?: boolean; stale?: boolean} = {}) {
+  let opens = 0, selected = 2;
+  const keys: string[] = [];
+  const rows = () => opens === 1 && options.changed ? dialogScreen('rewind-confirm') : opens >= 2
+    ? options.stale && selected < 2 ? dialogScreen('rewind-confirm') : selectedClaude(selected).map(row=>options.repeated ? row.replace(earlier[1], earlier[0]) : row)
+    : options.draft ? dialogScreen('claude-input-typed') : claudeIdle;
+  return {keys, read: async () => rows(), pause: async () => undefined,
+    answer: async ({key, seen}: {key: 'claude_open' | 'claude_back'; seen: readonly string[]}) => {
+      if (runsOn(rows(), seen) !== 1) return false;
+      keys.push(key); if (key === 'claude_open') opens++; else selected--;
+      return true;
+    }};
+}
+
+describe('rewindClaude on real Claude Code 2.1.326 picker rows', () => {
+  it('reads the empty idle box and list, but never the separate restore confirmation', () => {
+    expect(readClaudeRewind(claudeIdle).kind).toBe('idle');
+    const found = readClaudeRewind(claudeList);
+    expect(found).toMatchObject({kind:'list',dialog:{highlighted:2,options:[{label:earlier[0]},{label:earlier[1]},{label:earlier[2]}]}});
+    expect(readClaudeRewind(dialogScreen('rewind-confirm')).kind).not.toBe('list');
+  });
+  it('opens without a visible first-Esc hint, then highlights the exact earlier prompt without any Enter', async () => {
+    const claude = fakeClaude();
+    expect(await rewindClaude(claude, 1, earlier[0])).toEqual({ok:true, picker:true});
+    expect(claude.keys).toEqual(['claude_open','claude_open','claude_back','claude_back']);
+  });
+  it('opens the picker without moving when the menu is used', async () => {
+    const claude = fakeClaude();
+    expect(await rewindClaude(claude)).toEqual({ok:true, picker:true});
+    expect(claude.keys).toEqual(['claude_open','claude_open']);
+  });
+  it.each([{changed:true},{draft:true},{repeated:true},{stale:true}])('refuses an unproved choice or changed screen: %j', async options => {
+    const claude = fakeClaude(options);
+    expect((await rewindClaude(claude, 1, earlier[0])).ok).toBe(false);
+    expect(claude.keys).toEqual(options.draft?[]:options.changed?['claude_open']:options.stale?['claude_open','claude_open','claude_back']:['claude_open','claude_open']);
   });
 });

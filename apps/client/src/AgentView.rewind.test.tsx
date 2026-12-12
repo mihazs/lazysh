@@ -14,22 +14,27 @@ const turns=words.flatMap(word=>[{id:`u-${word}`,role:'user',blocks:[{type:'text
 const rewound=(word:string)=>dialogScreen('codex-0.174.0-rewind-reverted').map(row=>row.replace('alpha',word));
 type Pane='idle'|'hint'|'transcript'|'reverted';
 /** Codex 0.174.0 in Zellij pane 7, drawn from the recorded screens: Esc shows the hint, Esc again the transcript, Left moves one prompt back, Enter puts the prompt in its box. */
+const claudeWords = ['first owned marker','second owned marker','(current)'];
 function codex(agent:'Codex'|'Claude Code'='Codex',state='done') {
   const host={agent,state,pane:'idle' as Pane,selected:words.length-1,draft:false,keys:[] as string[]};
-  const rows=()=>host.pane==='idle'?dialogScreen(host.draft?'codex-input-typed':'codex-input-empty'):host.pane==='hint'?dialogScreen('codex-0.174.0-rewind-hint'):host.pane==='transcript'?dialogScreen('codex-0.174.0-rewind-transcript'):rewound(words[host.selected]);
+  const claude=agent==='Claude Code';
+  const rows=()=>claude ? host.pane==='transcript' ? dialogScreen('claude-2.1.326-rewind-narrow').map(row=>{
+    const index=claudeWords.indexOf(row.replace('❯','').trim()); return index<0?row:`   ${index===host.selected?'❯':' '} ${claudeWords[index]}`;
+  }) : dialogScreen('claude-input-empty').map(row=>host.pane==='reverted'&&row.trim()==='❯'?`❯ ${claudeWords[host.selected]}`:row)
+    : host.pane==='idle'?dialogScreen(host.draft?'codex-input-typed':'codex-input-empty'):host.pane==='hint'?dialogScreen('codex-0.174.0-rewind-hint'):host.pane==='transcript'?dialogScreen('codex-0.174.0-rewind-transcript'):rewound(words[host.selected]);
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:'the-session',agent:host.agent,project:'/work',state:host.state,updatedAt:new Date().toISOString(),summary:'Done',paneId:'zellij:work:7',eventCount:3}]};
     if(command==='agent_approvals')return {schemaVersion:1,requests:[]};
     if(command==='agent_reported_history_reference')return {schemaVersion:1,sessionId:'the-session',status:'available',reference:'4e0da3cb-f6d1-468c-89fb-52d2602bd310',reportedAt:'2026-11-09T10:00:00Z',paneId:'zellij:work:7'};
-    if(command==='agent_reported_conversation')return {schemaVersion:1,agent:host.agent==='Codex'?'codex':'claude',view:'active_branch',messages:turns,nextOffset:0,hasMore:false,activity:'idle'};
+    if(command==='agent_reported_conversation')return {schemaVersion:1,agent:host.agent==='Codex'?'codex':'claude',view:'active_branch',messages:claude?turns.slice(0,4).map((row,index)=>row.role==='user'?{...row,blocks:[{type:'text',text:claudeWords[index/2]}]}:row):turns,nextOffset:0,hasMore:false,activity:'idle'};
     if(command==='zellij_agent_screen')return rows();
     if(command==='zellij_agent_input') {
-      const input=(args as {input:{kind:string;key:'open'|'back'|'confirm';seen:string[]}}).input;
+      const input=(args as {input:{kind:string;key:'open'|'back'|'confirm'|'claude_open'|'claude_back';seen:string[]}}).input;
       // The host presses a key for the screen it was read from, once, and for nothing else.
       if(input.kind!=='rewind'||!rows().some((_,start)=>input.seen.every((row,offset)=>rows()[start+offset]?.trimEnd()===row.trimEnd())))throw new Error('refused');
       host.keys.push(input.key);
-      if(input.key==='open')host.pane=host.pane==='idle'?'hint':'transcript';
-      else if(input.key==='back')host.selected--;
+      if(input.key==='open'||input.key==='claude_open')host.pane=host.pane==='idle'?'hint':'transcript';
+      else if(input.key==='back'||input.key==='claude_back')host.selected--;
       else host.pane='reverted';
       return null;
     }
@@ -114,8 +119,19 @@ describe('rewinding a Codex conversation from the Agent view in a Zellij pane',(
     expect(host.keys).toEqual([]);
     expect(screen.getByRole('alert').textContent).toBe('Clear the agent\'s input box first. Nothing was pressed.');
   });
-  it('does not offer a rewind of another agent or while the agent works',async()=>{
-    codex('Claude Code');
+  it('keeps Claude rewind native read-only on Zellij until its exact restore guard exists',async()=>{
+    const host=codex('Claude Code'),shown=vi.fn();
+    await mount(shown);
+    expect(edit('alpha')).toBeNull();
+    host.pane='transcript';await advance(4000);
+    const choice=screen.getByRole('button',{name:claudeWords[0]});
+    expect(choice).toHaveProperty('disabled',true);
+    expect(host.keys).toEqual([]);
+    expect(shown).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  });
+  it('does not offer a Claude rewind while the agent works',async()=>{
+    codex('Claude Code','working');
     await mount();
     expect(edit('alpha')).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'Agent view options'}));

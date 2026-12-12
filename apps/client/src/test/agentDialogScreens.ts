@@ -1,10 +1,11 @@
 import {readFileSync} from 'node:fs';
 import type {ScreenSource} from '../AgentPickerDock';
+import {rewindRestoreCapture} from './claudeRewindFrames';
 /** Screens captured from Claude Code 2.1.318 in a real 100x40 tmux pane, as the rows tmux drew (`src/test/agentDialogs/*.txt`). */
 export function dialogScreen(name: string): string[] {
   // A compact capture can reuse unchanged vendor text from an earlier capture: @rows FILE FIRST-LAST
   // (one-based inclusive). An optional INDENT:WORD_COUNTS encodes the *recorded* wrapping, not a guessed reflow.
-  return readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n').flatMap(row => {
+  return rewindRestoreCapture(name) ?? readFileSync(`src/test/agentDialogs/${name}.txt`, 'utf8').split('\n').flatMap(row => {
     const ref = /^@rows ([\w.-]+) (\d+)-(\d+)(?: (\d+):([\d,]+))?$/.exec(row);
     if (!ref) return [row];
     const reused = dialogScreen(ref[1]).slice(Number(ref[2])-1, Number(ref[3]));
