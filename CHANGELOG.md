@@ -10,6 +10,12 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.44.4] - 2026-12-12
+
+### Fixed
+
+- **agents:** review start and resume natively without staging commands ([#4523](https://github.com/mihazs/lazysh/pull/4523))
+
 ## [2.44.3] - 2026-12-12
 
 ### Fixed

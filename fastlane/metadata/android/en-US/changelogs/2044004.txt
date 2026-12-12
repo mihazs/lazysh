@@ -1,0 +1,2 @@
+- review start and resume natively without staging commands
+Full notes: https://github.com/mihazs/lazysh/releases/tag/v2.44.4
