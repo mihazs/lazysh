@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {readRewind, rewindCodex, stepsBack} from './agentRewind';
+import {dismissRewind, readRewind, rewindCodex, stepsBack} from './agentRewind';
 import {dialogScreen, runsOn} from './test/agentDialogScreens';
 
 const idle = dialogScreen('codex-input-empty'), hint = dialogScreen('codex-0.174.0-rewind-hint'), transcript = dialogScreen('codex-0.174.0-rewind-transcript'), reverted = dialogScreen('codex-0.174.0-rewind-reverted');
@@ -54,7 +54,7 @@ function fakeCodex(options: {draft?: boolean; lag?: boolean; unreadable?: boolea
   const rows = () => screen === 'idle' || (screen === 'hint' && options.lag && lag++ < 2) ? options.draft ? dialogScreen('codex-input-typed') : idle : screen === 'hint' ? hint : screen === 'transcript' ? transcript
     : options.unreadable ? idle.map(row => row.replace(/^› .*/, '› [Pasted text #1 +20 lines]')) : reverted.map(row => row.replace('alpha', prompts[selected]));
   return {pressed, seen, read: async () => rows(), pause: async () => undefined,
-    answer: async ({key, seen: block}: {key: 'open' | 'back' | 'confirm'; seen: readonly string[]}) => {
+    answer: async ({key, seen: block}: {key: 'open' | 'back' | 'confirm' | 'cancel'; seen: readonly string[]}) => {
       // The host presses a key only for the rows the pane shows now.
       if (!rows().some((_, start) => block.every((row, offset) => rows()[start + offset]?.trimEnd() === row.trimEnd()))) return false;
       pressed.push(key); seen.push(block);
@@ -117,5 +117,27 @@ describe('rewindCodex', () => {
   });
   it('reports a prompt it cannot read instead of guessing it', async () => {
     expect(await rewindCodex(fakeCodex({unreadable: true}), 0)).toEqual({ok: false, reason: 'unread'});
+  });
+});
+
+describe('dismissRewind',()=>{
+  it('dismisses only the recorded current transcript once, then proves the native editor is back',async()=>{
+    let rows=transcript;const pressed:unknown[]=[];
+    const result=await dismissRewind({read:async()=>rows,answer:async input=>{pressed.push(input);rows=idle;return true;},pause:async()=>undefined},true);
+    expect(result).toEqual({ok:true});
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toMatchObject({kind:'rewind',key:'cancel',seen:expect.arrayContaining([expect.stringContaining('esc back')])});
+  });
+  it.each([['already idle',idle,true,true],['ordinary input hint',hint,true,true],['unknown screen',dialogScreen('codex-model'),true,false],['unsupported backend',transcript,false,false],['missing escape footer',transcript.map(row=>row.replace(' · esc back','')),true,false]] as const)('never guesses an Escape for %s',async(_,rows,allowed,ok)=>{
+    const codex=fakeCodex();
+    expect((await dismissRewind({...codex,read:async()=>rows},allowed)).ok).toBe(ok);
+    expect(codex.pressed).toEqual([]);
+  });
+  it('does not retry a refused or lost dismissal and does not claim closure without positive idle readback',async()=>{
+    for(const accepted of [false,true]){
+      const pressed:string[]=[];
+      const result=await dismissRewind({read:async()=>transcript,answer:async input=>{pressed.push(input.key);return accepted;},pause:async()=>undefined},true);
+      expect(result.ok).toBe(false);expect(pressed).toEqual(['cancel']);
+    }
   });
 });

@@ -1002,7 +1002,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
         run(&[
             "display-message",
             "-p",
-            &input_guard(&identity, session, window, pane, false, None)
+            &input_guard(&identity, session, window, pane, false, None, None)
         ]),
         "1"
     );
@@ -1017,7 +1017,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
             run(&[
                 "display-message",
                 "-p",
-                &input_guard(&other, session, window, pane, false, None)
+                &input_guard(&other, session, window, pane, false, None, None)
             ]),
             "0"
         );
@@ -2792,6 +2792,144 @@ async fn real_tmux_chat_original_display_namespace_bytes_and_retirement() {
         .await
         .expect("bounded tmux input fixture");
 }
+#[tokio::test]
+#[ignore = "requires owned OpenSSH and tmux 3.4+; native rewind cancellation"]
+async fn real_tmux_rewind_cancel_requires_the_live_codex_footer() {
+    use serde_json::json;
+    let f = Fixture::new().await;
+    let servers = NamedServers {
+        fixture: &f,
+        names: vec!["chat-a".into()],
+    };
+    let program = f.dir.path().join("codex");
+    let output = f.dir.path().join("cancel-input");
+    fs::copy("/usr/bin/cat", &program).unwrap();
+    let command = |program: &std::path::Path, output: &std::path::Path| {
+        format!(
+            "stty raw -echo; exec {} > {}",
+            quote(program.to_str().unwrap()),
+            quote(output.to_str().unwrap())
+        )
+    };
+    assert_eq!(
+        servers.direct(
+            "chat-a",
+            &[
+                "new-session",
+                "-d",
+                "-s",
+                "recorded",
+                "-P",
+                "-F",
+                "#{pane_id}",
+                &command(&program, &output)
+            ]
+        ),
+        "%0"
+    );
+    timeout(BOUND, async {
+        while !output.exists()
+            || servers.direct(
+                "chat-a",
+                &[
+                    "display-message",
+                    "-p",
+                    "-t",
+                    "%0",
+                    "#{pane_current_command}",
+                ],
+            ) != "codex"
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let tty = servers.direct(
+        "chat-a",
+        &["display-message", "-p", "-t", "%0", "#{pane_tty}"],
+    );
+    let (state, app, _access, lease) = chat_fixture_app(f.dir.path().join("rewind-config"));
+    let parent = f.neutral(&state, &lease).await;
+    chat_fixture_adopt(&app, &lease, &parent.session_id).await;
+    let child = chat_fixture_attach(&app, &lease, &parent.session_id, "recorded").await;
+    let seen = [
+        "Recorded prompt one",
+        "Recorded prompt two",
+        "  Browsing transcript · ←→/hl prompts · ↵ rewind · esc back",
+    ];
+    async fn paint(servers: &NamedServers<'_>, tty: &str, rows: &[&str]) {
+        fs::write(tty, format!("\x1b[2J\x1b[H{}", rows.join("\r\n"))).unwrap();
+        timeout(BOUND, async {
+            while !servers
+                .direct("chat-a", &["capture-pane", "-p", "-t", "%0"])
+                .lines()
+                .any(|line| line.trim_end() == *rows.last().unwrap())
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    paint(&servers, &tty, &seen).await;
+    let source = json!({"agent":"codex","path":"/owned/reported","view":"conversation","inlineImages":false});
+    let bound = chat_fixture_bind(&app, &lease, &child, &source).await;
+    let cancel = |operation| json!({"kind":"input","receipt":bound["receipt"],"source":source,"operation":operation,"input":{"kind":"rewind","key":"cancel","seen":seen}});
+    let delivered = chat_fixture_call(&app, &lease, &child, cancel(1))
+        .await
+        .unwrap();
+    assert_eq!(delivered, json!({"kind":"delivered","nextOperation":2}));
+    chat_fixture_bytes(&output, b"\x1b").await;
+    paint(
+        &servers,
+        &tty,
+        &["Ordinary prompt", "nothing to dismiss", "› Ask Codex"],
+    )
+    .await;
+    chat_fixture_rejected(&app, &lease, &child, cancel(2), &output, b"\x1b").await;
+    paint(&servers, &tty, &seen).await;
+    let native = state.session(&child).await.unwrap();
+    let binding = native.bindings.tmux.lock().unwrap().clone().unwrap();
+    let (release, pending) = binding
+        .fixture_held_input(&lease, native.cancel.subscribe(), cancel(2))
+        .await;
+    let replacement = f.dir.path().join("replacement");
+    servers.direct(
+        "chat-a",
+        &[
+            "respawn-pane",
+            "-k",
+            "-t",
+            "%0",
+            &command(std::path::Path::new("/usr/bin/cat"), &replacement),
+        ],
+    );
+    timeout(BOUND, async {
+        while !replacement.exists()
+            || servers.direct(
+                "chat-a",
+                &[
+                    "display-message",
+                    "-p",
+                    "-t",
+                    "%0",
+                    "#{pane_current_command}",
+                ],
+            ) != "cat"
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    release.send(()).unwrap();
+    assert!(pending.await.unwrap().is_err());
+    assert!(fs::read(&replacement).unwrap().is_empty());
+    chat_fixture_bytes(&output, b"\x1b").await;
+    disconnect(app.state(), child).await.unwrap();
+}
+
 async fn chat_input_probe() {
     use serde_json::json;
     let f = Fixture::new().await;

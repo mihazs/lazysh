@@ -3151,6 +3151,8 @@ const translations = {
   agentRewind: ["Voltar a uma mensagem anterior", "Volver a un mensaje anterior"],
   agentRewindChoose: ["Selecione uma mensagem recente para voltar na conversa e editá-la. As alterações nos arquivos não mudam.", "Selecciona un mensaje reciente para retroceder la conversación y editarlo. Los cambios en archivos no cambian."],
   agentRewindUnavailable: ["A ação aguarda a verificação da conversa e da entrada atuais.", "La acción espera hasta verificar la conversación y la entrada actuales."],
+  agentRewindRecover: ["Recuperar a conversa", "Recuperar la conversación"],
+  agentRewindRecoveryUnavailable: ["Não é possível fechar a tela de rewind com segurança nesta sessão. A entrada continua retida.", "No se puede cerrar con seguridad la pantalla de rewind en esta sesión. La entrada sigue retenida."],
   agentRewindEdit: ["Editar e reenviar a partir daqui", "Editar y reenviar desde aquí"],
   agentRewinding: ["Voltando a conversa…", "Retrocediendo la conversación…"],
   agentRewindBusy: ["O Codex não está ocioso, ou a tela dele não pôde ser lida. Nenhuma tecla foi pressionada.", "Codex no está inactivo, o no se puede leer su pantalla. No se pulsó ninguna tecla."],

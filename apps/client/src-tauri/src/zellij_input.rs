@@ -157,6 +157,10 @@ fn steps(target: &Target, input: &Input) -> Option<Vec<String>> {
     match input {
         // Rewind is Codex's: its keys are never sent to another agent's pane.
         Input::Rewind { .. } if target.agent != "codex" => None,
+        Input::Rewind {
+            key: RewindKey::Cancel,
+            ..
+        } => None,
         // A typed answer is one validated line: it goes in like a prompt, line and Enter.
         Input::Send { text } | Input::Type { text } => {
             // A multi-line prompt goes in as one bracketed paste, so its newlines are not Enter; a line is typed.
@@ -416,6 +420,10 @@ mod tests {
             );
             assert_eq!(steps(&target(), &input), None);
         }
+        assert_eq!(
+            steps(&codex, &Input::rewind_for_test(RewindKey::Cancel)),
+            None
+        );
         // Long pastes and the mode key have no Zellij profile and never reach the host.
         for input in [
             Input::SendLong { text: "x".into() },

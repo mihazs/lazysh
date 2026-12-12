@@ -139,6 +139,7 @@ pub(crate) fn input_guard(
     pane: &str,
     bracketed: bool,
     editor_cursor: Option<EditorCursor>,
+    program: Option<&str>,
 ) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
@@ -166,6 +167,9 @@ pub(crate) fn input_guard(
             format!("#{{==:#{{pane_width}},{}}}", cursor.width),
             format!("#{{==:#{{pane_height}},{}}}", cursor.height),
         ]);
+    }
+    if let Some(program) = program {
+        pane_checks.push(format!("#{{==:#{{pane_current_command}},{program}}}"));
     }
     let all = |checks: Vec<String>| {
         checks
@@ -399,6 +403,7 @@ pub enum RewindKey {
     Open,
     Back,
     Confirm,
+    Cancel,
 }
 #[cfg(test)]
 impl Input {
@@ -606,10 +611,23 @@ fn rewind_screen_valid(key: RewindKey, seen: &[String]) -> bool {
             seen.iter().any(|row| row.trim_start().starts_with("› "))
                 && !seen.iter().any(|row| row.contains("esc to interrupt"))
         }
-        RewindKey::Back | RewindKey::Confirm => seen
-            .last()
-            .is_some_and(|row| row.trim().starts_with(REWIND_FOOTER) && row.contains("↵ rewind")),
+        RewindKey::Back | RewindKey::Confirm | RewindKey::Cancel => {
+            seen.last().is_some_and(|row| {
+                row.trim().starts_with(REWIND_FOOTER)
+                    && row.contains("↵ rewind")
+                    && (key != RewindKey::Cancel || row.trim_end().ends_with("· esc back"))
+            })
+        }
     }
+}
+/// Dismiss only the live overlay at the bottom, never a copied or scrolled-away footer.
+fn rewind_cancel_screen(screen: &[String], seen: &[String]) -> bool {
+    shows_once(screen, seen)
+        && screen
+            .iter()
+            .rfind(|row| !row.trim().is_empty())
+            .map(|row| row.trim_end())
+            == seen.last().map(|row| row.trim_end())
 }
 impl Input {
     pub(crate) fn validate(&self) -> Result<()> {
@@ -786,6 +804,15 @@ impl Input {
             _ => false,
         }
     }
+    fn rewind_cancel(&self) -> bool {
+        matches!(
+            self,
+            Self::Rewind {
+                key: RewindKey::Cancel,
+                ..
+            }
+        )
+    }
     /// How many times Ctrl+U clears the box: once for the text of each line and once for each break, and once more for the line the caret is on.
     pub(crate) fn clear_presses(&self) -> Option<usize> {
         match self {
@@ -871,7 +898,7 @@ impl Input {
             Self::RequestStop
             | Self::Dismiss { .. }
             | Self::Rewind {
-                key: RewindKey::Open,
+                key: RewindKey::Open | RewindKey::Cancel,
                 ..
             } => format!("send-keys -t {pane} Escape"),
             Self::Select { option, .. } => format!("send-keys -t {pane} -H {:02x}", b'0' + option),
@@ -933,7 +960,7 @@ impl Input {
             .chain(space.then(|| "Space".to_owned()))
             .collect(),
             Self::Rewind { key, .. } => vec![match key {
-                RewindKey::Open => "Escape",
+                RewindKey::Open | RewindKey::Cancel => "Escape",
                 RewindKey::Back => "Left",
                 RewindKey::Confirm => "Enter",
             }
@@ -1268,6 +1295,11 @@ impl Control {
             &target.pane_id,
             matches!(input, Input::Insert { .. }),
             editor_cursor,
+            if input.rewind_cancel() {
+                agent.pane_program()
+            } else {
+                None
+            },
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
@@ -1339,12 +1371,17 @@ impl Control {
         &mut self,
         pane: &str,
         seen: &[String],
+        cancel: bool,
         budget: &mut usize,
     ) -> Result<bool> {
         let rows = self
             .command(&format!("capture-pane -p -t {pane}"), budget)
             .await?;
-        Ok(shows_once(&rows, seen))
+        Ok(if cancel {
+            rewind_cancel_screen(&rows, seen)
+        } else {
+            shows_once(&rows, seen)
+        })
     }
     // Same exact bound pane, with the visible caret sampled on both sides of the screen read.
     async fn observe_async_other(
@@ -1509,7 +1546,7 @@ impl Control {
                 {
                     // A pane with no transcript is the agent's only by what it runs: another program in it gets no key.
                     let program = bound.source.agent.pane_program();
-                    if bound.source.view == View::Dialog
+                    if (bound.source.view == View::Dialog || input.rewind_cancel())
                         && self
                             .pane_program(&bound.destination.pane_id, budget)
                             .await?
@@ -1519,7 +1556,12 @@ impl Control {
                         return Err(screen());
                     }
                     if !self
-                        .screen_shows(&bound.destination.pane_id, seen, budget)
+                        .screen_shows(
+                            &bound.destination.pane_id,
+                            seen,
+                            input.rewind_cancel(),
+                            budget,
+                        )
                         .await?
                     {
                         self.chat = Some(bound);
@@ -2805,10 +2847,15 @@ mod tests {
         .is_err());
     }
 
-    /// Rewind has three keys and no other: Escape, Left and Enter, each for the screen it was read from, and only for Codex.
+    /// Rewind has four named actions and no other: Escape, Left and Enter, each for the screen it was read from, and only for Codex.
     #[test]
-    fn a_rewind_key_is_one_of_three_and_only_for_the_screen_and_agent_it_belongs_to() {
-        for key in [RewindKey::Open, RewindKey::Back, RewindKey::Confirm] {
+    fn a_rewind_key_is_closed_and_only_for_the_screen_and_agent_it_belongs_to() {
+        for key in [
+            RewindKey::Open,
+            RewindKey::Back,
+            RewindKey::Confirm,
+            RewindKey::Cancel,
+        ] {
             assert!(rewind(key).validate().is_ok(), "{key:?}");
             assert!(rewind(key)
                 .validate_for(&ordinary_source_for(Agent::Codex))
@@ -2837,7 +2884,7 @@ mod tests {
         working.insert(0, "• Working (3s • esc to interrupt)".into());
         assert!(wrong(RewindKey::Open, working));
         assert!(wrong(RewindKey::Back, dialog()));
-        // The wire form is closed: a key name that is not one of the three, or a field that is not named, is refused.
+        // The wire form is closed: a key name outside the closed set, or a field that is not named, is refused.
         let seen = serde_json::to_string(&recorded_tail(REWIND_TRANSCRIPT, 4)).unwrap();
         for wire in [
             format!(r#"{{"kind":"rewind","key":"back","seen":{seen}}}"#),
@@ -2855,6 +2902,37 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Input>(&wire).is_err(), "{wire}");
         }
+    }
+
+    #[test]
+    fn rewind_cancel_wire_requires_the_exact_escape_back_footer() {
+        let wire = |seen: Vec<String>| {
+            serde_json::from_value::<Input>(serde_json::json!({
+                "kind": "rewind", "key": "cancel", "seen": seen
+            }))
+        };
+        let seen = recorded_tail(REWIND_TRANSCRIPT, 4);
+        let mut current = REWIND_TRANSCRIPT
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        assert!(rewind_cancel_screen(&current, &seen));
+        current.push("› Something else".into());
+        assert!(!rewind_cancel_screen(&current, &seen));
+        let cancel = wire(seen.clone()).unwrap();
+        assert!(cancel
+            .validate_for(&ordinary_source_for(Agent::Codex))
+            .is_ok());
+        assert_eq!(cancel.keys("%12").unwrap(), "send-keys -t %12 Escape");
+        assert!(wire(recorded_tail(REWIND_HINT, 5))
+            .unwrap()
+            .validate()
+            .is_err());
+        let no_escape = seen
+            .into_iter()
+            .map(|row| row.replace(" · esc back", ""))
+            .collect();
+        assert!(wire(no_escape).unwrap().validate().is_err());
     }
 
     /// The pane is compared with the rows of the recorded screen the key was read from: the same screen takes the key, the transcript with a prompt changed or gone does not.
@@ -2882,6 +2960,7 @@ mod tests {
             (RewindKey::Open, "Escape", "1b"),
             (RewindKey::Back, "Left", "1b 5b 44"),
             (RewindKey::Confirm, "Enter", "0d"),
+            (RewindKey::Cancel, "Escape", "1b"),
         ] {
             let input = rewind(key);
             assert_eq!(input.dialog_keys(), [names]);

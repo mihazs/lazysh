@@ -3145,6 +3145,8 @@ export const english = {
   agentRewind: "Rewind to an earlier message",
   agentRewindChoose: "Select a recent prompt to rewind the conversation and edit it. File changes are unchanged.",
   agentRewindUnavailable: "Rewind is held until the current conversation and input can be verified.",
+  agentRewindRecover: "Recover the rewind",
+  agentRewindRecoveryUnavailable: "The rewind screen cannot be dismissed safely in this session. Input remains held.",
   agentRewindEdit: "Edit and resend from here",
   agentRewinding: "Rewinding the conversation…",
   agentRewindBusy: "Codex is not idle, or its screen cannot be read. Nothing was pressed.",

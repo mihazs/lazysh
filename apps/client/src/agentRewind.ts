@@ -41,9 +41,9 @@ export function readRewind(screen: readonly string[]): RewindScreen {
 /** How many times Left is pressed to go from the last prompt to prompt `index` of `prompts`: the prompts after it. -1 when `index` is no prompt. */
 export const stepsBack = (prompts: readonly unknown[], index: number) => index >= 0 && index < prompts.length ? prompts.length - 1 - index : -1;
 
-export type RewindFailure = 'busy' | 'draft' | 'screen' | 'refused' | 'unread';
+export type RewindFailure = 'busy' | 'draft' | 'screen' | 'refused' | 'unread' | 'recovery';
 export type Rewound = Readonly<{ok: true; text?: string; /** The prompt that came back is the one chosen. */ same?: boolean} | {ok: false; reason: RewindFailure}>;
-type Dependencies = Readonly<{
+export type Dependencies = Readonly<{
   /** The pane's rows, read again from the host. */ read: () => Promise<readonly string[]>;
   /** One guarded key: false when the host did not press it. */ answer: (answer: Extract<DialogAnswer, {kind: 'rewind'}>) => Promise<boolean>;
   pause?: (milliseconds: number) => Promise<void>;
@@ -83,4 +83,18 @@ export async function rewindCodex({read, answer, pause = ms => new Promise(resol
     await pause(150);
   }
   return {ok: false, reason: 'unread'};
+}
+
+
+/** The known rewind footer is the only screen on which recovery may press Escape. Never retry uncertainty. */
+export async function dismissRewind({read,answer,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}:Dependencies,allowed:boolean):Promise<Rewound>{
+  const screen=readRewind(await read());
+  if(screen.kind==='idle')return {ok:true};
+  if(!allowed||screen.kind!=='transcript'||!screen.rows.at(-1)?.trim().endsWith('· esc back'))return {ok:false,reason:'recovery'};
+  if(!await answer({kind:'rewind',key:'cancel',seen:screen.rows}))return {ok:false,reason:'refused'};
+  for(let attempt=0;attempt<60;attempt++){
+    if(readRewind(await read()).kind==='idle')return {ok:true};
+    await pause(150);
+  }
+  return {ok:false,reason:'recovery'};
 }

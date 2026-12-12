@@ -15,7 +15,7 @@ const rewound=(word:string)=>dialogScreen('codex-0.174.0-rewind-reverted').map(r
 type Pane='idle'|'hint'|'transcript'|'reverted';
 /** Codex 0.174.0 in Zellij pane 7, drawn from the recorded screens: Esc shows the hint, Esc again the transcript, Left moves one prompt back, Enter puts the prompt in its box. */
 function codex(agent:'Codex'|'Claude Code'='Codex',state='done') {
-  const host={agent,state,pane:'idle' as Pane,selected:words.length-1,draft:false,keys:[] as string[]};
+  const host={agent,state,pane:'idle' as Pane,selected:words.length-1,draft:false,failBack:false,keys:[] as string[]};
   const rows=()=>host.pane==='idle'?dialogScreen(host.draft?'codex-input-typed':'codex-input-empty'):host.pane==='hint'?dialogScreen('codex-0.174.0-rewind-hint'):host.pane==='transcript'?dialogScreen('codex-0.174.0-rewind-transcript'):rewound(words[host.selected]);
   vi.mocked(invoke).mockImplementation(async(command,args)=>{
     if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:'the-session',agent:host.agent,project:'/work',state:host.state,updatedAt:new Date().toISOString(),summary:'Done',paneId:'zellij:work:7',eventCount:3}]};
@@ -27,6 +27,7 @@ function codex(agent:'Codex'|'Claude Code'='Codex',state='done') {
       const input=(args as {input:{kind:string;key:'open'|'back'|'confirm';seen:string[]}}).input;
       // The host presses a key for the screen it was read from, once, and for nothing else.
       if(input.kind!=='rewind'||!rows().some((_,start)=>input.seen.every((row,offset)=>rows()[start+offset]?.trimEnd()===row.trimEnd())))throw new Error('refused');
+      if(host.failBack && input.key==='back')throw new Error('refused');
       host.keys.push(input.key);
       if(input.key==='open')host.pane=host.pane==='idle'?'hint':'transcript';
       else if(input.key==='back')host.selected--;
@@ -106,6 +107,17 @@ describe('rewinding a Codex conversation from the Agent view in a Zellij pane',(
     host.state='working';await advance(6000);
     expect(screen.queryByRole('region',{name:'Rewind to an earlier message'})).toBeNull();
     expect(host.keys).toEqual([]);
+  });
+  it('keeps partial rewind recovery native when this backend cannot prove dismissal',async()=>{
+    const host=codex(),shown=vi.fn();host.failBack=true;await mount(shown);
+    const chooser=await openChooser();
+    await click(within(chooser).getByRole('button',{name:prompt('bravo')}));
+    await click(within(chooser).getByRole('button',{name:'Edit and resend from here'}));
+    expect(host.keys).toEqual(['open','open']);
+    await click(within(chooser).getByRole('button',{name:'Cancel'}));
+    expect(chooser.isConnected).toBe(true);
+    expect(host.keys).toEqual(['open','open']);expect(shown).not.toHaveBeenCalled();
+    expect(within(chooser).queryByRole('button',{name:'Show terminal'})).toBeNull();
   });
   it('says what is wrong and presses nothing when the agent input box holds a draft',async()=>{
     const host=codex();host.draft=true;
