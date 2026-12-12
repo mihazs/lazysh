@@ -1,4 +1,4 @@
-import {mkdir,readdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,open,readdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {OwnedProcess,SshFixture,androidSshCleanup,nativeReportCases,ownedDeviceCleanup,ownedEmulator,ownedSoftwareKeyboard,retainInstrumentationReport} from './androidSsh';
 
@@ -37,7 +37,42 @@ function validateCases(text:string,expected:Cases) {
 }
 
 /** What one owned-device run of native-terminal instrumentation classes needs: the classes, the cases that must each pass once, and where the results go. */
-export type TerminalCaseRun={title:string;classes:readonly string[];cases:Cases;evidenceName:string;evidence:readonly string[];arguments?:readonly string[];keyboard?:Parameters<typeof ownedSoftwareKeyboard>[3];moshBinary?:string};
+export type TerminalCaseRun={title:string;classes:readonly string[];cases:Cases;evidenceName:string;evidence:readonly string[];arguments?:readonly string[];keyboard?:Parameters<typeof ownedSoftwareKeyboard>[3];moshBinary?:string;observePtySize?:true};
+
+/** Observe only calls to stty size in the owned interactive shell. Its output and status still go to the caller. */
+export async function watchOwnedPtySize(fixture:SshFixture) {
+  const receipt=join(fixture.directory,'no-profile.pty-size-events');
+  await writeFile(receipt,'',{mode:0o600,flag:'wx'});
+  await writeFile(join(fixture.directory,'no-profile'),String.raw`
+printf 'shell\n' >> "$ENV.pty-size-events"
+stty() {
+  if [ "$#" -ne 1 ] || [ "$1" != size ]; then
+    command stty "$@"
+    return
+  fi
+  printf 'query\n' >> "$ENV.pty-size-events"
+  if command stty size; then
+    printf 'reply\n' >> "$ENV.pty-size-events"
+    return 0
+  else
+    status=$?
+    printf 'error\n' >> "$ENV.pty-size-events"
+    return "$status"
+  fi
+}
+`,{mode:0o600,flag:'wx'});
+  return async () => {
+    const file=await open(receipt,'r');
+    try {
+      const bytes=Buffer.alloc(128);
+      const {bytesRead}=await file.read(bytes);
+      const text=bytes.toString('utf8',0,bytesRead);
+      return bytesRead<bytes.length && /^(?:(?:shell|query|reply|error)\n)*$/.test(text)
+        ? {events:text.split('\n').filter(Boolean)}
+        : {invalid:true};
+    } finally {await file.close();}
+  };
+}
 
 /**
  * The real terminal core inside the packaged app (#2145): an owned OpenSSH on this host is the local process whose shell output the app's
@@ -53,6 +88,7 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
   let remote:string|undefined,primary=false;
   let keyboard:Awaited<ReturnType<typeof ownedSoftwareKeyboard>>|undefined;
   try {
+    const observePtySize=run.observePtySize?await watchOwnedPtySize(fixture):undefined;
     if(run.keyboard)keyboard=await ownedSoftwareKeyboard(adb,serial,5000,run.keyboard);
     if(!run.moshBinary) {
       await device(['reverse','--no-rebind',`tcp:${fixture.port}`,`tcp:${fixture.port}`]);reverses.push(fixture.port);
@@ -83,6 +119,13 @@ export async function runTerminalCases(run:TerminalCaseRun,root=resolve(import.m
       console.error(`Gradle output, last 6000 characters:\n${(gradle.stdout+gradle.stderr).slice(-6000)}`);
       await keepDeviceEvidence(device,evidenceTo).catch(()=>[]);
       throw failure;
+    } finally {
+      if(observePtySize) {
+        try {
+          await mkdir(evidenceTo,{recursive:true});
+          await writeFile(join(evidenceTo,'host-pty-size.json'),JSON.stringify(await observePtySize()));
+        } catch {console.warn('Owned PTY size evidence unavailable');}
+      }
     }
     const reports=(await readdir(report,{recursive:true})).filter(name=>name.endsWith('.xml'));
     if(reports.length!==1)throw new Error(`Expected one ${run.title} report`);
@@ -117,7 +160,7 @@ export const sessionSelection=sessionCases.map(([className,name])=>`${className}
 export const validateNativeSessionReport=(text:string)=>validateCases(text,sessionCases);
 /** The CI emulator has no GPU the shipping policy accepts, so its run asks for the debug software switch; Waydroid's does not need it. */
 export const androidNativeSessionAcceptance=(root?:string,softwareGpu=true)=>runTerminalCases({title:'native session',classes:acceptanceCases.map(([className,name])=>`${className}#${name}`),cases:acceptanceCases,
-  evidenceName:'native-session-evidence',evidence:['native-session.json'],keyboard:softwareGpu?'aosp-latin':undefined,arguments:softwareGpu?['lazyshSoftwareGpu=true']:[]},root);
+  evidenceName:'native-session-evidence',evidence:['native-session.json'],keyboard:softwareGpu?'aosp-latin':undefined,arguments:softwareGpu?['lazyshSoftwareGpu=true']:[],observePtySize:true},root);
 
 export const androidNativeMoshResize=(moshBinary:string)=>runTerminalCases({title:'native Mosh resize',classes:sessionSelection,cases:sessionCases,
   evidenceName:'native-mosh-resize-evidence',evidence:['native-mosh-resize.json'],arguments:['lazyshSoftwareGpu=true'],moshBinary});

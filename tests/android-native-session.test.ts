@@ -1,8 +1,10 @@
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {stripVTControlCharacters} from 'node:util';
 import {nativeBenchmarkInstrumentationCommand} from '../apps/client/bench/androidNativeBench';
-import {androidNativeMoshResize,androidNativeSessionAcceptance,classArgument,sessionCases,sessionSelection,validateNativeSessionReport} from './support/androidTerminalCore';
+import {androidNativeMoshResize,androidNativeSessionAcceptance,classArgument,sessionCases,sessionSelection,validateNativeSessionReport,watchOwnedPtySize} from './support/androidTerminalCore';
+import {SshFixture} from './support/sshFixture';
 
 const report=(rows:string[])=>`<?xml version="1.0"?><testsuites><testsuite tests="${rows.length}">${rows.join('')}</testsuite></testsuites>`;
 const row=([className,name]:readonly [string,string],body='')=>`<testcase name="${name}" classname="${className}" time="1">${body}</testcase>`;
@@ -40,6 +42,24 @@ test('the packaged benchmark selects only its own AndroidJUnitRunner method and 
 });
 
 // The case needs the x86_64 debug APK built with the native-terminal feature and an explicitly selected emulator or Waydroid guest.
+test.skipIf(process.env.LAZYSH_TEST_PTY_SIZE_OBSERVATION!=='1')('the owned SSH shell reports PTY size execution without changing output or exit status',async()=>{
+  const fixture=await SshFixture.start();
+  try {
+    const readPtySize=async()=>{
+      const shell=await fixture.client();
+      shell.child.stdin!.end("stty rows 19 cols 71\necho pa=$(stty size)\nstty size </dev/null 2>/dev/null || printf 'FAILED\\n'\nexit\n");
+      const output=stripVTControlCharacters(await shell.finish('owned SSH PTY size',5000)).replaceAll('\r','').split('\n');
+      return output.filter(line=>line==='pa=19 71'||line==='FAILED');
+    };
+    const baseline=await readPtySize();
+    expect(baseline).toEqual(['pa=19 71','FAILED']);
+    const observe=await watchOwnedPtySize(fixture);
+    expect(await observe()).toEqual({events:[]});
+    expect(await readPtySize()).toEqual(baseline);
+    expect(await observe()).toEqual({events:['shell','query','reply','query','error']});
+  } finally {await fixture.stop();}
+},15_000);
+
 test.skipIf(process.env.LAZYSH_ANDROID_UI_NATIVE_SESSION!=='1')('actual Android app opens a native session through its real UI, draws the shell on a surface and takes typing',async()=>{
   await androidNativeSessionAcceptance(undefined,process.env.LAZYSH_ANDROID_SOFTWARE_GPU!=='0');
 },1_000_000);
