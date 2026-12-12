@@ -17,7 +17,7 @@ export async function showAgent(agent:ReportingAgent,expected:string) {
     agent.gui.stage='owned Agent view follow';
     const rows=await agent.log().then(rows=>rows.length?rows:undefined).catch(()=>undefined);
     const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
-      expectedSubmitted:rows?.includes(`SUBMIT ${expected}`)??null,
+      expectedSubmitted:rows?.includes(`SUBMIT ${expected.replace(/^Answered: /,'')}`)??null,
       steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|CLAUDE_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
     const report=agent instanceof TmuxReportingAgent?await agent.reportBindingEvidence().catch(()=>({store:'unavailable'})):undefined;
     const reason=error instanceof Error?error.message:String(error);
