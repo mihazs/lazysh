@@ -26,7 +26,7 @@ type Destination=Readonly<{generation:string;sessionId:string;windowId:string;pa
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
 export type HerdrDestination=Readonly<{workspace:string;tab:string;pane:string;terminal:string;runtimeGeneration:string;viewport:Readonly<{x:number;y:number;width:number;height:number}>}>;
 type Prepared=Readonly<{kind:'prepared';candidate:string;destination:HerdrDestination}>;
-type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean}>;
+type ManagedFeatures=Readonly<{pickSpace:boolean;asyncQuestions:boolean;advancedAsyncQuestions:boolean;blockingNotes?:boolean;blockingPages?:boolean;asyncOther?:boolean;freshTheme?:boolean}>;
 type Binding=Readonly<{receipt:string;destination?:Destination|HerdrDestination;nextOperation:number;managedFeatures?:ManagedFeatures;/** Stock Herdr: nothing was prepared on the host, so there is no receipt to release. */stock?:true}>;
 /** The agent a stock Herdr host is asked to type into; the host re-checks that the pane still shows this session. */
 export type StockTarget=Readonly<{herdrSession:string;pane:string;terminal:string;agent:'claude'|'codex';agentSessionId:string}>;
@@ -98,7 +98,7 @@ export function parseHerdrCapabilities(value:unknown):ManagedFeatures {
      (row.advancedAsyncQuestions&&!row.asyncQuestions))throw invalid();
   return Object.freeze({pickSpace:row.pickSpace,asyncQuestions:row.asyncQuestions,advancedAsyncQuestions:row.advancedAsyncQuestions});
 }
-export function parseHerdrBlockingQuestionCapability(value:unknown,kind:'blocking_question_capability'|'blocking_question_pages_capability'|'async_other_capability'='blocking_question_capability'):boolean {
+export function parseHerdrBlockingQuestionCapability(value:unknown,kind:'blocking_question_capability'|'blocking_question_pages_capability'|'async_other_capability'|'fresh_theme_capability'='blocking_question_capability'):boolean {
   const row=record(value,['kind','supported']);
   if(row.kind!==kind||typeof row.supported!=='boolean')throw invalid();
   return row.supported;
@@ -173,7 +173,7 @@ function nativeFailure(error:unknown,backend:TerminalInputLabels['backend'],stoc
 
 export type TerminalDestination=Destination|HerdrDestination;
 /** What an automatically bound input offers its caller; `send` and `stop` do nothing while `ready` is false. */
-export type TerminalControl=Readonly<{ready:boolean;busy:boolean;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;dialogText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;send:()=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
+export type TerminalControl=Readonly<{ready:boolean;busy:boolean;/** The bound host compares the Codex async question screen before a modified key or text. */asyncQuestions?:boolean;advancedAsyncQuestions?:boolean;inspectAsyncOther?:(seen:readonly string[])=>Promise<AsyncOtherEditor|undefined>;pickSpace?:boolean;dialogText?:boolean;blockingNotes?:boolean;blockingPages?:boolean;freshTheme?:boolean;/** Binding was refused or lost: only an explicit reconnect or Stage remains. */failed:boolean;send:()=>void;stop:()=>void;/** Bind again, then send the draft once. */retry:()=>void;/** Bind again without sending a draft or input. */rebind?:()=>void;/** One dialog key sequence through the same receipt, one guarded input at a time; false when nothing was sent. */answer:DialogAnswerer;/** One Shift+Tab; the mode the agent's status line showed afterwards, undefined when nothing was sent. */cycleMode:()=>Promise<PermissionMode|undefined>;
   /** Why the last bind or send failed, for the caller to present; `uncertain` once writing may have begun. */problem?:TerminalProblem}>;
 export type TerminalProblem=Readonly<{key:FailureKey|'agentComposerWrongPane';raw?:string;uncertain:''|'keys'|'paste'}>;
 
@@ -295,6 +295,11 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
         try {managedFeatures=parseHerdrCapabilities(await call({kind:'capabilities'}));}
         catch {managedFeatures=noManagedFeatures;}
         if(!current(original)){release(value.receipt);return;}
+        if(source.agent==='claude'&&source.view==='dialog') {
+          try {managedFeatures=Object.freeze({...managedFeatures,freshTheme:parseHerdrBlockingQuestionCapability(await call({kind:'fresh_theme_capability'}),'fresh_theme_capability')});}
+          catch {/* Older guards continue to support fresh folder trust. */}
+          if(!current(original)){release(value.receipt);return;}
+        }
         if(source.agent==='codex'&&source.view!=='dialog'&&managedFeatures.asyncQuestions) {
           // The new optional proof leaves the original three strict fields wire-compatible.
           let blockingNotes=false,blockingPages=false,asyncOther=false;
@@ -333,7 +338,8 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   const pickSpace=labels.backend==='herdr'&&!binding?.stock?binding?.managedFeatures?.pickSpace===true:undefined;
   const blockingNotes=source.view!=='dialog'&&source.agent==='codex'&&!binding?.stock&&(labels.backend==='tmux'||(labels.backend==='herdr'&&binding?.managedFeatures?.blockingNotes===true));
   const blockingPages=blockingNotes&&(labels.backend==='tmux'||binding?.managedFeatures?.blockingPages===true);
-  useEffect(()=>{onControl?.({ready,busy,asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,blockingNotes,blockingPages]);
+  const freshTheme=binding?.managedFeatures?.freshTheme===true;
+  useEffect(()=>{onControl?.({ready,busy,...freshTheme&&{freshTheme},asyncQuestions,advancedAsyncQuestions,inspectAsyncOther:asyncOther?seen=>latestInspect.current(seen):undefined,pickSpace,dialogText:source.view!=='dialog',blockingNotes,blockingPages,failed:refused,problem,send:()=>void latestInput.current('send'),stop:()=>void stopAgent(),answer:body=>latestInput.current(body),cycleMode:async()=>{landed.current=undefined;return await latestInput.current({kind:'cycle_mode'})?landed.current:undefined;},retry:()=>{retrying.current=true;void choose();},rebind:()=>{retrying.current=false;void choose();}});},[onControl,ready,busy,refused,problemKey,binding?.stock,labels.backend,source.agent,source.view,asyncQuestions,advancedAsyncQuestions,asyncOther,pickSpace,blockingNotes,blockingPages,freshTheme]);
   useEffect(()=>()=>onControl?.(undefined),[onControl]);
   const afterComposition=useRef<{kind:'send'|'request_stop';binding:Binding|undefined;context:string}|undefined>(undefined);
   useEffect(()=>{const pending=afterComposition.current;if(pending && !composing.current){afterComposition.current=undefined;if(pending.binding && owned.current===pending.binding && current(pending.context))void input(pending.kind);}});

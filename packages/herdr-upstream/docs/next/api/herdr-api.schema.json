@@ -5529,6 +5529,22 @@
         {
           "properties": {
             "method": {
+              "const": "lazysh.guard.fresh_theme_capability",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ObserveParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
               "const": "lazysh.guard.observe_async_other",
               "type": "string"
             },
@@ -10288,6 +10304,22 @@
                 },
                 "type": {
                   "const": "guard_async_other_capability",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "supported"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "supported": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "guard_fresh_theme_capability",
                   "type": "string"
                 }
               },

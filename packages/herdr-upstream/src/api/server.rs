@@ -620,6 +620,7 @@ pub(crate) fn api_method_name(method: &Method) -> &'static str {
             "lazysh.guard.blocking_question_pages_capability"
         }
         Method::GuardAsyncOtherCapability(_) => "lazysh.guard.async_other_capability",
+        Method::GuardFreshThemeCapability(_) => "lazysh.guard.fresh_theme_capability",
         Method::GuardObserveAsyncOther(_) => "lazysh.guard.observe_async_other",
         Method::GuardScrollHistory(_) => "lazysh.guard.scroll_history",
         Method::GuardPrepare(_) => "lazysh.guard.prepare",

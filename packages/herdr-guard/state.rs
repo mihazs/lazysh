@@ -307,7 +307,7 @@ impl Registry {
         if binding
             .target
             .dialog_process
-            .is_some_and(|process| !input.fresh_trust_action(process.0))
+            .is_some_and(|process| !input.fresh_dialog_action(process.0))
         {
             return Err("guard_invalid");
         }

@@ -158,7 +158,7 @@ impl HeadlessServer {
 
 use crate::api::schema::{ErrorBody, ErrorResponse, Method, ResponseResult, SuccessResponse};
 use crate::guarded_input::protocol::{
-    fresh_trust_at_end, observed_async_other, observed_empty_other_for_text, shows_once,
+    fresh_dialog_at_end, observed_async_other, observed_empty_other_for_text, shows_once,
     Cancellation, ClientChallenge, Commit, DialogAgent, DialogKey, DialogProcess, Input,
     OtherEditKey, PreparedReply, CHALLENGE_KIND, CHALLENGE_TTL,
 };
@@ -263,6 +263,10 @@ impl HeadlessServer {
             &message.request.method,
             Method::GuardAsyncOtherCapability(_)
         );
+        let fresh_theme_probe = matches!(
+            &message.request.method,
+            Method::GuardFreshThemeCapability(_)
+        );
         let blocking_pages_probe = matches!(
             &message.request.method,
             Method::GuardBlockingQuestionPagesCapability(_)
@@ -290,6 +294,7 @@ impl HeadlessServer {
             Method::GuardCapabilities(params)
             | Method::GuardBlockingQuestionCapability(params)
             | Method::GuardBlockingQuestionPagesCapability(params)
+            | Method::GuardFreshThemeCapability(params)
             | Method::GuardAsyncOtherCapability(params) => self
                 .guarded_input
                 .as_mut()
@@ -298,7 +303,9 @@ impl HeadlessServer {
                     registry.observed_client(&params.boot, &params.ownership, Instant::now())
                 })
                 .map(|_| {
-                    if async_other_probe {
+                    if fresh_theme_probe {
+                        ResponseResult::GuardFreshThemeCapability { supported: true }
+                    } else if async_other_probe {
                         ResponseResult::GuardAsyncOtherCapability { supported: true }
                     } else if blocking_pages_probe {
                         ResponseResult::GuardBlockingQuestionPagesCapability { supported: true }
@@ -630,7 +637,7 @@ impl HeadlessServer {
             } else if input.seen().is_some_and(|seen| {
                 let screen = runtime.visible_text();
                 !shows_once(&screen, seen)
-                    || (target.dialog_process.is_some() && !fresh_trust_at_end(&screen, seen))
+                    || (target.dialog_process.is_some() && !fresh_dialog_at_end(&screen, seen))
             }) {
                 return Err("guard_stale");
             }
