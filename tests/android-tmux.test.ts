@@ -366,7 +366,7 @@ for(const kind of ['tmux','rmux'] as const) {
       await wait(()=>client!.stdout.includes(beta.marker));
       await client.stop();
       await owned.verifyDetachedAndReattached();
-      expect(owned.diagnostic()).toEqual({schemaVersion:1,history:[0,1,0,1,0],defaultHistory:[],modes:[0],views:['alpha','beta'],windows:2,server:{state:'running',exit:null,signal:'none'}});
+      expect(owned.diagnostic()).toEqual({schemaVersion:1,history:[0,1,0,1,0],defaultHistory:[],modes:[0],views:['alpha','beta'],windows:2,extraWindow:'not-observed',server:{state:'running',exit:null,signal:'none'}});
       if(kind==='tmux') {
         // A still-attached control-mode client, like the app's Jump binding, whose reader no
         // longer drains its output must not break teardown: retiring SSH ends it first.
@@ -431,11 +431,13 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     const tmux=hostTmux(owned);
     // Nothing happened yet, then a window that is still open: neither is the app's final state.
     await expect(owned.verifyWindowLifecycle()).rejects.toThrow('Owned tmux window create, rename and close were not observed');
+    expect(owned.diagnostic().extraWindow).toBe('not-observed');
     const [created,renamed]=owned.metadata().lifecycle;
     // The exact commands the app sends for New window (Workspaces panel), Rename window and the tab strip's Close.
     const session=(await tmux("list-sessions -F '#{session_id}'")).trim();
     await tmux(`new-window -d -t '${session}' -n '${created}' -c '${owned.ssh.directory}'`);
     await owned.observe();
+    expect(owned.diagnostic().extraWindow).toBe('present');
     const added=(await tmux("list-windows -F '#{window_id}|#{window_name}'")).split('\n').find(line=>line.endsWith(`|${created}`))!.split('|')[0];
     await expect(owned.verifyWindowLifecycle()).rejects.toThrow('Owned tmux window create, rename and close were not observed');
     await tmux(`rename-window -t '${added}' '${renamed}'`);
@@ -444,7 +446,7 @@ test.skipIf(process.platform!=='linux' || !process.env.LAZYSH_TEST_TMUX)('owned 
     await tmux(`kill-window -t '${added}'`);
     await owned.verifyWindowLifecycle();
     // The original windows and panes were never touched.
-    expect(owned.diagnostic().windows).toBe(2);
+    expect(owned.diagnostic()).toMatchObject({windows:2,extraWindow:'closed'});
   } finally {
     await owned.stop();
   }
