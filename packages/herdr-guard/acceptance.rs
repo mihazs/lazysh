@@ -1386,10 +1386,12 @@ fn codex_status_uses_bracketed_paste_and_only_writes_horizontal_keys_to_the_live
 
     let seen: Vec<_> = status.lines().collect();
     let pick = json!({"kind":"pick","rows":2,"across":true,"enter":false,"seen":seen});
-    assert!(display
-        .send_guarded(&fixture, "status", answer(&binding, 2, pick.clone()))
-        .get("error")
-        .is_none());
+    let moved = display.send_guarded(&fixture, "status", answer(&binding, 2, pick.clone()));
+    assert!(
+        moved.get("error").is_none(),
+        "owned status tab move was refused: {}",
+        moved["error"]["message"].as_str().unwrap_or("unclassified")
+    );
     let keys = [slash.as_slice(), b"\x1b[C\x1b[C"].concat();
     wait_bytes(&fixture, "status", &keys);
 
