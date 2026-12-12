@@ -2922,6 +2922,7 @@ export const english = {
   agentFormNotTicked: "The row did not change, so nothing more was sent. Wait for a live update.",
   agentDialogUnrecognized: "This dialog is not recognized yet. Waiting for a live update.",
   agentViewTerminal: "Terminal",
+  agentViewRecheckingDraft: "Rechecking the conversation. You can keep editing your draft.",
   agentViewFinding: "Looking for the agent in this terminal…",
   agentViewNoConversation: "No agent conversation for this terminal.",
   agentViewPartial: "The last {{agent}} report names this pane, but its conversation is unavailable. Turn on reported history in the companion, and update the companion, to follow it here.",

@@ -2921,6 +2921,7 @@ const translations = {
   agentFormNotTicked: ["A linha não mudou, então nada mais foi enviado. Aguarde uma atualização.", "La fila no cambió, así que no se envió nada más. Espera una actualización."],
   agentDialogUnrecognized: ["Este diálogo ainda não foi reconhecido. Aguardando uma atualização ao vivo.", "Este diálogo aún no se ha reconocido. Esperando una actualización en vivo."],
   agentViewTerminal: ["Terminal", "Terminal"],
+  agentViewRecheckingDraft: ["Verificando a conversa novamente. Você pode continuar editando o rascunho.", "Volviendo a comprobar la conversación. Puedes seguir editando el borrador."],
   agentViewFinding: ["Procurando o agente neste terminal…", "Buscando el agente en este terminal…"],
   agentViewNoConversation: ["Nenhuma conversa de agente para este terminal.", "No hay ninguna conversación de agente para este terminal."],
   agentViewPartial: ["O último relato de {{agent}} indica este painel, mas a conversa não está disponível. Ative o histórico informado no companion e atualize o companion para acompanhá-la aqui.", "El último informe de {{agent}} señala este panel, pero su conversación no está disponible. Activa el historial notificado en el companion y actualiza el companion para seguirla aquí."],

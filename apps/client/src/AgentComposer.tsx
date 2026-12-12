@@ -52,11 +52,13 @@ const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kin
 /** The message box of the Agent view: always present under a followed conversation.
  * With a proof the input binds itself to the proven pane and Send goes straight to the agent's terminal; without one
  * the explicit destination confirmation stays. Unverified sessions retain a native draft without writing input. */
-export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
+export default function AgentComposer({sessionId,hostId,conversation,access,invoke,shown,labels,proof,stage,rechecking=false,prompts=[],queuedPrompts=[],onSubmitted,holdSend:dialogReported=false,running=false,cwd,roster,onOpenTerminal,quickTerminal,screen}:{
   sessionId:string;
   /** The saved host, so an unsent draft is the same one after a reload or a new connection. */
   hostId:string;conversation:BoundConversation;access:AccessLease;invoke:ReturnType<typeof bindProtectedInvoke>;shown:boolean;
   labels?:TerminalInputLabels;proof?:ComposerProof;stage:boolean;
+  /** Preserve the editor while the Agent view rechecks a previously bound conversation. */
+  rechecking?:boolean;
   /** What the conversation already holds as the person's prompts, so a receipt settles from the transcript. */
   prompts?:readonly string[];
   queuedPrompts?:readonly string[];
@@ -96,7 +98,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const closeMenu=useCallback((restoreFocus:boolean)=>{setAttachmentOpen(false);if(restoreFocus)clipButton.current?.focus({preventScroll:true});},[]);
   const clipboardRead=useRef<AbortController|null>(null);
   useEffect(()=>{setClipboardBusy(false);setClipboardError('');return ()=>{clipboardRead.current?.abort();clipboardRead.current=null;};},[key]);
-  const [control,setControl]=useState<TerminalControl>();
+  const [boundControl,setControl]=useState<TerminalControl>();
+  const control=rechecking?undefined:boundControl;
   const [reconnectDraft,setReconnectDraft]=useState<{key:string;draft:string}>();
   // The view answers dialogs through the same bound input.
   useEffect(()=>{publishComposerControl(sessionId,control);return()=>publishComposerControl(sessionId,undefined);},[sessionId,control]);
@@ -149,7 +152,8 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const zellij=useMemo<ZellijTarget|undefined>(()=>proof?.kind==='zellij' && guarded ? Object.freeze({zellijSession:proof.session,pane:proof.pane,agent:guarded}) : undefined,[proofKey,guarded]);
   // A dialog the report names, or one the screen shows, takes Enter and typed keys itself.
   const questionPending=useQuestionCard(sessionId);
-  const holdSend=useDialogOpen(sessionId) || dialogReported || questionPending;
+  const dialogOpen=useDialogOpen(sessionId);
+  const holdSend=rechecking || dialogOpen || dialogReported || questionPending;
   // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
   const docked=useDocked(sessionId),wasDocked=useRef(false);
   useEffect(()=>{if(wasDocked.current && !docked && takeRefocus(sessionId))field.current?.focus({preventScroll:true});wasDocked.current=docked;},[docked,sessionId]);
@@ -165,7 +169,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const suggested=usePromptSuggestion({screen,agent:agentNames[conversation.agent],active:shown,hold:holdSend || !!control?.busy});
   const suggestion=draft?undefined:suggested;
   const useSuggestion=()=>{if(!suggestion)return;edit(suggestion);wantCaret.current=suggestion.length;field.current?.focus({preventScroll:true});};
-  const live=shown && !!labels && !!source && access.current();
+  const live=shown && !rechecking && !!labels && !!source && access.current();
   const ready=!!control?.ready;
   // tmux takes a long prompt as one bounded paste; a Herdr pane takes what `send` takes.
   const bytes=draftLimit(labels?.backend??'tmux',true);
