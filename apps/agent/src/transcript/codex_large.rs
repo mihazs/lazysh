@@ -11,13 +11,11 @@ use std::{
 const MAX_SOURCE: u64 = 1024 * 1024 * 1024;
 const MAX_RECORD: u64 = 16 * 1024 * 1024;
 const MAX_RETAINED: usize = 8 * 1024 * 1024;
-const MAX_RECORDS: usize = 100_000;
 
 pub(super) struct Capture {
     pub records: Vec<(u64, Value)>,
     pub digest: [u8; 32],
     pub offset: u64,
-    pub count: usize,
     pub omitted: bool,
 }
 
@@ -39,13 +37,11 @@ pub(super) fn capture(
     let mut hash = Sha256::new();
     let mut offset = 0;
     let mut complete = 0;
-    let mut count = 0;
     let mut previous = None;
     let mut header = None;
     let mut retained = VecDeque::new();
     let mut retained_bytes = 0usize;
     let mut omitted = false;
-    let mut paginated = false;
     while offset < end {
         let line =
             super::read_record_line_bounded(&mut reader.by_ref().take(end - offset), MAX_RECORD)
@@ -74,17 +70,13 @@ pub(super) fn capture(
             if value["type"] != "session_meta" {
                 return Err(Error::InvalidEvent);
             }
-            paginated = value["payload"]["history_mode"] == "paginated";
-            header = Some((start, value.clone()));
-        }
-        count += 1;
-        if count > MAX_RECORDS {
-            return Err(Error::TooLarge);
-        }
-        super::codex_lineage::check_ordinal(&value, &mut previous, paginated)?;
-        if count == 1 {
+            let paginated = value["payload"]["history_mode"] == "paginated";
+            super::codex_lineage::check_ordinal(&value, &mut previous, paginated)?;
+            header = Some((start, value, paginated));
             continue;
         }
+        let (_, _, paginated) = header.as_ref().ok_or(Error::InvalidEvent)?;
+        super::codex_lineage::check_ordinal(&value, &mut previous, *paginated)?;
         if line.len() > MAX_RETAINED {
             retained.clear();
             retained_bytes = line.len();
@@ -114,7 +106,8 @@ pub(super) fn capture(
     if reader.get_ref().limit() != 0 {
         return Err(Error::InvalidEvent);
     }
-    let mut records = vec![header.ok_or(Error::InvalidEvent)?];
+    let (start, header, _) = header.ok_or(Error::InvalidEvent)?;
+    let mut records = vec![(start, header)];
     records.extend(
         retained
             .into_iter()
@@ -124,7 +117,6 @@ pub(super) fn capture(
         records,
         digest: hash.finalize().into(),
         offset: complete,
-        count,
         omitted,
     })
 }

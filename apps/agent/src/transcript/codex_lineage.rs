@@ -539,13 +539,6 @@ fn load(
         let captured =
             super::codex_large::capture(&mut original, &snapshot, length, cutoff.is_some())?;
         snapshot.same_file(&history.access.file(path)?)?;
-        history.scanned = history
-            .scanned
-            .checked_add(captured.count)
-            .ok_or(Error::TooLarge)?;
-        if history.scanned > MAX_RECORDS {
-            return Err(Error::TooLarge);
-        }
         meta = captured
             .records
             .first()
@@ -583,7 +576,7 @@ fn load(
                 meta = Some(value["payload"].clone());
             }
             history.scanned += 1;
-            if history.scanned > MAX_RECORDS {
+            if !allow_large && history.scanned > MAX_RECORDS {
                 return Err(Error::TooLarge);
             }
             check_ordinal(&value, &mut previous, false)?;
@@ -707,11 +700,16 @@ fn load(
             key: format!("{physical}:{offset}"),
             thread: thread.clone(),
         });
-        if history.records.len() > MAX_RECORDS {
+        if !allow_large && history.records.len() > MAX_RECORDS {
             return Err(Error::TooLarge);
         }
     }
-    if allow_large && (large || history.requires_index || *charged > MAX_BYTES) {
+    if allow_large
+        && (large
+            || history.requires_index
+            || *charged > MAX_BYTES
+            || history.scanned > MAX_RECORDS)
+    {
         let mut size = 0usize;
         let mut keep = history.records.len();
         for (index, record) in history.records.iter().enumerate().rev() {
