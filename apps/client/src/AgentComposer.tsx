@@ -39,13 +39,13 @@ import type {ScreenSource} from './AgentPickerDock';
 import './AgentComposer.css';
 
 /** Evidence, already held by the view, of the terminal pane the followed conversation runs in. */
-export type ComposerProof={kind:'tmux';paneId:string}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
+export type ComposerProof={kind:'tmux'|'rmux';paneId:string}|{kind:'herdr';pane:string;terminal:string}|{kind:'zellij';session:string;pane:number};
 /** Legacy staging targets the separately bounded terminal draft, not this composer. */
 const LIMIT=65536;
 /** The height of the field, in px, past which the draft is more than one line. */
 const TALL=56;
 // A Zellij pane is named by the report itself: there is no destination of the terminal to compare it with.
-const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' ? true : proof.kind==='tmux'
+const proves=(proof:ComposerProof)=>(destination:TerminalDestination)=>proof.kind==='zellij' ? true : 'paneId' in proof
   ? 'paneId' in destination && destination.paneId===proof.paneId
   : 'pane' in destination && destination.pane===proof.pane && destination.terminal===proof.terminal;
 
@@ -177,7 +177,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
     ? validTerminalDraft(text,Infinity)?t('agentComposerTooLong',{limit:formatNumber(bytes)}):t('agentComposerInvalidDraft') : undefined;
   const agent=conversation.agent;
   // Escape is not known to interrupt Grok Build, so the view offers it no key beyond the guarded send.
-  const stoppable=ready && agent!=='grok-acp';
+  const stoppable=ready && backend!=='rmux' && agent!=='grok-acp';
   // Stop shows on positive evidence of a running turn only; it hands focus to the message box when it goes while it has focus.
   // The grace never outlives the terminal binding or a dialog: those hide it at once.
   const showStop=useStopVisible(stopWanted({stoppable,running,dialog:holdSend})) && stoppable && !holdSend;
@@ -370,7 +370,7 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
       }}
       onFailed={kind=>setReceipt(previous=>previous?{...previous,phase:kind}:previous)}/>}
     {started && quickTerminal && <QuickTerminalStarted sessionId={sessionId} invoke={invoke} target={quickTerminal} started={started} onOpenTerminal={onOpenTerminal}/>}
-    {picker && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
+    {picker && backend!=='rmux' && <p className="agent-composer-note">{t('agentComposerPickerNote',{command:`/${picker.name}`})}</p>}
     {notice && <AgentComposerNotice problem={problem} busy={!!control?.busy} onRetry={!blocked&&!uncertainDraft?retry:undefined} onReconnect={reconnect}
       onDismiss={()=>setDismissed(problem)}/>}
     {state && state!=='sent' && !(notice && (state==='notSent' || state==='uncertain')) && <p role="status" className="agent-composer-receipt" data-state={state}>{t(({sending:'agentReceiptSending',submitted:'agentReceiptSubmitted',queued:'agentReceiptQueued',unconfirmed:'agentReceiptUnconfirmed',notSent:'agentReceiptNotSent',uncertain:'agentReceiptUncertain'} as const)[state])}

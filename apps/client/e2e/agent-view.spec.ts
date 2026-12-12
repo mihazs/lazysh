@@ -39,10 +39,10 @@ async function installBaseHost(page:Page) {
 }
 
 /** Two restored tmux terminals; hook reports tie a running Codex conversation to pane %3 of `work` only. */
-async function open(page:Page) {
+async function open(page:Page,family:'tmux'|'rmux'='tmux') {
   await installBaseHost(page);
-  await page.addInitScript(({snapshot,bound,reference,image})=>{
-    localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:'tmux',name:'work'}},{hostId:'fixture',attached:{kind:'tmux',name:'other'}}]));
+  await page.addInitScript(({snapshot,bound,reference,image,family})=>{
+    localStorage.setItem('lazysh.workspace.v1',JSON.stringify([{hostId:'fixture',attached:{kind:family,name:'work'}},{hostId:'fixture',attached:{kind:family,name:'other'}}]));
     // A recorded image is attached to the first prompt; it only comes back when the view asked for previews.
     const messages=(images=false)=>fixture.turns.flatMap((turn,index)=>[
       {id:`p${index}`,role:'user',blocks:[{type:'text',text:turn.prompt},...(index===0&&images?[{type:'image',text:'Attachment: view in the host agent terminal',imagePreview:image}]:[])]},
@@ -58,7 +58,7 @@ async function open(page:Page) {
     window.nativeFixtureInvoke=async(command,args)=>{
       fixture.ipc.push({command,args:JSON.stringify(args??null)});
       const base=window.agentViewBase(command);if(base)return base.value;
-      if(command==='attach_tmux'){
+      if(command==='attach_tmux' || (family==='rmux' && command==='attach_multiplexer')){
         fixture.attachments++;const session=`display-${String(args.name)}`;
         fixture.channels[session]=args.events as Fixture['channels'][string];
         setTimeout(()=>echo(session,Array.from({length:40},(_,line)=>`${String(args.name)} scrollback ${line+1}\r\n`).join('')+'$ '));
@@ -67,7 +67,7 @@ async function open(page:Page) {
       if(command==='tmux_chat'){
         const action=args.action as {kind:string;operation?:number;input?:{kind:string;text?:string}};
         fixture.inputs.push(action);
-        if(action.kind==='snapshot')return {...snapshot,destination:{...snapshot.destination,paneId:args.sessionId==='display-work'?'%3':'%4'}};
+        if(action.kind==='snapshot')return {...snapshot,...(family==='rmux'?{paneCommand:'codex'}:{}),destination:{...snapshot.destination,paneId:args.sessionId==='display-work'?'%3':'%4'}};
         if(action.kind==='bind')return bound;
         if(action.kind==='release')return {kind:'released'};
         if(action.input)fixture.onKeys?.(action.input);
@@ -89,7 +89,7 @@ async function open(page:Page) {
       const recordsOnly=(window as unknown as {recordsFixture?:{agent:string;adapter:string;session:string;path:string;discovery:unknown;page:unknown}}).recordsFixture;
       // A Codex row mounts the approval dock, which polls the approvals store: nothing is pending in this fixture.
       if(command==='agent_approvals')return {schemaVersion:1,requests:[]};
-      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:opencode?.session??recordsOnly?.session??'codex-thread',agent:opencode?'OpenCode':recordsOnly?.agent??(window as unknown as {reportedAgent?:string}).reportedAgent??'Codex',project:'/work',state:fixture.state,updatedAt:new Date().toISOString(),summary:fixture.summary??'Working on your prompt',paneId:'%3',eventCount:4}]};
+      if(command==='agent_snapshot')return {schemaVersion:1,sessions:[{sessionId:opencode?.session??recordsOnly?.session??'codex-thread',agent:opencode?'OpenCode':recordsOnly?.agent??(window as unknown as {reportedAgent?:string}).reportedAgent??'Codex',project:'/work',state:fixture.state,updatedAt:new Date().toISOString(),summary:fixture.summary??'Working on your prompt',paneId:'%3',eventCount:4,...(family==='rmux'?{paneServer:'rmux:default'}:{})}]};
       if(command==='agent_transcripts' && opencode && args.agent==='opencode')return opencode.discovery;
       if(command==='agent_transcripts' && recordsOnly && args.agent===recordsOnly.adapter)return recordsOnly.discovery;
       if(command==='agent_transcript' && recordsOnly){
@@ -134,10 +134,10 @@ async function open(page:Page) {
         fixture.listed.push(String(args.path));
         return args.path==='/work'?[{name:'src',isDir:true,size:0},{name:'README.md',isDir:false,size:12},{name:'.env',isDir:false,size:1}]:[{name:'app.ts',isDir:false,size:3}];
       }
-      if(command==='multiplexer_tree')return {tmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'tmux',version:'3.4',support:'full',missing:[]}],sessions:[]};
+      if(command==='multiplexer_tree')return family==='rmux'?{tmuxAvailable:false,rmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'rmux',version:'0.11.0',support:'degraded',missing:['history']}],sessions:[]}:{tmuxAvailable:true,herdrAvailable:false,zellijAvailable:false,tools:[{kind:'tmux',version:'3.4',support:'full',missing:[]}],sessions:[]};
       throw new Error(`Unexpected Agent view fixture command: ${command}`);
     };
-  },{snapshot:tmuxChatSnapshot,bound:tmuxChatBound,reference,image:preview('regions.png')});
+  },{snapshot:tmuxChatSnapshot,bound:tmuxChatBound,reference,image:preview('regions.png'),family});
   await page.goto('/');
   await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
   await expect(page.getByRole('tab')).toHaveCount(2);
@@ -259,6 +259,21 @@ test('switches the same tmux session between Terminal and Agent mid-turn without
   await expect.poll(async()=>(await fixture(page)).turns.length).toBe(3);
   await switcher(page).getByRole('button',{name:'Agent',exact:true}).click();
   await expect(agent.getByText('Answered: Typed here',{exact:true})).toBeVisible({timeout:6000});
+});
+
+test('a bound rmux 0.11 display sends its native Codex prompt through the exact receipt, not raw terminal input',async({page})=>{
+  await open(page,'rmux');
+  const agent=await showAgent(page);
+  const message='owned 界\n'.repeat(700);
+  const draft=agent.getByRole('textbox',{name:'Draft for this terminal',exact:true});
+  await draft.fill(message);
+  await agent.getByRole('button',{name:'Send to the agent',exact:true}).click();
+  await expect.poll(async()=>(await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([expect.objectContaining({kind:'input',receipt:tmuxChatBound.receipt,operation:1,input:{kind:'send_long',text:message}})]);
+  await expect.poll(async()=>(await fixture(page)).turns.length).toBe(2);
+  expect((await fixture(page)).stdin).toEqual([]);
+  await expect(agent.getByRole('button',{name:'Stage in terminal',exact:true})).toHaveCount(0);
+  await expect(agent.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await expect(agent.getByRole('button',{name:'Stop the agent',exact:true})).toHaveCount(0);
 });
 
 test('shows an empty chat with its composer for a session with no message yet, and its first prompt appears without reopening',async({page})=>{

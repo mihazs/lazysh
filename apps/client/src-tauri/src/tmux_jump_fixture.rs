@@ -1002,7 +1002,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
         run(&[
             "display-message",
             "-p",
-            &input_guard(&identity, session, window, pane, false, None)
+            &input_guard(&identity, session, window, pane, false, None, None)
         ]),
         "1"
     );
@@ -1017,7 +1017,7 @@ fn real_tmux_jump_guards_skip_a_client_that_has_not_identified_itself() {
             run(&[
                 "display-message",
                 "-p",
-                &input_guard(&other, session, window, pane, false, None)
+                &input_guard(&other, session, window, pane, false, None, None)
             ]),
             "0"
         );
@@ -4809,6 +4809,16 @@ async fn rmux_fixture(
     (fixture, tools, sockets)
 }
 impl RmuxServer {
+    async fn stop_and_wait(&self) {
+        let _ = self.command(&["kill-server"]).output().unwrap();
+        timeout(BOUND, async {
+            while socket_named(&self.sockets, self.label) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the rmux daemon must exit");
+    }
     /// `pane_id:pane_pid` of the panes of the named session's current window: the identity a reattach must keep.
     fn identity(&self, session: &str) -> String {
         let output = self
@@ -5063,14 +5073,25 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .unwrap()
         .len();
     assert_eq!(windows, 2);
-    assert!(chat_fixture_call(
-        &app,
-        &lease,
-        &child.session_id,
-        serde_json::json!({"kind":"snapshot"}),
-    )
-    .await
-    .is_err());
+    assert_eq!(
+        chat_fixture_call(
+            &app,
+            &lease,
+            &child.session_id,
+            serde_json::json!({"kind":"snapshot"}),
+        )
+        .await
+        .is_ok(),
+        guarded
+    );
+    assert_eq!(
+        tool["missing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "confirmedInput"),
+        !guarded
+    );
     let snapshot = Box::pin(crate::tmux_jump::tmux_jump_snapshot(
         lease.clone(),
         app.state(),
@@ -5095,6 +5116,315 @@ async fn real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server() {
         .unwrap();
     let after = rmux_tree(&app, &lease, &source_id, Some(label)).await;
     assert_eq!(after["sessions"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires owned OpenSSH and verified rmux 0.11.0"]
+async fn real_rmux_verified_agent_prompt_receipts() {
+    use crate::multiplexer::MultiplexerKind::Rmux;
+    use serde_json::json;
+    let binary = PathBuf::from(std::env::var("LAZYSH_TEST_RMUX").unwrap());
+    let (f, _tools, sockets) = rmux_fixture(&binary, false).await;
+    fs::write(f.dir.path().join(".zshrc"), "").unwrap();
+    let agent = f.dir.path().join("claude");
+    fs::copy("/usr/bin/cat", &agent).unwrap();
+    let selected = f.dir.path().join("selected-prompt");
+    let elsewhere = f.dir.path().join("other-prompt");
+    let label = "owned prompt";
+    let server = RmuxServer {
+        binary: binary.clone(),
+        sockets: sockets.path().to_owned(),
+        label,
+    };
+    let other = RmuxServer {
+        binary,
+        sockets: sockets.path().to_owned(),
+        label: "other prompt",
+    };
+    let raw_command = |program: &std::path::Path, output: &std::path::Path| {
+        format!(
+            "stty raw -echo; exec {} > {}",
+            quote(program.to_str().unwrap()),
+            quote(output.to_str().unwrap())
+        )
+    };
+    let create = |server: &RmuxServer, program: &std::path::Path, output: &std::path::Path| {
+        let command = raw_command(program, output);
+        let out = server
+            .command(&["new-session", "-d", "-s", "recorded", &command])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    create(&server, &agent, &selected);
+    create(&other, &agent, &elsewhere);
+    timeout(BOUND, async {
+        while !selected.exists() || !elsewhere.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let pane_program = server
+        .command(&[
+            "display-message",
+            "-p",
+            "-t",
+            "%0",
+            "#{pane_current_command}",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&pane_program.stdout).trim(),
+        "claude"
+    );
+    let tty = server
+        .command(&["display-message", "-p", "-t", "%0", "#{pane_tty}"])
+        .output()
+        .unwrap();
+    let tty = String::from_utf8(tty.stdout).unwrap().trim().to_owned();
+    fs::write(&tty, b"\x1b[?2004h").unwrap();
+    let (_authority, lease) = unlocked_authority();
+    let (app, state) = herdr_native_app(&f);
+    let (source, _) = herdr_echo_source(&f, &state, &lease).await;
+    let attach = || async {
+        let (events, mut output) = super::test_support::json_events();
+        let child = Box::pin(attach_multiplexer(
+            lease.clone(),
+            app.state(),
+            source.session_id.clone(),
+            Some(label.into()),
+            Rmux,
+            "recorded".into(),
+            80,
+            24,
+            events,
+            None,
+            None,
+        ))
+        .await
+        .unwrap()
+        .into_inner()
+        .unwrap();
+        owned_terminal_output(&app, &child.session_id, &mut output, b"\x1b[?1049h").await;
+        child
+    };
+    let child = attach().await;
+    let context = json!({"agent":"claude","path":"/owned/reported","view":"conversation","inlineImages":false});
+    let snapshot = chat_fixture_call(&app, &lease, &child.session_id, json!({"kind":"snapshot"}))
+        .await
+        .unwrap();
+    assert_eq!(snapshot["paneCommand"], "claude");
+    let wrong = json!({"agent":"codex","path":"/owned/reported","view":"conversation","inlineImages":false});
+    assert!(chat_fixture_call(
+        &app,
+        &lease,
+        &child.session_id,
+        json!({"kind":"bind","source":wrong,"destination":snapshot["destination"]})
+    )
+    .await
+    .is_err());
+    let bound = chat_fixture_bind(&app, &lease, &child.session_id, &context).await;
+    let send = |operation, input| json!({"kind":"input","receipt":bound["receipt"],"source":context,"operation":operation,"input":input});
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &child.session_id,
+        send(1, json!({"kind":"insert","text":"not an ordinary prompt"})),
+        &selected,
+        b"",
+    )
+    .await;
+    let mut expected = Vec::new();
+    let long = "owned 界\n".repeat(1000);
+    for (index, (kind, text)) in [
+        ("send", "owned é 界 😀"),
+        ("send", "one\n界"),
+        ("send_long", long.as_str()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let operation = index + 1;
+        let delivered = chat_fixture_call(
+            &app,
+            &lease,
+            &child.session_id,
+            send(operation, json!({"kind":kind,"text":text})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            delivered,
+            json!({"kind":"delivered","nextOperation":operation+1})
+        );
+        if text.contains('\n') {
+            expected.extend_from_slice(b"\x1b[200~");
+        }
+        expected.extend_from_slice(text.as_bytes());
+        if text.contains('\n') {
+            expected.extend_from_slice(b"\x1b[201~");
+        }
+        expected.push(b'\r');
+        chat_fixture_bytes(&selected, &expected).await;
+        assert!(fs::read(&elsewhere).unwrap().is_empty());
+    }
+    fs::write(&tty, b"\x1b[?2004l").unwrap();
+    timeout(BOUND, async {
+        while server
+            .command(&["display-message", "-p", "-t", "%0", "#{bracket_paste_flag}"])
+            .output()
+            .unwrap()
+            .stdout
+            != b"0\n"
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &child.session_id,
+        send(4, json!({"kind":"send","text":"do not\nsplit this"})),
+        &selected,
+        &expected,
+    )
+    .await;
+    let rebound = chat_fixture_bind(&app, &lease, &child.session_id, &context).await;
+    let window = server
+        .command(&["new-window", "-d", "-t", "recorded", "-n", "other"])
+        .output()
+        .unwrap();
+    assert!(window.status.success());
+    let moved = server
+        .command(&["select-window", "-t", "recorded:other"])
+        .output()
+        .unwrap();
+    assert!(moved.status.success());
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &child.session_id,
+        json!({"kind":"input","receipt":rebound["receipt"],"source":context,"operation":1,"input":{"kind":"send","text":"stale"}}),
+        &selected,
+        &expected,
+    )
+    .await;
+    assert!(fs::read(&elsewhere).unwrap().is_empty());
+    let moved_back = server
+        .command(&["select-window", "-t", "@0"])
+        .output()
+        .unwrap();
+    assert!(moved_back.status.success(), "{moved_back:?}");
+    let rebound = chat_fixture_bind(&app, &lease, &child.session_id, &context).await;
+    let native = state.session(&child.session_id).await.unwrap();
+    let binding = native.bindings.tmux.lock().unwrap().clone().unwrap();
+    let (release, pending) = binding.fixture_held_input(&lease, native.cancel.subscribe(), json!({"kind":"input","receipt":rebound["receipt"],"source":context,"operation":1,"input":{"kind":"send","text":"not the same program"}})).await;
+    let replacement = f.dir.path().join("replacement-prompt");
+    let command = raw_command(std::path::Path::new("/usr/bin/cat"), &replacement);
+    let respawn = server
+        .command(&["respawn-pane", "-k", "-t", "%0", &command])
+        .output()
+        .unwrap();
+    assert!(respawn.status.success(), "{respawn:?}");
+    timeout(BOUND, async {
+        while !replacement.exists()
+            || server
+                .command(&[
+                    "display-message",
+                    "-p",
+                    "-t",
+                    "%0",
+                    "#{pane_current_command}",
+                ])
+                .output()
+                .unwrap()
+                .stdout
+                != b"cat\n"
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    release.send(()).unwrap();
+    assert!(pending.await.unwrap().is_err());
+    assert!(fs::read(&replacement).unwrap().is_empty());
+    assert_eq!(fs::read(&selected).unwrap(), expected);
+    // Keep a currently valid receipt across replacement of the daemon, not one already retired by the previous refusal.
+    let codex = f.dir.path().join("codex");
+    fs::copy("/usr/bin/cat", &codex).unwrap();
+    let before_restart = f.dir.path().join("before-restart-prompt");
+    let respawn = server
+        .command(&[
+            "respawn-pane",
+            "-k",
+            "-t",
+            "%0",
+            &raw_command(&codex, &before_restart),
+        ])
+        .output()
+        .unwrap();
+    assert!(respawn.status.success(), "{respawn:?}");
+    timeout(BOUND, async {
+        while !before_restart.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let live = chat_fixture_bind(&app, &lease, &child.session_id, &wrong).await;
+    let action = |operation, text| json!({"kind":"input","receipt":live["receipt"],"source":wrong,"operation":operation,"input":{"kind":"send","text":text}});
+    let delivered = chat_fixture_call(&app, &lease, &child.session_id, action(1, "codex prompt"))
+        .await
+        .unwrap();
+    assert_eq!(delivered, json!({"kind":"delivered","nextOperation":2}));
+    chat_fixture_bytes(&before_restart, b"codex prompt\r").await;
+    server.stop_and_wait().await;
+    let restarted = f.dir.path().join("restarted-prompt");
+    create(&server, &codex, &restarted);
+    timeout(BOUND, async {
+        while !restarted.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &child.session_id,
+        action(2, "old daemon"),
+        &restarted,
+        b"",
+    )
+    .await;
+    let new_child = attach().await;
+    chat_fixture_rejected(
+        &app,
+        &lease,
+        &new_child.session_id,
+        action(2, "old receipt on new display"),
+        &restarted,
+        b"",
+    )
+    .await;
+    let fresh = chat_fixture_bind(&app, &lease, &new_child.session_id, &wrong).await;
+    assert_ne!(fresh["receipt"], live["receipt"]);
+    assert_ne!(
+        fresh["destination"]["generation"],
+        live["destination"]["generation"]
+    );
+    Box::pin(disconnect_inner(&state, new_child.session_id))
+        .await
+        .unwrap();
+    assert!(fs::read(&elsewhere).unwrap().is_empty());
+    Box::pin(disconnect_inner(&state, child.session_id))
+        .await
+        .unwrap();
 }
 
 async fn jump_to_other_rmux_window(
@@ -5251,14 +5581,7 @@ async fn real_rmux_reattaches_a_live_session_and_reports_a_vanished_one() {
     }
     // The daemon is in memory: once it is gone the session is reported missing, nothing is started to find out, and the person's
     // choice to recreate brings the same name back.
-    let _ = server.command(&["kill-server"]).output().unwrap();
-    timeout(BOUND, async {
-        while socket_named(sockets.path(), label) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the rmux daemon must exit");
+    server.stop_and_wait().await;
     let vanished = |attached: std::result::Result<Connected, &'static str>| {
         assert_eq!(attached.err(), Some("multiplexer_session_missing"))
     };

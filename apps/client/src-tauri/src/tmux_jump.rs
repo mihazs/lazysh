@@ -493,25 +493,37 @@ impl Control {
         self.write(command).await?;
         self.block(budget).await
     }
-    async fn current(&mut self, budget: &mut usize) -> Result<Option<Current>> {
-        let (command, separator) = match self.binary {
-            Binary::Tmux => ("list-clients -F '#{client_pid}|#{client_tty}|#{session_id}|#{window_id}|#{client_control_mode}|#{pane_id}'", '\n'),
-            // RMUX list-clients omits window and pane. The client loop supplies both for the exact display.
-            Binary::Rmux => ("display-message -p '#{L:#{client_pid}|#{client_tty}|#{session_id}|#{window_id}|#{client_control_mode}|#{pane_id};}'", ';'),
+    async fn client_rows(&mut self, format: &str, budget: &mut usize) -> Result<Vec<String>> {
+        let command = match self.binary {
+            Binary::Tmux => format!("list-clients -F '{format}'"),
+            // RMUX list-clients omits window and pane. The client loop supplies both.
+            Binary::Rmux => format!("display-message -p '#{{L:{format};}}'"),
         };
-        let rows = self.command(command, budget).await?;
-        if rows.iter().any(String::is_empty) || (self.binary == Binary::Rmux && rows.len() > 1) {
+        let mut rows = self.command(&command, budget).await?;
+        if rows.iter().any(String::is_empty) {
             return Err(protocol());
         }
-        let mut found = None;
-        for (index, row) in rows
-            .iter()
-            .flat_map(|row| row.split_terminator(separator))
-            .enumerate()
-        {
-            if index >= ROWS {
+        if self.binary == Binary::Rmux {
+            if rows.len() > 1 {
                 return Err(protocol());
             }
+            if let Some(row) = rows.pop() {
+                rows = row
+                    .split_terminator(';')
+                    .take(ROWS + 1)
+                    .map(str::to_owned)
+                    .collect();
+            }
+        }
+        if rows.len() > ROWS {
+            return Err(protocol());
+        }
+        Ok(rows)
+    }
+    async fn current(&mut self, budget: &mut usize) -> Result<Option<Current>> {
+        let rows = self.client_rows("#{client_pid}|#{client_tty}|#{session_id}|#{window_id}|#{client_control_mode}|#{pane_id}", budget).await?;
+        let mut found = None;
+        for row in rows {
             let f = row.split('|').collect::<Vec<_>>();
             if f.len() != 6 {
                 return Err(protocol());
@@ -960,7 +972,9 @@ fn spawn_actor(
                 _permit,
             } = request;
             let chat_request = matches!(&action, Action::Chat(_));
-            if chat_request && control.binary == Binary::Rmux {
+            if control.binary == Binary::Rmux
+                && matches!(&action, Action::Chat(action) if !action.rmux_allowed())
+            {
                 let _ = reply.send(Err(unavailable()));
                 continue;
             }

@@ -149,6 +149,52 @@ describe.each<'claude'|'codex'>(['claude','codex'])('%s conversation reference',
   });
 });
 
+describe('bound rmux native ordinary prompts',()=>{
+  const labels={backend:'rmux' as const,hostLabel:'host',terminalLabel:'work'};
+  const mount=async(agent:'claude'|'codex',rows:unknown[],program:string=agent)=>{
+    host(agent,rows,'available',[turn('First prompt','First answer')]);
+    const fallback=vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command,args,options)=>command==='tmux_chat' && (args as {action:{kind:string}}).action.kind==='snapshot'
+      ? Promise.resolve({...tmuxChatSnapshot,paneCommand:program}) : fallback(command,args,options));
+    render(<AgentView sessionId="ssh" shown tmux={false} paneServer="rmux:lab" terminalInput={labels} onShowTerminal={()=>{}}/>);
+    await advance(0);
+  };
+  const input=()=>calls('tmux_chat').map(args=>(args as {action:{kind:string;input?:object}}).action).filter(action=>action.kind==='input').map(action=>action.input);
+  it.each([['Claude Code','claude','owned Unicode 界'],['Codex','codex','owned 界\n'.repeat(700)]] as const)('sends a %s prompt using the exact labelled receipt, without advertising other controls',async(label,agent,prompt)=>{
+    await mount(agent,[{...row(label,'%3','done'),paneServer:'rmux:lab'},{...row('Other','%3'),paneServer:'rmux:other'},{...row('Other','%3'),sessionId:'unscoped'}]);
+    expect(screen.getByText('First answer')).toBeTruthy();
+    expect(calls('agent_reported_history_reference')).toEqual(expect.arrayContaining([{sessionId:'ssh',agentSessionId:`${label}-session`} ]));
+    fireEvent.change(screen.getByRole('textbox',{name:'Draft for this terminal'}),{target:{value:prompt}});await advance(0);
+    fireEvent.click(screen.getByRole('button',{name:'Send to the agent'}));await advance(0);
+    expect(input()).toEqual([{kind:agent==='codex'?'send_long':'send',text:prompt}]);
+    expect(screen.queryByRole('button',{name:'Stage in terminal'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Stop the agent'})).toBeNull();
+  });
+  it.each([undefined,'rmux:other','tmux:lab'])('does not bind a report with server %s',async(paneServer)=>{
+    await mount('claude',[{...row('Claude Code','%3'),paneServer}]);
+    expect(calls('agent_reported_history_reference')).toEqual([]);
+    expect(input()).toEqual([]);
+    expect(screen.queryByRole('button',{name:'Send to the agent'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  });
+  it('does not bind a reported conversation when its current program is different',async()=>{
+    await mount('claude',[{...row('Claude Code','%3'),paneServer:'rmux:lab'}],'codex');
+    expect(calls('tmux_chat').map(args=>(args as {action:{kind:string}}).action.kind)).not.toContain('bind');
+    expect(input()).toEqual([]);
+    expect(screen.queryByRole('button',{name:'Stage in terminal'})).toBeNull();
+  });
+  it('holds ordinary Send during an unsupported question even when the report is otherwise bound',async()=>{
+    await mount('codex',[{...row('Codex','%3','needs_attention'),paneServer:'rmux:lab',waiting:'question'}]);
+    expect(screen.getByText(/This rmux connection cannot safely answer this request yet/)).toBeTruthy();
+    const draft=screen.getByRole('textbox',{name:'Draft for this terminal'});
+    fireEvent.change(draft,{target:{value:'keep my draft'}});await advance(0);
+    expect((screen.getByRole('button',{name:'Send to the agent'}) as HTMLButtonElement).disabled).toBe(true);
+    expect(input()).toEqual([]);
+    expect(screen.queryByRole('button',{name:'Show terminal'})).toBeNull();
+  });
+});
+
 // The host reports each agent's pane (`zellij:<session>:<pane>`, `lazysh:<id>`) and its history for that same pane.
 function reportsHost(rows:ReturnType<typeof row>[]) {
   vi.mocked(invoke).mockImplementation(async(command,args)=>{

@@ -139,6 +139,7 @@ pub(crate) fn input_guard(
     pane: &str,
     bracketed: bool,
     editor_cursor: Option<EditorCursor>,
+    program: Option<&str>,
 ) -> String {
     let client_checks = [
         format!("#{{==:#{{client_tty}},{}}}", identity.tty),
@@ -166,6 +167,9 @@ pub(crate) fn input_guard(
             format!("#{{==:#{{pane_width}},{}}}", cursor.width),
             format!("#{{==:#{{pane_height}},{}}}", cursor.height),
         ]);
+    }
+    if let Some(program) = program {
+        pane_checks.push(format!("#{{==:#{{pane_current_command}},{program}}}"));
     }
     let all = |checks: Vec<String>| {
         checks
@@ -232,6 +236,21 @@ pub enum Action {
     },
 }
 impl Action {
+    pub(super) fn rmux_allowed(&self) -> bool {
+        let conversation = |source: &Source| {
+            source.view == View::Conversation && source.agent.pane_program().is_some()
+        };
+        match self {
+            Self::Snapshot | Self::Release { .. } | Self::ServerInstance => true,
+            Self::Bind { source, .. } => conversation(source),
+            Self::ObserveAsyncOther { .. } => false,
+            Self::Input { source, input, .. } => {
+                conversation(source) && matches!(input, Input::Send { .. } | Input::SendLong { .. })
+            }
+            #[cfg(test)]
+            Self::Gate { .. } => true,
+        }
+    }
     fn validate(&self) -> Result<()> {
         match self {
             #[cfg(test)]
@@ -1150,7 +1169,7 @@ impl Control {
         // list-clients uses each client's session/current window, but tmux 3.4
         // formats use the window's active pane even for independent active-pane
         // clients. Reject that unsupported flag rather than infer their pane.
-        let rows = self.command("list-clients -F '#{client_pid}|#{client_tty}|#{client_control_mode}|#{session_id}|#{window_id}|#{pane_id}|#{client_flags}'", budget).await?;
+        let rows = self.client_rows("#{client_pid}|#{client_tty}|#{client_control_mode}|#{session_id}|#{window_id}|#{pane_id}|#{client_flags}", budget).await?;
         let mut found = None;
         for row in rows {
             let f = row.split('|').collect::<Vec<_>>();
@@ -1266,8 +1285,15 @@ impl Control {
             &target.session_id,
             &target.window_id,
             &target.pane_id,
-            matches!(input, Input::Insert { .. }),
+            matches!(input, Input::Insert { .. })
+                || (self.binary == Binary::Rmux
+                    && (input.long_text().is_some() || input.paste_text().is_some())),
             editor_cursor,
+            if self.binary == Binary::Rmux {
+                agent.pane_program()
+            } else {
+                None
+            },
         );
         let marker = format!("LAZYSH_INPUT_{}", uuid::Uuid::new_v4().simple());
         input.validate()?;
@@ -1403,6 +1429,12 @@ impl Control {
                 source.validate()?;
                 destination.validate()?;
                 self.chat_ready(&destination, budget).await?;
+                if self.binary == Binary::Rmux
+                    && self.pane_program(&destination.pane_id, budget).await?
+                        != source.agent.pane_program().unwrap_or_default()
+                {
+                    return Err(stale());
+                }
                 lease.check()?;
                 let token = uuid::Uuid::new_v4().to_string();
                 self.chat = Some(Receipt {
@@ -1461,6 +1493,14 @@ impl Control {
                 bound.owner.check().map_err(|_| stale())?;
                 input.validate_for(&bound.source)?;
                 self.chat_ready(&bound.destination, budget).await?;
+                if self.binary == Binary::Rmux
+                    && self
+                        .pane_program(&bound.destination.pane_id, budget)
+                        .await?
+                        != bound.source.agent.pane_program().unwrap_or_default()
+                {
+                    return Err(stale());
+                }
                 // A pick is a person's keys: they go only to a pane that shows the dialog it was chosen from, once, right now.
                 // Nothing was sent, so a refusal keeps the destination and the operation number.
                 let mut editor_cursor = None;
@@ -2405,6 +2445,16 @@ mod tests {
             .validate_for(&ordinary_source_for(Agent::Claude))
             .is_err());
         assert!(input.validate_for(&dialog_source(Agent::Codex)).is_err());
+    }
+
+    #[test]
+    fn rmux_refuses_the_async_other_editor_probe() {
+        assert!(!Action::ObserveAsyncOther {
+            receipt: "owned".into(),
+            source: ordinary_source_for(Agent::Codex),
+            seen: Vec::new(),
+        }
+        .rmux_allowed());
     }
 
     #[test]
