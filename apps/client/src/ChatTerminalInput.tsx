@@ -20,7 +20,7 @@ export type PermissionMode=typeof permissionModes[number];
 export type DialogAnswerer=(answer:DialogAnswer)=>Promise<boolean>;
 export type AsyncOtherEditor=Readonly<{value:string;atEnd:boolean}>;
 /** `herdrSession` names the attached Herdr server, so a stock host can offer a named pane of it (Chat only). */
-export type TerminalInputLabels=Readonly<{backend:'tmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
+export type TerminalInputLabels=Readonly<{backend:'tmux'|'rmux'|'herdr'|'zellij';hostLabel:string;terminalLabel:string;herdrSession?:string}>;
 type Destination=Readonly<{generation:string;sessionId:string;windowId:string;paneId:string}>;
 /** `paneCommand`: the program the pane runs (a host that predates it sends none), which names an agent that has not reported yet. */
 type Snapshot=Readonly<{kind:'destination';destination:Destination;sessionName:string;windowName:string;paneIndex:number;paneCommand?:string}>;
@@ -125,7 +125,7 @@ export const SEND_BYTES=4096;
 export const LONG_SEND_BYTES=65536;
 export const DIALOG_TEXT_BYTES=1000;
 /** The most a draft may hold for this backend: tmux can paste a long prompt when the caller allows it, a Herdr pane cannot. */
-export const draftLimit=(backend:TerminalInputLabels['backend'],long:boolean)=>long && backend==='tmux'?LONG_SEND_BYTES:SEND_BYTES;
+export const draftLimit=(backend:TerminalInputLabels['backend'],long:boolean)=>long && (backend==='tmux' || backend==='rmux')?LONG_SEND_BYTES:SEND_BYTES;
 export function validTerminalDraft(text:string,limit=SEND_BYTES):boolean {
   // Validate UTF-16 before TextEncoder can replace an isolated surrogate.
   return !!text && wellFormed(text) && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]/.test(text) && utf8(text)<=limit;
@@ -158,9 +158,10 @@ export function parseTerminalCycle(value:unknown,operation:number):{nextOperatio
 function nativeFailure(error:unknown,backend:TerminalInputLabels['backend'],stock=false):unknown {
   const kind=error && typeof error==='object' && 'kind' in error?error.kind:undefined;
   const message=error && typeof error==='object' && 'message' in error && typeof error.message==='string'?error.message:undefined;
-  const code=typeof kind==='string' && kind.startsWith(backend+'_chat_')?kind.slice(backend.length+6):undefined;
+  const actor=backend==='rmux'?'tmux':backend;
+  const code=typeof kind==='string' && kind.startsWith(actor+'_chat_')?kind.slice(actor.length+6):undefined;
   // Herdr and Zellij hosts answer in the same words; only tmux has no way to refuse for a reason.
-  if(backend!=='tmux') {
+  if(actor!=='tmux') {
     if(code==='unavailable')return new InputFailure('chatHerdrUnavailable');
     if(code==='uncertain')return new InputFailure('chatHerdrUncertain');
     if(code==='blocked')return new InputFailure('chatHerdrBlocked');
@@ -354,6 +355,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
   async function input(kind:'send'|'request_stop'|DialogAnswer):Promise<boolean> {
     const permission=owned.current,body=typeof kind==='string'?kind==='send'?{kind,text:draft}:{kind}:kind;
     if(flight.current || !permission || !access.current() || composing.current)return false;
+    if(labels.backend==='rmux' && (kind!=='send' || body.kind!=='send'))return false;
     if((body.kind==='open_async_question' || body.kind==='type_async_question' || body.kind==='navigate_async_question' || body.kind==='skip_async_question' || body.kind==='clear_async_question') &&
       (source.view==='dialog' || source.agent!=='codex' || permission.stock || (labels.backend!=='tmux' && labels.backend!=='herdr') ||
        (labels.backend==='herdr'&&!permission.managedFeatures?.asyncQuestions)))return false;
@@ -394,7 +396,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
       return true;
     } catch(error) {
       if(error instanceof ScreenChanged)return false;
-      failed(error,original,true,labels.backend==='tmux' && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
+      failed(error,original,true,(labels.backend==='tmux' || labels.backend==='rmux') && body.kind==='send' && (utf8(text)>SEND_BYTES || /[\n\t]/.test(text)),stocked);
       if(kind==='send' && current(original))onFailed?.(error instanceof InputFailure && refusals.includes(error.key)?'refused':'unknown');
       return false;
     }
@@ -419,7 +421,7 @@ export default function ChatTerminalInput({sessionId,source,labels,access,invoke
     </div>}
     {binding && !auto && <div className="button-row" style={{flexWrap:'wrap'}}>
       <button type="button" disabled={busy || !validTerminalDraft(draft) || !access.current()} onClick={()=>manualInput('send')}>{t('chatTerminalSend')}</button>
-      <button type="button" disabled={busy || !access.current()} onClick={()=>manualInput('request_stop')}>{t('chatTerminalStop')}</button>
+      {labels.backend!=='rmux' && <button type="button" disabled={busy || !access.current()} onClick={()=>manualInput('request_stop')}>{t('chatTerminalStop')}</button>}
       <button type="button" disabled={busy} onClick={()=>{retire();setBinding(undefined);setSnapshot(undefined);setStatus('');}}>{t('chatTerminalClear')}</button>
     </div>}
     {!sourceValid && <p>{t(notes?'chatTerminalInvalid':'agentNoticeInvalid')}</p>}

@@ -2946,7 +2946,8 @@ jobs:
           for case_name in \
             real_ssh_discovery_reports_multiplexer_versions_and_support \
             real_ssh_rmux_discovers_attaches_and_acts_on_a_labelled_server \
-            real_rmux_reattaches_a_live_session_and_reports_a_vanished_one; do
+            real_rmux_reattaches_a_live_session_and_reports_a_vanished_one \
+            real_rmux_verified_agent_prompt_receipts; do
             full_case="ssh::tmux_jump_fixture::$case_name"
             cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$full_case" -- --list --ignored --exact | grep -Fx -- "$full_case: test"
             cargo test --manifest-path apps/client/src-tauri/Cargo.toml --locked --lib "$full_case" -- --ignored --exact --nocapture

@@ -1504,7 +1504,7 @@ pub async fn multiplexer_tree(
                                 && tool.support == Support::Degraded
                                 && tool.version.as_deref() == Some("0.11.0")
                         }) {
-                            tool.missing = &["confirmedInput", "history"];
+                            tool.missing = &["history"];
                         }
                     }
                 }
