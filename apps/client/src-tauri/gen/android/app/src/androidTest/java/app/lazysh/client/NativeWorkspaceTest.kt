@@ -5323,28 +5323,49 @@ class NativeWorkspaceTest {
         evaluate(scenario, "(()=>{document.querySelector(${JSONObject.quote(selector)})?.scrollIntoView({block:'center',behavior:'instant'});return true;})()")
         val position = """
             (()=>{const matches=document.querySelectorAll(${JSONObject.quote(selector)});
-              if(matches.length!==1)return null;
+              if(matches.length!==1)return matches.length===0?'missing':'multiple';
               const element=matches[0],rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-              if(element.disabled||element.closest('[inert],[hidden]')||!element.contains(document.elementFromPoint(x,y)))return null;
+              if(element.disabled)return 'disabled';
+              if(element.closest('[inert],[hidden]'))return 'hidden-or-inert';
+              const hit=document.elementFromPoint(x,y);
+              if(!hit)return 'no-hit';
+              if(!element.contains(hit))return 'occluded';
               return [x,y,innerWidth,rect.width,rect.height,innerHeight];})()
         """
+        fun sampleStatus(sample: String?) = when (sample) {
+            "\"missing\"" -> "missing"
+            "\"multiple\"" -> "multiple"
+            "\"disabled\"" -> "disabled"
+            "\"hidden-or-inert\"" -> "hidden-or-inert"
+            "\"no-hit\"" -> "no-hit"
+            "\"occluded\"" -> "occluded"
+            null -> "no-readback"
+            else -> if (sample.startsWith("[")) "hit" else "invalid-readback"
+        }
         val samplePoint = if (stableUntil == null) evaluate(scenario, position) else {
             // Sub-agent Back restores the parent scroll and work strip asynchronously. Wait for the actual native
             // tap target, not merely an element that is present at one moving coordinate, within the original deadline.
             var previous: String? = null
+            var status = "not-sampled"
             var stableSince = System.nanoTime()
             while (true) {
-                check(System.nanoTime() < stableUntil) { "Owned tap target did not settle within the input deadline" }
+                check(System.nanoTime() < stableUntil) {
+                    val stableMs = if (status == "hit") TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - stableSince) else 0L
+                    "Owned tap target did not settle within the input deadline: state=$status stableMs=$stableMs"
+                }
                 val sample = evaluateIfPresent(scenario, position, TimeUnit.NANOSECONDS.toMillis(stableUntil - System.nanoTime()).coerceIn(1, 250))
                 val now = System.nanoTime()
-                if (sample == null || sample == "null" || sample != previous) stableSince = now
+                status = sampleStatus(sample)
+                if (status != "hit" || sample != previous) stableSince = now
                 previous = sample
-                if (sample != null && sample != "null" && now - stableSince >= TimeUnit.MILLISECONDS.toNanos(300)) break
+                if (status == "hit" && now - stableSince >= TimeUnit.MILLISECONDS.toNanos(300)) break
                 Thread.sleep(25)
             }
             checkNotNull(previous)
         }
-        check(samplePoint != "null") { "Owned tap target must be unique, enabled and hit-testable" }
+        check(sampleStatus(samplePoint) == "hit") {
+            "Owned tap target must be unique, enabled and hit-testable: state=${sampleStatus(samplePoint)}"
+        }
         val css = JSONArray(samplePoint)
         if (!withoutEspresso) {
             tapWebViewAt(css)
