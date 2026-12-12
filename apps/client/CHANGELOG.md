@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.44.4
+
+### Patch Changes
+
+- fix(agents): review start and resume natively without staging commands ([#4523](https://github.com/mihazs/lazysh/pull/4523))
+
+  <details><summary>Details</summary>
+
+  Starting a new agent or resuming earlier history uses a reviewed multiplexer launch or a new child session that opens in Agent view. The original pane is untouched. Contexts without a native launcher show read-only review instead of staging commands in Terminal.
+
+  </details>
+
 ## 2.44.3
 
 ### Patch Changes
