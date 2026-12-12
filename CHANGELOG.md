@@ -10,6 +10,16 @@ details collapsed beneath it. How to write an entry: [CONTRIBUTING.md](CONTRIBUT
 Pending changes are the `.changeset/*.md` fragments that have not been released yet. Run `bun run changelog:preview` to
 print them grouped the way the release notes will show them.
 
+## [2.44.1] - 2026-12-12
+
+### Fixed
+
+- **test:** keep Android companion acceptance on the same verified public release ([#4675](https://github.com/mihazs/lazysh/pull/4675))
+
+### Under the hood
+
+- **agents:** distinguish timed-out terminal reads in native Agent view acceptance ([#4674](https://github.com/mihazs/lazysh/pull/4674))
+
 ## [2.44.0] - 2026-12-12
 
 ### New

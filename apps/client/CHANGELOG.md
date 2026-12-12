@@ -1,5 +1,12 @@
 # @lazysh/client
 
+## 2.44.1
+
+### Patch Changes
+
+- test(agents): distinguish timed-out terminal reads in native Agent view acceptance ([#4674](https://github.com/mihazs/lazysh/pull/4674))
+- fix(test): keep Android companion acceptance on the same verified public release ([#4675](https://github.com/mihazs/lazysh/pull/4675))
+
 ## 2.44.0
 
 ### Minor Changes
