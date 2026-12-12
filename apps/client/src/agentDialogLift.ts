@@ -1,4 +1,6 @@
 import {liftFolderTrust} from './agentDialogLiftTrust';
+import {claudeSettingsTabs, readClaudeSettings} from './claudeSettingsScreen';
+import type {StyledRun} from './terminalAdapter';
 
 /** A read-only lift of the list dialog Claude Code has open, from the rows of the terminal screen.
  *
@@ -57,9 +59,16 @@ export const lastWhere = <T>(items: readonly T[], test: (item: T, index: number)
 export const clip = (text: string) => text.length > limits.text ? `${text.slice(0, limits.text - 1)}…` : text;
 
 /** The list dialog, or one of the read-only list panes that the list reader does not take. */
-export const liftDialog = (screen: readonly string[]): Lift => {
+export const liftDialog = (screen: readonly string[], styled?: readonly (readonly StyledRun[])[]): Lift => {
   const trust = liftFolderTrust('claude', screen);
   if (trust) return trust;
+  const settings = readClaudeSettings(screen, styled);
+  if (settings) return {kind: 'dialog', dialog: {
+    id: 'claude-settings', title: 'Settings', body: settings.body,
+    options: claudeSettingsTabs.map(label => ({label})), highlighted: claudeSettingsTabs.indexOf(settings.tab), across: true,
+    hint: [], rows: settings.rows, signature: JSON.stringify([settings.tab, settings.rows]),
+    ...settings.navigationReady ? {} : {noCancel: true},
+  }};
   const lifted = liftList(screen);
   return lifted.kind === 'unliftable' || screen.some(row => memoryFooter.test(row)) ? liftPane(screen) ?? lifted : lifted;
 };
