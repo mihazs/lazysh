@@ -12,7 +12,7 @@ import {acceptedConnectionOwner,describePeerEvidence,peerEvidence,socketInventor
 import {ClientTargetObserver} from './clientObserver';
 import {executable,until} from './tools';
 import {acceptedEndpointRoles,assertDistinctPorts,driverPorts,type OwnedPorts} from './ports';
-import {observeRelaunch,staleSessionOutcome} from './relaunchObservation';
+import {observeRelaunch,observeSessionOpen,staleSessionOutcome} from './relaunchObservation';
 
 const ROOT=fileURLToPath(new URL('../../../',import.meta.url));
 const BUS_NAME='app.lazysh.client.SingleInstance';
@@ -200,8 +200,17 @@ export class NativeGui {
     const capabilities:WebdriverIO.Capabilities&{'tauri:options':{application:string}}={
       'tauri:options':{application:this.binary},'wdio:enforceWebDriverClassic':true,
     };
-    this.browser=await remote({hostname:'127.0.0.1',port:this.ports.driver,path:'/',logLevel:'silent',connectionRetryCount:0,connectionRetryTimeout:20_000,
-      capabilities});
+    this.browser=await observeSessionOpen(()=>remote({hostname:'127.0.0.1',port:this.ports.driver,path:'/',logLevel:'silent',connectionRetryCount:0,connectionRetryTimeout:20_000,
+      capabilities}),async()=>{
+      const images=await Promise.all((await this.processes()).map(async member=>{
+        const image=await readlink(`/proc/${member.pid}/exe`).catch(()=>undefined);
+        return (await identity(member.pid))?.start===member.start?image:undefined;
+      }));
+      const owner=await this.busCall('NameHasOwner',BUS_NAME).catch(()=>'');
+      const singleton=owner.match(/\bboolean (true|false)\s*$/)?.[1];
+      return {tauriDriver:images.includes(this.driverFile),webKitDriver:images.includes(this.nativeDriverFile),application:images.includes(this.binary),
+        singleton:singleton==='true'?'present':singleton==='false'?'absent':'unavailable'};
+    });
     const url=new URL(await this.browser.getUrl());
     if(!((url.protocol==='tauri:'&&url.hostname==='localhost')||(url.protocol==='http:'&&url.hostname==='tauri.localhost')))throw new Error('Native GUI did not load its bundled frontend');
     return this.appOwner();
