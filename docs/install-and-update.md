@@ -52,7 +52,7 @@ The companion also has `lazysh-agent update` to check for, install and roll back
 the host itself ([reference](reference/companion-update.md)); automatic updates are planned
 ([#1446](https://github.com/mihazs/lazysh/issues/1446)). A Windows companion
 (`lazysh-<version>-windows-agent-x64.exe`) is installed from the app onto a
-64-bit Windows OpenSSH host through the host route: the host downloads it,
+Windows x64 OpenSSH host through the host route. The host downloads it,
 checks its size and SHA-256 against the pin the app verified and runs it as
 `update --ensure-managed`. The upload through the phone is not offered for
 Windows, and x86 and ARM64 Windows hosts stay unsupported until a companion is
@@ -65,10 +65,9 @@ hashes, native executable identity and an owned CLI/database roundtrip are check
 before release staging. Candidate PR checks run the same byte acceptance but
 produce no publication receipt. No Apple account is used by these CLI builds.
 
-Published v0.23.0 remains unchanged and has no companion binary assets; no earlier
-version is backfilled. Broader in-app installation coverage remains in
-[issue #476](https://github.com/mihazs/lazysh/issues/476); native Windows installation
-remains separate work in [issue #490](https://github.com/mihazs/lazysh/issues/490).
+Published v0.23.0 has no companion binary assets, and earlier versions are not
+backfilled. Broader in-app installation coverage is tracked in
+[issue #476](https://github.com/mihazs/lazysh/issues/476).
 
 ## Android
 
@@ -262,8 +261,11 @@ version and staging cleanup; Linux also checked unchanged reuse inode identity
 [Linux](https://github.com/mihazs/lazysh/actions/runs/41049046930/job/124042197000)).
 These flows used a Linux x64 SSH host. They do not qualify a public ARM64 APK's
 installer UI, physical Samsung hardware or every desktop/remote-host combination.
-In-app installation targets Linux and macOS hosts; remote Windows installation
-remains [separate work](https://github.com/mihazs/lazysh/issues/490).
+Separate OpenSSH lifecycle tests passed on Windows x64 under cmd.exe and Windows
+PowerShell using the [v2.44.3 release source](https://github.com/mihazs/lazysh/releases/tag/v2.44.3).
+They cover install, reuse, update with the previous executable still running,
+rollback, and refusal of tampered and interrupted downloads.
+[Windows OpenSSH test results](https://github.com/mihazs/lazysh/actions/runs/48932997513/job/150499813415).
 
 Attachment uploads use SSH even when the terminal uses Mosh. The real owned
 Mosh/OpenSSH check passed an image-sized relative-path upload, reproduced a closed
