@@ -1,13 +1,16 @@
 //! Windows OpenSSH hosts. The server runs a command through its default shell: `cmd.exe`, Windows PowerShell or
 //! something else, and each unquotes differently. Both the probe and every companion command therefore travel as
 //! `powershell.exe ... -EncodedCommand <base64 of the UTF-16LE script>`, a line made only of fixed words and base64,
-//! which none of those shells (nor a POSIX one) changes. Windows PowerShell 5.1 is assumed, as in ADR 0003.
+//! which none of those shells (nor a POSIX one) changes. When the outer shell normalizes exit statuses, a fixed
+//! suffix preserves the inner status. Windows PowerShell 5.1 is assumed, as in ADR 0003.
 use super::{error, words, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use lazysh_common::windows_acl::{admit_facts, descriptor_from_binary, Fact, Unsafe};
 
 /// What the probe prints first: the answer of a host that ran it, never of one that merely echoes a command.
 const MARKER: &str = "lazysh-windows-v1";
+pub(super) const PROBE_EXIT: u32 = 42;
+const EXIT_SUFFIX: &str = "; exit $LASTEXITCODE";
 /// The marker, the architecture (`PROCESSOR_ARCHITEW6432` names the real one under emulation), the user's SID and
 /// the local application data directory as base64 of UTF-8, so a non-ASCII profile path survives the console code page.
 const PROBE: &str = "$a=$env:PROCESSOR_ARCHITEW6432
@@ -54,6 +57,7 @@ pub(super) struct Windows {
     pub data: String,
     /// The managed `lazysh-agent.exe`, when its namespace was read and admitted: it runs before the `PATH`'s.
     pub managed: Option<String>,
+    forwards_exit: bool,
 }
 
 fn sid(value: &str) -> bool {
@@ -103,16 +107,6 @@ fn encode(script: &str) -> String {
         "powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand {}",
         STANDARD.encode(utf16)
     )
-}
-fn checked(script: &str) -> Result<String> {
-    let command = encode(script);
-    if command.len() > LIMIT {
-        return Err(error(
-            "companion_command",
-            "Companion command is too long for a Windows host",
-        ));
-    }
-    Ok(command)
 }
 /// The arguments of a companion command line, each as a PowerShell literal after a space. Windows PowerShell 5.1
 /// builds a native command's line itself and drops an empty argument, mangles a double quote, and ends a quoted
@@ -188,7 +182,16 @@ fn namespace(answer: &str) -> Option<Vec<Fact>> {
 
 impl Windows {
     pub(super) fn probe_command() -> String {
-        encode(PROBE)
+        encode(&format!("{PROBE}\nexit {PROBE_EXIT}"))
+    }
+    pub(super) fn parse_probe(text: &str, status: u32) -> Option<Self> {
+        // The valid, complete marker must accompany the deliberate nonzero exit; an unrelated failure proves nothing.
+        if !matches!(status, PROBE_EXIT | 1) {
+            return None;
+        }
+        let mut host = Self::parse(text)?;
+        host.forwards_exit = status == PROBE_EXIT;
+        Some(host)
     }
     /// A probe answer is exactly the marker, a known architecture, a SID and a base64 path, one per line (the
     /// console ends them with CR LF). Anything else, a banner included, is not a Windows host to rely on.
@@ -208,6 +211,7 @@ impl Windows {
             sid: sid_row.into(),
             data,
             managed: None,
+            forwards_exit: true,
         })
     }
     /// The release target of this host's companion: only x64 has a published Windows one.
@@ -218,10 +222,23 @@ impl Windows {
     pub(super) fn managed_executable(&self) -> String {
         format!("{}\\{}\\{EXECUTABLE}", self.data, MANAGED.join("\\"))
     }
+    fn checked(&self, script: &str) -> Result<String> {
+        let mut command = encode(script);
+        if !self.forwards_exit {
+            command.push_str(EXIT_SUFFIX);
+        }
+        if command.len() > LIMIT {
+            return Err(error(
+                "companion_command",
+                "Companion command is too long for a Windows host",
+            ));
+        }
+        Ok(command)
+    }
     /// Reads the facts of the managed namespace in one exec: see `NAMESPACE`.
     pub(super) fn namespace_command(&self) -> Result<String> {
         let names = MANAGED.iter().chain([&EXECUTABLE]);
-        checked(
+        self.checked(
             &NAMESPACE
                 .replace("{root}", &literal(&self.data))
                 .replace("{marker}", &literal(NAMESPACE_MARKER))
@@ -275,7 +292,7 @@ impl Windows {
     }
     pub(super) fn command(&self, original: &str) -> Result<String> {
         let (arguments, find) = (arguments(original)?, self.find());
-        checked(&format!(
+        self.checked(&format!(
             "{find}
 if(-not $e){{[Console]::Error.WriteLine('lazysh-agent: command not found');exit 127}}
 $LASTEXITCODE=1
@@ -287,7 +304,7 @@ exit $LASTEXITCODE"
     /// an install, so a copy on the `PATH` cannot answer for it.
     pub(super) fn managed_command(&self, original: &str) -> Result<String> {
         let arguments = arguments(original)?;
-        checked(&format!(
+        self.checked(&format!(
             "{UTF8}\n$e={}\n$env:LAZYSH_APP_VERSION={}\nif(-not(Test-Path -LiteralPath $e -PathType Leaf)){{exit 127}}\n$LASTEXITCODE=1\n& $e{arguments}\nexit $LASTEXITCODE",
             literal(&self.managed_executable()),
             literal(env!("CARGO_PKG_VERSION"))
@@ -303,7 +320,7 @@ exit $LASTEXITCODE"
         bytes: u64,
         url: &str,
     ) -> Result<String> {
-        checked(
+        self.checked(
             &BOOTSTRAP
                 .replace("@VERSION@", &literal(version))
                 .replace("@SHA256@", &literal(sha256))
@@ -321,7 +338,7 @@ exit $LASTEXITCODE"
     ) -> Result<String> {
         let (arguments, marker, find) = (arguments(original)?, literal(marker), self.find());
         let redirect = if diagnostics { "" } else { " 2>$null" };
-        checked(&format!(
+        self.checked(&format!(
             "{find}
 if(-not $e){{{marker};exit 0}}
 $LASTEXITCODE=1
@@ -389,7 +406,8 @@ mod tests {
                 arch: "arm64",
                 sid: SID.into(),
                 data: profile.into(),
-                managed: None
+                managed: None,
+                forwards_exit: true,
             }
         );
         assert_eq!(host().arch, "x64");
@@ -399,7 +417,8 @@ mod tests {
                 arch: "x64",
                 sid: SID.into(),
                 data: profile.into(),
-                managed: None
+                managed: None,
+                forwards_exit: true,
             })
         );
         let good = answer("AMD64", SID, "C:\\Users\\o\\AppData\\Local");
@@ -433,7 +452,7 @@ mod tests {
     #[test]
     fn the_probe_is_one_line_of_fixed_words_and_base64_that_no_shell_changes() {
         let command = Windows::probe_command();
-        assert_eq!(script(&command), PROBE);
+        assert_eq!(script(&command), format!("{PROBE}\nexit {PROBE_EXIT}"));
         assert!(PROBE.contains(MARKER));
         assert!(command.len() < 2_000);
         assert!(
@@ -442,6 +461,27 @@ mod tests {
                 .all(|c| c.is_ascii_alphanumeric() || " -.+/=".contains(c)),
             "{command}"
         );
+    }
+
+    #[test]
+    fn the_host_probe_distinguishes_integer_exit_codes_from_powershell_boolean_status() {
+        assert!(script(&Windows::probe_command()).ends_with("\nexit 42"));
+        let reply = answer("AMD64", SID, r"C:\Users\o\AppData\Local");
+        let direct = Windows::parse_probe(&reply, 42).unwrap();
+        let wrapped = Windows::parse_probe(&reply, 1).unwrap();
+        let command = |host: &Windows| host.command("lazysh-agent update --status --json").unwrap();
+        assert_eq!(command(&direct), command(&host()));
+        assert_eq!(
+            command(&wrapped).strip_suffix(EXIT_SUFFIX),
+            Some(command(&direct).as_str())
+        );
+        assert!(wrapped
+            .bootstrap("1.2.3", &"a".repeat(64), 5, "https://owned.invalid/fixture")
+            .unwrap()
+            .ends_with(EXIT_SUFFIX));
+        assert!(Windows::parse_probe(&reply, 0).is_none());
+        assert!(Windows::parse_probe(&reply, 127).is_none());
+        assert!(Windows::parse_probe("generic shell failure", 1).is_none());
     }
 
     #[test]
@@ -843,21 +883,17 @@ mod native_tests {
     fn text(bytes: &[u8]) -> &str {
         std::str::from_utf8(bytes).unwrap().trim()
     }
-    /// The status `shell` reports for a command that exits with `status`: `cmd.exe` passes it on, while
-    /// `powershell.exe -Command` turns every non-zero status of its last native command into 1.
-    fn reported(shell: (&str, &[&str]), status: i32) -> Option<i32> {
-        Some(if shell.0 == "cmd.exe" {
-            status
-        } else {
-            status.min(1)
-        })
-    }
     fn identified(shell: (&str, &[&str]), state: &Path) -> Windows {
         let out = run(shell, &Windows::probe_command(), &search(None), state);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success(), "{shell:?}: {stdout} {stderr}");
-        Windows::parse(&stdout)
+        let expected = if shell.0 == "cmd.exe" { PROBE_EXIT } else { 1 };
+        assert_eq!(
+            out.status.code(),
+            Some(expected as i32),
+            "{shell:?}: {stdout} {stderr}"
+        );
+        Windows::parse_probe(&stdout, expected)
             .unwrap_or_else(|| panic!("{shell:?} answered {stdout:?} {stderr:?}"))
     }
 
@@ -968,7 +1004,7 @@ mod native_tests {
             assert_eq!(json["sessionId"], hostile, "{shell:?}");
             // The companion's own exit status (2 for a command it does not know) is the command's.
             let unknown = go(host.command("lazysh-agent no-such-command").unwrap(), &with);
-            assert_eq!(unknown.status.code(), reported(shell, 2), "{shell:?}");
+            assert_eq!(unknown.status.code(), Some(2), "{shell:?}");
             // A required command answers the marker for what is missing or too old, and runs what is there.
             let required =
                 |line: &str, path: &str| go(host.required(line, marker, false).unwrap(), path);
@@ -992,7 +1028,7 @@ mod native_tests {
             );
             // With no companion at all an ordinary command fails as `sh` does: status 127 and a message.
             let missing = go(host.command("lazysh-agent --version").unwrap(), &without);
-            assert_eq!(missing.status.code(), reported(shell, 127), "{shell:?}");
+            assert_eq!(missing.status.code(), Some(127), "{shell:?}");
             assert!(
                 String::from_utf8_lossy(&missing.stderr).contains("command not found"),
                 "{shell:?}"

@@ -115,7 +115,7 @@ pub(super) async fn detect(session: &Session, lease: &AccessLease) -> Result<Opt
 }
 /// How one probe exec ended: with text, with a non-zero exit (the shell could not run it) or without an answer.
 enum Asked {
-    Text(String),
+    Text(String, u32),
     Failed,
     Unanswered,
 }
@@ -124,18 +124,19 @@ async fn ask(
     lease: &AccessLease,
     command: String,
     wait: Duration,
+    expected: &[u32],
 ) -> Result<Asked> {
-    let asked = match ssh::exec_bounded(session, command, lease, wait, 8192, None).await {
-        Ok(text) => return Ok(Asked::Text(text)),
+    let asked = match ssh::exec_status(session, command, lease, wait, 8192, None, &mut |_| {}).await
+    {
+        Ok(output) => match output.status {
+            Some(status) if expected.contains(&status) => match ssh::command_text(output.stdout) {
+                Ok(text) => return Ok(Asked::Text(text, status)),
+                Err(_) => Asked::Unanswered,
+            },
+            _ => Asked::Failed,
+        },
         Err(error) if error.kind() == "remote_command_failed" => Asked::Failed,
-        Err(error)
-            if matches!(
-                error.kind(),
-                "invalid_output" | "output_too_large" | "timeout"
-            ) =>
-        {
-            Asked::Unanswered
-        }
+        Err(error) if matches!(error.kind(), "output_too_large" | "timeout") => Asked::Unanswered,
         Err(error) => return Err(error),
     };
     lease.check()?;
@@ -150,8 +151,8 @@ async fn ask(
 async fn probe(session: &Session, lease: &AccessLease) -> Result<Probed> {
     let posix = format!("sh -c {}", ssh::quote(PROBE));
     Ok(
-        match ask(session, lease, posix, Duration::from_secs(5)).await? {
-            Asked::Text(text) => Probed::Known(parse(&text).map(Host::Unix)),
+        match ask(session, lease, posix, Duration::from_secs(5), &[0]).await? {
+            Asked::Text(text, _) => Probed::Known(parse(&text).map(Host::Unix)),
             Asked::Unanswered => Probed::Unknown,
             Asked::Failed => {
                 match ask(
@@ -159,15 +160,16 @@ async fn probe(session: &Session, lease: &AccessLease) -> Result<Probed> {
                     lease,
                     Windows::probe_command(),
                     Duration::from_secs(10),
+                    &[super::powershell::PROBE_EXIT, 1],
                 )
                 .await?
                 {
-                    Asked::Text(text) => Probed::Known(match Windows::parse(&text) {
-                        Some(windows) => {
-                            Some(Host::Windows(managed(session, lease, windows).await?))
-                        }
-                        None => None,
-                    }),
+                    Asked::Text(text, status) => match Windows::parse_probe(&text, status) {
+                        Some(windows) => Probed::Known(Some(Host::Windows(
+                            managed(session, lease, windows).await?,
+                        ))),
+                        None => Probed::Unknown,
+                    },
                     _ => Probed::Unknown,
                 }
             }
@@ -181,8 +183,8 @@ async fn managed(session: &Session, lease: &AccessLease, windows: Windows) -> Re
         return Ok(windows);
     };
     Ok(
-        match ask(session, lease, command, Duration::from_secs(10)).await? {
-            Asked::Text(text) => windows.admit(&text),
+        match ask(session, lease, command, Duration::from_secs(10), &[0]).await? {
+            Asked::Text(text, _) => windows.admit(&text),
             _ => windows,
         },
     )
