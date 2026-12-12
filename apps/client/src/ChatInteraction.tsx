@@ -163,7 +163,7 @@ export function ChatCard({card,body,answered,onOpenTerminal,answerer,keys,screen
   // An open question is the region of its own dialog (in the dock, or here when there is none); the card around it only holds it.
   if(inline)return <section className="chat-card chat-question-card" aria-label={answered||closedLocally ? t('chatQuestionTitle') : undefined}>
     <h5>{t('chatQuestionTitle')}</h5>
-    {answered||closedLocally ? <QuestionReceipt questions={card.questions} result={result} pending={!answered&&closedLocally?'submitted':undefined}/> : <>
+    {answered||closedLocally ? <QuestionReceipt questions={card.questions} result={result} input={body} pending={!answered&&closedLocally?'submitted':undefined}/> : <>
       {(nativeQuestion||answerer) && answerable(card.questions, keys) ? <QuestionAnswers questions={card.questions} answerer={answerer} blockingAnswerer={blockingAnswerer} keys={keys} screen={screen} dock={dock} onClosed={onQuestionClosed}/>
         : <><QuestionDockPrompt questions={card.questions} dock={dock}/><QuestionReadOnly questions={card.questions} dock={dock}/></>}
     </>}
