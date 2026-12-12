@@ -300,15 +300,20 @@ export class HerdrFixture {
         await delay(100);
       }
       await this.run(['pane','report-agent',pane,'--source','herdr:'+agent,'--agent',agent,'--state','idle']);
-      await this.run(['pane','report-agent-session',pane,'--source','herdr:'+agent,'--agent',agent,'--agent-session-id',session]);
+      if(agent==='claude')await this.run(['pane','report-agent-session',pane,'--source','herdr:claude','--agent','claude','--agent-session-id',session]);
     };
-    const receiver=(name:string,prefix='')=>async(pane:string)=>{const path=join(ssh.directory,name);await mkdir(path,{mode:0o700});this.agentReceivers.push(await this.startReceiver(pane,path,undefined,prefix,'codex'));};
+    const receiver=(name:string,session:string,prefix='')=>async(pane:string)=>{
+      const path=join(ssh.directory,name);
+      await mkdir(path,{mode:0o700});
+      const report=prefix+'export LAZYSH_OWNED_CODEX_SESSION='+quote(session)+'; ';
+      this.agentReceivers.push(await this.startReceiver(pane,path,undefined,report,'codex'));
+    };
     // A tab with no agent, to show the bar of a pane that has none.
     await this.run(['tab','create','--workspace',workspaceId,'--cwd',ssh.directory,'--label',agentsFixture.shellTab,'--no-focus']);
     await startPane('claude',agentsFixture.claudeSession,agentsFixture.claudeTab,false,pane=>this.run(['pane','run',pane,`exec ${quote(join(bin,'claude'))} 86400`]));
     // Herdr refuses a prompt for an agent that waits for an answer, which is how a send fails on a real host. Codex says so in its terminal title.
-    await startPane('codex',agentsFixture.blockedSession,agentsFixture.blockedTab,true,receiver(agentsFixture.blockedReceiver,"printf '\\033]0;Action Required\\007'; "),'blocked');
-    await startPane('codex',agentsFixture.codexSession,agentsFixture.codexTab,true,receiver(agentsFixture.receiver));
+    await startPane('codex',agentsFixture.blockedSession,agentsFixture.blockedTab,true,receiver(agentsFixture.blockedReceiver,agentsFixture.blockedSession,"printf '\\033]0;Action Required\\007'; "),'blocked');
+    await startPane('codex',agentsFixture.codexSession,agentsFixture.codexTab,true,receiver(agentsFixture.receiver,agentsFixture.codexSession));
     const config=join(ssh.environment!.XDG_CONFIG_HOME!,'lazysh');await mkdir(config,{recursive:true,mode:0o700});
     await writeFile(join(config,'account-usage.toml'),'# The companion asks the stand-in ai-usagebar, which prints a recorded report, instead of the providers.\n[context]\nenabled = false\n[notifications]\nenabled = false\n',{mode:0o600});
     await writeFile(join(bin,'ai-usagebar'),`#!/bin/sh\n# A report older than ten minutes is stale and the bar adds "stale" to it, so it is stamped when the companion asks, not when the host was set up.\nsed "s/@NOW@/$(date -u +%Y-%m-%dT%H:%M:%SZ)/g" <<'REPORT'\n${JSON.stringify(agentsFixture.usage())}\nREPORT\n`,{mode:0o700});
