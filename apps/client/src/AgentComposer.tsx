@@ -152,7 +152,12 @@ export default function AgentComposer({sessionId,hostId,conversation,access,invo
   const holdSend=useDialogOpen(sessionId) || dialogReported || questionPending;
   // While the agent's dialog is in the dialog dock the box is hidden, not unmounted: it keeps its draft and the bound input the dialog answers through.
   const docked=useDocked(sessionId),wasDocked=useRef(false);
-  useEffect(()=>{if(wasDocked.current && !docked && takeRefocus(sessionId))field.current?.focus({preventScroll:true});wasDocked.current=docked;},[docked,sessionId]);
+  useEffect(()=>{
+    if (wasDocked.current && !docked && takeRefocus(sessionId) && shown && document.activeElement === document.body) {
+      field.current?.focus({preventScroll:true});
+    }
+    wasDocked.current=docked;
+  },[docked,sessionId,shown]);
   // Agent to TUI goes through the guarded keys and paste of tmux, or the pane-checked commands of Zellij and of Herdr's own agent input, for the text the agent
   // would receive as typed (no attachment expanded, none queued). Stock Herdr needs its pane target, and its paste is one bracketed write, so a draft over the Herdr limit stays here.
   const answer=control?.answer,backend=labels?.backend;

@@ -1246,20 +1246,31 @@ test('navigates and skips live Codex follow-up questions entirely inside Agent v
   ]);
 });
 
-test('clears a previously typed Codex async answer and replaces it inside Agent view',async({page})=>{
+for (const moveFocus of [false,true]) test(`clears and replaces a Codex async answer and ${moveFocus?'keeps focus moved elsewhere':'returns focus to the native composer'}`,async({page})=>{
   await open(page);
   const agent=await showAgent(page);
+  const draft=draftOf(page);
+  await draft.fill('Keep my unsent prompt');
+  await draft.blur();
+  await expect(draft).not.toBeFocused();
   await drawForm(page,codexAsyncCapture('text-draft'),`
     if(input.kind==='clear_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))});
     if(input.kind==='type_async_question')draw(${JSON.stringify(codexAsyncCapture('text'))}.map(row=>row.replace('Type your answer',input.text)));
-    if(input.kind==='pick'&&input.enter)draw(['› Ask Codex to do anything']);
   `);
   await expect(agent.getByText('Lime',{exact:true})).toBeVisible();
   await agent.getByRole('button',{name:'Clear answer',exact:true}).click();
   const field=agent.getByRole('textbox',{name:'Your answer'});
   await expect(field).toBeEnabled();await field.fill('Mosaic');
   await agent.getByRole('button',{name:'Submit answer',exact:true}).click();
-  await expect(draftOf(page)).toBeVisible({timeout:10_000});
+  await expect.poll(async()=> (await typedInputs(page)).length).toBe(3);
+  await expect(draft).toBeHidden();
+  const viewButton=switcher(page).getByRole('button',{name:'Agent',exact:true});
+  if(moveFocus) await viewButton.focus();
+  await drawForm(page,['› Ask Codex to do anything']);
+  await expect(draft).toBeVisible({timeout:10_000});
+  await expect(draft).toHaveValue('Keep my unsent prompt');
+  await expect(field).toHaveCount(0);
+  await expect(moveFocus?viewButton:draft).toBeFocused();
   await expectNativeAsyncInputs(page,agent,[
     {kind:'clear_async_question',seen:expect.any(Array)},
     ...typedMosaicAndSubmit(),

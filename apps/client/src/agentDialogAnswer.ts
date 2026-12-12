@@ -47,7 +47,12 @@ export const publishDocked = (sessionId: string, id: string, on: boolean) => {
   // The message box gives way to the first dialog: whether the person was typing in it is read before the dialog takes the focus.
   if (now.includes(id) !== on) update(sessionId, {docked: on ? [...now, id] : now.filter(item => item !== id), ...(on && !now.length ? {refocus: !!entries.get(sessionId)?.refocus || document.activeElement instanceof HTMLTextAreaElement && !!document.activeElement.closest('.agent-composer')} : {})});
 };
-/** Once, after the last dialog closed: whether the message box had the focus when the first one replaced it. */
+/** A focused typed answer returns to the composer when the last docked dialog closes. */
+export const requestComposerRefocus = (sessionId: string) => {
+  const entry = entries.get(sessionId);
+  if (entry?.docked?.length) entry.refocus = true;
+};
+/** Consume the focus request after the last docked dialog closes. */
 export const takeRefocus = (sessionId: string): boolean => {const entry = entries.get(sessionId); const refocus = !!entry?.refocus; if (entry) entry.refocus = false; return refocus;};
 export const useDocked = (sessionId: string): boolean => useSyncExternalStore(subscribe, () => !!entries.get(sessionId)?.docked?.length);
 /** Codex's rewind presses keys at an idle agent: its guard re-proves, before each key, that the pane is still this agent's and not working or waiting. */
