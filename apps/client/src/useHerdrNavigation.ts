@@ -106,6 +106,7 @@ export function useHerdrNavigation({sessionId,herdrSession,visible,reports,inter
         setResult(previous=>previous?.host===sessionId && previous.server===server?{...previous,servers:names,loaded:previous.loaded || !server}:{host:sessionId,servers:names,server,rows:[],loaded:!server});
         if(server){
           const snapshot=await invoke<HerdrTree>('herdr_tree',{sessionId,name:server});
+          if(!owns())return;
           const rows=snapshot.agents===undefined?[]:parseHerdrAgents(snapshot);
           let at:HerdrDestination|undefined;
           if(clientFocus) {
@@ -114,9 +115,11 @@ export function useHerdrNavigation({sessionId,herdrSession,visible,reports,inter
               // Stock Herdr has no such read and keeps the shared focus. A Chat turn holds the guard only briefly, so keep the last reading instead of flickering back to it.
               if((error as {kind?:string}|undefined)?.kind==='herdr_chat_busy' && located.current?.host===sessionId && located.current.server===server)at=located.current.at;
             }
-            located.current=at?{host:sessionId,server,at}:null;
           }
-          if(owns()){setResult({host:sessionId,servers:names,server,rows,snapshot:at?withClientFocus(snapshot,at):snapshot,loaded:true});rememberHerdrAgents(sessionId,server,rows);}
+          if(!owns())return;
+          if(clientFocus)located.current=at?{host:sessionId,server,at}:null;
+          setResult({host:sessionId,servers:names,server,rows,snapshot:at?withClientFocus(snapshot,at):snapshot,loaded:true});
+          rememberHerdrAgents(sessionId,server,rows);
         }
         if(owns())setFailure(null);
       }catch(error){if(owns()){setResult(previous=>previous?.host===sessionId?{...previous,rows:[],snapshot:undefined,loaded:false}:null);setFailure({host:sessionId,cause:captureUiError(error)});}}

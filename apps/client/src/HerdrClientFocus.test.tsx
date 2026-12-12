@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {applyAccessStatus} from './access';
 import HerdrNavigation from './HerdrNavigation';
 import type {HerdrTree} from './useHerdrNavigation';
@@ -60,6 +60,22 @@ describe('Herdr Spaces current marker',()=>{
     await host(chat);
     render(<HerdrNavigation {...props}/>);
     await waitFor(()=>expect(current()).toEqual(shared));
+  });
+  it('ignores a retired display observation when the reopened view finds a busy guard',async()=>{
+    let finishRetired:(()=>void)|undefined;
+    let reply:()=>unknown=()=>new Promise(resolve=>{finishRetired=()=>resolve(observed());});
+    const invoke=await host(()=>reply());
+    const view=render(<HerdrNavigation {...props}/>);
+    await waitFor(()=>expect(finishRetired).toBeTypeOf('function'));
+    view.rerender(<HerdrNavigation {...props} visible={false}/>);
+    reply=()=>{throw {kind:'herdr_chat_busy'};};
+    view.rerender(<HerdrNavigation {...props}/>);
+    await act(async()=>finishRetired!());
+    await waitFor(()=>{
+      expect(vi.mocked(invoke).mock.calls.filter(([command])=>command==='herdr_chat')).toHaveLength(2);
+      expect(screen.getByRole<HTMLButtonElement>('button',{name:'Refresh Herdr tree'}).disabled).toBe(false);
+      expect(current()).toEqual(shared);
+    });
   });
   it('holds the last reading while a Chat turn is busy, then drops it when the guard is gone',async()=>{
     let reply:()=>unknown=()=>observed();
