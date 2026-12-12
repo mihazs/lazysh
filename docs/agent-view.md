@@ -1170,11 +1170,11 @@ Recognized list menus retain their native choice buttons across input busy and d
 
 The typed dialog model (`agentDialogModel.ts`, #4111) reads two more shapes, which the dialog dock (`AgentFormDock.tsx`) answers in place of the message box.
 
-- **A check list** (Claude Code's project MCP approval: `❯ [✔] demo`, a confirming row `Enable selected`, `Space to select · Esc to reject all`) shows one checkbox per
-  row and the confirming row as a primary button, plus **Cancel the dialog** (Esc). Ticking a row sends one `pick` with `space`: the arrows that reach
-  the row, then Space, never Enter. **Enable selected** first moves the highlight to the confirming row and reads it back, and only then sends Enter. Every key carries the
-  dialog block as just read; the host compares the pane with it right before pressing (tmux, Zellij and Herdr). A tap on a list whose ticks changed under the finger sends nothing
-  and says the dialog changed; a tick the screen did not show afterwards says so and sends nothing more.
+- **Claude Code's project MCP checklist** shows each server's checkbox and offers **Enable selected** and **Cancel the dialog**.
+  A checkbox tap moves to that row, sends Space, and reads the new state. **Enable selected** opens a native confirmation showing the checked servers
+  and explaining that they may execute code or access system resources. The confirmation opens and closes without sending keys.
+  Once confirmed, Agent view verifies the same selection while moving to the submit row, then sends one Enter. A selection change requires fresh confirmation.
+  Each guarded input compares the current terminal rows with the rows the app just read.
 - **A plain text box** (`/add-dir`: a heading, a framed box, `Enter to add · Esc to cancel`) shows a field and **Send**. The line is typed only when **Send** is tapped, as one
   guarded line and its Enter (the same input path as a typed answer), and the card goes when the dialog closes; one still open says so. It needs a bound conversation: a first-run
   pane has only `pick` and `dismiss`, so the native text field stays disabled there until an appropriate binding exists.

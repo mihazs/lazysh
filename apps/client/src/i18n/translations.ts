@@ -2917,6 +2917,7 @@ const translations = {
   agentPickerFailed: ["A resposta não foi confirmada. Não há nova tentativa automática.", "No se confirmó la respuesta. No se reintenta automáticamente."],
   agentFormSecret: ["Isto pede um segredo, como uma chave de API ou um código de login. A entrada nativa segura ainda não é compatível.", "Esto pide un secreto, como una clave de API o un código de inicio de sesión. La entrada nativa segura aún no es compatible."],
   agentFormSend: ["Enviar", "Enviar"],
+  agentFormMcpConfirm: ["Ativar estes servidores MCP? Eles podem executar código ou acessar recursos do sistema.", "¿Activar estos servidores MCP? Pueden ejecutar código o acceder a recursos del sistema."],
   agentFormChecklistUnavailable: ["Esta conexão não permite alterar caixas de seleção ainda. Atualize o host gerenciado para habilitá-las.", "Esta conexión no permite cambiar casillas todavía. Actualiza el host administrado para habilitarlas."],
   agentFormNotTicked: ["A linha não mudou, então nada mais foi enviado. Aguarde uma atualização.", "La fila no cambió, así que no se envió nada más. Espera una actualización."],
   agentDialogUnrecognized: ["Este diálogo ainda não foi reconhecido. Aguardando uma atualização ao vivo.", "Este diálogo aún no se ha reconocido. Esperando una actualización en vivo."],
