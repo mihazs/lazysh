@@ -20,10 +20,11 @@
 ## Regression test
 
 <!-- Required when the title starts with `fix`: check exactly one box. The `regression-test` check reads this section; other pull
-     requests leave both unticked. Rule: "Bug fixes" in AGENTS.md. Index: docs/regression-tests.md. -->
+     requests leave both unticked. Keep the literal Test: or Reason: before your answer.
+     For Added, record the test in docs/regression-tests.md or docs/regression-tests/<issue>.md and verify it fails on the parent. -->
 
-- [ ] **Added**: a test at the lowest layer that reproduces the bug fails on the parent commit and passes here, and `docs/regression-tests.md` (or `docs/regression-tests/<issue>.md`) has its row. Test: <!-- path and title -->
-- [ ] **Not applicable**: an existing test already covers the bug, or no layer can reproduce it. Reason: <!-- the test that already fails on the parent commit, or why none can and the follow-up issue -->
+- [ ] **Added**: Test: <!-- path and title -->
+- [ ] **Not applicable**: Reason: <!-- the test that already fails on the parent commit, or why no layer can reproduce it and the follow-up issue -->
 
 ## Commit attribution
 
@@ -33,14 +34,14 @@
 
 ## Release impact
 
-<!-- Check exactly one. This drives which release your change ships in
-     (see CONTRIBUTING.md "Versioning and deprecation policy"). -->
+<!-- Check exactly one. See CONTRIBUTING.md, "Versioning and deprecation policy". -->
 
 - [ ] **Patch**: bug fix, no new surface
 - [ ] **Minor**: additive (new feature, flag/subcommand/config key,
       agent integration or provider)
 - [ ] **Major (breaking)**: on-disk format, removed/renamed surface, or
       breaking IPC/protocol schema change, called out in "What changed" above
+- [ ] **No release**: test-only work or other changes exempt under CONTRIBUTING.md
 
 - [ ] This branch started from current `main` and this PR targets `main`,
       including minor and major work. No stacked branches or PRs.
@@ -55,20 +56,15 @@
       or `revert`; a user-facing headline of at most 110 characters), then a blank
       line and the details. It is **required** for any user-facing change: new flag
       / env var / endpoint / IPC command / settings key, changed behaviour, or an
-      observable bug fix. Internal refactors, dead-code removal and test-only
-      churn use an empty fragment, or one for a completed milestone. A root
-      `CHANGELOG.md` `[Unreleased]` entry is no longer required. Check the result
-      with `bun run changelog:preview`.
+      observable bug fix. For a test-only PR, leave this unchecked and omit the
+      fragment. A root `CHANGELOG.md` `[Unreleased]` entry is no longer required.
+      Check the result with `bun run changelog:preview`.
 - [ ] Any changed **default** (flag behaviour, config default, env var,
       response shape) is called out explicitly in the fragment's details and in
       "What changed" above.
-- [ ] A completed milestone has a real version bump and published release,
-      including a patch fragment for an internal/test-only milestone. Version PRs
-      consume these fragments; their merges trigger verified application
-      publication. Creating a fragment alone does not publish anything.
-
-Reviewers treat a missing entry as blocking, so add it up front if you want
-your PR to merge on the first pass.
+- [ ] A completed user-facing milestone has a published release. The reviewed
+      version PR consumes its Changesets fragment and triggers verified publication
+      when merged.
 
 ## Notes for reviewers
 

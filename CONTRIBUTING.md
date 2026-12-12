@@ -229,20 +229,21 @@ third-party authorship and license notices when importing code or templates.
 
 ## Versioning and deprecation policy
 
-Select one release impact in the PR: patch for a fix without new surface, minor
-for additive behavior, or major for a breaking format, API or removed surface.
+Select a release impact for a user-facing PR: patch for a fix without new surface,
+minor for additive behavior, or major for a breaking format, API or removed surface.
+Select **No release** for exempt work.
 All changes target `main`; release impact does not select a different branch.
 Breaking changes must explain migration and compatibility in the PR and changelog.
-Every completed milestone must lead to a version release. An implementation merge,
+Every completed user-facing milestone must lead to a version release. An implementation merge,
 Changeset, version bump or tag alone does not finish delivery: merge the reviewed
 version PR, wait for verified GitHub publication, and check the public release and
 all expected assets. Record that release URL on the milestone's issue and project
 card before reporting it released. Publish every current and future version;
 historical versions are not backfilled.
 
-Internal/test-only milestones still need at least a patch Changeset when no other
-release bump covers them. Empty fragments are suitable only for follow-up work
-covered by a planned release; an empty-only plan cannot deliver a milestone.
+Test-only PRs, including fixture and test infrastructure changes, merge after
+checks pass without a Changesets fragment, version bump or release. A product
+change keeps its usual fragment when the PR also adds tests.
 
 Add a Changesets fragment with `bun run changeset` for the selected release
 impact; the fragment is also the change's changelog entry (see [Changelog
@@ -253,11 +254,10 @@ Bun/Cargo/Tauri versions are prepared in a separate reviewed release PR. See
 inheritance and the GitHub PR-creation/CI-approval prerequisites. This does not
 configure registry or application-store publishing.
 
-Explicitly identify changed defaults in the fragment's details. Internal
-refactors, dead-code removal and test-only changes need only an empty fragment
-(or none when no milestone depends on them). Pure repository workflow
-documentation is also exempt. Review and resolve findings, then merge ready
-changes autonomously.
+Identify any changed defaults in the fragment. For internal refactors and dead-code
+removal, use an empty fragment only when a planned release covers the work. Pure
+repository workflow documentation is exempt. Review and resolve findings, then
+merge ready changes autonomously.
 
 ### Changelog entries
 
