@@ -91,9 +91,10 @@ public final class OwnedImeService extends InputMethodService {
         }
         result.putBoolean("connected", active != null);
         if ("capture".equals(method)) { saved = Objects.requireNonNull(active, "Owned IME editor unavailable"); }
-        if ("preedit".equals(method)) {
+        if ("preedit".equals(method) || "composeAgentPrompt".equals(method)) {
+            String text = "preedit".equals(method) ? "owned-preedit-" + nonce : "send " + nonce.substring(0, 8);
             result.putBoolean("accepted", Objects.requireNonNull(active, "Owned IME editor unavailable")
-                    .connection.setComposingText("owned-preedit-" + nonce, 1));
+                    .connection.setComposingText(text, 1));
         }
         // Fixed ASCII transactions only; the host raw receiver is the delivery oracle.
         if ("composeCorrection".equals(method) || "extendTail".equals(method)
@@ -229,7 +230,7 @@ public final class OwnedImeService extends InputMethodService {
                     || "eraseTail".equals(method) || "repeatWord".equals(method) || "restoreTail".equals(method)
                     || "predictWord".equals(method) || "swipeWord".equals(method) || "composingBackspace".equals(method)
                     || "replacePrevious".equals(method) || "eraseOne".equals(method) || "webWord".equals(method)
-                    || "dropWord".equals(method) || "preedit".equals(method) || "cjkPreedit".equals(method) || "cjkCommit".equals(method) || "lineBreak".equals(method) || "old".equals(method) || "current".equals(method) || "private".equals(method) || "release".equals(method)))
+                    || "composeAgentPrompt".equals(method) || "dropWord".equals(method) || "preedit".equals(method) || "cjkPreedit".equals(method) || "cjkCommit".equals(method) || "lineBreak".equals(method) || "old".equals(method) || "current".equals(method) || "private".equals(method) || "release".equals(method)))
                 throw new IllegalStateException("Owned IME operation rejected");
             CountDownLatch completed = new CountDownLatch(1);
             AtomicReference<Bundle> result = new AtomicReference<>();
