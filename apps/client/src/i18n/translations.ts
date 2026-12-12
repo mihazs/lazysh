@@ -2873,6 +2873,7 @@ const translations = {
   agentAsyncQuestionUnavailable: ["Esta conexão ainda não pode responder a esta pergunta com segurança.", "Esta conexión aún no puede responder esta pregunta de forma segura."],
   agentAsyncQuestionBusy: ["Aguardando a conclusão da ação de entrada atual.", "Esperando a que termine la acción de entrada actual."],
   agentAsyncQuestionDisconnected: ["A conexão de resposta à pergunta foi perdida.", "Se perdió la conexión para responder la pregunta."],
+  agentAsyncQuestionScreenReadFailed: ["Aguardando uma nova leitura da pergunta.", "Esperando una nueva lectura de la pregunta."],
   agentAsyncQuestionBinding: ["Aguardando a conexão de entrada do agente.", "Esperando la conexión de entrada del agente."],
   agentAsyncQuestionReconnect: ["Reconectar controles de perguntas", "Reconectar controles de preguntas"],
   agentAsyncQuestionClear: ["Limpar resposta", "Borrar respuesta"],
