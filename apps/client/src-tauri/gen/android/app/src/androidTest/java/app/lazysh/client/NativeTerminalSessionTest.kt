@@ -1714,9 +1714,17 @@ class NativeTerminalSessionTest {
             val last = settled("the last row with the keyboard up") { true }
             val cell = cellOfTheSession()
             assertTrue("the last row of the pane is drawn", ink(last, (withKeyboard.second - 1) * cell.second until withKeyboard.second * cell.second) > 0)
-            ui { activity -> SoftKeyboard.set(activity.window, false) }
-            PageDriver.poll("the soft keyboard to hide", 60) { ui { activity -> SoftKeyboard.visible(activity.window) }.takeIf { !it } }
-            awaitTheGridToFollow(id, false, withKeyboard, "keyboard-hide")
+            val recording = runCatching { NativeResizeReceipt.arm(id) }.getOrDefault(false)
+            try {
+                ui { activity -> SoftKeyboard.set(activity.window, false) }
+                PageDriver.poll("the soft keyboard to hide", 60) { ui { activity -> SoftKeyboard.visible(activity.window) }.takeIf { !it } }
+                awaitTheGridToFollow(id, false, withKeyboard, "keyboard-hide")
+            } finally {
+                val receipt = if (recording) runCatching {
+                    NativeResizeReceipt.take(id)?.let(::JSONObject)
+                }.getOrNull() else null
+                evidence.put("keyboardHideResize", receipt ?: "unavailable")
+            }
             val withoutKeyboard = assertThePaneHoldsItsGrid(id, "keyboard-away", "pe")
             assertTrue("hiding the keyboard gives rows back", withoutKeyboard.second > withKeyboard.second)
             evidence.put("keyboardHidden", paneState(id))
