@@ -100,6 +100,42 @@ it('submits a complete sequence through one protected native request for either 
   }
   expect(invoke).toHaveBeenCalledTimes(2);
 });
+function delayedAdmission() {
+  let resolve!:()=>void, reject!:(reason:unknown)=>void;
+  invoke.mockImplementationOnce(()=>new Promise<void>((ok,fail)=>{resolve=ok;reject=fail;}));
+  return {resolve:()=>resolve(),reject:(reason:unknown)=>reject(reason)};
+}
+it.each(['ssh-ordered','local:ordered'])('does not let a later Enter overtake delayed native admission for %s',async id=>{
+  const delayed=delayedAdmission();
+  const steps=[' 01234567','\r'];
+  const first=api.write(id,'hold'),last=api.writeSequence(id,steps);
+  steps[0]='changed after acceptance';
+  await api.write('independent-session','x');
+  const before=invoke.mock.calls.map(([,args])=>args.sessionId);
+  delayed.resolve();await Promise.all([first,last]);
+  expect(before).toEqual([id,'independent-session']);
+  expect(invoke.mock.calls.filter(([,args])=>args.sessionId===id).map(([,args])=>[args.data,args.steps])).toEqual([['hold',undefined],['',[' 01234567','\r']]]);
+});
+it('does not dispatch a queued suffix after a failed native admission and allows a new attempt',async()=>{
+  const delayed=delayedAdmission(),id='ordered-failure';
+  const pending=Promise.allSettled([api.write(id,'hold'),api.write(id,'\r')]);
+  const failure={kind:'backpressure',message:'Owned queue full'};
+  delayed.reject(failure);
+  expect(await pending).toEqual(Array(2).fill({status:'rejected',reason:failure}));
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await api.write(id,'fresh');expect(invoke).toHaveBeenCalledTimes(2);
+});
+it('bounds queued native admissions and refuses the remaining burst after overflow',async()=>{
+  const delayed=delayedAdmission(),id='ordered-capacity';
+  const pending=Array.from({length:32},()=>api.write(id,'x'));
+  await expect(api.write(id,'overflow')).rejects.toMatchObject({kind:'backpressure'});
+  expect(invoke).toHaveBeenCalledTimes(1);
+  delayed.resolve();await pending[0];
+  await expect(api.write(id,'later')).rejects.toMatchObject({kind:'backpressure'});
+  await Promise.all(pending);
+  expect(invoke).toHaveBeenCalledTimes(32);
+  await api.write(id,'fresh');expect(invoke).toHaveBeenCalledTimes(33);
+});
 it('routes local terminal IO exclusively through its native registry',async()=>{
   const id='local:7d019ac3-f86f-41fb-82be-49531d36b459';
   await api.write(id,'hello');await api.resize(id,80,24);await api.ackOutput(id,5);await api.disconnect(id);
@@ -251,4 +287,20 @@ it('detaches the renderer callback when terminal startup fails', async () => {
   await expect(api.connectLocal(vi.fn())).rejects.toThrow('start failed');
   expect(deliver).toBeTypeOf('function');
   expect(invoke.mock.calls.at(-1)![1].events.onmessage).not.toBe(deliver);
+});
+
+
+it('never reauthorizes queued terminal input across access replacement',async()=>{
+  const generation=BigInt(accessSnapshot().status?.generation??'0')+1n;
+  const unlocked={initialized:true,supported:true,enabled:true,locked:false,reason:'',generation:String(generation),nonce:'d'.repeat(64)};
+  applyAccessStatus(unlocked);
+  const delayed=delayedAdmission(),id='ordered-access';
+  const pending=Promise.allSettled([api.write(id,'old'),api.writeSequence(id,['old suffix','\r'])]);
+  applyAccessStatus({...unlocked,locked:true,generation:String(generation+1n),nonce:undefined});
+  applyAccessStatus({...unlocked,generation:String(generation+2n),nonce:'e'.repeat(64)});
+  await api.write(id,'fresh');
+  delayed.resolve();
+  const results=await pending;
+  for(const result of results)expect(result).toMatchObject({status:'rejected',reason:expect.any(StaleAccessError)});
+  expect(invoke.mock.calls.map(([,args,options])=>[args.data,options.headers['X-Lazysh-Access']])).toEqual([['old','d'.repeat(64)],['fresh','e'.repeat(64)]]);
 });

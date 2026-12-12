@@ -1,4 +1,4 @@
-import { protectedInvoke as invoke, channelSessionOutput, guardAccessCallback } from './access';
+import { protectedInvoke as invoke, bindProtectedInvoke, captureAccess, channelSessionOutput, guardAccessCallback, type AccessLease } from './access';
 import { Channel, invoke as acknowledgeInvoke, isTauri } from "@tauri-apps/api/core";
 import type { RuntimeTransport } from './terminalAdapter';
 import type { AuthHint } from './authHints';
@@ -129,6 +129,32 @@ function installCompanionVia(command:'install_companion'|'install_companion_from
   const progress=new Channel<unknown>();progress.onmessage=guardAccessCallback(onProgress);
   return invoke<unknown>(command,{sessionId,...extra,progress}).finally(()=>{progress.onmessage=()=>{};});
 }
+type TerminalAdmission = {lease: AccessLease; tail: Promise<void>; pending: number; overflowed: boolean};
+const terminalAdmissions = new Map<string,TerminalAdmission>();
+const terminalAdmissionLimit = 32;
+
+// The native FIFO starts at admission, so separate async invokes can reorder before reaching it.
+function writeTerminal(sessionId:string,data:string,steps?:string[]) {
+  const lease=captureAccess(),previous=terminalAdmissions.get(sessionId);
+  const current=previous?.lease.current()?previous:undefined;
+  if(current&&(current.overflowed||current.pending>=terminalAdmissionLimit)){
+    current.overflowed=true;
+    return Promise.reject({kind:'backpressure',message:'Terminal input queue is full'});
+  }
+  const command=sessionId.startsWith('local:')?'local_write':'write_stdin';
+  const args={sessionId,data,...(steps===undefined?{}:{steps:[...steps]})};
+  const dispatch=()=>bindProtectedInvoke(lease)<void>(command,args);
+  const queue=current??{lease,tail:Promise.resolve(),pending:0,overflowed:false};
+  queue.pending++;
+  // Failure stops the already queued suffix; never retry a key or send Enter past a refused key.
+  const admitted=current?current.tail.then(dispatch):dispatch();
+  queue.tail=admitted.finally(()=>{
+    if(--queue.pending===0&&terminalAdmissions.get(sessionId)===queue)terminalAdmissions.delete(sessionId);
+  });
+  terminalAdmissions.set(sessionId,queue);
+  return queue.tail;
+}
+
 export const api = {
   accountUsage: (sessionId:string) => invoke<import("./accountUsageReport").AccountUsageResponse>("account_usage", {sessionId}),
   /** The hook commands run on the host's companion; a local session runs it on this device, so they take any session id. */
@@ -215,10 +241,8 @@ export const api = {
   restoreHostTools: (sessionId:string, credentials:Credentials, options:{useSavedCredentials?:boolean}={}) =>
     remoteInvoke<{schemaVersion:1;status:'restored'}>('restore_host_tools',{sessionId,...credentials,...options}),
   adoptSession: (sessionId:string) => invoke<void>('adopt_session',{sessionId}),
-  write: (sessionId: string, data: string) =>
-    invoke<void>(sessionId.startsWith('local:') ? 'local_write' : "write_stdin", { sessionId, data }),
-  writeSequence: (sessionId: string, steps: string[]) =>
-    invoke<void>(sessionId.startsWith('local:') ? 'local_write' : 'write_stdin', {sessionId, data:'', steps}),
+  write: (sessionId: string, data: string) => writeTerminal(sessionId,data),
+  writeSequence: (sessionId: string, steps: string[]) => writeTerminal(sessionId,'',steps),
   zellijNavigate: (sessionId: string, name: string, type: 'nextTab' | 'previousTab' | 'nextPane' | 'previousPane' | 'zoomPane') =>
     invoke<void>('zellij_action', {sessionId, name, action:{type}}),
   ackOutput: (sessionId: string, bytes: number) =>
