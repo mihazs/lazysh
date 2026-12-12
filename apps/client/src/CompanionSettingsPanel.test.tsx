@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import CompanionSettingsPanel, { parseCompanionSettings } from "./CompanionSettingsPanel";
+import { notificationPolicy } from "./test/agentBoardData";
 import { answer, calls } from "./test/routedInvoke";
 vi.mock("@tauri-apps/api/core",async original=>({...await original<typeof import("@tauri-apps/api/core")>(),invoke:vi.fn()}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
@@ -81,13 +82,34 @@ it("discards settings arriving after the selected SSH session changes",async()=>
 });
 
 it('preserves the loaded settings draft across hide/reopen without another host read',async()=>{
-  answer({get_companion_settings:[settings],update_companion_settings:[settings]});const view=render(<CompanionSettingsPanel sessionId="draft-owner"/>);
-  const usage=await screen.findByLabelText('Recorded usage inspection');fireEvent.click(usage);
-  view.rerender(<CompanionSettingsPanel sessionId="draft-owner" visible={false}/>);fireEvent.submit(usage.closest('form')!);expect(calls('update_companion_settings')).toHaveLength(0);
+  answer({
+    get_companion_settings: [settings],
+    update_companion_settings: [settings],
+    get_notification_policy: [notificationPolicy, {...notificationPolicy, revision: 1, suppressWhileDesktopUnlocked: true}],
+  });
+  const view = render(<CompanionSettingsPanel sessionId="draft-owner"/>);
+  const usage = await screen.findByLabelText('Recorded usage inspection');
+  const unlocked = 'Do not notify while this desktop is unlocked';
+  expect(await screen.findByRole('checkbox', {name: unlocked})).toHaveProperty('checked', false);
+  fireEvent.click(usage);
+
+  view.rerender(<CompanionSettingsPanel sessionId="draft-owner" visible={false}/>);
+  fireEvent.submit(usage.closest('form')!);
+  expect(calls('update_companion_settings')).toHaveLength(0);
+  expect(calls('get_notification_policy')).toHaveLength(1);
+
   view.rerender(<CompanionSettingsPanel sessionId="draft-owner"/>);
-  expect(screen.getByLabelText('Recorded usage inspection')).toBe(usage);expect(usage).toHaveProperty('checked',false);expect(calls('get_companion_settings')).toHaveLength(1);expect(calls('get_notification_policy')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button',{name:'Save host settings'}));await waitFor(()=>expect(calls('update_companion_settings')).toHaveLength(1));
-  expect(calls('update_companion_settings')[0][1]).toMatchObject({sessionId:'draft-owner',settings:{expectedRevision:0,recordedUsageEnabled:false}});
+  await waitFor(() => expect(screen.getByRole('checkbox', {name: unlocked})).toHaveProperty('checked', true));
+  expect(screen.getByLabelText('Recorded usage inspection')).toBe(usage);
+  expect(usage).toHaveProperty('checked', false);
+  expect(calls('get_companion_settings')).toHaveLength(1);
+  expect(calls('get_notification_policy')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', {name: 'Save host settings'}));
+  await waitFor(() => expect(calls('update_companion_settings')).toHaveLength(1));
+  expect(calls('update_companion_settings')[0][1]).toMatchObject({
+    sessionId: 'draft-owner', settings: {expectedRevision: 0, recordedUsageEnabled: false},
+  });
 });
 it('keeps initial hidden settings unread and retires a held load across a hidden source change',async()=>{
   let finish!:(value:unknown)=>void;
