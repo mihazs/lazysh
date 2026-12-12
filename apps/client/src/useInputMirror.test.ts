@@ -129,12 +129,15 @@ it.each([
     insert:async(value:string)=>{
       inserted.push(value);
       if(value.length>800||value.split('\n').length>3||value.startsWith('\n')) current={kind:'unknown'};
-      else current=text((current.kind==='text'?current.text:'')+value);
+      else {
+        const echoed=(current.kind==='text'?current.text:'')+value;
+        current={...text(echoed),caret:echoed.length};
+      }
       return true;
     },
   };
   expect(await replaceBox({read:()=>current,writer,text:draft,last:'',agent:'Claude Code',viewport:{columns:140,rows:20},wait:idle})).toBe('synced');
-  expect(current).toEqual(text(draft));
+  expect(current).toEqual({...text(draft),caret:draft.length});
   expect(inserted.length).toBeGreaterThan(1);
   expect(inserted.join('')).toBe(draft);
 });
@@ -145,6 +148,15 @@ it('does not insert another Claude draft chunk without exact prefix readback',as
   const writer={clear:async()=>true,insert:async()=>{writes++;return true;}};
   expect(await replaceBox({read:()=>({kind:'empty'}),writer,text:draft,last:'',agent:'Claude Code',wait:idle})).toBe('unverified');
   expect(writes).toBe(1);
+});
+
+it.each(['','owned text '])('halts long mirroring without a visible caret after prefix %j',async(initial)=>{
+  const draft='owned text '.repeat(140).trimEnd();
+  let shown=initial;
+  const writer={clear:vi.fn(async()=>true),insert:vi.fn(async(value:string)=>{shown+=value;return true;})};
+  expect(await replaceBox({read:()=>shown?text(shown):{kind:'empty'},writer,text:draft,last:initial,agent:'Claude Code',wait:idle})).toBe('unverified');
+  expect(writer.insert).toHaveBeenCalledTimes(initial?0:1);
+  expect(writer.clear).not.toHaveBeenCalled();
 });
 
 
@@ -161,7 +173,7 @@ it('halts chunked Claude mirroring when the draft changes after a confirmed pref
   let shown='',current=true;
   const writer={clear:async()=>true,insert:vi.fn(async(value:string)=>{shown+=value;current=false;return true;})};
   const onBox=vi.fn();
-  expect(await replaceBox({read:()=>shown?text(shown):{kind:'empty'},writer,text:draft,last:'',agent:'Claude Code',current:()=>current,wait:idle,onBox})).toBe('skipped');
+  expect(await replaceBox({read:()=>shown?{...text(shown),caret:shown.length}:{kind:'empty'},writer,text:draft,last:'',agent:'Claude Code',current:()=>current,wait:idle,onBox})).toBe('skipped');
   expect(writer.insert).toHaveBeenCalledOnce();
   expect(onBox).toHaveBeenCalledExactlyOnceWith(shown);
 });
