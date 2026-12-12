@@ -111,6 +111,8 @@ pub struct Ladder {
     /// When the rung last changed or the link last failed to keep up.
     settled: Instant,
     boost_until: Option<Instant>,
+    #[cfg(debug_assertions)]
+    window_receipt: Option<(Instant, u8)>,
 }
 impl Ladder {
     pub fn new(now: Instant) -> Self {
@@ -123,6 +125,8 @@ impl Ladder {
             delivered: 0,
             settled: now,
             boost_until: None,
+            #[cfg(debug_assertions)]
+            window_receipt: std::env::var_os("LAZYSH_TEST_QUALITY_RECEIPT").map(|_| (now, 16)),
         }
     }
 
@@ -208,6 +212,8 @@ impl Ladder {
         let duration = now.duration_since(self.window);
         let elapsed = duration.as_nanos();
         if self.produced < MIN_FRAMES {
+            #[cfg(debug_assertions)]
+            self.record_window(now, "silent", false);
             // Silence cannot demonstrate link recovery or count towards a measured fitting interval.
             self.settled = now;
             self.restart(now);
@@ -224,17 +230,18 @@ impl Ladder {
         if borderline_pending && duration < WINDOW + ACK_GRACE {
             return;
         }
-        // Numeric-only receipt for the owned integration harness, never on a release build.
         #[cfg(debug_assertions)]
-        if !fits
-            && self.rung.lower().is_some()
-            && std::env::var_os("LAZYSH_TEST_QUALITY_RECEIPT").is_some()
-        {
-            eprintln!(
-                "quality-window rung={:?} elapsed_ns={elapsed} borderline_pending={borderline_pending} produced={} delivered={}",
-                self.rung, self.produced, self.delivered,
-            );
-        }
+        self.record_window(
+            now,
+            if fits {
+                "fit"
+            } else if self.rung.lower().is_some() {
+                "downshift"
+            } else {
+                "at-floor"
+            },
+            borderline_pending,
+        );
         self.restart(now);
         if !fits {
             self.settled = now;
@@ -246,6 +253,24 @@ impl Ladder {
             }
         }
     }
+
+    // The harness drains stderr after shutdown. Keep this opt-in numeric receipt within its pipe.
+    #[cfg(debug_assertions)]
+    fn record_window(&mut self, now: Instant, outcome: &str, borderline_pending: bool) {
+        let Some((start, remaining)) = &mut self.window_receipt else {
+            return;
+        };
+        if *remaining == 0 {
+            return;
+        }
+        *remaining -= 1;
+        let at = now.duration_since(*start).as_nanos();
+        let elapsed = now.duration_since(self.window).as_nanos();
+        eprintln!(
+            "quality-window rung={:?} elapsed_ns={elapsed} at_ns={at} outcome={outcome} borderline_pending={borderline_pending} produced={} delivered={}",
+            self.rung, self.produced, self.delivered,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -253,6 +278,24 @@ mod tests {
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn diagnostic_budget_counts_silent_and_fitting_windows_too() {
+        let start = Instant::now();
+        let mut ladder = Ladder::new(start);
+        ladder.window_receipt = Some((start, 2));
+        assert!(ladder.tick(start + WINDOW, || false).is_none());
+        assert_eq!(ladder.window_receipt.map(|(_, left)| left), Some(1));
+        for _ in 0..MIN_FRAMES {
+            ladder.produced();
+            ladder.delivered();
+        }
+        assert!(ladder.tick(start + WINDOW * 2, || false).is_none());
+        assert_eq!(ladder.window_receipt.map(|(_, left)| left), Some(0));
+        assert!(ladder.tick(start + WINDOW * 3, || false).is_none());
+        assert_eq!(ladder.window_receipt.map(|(_, left)| left), Some(0));
+    }
 
     /// A virtual clock in steps of 100 ms around a ladder.
     struct Sim {
