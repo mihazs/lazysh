@@ -1,5 +1,17 @@
 # @lazysh/client
 
+## 2.45.1
+
+### Patch Changes
+
+- fix(agents): browse hidden Codex models inside Agent view ([#4684](https://github.com/mihazs/lazysh/pull/4684))
+
+  <details><summary>Details</summary>
+
+  When Codex shows a scrolling model list, use the native More models buttons to reveal other choices. Browsing never selects a model or opens Terminal.
+
+  </details>
+
 ## 2.45.0
 
 ### Minor Changes
