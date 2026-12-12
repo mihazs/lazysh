@@ -10,13 +10,15 @@ export type UnreadAgent = 'Gemini CLI';
 /** The styled screens of OpenCode (`NAME.ansi.txt`) are read through a terminal that keeps cell styles; every other screen is its rows of text. */
 export const isStyled = (entry: Pick<Fixture, 'file' | 'agent'>) => entry.agent === 'OpenCode' && entry.file.endsWith('.ansi');
 export type Fixture = Readonly<{file: string; agent: DialogAgent | UnreadAgent; version: string} & (
-  | {kind: 'choice' | 'multi'; id: string; danger: Danger; options: number; selected: number}
+  | {kind: 'choice' | 'multi' | 'tabs'; id: string; danger: Danger; options: number; selected: number}
   | {kind: 'input'; id: string; secret: boolean}
   | {kind: 'unknown'}
   | {kind: 'none'; note: string})>;
 type Where = readonly [file: string, agent: Fixture['agent'], version: string];
 const choice = (...[file, agent, version, id, danger, options, selected]: [...Where, string, Danger, number, number]): Fixture => ({file, agent, version, kind: 'choice', id, danger, options, selected});
 const multi = (...[file, agent, version, id, danger, options, selected]: [...Where, string, Danger, number, number]): Fixture => ({file, agent, version, kind: 'multi', id, danger, options, selected});
+const status = (file: string, version: string, selected: number): Fixture => ({file, agent: 'Codex', version, kind: 'tabs',
+  id: 'codex-status', danger: 'none', options: 3, selected});
 const input = (...[file, agent, version, id, secret]: [...Where, string, boolean]): Fixture => ({file, agent, version, kind: 'input', id, secret});
 const unknown = (...[file, agent, version]: Where): Fixture => ({file, agent, version, kind: 'unknown'});
 const none = (...[file, agent, version, note]: [...Where, string]): Fixture => ({file, agent, version, kind: 'none', note});
@@ -70,11 +72,15 @@ export const fixtures: readonly Fixture[] = [
   none('codex-0.174.0-subagents-viewing', 'Codex', '0.174.0', 'the prompt of a sub-agent view, no dialog'),
   choice('codex-0.174.0-subagents', 'Codex', '0.174.0', 'list', 'none', 3, 0),
   choice('codex-0.174.0-skills', 'Codex', '0.174.0', 'skills', 'none', 2, 0),
-  none('codex-0.174.0-status', 'Codex', '0.174.0', 'tabbed read-only pane with no footer a reader knows'),
+  status('codex-0.174.0-status', '0.174.0', 0),
   choice('codex-0.174.0-theme', 'Codex', '0.174.0', 'theme', 'none', 8, 7),
   choice('codex-0.174.0-trust', 'Codex', '0.174.0', 'folder-trust', 'caution', 2, 0),
   choice('codex-0.174.0-update-narrow', 'Codex', '0.174.0', 'update', 'caution', 3, 0),
   choice('codex-0.174.0-update', 'Codex', '0.174.0', 'update', 'caution', 3, 0),
+  status('codex-0.175.0-status-overview', '0.175.0', 0),
+  status('codex-0.175.0-status-overview-narrow', '0.175.0', 0),
+  status('codex-0.175.0-status-configuration', '0.175.0', 1),
+  status('codex-0.175.0-status-session', '0.175.0', 2),
   choice('codex-0.175.0-async-choice', 'Codex', '0.175.0', 'list', 'none', 3, 0),
   unknown('codex-0.175.0-async-queued', 'Codex', '0.175.0'),
   unknown('codex-0.175.0-async-text', 'Codex', '0.175.0'),

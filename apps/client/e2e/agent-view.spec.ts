@@ -1351,6 +1351,39 @@ for(const [name,file,title,option] of [['update prompt','codex-0.174.0-update','
     expect((await fixture(page)).inputs.filter(action=>action.kind==='input')).toEqual([]);
   });
 
+test('opens Codex Session status from the composer and moves tabs without Enter',async({page})=>{
+  await open(page);
+  const agent=await showAgent(page);
+  const tabs = ['overview-narrow','configuration','session'].map(tab=>dialogScreen(`codex-0.175.0-status-${tab}`));
+  await page.evaluate(tabs=>{
+    const draw=(rows:string[])=>window.agentView.channels['display-work'].onmessage({type:'data',data:[...new TextEncoder().encode(`\x1b[2J\x1b[H${rows.join('\r\n')}`)]});
+    let active=0;
+    window.agentView.onKeys=input=>{
+      if(input.kind==='send' && input.text==='/status')setTimeout(()=>draw(tabs[0]),0);
+      if(input.kind==='pick' && input.across && !input.enter){active+=Number(input.rows);draw(tabs[active]);}
+      if(input.kind==='dismiss')draw(['› ']);
+    };
+  },tabs);
+  const draft=draftOf(page);
+  await draft.fill('/status');
+  await agent.getByRole('button',{name:'Send to the agent'}).click();
+  const dialog=agent.getByRole('region',{name:'Session status',exact:true});
+  await expect(dialog.getByRole('button',{name:'Overview',exact:true})).toHaveAttribute('aria-current','true');
+  await expect(dialog).toContainText('Token usage');
+  await expect(draft).toBeHidden();
+  await dialog.getByRole('button',{name:'Session',exact:true}).click();
+  await expect(dialog.getByRole('button',{name:'Session',exact:true})).toHaveAttribute('aria-current','true');
+  await expect(dialog).toContainText('Collaboration mode');
+  await expect(dialog.getByRole('button',{name:'Show terminal',exact:true})).toHaveCount(0);
+  await dockFits(page,dialog);
+  await dialog.getByRole('button',{name:'Close session status',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(draft).toBeVisible();
+  const sent=(await fixture(page)).inputs.filter(action=>action.kind==='input').map(action=>action.input);
+  expect(sent).toEqual([{kind:'send',text:'/status'}, {kind:'pick',rows:2,across:true,enter:false,seen:expect.any(Array)},
+    {kind:'dismiss',seen:expect.any(Array)}]);
+});
+
 /** A tmux session whose Claude conversation lists one running background shell. */
 async function openWithShell(page:Page) {
   await open(page);await asClaude(page);

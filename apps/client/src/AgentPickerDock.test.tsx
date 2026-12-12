@@ -612,6 +612,42 @@ it.each([
   await waitFor(() => expect(keys()[0]).toEqual({kind: 'pick', rows: expect.any(Number), enter: false}));
   expect(keys()[0]).toMatchObject({rows});
 });
+it('reads a Codex status tab after guarded horizontal movement and closes without Enter', async () => {
+  const overview = fixture('codex-0.175.0-status-overview-narrow');
+  const configuration = fixture('codex-0.175.0-status-configuration');
+  bindTo(async input => {
+    answers.push(input);
+    screenOf.set(input.kind === 'pick' && !input.enter ? onTmux(configuration) : closed);
+    return true;
+  });
+  mount(onTmux(overview), {agent: 'Codex'});
+  const card = screen.getByRole('region', {name: 'Session status'});
+  expect(option('Overview').getAttribute('aria-current')).toBe('true');
+  expect(card.textContent).toContain('Token usage');
+  await waitFor(() => expect(option('Configuration').disabled).toBe(false));
+  fireEvent.click(option('Configuration'));
+  await waitFor(() => expect(option('Configuration').getAttribute('aria-current')).toBe('true'));
+  expect(card.textContent).toContain('Permissions');
+  expect(card.textContent).not.toContain('Token usage');
+  await waitFor(() => expect(option('Close session status').disabled).toBe(false));
+  fireEvent.click(option('Close session status'));
+  await waitFor(() => expect(card.isConnected).toBe(false));
+  expect(answers).toEqual([
+    {kind: 'pick', rows: 1, across: true, enter: false, seen: overview.slice(0,-1)},
+    {kind: 'dismiss', seen: configuration.slice(0,-1)},
+  ]);
+});
+
+it('does not move a Codex status tab if its contents changed under the tap', async () => {
+  const rows = fixture('codex-0.175.0-status-overview');
+  mount(onTmux(rows), {agent: 'Codex'});
+  await waitFor(() => expect(option('Session').disabled).toBe(false));
+  screenOf.set(onTmux(rows.map(row => row.replace('reasoning low', 'reasoning high'))), false);
+  fireEvent.click(option('Session'));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(t('agentPickerStale')));
+  expect(answers).toEqual([]);
+});
+
 it('focuses Skip first for a Codex update and requires the named install confirmation', async () => {
   mount(onTmux(fixture('codex-0.174.0-update')), {agent: 'Codex', fresh: true});
   const skip = await screen.findByRole('button', {name: /^Skip$/}) as HTMLButtonElement;

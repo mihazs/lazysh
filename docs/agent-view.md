@@ -1280,7 +1280,8 @@ move the highlight, then Enter), `toggleKeys` ticks a check box (move, then Spac
 | Codex 0.172.0 and 0.174.0 | `/model`, reasoning level, `/review`, `/skills`, approvals | choice | none or caution | yes |
 | Codex 0.174.0 | `/theme` (Select Syntax Theme, filter row, `↑` and `↓` rows, ` (current)` marker, preview column ignored) | choice `theme` | none | yes (the rest of a long list in the terminal) |
 | Codex 0.174.0 | Update available (`Update now (runs ...)`, `Skip`, `Skip until next version`; `enter continue · esc skip`), 100 and 40 columns | choice `update` | caution on Update now | yes |
-| Codex 0.174.0 | `/status`, `/resume` | unknown or none | none | terminal text |
+| Codex 0.174.0 and 0.175.0 | `/status` (Overview, Configuration, Session) | tabs `codex-status` | none | yes: arrows change the observed tab; Escape closes |
+| Codex 0.174.0 | `/resume` | unknown or none | none | terminal text |
 | OpenCode 2.3.2 | Update available (Skip, Update) | choice `update`, buttons (`across`), styled read | caution (Update) | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | Select model, Connect an integration, Sessions, Themes, Select agent, MCP servers, Help | choice, styled read | none | yes, tmux; terminal without styles |
 | OpenCode 2.3.2 | MCP servers with none configured (`No items available`) | unknown | none | terminal text |

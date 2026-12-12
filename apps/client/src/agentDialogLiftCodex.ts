@@ -82,6 +82,37 @@ function liftTheme(lines: readonly string[], text: readonly number[], title: num
     ...(arrows ? {more: true as const} : {}), signature: JSON.stringify([lines[title].trim(), body, options, hint, 'theme']), rows: Object.freeze(lines.slice(title, footer + 1))})};
 }
 
+const statusTitle = /^ {2}>_ Session status {2,}v\d+\.\d+\.\d+$/;
+const statusFooters = ['  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close', '  ←→  ↑/↓/j/k  c all  u usage  esc'];
+const statusTabs = ['Overview', 'Configuration', 'Session'];
+const statusTabBar = /^\s*(?:Overview +Configuration +(?:Session|›)|‹ +Configuration +Session)\s*$/;
+const statusField = /^ {2}([^ :][^:]*):(?: {2,}\S.*)?$/;
+
+/** The active tab is styled, but its own field labels distinguish the panes even in a plain SSH capture. */
+function liftStatus(lines: readonly string[], text: readonly number[]): Lift | undefined {
+  const footer = text.slice(-2).find(index => statusFooters.includes(lines[index]));
+  if (footer === undefined || text.some(index => index > footer && !/^ \[.+\] /.test(lines[index]))) return;
+  const top = text.filter(index => index < footer && statusTitle.test(lines[index])).pop();
+  if (top === undefined || footer - top > 26) return unliftable;
+  const [tabs, ...body] = lines.slice(top + 1, footer).filter(Boolean);
+  if (!tabs || !statusTabBar.test(tabs)) return unliftable;
+  const fields = new Set<string>();
+  for (const line of body) {
+    const name = statusField.exec(line)?.[1];
+    if (name && !fields.has(name)) fields.add(name);
+    else if (name || !fields.size || !/^ {4,}\S/.test(line)) return unliftable;
+  }
+  const present = [
+    fields.has('Token usage') && fields.has('Limits'),
+    fields.has('Permissions') && fields.has('Directory'),
+    fields.has('Account') && fields.has('Session'),
+  ];
+  if (present.filter(Boolean).length !== 1) return unliftable;
+  const highlighted = present.indexOf(true), rows = lines.slice(top, footer + 1);
+  return {kind: 'dialog', dialog: {id: 'codex-status', title: 'Session status', body, options: statusTabs.map(label => ({label})),
+    across: true, statusTabs: true, highlighted, hint: [], rows, signature: JSON.stringify(rows)}};
+}
+
 export function liftCodexDialog(screen: readonly string[]): Lift {
   const async = readCodexAsyncScreen(screen);
   if (async) return async.kind === 'choice' ? {kind: 'dialog', dialog: async.dialog} : unliftable;
@@ -89,6 +120,8 @@ export function liftCodexDialog(screen: readonly string[]): Lift {
   if (trust) return trust;
   const lines = screen.map(line => line.trimEnd());
   const text = lines.flatMap((line, index) => line ? [index] : []);
+  const status = liftStatus(lines, text);
+  if (status) return status;
   // A sign-in page greets on its first row and is not a dialog of the inline kind below.
   if (text.length && welcome.test(lines[text[0]])) return liftWelcome(lines, text);
   // A question's footer is spelled out from its first row to the row that completes it (a narrow terminal wraps it); a multiplexer's status row may follow.

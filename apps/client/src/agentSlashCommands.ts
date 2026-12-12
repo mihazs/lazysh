@@ -14,7 +14,7 @@ export const slashCommands: Record<Agent, readonly SlashCommand[]> = {
     {name: 'mcp', picker: true}, {name: 'config', picker: true}, {name: 'usage'},
   ],
   codex: [
-    {name: 'compact'}, {name: 'diff'}, {name: 'init'}, {name: 'new'}, {name: 'review'}, {name: 'status'},
+    {name: 'compact'}, {name: 'diff'}, {name: 'init'}, {name: 'new'}, {name: 'review'}, {name: 'status', picker: true},
     {name: 'model', picker: true}, {name: 'approvals', picker: true}, {name: 'resume', picker: true}, {name: 'mcp'}, {name: 'mention', picker: true},
   ],
   // No command is offered that nothing here could verify; a prompt that starts with / is sent as typed.

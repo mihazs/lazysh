@@ -950,6 +950,10 @@ impl Input {
 fn pasted<'a>(agent: &Agent, input: &'a Input) -> Option<&'a str> {
     match input {
         Input::Send { text } if *agent == Agent::Opencode => Some(text),
+        // Codex 0.175 can leave a burst of literal /status keys in the editor instead of opening the panel.
+        Input::Send { text } if *agent == Agent::Codex && text.trim_end() == "/status" => {
+            Some("/status")
+        }
         _ => input.long_text(),
     }
 }
@@ -2908,7 +2912,7 @@ mod tests {
     }
 
     #[test]
-    fn opencode_takes_every_prompt_as_a_paste_and_other_agents_only_the_long_ones() {
+    fn paste_routing_covers_opencode_codex_status_and_long_prompts() {
         let short = Input::Send {
             text: "hello".into(),
         };
@@ -2923,6 +2927,11 @@ mod tests {
             );
             assert_eq!(pasted(&agent, &long).map(str::len), Some(5000));
         }
+        let status = Input::Send {
+            text: "/status ".into(),
+        };
+        assert_eq!(pasted(&Agent::Codex, &status), Some("/status"));
+        assert_eq!(pasted(&Agent::Claude, &status), None);
         assert_eq!(pasted(&Agent::Opencode, &short), Some("hello"));
         assert_eq!(pasted(&Agent::Opencode, &long).map(str::len), Some(5000));
         // Keys other than prompts stay keys for every agent.

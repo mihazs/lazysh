@@ -21,8 +21,10 @@ describe('the registry of recorded screens', () => {
     const found = read(entry.file);
     if (entry.kind === 'none') {expect(found, entry.note).toBeUndefined(); return;}
     expect(found?.kind).toBe(entry.kind);
-    if (entry.kind === 'choice' || entry.kind === 'multi') expect(found).toMatchObject({id: entry.id, danger: entry.danger, selected: entry.selected, options: expect.any(Array)});
-    if (entry.kind === 'choice' || entry.kind === 'multi') expect(found?.options).toHaveLength(entry.options);
+    if ('options' in entry) {
+      expect(found).toMatchObject({id: entry.id, danger: entry.danger, selected: entry.selected, options: expect.any(Array)});
+      expect(found?.options).toHaveLength(entry.options);
+    }
     if (entry.kind === 'input') expect(found).toMatchObject({id: entry.id, input: {secret: entry.secret}});
     // A dialog nothing reads still carries the terminal's own text, so it can be shown with a way to the terminal.
     if (entry.kind === 'unknown') expect(found?.text.length).toBeGreaterThan(0);
@@ -151,6 +153,14 @@ describe('Codex 0.174.0 theme and update dialogs', () => {
     expect(found).toMatchObject({kind: 'choice', id: 'theme', title: 'Select Syntax Theme', danger: 'none', selected: 7, cancel: true});
     expect(found.options.map(option => option.label).at(-1)).toBe('catppuccin-mocha (current)');
     expect(keysFor(found, 5)).toEqual(['Up', 'Up', 'Enter']);
+  });
+  it('requires a single observed Codex status tab and does not offer an Enter action', () => {
+    const rows = dialogScreen('codex-0.175.0-status-overview');
+    const found = readDialog('Codex', rows)!;
+    expect(found.kind).toBe('tabs');
+    expect(keysFor(found, 1)).toEqual([]);
+    expect(readDialog('Codex', rows.map(row => row.replace('Token usage:', 'Permissions:')))?.kind).toBe('unknown');
+    expect(readDialog('Codex', rows.concat('another surface'))).toBeUndefined();
   });
   it('reads the update prompt with the command it runs, a caution on Update now and Skip a tap away, never preselected', () => {
     const found = dialog('codex-0.174.0-update');
