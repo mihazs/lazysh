@@ -1230,10 +1230,28 @@ fn a_slow_owned_link_retains_the_controller_window_and_client_delivery_counts() 
         .iter()
         .any(|(_, frames, acks, pending)| *frames > 0 && *acks == 0 && *pending > 0));
     assert_eq!(rungs(&controls).last().unwrap().1, "minimal");
-    assert_eq!(receipts.len(), 3, "{receipts:?}");
+    let downgrades: Vec<_> = receipts
+        .iter()
+        .filter(|line| line.contains(" outcome=downshift "))
+        .collect();
+    assert_eq!(downgrades.len(), 3, "{receipts:?}");
     assert!(
-        receipts[0].starts_with("quality-window rung=High elapsed_ns=")
-            && receipts[0].ends_with("delivered=0"),
+        downgrades[0].starts_with("quality-window rung=High elapsed_ns=")
+            && downgrades[0].ends_with("delivered=0"),
+        "{receipts:?}"
+    );
+    let moments: Vec<u128> = receipts
+        .iter()
+        .map(|line| {
+            line.split_ascii_whitespace()
+                .find_map(|field| field.strip_prefix("at_ns="))
+                .unwrap_or_else(|| panic!("missing monotonic time: {line}"))
+                .parse()
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        moments.windows(2).all(|pair| pair[0] < pair[1]),
         "{receipts:?}"
     );
 }
