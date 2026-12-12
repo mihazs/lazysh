@@ -105,6 +105,21 @@ function delayedAdmission() {
   invoke.mockImplementationOnce(()=>new Promise<void>((ok,fail)=>{resolve=ok;reject=fail;}));
   return {resolve:()=>resolve(),reject:(reason:unknown)=>reject(reason)};
 }
+it('drops retired repeat writes waiting for native admission without disturbing later input',async()=>{
+  const delayed=delayedAdmission(),id='ordered-repeat';
+  let held=true;
+  const pending=[
+    api.write(id,'first'),
+    api.write(id,'\x1b[C',()=>held),
+    api.write(id,'\x1b[A',()=>true),
+    api.write(id,'last'),
+  ];
+  expect(invoke).toHaveBeenCalledTimes(1);
+  held=false;
+  delayed.resolve();
+  await Promise.all(pending);
+  expect(invoke.mock.calls.map(([,args])=>args.data)).toEqual(['first','\x1b[A','last']);
+});
 it.each(['ssh-ordered','local:ordered'])('does not let a later Enter overtake delayed native admission for %s',async id=>{
   const delayed=delayedAdmission();
   const steps=[' 01234567','\r'];
