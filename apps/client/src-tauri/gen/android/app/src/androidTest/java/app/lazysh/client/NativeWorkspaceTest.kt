@@ -4025,8 +4025,37 @@ class NativeWorkspaceTest {
             tapView("button[aria-label^='Switch permission mode']", "the mode switch is ready")
             awaitDocument(scenario, "the Agent view follows the new mode", visibleText("Permission mode: Accept edits"))
             sendFromView("ask layout")
-            tapView("section[aria-label='Question'] button[aria-label='Nested']", "the Nested answer is ready")
-            awaitDocument(scenario, "the selected answer reaches the conversation", visibleText("Chose Nested."))
+            val question = "section[aria-label='Question']"
+            val answer = "$question button[aria-label='Nested']"
+            val answerTap = "window.ownedAgentAnswerTap"
+            evaluate(scenario, """
+                (()=>{const controller=new AbortController(),events=[];
+                  const button=()=>document.querySelector(${JSONObject.quote("$view $answer")});
+                  for (const type of ['pointerdown','pointerup','pointercancel','click']) {
+                    document.addEventListener(type,event=>{
+                      if(events.length>=8)return;
+                      const current=button();
+                      events.push({type,trusted:event.isTrusted,target:event.composedPath().includes(current),
+                        enabled:!!current&&!current.disabled});
+                    },{capture:true,signal:controller.signal});
+                  }
+                  $answerTap={read:()=>{
+                      const current=button();
+                      return {events,present:!!current,enabled:!!current&&!current.disabled,
+                        alert:!!document.querySelector(${JSONObject.quote("$view $question [role=alert]")})};
+                    },stop:()=>controller.abort()};
+                  return true;})()
+                """.trimIndent())
+            val answerObservation = "JSON.stringify($answerTap?.read())"
+            try {
+                tapView(answer, "the Nested answer is ready")
+                awaitDocument(scenario, "the selected answer reaches the conversation", visibleText("Chose Nested."),
+                    observe = { remaining -> evaluate(scenario, answerObservation, remaining) })
+            } finally {
+                runCatching {
+                    evaluate(scenario, "(()=>{const receipt=$answerObservation;$answerTap?.stop();delete $answerTap;return receipt;})()", 1_000)
+                }.onSuccess { receipt -> println("Owned Agent view answer tap $receipt") }
+            }
             sendFromView("permission request")
             tapView("section[aria-label='Pending approvals'] button.approval-allow", "the permission request is ready")
             awaitDocument(scenario, "the companion approval completes", visibleText("Ran the command."))
