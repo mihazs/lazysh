@@ -74,7 +74,6 @@ describe('liftDialog on recorded Claude Code screens', () => {
     ['a question with its own second list', 'ask-single'],
     ['a tabbed dialog without a highlighted row', 'permissions-tabs'],
     ['the login menu, whose footer does not say what Enter does', 'login'],
-    ['the read-only hooks menu, whose Enter only opens a view', 'hooks'],
     ['the settings list, whose footer says Esc clears its search box and has a search box and tabs', 'config'],
   ])('refuses %s', (_, name) => expect(lift(name).kind).toBe('unliftable'));
 
@@ -232,6 +231,22 @@ describe('liftDialog on the read-only list panes of Claude Code 2.1.326', () => 
     expect(liftDialog(screen('claude-2.1.326-memory').map(row => row.replace('❯ User instructions', '  User instructions'))).kind).toBe('unliftable');
     expect(runsOn(onTmux(screen('claude-2.1.326-memory-project')), moved.rows)).toBe(1);
     expect(liftDialog(screen('claude-2.1.326-memory').map(row => row.replace('    Project instructions', '  ❯ Project instructions'))).kind).toBe('unliftable');
+  });
+  it.each([100,40])('recognizes the empty Claude hooks, event and matcher screens at %s columns',width=>{
+    expect(lift(width === 40 ? 'claude-2.1.326-hooks-empty-40' : 'hooks')).toMatchObject({kind:'dialog',dialog:{title:'Hooks',options:[{label:'All events'}],highlighted:0}});
+    const events=screen(`claude-2.1.326-hook-events-${width}`);
+    expect(liftDialog(events)).toMatchObject({kind:'dialog',dialog:{title:'Hook events',modelScroll:{previous:false,next:true},options:expect.arrayContaining([{label:'PreToolUse',detail:'Before tool execution'}])}});
+    expect(liftDialog(events.map(row=>row.replace('33 events · 0 with hooks','34 events · 0 with hooks'))).kind).toBe('unliftable');
+    expect(liftDialog([...events,'❯ another prompt']).kind).toBe('unliftable');
+  });
+  it.each([
+    ['hook-matchers-40', 'PreToolUse - Matchers'],
+    ['hook-message-display-40', 'MessageDisplay'],
+    ['hook-directory-added-clipped-40', 'Hook details'],
+  ])('opens the read-only Claude hook details from %s', (name, title) => {
+    const rows = screen(`claude-2.1.326-${name}`);
+    expect(liftDialog(rows)).toMatchObject({kind: 'dialog', dialog: {title, options: [], highlighted: -1}});
+    expect(liftDialog(rows.map(row => row.replace('No hooks for this event yet', 'A hook is configured'))).kind).not.toBe('dialog');
   });
   it('leaves a screen with no highlighted row and a pane with another row to the terminal', () => {
     expect(liftDialog(screen('claude-2.1.326-release-notes').map(row => row.replace('❯ Show all', '  Show all'))).kind).toBe('unliftable');

@@ -57,6 +57,8 @@ export const rules: readonly Rule[] = [
   {agent: 'Claude Code', id: 'rewind', when: /^Rewind$/},
   {agent: 'Claude Code', id: 'export', when: /^Export conversation$/},
   {agent: 'Claude Code', id: 'hooks', when: /^Hooks$/},
+  {agent: 'Claude Code', id: 'claude-hook-events', when: /^Hook events$/},
+  {agent: 'Claude Code', id: 'claude-hook-matchers', when: /^[A-Z][A-Za-z]+ - Matchers$/},
   {agent: 'Claude Code', id: 'release-notes', when: /^Release notes$/},
   {agent: 'Claude Code', id: 'memory', when: /^Memory$/},
   {agent: 'Claude Code', id: 'add-directory', when: /^Add directory to workspace$/},

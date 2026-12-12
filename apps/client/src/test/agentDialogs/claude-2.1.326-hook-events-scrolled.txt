@@ -1,0 +1,19 @@
+  Hook events
+  33 events · 0 with hooks
+
+    ↑ 1 more
+    PostToolUse
+    After tool execution
+    PostToolUseFailure
+    After tool execution fails
+    PostToolBatch
+    After a batch of tool calls resol…
+    PermissionDenied
+    After auto mode denies a tool call
+    Notification
+    When notifications are sent
+  ❯ UserPromptSubmit
+    When the user submits a prompt
+    ↓ 26 more
+
+  Enter to open · Esc to go back

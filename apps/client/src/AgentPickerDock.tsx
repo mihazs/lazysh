@@ -391,11 +391,12 @@ export default function AgentPickerDock({sessionId, shown, terminal, agent = 'Cl
   ]:[];
   const blockingSupported=!!blockingScreen&&control?.blockingNotes===true&&(blockingScreen.page?.total===1||control.blockingPages===true);
   const unavailableNotes=!!blockingScreen&&!blockingSupported&&!blockingScreen.notes&&blockingScreen.confirmation===undefined;
+  const hookEvents=dialog?.id==='claude-hook-events';
   const actions = [
-    ...dialog?.modelScroll?.previous ? [{id: 'model-previous', label: t('agentPickerModelAbove'), disabled: busy, onClick: () => void answer('previous')}] : [],
-    ...dialog?.modelScroll?.next ? [{id: 'model-next', label: t('agentPickerModelBelow'), disabled: busy, onClick: () => void answer('next')}] : [],
+    ...dialog?.modelScroll?.previous ? [{id: 'model-previous', label: t(hookEvents?'agentPickerHookEventsAbove':'agentPickerModelAbove'), disabled: busy, onClick: () => void answer('previous')}] : [],
+    ...dialog?.modelScroll?.next ? [{id: 'model-next', label: t(hookEvents?'agentPickerHookEventsBelow':'agentPickerModelBelow'), disabled: busy, onClick: () => void answer('next')}] : [],
     ...unavailableNotes?[{id:'notes',label:t('agentBlockingNotesOpen'),disabled:true,onClick:()=>{}},...blockingScreen?.navigable&&blockingScreen.page?[...blockingScreen.page.number>1?[{id:'previous',label:t('agentAsyncQuestionPrevious'),disabled:true,onClick:()=>{}}]:[],...blockingScreen.page.number<blockingScreen.page.total?[{id:'next',label:t('agentAsyncQuestionNext'),disabled:true,onClick:()=>{}}]:[]]:[]]:[],
-    ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t('agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
+    ...dialog && !dialog.noCancel ? [{id: 'cancel', label: t(hookEvents||dialog.id==='claude-hook-matchers'?'navigationBack':'agentPickerCancel'), disabled: busy, onClick: () => void answer()}] : [],
     ...asyncQuestion ? navigation : [], ...reconnect,
   ];
   if(blockingScreen&&terminal&&!ownCard&&(blockingSupported||blockingScreen.notes||blockingScreen.confirmation!==undefined||asyncOnly||!dialog))return <CodexBlockingNotesDock block={blockingScreen} last={blockingScreen} screen={terminal} dock={sessionId} answerer={blockingAnswerer} available={blockingSupported&&!!blockingAnswerer&&answerable&&!control?.busy} noteSupported={blockingSupported} connectionStatus={nativeDialogStatus(control,answerable&&(!control?.ready||blockingSupported&&!!blockingAnswerer),false)} reconnect={reconnect}/>;
