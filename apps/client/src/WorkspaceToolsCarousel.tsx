@@ -96,9 +96,12 @@ export function WorkspaceToolsCarousel({pages, initialPage, onPageChange}: {
   const shown = pages[current]?.id;
   useEffect(() => { if (shown && shown !== selected) setSelected(shown); }, [shown, selected]);
 
-  // The first frame shows the remembered page without animating towards it.
-  useLayoutEffect(() => { align('auto'); fit(); aligned.current = true; }, []);
-  useEffect(() => { if (aligned.current) align(motion()); }, [current]);
+  // Fit the remembered page and reduced-motion turns before the browser can hit-test the new page.
+  useLayoutEffect(() => {
+    if (!aligned.current || motion() === 'auto') align('auto');
+    aligned.current = true;
+  }, [current]);
+  useEffect(() => { if (motion() === 'smooth') align('smooth'); }, [current]);
   useLayoutEffect(fit);
 
   useEffect(() => {

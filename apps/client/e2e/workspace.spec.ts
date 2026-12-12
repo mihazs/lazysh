@@ -1210,6 +1210,28 @@ async function swipeToolPages(page:Page,direction:'next'|'previous',phone:boolea
   await cdp.detach();
 }
 
+test('Workspace tools fits Application options before a deferred reduced-motion scroll event',async({page},testInfo)=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await installWorkspaceNavigation(page);
+  await openConnectedWorkspaceTools(page,testInfo.project.name==='phone');
+  const dialog=page.getByRole('dialog',{name:'Workspace tools',exact:true});
+  const track=dialog.locator('.workspace-tools-track');
+  await track.evaluate(node=>{
+    node.addEventListener('scroll',event=>event.stopImmediatePropagation(),{capture:true});
+    node.addEventListener('scrollend',event=>event.stopImmediatePropagation(),{capture:true});
+  });
+  await dialog.getByRole('tab',{name:'Application options',exact:true}).click();
+  const panel=dialog.getByRole('tabpanel',{name:'Application options, 4 of 4'});
+  const metrics=await panel.evaluate(node=>{
+    const page=node as HTMLElement,parent=page.parentElement!;
+    return {aligned:Math.abs(page.getBoundingClientRect().left-parent.getBoundingClientRect().left)<2,height:parseFloat(parent.style.height),needed:page.offsetHeight};
+  });
+  expect(metrics.aligned).toBe(true);
+  expect(metrics.height).toBe(metrics.needed);
+  await panel.getByRole('button',{name:'Preferences',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Preferences',exact:true})).toBeVisible();
+});
+
 test('Workspace tools swipe between labelled carousel pages and remember the last page',async({page},testInfo)=>{
   const phone=testInfo.project.name==='phone';
   await installWorkspaceNavigation(page);
