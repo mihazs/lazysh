@@ -618,7 +618,7 @@ it('focuses Skip first for a Codex update and requires the named install confirm
   await waitFor(() => expect(skip.disabled).toBe(false));
   const card = screen.getByRole('region', {name: t('agentPickerTitle')});
   expect(within(card).getAllByRole('button')[0]).toBe(skip);
-  expect(document.activeElement).toBe(skip);
+  await waitFor(() => expect(document.activeElement).toBe(skip));
   expect(option('Update now').getAttribute('aria-current')).toBeNull();
   fireEvent.click(option('Update now'));
   const confirm = screen.getByRole('region', {name: t('agentPickerInstallTitle')});
