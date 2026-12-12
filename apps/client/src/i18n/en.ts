@@ -2942,6 +2942,8 @@ export const english = {
   agentComposerAnswerFirst: "The agent is waiting for your answer. Answer it first: a message sent now would go into its dialog.",
   agentComposerInvalidDraft: "The draft contains unsupported characters. Your draft is kept here.",
   agentDraftStorageFailed: "Draft storage could not be updated. Recent edits are kept for this page only.",
+  agentDraftLoading: "Loading your saved draft…",
+  agentDraftLoadFailed: "Saved drafts could not be loaded safely. Retry to open the composer.",
   agentMirrorSynced: "Mirrored from the terminal. Keep typing to continue it.",
   agentMirrorSyncing: "Syncing…",
   agentMirrorFailed: "Not mirrored: the terminal did not take the text.",

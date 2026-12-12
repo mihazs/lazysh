@@ -454,6 +454,8 @@ The client validates every field strictly, as ChatPanel does for schema 1.
   page behind it is inert. Drafts are kept on this device per
   host and conversation (the agent's own session, not the connection), so a reload, an app restart or
   a reconnect brings the text back and switching to another conversation and back recovers each one.
+  The app uses IndexedDB when available and migrates earlier local drafts after the database commits.
+  A storage failure appears in the Agent view so you can retry opening the saved draft.
   They are written shortly after typing and when the app goes to the background, never focus the
   field or open the keyboard on restore, hold at most the 50 most recent drafts for 30 days, are not
   shared between devices, and are removed when the message is sent or the field is emptied. An

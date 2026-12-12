@@ -1,21 +1,41 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {openAgentView} from './fixtures/agentViewHost';
+import {designMessages} from './fixtures/agentDesignConversation';
 
-test('pastes and restores a native draft beyond the old character ceiling without sending',async({page})=>{
+function storedDraft(page:Page,text:string) {
+  return page.evaluate(value=>new Promise<boolean>((resolve,reject)=>{
+    const open=indexedDB.open('lazysh-agent-drafts-v1');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      if(!db.objectStoreNames.contains('drafts')){db.close();resolve(false);return;}
+      const transaction=db.transaction('drafts'),request=transaction.objectStore('drafts').get('state');
+      transaction.oncomplete=()=>{db.close();resolve(Object.values(request.result??{}).some(row=>(row as {text?:string}).text===value));};
+      transaction.onabort=()=>{db.close();reject(transaction.error);};
+    };
+  }),text);
+}
+
+for(const size of ['past the old character ceiling','past the localStorage quota'] as const)test(`restores a native draft ${size} without sending`,async({page})=>{
   const agent=await openAgentView(page,{messages:[],box:''});
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
-  const text='large 😀 世界\n'.repeat(8000)+'tail';
+  const quota=size==='past the localStorage quota';
+  const text=quota?('z'.repeat(8190)+'🌱\n').repeat(768)+'end':'large 😀 世界\n'.repeat(8000)+'tail';
+  if(quota){
+    test.setTimeout(60000);
+    expect(await page.evaluate(value=>{
+      try {localStorage.setItem('owned-draft-quota-probe',value);localStorage.removeItem('owned-draft-quota-probe');return false;}
+      catch(error){return error instanceof DOMException&&error.name==='QuotaExceededError';}
+    },text)).toBe(true);
+  }
   await page.context().grantPermissions(['clipboard-read','clipboard-write']);
   await page.evaluate(value=>navigator.clipboard.writeText(value),text);
   await field.press('Control+V');
-  await expect.poll(async()=> (await field.inputValue()).length).toBe(text.length);
+  await expect.poll(async()=> (await field.inputValue()).length,{timeout:15000}).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
   await expect(agent.getByRole('button',{name:'Send to the agent'})).toBeDisabled();
   await expect(agent.getByText('Too long for confirmed input (65,536 bytes). Your draft is kept here.')).toBeVisible();
-  await expect.poll(()=>page.evaluate(value=>{
-    const stored=JSON.parse(localStorage.getItem('lazysh.agentDrafts.v1')??'{}') as Record<string,{text:string}>;
-    return Object.values(stored).some(row=>row.text===value);
-  },text)).toBe(true);
+  await expect.poll(()=>storedDraft(page,text),{timeout:10000}).toBe(true);
   // Wait past the input mirror debounce: the oversize draft is never partly written to the editor.
   await page.waitForTimeout(700);
   expect(await page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input'))).toEqual([]);
@@ -24,4 +44,67 @@ test('pastes and restores a native draft beyond the old character ceiling withou
   await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
   await expect.poll(async()=> (await field.inputValue()).length).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
+});
+
+test('migrates a saved draft before opening the editor and persists clearing it',async({page})=>{
+  const text='legacy draft 🌱\nkeep this line';
+  await page.addInitScript(value=>{
+    localStorage.setItem('lazysh.agentDrafts.v1',JSON.stringify({[JSON.stringify(['fixture','claude','design-thread'])]:{text:value,attachments:[],at:Date.now()}}));
+  },text);
+  const agent=await openAgentView(page,{messages:[],box:''});
+  const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
+  await expect(field).toHaveValue(text);
+  expect(await storedDraft(page,text)).toBe(true);
+  expect(await page.evaluate(()=>localStorage.getItem('lazysh.agentDrafts.v1'))).toBeNull();
+  await field.fill('');
+  await expect.poll(()=>storedDraft(page,text)).toBe(false);
+  await page.reload();
+  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+  await expect(field).toHaveValue('');
+});
+
+for(const position of ['latest','older'] as const)test(`preserves the ${position} reading position when retrying draft storage`,async({page})=>{
+  const text='draft to keep while storage recovers';
+  await page.addInitScript(value=>{
+    const key=JSON.stringify(['fixture','claude','design-thread']);
+    localStorage.setItem('lazysh.agentDrafts.v1',JSON.stringify({[key]:{text:value,attachments:[],at:Date.now()}}));
+    const original=IDBFactory.prototype.open;
+    IDBFactory.prototype.open=function(name,version){
+      if(name==='lazysh-agent-drafts-v1')throw new DOMException('unavailable','SecurityError');
+      return original.call(this,name,version);
+    };
+    window.addEventListener('owned:draft-storage-restored',()=>{IDBFactory.prototype.open=original;});
+  },text);
+  const agent=await openAgentView(page,{messages:designMessages,box:''});
+  const list=agent.locator('.chat-messages');
+  const distance=()=>list.evaluate(node=>node.scrollHeight-node.clientHeight-node.scrollTop);
+  await expect(agent.getByText('Saved drafts could not be loaded safely. Retry to open the composer.')).toBeVisible();
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveCount(0);
+  expect(await page.evaluate(()=>localStorage.getItem('lazysh.agentDrafts.v1'))).toContain(text);
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  if(position==='older'){
+    await list.evaluate(node=>{node.scrollTop=0;});
+    await expect(agent.getByRole('button',{name:'Jump to latest'})).toBeVisible();
+  }
+  await page.evaluate(()=>window.dispatchEvent(new Event('owned:draft-storage-restored')));
+  await agent.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(agent.getByRole('textbox',{name:'Draft for this terminal'})).toHaveValue(text);
+  if(position==='latest')await expect.poll(distance).toBeLessThanOrEqual(1);
+  else {
+    await expect(agent.getByRole('button',{name:'Jump to latest'})).toBeVisible();
+    expect(await list.evaluate(node=>node.scrollTop)).toBe(0);
+  }
+});
+
+test('keeps different drafts written by two open Agent views',async({page,context})=>{
+  const first=await openAgentView(page,{messages:[],box:''});
+  const other=await context.newPage();
+  const second=await openAgentView(other,{messages:[],box:'',local:true});
+  try {
+    await first.getByRole('textbox',{name:'Draft for this terminal'}).fill('remote draft 🌱');
+    await second.getByRole('textbox',{name:'Draft for this terminal'}).fill('local draft 🌿');
+    await expect.poll(()=>storedDraft(page,'remote draft 🌱')).toBe(true);
+    await expect.poll(()=>storedDraft(page,'local draft 🌿')).toBe(true);
+  } finally {await other.close();}
 });

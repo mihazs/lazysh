@@ -14,12 +14,12 @@ export function useRewind(sessionId: string) {
   const mounted = useRef(true);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   const available = !!answer && !!screen?.readRows;
-  const run = useCallback(async (steps: number, expected: string, stillCurrent?:()=>boolean) => {
+  const run = useCallback(async (steps: number, expected: string, stillCurrent?:()=>boolean|Promise<boolean>) => {
     if (!answer || !screen?.readRows || running.has(sessionId)) return undefined;
     running.add(sessionId); setBusy(true); setNote(undefined);
     try {
       const read = async () => {await screen.readAgain?.(); const {length, rows} = screen.viewport(); return screen.readRows!(length - rows, rows);};
-      const result = await rewindCodex({read, answer: async key => (!stillCurrent||stillCurrent()) && answer(key)}, steps, expected);
+      const result = await rewindCodex({read, answer: async key => (!stillCurrent||await stillCurrent()) && answer(key)}, steps, expected);
       if (mounted.current) setNote(result.ok ? result.same === false ? 'different' : undefined : result.reason);
       return result;
     } finally {running.delete(sessionId); if (mounted.current) setBusy(false);}
