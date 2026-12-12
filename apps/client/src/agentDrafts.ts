@@ -86,7 +86,11 @@ function updateDatabase(db:IDBDatabase,update:(saved:unknown)=>Record<string,Sto
     transaction.onerror=()=>reject(transaction.error);
     transaction.oncomplete=()=>resolve(next);
     request.onsuccess=()=>{
-      try {next=update(request.result);store.put(next,'state');}
+      try {
+        next=update(request.result);store.put(next,'state');
+        // Initiate commit while this page can still process requests.
+        transaction.commit?.();
+      }
       catch {transaction.abort();}
     };
   });

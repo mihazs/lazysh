@@ -2,6 +2,13 @@ import {expect,test,type Page} from '@playwright/test';
 import {openAgentView} from './fixtures/agentViewHost';
 import {designMessages} from './fixtures/agentDesignConversation';
 
+const largePaste=('z'.repeat(8190)+'🌱\n').repeat(768)+'end';
+
+async function reopenAgentView(page:Page) {
+  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
+  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+}
+
 function storedDraft(page:Page,text:string) {
   return page.evaluate(value=>new Promise<boolean>((resolve,reject)=>{
     const open=indexedDB.open('lazysh-agent-drafts-v1');
@@ -20,7 +27,7 @@ for(const size of ['past the old character ceiling','past the localStorage quota
   const agent=await openAgentView(page,{messages:[],box:''});
   const field=agent.getByRole('textbox',{name:'Draft for this terminal'});
   const quota=size==='past the localStorage quota';
-  const text=quota?('z'.repeat(8190)+'🌱\n').repeat(768)+'end':'large 😀 世界\n'.repeat(8000)+'tail';
+  const text=quota?largePaste:'large 😀 世界\n'.repeat(8000)+'tail';
   if(quota){
     test.setTimeout(60000);
     expect(await page.evaluate(value=>{
@@ -40,10 +47,33 @@ for(const size of ['past the old character ceiling','past the localStorage quota
   await page.waitForTimeout(700);
   expect(await page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input'))).toEqual([]);
   await page.reload();
-  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
-  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+  await reopenAgentView(page);
   await expect.poll(async()=> (await field.inputValue()).length).toBe(text.length);
   expect(await field.inputValue()===text).toBe(true);
+});
+
+test('recovers a large native paste followed immediately by a reload',async({page})=>{
+  test.setTimeout(90000);
+  const view=await openAgentView(page,{messages:[],box:''});
+  const field=view.getByRole('textbox',{name:'Draft for this terminal'});
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await page.evaluate(async value=>{
+    await navigator.clipboard.writeText(value);
+    document.addEventListener('input',event=>{
+      if(!(event.target instanceof HTMLTextAreaElement) || event.target.value!==value)return;
+      setTimeout(()=>{
+        const sent=window.agentViewDesign.inputs.filter(action=>action.kind==='input').length;
+        sessionStorage.setItem('owned-immediate-paste-sends',String(sent));
+        location.reload();
+      },0);
+    },{once:true});
+  },largePaste);
+  const navigated=page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()});
+  await field.press('Control+V');await navigated;await reopenAgentView(page);
+  expect(await page.evaluate(()=>sessionStorage.getItem('owned-immediate-paste-sends'))).toBe('0');
+  await expect.poll(()=>field.evaluate(node=>(node as HTMLTextAreaElement).value.length),{timeout:15000}).toBe(largePaste.length);
+  expect(await field.evaluate((node,value)=>(node as HTMLTextAreaElement).value===value,largePaste)).toBe(true);
+  expect(await page.evaluate(()=>window.agentViewDesign.inputs.filter(action=>action.kind==='input'))).toEqual([]);
 });
 
 test('migrates a saved draft before opening the editor and persists clearing it',async({page})=>{
@@ -59,8 +89,7 @@ test('migrates a saved draft before opening the editor and persists clearing it'
   await field.fill('');
   await expect.poll(()=>storedDraft(page,text)).toBe(false);
   await page.reload();
-  await page.getByRole('button',{name:'Restore previous workspace',exact:true}).click();
-  await page.getByRole('group',{name:'Session view',exact:true}).getByRole('button',{name:'Agent',exact:true}).click();
+  await reopenAgentView(page);
   await expect(field).toHaveValue('');
 });
 

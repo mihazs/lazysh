@@ -12,7 +12,7 @@ import AgentComposerNotice from './AgentComposerNotice';
 import AgentComposerTerminal,{QuickTerminalStarted} from './AgentComposerTerminal';
 import type {QuickTerminalTarget} from './quickTerminal';
 import {useAgentAttachments} from './useAgentAttachments';
-import {clearDraft,draftKey,hydrateDrafts,readDraft,saveDraft,useDraftHydration,useDraftStorageFailure} from './agentDrafts';
+import {clearDraft,draftKey,flushDrafts,hydrateDrafts,readDraft,saveDraft,useDraftHydration,useDraftStorageFailure} from './agentDrafts';
 import {uiErrorText} from './i18n/localError';
 import ChatTerminalInput,{draftLimit,validTerminalDraft,validTerminalSource,type StockTarget,type TerminalControl,type TerminalDestination,type TerminalInputLabels,type TerminalProblem,type TerminalSource,type ZellijTarget} from './ChatTerminalInput';
 import type {BoundConversation} from './ChatPanel';
@@ -358,7 +358,11 @@ function ReadyAgentComposer({sessionId,hostId,conversation,access,invoke,shown,l
     <form className="agent-composer-row" aria-label={t('chatDraft')} onSubmit={event=>{event.preventDefault();submit();}}>
       <div className="agent-composer-field">
       <textarea ref={field} rows={1} onBlur={()=>setHistoryOpen(false)} value={draft} aria-label={t('chatDraftLabel')} placeholder={suggestion??t('agentComposerLabel')} data-suggestion={suggestion?'':undefined}
-        onChange={event=>{setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);}}
+        onChange={event=>{
+          setCaret(event.target.selectionStart);attach.change(event.target.value,composing.current);
+          // A paste can exceed Web Storage, so start its durable write before a reload.
+          if(!composing.current && (event.nativeEvent as InputEvent).inputType==='insertFromPaste')flushDrafts();
+        }}
         onSelect={event=>{if(!composing.current)attach.snap(event.currentTarget);setCaret(event.currentTarget.selectionStart);}}
         onCompositionStart={()=>{composing.current=true;setCompositionActive(true);attach.compose.begin();}} onCompositionEnd={event=>{composing.current=false;setCompositionActive(false);saveDraft(storedKey.current,{text:event.currentTarget.value});attach.compose.end(event.currentTarget.value);}}
         onPaste={event=>{const files=[...event.clipboardData?.files ?? []];if(files.length){event.preventDefault();void attach.upload(files);}}}
