@@ -19,8 +19,9 @@ export async function showAgent(agent:ReportingAgent,expected:string) {
     const observation={lastVisible:lastText?.slice(-512)??null,held:rows?.includes('HOLD')??null,
       expectedSubmitted:rows?.includes(`SUBMIT ${expected}`)??null,
       steps:rows?.filter(row=>/^(?:OPENCODE_(?:DATABASE|MESSAGE|REPORT)|CLAUDE_REPORT)_EXIT (?:(?:SessionStart|UserPromptSubmit|Stop|Notification) )?\d{1,3}$/.test(row)).slice(-8)??null};
+    const report=agent instanceof TmuxReportingAgent?await agent.reportBindingEvidence().catch(()=>({store:'unavailable'})):undefined;
     const reason=error instanceof Error?error.message:String(error);
-    throw new Error(`The Agent view did not follow the reporting pane (${expected}); original wait: ${JSON.stringify(reason.slice(0,512))}; owned observation: ${JSON.stringify(observation)}`,{cause:error});
+    throw new Error(`The Agent view did not follow the reporting pane (${expected}); original wait: ${JSON.stringify(reason.slice(0,512))}; owned observation: ${JSON.stringify({...observation,report})}`,{cause:error});
   }
   return view;
 }
