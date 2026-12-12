@@ -612,9 +612,11 @@ test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android tmux disco
 },610_000);
 
 // The stand-in agent reports from its own tmux pane to the real companion; the packaged UI follows it as the Agent view does on desktop.
-test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Agent view follows a reporting agent pane across a mid-turn switch, a sent prompt, a typed prompt and Back',async()=>{
-  await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux',true));
-},610_000);
+for(const [flavour,agent] of [['report','reporting'],['opencode','OpenCode']] as const) {
+  test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')(`actual Android Agent view follows a ${agent} agent pane across a mid-turn switch, a sent prompt, a typed prompt and Back`,async()=>{
+    await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux',flavour));
+  },610_000);
+}
 test.skipIf(process.env.LAZYSH_ANDROID_UI_TMUX!=='1')('actual Android Agent view completes the scripted agent session',async()=>{
   await tmuxAcceptance(await TmuxFixture.start(undefined,tmuxCompanion(),'tmux','session'));
 },610_000);
